@@ -84,6 +84,8 @@ public sealed class ComfyUi
             string? hideFile = null;
             if (engine == "sdxl" && !File.Exists(Path.Combine(Dir!, RealVisXlFile)))
                 throw new InvalidOperationException("RealVisXL n'est pas dans ce ComfyUI (" + RealVisXlFile + ").");
+            if (engine == "qwen" && QwenFiles.FirstOrDefault(f => !File.Exists(Path.Combine(Dir!, f))) is { } absentQwen)
+                throw new InvalidOperationException("Qwen Image 2.1 n'est pas dans ce ComfyUI (" + absentQwen + ").");
 
             // The picture upright (orientation applied), with the painted zone as transparency: ComfyUI's LoadImage
             // turns transparency into its mask.
@@ -118,7 +120,7 @@ public sealed class ComfyUi
             var results = new List<string>();
             // A removal with Kontext is checked: when the painted zone barely changed, Kontext kept what was to be
             // removed (it does on some draws), and the try is drawn again with another seed, twice at most.
-            var check = erase && engine == "kontext" && maskFile is not null && job.Kind != "restore";
+            var check = erase && engine != "sdxl" && maskFile is not null && job.Kind != "restore";
             for (var t = 0; t < tries; t++)
             {
                 var result = Path.Combine(work, $"result-{t + 1}.png");
@@ -126,7 +128,7 @@ public sealed class ComfyUi
                 {
                     var graph = job.Kind == "restore" ? Restore(name, job.Id)
                         : engine == "sdxl" ? EditSdxl(name, job.Id, prompt!, maskFile is not null, maskText, erase, width, height)
-                        : Edit(name, job.Id, prompt!, maskFile is not null, maskText, erase, width, height, zone, whole is not null);
+                        : Edit(name, job.Id, prompt!, maskFile is not null, maskText, erase, width, height, zone, whole is not null, engine == "qwen");
                     var (file, subfolder) = await QueueAndWaitAsync(graph);
                     produced.Add(Path.Combine(subfolder, file));
                     var url = $"/view?filename={Uri.EscapeDataString(file)}&subfolder={Uri.EscapeDataString(subfolder)}&type=output";
@@ -149,6 +151,14 @@ public sealed class ComfyUi
     }
 
     private const string RealVisXlFile = @"ComfyUI\models\checkpoints\realvisxl_v5_fp16.safetensors";
+
+    // Qwen-Image 2.1 Turbo (on trial next to Kontext, 2026-11-27): the files of ComfyUI's "Turbo image edit" template.
+    private static readonly string[] QwenFiles =
+    [
+        @"ComfyUI\models\diffusion_models\qwen_image_2.1_turbo_int8_convrot.safetensors",
+        @"ComfyUI\models\text_encoders\qwen3vl_8b_int8_convrot.safetensors",
+        @"ComfyUI\models\vae\qwen_image_2.1_vae_bf16.safetensors",
+    ];
 
     /// <summary>
     /// Below this mean change of the zone (0-255, on a picture an eighth of the size), a removal kept the object.
@@ -363,6 +373,39 @@ public sealed class ComfyUi
         g["41"] = Node("VAEDecode", new { samples = Out("40", 0), vae = Out("32", 0) });
     }
 
+    /// <summary>
+    /// The Qwen part, in Kontext's place (same node ids for the VAE "32" and the decoded picture "41"): ComfyUI's
+    /// "Qwen Image 2.1 Turbo image edit" template without the prompt enhancer — 8 fixed steps, cfg 1. `pixels` is the
+    /// reference picture (the model sees it, at its own size rounded to 32); `latent` is what is drawn, or null for a
+    /// fresh latent the reference's size.
+    /// </summary>
+    private static void Qwen(JsonObject g, string prompt, JsonArray pixels, JsonArray? latent)
+    {
+        g["30"] = Node("UNETLoader", new { unet_name = "qwen_image_2.1_turbo_int8_convrot.safetensors", weight_dtype = "default" });
+        g["31"] = Node("CLIPLoader", new { clip_name = "qwen3vl_8b_int8_convrot.safetensors", type = "qwen_image", device = "default" });
+        g["32"] = Node("VAELoader", new { vae_name = "qwen_image_2.1_vae_bf16.safetensors" });
+        g["33"] = Node("QwenImage21Cache", new { model = Out("30", 0), device = "auto", dtype = "default" });
+        var encode = Node("TextEncodeQwenImage21", new { clip = Out("31", 0), prompt, negative_prompt = "", vae = Out("32", 0), resolution = 0 });
+        ((JsonObject)encode["inputs"]!)["images.image_1"] = pixels;
+        g["36"] = encode;
+        g["44"] = Node("ManualSigmas", new { sigmas = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0" });
+        g["45"] = Node("KSamplerSelect", new { sampler_name = "euler" });
+        g["46"] = Node("RandomNoise", new { noise_seed = Seed() });
+        g["47"] = Node("CFGGuider", new { model = Out("33", 0), positive = Out("36", 0), negative = Out("36", 1), cfg = 1.0 });
+        g["40"] = Node("SamplerCustomAdvanced", new { noise = Out("46", 0), guider = Out("47", 0), sampler = Out("45", 0), sigmas = Out("44", 0), latent_image = latent ?? Out("36", 2) });
+        g["48"] = Node("VAEDecode", new { samples = Out("40", 0), vae = Out("32", 0) });
+        g["41"] = Node("SplitImageWithAlpha", new { image = Out("48", 0) }); // its VAE has an alpha channel: plain colours
+    }
+
+    // Whole picture through Qwen: about 1 megapixel in its own shape (sides multiples of 32), decoded in "41".
+    private static void WholePictureQwen(JsonObject g, string prompt, int width, int height)
+    {
+        var k = Math.Sqrt(1_000_000.0 / ((double)width * height));
+        int Side(double v) => Math.Clamp((int)Math.Round(v * k / 32) * 32, 256, 2048);
+        g["34"] = Node("ImageScale", new { image = Out("1", 0), upscale_method = "lanczos", width = Side(width), height = Side(height), crop = "disabled" });
+        Qwen(g, prompt, Out("34", 0), null);
+    }
+
     // Whole picture through Kontext (scaled to its ~1 megapixel), decoded in "41". `keepShape`: scaled to about
     // 1 megapixel in its exact shape instead of Kontext's nearest preferred size (a concealed part is pasted back: a
     // changed shape would shift it against the picture around).
@@ -489,7 +532,7 @@ public sealed class ComfyUi
         return (Side(w), Side(h));
     }
 
-    private static JsonObject Edit(string name, string jobId, string prompt, bool painted, string? maskText, bool erase, int width, int height, SKRectI? zone, bool concealed = false)
+    private static JsonObject Edit(string name, string jobId, string prompt, bool painted, string? maskText, bool erase, int width, int height, SKRectI? zone, bool concealed = false, bool qwen = false)
     {
         var g = new JsonObject { ["1"] = Node("LoadImage", new { image = name }) };
 
@@ -499,7 +542,8 @@ public sealed class ComfyUi
         if (mask is null)
         {
             // No zone: the whole picture follows the sentence; a large original gets its size back.
-            WholePicture(g, prompt, concealed ? (width, height) : null);
+            if (qwen) WholePictureQwen(g, prompt, width, height);
+            else WholePicture(g, prompt, concealed ? (width, height) : null);
             if ((long)width * height <= 1_300_000) return Save(g, Out("41", 0), jobId);
             Nomos(g, Out("41", 0));
             g["62"] = Node("ImageScale", new { image = Out("61", 0), upscale_method = "lanczos", width, height, crop = "disabled" });
@@ -523,7 +567,8 @@ public sealed class ComfyUi
             : Crop(Out("1", 0), (JsonArray)mask.DeepClone(), 1024, 1024, 8, 32, 3.0, false));
         g["35"] = Node("VAEEncode", new { pixels = Out("10", 1), vae = Out("32", 0) });
         g["43"] = Node("SetLatentNoiseMask", new { samples = Out("35", 0), mask = Out("10", 2) });
-        Kontext(g, prompt, Out("35", 0), Out("43", 0));
+        if (qwen) Qwen(g, prompt, Out("10", 1), Out("43", 0));
+        else Kontext(g, prompt, Out("35", 0), Out("43", 0));
         g["13"] = Node("InpaintStitchImproved", new { stitcher = Out("10", 0), inpainted_image = Out("41", 0) });
         return Save(g, Out("13", 0), jobId);
     }

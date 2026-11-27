@@ -128,8 +128,8 @@ public static class ComputeRoutes
     public sealed record FailRequest(string? Error);
     /// <summary>Kind: null/"upscale", "edit" (Prompt required; MaskHash = a PNG blob, white where the change goes;
     /// MaskText = what to find and mask too, in English; Erase = empty the zone first) or "restore".</summary>
-    /// <summary>Tries: 1 to 4 versions (more than one: they wait for a choice, see /choose). Engine: "kontext" (default)
-    /// or "sdxl" (RealVisXL, with a zone only). HideHash: a PNG blob, white where the picture is hidden from the AI
+    /// <summary>Tries: 1 to 4 versions (more than one: they wait for a choice, see /choose). Engine: "kontext" (default),
+    /// "sdxl" (RealVisXL, with a zone only) or "qwen" (Qwen-Image 2.1 Turbo, on trial). HideHash: a PNG blob, white where the picture is hidden from the AI
     /// (restored as it was in the result).</summary>
     public sealed record FromRequest(string? EntityType, string? EntityId, string? Kind = null, string? Prompt = null,
         string? MaskHash = null, string? MaskText = null, bool? Erase = null, int? Tries = null, string? Engine = null, string? HideHash = null);
@@ -212,7 +212,7 @@ public static class ComputeRoutes
                     var maskText = string.IsNullOrWhiteSpace(req.MaskText) ? null : req.MaskText.Trim();
                     if (maskText is { Length: > 200 }) return Results.BadRequest(new { error = "mask_text: 200 characters at most" });
                     var engine = req.Engine is null or "" ? "kontext" : req.Engine;
-                    if (engine is not ("kontext" or "sdxl")) return Results.BadRequest(new { error = "engine: kontext or sdxl" });
+                    if (engine is not ("kontext" or "sdxl" or "qwen")) return Results.BadRequest(new { error = "engine: kontext, sdxl or qwen" });
                     if (engine == "sdxl" && mask is null && maskText is null)
                         return Results.BadRequest(new { error = "RealVisXL a besoin d'une zone : peins-la ou nomme-la." });
                     var hide = req.HideHash?.ToLowerInvariant();

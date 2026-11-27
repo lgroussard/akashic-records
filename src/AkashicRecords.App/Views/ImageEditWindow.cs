@@ -534,8 +534,9 @@ public sealed class ImageEditWindow : Window
         _tries.ToolTip = "Plusieurs essais : l'IA fait plusieurs versions (environ 1 min 20 chacune), tu gardes la meilleure dans la fenêtre des calculs.";
         _engine.Items.Add(new ComboBoxItem { Content = "FLUX Kontext", Tag = "kontext" });
         _engine.Items.Add(new ComboBoxItem { Content = "RealVisXL (zone seulement)", Tag = "sdxl" });
+        _engine.Items.Add(new ComboBoxItem { Content = "Qwen Image 2.1 (essai)", Tag = "qwen" });
         _engine.SelectedIndex = 0;
-        _engine.ToolTip = "FLUX Kontext comprend la phrase et la scène (conseillé). RealVisXL redessine seulement la zone, d'après la phrase comme description : un autre essai, au cas où.";
+        _engine.ToolTip = "FLUX Kontext comprend la phrase et la scène (conseillé). RealVisXL redessine seulement la zone, d'après la phrase comme description : un autre essai, au cas où. Qwen Image 2.1 : à l'essai, moins censuré que Kontext.";
         var options = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
         options.Children.Add(new TextBlock { Text = "Essais", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("TextMutedBrush") });
         options.Children.Add(_tries);
