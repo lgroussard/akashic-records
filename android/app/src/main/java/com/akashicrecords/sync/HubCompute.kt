@@ -29,7 +29,14 @@ object HubCompute {
         val resultSize: Long?, val resultName: String?, val error: String?,
         val attachType: String? = null, val attachedPath: String? = null, val attachError: String? = null,
         val kind: String? = null, val prompt: String? = null, val results: List<String> = emptyList(),
+        val engine: String? = null,
     ) {
+        /** The engine that really drew an AI edit (the hub files every edit under "flux-kontext"), or null. */
+        val engineLabel get() = if (kind != "edit") null else when (engine) {
+            "qwen" -> "Qwen Image 2.1"
+            "sdxl" -> "RealVisXL"
+            else -> null
+        }
         /** Several versions waiting for the user's choice ([choose]). */
         val choosing get() = done && results.size > 1 && attachedPath == null
         val waiting get() = status == "queued"
@@ -75,7 +82,8 @@ object HubCompute {
                     if (it.isNull("result_size")) null else it.optLong("result_size"), it.str("result_name"), it.str("error"),
                     it.str("attach_type"), it.str("attached_path"), it.str("attach_error"), it.str("kind"),
                     it.str("params")?.let { p -> runCatching { JSONObject(p).optString("prompt").ifEmpty { null } }.getOrNull() },
-                    it.str("results")?.let { r -> runCatching { org.json.JSONArray(r).let { a -> (0 until a.length()).map(a::getString) } }.getOrNull() } ?: emptyList())
+                    it.str("results")?.let { r -> runCatching { org.json.JSONArray(r).let { a -> (0 until a.length()).map(a::getString) } }.getOrNull() } ?: emptyList(),
+                    it.str("params")?.let { p -> runCatching { JSONObject(p).optString("engine").ifEmpty { null } }.getOrNull() })
             },
         )
     }

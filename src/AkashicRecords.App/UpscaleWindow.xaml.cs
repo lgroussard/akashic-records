@@ -144,6 +144,24 @@ public partial class UpscaleWindow : Window
 
     private string Label(string model) => _board?.Models.FirstOrDefault(m => m.Name == model)?.Label ?? model;
 
+    // An AI edit names the engine that really drew it (the hub files every edit under "flux-kontext").
+    private string Label(HubComputeJob j)
+    {
+        if (j.Kind == "edit" && j.Params is { } p)
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(p);
+                if (doc.RootElement.TryGetProperty("engine", out var e) && e.ValueKind == System.Text.Json.JsonValueKind.String)
+                    switch (e.GetString())
+                    {
+                        case "qwen": return "Qwen Image 2.1";
+                        case "sdxl": return "RealVisXL";
+                    }
+            }
+            catch (System.Text.Json.JsonException) { }
+        return Label(j.Model);
+    }
+
     private void RenderModelHint()
     {
         var model = _board?.Models.FirstOrDefault(m => m.Name == (ModelBox.SelectedItem as ComboBoxItem)?.Tag as string);
@@ -208,7 +226,7 @@ public partial class UpscaleWindow : Window
         };
         var panel = new StackPanel();
         panel.Children.Add(new TextBlock { Text = j.InputName, Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        panel.Children.Add(new TextBlock { Text = $"{Label(j.Model)} · {j.AddedAt.Replace('T', ' ')[..16]}", Foreground = Muted, FontSize = 10.5 });
+        panel.Children.Add(new TextBlock { Text = $"{Label(j)} · {j.AddedAt.Replace('T', ' ')[..16]}", Foreground = Muted, FontSize = 10.5 });
         if (j.Kind is not null)
             panel.Children.Add(new TextBlock
             {
