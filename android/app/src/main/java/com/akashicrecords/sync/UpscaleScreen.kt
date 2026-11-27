@@ -164,7 +164,7 @@ fun UpscaleScreen(onClose: () -> Unit) {
                     }
                     items(b?.jobs ?: emptyList(), key = { it.id }) { job ->
                         JobCard(
-                            job, b?.model(job.model)?.label ?: job.model,
+                            job, job.engineLabel ?: b?.model(job.model)?.label ?: job.model,
                             onOpen = { if (job.done) viewing = job },
                             onRetry = { scope.launch { HubCompute.retry(context, job.id) } },
                             onRemove = { scope.launch { HubCompute.remove(context, job.id) } },
