@@ -134,11 +134,12 @@ public static class DiskIndex
 
     // ------------------------------------------------------------------ reading (the hub)
 
-    public sealed record Folder(string Name, long Size, long Files, bool Denied, bool Mount, bool HasChildren);
+    /// <summary>Note: a folder made up by the hub (the deleted files), not part of the sizes: said instead of its share.</summary>
+    public sealed record Folder(string Name, long Size, long Files, bool Denied, bool Mount, bool HasChildren, string? Note = null);
     /// <summary>A file of the folder. A blob of the catalogue (named by its hash) also says what it is there: Label =
     /// its path in the catalogue, Hash = for the apps to ask for its preview (GET /media/{hash}/thumb). Kind: image,
     /// music, book, video, document, other; "unknown" for a blob the catalogue does not list (results of the hub's work).</summary>
-    public sealed record FileEntry(string Name, long Size, string Kind = "other", string? Label = null, string? Hash = null, string? Note = null);
+    public sealed record FileEntry(string Name, long Size, string Kind = "other", string? Label = null, string? Hash = null, string? Note = null, bool Deleted = false);
     public sealed record View(
         string State, string? At, long? Seconds, bool Refreshing, string Root, string Path, long Size, long Files,
         List<Folder> Folders, List<FileEntry> Largest, long OtherFilesBytes, long SmallFoldersBytes, long SmallFolders,
@@ -162,6 +163,8 @@ public static class DiskIndex
 
         // The hub's blobs folder is shown arranged like the catalogue (music/Album/…), not by hash.
         var blobs = BlobsParts(root, options);
+        // "/Fichiers supprimés": a way straight to the deleted files, wherever the blobs folder is.
+        if (store is not null && blobs is not null && asked.Length > 0 && asked[0] == DeletedName) asked = blobs.Concat(asked).ToArray();
         if (store is not null && blobs is not null && asked.Length >= blobs.Length && asked.Take(blobs.Length).SequenceEqual(blobs))
         {
             // (A blobs folder under 1 MB is folded into its parent in the index: the catalogue still answers.)
@@ -215,6 +218,10 @@ public static class DiskIndex
     /// </summary>
     public const string OutsideName = "Fichiers du serveur hors catalogue";
 
+    /// <summary>A folder made up at the top of the catalogue: every file deleted in the apps that the hub still keeps
+    /// (DeletedFiles.cs), wherever it was, to look through and take back. Its files are also in their own folders.</summary>
+    public const string DeletedName = "Fichiers supprimés";
+
     private static View CatalogueView(JsonObject doc, bool refreshing, string root, string[] blobs, List<string> asked, JsonObject blobsNode,
         HubStore store, ComputeStore? compute, HubOptions options)
     {
@@ -245,9 +252,18 @@ public static class DiskIndex
                 b.Hash, b.Size, "unknown", names.GetValueOrDefault(b.Hash) ?? "Fichier sans fiche", b.Hash,
                 inUse.Contains(b.Hash) ? "Dans Agrandir des images : gardé"
                 : blobMarks.TryGetValue(b.Hash, out var since) ? Gone(since)
-                : "Pas encore vu par le ménage (il passe une fois par jour)")).ToList();
+                : "Pas encore vu par le ménage (il passe une fois par jour)") { Deleted = blobMarks.ContainsKey(b.Hash) && !inUse.Contains(b.Hash) }).ToList();
             return Make("/" + string.Join('/', blobs.Append(OutsideName)), outside.Sum(b => b.Size), outside.Count,
                 new List<Folder>(), entries, outside.Skip(300).Sum(b => b.Size));
+        }
+        var deleted = compute is null ? new List<DeletedFiles.Item>() : DeletedFiles.List(store, compute, options);
+        if (asked.Count > 0 && asked[0] == DeletedName)
+        {
+            const int most = 500;
+            var entries = deleted.Take(most).Select(i => new FileEntry(i.Name, i.Size, i.Kind, i.Path, i.Hash,
+                $"Supprimé · effacé pour de bon le {DateTime.Parse(i.GoesAt, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime():dd/MM}", Deleted: true)).ToList();
+            return Make("/" + string.Join('/', blobs.Append(DeletedName)), deleted.Sum(i => i.Size), deleted.Count,
+                new List<Folder>(), entries, deleted.Skip(most).Sum(i => i.Size));
         }
 
         // A folder gone since: the deepest one that still holds something.
@@ -262,7 +278,7 @@ public static class DiskIndex
         var direct = here.Where(x => x.Parts.Length == prefix.Count + 1).OrderByDescending(x => x.File.Size).ToList();
         const int shown = 200;
         var largest = direct.Take(shown).Select(x => new FileEntry(x.Parts[^1], x.File.Size, KindOf(x.File.Path),
-            string.Join('/', x.Parts), x.File.Hash, fileMarks.TryGetValue(x.File.EntityId, out var since) ? Gone(since) : null)).ToList();
+            string.Join('/', x.Parts), x.File.Hash, fileMarks.TryGetValue(x.File.EntityId, out var since) ? Gone(since) : null) { Deleted = fileMarks.ContainsKey(x.File.EntityId) }).ToList();
         var otherFiles = direct.Skip(shown).Sum(x => x.File.Size);
         long size = here.Sum(x => x.File.Size), files = here.Count;
 
@@ -273,6 +289,10 @@ public static class DiskIndex
             size += bytes;
             files += outside.Count;
         }
+        // Not counted in the sizes: these files are already in their own folders (or outside the catalogue).
+        if (prefix.Count == 0 && deleted.Count > 0)
+            folders.Insert(0, new Folder(DeletedName, deleted.Sum(i => i.Size), deleted.Count, false, false, true,
+                Note: $"{deleted.Count} fichiers ({deleted.Sum(i => i.Size) / 1048576.0:0} Mo) à voir et récupérer avant qu'ils soient effacés"));
         return Make("/" + string.Join('/', blobs.Concat(prefix)), size, files, folders, largest, otherFiles);
     }
 
