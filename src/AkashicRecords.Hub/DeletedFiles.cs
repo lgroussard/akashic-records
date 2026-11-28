@@ -21,14 +21,15 @@ public static class DeletedFiles
 
     public static void Map(WebApplication app, HubStore store, ComputeStore compute, BlobStore blobs, HubOptions options)
     {
-        app.MapGet("/server/deleted", () => Results.Ok(List(store, compute, blobs, options)));
+        app.MapGet("/server/deleted", () => Results.Ok(List(store, compute, options)));
         app.MapPost("/server/deleted/recover", (RecoverRequest req) =>
             req.Hashes is not { Count: > 0 } ? Results.BadRequest(new { error = "hashes: at least one" })
                 : Results.Ok(Recover(store, compute, blobs, options, req.Hashes)));
     }
 
-    public static List<Item> List(HubStore store, ComputeStore compute, BlobStore blobs, HubOptions options)
+    public static List<Item> List(HubStore store, ComputeStore compute, HubOptions options)
     {
+        string PathOf(string h) => System.IO.Path.Combine(options.BlobDir, h[..2], h);
         var (fileMarks, blobMarks, grace) = BlobCleaner.Pending(options);
         var rows = store.MediaFileRows();
         // Content still named by a listing nobody deleted (the same picture under another name) does not go.
@@ -38,8 +39,8 @@ public static class DeletedFiles
         var items = new Dictionary<string, Item>(StringComparer.Ordinal);
         void Add(string hash, string? path, string? name, DateTime since)
         {
-            if (kept.Contains(hash) || !blobs.Exists(hash)) return;
-            var file = new FileInfo(blobs.PathOf(hash));
+            if (kept.Contains(hash) || !File.Exists(PathOf(hash))) return;
+            var file = new FileInfo(PathOf(hash));
             var kind = path is not null ? DiskIndex.KindOf(path) : PictureExtension(file.FullName) is not null ? "image" : "unknown";
             var item = new Item(hash, name ?? (path is null ? "Fichier sans fiche" : System.IO.Path.GetFileName(path.Replace('\\', '/'))),
                 path?.Replace('\\', '/'), kind, file.Length, since.ToString("O"), (since + grace).ToString("O"));
@@ -64,7 +65,7 @@ public static class DeletedFiles
     {
         lock (BlobCleaner.Gate) // not while a clean-up pass is deciding what to delete
         {
-            var waiting = List(store, compute, blobs, options).ToDictionary(i => i.Hash, StringComparer.Ordinal);
+            var waiting = List(store, compute, options).ToDictionary(i => i.Hash, StringComparer.Ordinal);
             var skipped = new List<string>();
             var mutations = new List<Mutation>();
             var now = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss.fffffff");

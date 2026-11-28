@@ -234,6 +234,7 @@ public partial class ServerWindow : Window
 
     internal async Task BrowseAsync(string path, bool refresh = false)
     {
+        if (path != _browsePath) { _openFile = null; _openImage = null; }
         _browsePath = path;
         if (_local)
         {
@@ -317,16 +318,13 @@ public partial class ServerWindow : Window
         }
         if (d.Catalogue && d.Path.EndsWith(DiskOutsideName))
             head.Children.Add(Text("Fichiers que le serveur garde sans fiche dans l'app : images envoyées à Agrandir, photos supprimées… Ceux que plus rien n'utilise sont effacés 30 jours après.", 12, Muted));
+        else if (d.Catalogue && d.Path.EndsWith(DiskDeletedName))
+            head.Children.Add(Text("Fichiers supprimés dans l'app que le serveur garde encore, jusqu'à la date indiquée. Clique sur un fichier pour le voir ; une image récupérée redevient une photo des Archives (album « Récupérées »).", 12, Muted));
         else if (d.Catalogue)
-        {
             head.Children.Add(Text("Les fichiers d'Akashic, rangés comme dans l'app (sur le disque, ils sont nommés par empreinte).", 12, Muted));
-            var look = new Button { Content = "Voir et récupérer les fichiers supprimés  ›", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
-            look.Click += (_, _) => OpenDeleted();
-            head.Children.Add(look);
-        }
 
-        // The graph: what fills this folder, biggest first.
-        var segments = d.Folders.Where(f => f.Size > 0).Select((f, i) => (f.Name, f.Size, Color: FolderColors[i % FolderColors.Length])).ToList();
+        // The graph: what fills this folder, biggest first (a made-up folder, such as the deleted files, is not part of it).
+        var segments = d.Folders.Where(f => f.Size > 0 && f.Note is null).Select((f, i) => (f.Name, f.Size, Color: FolderColors[i % FolderColors.Length])).ToList();
         var loose = d.Largest.Sum(f => f.Size) + d.OtherFilesBytes;
         if (d.SmallFoldersBytes + loose > 0) segments.Add(("Fichiers et petits dossiers", d.SmallFoldersBytes + loose, Faint));
         if (d.Size > 0 && segments.Count > 0)
@@ -350,11 +348,11 @@ public partial class ServerWindow : Window
             for (var i = 0; i < d.Folders.Count; i++)
             {
                 var f = d.Folders[i];
-                var color = f.Size > 0 ? FolderColors[i % FolderColors.Length] : Faint;
-                var note = f.Mount ? (_local ? "en ligne, pas sur ce PC : non mesuré" : "autre disque ou dossier système, non mesuré") : f.Denied ? (f.Size > 0 ? $"{Size(f.Size)}  ·  non lisible" : "illisible") : $"{Size(f.Size)}  ·  {f.Files:N0} fichiers";
+                var color = f.Note is not null ? Late : f.Size > 0 ? FolderColors[i % FolderColors.Length] : Faint;
+                var note = f.Note is { } made ? made : f.Mount ? (_local ? "en ligne, pas sur ce PC : non mesuré" : "autre disque ou dossier système, non mesuré") : f.Denied ? (f.Size > 0 ? $"{Size(f.Size)}  ·  non lisible" : "illisible") : $"{Size(f.Size)}  ·  {f.Files:N0} fichiers";
                 var disk = _local && parts.Length == 0 ? disks.FirstOrDefault(x => x.Name == f.Name) : default;
                 var title = disk.Name is not null ? "  " + f.Name + (disk.Label.Length > 0 ? "  " + disk.Label : "") : (f.Denied && f.Size > 0 ? "🔒  " : "📁  ") + f.Name;
-                var row = Row(color, title, note, d.Size > 0 ? (double)f.Size / d.Size : 0, clickable: f.HasChildren && !f.Mount && !f.Denied);
+                var row = Row(color, title, note, d.Size > 0 && f.Note is null ? (double)f.Size / d.Size : 0, clickable: f.HasChildren && !f.Mount && !f.Denied);
                 var target = (_browsePath == "/" ? "" : _browsePath) + "/" + f.Name;
                 if (f.HasChildren && !f.Mount && !f.Denied) row.MouseLeftButtonUp += async (_, _) => await BrowseAsync(target);
                 list.Children.Add(row);
@@ -365,7 +363,11 @@ public partial class ServerWindow : Window
         if (d.Largest.Count > 0)
         {
             var files = Card(LeftPanel, "PLUS GROS FICHIERS DE CE DOSSIER");
-            foreach (var f in d.Largest) files.Children.Add(FileRow(f));
+            foreach (var f in d.Largest)
+            {
+                files.Children.Add(FileRow(f));
+                if (FileKey(f) == _openFile) files.Children.Add(FileDetail(f));
+            }
             if (d.OtherFilesBytes > 0) files.Children.Add(Text($"+ les autres fichiers : {Size(d.OtherFilesBytes)}", 11, Faint));
         }
         Footer.Text = _local
@@ -374,6 +376,7 @@ public partial class ServerWindow : Window
     }
 
     private const string DiskOutsideName = "Fichiers du serveur hors catalogue"; // the hub's DiskIndex.OutsideName
+    private const string DiskDeletedName = "Fichiers supprimés"; // the hub's DiskIndex.DeletedName
 
     // Previews already fetched, by hash (a picture's preview never changes).
     private static readonly Dictionary<string, System.Windows.Media.Imaging.BitmapImage?> Thumbs = new();
@@ -398,11 +401,11 @@ public partial class ServerWindow : Window
         if (f.Hash is { } hash && f.Kind is "image" or "unknown" or "music") _ = LoadThumb(hash, box);
         else if (_local && f.Kind == "image" && f.Label is { } file) _ = LoadLocalThumb(file, box);
 
-        var label = _local ? f.Name : f.Label ?? (f.Hash is null ? f.Name : "Fichier du serveur (hors catalogue)");
+        var label = _local ? f.Name : f.Label ?? (f.Hash is null || f.Deleted ? f.Name : "Fichier du serveur (hors catalogue)");
         var name = label.Contains('/') ? label[(label.LastIndexOf('/') + 1)..] : label;
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = name, Foreground = Brushes.White, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
-        var where = f.Label is { } l && l.Contains('/') ? "dans Akashic : " + l[..l.LastIndexOf('/')] : f.Hash is not null ? f.Name[..12] + "…" : null;
+        var where = f.Label is { } l && l.Contains('/') && !_local ? "dans Akashic : " + l[..l.LastIndexOf('/')] : f.Hash is { Length: > 12 } h ? h[..12] + "…" : null;
         if (where is not null) text.Children.Add(new TextBlock { Text = where, Foreground = Faint, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
         // Waiting to be removed for good (the hub's clean-up), or kept for shared computing.
         if (f.Note is { } note)
@@ -411,7 +414,157 @@ public partial class ServerWindow : Window
 
         var size = new TextBlock { Text = Size(f.Size), Foreground = Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
         Grid.SetColumn(size, 2); grid.Children.Add(size);
-        return new Border { Child = grid, Padding = new Thickness(6, 3, 6, 3) };
+        // A click opens the file under its row (larger, with what can be done with it); a second click closes it.
+        var open = FileKey(f) == _openFile;
+        var row = new Border
+        {
+            Child = grid, Padding = new Thickness(6, 3, 6, 3), CornerRadius = new CornerRadius(6), Cursor = Cursors.Hand,
+            Background = open ? Track : Brushes.Transparent, ToolTip = open ? null : "Clique pour ouvrir ce fichier",
+        };
+        row.MouseLeftButtonUp += (_, _) => { _openFile = open ? null : FileKey(f); Render(); };
+        return row;
+    }
+
+    // ------------------------------------------------------------------ a file opened in the browser
+
+    private string? _openFile;                  // FileKey of the file opened under its row
+    private (string Key, ImageSource Image)? _openImage; // its picture at full size, once read
+    private static readonly string FileCache = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "akashic-server-files");
+
+    private string FileKey(HubDiskFile f) => (_local ? "pc:" : "hub:") + (f.Hash ?? f.Label ?? f.Name) + "|" + f.Label + "|" + f.Name;
+
+    // Under the file's row: the picture large (zoom with the wheel, drag to move), where it is, and what can be done
+    // with it: take a deleted picture back into the Archives, save a copy, show it in the Explorer (this PC).
+    private FrameworkElement FileDetail(HubDiskFile f)
+    {
+        var panel = new StackPanel { Margin = new Thickness(6, 2, 6, 10) };
+        var key = FileKey(f);
+        var picture = f.Kind == "image" || (f.Kind == "unknown" && f.Hash is not null);
+        if (picture)
+        {
+            var zoom = new Views.ZoomableImage { Height = Math.Max(320, ActualHeight - 260), Background = Track };
+            if (_openImage is { } had && had.Key == key) zoom.Source = had.Image;
+            else
+            {
+                if (f.Hash is { } th && Thumbs.TryGetValue(th, out var small) && small is not null) zoom.Source = small;
+                _ = LoadFullAsync(f, key, zoom);
+            }
+            panel.Children.Add(new Border { CornerRadius = new CornerRadius(6), ClipToBounds = true, Child = zoom });
+        }
+        var where = _local ? f.Label : f.Label is { } l ? "dans Akashic : " + l : f.Hash is { } hh ? "empreinte " + hh : null;
+        if (where is not null) panel.Children.Add(new TextBlock { Text = where, Foreground = Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+
+        var actions = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        Button Action(string label, Func<Task> run, string style = "Btn")
+        {
+            var b = new Button { Content = label, Style = (Style)FindResource(style), Margin = new Thickness(0, 0, 8, 0) };
+            b.Click += async (_, _) => { b.IsEnabled = false; try { await run(); } finally { b.IsEnabled = true; } };
+            actions.Children.Add(b);
+            return b;
+        }
+        if (!_local && f.Deleted && f.Hash is { } rh && picture)
+            Action("Récupérer dans Archives", () => RecoverAsync(rh), "Primary");
+        Action("Enregistrer une copie…", () => SaveCopyAsync(f));
+        if (_local && f.Label is { } path)
+            Action("Montrer dans l'Explorateur", () =>
+            {
+                System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
+                return Task.CompletedTask;
+            });
+        Action("Fermer", () => { _openFile = null; Render(); return Task.CompletedTask; }, "Flat");
+        panel.Children.Add(actions);
+        return panel;
+    }
+
+    // The picture at full size: this PC's file as it is; a server file fetched once into a temporary folder.
+    private async Task LoadFullAsync(HubDiskFile f, string key, Views.ZoomableImage zoom)
+    {
+        try
+        {
+            string? file = _local ? f.Label : null;
+            if (!_local && f.Hash is { } hash)
+            {
+                file = System.IO.Path.Combine(FileCache, hash);
+                if (!System.IO.File.Exists(file))
+                {
+                    var s = SyncService.Instance.Settings;
+                    using var hub = new HubClient(s.HubUrl, s.Token);
+                    if (!await hub.DownloadFileAsync(hash, file)) return;
+                }
+            }
+            if (file is null) return;
+            var image = await Task.Run(() =>
+            {
+                try
+                {
+                    var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                    bmp.DecodePixelWidth = 2400; // plenty for a screen, light for a 50-megapixel photo
+                    bmp.UriSource = new Uri(file);
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return bmp;
+                }
+                catch (Exception) { return null; } // a format this PC has no codec for (HEIC…): the preview stays
+            });
+            if (image is null || _openFile != key) return;
+            _openImage = (key, image);
+            zoom.ReplaceSource(image);
+        }
+        catch (Exception) { } // hub out of reach: the preview stays
+    }
+
+    private async Task SaveCopyAsync(HubDiskFile f)
+    {
+        var name = (f.Label ?? f.Name).Replace('\\', '/');
+        name = name[(name.LastIndexOf('/') + 1)..];
+        if (BlobLike(name)) name = "fichier";
+        var dialog = new Microsoft.Win32.SaveFileDialog { FileName = name, Filter = "Tous les fichiers|*.*" };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            if (_local && f.Label is { } path) System.IO.File.Copy(path, dialog.FileName, overwrite: true);
+            else if (f.Hash is { } hash)
+            {
+                var cached = System.IO.Path.Combine(FileCache, hash);
+                if (System.IO.File.Exists(cached)) System.IO.File.Copy(cached, dialog.FileName, overwrite: true);
+                else
+                {
+                    var s = SyncService.Instance.Settings;
+                    using var hub = new HubClient(s.HubUrl, s.Token);
+                    if (!await hub.DownloadFileAsync(hash, dialog.FileName)) throw new InvalidOperationException("le serveur n'a plus ce fichier");
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show(this, "La copie n'a pas pu être enregistrée : " + e.Message, "Enregistrer une copie");
+        }
+    }
+
+    private static bool BlobLike(string name) => name.Length == 64 && name.All(Uri.IsHexDigit);
+
+    // « Récupérer »: a deleted picture becomes a photo of the Archives again (the hub's DeletedFiles.Recover).
+    private async Task RecoverAsync(string hash)
+    {
+        var s = SyncService.Instance.Settings;
+        string message;
+        try
+        {
+            using var hub = new HubClient(s.HubUrl, s.Token);
+            var done = await hub.RecoverDeletedAsync(new[] { hash });
+            message = done.Recovered > 0
+                ? $"La photo est de retour dans Archives › {done.Album}. Elle arrive sur chaque appareil à sa prochaine synchro."
+                : "Pas récupérée : " + string.Join(" ; ", done.Skipped);
+            if (done.Recovered > 0) { _openFile = null; _ = SyncService.Instance.RunAsync(); }
+        }
+        catch (Exception e)
+        {
+            message = "Échec : " + e.Message;
+        }
+        MessageBox.Show(this, message, "Récupérer");
+        await BrowseAsync(_browsePath ?? "/");
     }
 
     // A picture of this PC: read from its file, small, away from the screen's thread.
@@ -587,12 +740,8 @@ public partial class ServerWindow : Window
     // ------------------------------------------------------------------ window
 
 
-    // « Fichiers supprimés »: look through them, take pictures back into the Archives (Views/DeletedFilesWindow).
-    private void OpenDeleted()
-    {
-        new Views.DeletedFilesWindow { Owner = this }.ShowDialog();
-        _ = RefreshAsync();
-    }
+    // « Fichiers supprimés »: the browser's folder of them (made up by the hub), where pictures can be taken back.
+    private async void OpenDeleted() => await BrowseAsync("/" + DiskDeletedName);
 
     // « Effacer maintenant »: the deleted files waiting on the hub go for good now, after a yes.
     private async Task CleanupNowAsync(HubCleanup pending)

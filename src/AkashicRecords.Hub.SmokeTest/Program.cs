@@ -1177,6 +1177,13 @@ await Scenario("20. Menage : un fichier que plus rien n'utilise est efface apres
     Check(deleted.TryGetValue(hPic, out var pic) && pic.GetProperty("name").GetString() == "Vacances.jpg.edit-1a2b3c4d.jpg"
           && pic.GetProperty("kind").GetString() == "image" && pic.GetProperty("goes_at").GetString() is not null && deleted.ContainsKey(hTxt),
         "Fichiers supprimes : la liste dit ce qu'etait chaque fichier et quand il part");
+    DiskIndex.Run(hub.DataDir, Path.Combine(hub.DataDir, DiskIndex.FileName));
+    var rootView = JsonDocument.Parse(await pc.Http.GetStringAsync("/server/disk?path=/blobs")).RootElement;
+    var delFolder = rootView.GetProperty("folders").EnumerateArray().FirstOrDefault(f => f.GetProperty("name").GetString() == DiskIndex.DeletedName);
+    var delView = JsonDocument.Parse(await pc.Http.GetStringAsync("/server/disk?path=" + Uri.EscapeDataString("/" + DiskIndex.DeletedName))).RootElement;
+    Check(delFolder.ValueKind == JsonValueKind.Object && delFolder.GetProperty("note").GetString() is not null
+          && delView.GetProperty("largest").EnumerateArray().Any(f => f.GetProperty("hash").GetString() == hPic && f.GetProperty("deleted").GetBoolean()),
+        "navigateur : un dossier « Fichiers supprimes » en haut du catalogue, ses fichiers marques recuperables");
     var rec = JsonDocument.Parse(await (await pc.Http.PostAsJsonAsync("/server/deleted/recover", new { hashes = new[] { hPic, hTxt } })).Content.ReadAsStringAsync()).RootElement;
     var albumId = hub.Store.FindLive("PhotoAlbum", "Name", DeletedFiles.AlbumName);
     var photoPath = hub.Store.FindLive("Photo", "AlbumId", albumId ?? "-") is { } pid ? hub.Store.Current("Photo", pid)!.Value.GetProperty("ImagePath").GetString() : null;
