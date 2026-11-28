@@ -298,7 +298,7 @@ public static class DiskIndex
         [".mp4"] = "video", [".mkv"] = "video", [".avi"] = "video", [".mov"] = "video", [".webm"] = "video",
     };
 
-    private static string KindOf(string name) => Kinds.TryGetValue(System.IO.Path.GetExtension(name), out var k) ? k : "other";
+    internal static string KindOf(string name) => Kinds.TryGetValue(System.IO.Path.GetExtension(name), out var k) ? k : "other";
 
     /// <summary>Each file's kind, and for the catalogue's blobs (hash names) what they are there.</summary>
     private static List<FileEntry> Describe(List<FileEntry> files, HubStore? store)

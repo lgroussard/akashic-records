@@ -54,7 +54,7 @@ public sealed class BlobCleaner(HubOptions options, HubStore store, ComputeStore
         lock (Gate) return RunLocked(options, store, compute, blobs, now, waitAtLeast);
     }
 
-    private static readonly object Gate = new(); // the daily pass and « Effacer maintenant » never run together
+    internal static readonly object Gate = new(); // the daily pass, recovery and « Effacer maintenant » never run together
 
     private static Report RunLocked(HubOptions options, HubStore store, ComputeStore compute, BlobStore blobs, DateTime now, TimeSpan? waitAtLeast)
     {
@@ -150,6 +150,14 @@ public sealed class BlobCleaner(HubOptions options, HubStore store, ComputeStore
         if (!File.Exists(Path.Combine(options.DataDir, "cleanup.db"))) return (new(), new(), grace);
         using var marks = OpenMarks(options);
         return (Marks(marks, "file"), Marks(marks, "blob"), grace);
+    }
+
+    /// <summary>A blob taken back (DeletedFiles.Recover): its mark goes, so nothing counts it as waiting any more.
+    /// Callers hold <see cref="Gate"/>.</summary>
+    internal static void ForgetBlob(HubOptions options, string hash)
+    {
+        using var marks = OpenMarks(options);
+        Unmark(marks, "blob", hash);
     }
 
     /// <summary>"media/archive/x.jpg.edit-1a2b3c4d.from-…jpg" → "media/archive/x.jpg" (the original's key).</summary>

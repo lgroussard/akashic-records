@@ -31,6 +31,9 @@ public sealed record HubDiskFile(string Name, long Size, string Kind = "other", 
 public sealed record HubDiskView(string State, string? At, long? Seconds, bool Refreshing, string Root, string Path, long Size, long Files,
     List<HubDiskFolder> Folders, List<HubDiskFile> Largest, long OtherFilesBytes, long SmallFoldersBytes, long SmallFolders, bool Catalogue = false);
 public sealed record HubCleanup(string RanAt, int GraceDays, int PendingFiles, long PendingBytes, string? NextAt, int DeletedFiles, int DeletedBlobs, long DeletedBytes, string? Brake);
+// The deleted files the hub still keeps (its DeletedFiles.cs), and taking pictures back into the Archives.
+public sealed record HubDeletedFile(string Hash, string Name, string? Path, string Kind, long Size, string Since, string GoesAt);
+public sealed record HubRecoverResult(int Recovered, List<string> Skipped, string Album);
 public sealed record HubServerStatus(string Version, string Host, string StartedAt, HubServerDisk? Disk, List<HubStorageKind> Storage,
     long BlobBytes, long BlobFiles, HubBackupStatus Backup, List<HubServerDevice> Devices, Dictionary<string, long> Entities, HubWork Downloads, HubWork Compute,
     HubCleanup? Cleanup = null);
@@ -135,6 +138,12 @@ public sealed class HubClient : IDisposable
         await Read<HubDiskView>(await Send(() => _http.PostAsJsonAsync("server/disk/refresh", new { }, Wire, ct)), ct);
 
     /// <summary>« Effacer maintenant »: the deleted files the hub already found unused go now (see the hub's BlobCleaner).</summary>
+    public async Task<List<HubDeletedFile>> DeletedFilesAsync(CancellationToken ct = default) =>
+        await Read<List<HubDeletedFile>>(await Send(() => _http.GetAsync("server/deleted", ct)), ct);
+
+    public async Task<HubRecoverResult> RecoverDeletedAsync(IReadOnlyCollection<string> hashes, CancellationToken ct = default) =>
+        await Read<HubRecoverResult>(await Send(() => _http.PostAsJsonAsync("server/deleted/recover", new { hashes }, Wire, ct)), ct);
+
     public async Task<HubCleanup> CleanupNowAsync(CancellationToken ct = default) =>
         await Read<HubCleanup>(await Send(() => _http.PostAsJsonAsync("server/cleanup/now", new { }, Wire, ct)), ct);
 
