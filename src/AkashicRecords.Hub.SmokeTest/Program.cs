@@ -1161,6 +1161,32 @@ await Scenario("20. Menage : un fichier que plus rien n'utilise est efface apres
     Check(!blobs.Exists(g) && hub.Store.Current("MediaFile", "fg") is null && hourLater.DeletedBlobs == 1 && hourLater.GraceDays == 30
           && blobs.Exists(b) && blobs.Exists(bEdit) && blobs.Exists(e),
         "Effacer maintenant, une heure apres : il part pour de bon, rien d'autre ne bouge");
+
+    // « Fichiers supprimés »: a deleted picture can be looked at and taken back into the Archives.
+    var jpeg = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0, 1, 1, 0, 0, 1 };
+    var hPic = (await (await pc.Http.PostAsync("/media", new ByteArrayContent(jpeg))).Content.ReadFromJsonAsync<MediaResponse>(SimDevice.Wire))!.Hash;
+    var hTxt = await Up("pas une image, supprimee aussi");
+    await pc.Http.PostAsJsonAsync("/sync/push", new PushRequest(null, new List<Mutation>
+    {
+        M("MediaFile", "fh", new { Path = "media/archive/Vacances.jpg.edit-1a2b3c4d.jpg", Hash = hPic, Size = jpeg.Length }),
+        M("MediaFile", "ft", new { Path = "media/archive/notes.jpg", Hash = hTxt, Size = 30 }),
+    }), SimDevice.Wire);
+    Run(0);
+    var deleted = JsonDocument.Parse(await pc.Http.GetStringAsync("/server/deleted")).RootElement.EnumerateArray()
+        .ToDictionary(i => i.GetProperty("hash").GetString()!, i => i);
+    Check(deleted.TryGetValue(hPic, out var pic) && pic.GetProperty("name").GetString() == "Vacances.jpg.edit-1a2b3c4d.jpg"
+          && pic.GetProperty("kind").GetString() == "image" && pic.GetProperty("goes_at").GetString() is not null && deleted.ContainsKey(hTxt),
+        "Fichiers supprimes : la liste dit ce qu'etait chaque fichier et quand il part");
+    var rec = JsonDocument.Parse(await (await pc.Http.PostAsJsonAsync("/server/deleted/recover", new { hashes = new[] { hPic, hTxt } })).Content.ReadAsStringAsync()).RootElement;
+    var albumId = hub.Store.FindLive("PhotoAlbum", "Name", DeletedFiles.AlbumName);
+    var photoPath = hub.Store.FindLive("Photo", "AlbumId", albumId ?? "-") is { } pid ? hub.Store.Current("Photo", pid)!.Value.GetProperty("ImagePath").GetString() : null;
+    Check(rec.GetProperty("recovered").GetInt32() == 1 && rec.GetProperty("skipped").GetArrayLength() == 1 && albumId is not null
+          && photoPath is not null && photoPath.StartsWith("media\\archive\\") && photoPath.EndsWith(".jpg") && hub.Store.FileHash(photoPath) == hPic,
+        "Recuperer : l'image redevient une photo des Archives (album Recuperees) ; le fichier qui n'est pas une image est refuse");
+    var after = BlobCleaner.Run(options, hub.Store, hub.Get<ComputeStore>(), blobs, DateTime.UtcNow.AddDays(40));
+    Check(blobs.Exists(hPic) && !blobs.Exists(hTxt), "le menage garde l'image recuperee, efface l'autre");
+    var deletedAfter = JsonDocument.Parse(await pc.Http.GetStringAsync("/server/deleted")).RootElement;
+    Check(deletedAfter.EnumerateArray().All(i => i.GetProperty("hash").GetString() != hPic), "l'image recuperee n'est plus dans la liste");
 });
 
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");

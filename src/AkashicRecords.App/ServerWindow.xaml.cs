@@ -141,9 +141,14 @@ public partial class ServerWindow : Window
             if (cl.Brake is not null) disk.Children.Add(Text("Ménage suspendu par sécurité : " + cl.Brake, 12, Late));
             if (cl.PendingFiles > 0)
             {
-                var now = new Button { Content = "Effacer maintenant", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+                var look = new Button { Content = "Voir et récupérer les fichiers supprimés  ›", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 4, 8, 0) };
+                look.Click += (_, _) => OpenDeleted();
+                var actions = new WrapPanel();
+                actions.Children.Add(look);
+                var now = new Button { Content = "Effacer maintenant", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 4, 0, 0) };
                 now.Click += async (_, _) => await CleanupNowAsync(cl);
-                disk.Children.Add(now);
+                actions.Children.Add(now);
+                disk.Children.Add(actions);
             }
         }
         var browse = new Button { Content = "Parcourir les dossiers  ›", Style = (Style)FindResource("Primary"), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
@@ -313,7 +318,12 @@ public partial class ServerWindow : Window
         if (d.Catalogue && d.Path.EndsWith(DiskOutsideName))
             head.Children.Add(Text("Fichiers que le serveur garde sans fiche dans l'app : images envoyées à Agrandir, photos supprimées… Ceux que plus rien n'utilise sont effacés 30 jours après.", 12, Muted));
         else if (d.Catalogue)
+        {
             head.Children.Add(Text("Les fichiers d'Akashic, rangés comme dans l'app (sur le disque, ils sont nommés par empreinte).", 12, Muted));
+            var look = new Button { Content = "Voir et récupérer les fichiers supprimés  ›", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+            look.Click += (_, _) => OpenDeleted();
+            head.Children.Add(look);
+        }
 
         // The graph: what fills this folder, biggest first.
         var segments = d.Folders.Where(f => f.Size > 0).Select((f, i) => (f.Name, f.Size, Color: FolderColors[i % FolderColors.Length])).ToList();
@@ -576,6 +586,13 @@ public partial class ServerWindow : Window
 
     // ------------------------------------------------------------------ window
 
+
+    // « Fichiers supprimés »: look through them, take pictures back into the Archives (Views/DeletedFilesWindow).
+    private void OpenDeleted()
+    {
+        new Views.DeletedFilesWindow { Owner = this }.ShowDialog();
+        _ = RefreshAsync();
+    }
 
     // « Effacer maintenant »: the deleted files waiting on the hub go for good now, after a yes.
     private async Task CleanupNowAsync(HubCleanup pending)
