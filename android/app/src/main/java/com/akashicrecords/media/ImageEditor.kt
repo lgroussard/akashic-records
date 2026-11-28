@@ -4,6 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -36,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -66,6 +72,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -127,6 +134,11 @@ fun ImageEditor(
     val strokes = remember { mutableStateListOf<ZoneStroke>() }
     var tries by remember { mutableIntStateOf(1) }
     var engine by remember { mutableStateOf("kontext") }
+    // The view's zoom (1 = whole picture) and shift: two fingers zoom and move, one finger paints (or moves when not
+    // painting). Back to the whole picture for cropping and turning.
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    fun wholeView() { zoom = 1f; pan = Offset.Zero }
 
     LaunchedEffect(currentPath) {
         val (f, bmp) = withContext(Dispatchers.IO) {
@@ -195,6 +207,7 @@ fun ImageEditor(
     fun sendToAi(kind: String) {
         if (kind == "edit" && prompt.isBlank()) { message = "Écris d'abord ce qu'il faut changer."; return }
         if (kind == "edit" && engine == "sdxl" && strokes.none { !it.hide } && zoneWords.isBlank()) { message = "RealVisXL redessine seulement une zone : peins-la ou nomme-la."; return }
+        brushing = 0
         busy = true
         message = "Envoi…"
         scope.launch {
@@ -269,28 +282,84 @@ fun ImageEditor(
                 val boxW = constraints.maxWidth.toFloat()
                 val boxH = constraints.maxHeight.toFloat()
                 val scale = min(boxW / img.width, boxH / img.height)
-                val dw = img.width * scale
-                val dh = img.height * scale
-                val ox = (boxW - dw) / 2f
-                val oy = (boxH - dh) / 2f
+                val fitW = img.width * scale
+                val fitH = img.height * scale
+                // Where the picture is drawn: fitted and centred, then zoomed around the centre and shifted.
+                val dw = fitW * zoom
+                val dh = fitH * zoom
+                val ox = (boxW - dw) / 2f + pan.x
+                val oy = (boxH - dh) / 2f + pan.y
+                // How far it may be shifted: up to its edges when it is larger than the box, not at all otherwise.
+                fun limited(p: Offset, z: Float) = Offset(
+                    p.x.coerceIn(-max(0f, (fitW * z - boxW) / 2f), max(0f, (fitW * z - boxW) / 2f)),
+                    p.y.coerceIn(-max(0f, (fitH * z - boxH) / 2f), max(0f, (fitH * z - boxH) / 2f)),
+                )
                 val touch = with(LocalDensity.current) { 32.dp.toPx() }
                 val handle = with(LocalDensity.current) { 7.dp.toPx() }
                 val line = with(LocalDensity.current) { 2.dp.toPx() }
                 val zoneColor = Color(0xFFFF3030).copy(alpha = 0.45f)
                 val hideColor = Color(0xFF14141A).copy(alpha = 0.85f) // hidden from the AI: nearly black
                 Canvas(
-                    Modifier.fillMaxSize().pointerInput(painting, ox, oy, dw, dh) {
-                        // The AI zone: painted with the finger, on the unturned picture only.
-                        if (!painting) return@pointerInput
-                        fun frac(p: Offset) = Offset(((p.x - ox) / dw).coerceIn(0f, 1f), ((p.y - oy) / dh).coerceIn(0f, 1f))
-                        detectDragGestures(
-                            onDragStart = { pos -> strokes.add(ZoneStroke(listOf(frac(pos)), brush, hide = brushing == 2)) },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                val last = strokes.removeAt(strokes.lastIndex)
-                                strokes.add(last.copy(points = last.points + frac(change.position)))
-                            },
-                        )
+                    Modifier.fillMaxSize().clipToBounds().pointerInput(painting, cropping, brushing, brush, boxW, boxH, fitW, fitH) {
+                        // Two fingers zoom and move the view; one finger paints the AI zone (on the unturned picture
+                        // only), or moves the zoomed view when not painting. Cropping has its own handles below.
+                        if (cropping) return@pointerInput
+                        val slop = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var stroke = false
+                            var moved = false
+                            var twoFingers = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                if (pressed.isEmpty()) break
+                                // Read at each event: the view changes during the gesture.
+                                fun frac(p: Offset): Offset {
+                                    val w = fitW * zoom
+                                    val h = fitH * zoom
+                                    val left = (boxW - w) / 2f + pan.x
+                                    val top = (boxH - h) / 2f + pan.y
+                                    return Offset(((p.x - left) / w).coerceIn(0f, 1f), ((p.y - top) / h).coerceIn(0f, 1f))
+                                }
+                                if (pressed.size >= 2) {
+                                    // A second finger: the stroke the first one began was not meant, it goes.
+                                    if (stroke) { strokes.removeAt(strokes.lastIndex); stroke = false }
+                                    twoFingers = true
+                                    val centre = event.calculateCentroid() - Offset(boxW / 2f, boxH / 2f)
+                                    val z = (zoom * event.calculateZoom()).coerceIn(1f, 8f)
+                                    // The point under the fingers stays under them, then follows them.
+                                    val p = centre - (centre - pan) * (z / zoom) + event.calculatePan()
+                                    zoom = z
+                                    pan = limited(p, z)
+                                    event.changes.forEach { it.consume() }
+                                } else if (!twoFingers) {
+                                    val change = pressed[0]
+                                    if (!moved && (change.position - down.position).getDistance() > slop) moved = true
+                                    if (moved && painting) {
+                                        if (!stroke) {
+                                            strokes.add(ZoneStroke(listOf(frac(down.position)), brush, hide = brushing == 2))
+                                            stroke = true
+                                        }
+                                        val last = strokes.removeAt(strokes.lastIndex)
+                                        strokes.add(last.copy(points = last.points + frac(change.position)))
+                                        change.consume()
+                                    } else if (moved && zoom > 1f) {
+                                        pan = limited(pan + (change.position - change.previousPosition), zoom)
+                                        change.consume()
+                                    }
+                                }
+                            }
+                            // A tap while painting leaves a dot.
+                            if (painting && !moved && !twoFingers) {
+                                val w = fitW * zoom
+                                val h = fitH * zoom
+                                val left = (boxW - w) / 2f + pan.x
+                                val top = (boxH - h) / 2f + pan.y
+                                val f = Offset(((down.position.x - left) / w).coerceIn(0f, 1f), ((down.position.y - top) / h).coerceIn(0f, 1f))
+                                strokes.add(ZoneStroke(listOf(f), brush, hide = brushing == 2))
+                            }
+                        }
                     }.pointerInput(cropping, ox, oy, dw, dh) {
                         if (!cropping) return@pointerInput
                         var grab = -1 // 0 TL, 1 TR, 2 BR, 3 BL, 4 inside (move)
@@ -368,30 +437,44 @@ fun ImageEditor(
 
             // Bottom bars: turning and cropping, then the two sliders; or, in « IA » mode, the AI request.
             if (aiMode) Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 8.dp, vertical = 4.dp)) {
+                if (painting) {
+                    // Painting: only the brush, so the picture gets the screen (two fingers zoom in on it).
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { brushing = 0 }) { Text("✓ Terminé", color = Palette.Accent) }
+                        TextButton(enabled = strokes.any { it.hide == (brushing == 2) }, onClick = { strokes.removeAt(strokes.indexOfLast { it.hide == (brushing == 2) }) }) { Text("Annuler le trait") }
+                        if (brushing == 1) TextButton(enabled = strokes.any { !it.hide }, onClick = { strokes.removeAll { !it.hide } }) { Text("Effacer la zone") }
+                        else TextButton(enabled = strokes.any { it.hide }, onClick = { strokes.removeAll { it.hide } }) { Text("Tout montrer") }
+                        TextButton(enabled = zoom > 1f, onClick = { wholeView() }) { Text("Image entière") }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Pinceau", fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.width(72.dp))
+                        Slider(
+                            value = brush, onValueChange = { brush = it }, valueRange = 0.01f..0.2f,
+                            colors = SliderDefaults.colors(thumbColor = Palette.Accent, activeTrackColor = Palette.Accent, inactiveTrackColor = Palette.Surface3),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Text(
+                        if (brushing == 2) "Noircis ce que l'IA ne doit pas voir. Deux doigts pour zoomer et te déplacer."
+                        else "Peins la zone à changer. Deux doigts pour zoomer et te déplacer.",
+                        fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                } else {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(enabled = !busy, onClick = { aiMode = false; brushing = 0 }) { Text("← Retouches") }
-                    TextButton(enabled = !busy && turns == 0, onClick = { brushing = if (brushing == 1) 0 else 1; cropping = false }) {
-                        Text(if (brushing == 1) "✓ Peindre la zone" else "Peindre la zone", color = if (brushing == 1) Palette.Accent else Palette.Text)
+                    TextButton(enabled = !busy && turns == 0, onClick = { brushing = 1; cropping = false }) {
+                        Text(if (strokes.any { !it.hide }) "Peindre la zone ✓" else "Peindre la zone")
                     }
-                    TextButton(enabled = !busy && strokes.any { !it.hide }, onClick = { strokes.removeAll { !it.hide } }) { Text("Effacer la zone") }
-                    TextButton(enabled = !busy && turns == 0, onClick = { brushing = if (brushing == 2) 0 else 2; cropping = false }) {
-                        Text(if (brushing == 2) "✓ Cacher à l'IA" else "Cacher à l'IA", color = if (brushing == 2) Palette.Accent else Palette.Text)
+                    TextButton(enabled = !busy && turns == 0, onClick = { brushing = 2; cropping = false }) {
+                        Text(if (strokes.any { it.hide }) "Cacher à l'IA ✓" else "Cacher à l'IA")
                     }
-                    TextButton(enabled = !busy && strokes.any { it.hide }, onClick = { strokes.removeAll { it.hide } }) { Text("Tout montrer") }
                     TextButton(enabled = !busy && shown != null, onClick = { sendToAi("restore") }) { Text("Restaurer") }
+                    if (zoom > 1f) TextButton(onClick = { wholeView() }) { Text("Image entière") }
                 }
-                if (brushing == 2 || strokes.any { it.hide }) Text(
+                if (strokes.any { it.hide }) Text(
                     "Les parties noircies sont cachées à l'IA : elle ne voit que le reste, et elles reviennent telles quelles.",
                     fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 8.dp),
                 )
-                if (painting) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pinceau", fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.width(84.dp))
-                    Slider(
-                        value = brush, onValueChange = { brush = it }, valueRange = 0.01f..0.2f,
-                        colors = SliderDefaults.colors(thumbColor = Palette.Accent, activeTrackColor = Palette.Accent, inactiveTrackColor = Palette.Surface3),
-                        modifier = Modifier.weight(1f),
-                    )
-                }
                 OutlinedTextField(
                     prompt, { prompt = it }, enabled = !busy, minLines = 2, maxLines = 3,
                     label = { Text("Ce qu'il faut changer, précisément (l'IA ne voit pas ta peinture)") },
@@ -409,8 +492,9 @@ fun ImageEditor(
                     for (n in listOf(1, 2, 4)) TextButton(enabled = !busy, onClick = { tries = n }) {
                         Text(if (tries == n) "✓$n" else "$n", color = if (tries == n) Palette.Accent else Palette.Text)
                     }
-                    TextButton(enabled = !busy, onClick = { engine = if (engine == "kontext") "sdxl" else "kontext" }) {
-                        Text(if (engine == "kontext") "Moteur : FLUX Kontext" else "Moteur : RealVisXL (zone)")
+                    // A tap goes to the next engine: FLUX Kontext → RealVisXL → Qwen Image 2.1.
+                    TextButton(enabled = !busy, onClick = { engine = when (engine) { "kontext" -> "sdxl"; "sdxl" -> "qwen"; else -> "kontext" } }) {
+                        Text(when (engine) { "sdxl" -> "Moteur : RealVisXL (zone)"; "qwen" -> "Moteur : Qwen Image 2.1"; else -> "Moteur : FLUX Kontext" })
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -418,18 +502,19 @@ fun ImageEditor(
                     Text("Effacer d'abord la zone", fontSize = 13.sp, color = Palette.Text, modifier = Modifier.weight(1f))
                     TextButton(enabled = !busy && shown != null, onClick = { sendToAi("edit") }) { Text("Envoyer à l'IA") }
                 }
+                }
             } else Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     if (aiAvailable) TextButton(enabled = shown != null && !busy, onClick = { aiMode = true; cropping = false }) { Text("IA") }
                     // A turn drops the AI zone: it is painted on the stored picture's orientation.
-                    TextButton(enabled = shown != null && !busy, onClick = { crop = crop.turnedLeft(); turns = (turns + 3) % 4; strokes.clear() }) { Text("⟲", fontSize = 20.sp) }
-                    TextButton(enabled = shown != null && !busy, onClick = { crop = crop.turnedRight(); turns = (turns + 1) % 4; strokes.clear() }) { Text("⟳", fontSize = 20.sp) }
-                    TextButton(enabled = shown != null && !busy, onClick = { cropping = !cropping }) {
+                    TextButton(enabled = shown != null && !busy, onClick = { crop = crop.turnedLeft(); turns = (turns + 3) % 4; strokes.clear(); wholeView() }) { Text("⟲", fontSize = 20.sp) }
+                    TextButton(enabled = shown != null && !busy, onClick = { crop = crop.turnedRight(); turns = (turns + 1) % 4; strokes.clear(); wholeView() }) { Text("⟳", fontSize = 20.sp) }
+                    TextButton(enabled = shown != null && !busy, onClick = { cropping = !cropping; wholeView() }) {
                         Text(if (cropping) "✓ Recadrer" else "Recadrer", color = if (cropping) Palette.Accent else Palette.Text)
                     }
                     TextButton(enabled = !crop.full && !busy, onClick = { crop = FULL }) { Text("Sans recadrage") }
                     TextButton(enabled = !busy, onClick = {
-                        turns = 0; crop = FULL; contrast = 0f; saturation = 0f; cropping = false
+                        turns = 0; crop = FULL; contrast = 0f; saturation = 0f; cropping = false; wholeView()
                     }) { Text("Réinitialiser") }
                 }
                 AdjustRow("Contraste", contrast, enabled = shown != null && !busy) { contrast = it }
