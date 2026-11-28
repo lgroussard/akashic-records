@@ -139,17 +139,17 @@ public partial class ServerWindow : Window
                 : "Aucun fichier supprimé en attente.";
             disk.Children.Add(Text(line, 12, Muted));
             if (cl.Brake is not null) disk.Children.Add(Text("Ménage suspendu par sécurité : " + cl.Brake, 12, Late));
+            var look = new Button { Content = "Voir les fichiers non reliés  ›", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 4, 8, 0) };
+            look.Click += (_, _) => OpenDeleted();
+            var actions = new WrapPanel();
+            actions.Children.Add(look);
             if (cl.PendingFiles > 0)
             {
-                var look = new Button { Content = "Voir et récupérer les fichiers supprimés  ›", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 4, 8, 0) };
-                look.Click += (_, _) => OpenDeleted();
-                var actions = new WrapPanel();
-                actions.Children.Add(look);
                 var now = new Button { Content = "Effacer maintenant", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 4, 0, 0) };
                 now.Click += async (_, _) => await CleanupNowAsync(cl);
                 actions.Children.Add(now);
-                disk.Children.Add(actions);
             }
+            disk.Children.Add(actions);
         }
         var browse = new Button { Content = "Parcourir les dossiers  ›", Style = (Style)FindResource("Primary"), Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
         browse.Click += async (_, _) => await BrowseAsync("/");
@@ -319,7 +319,7 @@ public partial class ServerWindow : Window
         if (d.Catalogue && d.Path.EndsWith(DiskOutsideName))
             head.Children.Add(Text("Fichiers que le serveur garde sans fiche dans l'app : images envoyées à Agrandir, photos supprimées… Ceux que plus rien n'utilise sont effacés 30 jours après.", 12, Muted));
         else if (d.Catalogue && d.Path.EndsWith(DiskDeletedName))
-            head.Children.Add(Text("Fichiers supprimés dans l'app que le serveur garde encore, jusqu'à la date indiquée. Clique sur un fichier pour le voir ; une image récupérée redevient une photo des Archives (album « Récupérées »).", 12, Muted));
+            head.Children.Add(Text("Fichiers que rien ne relie dans l'app : supprimés (gardés jusqu'à la date indiquée) ou envoyés sans jamais être rangés. Clique sur un fichier pour le voir ; une image reliée redevient une photo des Archives (album « Récupérées »).", 12, Muted));
         else if (d.Catalogue)
             head.Children.Add(Text("Les fichiers d'Akashic, rangés comme dans l'app (sur le disque, ils sont nommés par empreinte).", 12, Muted));
 
@@ -376,7 +376,7 @@ public partial class ServerWindow : Window
     }
 
     private const string DiskOutsideName = "Fichiers du serveur hors catalogue"; // the hub's DiskIndex.OutsideName
-    private const string DiskDeletedName = "Fichiers supprimés"; // the hub's DiskIndex.DeletedName
+    private const string DiskDeletedName = "Fichiers non reliés"; // the hub's DiskIndex.DeletedName
 
     // Previews already fetched, by hash (a picture's preview never changes).
     private static readonly Dictionary<string, System.Windows.Media.Imaging.BitmapImage?> Thumbs = new();
@@ -409,7 +409,7 @@ public partial class ServerWindow : Window
         if (where is not null) text.Children.Add(new TextBlock { Text = where, Foreground = Faint, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
         // Waiting to be removed for good (the hub's clean-up), or kept for shared computing.
         if (f.Note is { } note)
-            text.Children.Add(new TextBlock { Text = note, Foreground = note.StartsWith("Supprimé") ? Late : Muted, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+            text.Children.Add(new TextBlock { Text = note, Foreground = note.StartsWith("Non relié") ? Late : Muted, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(text, 1); grid.Children.Add(text);
 
         var size = new TextBlock { Text = Size(f.Size), Foreground = Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
@@ -463,7 +463,7 @@ public partial class ServerWindow : Window
             return b;
         }
         if (!_local && f.Deleted && f.Hash is { } rh && picture)
-            Action("Récupérer dans Archives", () => RecoverAsync(rh), "Primary");
+            Action("Relier aux Archives", () => RecoverAsync(rh), "Primary");
         Action("Enregistrer une copie…", () => SaveCopyAsync(f));
         if (_local && f.Label is { } path)
             Action("Montrer dans l'Explorateur", () =>

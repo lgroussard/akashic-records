@@ -69,6 +69,13 @@ class HubClient(hubUrl: String, private val token: String? = null) {
 
     fun refreshServerDisk(): JSONObject = call("POST", "/server/disk/refresh", JSONObject())
 
+    /** « Effacer maintenant »: the deleted files the daily pass found unused at least an hour ago go now (BlobCleaner.cs). */
+    fun cleanupNow(): JSONObject = call("POST", "/server/cleanup/now", JSONObject())
+
+    /** Deleted pictures taken back: each becomes an Archives photo again, album « Récupérées » (the hub's DeletedFiles.cs). */
+    fun recoverDeleted(hashes: List<String>): JSONObject =
+        call("POST", "/server/deleted/recover", JSONObject().put("hashes", org.json.JSONArray(hashes)))
+
     fun compute(): JSONObject = call("GET", "/compute", null)
 
     /** Asks for an image already sent with [uploadStream] to be upscaled with [model]. */

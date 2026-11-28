@@ -52,6 +52,9 @@ object HubPhotos {
     /** The hub's preview of a picture, from the cache or fetched now; null offline or when the hub has none. */
     fun thumb(context: Context, hash: String): File? = fetch(context, "$hash/thumb", File(cacheDir(context), "t-$hash.jpg"))
 
+    /** A file of the hub by its hash (the Serveur browser), from the cache or fetched now; null offline. */
+    fun blob(context: Context, hash: String): File? = fetch(context, hash, File(cacheDir(context), "o-$hash"))
+
     /** The whole picture: the kept file when there is one, else the cache, else the hub. */
     fun original(context: Context, photo: Photo, hash: String?): File? {
         MediaFiles.resolve(context, photo.ImagePath)?.takeIf { it.isFile }?.let { return it }

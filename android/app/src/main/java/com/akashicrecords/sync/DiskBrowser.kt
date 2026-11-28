@@ -89,6 +89,7 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
         }.onSuccess { view = it; error = null; if (it.optString("path") != p) onPath(it.optString("path")) }
             .onFailure { error = "Serveur injoignable : ${it.message}" }
     }
+    var openFile by remember(path) { mutableStateOf<String?>(null) }
     LaunchedEffect(path, access) { load(path) }
     // This phone being measured: the count, every second, then the result.
     var count by remember { mutableStateOf(0L) }
@@ -163,7 +164,9 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
                         val t = v.optLong("disk_total"); val fr = v.optLong("disk_free")
                         if (t > 0) Text("Stockage : ${size(t - fr)} utilisés sur ${size(t)} · ${size(fr)} libres", fontSize = 12.sp, color = if (fr < t / 10) BrowseWarn else Palette.TextMuted)
                     }
-                    if (v.optBoolean("catalogue") && v.optString("path").endsWith("hors catalogue"))
+                    if (v.optBoolean("catalogue") && v.optString("path").endsWith(DELETED_FOLDER))
+                        Text("Fichiers que rien ne relie dans l'app : supprimés (gardés jusqu'à la date indiquée) ou envoyés sans jamais être rangés. Touche un fichier pour le voir ; une image reliée redevient une photo des Archives (album « Récupérées »).", fontSize = 12.sp, color = Palette.TextMuted)
+                    else if (v.optBoolean("catalogue") && v.optString("path").endsWith("hors catalogue"))
                         Text("Fichiers que le serveur garde sans fiche dans l'app. Ceux que plus rien n'utilise sont effacés 30 jours après.", fontSize = 12.sp, color = Palette.TextMuted)
                     else if (v.optBoolean("catalogue"))
                         Text("Les fichiers d'Akashic, rangés comme dans l'app.", fontSize = 12.sp, color = Palette.TextMuted)
@@ -172,7 +175,7 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
                     if (total > 0) Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(16.dp).clip(RoundedCornerShape(4.dp)).background(Palette.Surface1)) {
                         folders.forEachIndexed { i, f ->
                             val s = f.optLong("size")
-                            if (s > 0) Box(Modifier.weight(s.toFloat()).fillMaxHeight().background(folderColors[i % folderColors.size]))
+                            if (s > 0 && f.str("note") == null) Box(Modifier.weight(s.toFloat()).fillMaxHeight().background(folderColors[i % folderColors.size]))
                         }
                         if (loose > 0) Box(Modifier.weight(loose.toFloat()).fillMaxHeight().background(Palette.TextFaint))
                     }
@@ -189,11 +192,13 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
                         val mount = f.optBoolean("mount")
                         val denied = f.optBoolean("denied")
                         val open = f.optBoolean("has_children") && !mount && !denied
-                        val note = when { mount -> "autre disque, non mesuré"; denied -> if (s > 0) size(s) + " · non lisible" else "illisible"; else -> size(s) }
+                        // A folder made up by the hub (the deleted files): its note instead of a share of the folder.
+                        val made = f.str("note")
+                        val note = when { made != null -> made; mount -> "autre disque, non mesuré"; denied -> if (s > 0) size(s) + " · non lisible" else "illisible"; else -> size(s) }
                         val target = (if (path == "/") "" else path) + "/" + f.optString("name")
                         BrowseRow(
-                            color = if (s > 0) folderColors[i % folderColors.size] else Palette.TextFaint,
-                            name = f.optString("name"), value = note, share = if (total > 0) s.toFloat() / total else 0f,
+                            color = if (made != null) Color(0xFFFBBF24) else if (s > 0) folderColors[i % folderColors.size] else Palette.TextFaint,
+                            name = f.optString("name"), value = note, share = if (total > 0 && made == null) s.toFloat() / total else 0f,
                             onClick = if (open) ({ onPath(target) }) else null,
                         )
                     }
@@ -203,7 +208,10 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
 
                 if (largest.isNotEmpty()) Card("PLUS GROS FICHIERS") {
                     largest.forEach { f ->
-                        FileRow(f, local = phone)
+                        // A tap opens the file under its row (larger, with what can be done with it); a second tap closes it.
+                        val key = f.optString("hash") + "|" + f.optString("label") + "|" + f.optString("name")
+                        FileRow(f, local = phone, open = openFile == key, onClick = { openFile = if (openFile == key) null else key })
+                        if (openFile == key) FileDetail(f, local = phone, onRecovered = { openFile = null; scope.launch { load(path) } }, onClose = { openFile = null })
                     }
                     val other = v.optLong("other_files_bytes")
                     if (other > 0) Text("+ les autres fichiers : ${size(other)}", fontSize = 11.sp, color = Palette.TextFaint)
@@ -244,12 +252,16 @@ private fun iconOf(kind: String) = when (kind) {
 // A file: its preview (pictures and album covers of the catalogue, from the hub) or an icon, what it is (its name in
 // Akashic for a blob named by its hash), where it is in Akashic, its size.
 @Composable
-private fun FileRow(f: JSONObject, local: Boolean = false) {
+private fun FileRow(f: JSONObject, local: Boolean = false, open: Boolean = false, onClick: () -> Unit = {}) {
     val context = LocalContext.current
     val kind = f.optString("kind", "other")
     val hash = f.str("hash")
-    val label = f.str("label") ?: if (hash == null) f.optString("name") else "Fichier du serveur (hors catalogue)"
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    val label = f.str("label") ?: if (hash == null || f.optBoolean("deleted")) f.optString("name") else "Fichier du serveur (hors catalogue)"
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (open) Palette.Surface1 else Color.Transparent)
+            .clickable(onClick = onClick).padding(vertical = 5.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Surface1), contentAlignment = Alignment.Center) {
             Text(iconOf(kind), fontSize = 18.sp)
             if (hash != null && kind in setOf("image", "unknown", "music")) {
@@ -277,10 +289,65 @@ private fun FileRow(f: JSONObject, local: Boolean = false) {
             if (where != null) Text(where, fontSize = 11.sp, color = Palette.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Waiting to be removed for good (the hub's clean-up), or kept for shared computing.
             f.str("note")?.let { note ->
-                Text(note, fontSize = 11.sp, color = if (note.startsWith("Supprimé")) Color(0xFFFBBF24) else Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(note, fontSize = 11.sp, color = if (note.startsWith("Non relié")) Color(0xFFFBBF24) else Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.width(8.dp))
         Text(size(f.optLong("size")), fontSize = 12.sp, color = Palette.TextMuted)
+    }
+}
+
+/** The hub's made-up folder of the files nothing uses (DiskIndex.DeletedName): "/Fichiers non reliés" leads straight to it. */
+internal const val DELETED_FOLDER = "Fichiers non reliés"
+
+// Under a file's row once tapped: the picture large and zoomable (pinch, double tap), where it is, and for a deleted
+// picture of the server « Récupérer dans Archives » (it becomes a photo again, album « Récupérées »). Nothing else
+// is changed from here.
+@Composable
+private fun FileDetail(f: JSONObject, local: Boolean, onRecovered: () -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val kind = f.optString("kind", "other")
+    val hash = f.str("hash")
+    val label = f.str("label")
+    val picture = kind == "image" || (kind == "unknown" && hash != null)
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 10.dp)) {
+        if (picture) {
+            val key = "server:" + (hash ?: label)
+            com.akashicrecords.media.ZoomableFileImage(
+                key, com.akashicrecords.media.rememberZoomState(key),
+                Modifier.fillMaxWidth().height(380.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Surface1),
+            ) {
+                withContext(Dispatchers.IO) {
+                    if (local) label?.let { java.io.File(it) }
+                    else hash?.let { com.akashicrecords.archives.HubPhotos.blob(context, it) }
+                }
+            }
+        }
+        val where = if (local) label else label?.let { "dans Akashic : $it" } ?: hash?.let { "empreinte $it" }
+        where?.let { Text(it, fontSize = 11.sp, color = Palette.TextFaint, modifier = Modifier.padding(top = 6.dp)) }
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!local && f.optBoolean("deleted") && picture && hash != null)
+                androidx.compose.material3.Button(enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        val creds = SyncService.credentials(context)
+                        val message = runCatching {
+                            withContext(Dispatchers.IO) { HubClient(creds!!.first, creds.second).recoverDeleted(listOf(hash)) }
+                        }.fold(
+                            onSuccess = { r ->
+                                if (r.optInt("recovered") > 0) "Photo de retour dans Archives › ${r.optString("album")} (à la prochaine synchro)."
+                                else "Pas récupérée : " + (r.optJSONArray("skipped")?.let { a -> (0 until a.length()).joinToString(" ; ") { a.getString(it) } } ?: "")
+                            },
+                            onFailure = { "Échec : ${it.message}" },
+                        )
+                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                        busy = false
+                        if (message.startsWith("Photo")) { SyncService.requestSoon(context); onRecovered() }
+                    }
+                }) { Text("Relier aux Archives") }
+            TextButton(onClick = onClose) { Text("Fermer") }
+        }
     }
 }

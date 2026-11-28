@@ -1124,10 +1124,10 @@ await Scenario("20. Menage : un fichier que plus rien n'utilise est efface apres
     DiskIndex.Run(hub.DataDir, Path.Combine(hub.DataDir, DiskIndex.FileName));
     JsonElement Disk(string p) => JsonDocument.Parse(pc.Http.GetStringAsync("/server/disk?path=" + Uri.EscapeDataString(p)).Result).RootElement;
     var archiveFiles = Disk("/blobs/media/archive").GetProperty("largest").EnumerateArray().ToDictionary(f => f.GetProperty("name").GetString()!, f => f);
-    Check(archiveFiles["c.jpg"].GetProperty("note").GetString()!.StartsWith("Supprimé") && archiveFiles["a.jpg"].GetProperty("note").ValueKind == JsonValueKind.Null,
+    Check(archiveFiles["c.jpg"].GetProperty("note").GetString()!.StartsWith("Non relié") && archiveFiles["a.jpg"].GetProperty("note").ValueKind == JsonValueKind.Null,
         "navigateur : la photo sans fiche est marquee « Supprime · efface pour de bon le ... »");
     var outsideView = Disk("/blobs/" + DiskIndex.OutsideName).GetProperty("largest").EnumerateArray().ToDictionary(f => f.GetProperty("hash").GetString()!, f => f);
-    Check(outsideView[d].GetProperty("note").GetString()!.StartsWith("Supprimé") && outsideView[e].GetProperty("note").GetString()!.StartsWith("Dans Agrandir")
+    Check(outsideView[d].GetProperty("note").GetString()!.StartsWith("Non relié") && outsideView[e].GetProperty("note").GetString()!.StartsWith("Dans Agrandir")
           && outsideView[e].GetProperty("label").GetString() == "x.jpg",
         "hors catalogue : chaque fichier dit s'il sert encore (Agrandir des images) ou quand il part");
 
@@ -1190,6 +1190,13 @@ await Scenario("20. Menage : un fichier que plus rien n'utilise est efface apres
     Check(rec.GetProperty("recovered").GetInt32() == 1 && rec.GetProperty("skipped").GetArrayLength() == 1 && albumId is not null
           && photoPath is not null && photoPath.StartsWith("media\\archive\\") && photoPath.EndsWith(".jpg") && hub.Store.FileHash(photoPath) == hPic,
         "Recuperer : l'image redevient une photo des Archives (album Recuperees) ; le fichier qui n'est pas une image est refuse");
+    // A file the clean-up has not seen yet (sent, never put anywhere) can be linked too.
+    var jpeg2 = jpeg.Concat(new byte[] { 1, 2, 3 }).ToArray();
+    var hNew = (await (await pc.Http.PostAsync("/media", new ByteArrayContent(jpeg2))).Content.ReadFromJsonAsync<MediaResponse>(SimDevice.Wire))!.Hash;
+    var unseen = JsonDocument.Parse(await pc.Http.GetStringAsync("/server/deleted")).RootElement.EnumerateArray().FirstOrDefault(i => i.GetProperty("hash").GetString() == hNew);
+    var rec2 = JsonDocument.Parse(await (await pc.Http.PostAsJsonAsync("/server/deleted/recover", new { hashes = new[] { hNew } })).Content.ReadAsStringAsync()).RootElement;
+    Check(unseen.ValueKind == JsonValueKind.Object && unseen.GetProperty("goes_at").ValueKind == JsonValueKind.Null && rec2.GetProperty("recovered").GetInt32() == 1,
+        "un fichier que le menage n'a pas encore vu est liste (sans date) et se relie aux Archives");
     var after = BlobCleaner.Run(options, hub.Store, hub.Get<ComputeStore>(), blobs, DateTime.UtcNow.AddDays(40));
     Check(blobs.Exists(hPic) && !blobs.Exists(hTxt), "le menage garde l'image recuperee, efface l'autre");
     var deletedAfter = JsonDocument.Parse(await pc.Http.GetStringAsync("/server/deleted")).RootElement;

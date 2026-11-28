@@ -64,15 +64,8 @@ public sealed class BlobCleaner(HubOptions options, HubStore store, ComputeStore
         string? brake = null;
 
         // ---- 1. Listed files nothing names any more.
-        var referenced = store.ReferencedPaths();
+        var (referenced, InUse) = InUseCheck(store);
         var rows = store.MediaFileRows();
-        // An edited picture keeps every version of itself (« Revenir à l'original », « Annuler la dernière étape »).
-        var editRoots = referenced.Where(k => k.Contains(".edit-")).Select(RootOf).ToHashSet(StringComparer.Ordinal);
-        bool InUse(HubStore.MediaFileRow r)
-        {
-            var key = HubStore.PathKey(r.Path);
-            return referenced.Contains(key) || editRoots.Contains(RootOf(key));
-        }
         var unusedRows = rows.Where(r => !InUse(r)).ToList();
         if (referenced.Count == 0 && rows.Count > 0) { brake = "aucune fiche ne nomme de fichier"; unusedRows.Clear(); }
         else if (unusedRows.Count > 50 && unusedRows.Count * 2 > rows.Count) { brake = $"{unusedRows.Count} fichiers sur {rows.Count} d'un coup"; unusedRows.Clear(); }
@@ -150,6 +143,19 @@ public sealed class BlobCleaner(HubOptions options, HubStore store, ComputeStore
         if (!File.Exists(Path.Combine(options.DataDir, "cleanup.db"))) return (new(), new(), grace);
         using var marks = OpenMarks(options);
         return (Marks(marks, "file"), Marks(marks, "blob"), grace);
+    }
+
+    /// <summary>Whether a listed file is still used: a live row names it, or it is a version of an edited picture
+    /// (« Revenir à l'original », « Annuler la dernière étape » keep every version). Also the referenced paths.</summary>
+    internal static (HashSet<string> Referenced, Func<HubStore.MediaFileRow, bool> InUse) InUseCheck(HubStore store)
+    {
+        var referenced = store.ReferencedPaths();
+        var editRoots = referenced.Where(k => k.Contains(".edit-")).Select(RootOf).ToHashSet(StringComparer.Ordinal);
+        return (referenced, r =>
+        {
+            var key = HubStore.PathKey(r.Path);
+            return referenced.Contains(key) || editRoots.Contains(RootOf(key));
+        });
     }
 
     /// <summary>A blob taken back (DeletedFiles.Recover): its mark goes, so nothing counts it as waiting any more.

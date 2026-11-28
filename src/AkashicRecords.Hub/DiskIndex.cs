@@ -218,9 +218,10 @@ public static class DiskIndex
     /// </summary>
     public const string OutsideName = "Fichiers du serveur hors catalogue";
 
-    /// <summary>A folder made up at the top of the catalogue: every file deleted in the apps that the hub still keeps
-    /// (DeletedFiles.cs), wherever it was, to look through and take back. Its files are also in their own folders.</summary>
-    public const string DeletedName = "Fichiers supprimés";
+    /// <summary>A folder made up at the top of the catalogue: every file that nothing in the app uses (deleted in the
+    /// apps, or sent and never put anywhere), whether the clean-up has seen it yet or not (DeletedFiles.cs), to look
+    /// through and link to the Archives. Its files are also in their own folders.</summary>
+    public const string DeletedName = "Fichiers non reliés";
 
     private static View CatalogueView(JsonObject doc, bool refreshing, string root, string[] blobs, List<string> asked, JsonObject blobsNode,
         HubStore store, ComputeStore? compute, HubOptions options)
@@ -228,7 +229,6 @@ public static class DiskIndex
         static string[] Parts(string p) => p.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         var all = store.MediaFileRows();
         var (fileMarks, blobMarks, grace) = BlobCleaner.Pending(options);
-        string Gone(DateTime since) => $"Supprimé · effacé pour de bon le {(since + grace).ToLocalTime():dd/MM}";
         bool Under(string[] parts, List<string> prefix) =>
             parts.Length > prefix.Count && prefix.Select((s, i) => string.Equals(parts[i], s, StringComparison.OrdinalIgnoreCase)).All(x => x);
         View Make(string path, long size, long files, List<Folder> folders, List<FileEntry> largest, long otherFiles) =>
@@ -238,6 +238,12 @@ public static class DiskIndex
         // The blobs no listed file names: what the hub keeps for itself (shared computing) or for nothing any more.
         var listed = all.Select(r => r.Hash).ToHashSet(StringComparer.Ordinal);
         var outside = BlobFilesOn(options.BlobDir).Where(b => !listed.Contains(b.Hash)).ToList();
+        // What nothing in the app uses: can be linked to the Archives (DeletedFiles.Recover).
+        var deleted = compute is null ? new List<DeletedFiles.Item>() : DeletedFiles.List(store, compute, options);
+        var loose = deleted.ToDictionary(i => i.Hash, StringComparer.Ordinal);
+        string LooseNote(DeletedFiles.Item i) => i.GoesAt is { } goes
+            ? $"Non relié · effacé pour de bon le {DateTime.Parse(goes, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime():dd/MM}"
+            : "Non relié · pas encore vu par le ménage";
         if (asked.Count > 0 && asked[0] == OutsideName)
         {
             var jobs = compute?.Jobs(1000) ?? new List<ComputeJob>();
@@ -251,17 +257,15 @@ public static class DiskIndex
             var entries = outside.OrderByDescending(b => b.Size).Take(300).Select(b => new FileEntry(
                 b.Hash, b.Size, "unknown", names.GetValueOrDefault(b.Hash) ?? "Fichier sans fiche", b.Hash,
                 inUse.Contains(b.Hash) ? "Dans Agrandir des images : gardé"
-                : blobMarks.TryGetValue(b.Hash, out var since) ? Gone(since)
-                : "Pas encore vu par le ménage (il passe une fois par jour)") { Deleted = blobMarks.ContainsKey(b.Hash) && !inUse.Contains(b.Hash) }).ToList();
+                : loose.TryGetValue(b.Hash, out var item) ? LooseNote(item)
+                : "Pas encore vu par le ménage (il passe une fois par jour)") { Deleted = loose.ContainsKey(b.Hash) }).ToList();
             return Make("/" + string.Join('/', blobs.Append(OutsideName)), outside.Sum(b => b.Size), outside.Count,
                 new List<Folder>(), entries, outside.Skip(300).Sum(b => b.Size));
         }
-        var deleted = compute is null ? new List<DeletedFiles.Item>() : DeletedFiles.List(store, compute, options);
         if (asked.Count > 0 && asked[0] == DeletedName)
         {
             const int most = 500;
-            var entries = deleted.Take(most).Select(i => new FileEntry(i.Name, i.Size, i.Kind, i.Path, i.Hash,
-                $"Supprimé · effacé pour de bon le {DateTime.Parse(i.GoesAt, null, System.Globalization.DateTimeStyles.RoundtripKind).ToLocalTime():dd/MM}", Deleted: true)).ToList();
+            var entries = deleted.Take(most).Select(i => new FileEntry(i.Name, i.Size, i.Kind, i.Path, i.Hash, LooseNote(i), Deleted: true)).ToList();
             return Make("/" + string.Join('/', blobs.Append(DeletedName)), deleted.Sum(i => i.Size), deleted.Count,
                 new List<Folder>(), entries, deleted.Skip(most).Sum(i => i.Size));
         }
@@ -278,7 +282,7 @@ public static class DiskIndex
         var direct = here.Where(x => x.Parts.Length == prefix.Count + 1).OrderByDescending(x => x.File.Size).ToList();
         const int shown = 200;
         var largest = direct.Take(shown).Select(x => new FileEntry(x.Parts[^1], x.File.Size, KindOf(x.File.Path),
-            string.Join('/', x.Parts), x.File.Hash, fileMarks.TryGetValue(x.File.EntityId, out var since) ? Gone(since) : null) { Deleted = fileMarks.ContainsKey(x.File.EntityId) }).ToList();
+            string.Join('/', x.Parts), x.File.Hash, loose.TryGetValue(x.File.Hash, out var item) ? LooseNote(item) : null) { Deleted = loose.ContainsKey(x.File.Hash) }).ToList();
         var otherFiles = direct.Skip(shown).Sum(x => x.File.Size);
         long size = here.Sum(x => x.File.Size), files = here.Count;
 
@@ -292,11 +296,11 @@ public static class DiskIndex
         // Not counted in the sizes: these files are already in their own folders (or outside the catalogue).
         if (prefix.Count == 0 && deleted.Count > 0)
             folders.Insert(0, new Folder(DeletedName, deleted.Sum(i => i.Size), deleted.Count, false, false, true,
-                Note: $"{deleted.Count} fichiers ({deleted.Sum(i => i.Size) / 1048576.0:0} Mo) à voir et récupérer avant qu'ils soient effacés"));
+                Note: $"{deleted.Count} fichiers ({deleted.Sum(i => i.Size) / 1048576.0:0} Mo) reliés à rien : à voir et à relier aux Archives"));
         return Make("/" + string.Join('/', blobs.Concat(prefix)), size, files, folders, largest, otherFiles);
     }
 
-    private static List<(string Hash, long Size)> BlobFilesOn(string dir)
+    internal static List<(string Hash, long Size)> BlobFilesOn(string dir)
     {
         var list = new List<(string, long)>();
         if (!Directory.Exists(dir)) return list;
