@@ -15,7 +15,9 @@ public static class DeletedFiles
 {
     public const string AlbumName = "Récupérées";
 
-    public sealed record Item(string Hash, string Name, string? Path, string Kind, long Size, string Since, string GoesAt);
+    /// <summary>Since/GoesAt: when the clean-up first found it unused, and when it goes; null while the daily pass has
+    /// not seen it yet.</summary>
+    public sealed record Item(string Hash, string Name, string? Path, string Kind, long Size, string? Since, string? GoesAt);
     public sealed record RecoverRequest(List<string>? Hashes);
     public sealed record RecoverResult(int Recovered, List<string> Skipped, string Album);
 
@@ -32,33 +34,41 @@ public static class DeletedFiles
         string PathOf(string h) => System.IO.Path.Combine(options.BlobDir, h[..2], h);
         var (fileMarks, blobMarks, grace) = BlobCleaner.Pending(options);
         var rows = store.MediaFileRows();
-        // Content still named by a listing nobody deleted (the same picture under another name) does not go.
-        var kept = rows.Where(r => !fileMarks.ContainsKey(r.EntityId)).Select(r => r.Hash).ToHashSet(StringComparer.Ordinal);
+        var (_, inUse) = BlobCleaner.InUseCheck(store);
+        // Content a live row still uses (the same picture under another name too), or shared computing, is not loose.
+        var kept = rows.Where(inUse).Select(r => r.Hash).ToHashSet(StringComparer.Ordinal);
         kept.UnionWith(compute.ReferencedHashes());
 
         var items = new Dictionary<string, Item>(StringComparer.Ordinal);
-        void Add(string hash, string? path, string? name, DateTime since)
+        void Add(string hash, string? path, string? name, DateTime? since)
         {
             if (kept.Contains(hash) || !File.Exists(PathOf(hash))) return;
             var file = new FileInfo(PathOf(hash));
             var kind = path is not null ? DiskIndex.KindOf(path) : PictureExtension(file.FullName) is not null ? "image" : "unknown";
             var item = new Item(hash, name ?? (path is null ? "Fichier sans fiche" : System.IO.Path.GetFileName(path.Replace('\\', '/'))),
-                path?.Replace('\\', '/'), kind, file.Length, since.ToString("O"), (since + grace).ToString("O"));
+                path?.Replace('\\', '/'), kind, file.Length, since?.ToString("O"), since is { } s ? (s + grace).ToString("O") : null);
             // The same content listed twice: the earliest mark is when it goes.
-            if (!items.TryGetValue(hash, out var had) || string.CompareOrdinal(item.Since, had.Since) < 0) items[hash] = item;
+            if (!items.TryGetValue(hash, out var had) || (item.Since is not null && (had.Since is null || string.CompareOrdinal(item.Since, had.Since) < 0)))
+                items[hash] = item;
         }
 
-        foreach (var r in rows)
-            if (fileMarks.TryGetValue(r.EntityId, out var since)) Add(r.Hash, r.Path, null, since);
+        // Listed files nothing uses any more (deleted in the apps), seen by the clean-up or not yet.
+        foreach (var r in rows.Where(r => !inUse(r)))
+            Add(r.Hash, r.Path, null, fileMarks.TryGetValue(r.EntityId, out var since) ? since : null);
+        // Files on the disk that no listing names (sent but never put anywhere, results of shared computing gone…).
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var j in compute.Jobs(1000))
         {
             names.TryAdd(j.InputHash, j.InputName);
             if (j.ResultHash is { } rh) names.TryAdd(rh, j.ResultName ?? "Résultat de " + j.InputName);
         }
-        foreach (var (hash, since) in blobMarks)
-            if (!items.ContainsKey(hash)) Add(hash, null, names.GetValueOrDefault(hash), since);
-        return items.Values.OrderByDescending(i => i.Since, StringComparer.Ordinal).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var listed = rows.Select(r => r.Hash).ToHashSet(StringComparer.Ordinal);
+        foreach (var (hash, _) in DiskIndex.BlobFilesOn(options.BlobDir))
+            if (!listed.Contains(hash) && !items.ContainsKey(hash))
+                Add(hash, null, names.GetValueOrDefault(hash), blobMarks.TryGetValue(hash, out var since) ? since : null);
+        // The ones going soonest first, then those the clean-up has not seen yet.
+        return items.Values.OrderBy(i => i.GoesAt is null).ThenBy(i => i.GoesAt, StringComparer.Ordinal)
+            .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public static RecoverResult Recover(HubStore store, ComputeStore compute, BlobStore blobs, HubOptions options, List<string> hashes)

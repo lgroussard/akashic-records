@@ -26,13 +26,36 @@ param(
     [string]$DriveDir,
     [switch]$NoDrive,
     [switch]$SkipApk,
-    [switch]$SkipData
+    [switch]$SkipData,
+    [switch]$AllowPartial  # build the APK even from a tree missing commits of dev (not recommended)
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = $PSScriptRoot
 $android = Join-Path $repo 'android'
 $desktopOut = Join-Path $repo 'src\AkashicRecords.App\bin\Debug\net8.0-windows'
+
+# ---- Never an APK missing someone's work --------------------------------------
+# There is only one APK on the phone and on Drive: built from a tree that lacks commits of dev (published, or
+# merged into the local dev of the main checkout but not pushed yet), it silently removes them from the phone.
+# So the tree built must hold both origin/dev and the local dev; and the local dev must be pushed.
+if (-not $SkipApk -and -not $AllowPartial) {
+    $null = git -C $repo fetch -q origin 2>$null
+    $missing = @()
+    foreach ($ref in 'origin/dev', 'dev') {
+        git -C $repo rev-parse -q --verify $ref *> $null
+        if ($LASTEXITCODE -ne 0) { continue }
+        git -C $repo merge-base --is-ancestor $ref HEAD
+        if ($LASTEXITCODE -ne 0) { $missing += $ref }
+    }
+    $unpushed = @(git -C $repo log --oneline origin/dev..dev 2>$null)
+    if ($missing.Count -gt 0 -or $unpushed.Count -gt 0) {
+        if ($missing.Count -gt 0) { Write-Host "Ce dossier n'a pas tout : il manque des commits de $($missing -join ' et '). Fusionne-les d'abord (git merge origin/dev / dev)." -ForegroundColor Red }
+        if ($unpushed.Count -gt 0) { Write-Host "Le dev local a $($unpushed.Count) commits pas encore publies : git push origin dev d'abord, sinon la prochaine APK faite ailleurs les perdra." -ForegroundColor Red }
+        Write-Host "APK non construite (-AllowPartial pour passer outre, a eviter)." -ForegroundColor Red
+        exit 1
+    }
+}
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 

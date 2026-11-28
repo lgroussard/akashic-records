@@ -73,6 +73,7 @@ fun ServerScreen(onClose: () -> Unit) {
     var status by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var readAt by remember { mutableStateOf<Instant?>(null) }
+    var askWipe by remember { mutableStateOf<JSONObject?>(null) } // « Effacer maintenant » waiting for a yes
 
     suspend fun refresh() {
         val creds = SyncService.credentials(context)
@@ -132,6 +133,44 @@ fun ServerScreen(onClose: () -> Unit) {
                         fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(bottom = 12.dp),
                     )
                     cl.str("brake")?.let { Text("Ménage suspendu par sécurité : $it", fontSize = 12.sp, color = Late, modifier = Modifier.padding(bottom = 12.dp)) }
+                    Row(Modifier.padding(bottom = 12.dp)) {
+                        androidx.compose.material3.OutlinedButton(onClick = { browsing = "/$DELETED_FOLDER" }) { Text("Fichiers non reliés  ›") }
+                        if (pending > 0) {
+                            Spacer(Modifier.width(8.dp))
+                            androidx.compose.material3.OutlinedButton(onClick = { askWipe = cl }) { Text("Effacer maintenant") }
+                        }
+                    }
+                }
+                askWipe?.let { cl ->
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { askWipe = null },
+                        title = { Text("Effacer maintenant") },
+                        text = {
+                            Text(
+                                "Effacer pour de bon ${cl.optInt("pending_files")} fichiers supprimés (${size(cl.optLong("pending_bytes"))}) du serveur ?\n\n" +
+                                    "Ils ne pourront plus être récupérés : la copie du disque externe les perd aussi la nuit suivante. " +
+                                    "Ceux supprimés depuis moins d'une heure attendent le passage suivant.",
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                askWipe = null
+                                scope.launch {
+                                    val creds = SyncService.credentials(context) ?: return@launch
+                                    val message = runCatching { withContext(Dispatchers.IO) { HubClient(creds.first, creds.second).cleanupNow() } }.fold(
+                                        onSuccess = { r ->
+                                            r.str("brake")?.let { "Rien n'a été effacé : ménage suspendu par sécurité ($it)." }
+                                                ?: "${r.optInt("deleted_blobs")} fichiers effacés (${size(r.optLong("deleted_bytes"))} libérés)."
+                                        },
+                                        onFailure = { "Échec : ${it.message}" },
+                                    )
+                                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                                    refresh()
+                                }
+                            }) { Text("Effacer pour de bon", color = Warn) }
+                        },
+                        dismissButton = { TextButton(onClick = { askWipe = null }) { Text("Annuler") } },
+                    )
                 }
                 BackupCard(s.getJSONObject("backup"))
                 DevicesCard(s.getJSONArray("devices"))
