@@ -446,7 +446,10 @@ fun TicketsHub(db: AkashicDatabase, onClose: () -> Unit, openCurrent: Boolean = 
                 }
             }
         }
-        viewing?.let { (list, i) -> TicketViewer(db, list, i, onClose = { viewing = null }, onChanged = { version++ }) }
+        // Keyed on what is asked for: another ticket tapped on the widget while one is open opens that one.
+        viewing?.let { (list, i) ->
+            key(list.map { it.Id }, i) { TicketViewer(db, list, i, onClose = { viewing = null }, onChanged = { version++ }) }
+        }
         adding?.let { items -> AttachTicketsSheet(db, items) { saved -> adding = null; if (saved) version++ } }
     }
 }

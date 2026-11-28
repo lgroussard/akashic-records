@@ -14,19 +14,30 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
+import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import androidx.compose.ui.graphics.Color
 import com.akashicrecords.Launch
 import com.akashicrecords.calendar.TicketColor
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.Ticket
+import com.akashicrecords.tickets.ticketDay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -34,10 +45,12 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-// The next ticket, only when it matters: from an hour before its time until half an hour after (the inspector comes
-// after the departure, as in TicketStore.currentIndex). The rest of the time the widget stays a faint, empty frame.
-// Tickets without a time never show. It changes on its own: an alarm is armed for the next moment it has to (a ticket
-// coming into or out of its window), re-armed on every render; edits, syncs and the 15-min reminder work refresh it too.
+// The tickets of the day, one row each, a tap on a row opens that ticket full screen. Which day: today, as long as
+// one of its tickets is still to come (a timed one stays until half an hour after its time, the inspector comes after
+// the departure, as in TicketStore.currentIndex; one without a time stays all day); otherwise the next day that has
+// tickets. The ticket leaving within the hour is lit up. No ticket ahead: a faint, empty frame.
+// It changes on its own: an alarm is armed for the next moment it has to (a ticket lit up or dropped, midnight),
+// re-armed on every render; edits, syncs and the 15-min reminder work refresh it too.
 object NextTicket {
     const val BEFORE_MINUTES = 60L
     const val AFTER_MINUTES = 30L
@@ -48,15 +61,21 @@ object NextTicket {
         return day.atTime(h, t.Minute ?: 0)
     }
 
-    // The ticket to show now (null = none), and when that changes next (null = never, as things stand).
-    suspend fun state(db: AkashicDatabase, now: LocalDateTime = LocalDateTime.now()): Pair<Pair<Ticket, LocalDateTime>?, LocalDateTime?> {
-        val timed = db.ticketDao().from(now.minusMinutes(AFTER_MINUTES).toLocalDate().toString())
-            .mapNotNull { t -> startOf(t)?.let { t to it } }
-            .sortedBy { it.second }
-        val shown = timed.firstOrNull { (_, at) -> !now.isBefore(at.minusMinutes(BEFORE_MINUTES)) && now.isBefore(at.plusMinutes(AFTER_MINUTES)) }
-        val next = timed.flatMap { (_, at) -> listOf(at.minusMinutes(BEFORE_MINUTES), at.plusMinutes(AFTER_MINUTES)) }
-            .filter { it.isAfter(now) }.minOrNull()
-        return shown to next
+    data class Row(val ticket: Ticket, val at: LocalDateTime?, val soon: Boolean)
+    data class State(val day: LocalDate?, val rows: List<Row>, val next: LocalDateTime?)
+
+    suspend fun state(db: AkashicDatabase, now: LocalDateTime = LocalDateTime.now()): State {
+        val ahead = db.ticketDao().from(now.minusMinutes(AFTER_MINUTES).toLocalDate().toString())
+            .map { t -> t to startOf(t) }
+            .filter { (t, at) -> if (at != null) now.isBefore(at.plusMinutes(AFTER_MINUTES)) else t.Date >= now.toLocalDate().toString() }
+        val day = ahead.minOfOrNull { it.first.Date }
+        val rows = ahead.filter { it.first.Date == day }
+            .sortedWith(compareBy({ it.second == null }, { it.second }))
+            .map { (t, at) -> Row(t, at, at != null && !now.isBefore(at.minusMinutes(BEFORE_MINUTES))) }
+        val changes = ahead.flatMap { (_, at) -> listOfNotNull(at?.minusMinutes(BEFORE_MINUTES), at?.plusMinutes(AFTER_MINUTES)) } +
+            now.toLocalDate().plusDays(1).atStartOfDay()
+        val next = if (ahead.isEmpty()) null else changes.filter { it.isAfter(now) }.minOrNull()
+        return State(day?.let { runCatching { LocalDate.parse(it) }.getOrNull() }, rows, next)
     }
 
     // Exact when Android lets the app (USE_EXACT_ALARM, declared for this), else as close as it allows.
@@ -78,19 +97,17 @@ object NextTicket {
         runCatching { GlanceAppWidgetManager(context).getGlanceIds(TicketWidget::class.java).isNotEmpty() }.getOrDefault(false)
 }
 
-data class TicketData(val ticket: Ticket?, val at: LocalDateTime?)
-
-class TicketWidget : AkashicWidget<TicketData>() {
-    override suspend fun load(context: Context, shift: Int): TicketData {
-        val (shown, next) = runCatching { NextTicket.state(AkashicDatabase.get(context)) }.getOrDefault(null to null)
-        NextTicket.arm(context.applicationContext, next)
-        return TicketData(shown?.first, shown?.second)
+class TicketWidget : AkashicWidget<NextTicket.State>() {
+    override suspend fun load(context: Context, shift: Int): NextTicket.State {
+        val s = runCatching { NextTicket.state(AkashicDatabase.get(context)) }.getOrDefault(NextTicket.State(null, emptyList(), null))
+        NextTicket.arm(context.applicationContext, s.next)
+        return s
     }
 
     @Composable
-    override fun Content(context: Context, data: TicketData) {
-        val t = data.ticket
-        if (t == null) {
+    override fun Content(context: Context, data: NextTicket.State) {
+        val day = data.day
+        if (day == null || data.rows.isEmpty()) {
             // Empty: a barely-there frame, tapping it opens the list of tickets.
             Box(
                 GlanceModifier.fillMaxSize().clickable(actionStartActivity(W.open(context, Launch.TICKETS))),
@@ -100,15 +117,48 @@ class TicketWidget : AkashicWidget<TicketData>() {
             }
             return
         }
-        val open = W.open(context, Launch.TICKETS).putExtra(Launch.EXTRA_ITEM, t.Id)
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(open))) {
-            Text("🎫 BILLET · ${t.timeText}", style = TextStyle(color = ColorProvider(TicketColor), fontSize = 12.sp, fontWeight = FontWeight.Bold))
+        WidgetCard {
+            Text(
+                "🎫 BILLETS · " + ticketDay(day).uppercase(),
+                style = TextStyle(color = ColorProvider(TicketColor), fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                modifier = GlanceModifier.clickable(actionStartActivity(W.open(context, Launch.TICKETS))),
+            )
             Spacer(GlanceModifier.height(4.dp))
-            Text(t.Title, style = TextStyle(color = W.text, fontSize = 16.sp, fontWeight = FontWeight.Bold), maxLines = 2)
-            if (t.EventTitle.isNotBlank()) Text(t.EventTitle, style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1)
-            Spacer(GlanceModifier.height(4.dp))
-            Text("Toucher pour l'afficher", style = TextStyle(color = W.faint, fontSize = 11.sp))
+            LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
+                items(data.rows, itemId = { it.ticket.Id.toLong() }) { row -> TicketRow(context, row) }
+            }
         }
+    }
+
+    @Composable
+    private fun TicketRow(context: Context, row: NextTicket.Row) {
+        val t = row.ticket
+        val open = W.open(context, Launch.TICKETS).putExtra(Launch.EXTRA_ITEM, t.Id)
+        Column(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Row(
+                GlanceModifier.fillMaxWidth().cornerRadius(10.dp)
+                    .background(if (row.soon) SOON_BG else ROW_BG)
+                    .clickable(actionStartActivity(open)).padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(GlanceModifier.defaultWeight()) {
+                    Text(t.Title, style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    if (t.EventTitle.isNotBlank()) Text(t.EventTitle, style = TextStyle(color = W.muted, fontSize = 11.sp), maxLines = 1)
+                }
+                if (t.timeText.isNotEmpty()) {
+                    Spacer(GlanceModifier.width(8.dp))
+                    Text(
+                        t.timeText,
+                        style = TextStyle(color = if (row.soon) ColorProvider(TicketColor) else W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+        }
+    }
+
+    private companion object {
+        val ROW_BG = ColorProvider(Color(0x14FFFFFF))
+        val SOON_BG = ColorProvider(Color(0x332DD4BF))
     }
 }
 
