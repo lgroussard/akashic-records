@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,6 +26,7 @@ import kotlinx.coroutines.withContext
  * process lives, and a few seconds after a new file: [SlotObjects] sends the files waiting on disk and refreshes the
  * list of what the hub holds, then the usual engine syncs the slot database's rows through [CacheClient] (sealed).
  * The default root's sync stays off in a slot: its database is not open in this process.
+ * A slot whose store was removed from the hub ([SlotSpace.hubGone]) has no sync at all: it lives on this phone only.
  */
 object SlotSync {
     private const val INTERVAL_MS = 30_000L
@@ -32,6 +35,7 @@ object SlotSync {
     private var loop: Job? = null
     private var soon: Job? = null
     @Volatile private var hub: CacheClient? = null
+    @Volatile private var halted = false
 
     /** The slot's store on the hub, or null (not paired, or not started). */
     fun client(): CacheClient? = hub
@@ -40,19 +44,28 @@ object SlotSync {
     @Volatile var lastError: String? = null
         private set
 
+    /** The slot's store link with this phone's pairing, even when its store is gone (« Détruire »); null when not paired. */
+    @Volatile var client: CacheClient? = null
+        private set
+
+    /** The store was removed from the hub while open here (another device's « Détruire »): the app restarts on the slot,
+     *  whose entry then drops this copy (SlotSpace.checkStore). */
+    private val _storeGone = MutableStateFlow(false)
+    val storeGone: StateFlow<Boolean> = _storeGone
+
     /** Starts the loop (once). Without a pairing the slot's hub-only files are simply unavailable. */
     @Synchronized
     fun start(context: Context) {
         val app = context.applicationContext
         val k = ProfileSlot.key() ?: return
         if (loop != null) return
-        val p = app.getSharedPreferences("sync", Context.MODE_PRIVATE)
-        val url = p.getString("hubUrl", "").orEmpty()
-        val token = p.getString("token", "").orEmpty()
-        val client = if (url.isNotEmpty() && token.isNotEmpty()) CacheClient(url, token, k.cacheKeys, "Téléphone ${Build.MODEL}") else null
-        hub = client
-        SlotObjects.configure(app, client)
-        if (client == null) return
+        val c = pairedClient(app, k)
+        client = c
+        // A store removed from the hub never opens again for these keys: nothing is sent any more.
+        val active = if (c != null && !SlotSpace.hubGone(app)) c else null
+        hub = active
+        SlotObjects.configure(app, active)
+        if (active == null) return
         SlotObjects.pendingAdded = { requestSoon(app) }
         loop = scope.launch {
             while (true) {
@@ -60,6 +73,14 @@ object SlotSync {
                 delay(INTERVAL_MS)
             }
         }
+    }
+
+    /** The slot's store with this phone's pairing (prefs "sync"), or null when not paired. */
+    fun pairedClient(context: Context, k: ProfileSlotKey): CacheClient? {
+        val p = context.applicationContext.getSharedPreferences("sync", Context.MODE_PRIVATE)
+        val url = p.getString("hubUrl", "").orEmpty()
+        val token = p.getString("token", "").orEmpty()
+        return if (url.isNotEmpty() && token.isNotEmpty()) CacheClient(url, token, k.cacheKeys, "Téléphone ${Build.MODEL}") else null
     }
 
     /** One pass a few seconds from now (repeated requests collapse). */
@@ -70,15 +91,29 @@ object SlotSync {
         soon = scope.launch { delay(3_000); runOnce(app) }
     }
 
+    /** Stops every pass, waiting for the one running (before « Détruire » deletes the slot's files). */
+    suspend fun halt() {
+        halted = true
+        mutex.lock()
+    }
+
+    /** After [halt], when nothing was deleted after all (hub unreachable): passes go on. */
+    fun resume() {
+        if (!halted) return
+        halted = false
+        mutex.unlock()
+    }
+
     suspend fun runOnce(context: Context) {
         val client = hub ?: return
-        if (mutex.isLocked) return
+        if (halted || mutex.isLocked) return
+        var gone = false
         mutex.withLock {
             val app = context.applicationContext
             try {
                 withContext(Dispatchers.Main) { com.akashicrecords.journaux.PendingEdits.flushAll() }
                 val files = SlotObjects.runPass()
-                files.error?.let { throw HubException(it) }
+                files.error?.let { throw HubException(it, if (files.gone) 410 else null) }
                 val db = AkashicDatabase.get(app).openHelper.writableDatabase
                 val rows = SyncEngine(db, client, AkashicCatalog.tables).run()
                 if (rows.received > 0) {
@@ -88,11 +123,16 @@ object SlotSync {
                 lastError = null
             } catch (e: HubException) {
                 lastError = e.message
+                gone = CacheClient.isGone(e)
             } catch (e: SyncSafetyException) {
                 lastError = e.message
             } catch (e: Exception) {
                 lastError = e.javaClass.simpleName
             }
+        }
+        if (gone && !halted) {
+            halted = true // once is enough: the restart follows
+            _storeGone.value = true
         }
     }
 }

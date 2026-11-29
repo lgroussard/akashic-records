@@ -41,7 +41,9 @@ public sealed class SyncService
             if (Settings.IsPaired)
                 _slotHub = new CacheClient(Settings.HubUrl, Settings.Token, slot.CacheKeys,
                     Settings.DeviceName.Length > 0 ? Settings.DeviceName : Environment.MachineName);
-            SlotObjects.Configure(_slotHub);
+            // A store removed from the hub never opens again for these keys: the slot then lives on this disk only.
+            _slotHubGone = SlotSpace.HubGone;
+            SlotObjects.Configure(_slotHubGone ? null : _slotHub);
             // A new file waits on disk only until the next pass: one a few seconds after it was written.
             _soon = new Timer(_ => System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => RunAsync()));
             SlotObjects.PendingAdded += () => _soon.Change(TimeSpan.FromSeconds(3), Timeout.InfiniteTimeSpan);
@@ -49,6 +51,36 @@ public sealed class SyncService
     }
 
     private readonly Timer? _soon;
+    private readonly bool _slotHubGone;
+    private bool _halted;
+
+    /// <summary>In a slot: its store's link (null when not paired), for « Détruire ».</summary>
+    public CacheClient? SlotHub => _slotHub;
+
+    /// <summary>In a slot: the hub removed its store (SlotSpace.HubGone); nothing is sent any more.</summary>
+    public bool SlotHubGone => _slotHubGone;
+
+    /// <summary>In a slot: the hub answered, during a pass, that the slot's store was removed (from another device).
+    /// The main window restarts on the slot, whose entry then drops this copy (ProfileSlotSession.CheckStore).</summary>
+    public event Action? SlotStoreGone;
+
+    /// <summary>Stops every pass for good, waiting for the one running (before the slot's files are deleted).</summary>
+    public async Task HaltAsync()
+    {
+        _halted = true;
+        _timer?.Stop();
+        _soon?.Change(Timeout.Infinite, Timeout.Infinite);
+        await _gate.WaitAsync(); // held: no pass starts after this
+    }
+
+    /// <summary>After <see cref="HaltAsync"/>, when nothing was deleted after all (hub unreachable): passes go on.</summary>
+    public void Resume()
+    {
+        if (!_halted) return;
+        _halted = false;
+        _gate.Release();
+        _timer?.Start();
+    }
 
     public SyncSettings Settings { get; private set; }
     public DateTime? LastSuccess { get; private set; }
@@ -154,16 +186,17 @@ public sealed class SyncService
     /// </summary>
     private async Task<SyncReport?> RunSlotAsync()
     {
-        if (_slotHub is not { } hub) return null;
+        if (_slotHub is not { } hub || _slotHubGone || _halted) return null;
         if (!await _gate.WaitAsync(0)) return null;
         SyncReport? report = null;
+        var gone = false;
         try
         {
             try { BeforeSync?.Invoke(); } catch { /* a view that cannot save must not stop the sync */ }
             report = await Task.Run(async () =>
             {
                 var files = await SlotObjects.RunPassAsync();
-                if (files.Error is not null) throw new HubException(files.Error);
+                if (files.Error is not null) throw new HubException(files.Error, files.Gone ? System.Net.HttpStatusCode.Gone : null);
                 var rows = await new SyncEngine(_dbPath, hub, AkashicCatalog.Tables).RunAsync();
                 if (rows.Inserted + rows.Updated + rows.Deleted > 0) await SlotObjects.RunPassAsync();
                 return rows;
@@ -175,6 +208,7 @@ public sealed class SyncService
         catch (Exception ex) when (ex is HubException or SyncSafetyException)
         {
             LastError = ex.Message;
+            gone = CacheClient.IsGone(ex);
         }
         catch (Exception ex)
         {
@@ -185,13 +219,20 @@ public sealed class SyncService
             _gate.Release();
         }
         StateChanged?.Invoke();
+        if (gone)
+        {
+            if (_halted) return null; // this device's own « Détruire » is under way
+            _halted = true; // once is enough: the restart follows
+            SlotStoreGone?.Invoke();
+            return null;
+        }
         if (report is not null && report.Inserted + report.Updated + report.Deleted > 0) DataChanged?.Invoke(report);
         // Requests the phone left in the slot's store (AI edits, ×4): done here when this computer can.
         if (report is not null) _ = SlotCompute.Instance.PollAsync(hub);
         return report;
     }
 
-    /// <summary>Rows changed here by work done in the background (a result put in place): open views reload, as
+    /// <summary>Rows changed here outside the views (a result put in place, items removed in « Espace »): open views reload, as
     /// after a sync. UI thread.</summary>
     public void NotifyLocalChange() => DataChanged?.Invoke(new SyncReport { Updated = 1 });
 

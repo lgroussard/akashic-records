@@ -53,6 +53,34 @@ internal static class ProfileSlotSession
         AkashicRecords.Sync.SyncDatabase.RawKeyHex = key.DbKeyHex;
     }
 
+    /// <summary>True when, at this entry, the slot's store was found removed from another device and this copy went
+    /// (SlotSpace.CheckStoreAsync): the main window says so once, inside the slot.</summary>
+    public static bool StartedAfresh { get; private set; }
+
+    /// <summary>
+    /// In a slot, once the previous process is gone and before any data is opened: a store removed on the hub (the other
+    /// device's « Détruire ») takes this copy with it. A few seconds at most; the hub unreachable, nothing happens.
+    /// </summary>
+    public static void CheckStore()
+    {
+        if (AppPaths.Slot is not { } slot) return;
+        var settings = AkashicRecords.Sync.SyncSettings.Load(Path.Combine(AppPaths.Base, "config", "sync.json"));
+        if (!settings.IsPaired) return;
+        try
+        {
+            using var client = new AkashicRecords.Sync.CacheClient(settings.HubUrl, settings.Token, slot.CacheKeys, Environment.MachineName);
+            StartedAfresh = Task.Run(() => SlotSpace.CheckStoreAsync(client)).GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException or UnauthorizedAccessException)
+        {
+            // Left as it is: the next entry asks again.
+        }
+    }
+
+    /// <summary>A slot folder that « Détruire » could not delete entirely while this process had it open: tried again
+    /// as the process ends.</summary>
+    public static string? WipeOnExit { get; set; }
+
     /// <summary>Starts the next process (on the slot, or on the default root when null). The caller then exits.</summary>
     public static void Launch(ProfileSlotKey? key)
     {

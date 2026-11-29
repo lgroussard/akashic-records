@@ -222,6 +222,15 @@ public partial class MainWindow : Window
                 UpdateSectionContent();
             }
         };
+        if (AppPaths.InSlot)
+        {
+            // Removed from the hub by the other device while open here: restarted on the slot, whose entry drops this copy.
+            Sync.SyncService.Instance.SlotStoreGone += () => Dispatcher.InvokeAsync(() => RestartInto(AppPaths.Slot));
+            if (ProfileSlotSession.StartedAfresh)
+                Dispatcher.InvokeAsync(() => MessageBox.Show(this,
+                    "Ce profil a été effacé depuis un autre appareil : il repart vide ici, sur cet ordinateur seulement.",
+                    "Profil", MessageBoxButton.OK, MessageBoxImage.Information), DispatcherPriority.ApplicationIdle);
+        }
         if (!App.Headless)
         {
             Sync.SyncService.Instance.Start();

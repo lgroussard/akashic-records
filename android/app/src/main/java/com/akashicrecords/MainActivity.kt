@@ -83,7 +83,15 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(ProfileSlotSession.EXTRA_RESTART)
             lifecycleScope.launch {
                 ProfileSlotSession.receive(applicationContext)?.let { ProfileSlot.enter(applicationContext, it) }
+                // Before the slot's data is open: a store removed from the hub by the other device takes this copy along.
+                val afresh = ProfileSlot.active && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { com.akashicrecords.slot.SlotSpace.checkStore(applicationContext) }.getOrDefault(false)
+                }
                 start(null)
+                if (afresh) android.widget.Toast.makeText(
+                    this@MainActivity, "Ce profil a été effacé depuis un autre appareil : il repart vide ici, sur ce téléphone seulement.",
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
             }
             return
         }
@@ -106,6 +114,12 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.akashicrecords.slot.SlotIntake.retryPending(applicationContext) }
             // The slot's own rows and files, with its keyed store on the hub (files are kept there only).
             com.akashicrecords.slot.SlotSync.start(applicationContext)
+            // Removed from the hub by the other device while open here: restarted on the slot, whose entry drops this copy.
+            lifecycleScope.launch {
+                com.akashicrecords.slot.SlotSync.storeGone.collect { gone ->
+                    if (gone) ProfileSlot.key()?.let { ProfileSlotSession.restart(this@MainActivity, it) }
+                }
+            }
         }
         // A deep link or a share while in a profile slot belongs to the default data: opened there.
         if (ProfileSlot.active && forwardsOut(intent)) {

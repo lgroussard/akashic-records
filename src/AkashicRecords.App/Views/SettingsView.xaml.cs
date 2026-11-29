@@ -125,11 +125,19 @@ public partial class SettingsView : Window
         if (AppPaths.InSlot)
         {
             SyncBlock.Visibility = Visibility.Collapsed;
+            SlotBlock.Visibility = Visibility.Visible;
             return;
         }
         SyncHubInput.Text = Sync.SyncService.Instance.Settings.HubUrl;
         Sync.SyncService.Instance.StateChanged += RefreshSyncStatus;
         RefreshSyncStatus();
+    }
+
+    // « Espace » (slot only): sizes, deletions, cache; « Détruire » ends the slot, back to the default root.
+    private void SlotSpaceButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (!AppPaths.InSlot) return;
+        if (SlotSpaceWindow.Open(this)) ProfileSlotRequested?.Invoke(null);
     }
 
     // --- Synchronisation with the hub (see Sync.SyncService) -----------------------------------

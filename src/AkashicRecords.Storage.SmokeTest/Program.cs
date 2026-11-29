@@ -506,6 +506,66 @@ try
     await cache.DeleteAsync(jobName);
     Check((await SealedJobs.ListAsync(cache)).Count == 0, "jobs: deleted once done");
 
+    // « Espace » (SlotSpace): sizes per kind, items, removal for good, the cache.
+    var spacePhotoRel = new MediaStorage().ImportArchivePhoto(picked);
+    var spaceJournalRel = new MediaStorage().ImportJournalPhoto(picked);
+    long spacePhotoId, spaceEntryId;
+    using (var c = new SqliteConnectionFactory().CreateOpenConnection())
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO Photo(ImagePath, Title, ImportedAt) VALUES ($p, 'Espace photo', '2026-11-01T10:00:00');
+            SELECT last_insert_rowid();
+            """;
+        cmd.Parameters.AddWithValue("$p", spacePhotoRel);
+        spacePhotoId = (long)cmd.ExecuteScalar()!;
+        cmd.Parameters.Clear();
+        cmd.CommandText = """
+            INSERT INTO JournalEntry(Title, Text, EntryDate, Tags) VALUES ('Espace jour', 'texte', '2026-11-02', '');
+            SELECT last_insert_rowid();
+            """;
+        spaceEntryId = (long)cmd.ExecuteScalar()!;
+        cmd.CommandText = "INSERT INTO JournalPhoto(EntryId, ImagePath) VALUES ($e, $p); INSERT INTO Observation(OwnerKind, OwnerId, Subject, Content, CreatedAt) VALUES ('JournalEntry', $e, '', 'obs', '2026-11-02');";
+        cmd.Parameters.AddWithValue("$e", spaceEntryId);
+        cmd.Parameters.AddWithValue("$p", spaceJournalRel);
+        cmd.ExecuteNonQuery();
+    }
+    var spaceWaiting = SlotSpace.Measure();
+    Check(spaceWaiting.Kinds.Single(k => k.Kind == SlotSpace.Kind.Photos).Waiting >= 1
+          && spaceWaiting.Kinds.Single(k => k.Kind == SlotSpace.Kind.JournalPictures).Waiting >= 1, "space: new files counted as waiting here, per kind");
+    File.SetLastWriteTimeUtc(MediaStorage.ResolveFullPath(spacePhotoRel), DateTime.UtcNow.AddMinutes(-1));
+    File.SetLastWriteTimeUtc(MediaStorage.ResolveFullPath(spaceJournalRel), DateTime.UtcNow.AddMinutes(-1));
+    var spacePass = await SlotObjects.RunPassAsync();
+    var usage = SlotSpace.Measure();
+    Check(spacePass.Error is null && usage.Kinds.Single(k => k.Kind == SlotSpace.Kind.Photos) is { OnHub: >= 1, HubBytes: > 0, Waiting: 0 }
+          && usage.Kinds.Single(k => k.Kind == SlotSpace.Kind.JournalPictures) is { OnHub: >= 1, Waiting: 0 }
+          && usage.DatabaseBytes > 0 && usage.FolderBytes >= usage.DatabaseBytes && usage.MemoryObjects > 0,
+        "space: sent files counted on the hub; folder, database and memory measured");
+    var spaceItems = SlotSpace.Items();
+    var photoItem = spaceItems.SingleOrDefault(i => i.Kind == SlotSpace.Kind.Photos && i.Id == spacePhotoId);
+    var entryItem = spaceItems.SingleOrDefault(i => i.Kind == SlotSpace.Kind.JournalPictures && i.Id == spaceEntryId);
+    Check(photoItem is { Label: "Espace photo", Date: "2026-11-01", Bytes: > 0 } && entryItem is { Label: "Espace jour", Files: 1, Bytes: > 0 },
+        "space: the photo and the journal entry listed with their sizes");
+
+    // A copy left on disk of what the hub holds: « Vider le cache » removes it (and the memory), the file stays readable.
+    var leftoverFull = MediaStorage.ResolveFullPath(spacePhotoRel);
+    var heldBytes = SlotObjects.Fetch(SlotObjects.NameOf(leftoverFull)!)!;
+    File.WriteAllBytes(leftoverFull, heldBytes);
+    var (leftFiles, leftBytes) = SlotSpace.ClearCache();
+    Check(leftFiles == 1 && leftBytes == heldBytes.Length && !File.Exists(leftoverFull) && SlotObjects.MemoryUse == (0, 0L)
+          && MediaStorage.ReadAllBytes(spacePhotoRel).AsSpan().SequenceEqual(pictureBytes), "space: cache cleared, leftover copy removed, file still on the hub");
+
+    var spaceNames = new[] { SlotObjects.NameOf(leftoverFull)!, SlotObjects.NameOf(MediaStorage.ResolveFullPath(spaceJournalRel))! };
+    Check(SlotSpace.DeleteItems([photoItem!, entryItem!]) == 2, "space: two items deleted");
+    using (var c = new SqliteConnectionFactory().CreateOpenConnection())
+        Check(Scalar(c, $"SELECT COUNT(*) FROM Photo WHERE Id = {spacePhotoId}") is 0L && Scalar(c, $"SELECT COUNT(*) FROM JournalEntry WHERE Id = {spaceEntryId}") is 0L
+              && Scalar(c, $"SELECT COUNT(*) FROM JournalPhoto WHERE EntryId = {spaceEntryId}") is 0L
+              && Scalar(c, $"SELECT COUNT(*) FROM Observation WHERE OwnerKind = 'JournalEntry' AND OwnerId = {spaceEntryId}") is 0L,
+            "space: rows gone (photo, entry, its pictures, its observation)");
+    var spaceGone = await SlotObjects.RunPassAsync();
+    Check(spaceGone.Error is null && await cache.HeadAsync(spaceNames[0]) is null && await cache.HeadAsync(spaceNames[1]) is null
+          && !DataFiles.Exists(leftoverFull), "space: their files gone from the hub at the next pass");
+
     // Hub unreachable: no file on disk, a quick failure (callers show a placeholder).
     await hubApp.StopAsync();
     SlotObjects.ClearMemory();
@@ -514,6 +574,10 @@ try
     Check(Throws<FileNotFoundException>(() => MediaStorage.ReadAllBytes(copyRel)) && sw.ElapsedMilliseconds < 15_000 && SlotObjects.Offline, "hub-only: then fails at once for a while");
     var log = string.Join("\n", Directory.EnumerateFiles(Path.Combine(hubDir, "logs")).Select(f => File.ReadAllText(f)));
     Check(!log.Contains(picName) && !log.Contains(key.CacheKeys.StoreId) && log.Contains("/compute/cache/objects"), "hub-only: the hub's log names no object nor store");
+    var refused = false;
+    try { await SlotSpace.DestroyAsync(cache); } catch (HubException) { refused = true; }
+    Check(refused && AppPaths.SlotExists(key) && Directory.EnumerateFiles(slotFolder, "*", SearchOption.AllDirectories).Count() > 1,
+        "destroy: hub unreachable -> refused, nothing deleted here");
     SlotObjects.Configure(null);
 }
 finally
@@ -531,8 +595,45 @@ Check(names.All(n => !n.Contains('.')), "slot folder: no extension, no readable 
 var everything = names.Select(n => Path.Combine(slotFolder, n)).Where(File.Exists).Select(File.ReadAllBytes);
 Check(everything.All(b => !Contains(b, markerBytes)), "slot folder: no plaintext anywhere");
 
+// ---- « Détruire » and a store removed from the other device (SlotSpace), with a second throw-away hub ----
+var hubDir2 = Path.Combine(Path.GetTempPath(), "akashic-storage-smoke-hub2-" + Guid.NewGuid().ToString("N"));
+var hubApp2 = AkashicRecords.Hub.HubApp.Build(new[] { "--Logging:LogLevel:Default=Warning" }, new AkashicRecords.Hub.HubOptions
+{
+    DataDir = hubDir2, Url = "http://127.0.0.1:0", EntityTypes = ["Recipe"], ComputeHubModels = "", Downloads = false, Compute = false,
+});
+await hubApp2.StartAsync();
+try
+{
+    var hubUrl2 = hubApp2.Urls.First();
+    var hubStore2 = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<AkashicRecords.Hub.HubStore>(hubApp2.Services);
+    var paired2 = await SyncSettings.PairAsync(new SyncSettings(), hubUrl2, hubStore2.CreatePairCode(10), "smoke");
+    using var cache2 = new CacheClient(hubUrl2, paired2.Token, key.CacheKeys, "smoke");
+    var probeName = Convert.ToHexString(SHA256.HashData("probe"u8)).ToLowerInvariant();
+    await cache2.PutAsync(probeName, SlotFile.Encrypt([1, 2, 3], key.FileKey), "media\\archive\\probe.jpg");
+    Check(!await cache2.IsRemovedAsync() && !SlotSpace.HubGone, "destroy: store there, not removed");
+    SqliteConnection.ClearAllPools();
+    Check(await SlotSpace.DestroyAsync(cache2) && !Directory.Exists(slotFolder) && !AppPaths.SlotExists(key), "destroy: hub store removed, then the whole slot folder (database included)");
+    Check(await cache2.IsRemovedAsync() && Throws<HubException>(() => cache2.ListAsync().GetAwaiter().GetResult()), "destroy: the hub answers 410 to these keys from now on");
+
+    // The other device: its copy is still on disk; at entry, the removed store takes it away, once.
+    Directory.CreateDirectory(slotFolder); // the other device's copy, as it was
+    new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
+    using (var c = new SqliteConnectionFactory().CreateOpenConnection()) Exec(c, "CREATE TABLE probe (v TEXT); INSERT INTO probe VALUES ($v);", marker);
+    Check(await SlotSpace.CheckStoreAsync(cache2) && SlotSpace.HubGone, "removed store: found at entry, this copy dropped, remembered");
+    using (var c = new SqliteConnectionFactory().CreateOpenConnection())
+        Check(Scalar(c, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'probe'") is 0L, "removed store: the slot starts empty");
+    Check(!await SlotSpace.CheckStoreAsync(cache2), "removed store: not dropped a second time (the slot goes on, on this device only)");
+    Check(await SlotSpace.DestroyAsync(null) && !Directory.Exists(slotFolder), "destroy: a slot already off the hub goes without asking it");
+}
+finally
+{
+    await hubApp2.DisposeAsync();
+    SqliteConnection.ClearAllPools();
+    try { Directory.Delete(hubDir2, true); } catch (IOException) { }
+}
+
 // Clean up this program's own test data.
-try { Directory.Delete(slotFolder, true); Directory.Delete(scratch, true); File.Delete(defaultDb); } catch (IOException) { }
+try { if (Directory.Exists(slotFolder)) Directory.Delete(slotFolder, true); Directory.Delete(scratch, true); File.Delete(defaultDb); } catch (IOException) { }
 
 Console.WriteLine(failures == 0 ? "ALL PASSED" : $"{failures} FAILED");
 return failures == 0 ? 0 : 1;
