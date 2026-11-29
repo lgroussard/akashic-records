@@ -247,7 +247,7 @@ public sealed class GlobalSearchService
     // A relative media path pointing at a missing file becomes null, so the UI skips the thumbnail
     // instead of showing a broken image.
     private static string? Existing(string? relativePath)
-        => relativePath is { Length: > 0 } && File.Exists(MediaStorage.ResolveFullPath(relativePath))
+        => relativePath is { Length: > 0 } && AkashicRecords.Infrastructure.Storage.DataFiles.Exists(MediaStorage.ResolveFullPath(relativePath))
             ? relativePath : null;
 
     private static string? FirstText(params string?[] fields)

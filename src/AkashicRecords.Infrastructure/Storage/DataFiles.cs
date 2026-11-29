@@ -12,11 +12,50 @@ public static class DataFiles
 {
     private static byte[]? Key => AppPaths.Slot?.FileKey;
 
-    public static Stream OpenRead(string fullPath) =>
-        Key is { } key && SlotFile.HasHeader(fullPath) ? SlotFile.OpenRead(fullPath, key) : File.OpenRead(fullPath);
+    // In a slot, a catalogue file that is not on disk is on the hub only (SlotObjects): read into memory from there.
+    public static Stream OpenRead(string fullPath)
+    {
+        if (Key is { } key)
+        {
+            if (SlotFile.HasHeader(fullPath)) return SlotFile.OpenRead(fullPath, key);
+            if (!File.Exists(fullPath) && SlotObjects.NameOf(fullPath) is not null)
+                return SlotObjects.OpenRemote(fullPath) ?? throw new FileNotFoundException("Fichier indisponible pour l'instant (hub injoignable).", fullPath);
+        }
+        return File.OpenRead(fullPath);
+    }
 
-    public static byte[] ReadAllBytes(string fullPath) =>
-        Key is { } key && SlotFile.HasHeader(fullPath) ? SlotFile.ReadAllBytes(fullPath, key) : File.ReadAllBytes(fullPath);
+    public static byte[] ReadAllBytes(string fullPath)
+    {
+        if (Key is { } key)
+        {
+            if (SlotFile.HasHeader(fullPath)) return SlotFile.ReadAllBytes(fullPath, key);
+            if (!File.Exists(fullPath) && SlotObjects.NameOf(fullPath) is not null)
+            {
+                using var s = SlotObjects.OpenRemote(fullPath) ?? throw new FileNotFoundException("Fichier indisponible pour l'instant (hub injoignable).", fullPath);
+                var bytes = new byte[s.Length];
+                s.ReadExactly(bytes);
+                return bytes;
+            }
+        }
+        return File.ReadAllBytes(fullPath);
+    }
+
+    /// <summary>File.Exists, plus (in a slot) the files kept on the hub only.</summary>
+    public static bool Exists(string fullPath) => Key is null ? File.Exists(fullPath) : SlotObjects.Exists(fullPath);
+
+    /// <summary>File.Copy of a stored file; in a slot the source may be on the hub only (the copy waits on disk to be sent).</summary>
+    public static void Copy(string fromFull, string toFull, bool overwrite = false)
+    {
+        if (Key is null) File.Copy(fromFull, toFull, overwrite);
+        else SlotObjects.Copy(fromFull, toFull, overwrite);
+    }
+
+    /// <summary>File.Delete of a stored file; in a slot the hub's copy goes too (at the next pass).</summary>
+    public static void Delete(string fullPath)
+    {
+        if (Key is null) { if (File.Exists(fullPath)) File.Delete(fullPath); }
+        else SlotObjects.Delete(fullPath);
+    }
 
     public static string ReadAllText(string fullPath) =>
         Key is null ? File.ReadAllText(fullPath) : Decode(ReadAllBytes(fullPath));
@@ -53,13 +92,13 @@ public static class DataFiles
     /// <summary>Writes a readable copy of a data file where the user chose (an explicit "save as").</summary>
     public static void CopyOut(string fullPath, string destinationPath, bool overwrite = true)
     {
-        if (Key is not { } key || !SlotFile.HasHeader(fullPath))
+        if (Key is null || (!SlotFile.HasHeader(fullPath) && File.Exists(fullPath)))
         {
             File.Copy(fullPath, destinationPath, overwrite);
             return;
         }
         if (!overwrite && File.Exists(destinationPath)) throw new IOException($"The file '{destinationPath}' already exists.");
-        using var source = SlotFile.OpenRead(fullPath, key);
+        using var source = OpenRead(fullPath);
         using var destination = new FileStream(destinationPath, FileMode.Create, FileAccess.Write);
         source.CopyTo(destination);
     }

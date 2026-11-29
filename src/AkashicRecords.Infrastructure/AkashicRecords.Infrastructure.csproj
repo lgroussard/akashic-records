@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AkashicRecords.Domain\AkashicRecords.Domain.csproj" />
+    <!-- Profile slots: their files are kept on the hub only (Storage\SlotObjects.cs, through the sync library's CacheClient). -->
+    <ProjectReference Include="..\AkashicRecords.Sync\AkashicRecords.Sync.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -73,7 +73,7 @@ public static class ImageEditing
         {
             var hex = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
             var candidate = folder + root + EditMarker + hex + from + ".jpg";
-            if (!File.Exists(MediaStorage.ResolveFullPath(candidate))) return candidate;
+            if (!DataFiles.Exists(MediaStorage.ResolveFullPath(candidate))) return candidate;
         }
     }
 
@@ -149,10 +149,10 @@ public static class ImageEditing
             var row = ReadRow(table, id);
             if (row is null) return null;
             var fullPath = MediaStorage.ResolveFullPath(row.Value.Path);
-            SKBitmap? oriented = File.Exists(fullPath) ? DecodeOriented(fullPath) : null;
+            SKBitmap? oriented = DataFiles.Exists(fullPath) ? DecodeOriented(fullPath) : null;
             if (oriented is null)
             {
-                Say(owner, File.Exists(fullPath)
+                Say(owner, DataFiles.Exists(fullPath)
                     ? "Cette image ne peut pas être ouverte sur cet ordinateur (format non pris en charge, par exemple HEIC sans le codec Windows)."
                     : "Le fichier de cette image n'est pas sur cet ordinateur : synchronise puis réessaie.");
                 return null;
@@ -220,7 +220,7 @@ public static class ImageEditing
             if (row is null || !IsEdited(row.Value.Path)) return null;
             var original = OriginalPath(row.Value.Path);
             var fullPath = MediaStorage.ResolveFullPath(original);
-            if (!File.Exists(fullPath))
+            if (!DataFiles.Exists(fullPath))
             {
                 Say(owner, "L'original n'est pas encore sur cet ordinateur : synchronise puis réessaie.");
                 return null;
@@ -250,7 +250,7 @@ public static class ImageEditing
                 return null;
             }
             var fullPath = MediaStorage.ResolveFullPath(previous);
-            if (!File.Exists(fullPath))
+            if (!DataFiles.Exists(fullPath))
             {
                 Say(owner, "La version précédente n'est pas encore sur cet ordinateur : synchronise puis réessaie.");
                 return null;
@@ -278,7 +278,7 @@ public static class ImageEditing
             var row = ReadRow(table, id);
             if (row is null || !IsEdited(row.Value.Path)) return null;
             var currentFull = MediaStorage.ResolveFullPath(row.Value.Path);
-            if (!File.Exists(currentFull))
+            if (!DataFiles.Exists(currentFull))
             {
                 Say(owner, "Le fichier de cette image n'est pas sur cet ordinateur : synchronise puis réessaie.");
                 return null;
@@ -305,7 +305,7 @@ public static class ImageEditing
         if (!Tables.Contains(table)) throw new ArgumentException("Table inconnue : " + table);
         var finalPath = NewFinalPath(storedPath);
         if (AppPaths.InSlot) MediaStorage.CopyStored(storedPath, finalPath);
-        else File.Copy(MediaStorage.ResolveFullPath(storedPath), MediaStorage.ResolveFullPath(finalPath), overwrite: false);
+        else DataFiles.Copy(MediaStorage.ResolveFullPath(storedPath), MediaStorage.ResolveFullPath(finalPath), overwrite: false);
 
         // Path only: the content is the same picture, so RefImage / CanvasElement sizes stay as they are.
         using (var connection = new SqliteConnectionFactory().CreateOpenConnection())
@@ -352,11 +352,11 @@ public static class ImageEditing
         {
             if (SamePath(candidate, finalPath) || referenced.Contains(NormalisePath(candidate))) continue;
             var full = MediaStorage.ResolveFullPath(candidate);
-            if (referenced.Contains(NormaliseFull(full)) || !File.Exists(full)) continue;
+            if (referenced.Contains(NormaliseFull(full)) || !DataFiles.Exists(full)) continue;
             try
             {
                 if (AppPaths.InSlot) MediaStorage.DeleteFile(candidate);
-                else File.Delete(full);
+                else DataFiles.Delete(full);
             }
             catch (IOException) { failed++; }
             catch (UnauthorizedAccessException) { failed++; }
@@ -377,7 +377,7 @@ public static class ImageEditing
         {
             var hex = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
             var candidate = folder + stem + "-" + hex + ".jpg";
-            if (!File.Exists(MediaStorage.ResolveFullPath(candidate))) return candidate;
+            if (!DataFiles.Exists(MediaStorage.ResolveFullPath(candidate))) return candidate;
         }
     }
 
@@ -636,6 +636,37 @@ public static class ImageEditing
         var w = Math.Max(1, (int)Math.Round(source.Width * scale));
         var h = Math.Max(1, (int)Math.Round(source.Height * scale));
         return Draw(source, SKMatrix.CreateScale((float)scale, (float)scale), w, h);
+    }
+
+    /// <summary>A small upright JPEG of a picture given as bytes (long side at most `maxSide`), or null when Skia cannot
+    /// read it. Used for the previews a profile slot keeps on the hub (SlotObjects.MakeThumbnail); memory only.</summary>
+    internal static byte[]? SmallPreview(byte[] picture, int maxSide = 320)
+    {
+        using var codec = SKCodec.Create(new SKMemoryStream(picture));
+        if (codec is null) return null;
+        // Decoded at a fraction of the size when the codec can (JPEG), then scaled down.
+        var scaled = codec.GetScaledDimensions(Math.Min(1f, (float)maxSide * 2 / Math.Max(codec.Info.Width, codec.Info.Height)));
+        var info = new SKImageInfo(scaled.Width, scaled.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var decoded = new SKBitmap(info);
+        var result = codec.GetPixels(info, decoded.GetPixels());
+        if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
+        {
+            using var whole = SKBitmap.Decode(picture);
+            if (whole is null) return null;
+            return Encode(whole, codec.EncodedOrigin, maxSide);
+        }
+        return Encode(decoded, codec.EncodedOrigin, maxSide);
+
+        static byte[]? Encode(SKBitmap source, SKEncodedOrigin origin, int maxSide)
+        {
+            var matrix = OriginMatrix(origin, source.Width, source.Height, out var w, out var h);
+            var scale = Math.Min(1.0, (double)maxSide / Math.Max(w, h));
+            var tw = Math.Max(1, (int)Math.Round(w * scale));
+            var th = Math.Max(1, (int)Math.Round(h * scale));
+            using var small = Draw(source, SKMatrix.Concat(SKMatrix.CreateScale((float)scale, (float)scale), matrix), tw, th);
+            using var data = small.Encode(SKEncodedImageFormat.Jpeg, 80);
+            return data?.ToArray();
+        }
     }
 
     // Draws `source` through `matrix` onto a new opaque w×h bitmap (white under any transparency: the result is a JPEG).

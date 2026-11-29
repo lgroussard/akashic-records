@@ -101,7 +101,7 @@ public sealed class MediaStorage
     {
         var to = ResolveFullPath(toRelative);
         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-        File.Copy(ResolveFullPath(fromRelative), to, overwrite: false); // same key: the stored bytes stay valid
+        DataFiles.Copy(ResolveFullPath(fromRelative), to, overwrite: false); // same key: the stored bytes stay valid
         Register(toRelative);
     }
 
@@ -132,7 +132,7 @@ public sealed class MediaStorage
     public static void DeleteFile(string relativePath)
     {
         var fullPath = ResolveFullPath(relativePath);
-        if (File.Exists(fullPath)) File.Delete(fullPath);
+        DataFiles.Delete(fullPath); // in a slot, the hub's copy too (SlotObjects)
         if (AppPaths.InSlot) Unregister(relativePath);
     }
 
@@ -162,6 +162,7 @@ public sealed class MediaStorage
         command.Parameters.AddWithValue("$k", Normalise(relativePath));
         command.Parameters.AddWithValue("$p", relativePath);
         command.ExecuteNonQuery();
+        SlotObjects.NotePending(relativePath);
     }
 
     private static void Unregister(string relativePath)

@@ -89,6 +89,17 @@ public static class SlotFile
     public static Stream OpenRead(string path, byte[] key) =>
         new SlotReadStream(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1), key);
 
+    /// <summary>The same over bytes already in memory (an object fetched from the hub). Takes ownership of `source`.</summary>
+    public static Stream OpenRead(Stream source, byte[] key) => new SlotReadStream(source, key);
+
+    public static byte[] ReadAllBytes(Stream source, byte[] key)
+    {
+        using var s = OpenRead(source, key);
+        var result = new byte[s.Length];
+        s.ReadExactly(result);
+        return result;
+    }
+
     public static byte[] ReadAllBytes(string path, byte[] key)
     {
         using var s = OpenRead(path, key);
@@ -106,7 +117,7 @@ public static class SlotFile
 
     private sealed class SlotReadStream : Stream
     {
-        private readonly FileStream _file;
+        private readonly Stream _file;
         private readonly AesGcm _aes;
         private readonly byte[] _header = new byte[HeaderSize];
         private readonly int _chunkSize;
@@ -119,7 +130,7 @@ public static class SlotFile
         private int _loadedLength;
         private long _position;
 
-        public SlotReadStream(FileStream file, byte[] key)
+        public SlotReadStream(Stream file, byte[] key)
         {
             _file = file;
             try
