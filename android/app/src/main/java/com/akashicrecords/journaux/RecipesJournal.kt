@@ -34,14 +34,17 @@ import kotlinx.coroutines.withContext
 
 // Desktop "Journal de recettes": search (title/tags/ingredients) + category chips + list,
 // then one recipe page with photo and auto-saved fields; Préc./Suiv. walk the filtered set.
+/** In place of a recipe id: open the shopping list (the « Courses » widget). */
+internal const val OPEN_SHOPPING = Int.MAX_VALUE // positive: Launch keeps only ids > 0
+
 @Composable
 internal fun RecipesJournal(db: AkashicDatabase, initialOpen: Int? = null) {
     val scope = rememberCoroutineScope()
     var recipes by remember { mutableStateOf<List<Recipe>>(emptyList()) }
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<String?>(null) }
-    var openId by remember { mutableStateOf(initialOpen) }
-    var shopping by remember { mutableStateOf(false) }
+    var openId by remember { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING }) }
+    var shopping by remember { mutableStateOf(initialOpen == OPEN_SHOPPING) }
 
     suspend fun reload() {
         recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }

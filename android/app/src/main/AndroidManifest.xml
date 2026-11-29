@@ -206,6 +206,17 @@
                 android:resource="@xml/widget_recipe" />
         </receiver>
         <receiver
+            android:name=".widgets.ShoppingWidgetReceiver"
+            android:exported="true"
+            android:label="Akashic · Courses">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_shopping" />
+        </receiver>
+        <receiver
             android:name=".widgets.WatchlistWidgetReceiver"
             android:exported="true"
             android:label="Akashic · Collections">

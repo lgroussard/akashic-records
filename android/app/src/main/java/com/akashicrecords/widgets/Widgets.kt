@@ -130,6 +130,8 @@ object Widgets {
 
     suspend fun refreshMusic(context: Context) = bump(context, MusicWidget::class.java, MusicWidget())
 
+    suspend fun refreshShopping(context: Context) = bump(context, ShoppingWidget::class.java, ShoppingWidget())
+
     // The next-ticket widget (its alarm, a ticket added / changed / synced). No widget placed: no alarm left behind.
     suspend fun refreshTicket(context: Context) {
         if (!NextTicket.hasWidget(context)) { NextTicket.arm(context, null); return }
@@ -142,6 +144,7 @@ object Widgets {
         refreshMusic(context)
         bump(context, PoemWidget::class.java, PoemWidget())
         bump(context, RecipeWidget::class.java, RecipeWidget())
+        refreshShopping(context)
         bump(context, WatchlistWidget::class.java, WatchlistWidget())
         bump(context, OrganisationWidget::class.java, OrganisationWidget())
         bump(context, PhotoWidget::class.java, PhotoWidget())

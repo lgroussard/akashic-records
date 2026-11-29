@@ -68,10 +68,24 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
     var manual by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var changed by remember { mutableStateOf(false) }
     suspend fun reload() {
         items = withContext(Dispatchers.IO) { db.shoppingItemDao().getAll() }
+        // The « Courses » widget shows the same list (default data root only): it follows every change made here.
+        if (changed && !com.akashicrecords.slot.ProfileSlot.active) runCatching { com.akashicrecords.widgets.Widgets.refreshShopping(context.applicationContext) }
+        changed = true
     }
     LaunchedEffect(Unit) { reload() }
+    // Ticked from the widget while the list was open behind it: read again on coming back.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) scope.launch { items = withContext(Dispatchers.IO) { db.shoppingItemDao().getAll() } }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     if (picking) {
         RecipePicker(
