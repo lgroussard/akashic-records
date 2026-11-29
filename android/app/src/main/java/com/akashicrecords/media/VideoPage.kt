@@ -103,6 +103,8 @@ internal class StoredFileDataSource : BaseDataSource(true) {
 sealed class VideoSource {
     data class Stored(val relativePath: String, val hub: Hub? = null) : VideoSource()
     data class Hub(val url: String, val token: String, val hash: String) : VideoSource()
+    /** A video of the phone's own media (a content:// Uri, e.g. an item of the system trash). */
+    data class Content(val uri: Uri) : VideoSource()
 }
 
 private fun clock(ms: Long): String {
@@ -173,6 +175,7 @@ private fun PlayerPage(source: VideoSource, active: Boolean, modifier: Modifier,
             is VideoSource.Hub -> DefaultHttpDataSource.Factory()
                 .setDefaultRequestProperties(mapOf("Authorization" to "Bearer ${source.token}"))
                 .setConnectTimeoutMs(5_000).setReadTimeoutMs(30_000) to Uri.parse("${source.url.trimEnd('/')}/media/${source.hash}/play")
+            is VideoSource.Content -> DefaultDataSource.Factory(context) to source.uri
         }
         // Decoder fallback: when the phone's first (hardware) decoder refuses the file, the next one is tried.
         val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(context).setEnableDecoderFallback(true)

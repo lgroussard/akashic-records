@@ -321,6 +321,25 @@ public partial class App : Application
             return;
         }
 
+        // The Windows Recycle Bin window (read only here): its list, or « Corbeille:Viewer » its first item large.
+        if (section == "Corbeille")
+        {
+            var bin = new Views.RecycleBinWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+            bin.Show();
+            var binSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(subTab == "Viewer" ? 2500 : 4000) };
+            var opened = false;
+            binSettle.Tick += (_, _) =>
+            {
+                if (subTab == "Viewer" && !opened) { opened = true; bin.OpenFirstForScreenshot(); return; }
+                binSettle.Stop();
+                try { CaptureElement((FrameworkElement)bin.Content, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { bin.Close(); Shutdown(); }
+            };
+            binSettle.Start();
+            return;
+        }
+
         var window = new MainWindow(screenshotMode: true)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,

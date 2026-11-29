@@ -104,6 +104,7 @@ public partial class MainWindow : Window
     {
         if (!AppPaths.InSlot) return;
         ToolsButton.Visibility = Visibility.Collapsed;
+        ToolsRecycleBin.Visibility = Visibility.Collapsed; // (inside the tools menu; said again: never in a slot)
         if (SettingsButton.Parent is System.Windows.Controls.Panel bar)
         {
             bar.Children.Insert(bar.Children.IndexOf(SettingsButton) + 1, new System.Windows.Shapes.Ellipse
@@ -843,6 +844,7 @@ public partial class MainWindow : Window
     private void ToolsUpscale_OnClick(object sender, RoutedEventArgs e) => ShowUpscale();
     private void ToolsServer_OnClick(object sender, RoutedEventArgs e) { ShowServer(); _ = _server!.ShowLocalAsync(false); }
     private void ToolsDisks_OnClick(object sender, RoutedEventArgs e) { ShowServer(); _ = _server!.ShowLocalAsync(true); }
+    private void ToolsRecycleBin_OnClick(object sender, RoutedEventArgs e) => Views.RecycleBinWindow.Open(this);
 
     // Toggles the floating music player. It's a separate top-level window so it keeps
     // playing while the main window is hidden; created lazily on first click.

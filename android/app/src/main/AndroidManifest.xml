@@ -4,6 +4,9 @@
 
     <!-- Music library: reads the audio files of the chosen folder (Music/Akashic by default). -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- Plus → « Corbeille du téléphone »: the pictures and videos in Android's trash (asked when that screen opens). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <!-- Serveur → « Ce téléphone »: the storage measured folder by folder (sizes and names only, read-only). Given by
          the user in the settings (« Accès à tous les fichiers »), asked only from that screen. -->
     <uses-permission

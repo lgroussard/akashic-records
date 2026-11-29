@@ -22,6 +22,51 @@ var baseDir = AppPaths.Base;
 var marker = "plaintext-marker-" + Guid.NewGuid().ToString("N");
 var markerBytes = Encoding.UTF8.GetBytes(marker);
 
+// ---- Windows Recycle Bin records ($I) and restore / delete, on a made-up bin folder (never the real one) ----
+{
+    var at = new DateTime(2026, 11, 20, 14, 30, 5, DateTimeKind.Local);
+    var v2 = RecycleBin.ParseInfo(RecycleBin.MakeInfo(@"C:\Users\x\Pictures\Été 2026\IMG_0001.jpg", 123_456, at));
+    Check(v2 is { } p2 && p2.Path == @"C:\Users\x\Pictures\Été 2026\IMG_0001.jpg" && p2.Size == 123_456 && p2.DeletedAt == at, "recycle bin: version 2 record read");
+    var v1Bytes = new byte[24 + 520];
+    BitConverter.GetBytes(1L).CopyTo(v1Bytes, 0);
+    BitConverter.GetBytes(42L).CopyTo(v1Bytes, 8);
+    BitConverter.GetBytes(at.ToFileTime()).CopyTo(v1Bytes, 16);
+    Encoding.Unicode.GetBytes(@"D:\old.mp4").CopyTo(v1Bytes, 24);
+    Check(RecycleBin.ParseInfo(v1Bytes) is { } p1 && p1.Path == @"D:\old.mp4" && p1.Size == 42 && p1.DeletedAt == at, "recycle bin: version 1 record read");
+    Check(RecycleBin.ParseInfo(new byte[10]) is null && RecycleBin.ParseInfo(new byte[40]) is null, "recycle bin: not a record is refused");
+    var cut = RecycleBin.MakeInfo(@"C:\a.jpg", 1, at);
+    Check(RecycleBin.ParseInfo(cut[..^4]) is null, "recycle bin: a cut record is refused");
+
+    var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { @"C:\p\a.jpg", @"C:\p\a (restauré).jpg" };
+    Check(RecycleBin.RestoreTarget(@"C:\p\b.jpg", taken.Contains) == @"C:\p\b.jpg", "recycle bin: restored to its old place when free");
+    Check(RecycleBin.RestoreTarget(@"C:\p\a.jpg", taken.Contains) == @"C:\p\a (restauré 2).jpg", "recycle bin: « (restauré) » names when taken");
+
+    var bin = Path.Combine(baseDir, "fake-recycle-bin", Guid.NewGuid().ToString("N"));
+    var back = Path.Combine(baseDir, "fake-restored", Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(bin);
+    File.WriteAllBytes(Path.Combine(bin, "$IABC123.jpg"), RecycleBin.MakeInfo(Path.Combine(back, "sub", "photo.jpg"), 3, at));
+    File.WriteAllBytes(Path.Combine(bin, "$RABC123.jpg"), new byte[] { 1, 2, 3 });
+    File.WriteAllBytes(Path.Combine(bin, "$IDEF456.png"), RecycleBin.MakeInfo(Path.Combine(back, "gone.png"), 2, at.AddDays(-1)));
+    File.WriteAllBytes(Path.Combine(bin, "$RDEF456.png"), new byte[] { 9, 9 });
+    File.WriteAllBytes(Path.Combine(bin, "$IORPHAN.jpg"), RecycleBin.MakeInfo(@"C:\nothing.jpg", 1, at)); // content gone
+    Directory.CreateDirectory(Path.Combine(bin, "$RFOLD01"));
+    File.WriteAllBytes(Path.Combine(bin, "$RFOLD01", "in.txt"), new byte[] { 7 });
+    File.WriteAllBytes(Path.Combine(bin, "$IFOLD01"), RecycleBin.MakeInfo(Path.Combine(back, "dossier"), 1, at.AddDays(-2)));
+    var items = RecycleBin.ListFolder(bin).OrderByDescending(i => i.DeletedAt).ToList();
+    Check(items.Count == 3 && items[0].Name == "photo.jpg" && items[1].Name == "gone.png" && items[2].IsFolder, "recycle bin: listed, orphan record skipped");
+
+    var restored = RecycleBin.Restore(items[0]);
+    Check(restored == Path.Combine(back, "sub", "photo.jpg") && File.ReadAllBytes(restored).Length == 3
+          && !File.Exists(items[0].DataPath) && !File.Exists(items[0].InfoPath), "recycle bin: restore moves the file back, folder made again");
+    File.WriteAllBytes(Path.Combine(back, "gone.png"), new byte[] { 5 });
+    var second = RecycleBin.Restore(items[1]);
+    Check(second == Path.Combine(back, "gone (restauré).png") && File.ReadAllBytes(second).SequenceEqual(new byte[] { 9, 9 }), "recycle bin: restore beside a file now there");
+    RecycleBin.DeleteForGood(items[2]);
+    Check(!Directory.Exists(items[2].DataPath) && !File.Exists(items[2].InfoPath) && File.Exists(Path.Combine(bin, "$IORPHAN.jpg")), "recycle bin: delete for good removes both, nothing else");
+    Directory.Delete(bin, recursive: true);
+    Directory.Delete(back, recursive: true);
+}
+
 // ---- Key derivation: fixed vectors ----
 var vector = ProfileSlotKey.Derive("correct horse battery staple");
 Console.WriteLine("vector passphrase : correct horse battery staple");

@@ -289,6 +289,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     var showMore by remember { mutableStateOf(false) }
     var showUpscale by remember { mutableStateOf(false) }
     var showServer by remember { mutableStateOf(false) }
+    var showTrash by remember { mutableStateOf(false) }
     // The full player (from the mini-player, or a link to the old Queue / Similar tabs); null = closed.
     var fullPlayer by remember { mutableStateOf<Boolean?>(null) }
     var miniCollapsed by remember { mutableStateOf(config.miniPlayerCollapsed()) }
@@ -478,6 +479,9 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                     MoreRow("Agrandir et IA", "Agrandissements et modifications par IA : suivi, choix des versions") { showMore = false; showUpscale = true }
                 if (com.akashicrecords.sync.SyncService.credentials(context) != null)
                     MoreRow("Serveur", "Place, sauvegarde, appareils reliés") { showMore = false; showServer = true }
+                // The phone's own trash: normal mode only (a profile slot reads nothing of the phone's gallery).
+                if (!com.akashicrecords.slot.ProfileSlot.active)
+                    MoreRow("Corbeille du téléphone", "Photos et vidéos supprimées : restaurer, relier aux Archives") { showMore = false; showTrash = true }
                 MoreRow("Réglages", "Modules, widgets, import des données du PC") { showMore = false; showSettings = true }
             }
         }
@@ -485,6 +489,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
 
     if (showUpscale) com.akashicrecords.sync.UpscaleScreen(onClose = { showUpscale = false })
     if (showServer) com.akashicrecords.sync.ServerScreen(onClose = { showServer = false })
+    if (showTrash && !com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.archives.PhoneTrashScreen(onClose = { showTrash = false })
 
     if (showSettings) {
         SettingsDialog(

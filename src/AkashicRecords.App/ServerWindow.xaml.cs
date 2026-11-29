@@ -270,6 +270,13 @@ public partial class ServerWindow : Window
         var back = new Button { Content = "‹ Vue d'ensemble", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 0, 12, 0) };
         back.Click += (_, _) => { _browsePath = null; Render(); };
         if (!_local) top.Children.Add(back);
+        else if (!AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot)
+        {
+            // What was deleted on this PC: the Recycle Bin of every drive, to look at, restore or link to the Archives.
+            var bin = new Button { Content = "Corbeille de Windows  ›", Style = (Style)FindResource("Btn"), Margin = new Thickness(0, 0, 12, 0) };
+            bin.Click += (_, _) => Views.RecycleBinWindow.Open(this);
+            top.Children.Add(bin);
+        }
         var refresh = new Button { Content = _disk?.Refreshing == true ? "Mesure en cours…" : "↻ Mesurer à nouveau", Style = (Style)FindResource("Btn"), IsEnabled = _disk?.Refreshing != true };
         refresh.Click += async (_, _) => await BrowseAsync(_browsePath ?? "/", refresh: true);
         DockPanel.SetDock(refresh, Dock.Right);

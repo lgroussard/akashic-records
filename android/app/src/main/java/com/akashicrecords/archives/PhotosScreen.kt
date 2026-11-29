@@ -56,6 +56,20 @@ import kotlinx.coroutines.withContext
 private const val ALL = -1
 private const val FAVORITES = -2
 
+/**
+ * Copies a picture or video of the phone ([uri], any content:// the resolver can open) into the Archives as a new
+ * photo, in [albumId] when given. The + of the Archives and the phone's trash (« Relier aux Archives ») both use it.
+ * Call it off the main thread (the copy blocks); false when the copy failed.
+ */
+internal suspend fun importArchivePhoto(context: android.content.Context, db: AkashicDatabase, uri: android.net.Uri, albumId: Int?): Boolean {
+    val path = runCatching { MediaFiles.import(context, uri, "archive") }.getOrNull() ?: return false
+    db.photoDao().add(
+        Photo(ImagePath = path, Title = "", Description = "", TakenDate = null, Tags = "", IsFavorite = false,
+            AlbumId = albumId, ImportedAt = nowIso()),
+    )
+    return true
+}
+
 // Archives → Photos on the phone: a gallery (album chips, square thumbnails), a full-screen viewer to swipe through,
 // ★ favourite, and + to add pictures from the phone. (Same tables as the PC: a PC import replaces them, until the
 // server syncs both ways.)
@@ -96,14 +110,7 @@ fun PhotosTab(db: AkashicDatabase) {
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             withContext(Dispatchers.IO) {
-                uris.forEach { uri ->
-                    runCatching { MediaFiles.import(context, uri, "archive") }.getOrNull()?.let { path ->
-                        db.photoDao().add(
-                            Photo(ImagePath = path, Title = "", Description = "", TakenDate = null, Tags = "", IsFavorite = false,
-                                AlbumId = filter.takeIf { it >= 0 }, ImportedAt = nowIso()),
-                        )
-                    }
-                }
+                uris.forEach { uri -> importArchivePhoto(context, db, uri, filter.takeIf { it >= 0 }) }
             }
             version++
         }
