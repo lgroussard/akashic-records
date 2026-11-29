@@ -250,6 +250,15 @@ internal object PhoneTrash {
     }
 
     /** Erases disk items for good. Returns how many could not be erased. */
+    /** Erases MediaStore items directly (needs « accès à tous les fichiers »). Returns how many could not be erased. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    fun deleteMedia(context: Context, items: List<TrashItem>): Int {
+        val extras = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE) }
+        return items.filter { it.file == null }.count { item ->
+            runCatching { context.contentResolver.delete(item.uri, extras) }.getOrDefault(0) == 0
+        }
+    }
+
     fun deleteFiles(context: Context, items: List<TrashItem>): Int {
         val gone = items.mapNotNull { it.file }.filter { it.delete() || !it.exists() }
         if (gone.isNotEmpty()) android.media.MediaScannerConnection.scanFile(context, gone.map { it.absolutePath }.toTypedArray(), null, null)
@@ -386,9 +395,31 @@ fun PhoneTrashScreen(onClose: () -> Unit) {
             .onFailure { android.widget.Toast.makeText(context, "Échec : ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
     }
     fun deleteForGood(all: List<TrashItem>) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && PhoneTrash.allFiles) {
+            // With « accès à tous les fichiers » the app erases everything itself, after its own confirmation: one
+            // pass for a whole bin, without Android's dialog for each batch.
+            busy = true
+            scope.launch {
+                val failed = withContext(Dispatchers.IO) { PhoneTrash.deleteFiles(context, all) + PhoneTrash.deleteMedia(context, all) }
+                busy = false
+                val done = all.size - failed
+                android.widget.Toast.makeText(
+                    context, "$done élément(s) supprimé(s) définitivement" + if (failed > 0) " · $failed impossible(s)" else "",
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+                selected.clear()
+                load()
+            }
+            return
+        }
         onDisk(all, { PhoneTrash.deleteFiles(context, it) }, "supprimé(s)")
-        val list = all.filter { it.file == null }
+        var list = all.filter { it.file == null }
         if (list.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        // Android's dialog takes a limited batch: the rest stays for the next press.
+        if (list.size > 500) {
+            list = list.take(500)
+            android.widget.Toast.makeText(context, "500 à la fois : appuie à nouveau pour la suite.", android.widget.Toast.LENGTH_LONG).show()
+        }
         runCatching { MediaStore.createDeleteRequest(context.contentResolver, list.map { it.uri }) }
             .onSuccess { system.launch(IntentSenderRequest.Builder(it.intentSender).build()) }
             .onFailure { android.widget.Toast.makeText(context, "Échec : ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
@@ -502,12 +533,15 @@ fun PhoneTrashScreen(onClose: () -> Unit) {
             // The bar of actions: on the selection, or a hint when nothing is selected.
             Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 10.dp, vertical = 8.dp)) {
                 val chosen = list.filter { it.uri in selected }
-                if (chosen.isEmpty()) {
+                if (chosen.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (list.isEmpty()) "Android vide sa corbeille tout seul, en général 30 jours après la suppression."
                         else "${list.size} élément(s) · ${size(list.sumOf { it.size })}. Touche pour voir en grand, appui long pour en choisir plusieurs.",
-                        fontSize = 11.sp, color = Palette.TextFaint,
+                        fontSize = 11.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f),
                     )
+                    if (list.isNotEmpty()) TextButton(onClick = { askDelete = list }, enabled = !busy) {
+                        Text(if (busy) "Suppression…" else "Vider la corbeille", fontSize = 13.sp, color = TrashWarn)
+                    }
                 } else {
                     TrashActions(
                         busy = busy, allLinked = chosen.all { it.uri in linked }, linkedLabel = "✓ Reliées aux Archives",
@@ -531,8 +565,8 @@ fun PhoneTrashScreen(onClose: () -> Unit) {
             title = { Text("Supprimer définitivement") },
             text = {
                 Text(
-                    (if (gone.size == 1) "« ${gone[0].name} » sera effacé du téléphone." else "${gone.size} éléments seront effacés du téléphone.") +
-                        " Ce ne sera pas annulable." + if (gone.any { it.file == null }) " Android demande ensuite de confirmer." else "",
+                    (if (gone.size == 1) "« ${gone[0].name} » sera effacé du téléphone." else "${gone.size} éléments (${size(gone.sumOf { it.size })}) seront effacés du téléphone.") +
+                        " Ce ne sera pas annulable." + if (gone.any { it.file == null } && !PhoneTrash.allFiles) " Android demande ensuite de confirmer." else "",
                 )
             },
             confirmButton = { TextButton(onClick = { askDelete = null; deleteForGood(gone) }) { Text("Supprimer", color = TrashWarn) } },
