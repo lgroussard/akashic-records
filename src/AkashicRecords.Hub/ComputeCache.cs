@@ -28,6 +28,12 @@ namespace AkashicRecords.Hub;
 ///   GET    /compute/cache/objects?after=&amp;limit=  [{name, size, hash, label}] by name
 ///   POST   /compute/cache/rows/push              {mutations: [{m, k, base, blob, del}]}
 ///   GET    /compute/cache/rows/pull?since=&amp;limit=
+///   DELETE /compute/cache                        the whole store: objects, rows, folder; {deleted}
+///
+/// After DELETE /compute/cache, a small mark stays in DataDir/compute/models/.cache/g/&lt;id&gt; (SHA-256 of the proof,
+/// nothing else): every later call with that id and proof gets 410, writes included, so that a device still holding a
+/// copy of the store learns it is gone (and drops its copy) instead of quietly filling it again. The routes never
+/// clear the mark: the same keys never open a store again.
 /// </summary>
 public sealed class ComputeCache
 {
@@ -58,6 +64,10 @@ public sealed class ComputeCache
 
     public bool Exists(string id) => File.Exists(DbPath(id));
 
+    // The marks of removed stores (see DELETE /compute/cache). "g" is not 32 hex: never a store's folder.
+    private string MarkPath(string id) => Path.Combine(_root, "g", id);
+    public bool Removed(string id) => File.Exists(MarkPath(id));
+
     private SqliteConnection Open(string id)
     {
         var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DbPath(id) }.ToString());
@@ -67,11 +77,13 @@ public sealed class ComputeCache
 
     private static string Hash(string proof) => Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(proof))).ToLowerInvariant();
 
-    public enum Access { Ok, Missing, Refused }
+    public enum Access { Ok, Missing, Refused, Gone }
 
-    /// <summary>Checks the proof of a store. `create`: a missing store is created with this proof as its verifier.</summary>
+    /// <summary>Checks the proof of a store. `create`: a missing store is created with this proof as its verifier.
+    /// A removed store answers Gone to its own proof (Refused to any other) and is never created again.</summary>
     public Access Check(string id, string proof, bool create)
     {
+        if (Removed(id)) return SameProof(File.ReadAllText(MarkPath(id)).Trim(), proof) ? Access.Gone : Access.Refused;
         if (!Exists(id))
         {
             if (!create) return Access.Missing;
@@ -99,8 +111,44 @@ public sealed class ComputeCache
         using var cmd = Cmd(db, null, "SELECT v FROM meta WHERE k = 'v'");
         var stored = cmd.ExecuteScalar() as string;
         if (stored is null) return Access.Refused;
-        return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(stored), Encoding.ASCII.GetBytes(Hash(proof)))
-            ? Access.Ok : Access.Refused;
+        return SameProof(stored, proof) ? Access.Ok : Access.Refused;
+    }
+
+    private static bool SameProof(string storedHash, string proof) =>
+        CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(storedHash), Encoding.ASCII.GetBytes(Hash(proof)));
+
+    /// <summary>A call that reached a store removed meanwhile (after its check passed).</summary>
+    public sealed class GoneException : Exception { }
+
+    /// <summary>
+    /// Removes a whole store: every object, the rows, uploads in progress, the folder; and leaves its mark (see the
+    /// class summary). The caller has checked the proof, or the store is missing: the mark is set all the same, so that
+    /// a device still holding a copy never brings it back. True when there was a store to remove.
+    /// </summary>
+    public bool RemoveStore(string id, string proof)
+    {
+        lock (Lock(id))
+        {
+            var existed = Exists(id);
+            Directory.CreateDirectory(Path.GetDirectoryName(MarkPath(id))!);
+            // The mark first: from here on no call gets in, even if removing the files below is cut short.
+            File.WriteAllText(MarkPath(id), Hash(proof));
+            var folder = Folder(id);
+            if (!Directory.Exists(folder)) return existed;
+            // Pooled connections keep "i" (and its -wal, -shm) open: let them go before the files.
+            using (var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DbPath(id) }.ToString()))
+                SqliteConnection.ClearPool(c);
+            for (var attempt = 0; ; attempt++)
+            {
+                try { Directory.Delete(folder, recursive: true); break; }
+                catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 10)
+                {
+                    // A read still streaming an object holds it open for a moment.
+                    Thread.Sleep(200);
+                }
+            }
+            return existed;
+        }
     }
 
     // ------------------------------------------------------------------ objects
@@ -114,7 +162,11 @@ public sealed class ComputeCache
     public async Task<ObjectInfo> PutAsync(string id, string name, Stream body, string? expectedHash, string? label, long maxBytes, CancellationToken ct)
     {
         var tmpDir = Path.Combine(Folder(id), "t");
-        Directory.CreateDirectory(tmpDir);
+        lock (Lock(id))
+        {
+            if (!Exists(id)) throw new GoneException();
+            Directory.CreateDirectory(tmpDir);
+        }
         var tmp = Path.Combine(tmpDir, Guid.NewGuid().ToString("N"));
         try
         {
@@ -140,9 +192,10 @@ public sealed class ComputeCache
             if (expectedHash is not null && expectedHash != hash) throw new MismatchException(hash);
 
             var final = ObjectPath(id, name);
-            Directory.CreateDirectory(Path.GetDirectoryName(final)!);
             lock (Lock(id))
             {
+                if (!Exists(id)) throw new GoneException();
+                Directory.CreateDirectory(Path.GetDirectoryName(final)!);
                 File.Move(tmp, final, overwrite: true);
                 using var c = Open(id);
                 Exec(c, null, """
@@ -171,6 +224,7 @@ public sealed class ComputeCache
     {
         lock (Lock(id))
         {
+            if (!Exists(id)) throw new GoneException();
             var path = ObjectPath(id, name);
             var existed = File.Exists(path);
             if (existed) File.Delete(path);
@@ -208,6 +262,7 @@ public sealed class ComputeCache
     {
         lock (Lock(id))
         {
+            if (!Exists(id)) throw new GoneException();
             using var c = Open(id);
             using var tx = c.BeginTransaction();
             var results = new List<RowResult>(mutations.Count);
@@ -288,6 +343,9 @@ public sealed class ComputeCache
 
     public static void Map(WebApplication app, ComputeCache cache, HubOptions options)
     {
+        // A store removed with DELETE /compute/cache: the device drops its own copy when it gets this.
+        static IResult Gone() => Results.Json(new { error = "gone" }, statusCode: StatusCodes.Status410Gone);
+
         // The store named by the headers, checked against its proof. Null with the answer to give otherwise.
         (string? Id, IResult? Error) Store(HttpContext ctx, bool create)
         {
@@ -298,6 +356,7 @@ public sealed class ComputeCache
             {
                 Access.Ok => (id, null),
                 Access.Missing => (null, Results.NotFound(new { error = "unknown" })),
+                Access.Gone => (null, Gone()),
                 _ => (null, Results.Json(new { error = "refused" }, statusCode: StatusCodes.Status403Forbidden)),
             };
         }
@@ -323,6 +382,7 @@ public sealed class ComputeCache
             }
             catch (TooLargeException) { return Results.StatusCode(StatusCodes.Status413PayloadTooLarge); }
             catch (MismatchException ex) { return Results.BadRequest(new { error = "hash_mismatch", actual = ex.Actual }); }
+            catch (GoneException) { return Gone(); }
         });
 
         app.MapMethods("/compute/cache/objects/{name}", new[] { "GET", "HEAD" }, (string name, HttpContext ctx) =>
@@ -342,7 +402,8 @@ public sealed class ComputeCache
             if (!BlobStore.IsHash(name)) return Results.BadRequest(new { error = "name must be 64 hex characters" });
             var (id, error) = Store(ctx, create: false);
             if (id is null) return error is IStatusCodeHttpResult { StatusCode: 404 } ? Results.Ok(new { deleted = false }) : error!;
-            return Results.Ok(new { deleted = cache.Delete(id, name) });
+            try { return Results.Ok(new { deleted = cache.Delete(id, name) }); }
+            catch (GoneException) { return Gone(); }
         });
 
         app.MapGet("/compute/cache/objects", (string? after, int? limit, HttpContext ctx) =>
@@ -364,7 +425,25 @@ public sealed class ComputeCache
             }
             var (id, error) = Store(ctx, create: true);
             if (id is null) return error!;
-            return Results.Ok(cache.Push(id, list));
+            try { return Results.Ok(cache.Push(id, list)); }
+            catch (GoneException) { return Gone(); }
+        });
+
+        // The whole store goes (a device's « Détruire »). Its proof is checked as for any call; a store already removed
+        // with this proof answers as a success (the device may be retrying after a lost answer), a missing one gets its
+        // mark too (a copy may still sit on another device).
+        app.MapDelete("/compute/cache", (HttpContext ctx) =>
+        {
+            var id = ctx.Request.Headers[IdHeader].ToString();
+            var proof = ctx.Request.Headers[KeyHeader].ToString();
+            if (!IsId(id) || !IsKey(proof)) return Results.BadRequest(new { error = "cache id and key required" });
+            return cache.Check(id, proof, create: false) switch
+            {
+                Access.Ok => Results.Ok(new { deleted = cache.RemoveStore(id, proof) }),
+                Access.Missing => Results.Ok(new { deleted = cache.RemoveStore(id, proof) }),
+                Access.Gone => Results.Ok(new { deleted = true }),
+                _ => Results.Json(new { error = "refused" }, statusCode: StatusCodes.Status403Forbidden),
+            };
         });
 
         app.MapGet("/compute/cache/rows/pull", (long? since, int? limit, HttpContext ctx) =>

@@ -1582,6 +1582,89 @@ await Scenario("24. Gros fichiers (videos) : envoi en flux, lecture par plages",
     Check(t.StatusCode == HttpStatusCode.OK && thumb.Length > 500 && thumb[0] == 0xFF && thumb[1] == 0xD8, $"apercu d'une video : une image JPEG ({thumb.Length / 1024} Ko)");
 }, hub => hub.MaxBlobMegabytes = 64);
 
+await Scenario("25. Stockage cle retire en entier : tout part, les memes cles recoivent 410 pour de bon", async hub =>
+{
+    var pc = await hub.Device("pc");
+    var phone = await hub.Device("phone");
+    var keys = AkashicRecords.Sync.CacheKeys.FromMaster(TestMaster(6));
+    var others = AkashicRecords.Sync.CacheKeys.FromMaster(TestMaster(7));
+    using var cpc = new AkashicRecords.Sync.CacheClient(hub.Address.ToString(), pc.Token, keys, "pc");
+    using var cphone = new AkashicRecords.Sync.CacheClient(hub.Address.ToString(), phone.Token, keys, "phone");
+    using var cother = new AkashicRecords.Sync.CacheClient(hub.Address.ToString(), pc.Token, others, "pc");
+    JsonElement Row(string title) => JsonDocument.Parse("{\"Title\":\"" + title + "\"}").RootElement;
+    var name = keys.Keyed("media/archive/a.jpg");
+    var thumb = keys.Keyed("media/archive/a.jpg#thumb");
+    await cpc.PutAsync(name, Encoding.UTF8.GetBytes(keys.Seal(new byte[3000], "x")), "media/archive/a.jpg");
+    await cpc.PutAsync(thumb, new byte[] { 9, 9, 9 }, "media/archive/a.jpg#thumb");
+    await cpc.PushAsync([new AkashicRecords.Sync.HubMutation("m1", "Photo", "p1", 0, Row("t"), false)]);
+    var otherName = others.Keyed("b");
+    await cother.PutAsync(otherName, new byte[] { 1, 2, 3 }, "b");
+    var cache = hub.Get<ComputeCache>();
+    var folder = cache.Folder(keys.StoreId);
+    Check(Directory.Exists(folder) && File.Exists(Path.Combine(folder, "i")), "le stockage existe avec objets et lignes");
+
+    // Without the proof, nothing goes.
+    using var wrong = WithToken(hub, phone.Token);
+    wrong.DefaultRequestHeaders.Add("X-Cache-Id", keys.StoreId);
+    wrong.DefaultRequestHeaders.Add("X-Cache-Key", others.Proof);
+    Check((await wrong.DeleteAsync("/compute/cache")).StatusCode == HttpStatusCode.Forbidden && (await cphone.ListAsync()).Count == 2,
+        "mauvaise preuve : 403, le stockage reste entier");
+    using var noHeaders = WithToken(hub, phone.Token);
+    Check((await noHeaders.DeleteAsync("/compute/cache")).StatusCode == HttpStatusCode.BadRequest, "sans identifiant ni preuve : 400");
+    using var noToken = hub.Anonymous();
+    noToken.DefaultRequestHeaders.Add("X-Cache-Id", keys.StoreId);
+    noToken.DefaultRequestHeaders.Add("X-Cache-Key", keys.Proof);
+    Check((await noToken.DeleteAsync("/compute/cache")).StatusCode == HttpStatusCode.Unauthorized && Directory.Exists(folder),
+        "sans jeton d'appareil : 401, rien ne part");
+
+    // With it (from the other device): the folder, the objects, the rows go.
+    await cphone.RemoveStoreAsync();
+    Check(!Directory.Exists(folder), "avec la preuve : le dossier du stockage (objets, base, -wal, -shm) a disparu");
+    Check(cache.Removed(keys.StoreId) && !cache.Exists(keys.StoreId), "seule une marque reste");
+    Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    var mark = Directory.EnumerateFiles(Path.Combine(cache.Root, "g")).Single();
+    Check(new FileInfo(mark).Length == 64 && !File.ReadAllText(mark).Contains(keys.Proof), "la marque ne garde que l'empreinte de la preuve");
+
+    // Every call with these keys now gets 410, writes included: nothing fills the store again.
+    async Task<HttpStatusCode?> Status(Func<Task> call)
+    {
+        try { await call(); return null; }
+        catch (AkashicRecords.Sync.HubException ex) { return ex.Status; }
+    }
+    var codes = new[]
+    {
+        await Status(() => cpc.GetAsync(name)),
+        await Status(() => cpc.HeadAsync(name)),
+        await Status(() => cpc.ListAsync()),
+        await Status(() => cpc.PullAsync(0, 100)),
+        await Status(() => cpc.PushAsync([new AkashicRecords.Sync.HubMutation("m2", "Photo", "p2", 0, Row("u"), false)])),
+        await Status(() => cpc.PutAsync(name, new byte[] { 1 }, "media/archive/a.jpg")),
+        await Status(() => cpc.DeleteAsync(name)),
+    };
+    Check(codes.All(c => c == HttpStatusCode.Gone), $"apres : lire, lister, tirer, pousser, deposer, supprimer : 410 ({string.Join(",", codes.Select(c => c is null ? "ok" : ((int)c).ToString()))})");
+    try { await cpc.PullAsync(0, 10); }
+    catch (Exception ex) { Check(AkashicRecords.Sync.CacheClient.IsGone(ex), "l'appareil reconnait la reponse (IsGone)"); }
+    Check(!Directory.Exists(folder), "les essais n'ont pas recree le dossier");
+    Check((await wrong.GetAsync("/compute/cache/rows/pull?since=0")).StatusCode == HttpStatusCode.Forbidden,
+        "une autre preuve sur cet identifiant : toujours 403");
+    Check(await Status(() => cpc.RemoveStoreAsync()) is null, "retirer encore (reponse perdue, nouvel essai) : succes, rien a faire");
+
+    // The other store is untouched.
+    Check((await cother.GetAsync(otherName))?.SequenceEqual(new byte[] { 1, 2, 3 }) == true, "un autre stockage n'est pas touche");
+
+    // A store that never reached the hub: removing it leaves the mark all the same.
+    var fresh = AkashicRecords.Sync.CacheKeys.FromMaster(TestMaster(8));
+    using var cfresh = new AkashicRecords.Sync.CacheClient(hub.Address.ToString(), pc.Token, fresh, "pc");
+    await cfresh.RemoveStoreAsync();
+    Check(await Status(() => cfresh.PushAsync([new AkashicRecords.Sync.HubMutation("m1", "Photo", "p1", 0, Row("t"), false)])) == HttpStatusCode.Gone
+          && !Directory.Exists(cache.Folder(fresh.StoreId)), "stockage jamais cree : retire quand meme, une copie restee ailleurs ne le recree pas");
+
+    var log = string.Join("\n", Directory.EnumerateFiles(Path.Combine(hub.DataDir, "logs")).Select(f => File.ReadAllText(f)));
+    Check(!log.Contains(keys.StoreId) && !log.Contains(fresh.StoreId) && log.Contains("\tDELETE\t/compute/cache\t200"),
+        "journal : la route seulement, sans l'identifiant");
+    Check(hub.Store.HeadSeq() == 0, "le catalogue normal n'a rien recu");
+});
+
 
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

@@ -237,6 +237,17 @@ public sealed class CacheClient : IRowTransport, IDisposable
         await Ensure(resp, ct);
     }
 
+    /// <summary>Removes the whole store on the hub (objects, rows, its folder). After this the hub answers 410 to these
+    /// keys, for good (<see cref="IsGone"/>). Throws HubException when the hub cannot be reached or refuses.</summary>
+    public async Task RemoveStoreAsync(CancellationToken ct = default)
+    {
+        using var resp = await Send(() => _http.DeleteAsync("compute/cache", ct));
+        await Ensure(resp, ct);
+    }
+
+    /// <summary>True when the hub said this store was removed (from another device, or earlier from this one).</summary>
+    public static bool IsGone(Exception ex) => ex is HubException { Status: HttpStatusCode.Gone };
+
     private sealed record ObjectPage(List<CacheObject> Objects, bool HasMore, string? Next);
 
     /// <summary>Every object of the store, labels opened (null when absent or not sealed with these keys).</summary>
@@ -350,6 +361,8 @@ public sealed class CacheClient : IRowTransport, IDisposable
     {
         if (resp.StatusCode == HttpStatusCode.Unauthorized)
             throw new HubException("Le hub refuse ce jeton : appareil non appaire ou revoque.", resp.StatusCode);
+        if (resp.StatusCode == HttpStatusCode.Gone)
+            throw new HubException("Ce stockage n'existe plus sur le hub.", resp.StatusCode);
         if (!resp.IsSuccessStatusCode)
             throw new HubException($"Le hub a repondu {(int)resp.StatusCode}.", resp.StatusCode);
         return Task.CompletedTask;
