@@ -209,6 +209,23 @@ public static class HubApp
             return Results.File(file, "image/jpeg");
         });
 
+        // A copy of a video that any phone decodes (see PlayableVideos.cs); 202 while it is being made.
+        var playable = new PlayableVideos(options, blobs);
+        app.MapGet("/media/{hash}/play", async (string hash, HttpContext ctx) =>
+        {
+            hash = hash.ToLowerInvariant();
+            if (!BlobStore.IsHash(hash)) return Results.BadRequest(new { error = "hash must be 64 hex characters (SHA-256)" });
+            if (!blobs.Exists(hash)) return Results.NotFound(new { error = "unknown blob" });
+            var (state, file) = await playable.GetAsync(hash, ctx.RequestAborted);
+            return state switch
+            {
+                PlayableVideos.State.Original or PlayableVideos.State.Ready => Results.File(file!, "video/mp4", enableRangeProcessing: true),
+                PlayableVideos.State.Preparing => Results.Json(new { state = "preparing" }, statusCode: StatusCodes.Status202Accepted),
+                PlayableVideos.State.NotAVideo => Results.Json(new { error = "not_a_video" }, statusCode: StatusCodes.Status415UnsupportedMediaType),
+                _ => Results.Json(new { error = "conversion_failed" }, statusCode: StatusCodes.Status422UnprocessableEntity),
+            };
+        });
+
         DownloadRoutes.Map(app, store, board, options);
         ServerStatus.Map(app, store, board, computeJobs, options, blobs);
         DeletedFiles.Map(app, store, computeJobs, blobs, options);
