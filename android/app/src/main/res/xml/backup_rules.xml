@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android backup (up to Android 11): everything as before, except the keyed data roots (slot.ProfileSlot). -->
+<full-backup-content>
+    <exclude domain="file" path="compute/models/.cache" />
+</full-backup-content>

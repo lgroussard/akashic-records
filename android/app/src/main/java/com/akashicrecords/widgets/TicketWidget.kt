@@ -99,7 +99,7 @@ object NextTicket {
 
 class TicketWidget : AkashicWidget<NextTicket.State>() {
     override suspend fun load(context: Context, shift: Int): NextTicket.State {
-        val s = runCatching { NextTicket.state(AkashicDatabase.get(context)) }.getOrDefault(NextTicket.State(null, emptyList(), null))
+        val s = runCatching { NextTicket.state(AkashicDatabase.default(context)) }.getOrDefault(NextTicket.State(null, emptyList(), null))
         NextTicket.arm(context.applicationContext, s.next)
         return s
     }

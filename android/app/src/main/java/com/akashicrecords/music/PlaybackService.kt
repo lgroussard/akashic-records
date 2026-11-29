@@ -230,7 +230,9 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    // None from a process in a profile slot (a system media resumption landing there).
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+        if (com.akashicrecords.slot.ProfileSlot.active) null else session
 
     // A tap on the notification (or lock-screen player) opens the app on the full player's « À suivre ».
     private fun openPlayer(): PendingIntent {
@@ -377,6 +379,7 @@ internal object SavedQueue {
 // to resume, the press is ignored instead.
 class ResumeButtonReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (com.akashicrecords.slot.ProfileSlot.active) return
         if (!SavedQueue.isEmpty(context)) MediaButtonReceiver().onReceive(context, intent)
     }
 }

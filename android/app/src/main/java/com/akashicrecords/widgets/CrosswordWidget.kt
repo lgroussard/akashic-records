@@ -38,7 +38,7 @@ data class CrosswordData(val id: Int?, val title: String, val share: Float, val 
 
 class CrosswordWidget : AkashicWidget<CrosswordData>() {
     override suspend fun load(context: Context, shift: Int): CrosswordData {
-        val games = runCatching { AkashicDatabase.get(context).crosswordGameDao().getAll() }.getOrDefault(emptyList())
+        val games = runCatching { AkashicDatabase.default(context).crosswordGameDao().getAll() }.getOrDefault(emptyList())
         val finished = games.count { it.CompletedAt != null }
         val g = games.firstOrNull { it.CompletedAt == null } ?: return CrosswordData(null, "", 0f, null, finished)
         val thumb = runCatching { Thumbnail.render(Puzzle.fromJson(g.PuzzleJson), g.Progress, 270) }.getOrNull()

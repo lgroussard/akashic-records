@@ -280,7 +280,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
         val b = withContext(Dispatchers.IO) { db.bookDao().getById(bookId) }
         if (b == null) { onClose(); return@LaunchedEffect }
         // Highlights and the resume chapter first, the epub last: setting it creates the page, which reads both.
-        val opened = withContext(Dispatchers.IO) { runCatching { Epub.open(ReadingStore.fileOf(context, b)) }.getOrElse { e -> error = e.message; null } }
+        val opened = withContext(Dispatchers.IO) { runCatching { Epub.open(ReadingStore.readable(context, b)) }.getOrElse { e -> error = e.message; null } }
         highlights = withContext(Dispatchers.IO) { db.bookHighlightDao().forBook(b.Id) }
         chapter = ReadingStore.parseLocator(b.Locator).first.coerceIn(0, (opened?.chapters?.size ?: 1) - 1)
         book = b

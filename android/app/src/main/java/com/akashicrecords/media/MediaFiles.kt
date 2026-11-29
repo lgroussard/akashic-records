@@ -28,16 +28,65 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import com.akashicrecords.slot.DataFiles
+import com.akashicrecords.slot.ProfileSlot
 
 // Mobile counterpart of the desktop MediaStorage. The app files dir plays the role of the
 // desktop <exe> folder: media lives in <filesDir>/media/<sub>/<guid>.<ext>, and the DB stores
 // the same relative form as the desktop ("media\photos\<guid>.jpg"), so paths imported from
 // the PC resolve as soon as the matching media files are imported too.
 object MediaFiles {
+    // In a profile slot the same relative paths are stored in the database, but the files are under keyed names
+    // with keyed content (slot.ProfileSlot, slot.DataFiles): read them through openRead / decode, write them
+    // through store / DataFiles.
     fun resolve(context: Context, relative: String?): File? {
+        if (relative.isNullOrBlank()) return null
+        if (ProfileSlot.active) return ProfileSlot.file(context, relative)
+        return resolveDefault(context, relative)
+    }
+
+    /** Where [relative] is in the default data root, whatever this process's root (the home-screen widgets). */
+    fun resolveDefault(context: Context, relative: String?): File? {
         if (relative.isNullOrBlank()) return null
         val clean = relative.replace('\\', '/').trimStart('/')
         return File(context.filesDir, clean)
+    }
+
+    /** The content of a stored file (decrypted in a slot). */
+    fun openRead(file: File): java.io.InputStream = DataFiles.openRead(file)
+
+    /** The name the file has in the app (in a slot, from the relative path it was resolved from). */
+    fun nameOf(file: File): String = ProfileSlot.displayName(file)
+
+    /**
+     * Writes a stored file at [relative] by [write] (a JPEG being encoded, a copy): the default root writes
+     * `<file>.part` then renames it, as before; a slot encrypts it in memory and records it in its file index.
+     */
+    fun store(context: Context, relative: String, write: (java.io.OutputStream) -> Unit): File {
+        val target = requireNotNull(resolve(context, relative))
+        target.parentFile?.mkdirs()
+        if (ProfileSlot.active) {
+            DataFiles.create(target).use(write)
+            ProfileSlot.register(context, relative)
+            return target
+        }
+        val part = File(target.path + ".part")
+        part.outputStream().use(write)
+        if (!part.renameTo(target)) { part.delete(); error("Impossible d'écrire le fichier.") }
+        return target
+    }
+
+    /**
+     * The files of the folder of [relative] whose name starts with [prefix], as (name, file). Default root: the
+     * folder listing; slot: its file index.
+     */
+    fun listNear(context: Context, relative: String, prefix: String): List<Pair<String, File>> {
+        val i = maxOf(relative.lastIndexOf('\\'), relative.lastIndexOf('/'))
+        val dir = relative.substring(0, i + 1)
+        if (ProfileSlot.active) {
+            return ProfileSlot.listStored(context, dir, prefix).mapNotNull { rel -> resolve(context, rel)?.let { rel.substring(dir.length) to it } }
+        }
+        return resolve(context, relative)?.parentFile?.listFiles()?.filter { it.name.startsWith(prefix) }?.map { it.name to it } ?: emptyList()
     }
 
     // Copies a picked image into media/<sub>/ and returns the relative path for the DB.
@@ -46,6 +95,13 @@ object MediaFiles {
         val ext = resolver.getType(source)
             ?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
             ?.let { ".$it" } ?: ".jpg"
+        if (ProfileSlot.active) {
+            val relative = "media\\$sub\\" + UUID.randomUUID().toString().replace("-", "") + ext
+            val target = requireNotNull(resolve(context, relative))
+            resolver.openInputStream(source)!!.use { input -> DataFiles.copyIn(input, target) }
+            ProfileSlot.register(context, relative)
+            return relative
+        }
         // An early import of the PC's data could leave an empty FILE where this folder goes: moved aside first.
         for (d in listOf(File(context.filesDir, "media"), File(context.filesDir, "media/$sub"))) {
             if (d.isFile) { if (d.length() == 0L) d.delete() else d.renameTo(File(d.path + ".ancien")) }
@@ -60,16 +116,22 @@ object MediaFiles {
 
     fun delete(context: Context, relative: String?) {
         resolve(context, relative)?.takeIf { it.isFile }?.delete()
+        if (relative != null && ProfileSlot.active) ProfileSlot.unregister(context, relative)
     }
+
+    // Default root: the file read by path, as always. Slot: read through the decrypting stream.
+    internal fun decodeFile(file: File, options: BitmapFactory.Options): Bitmap? =
+        if (!ProfileSlot.active) BitmapFactory.decodeFile(file.path, options)
+        else runCatching { DataFiles.openRead(file).buffered(64 * 1024).use { BitmapFactory.decodeStream(it, null, options) } }.getOrNull()
 
     // Downsampled decode, like the desktop's DecodePixelWidth.
     fun decode(file: File, maxSide: Int): Bitmap? {
         if (!file.isFile) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
+        decodeFile(file, bounds)
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= maxSide || bounds.outHeight / (sample * 2) >= maxSide) sample *= 2
-        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        return decodeFile(file, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
     /**
@@ -79,12 +141,12 @@ object MediaFiles {
     fun decodeWithin(file: File, maxPixels: Long, longerThan: Int): Bitmap? {
         if (!file.isFile) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
+        decodeFile(file, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while ((bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > maxPixels) sample *= 2
         if (maxOf(bounds.outWidth, bounds.outHeight) / sample <= longerThan) return null
-        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        return decodeFile(file, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 }
 

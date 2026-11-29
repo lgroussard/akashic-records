@@ -15,6 +15,7 @@ object PhoneExport {
     data class Result(val files: Int, val bytes: Long)
 
     fun run(context: Context, target: Uri, db: AkashicDatabase): Result {
+        check(!com.akashicrecords.slot.ProfileSlot.active) { "indisponible" } // the default data only, never a profile slot
         // Room writes through a journal file: folded into akashic.db first, so the copy is the whole database.
         db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
 

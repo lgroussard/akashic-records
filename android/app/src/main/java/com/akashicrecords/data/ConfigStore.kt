@@ -6,8 +6,10 @@ import android.content.SharedPreferences
 // Device-local settings, 1:1 keys with the desktop config.json (§ Configuration).
 // Secrets (TMDB/Pinterest) stay on-device — the hub never carries them (D1).
 class ConfigStore(context: Context) {
+    // In a profile slot: the slot's own settings, kept in it (slot.SlotPrefs).
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("akashic_config", Context.MODE_PRIVATE)
+        if (com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.slot.SlotPrefs.get(context)
+        else context.applicationContext.getSharedPreferences("akashic_config", Context.MODE_PRIVATE)
 
     fun load(): AppConfig = AppConfig(
         lastActiveSection = prefs.getString(ConfigKeys.LAST_ACTIVE_SECTION, null),
@@ -58,7 +60,9 @@ class ConfigStore(context: Context) {
     fun saveCollectionsCategory(c: String?) = putString(ConfigKeys.COLLECTIONS_ACTIVE_CATEGORY, c)
 
     // Modules switched off on THIS phone (see Modules.catalog). Same key as the desktop config, but never synced.
-    fun disabledModules(): Set<String> = prefs.getStringSet(DISABLED_MODULES, null)?.toSet() ?: emptySet()
+    // A profile slot always goes without Musique (downloads and the shared Music folder are outside it).
+    fun disabledModules(): Set<String> = (prefs.getStringSet(DISABLED_MODULES, null)?.toSet() ?: emptySet())
+        .let { if (com.akashicrecords.slot.ProfileSlot.active) it + Modules.SLOT_OFF else it }
     fun setModuleEnabled(key: String, enabled: Boolean): Set<String> {
         val next = disabledModules().let { if (enabled) it - key else it + key }
         prefs.edit().putStringSet(DISABLED_MODULES, next).apply()

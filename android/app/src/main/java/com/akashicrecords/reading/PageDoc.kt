@@ -20,7 +20,7 @@ interface PageDoc {
     fun close()
 
     companion object {
-        fun open(file: File): PageDoc = when (BookFormat.of(file)) {
+        fun open(file: File, format: BookFormat = BookFormat.of(file)): PageDoc = when (format) {
             BookFormat.PDF -> PdfDoc(file)
             BookFormat.CBZ -> CbzDoc(file)
             BookFormat.EPUB -> error("Un epub se lit dans le lecteur de texte.")
@@ -32,7 +32,8 @@ enum class BookFormat {
     EPUB, PDF, CBZ;
 
     companion object {
-        fun of(file: File) = when (file.extension.lowercase()) { "pdf" -> PDF; "cbz" -> CBZ; else -> EPUB }
+        // By the name the file has in the app (in a profile slot its name on disk is keyed).
+        fun of(file: File) = when (com.akashicrecords.slot.ProfileSlot.displayName(file).substringAfterLast('.', "").lowercase()) { "pdf" -> PDF; "cbz" -> CBZ; else -> EPUB }
 
         // From the file's content (a download's name says nothing): "%PDF" header, or a zip that is an epub (has
         // META-INF/container.xml) or a comic (only images). Null when it is none of these.

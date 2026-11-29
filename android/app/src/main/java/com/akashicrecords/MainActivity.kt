@@ -56,6 +56,9 @@ import com.akashicrecords.journaux.JournauxSection
 import com.akashicrecords.music.MiniPlayer
 import com.akashicrecords.music.MusicSection
 import com.akashicrecords.music.rememberPlayerConnection
+import com.akashicrecords.slot.ProfileSlot
+import com.akashicrecords.slot.ProfileSlotSession
+import android.view.WindowManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -74,12 +77,36 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Started again by a switch of data root (slot.ProfileSlotSession): the key, if any, is fetched before any
+        // data is touched; nothing is shown meanwhile.
+        if (!ProfileSlot.active && savedInstanceState == null && intent.getBooleanExtra(ProfileSlotSession.EXTRA_RESTART, false)) {
+            intent.removeExtra(ProfileSlotSession.EXTRA_RESTART)
+            lifecycleScope.launch {
+                ProfileSlotSession.receive(applicationContext)?.let { ProfileSlot.enter(applicationContext, it) }
+                start(null)
+            }
+            return
+        }
+        start(savedInstanceState)
+    }
+
+    private fun start(savedInstanceState: Bundle?) {
+        // A profile slot: no screenshots, no picture in the recent apps.
+        if (ProfileSlot.active) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val db = AkashicDatabase.get(applicationContext)
         val config = ConfigStore(applicationContext)
         Reminders.schedule(applicationContext)
         // Sync with the hub, when this phone is paired (settings): steady background pace from here on.
-        com.akashicrecords.sync.SyncService.init(applicationContext)
-        if (com.akashicrecords.sync.SyncService.state.value.paired) com.akashicrecords.sync.SyncService.schedule(applicationContext)
+        // (Never from a profile slot: SyncService treats this process as not paired.)
+        if (!ProfileSlot.active) {
+            com.akashicrecords.sync.SyncService.init(applicationContext)
+            if (com.akashicrecords.sync.SyncService.state.value.paired) com.akashicrecords.sync.SyncService.schedule(applicationContext)
+        }
+        // A deep link or a share while in a profile slot belongs to the default data: opened there.
+        if (ProfileSlot.active && forwardsOut(intent)) {
+            ProfileSlotSession.restart(this, null, intent)
+            return
+        }
         launch = Launch.from(intent)
         ticketShare = sharedTickets(intent)
         share = if (!isTicketShare(intent)) SharedRef.from(intent) else null
@@ -110,14 +137,26 @@ class MainActivity : ComponentActivity() {
     // queue, which may wait).
     override fun onStart() {
         super.onStart()
+        ProfileSlotSession.onStart(this)
         com.akashicrecords.sync.SyncService.runNow(applicationContext)
     }
+
+    // In a profile slot nothing of the screens is kept by the system for a later restore.
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (ProfileSlot.active) outState.clear()
+    }
+
+    // An intent that opens something of the default data (shortcut, notification, widget) or brings a share in.
+    private fun forwardsOut(intent: Intent?): Boolean =
+        intent != null && (Launch.from(intent) != null || intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)
 
     // Leaving the app: the widgets reflect what was just written (journal, agenda), and it goes to the hub
     // (a few seconds later, once the last auto-save has landed).
     override fun onStop() {
         super.onStop()
-        lifecycleScope.launch { Widgets.refreshAll(applicationContext) }
+        ProfileSlotSession.onStop(this)
+        if (!ProfileSlot.active) lifecycleScope.launch { Widgets.refreshAll(applicationContext) }
         // What is typed and not auto-saved yet is written now, before Android may kill the process; then the
         // sync is queued (WorkManager: it runs even once the app is closed).
         val app = applicationContext
@@ -132,6 +171,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (ProfileSlot.active && forwardsOut(intent)) {
+            ProfileSlotSession.restart(this, null, intent)
+            return
+        }
         launch = Launch.from(intent)
         if (isTicketShare(intent)) sharedTickets(intent)?.let { ticketShare = it }
         else SharedRef.from(intent)?.let { share = it }
@@ -355,6 +398,13 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                         icon = { Icon(Icons.Filled.Menu, contentDescription = "Plus") },
                         label = { Text(if (section in moreItems) SECTION_LABELS[section] ?: section else "Plus", fontSize = 11.sp, maxLines = 1) },
                         colors = navColors(),
+                    )
+                }
+                // A profile slot: a tiny dot in the bar's corner, nothing else.
+                if (ProfileSlot.active) {
+                    Box(
+                        Modifier.align(Alignment.End).padding(end = 4.dp, bottom = 2.dp).size(3.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape).background(Palette.TextFaint),
                     )
                 }
             }

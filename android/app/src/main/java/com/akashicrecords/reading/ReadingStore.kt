@@ -13,22 +13,42 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+import com.akashicrecords.media.MediaFiles
+import com.akashicrecords.slot.DataFiles
+import com.akashicrecords.slot.ProfileSlot
 
 // Books on the phone: <filesDir>/books/<uuid>.epub, covers in <filesDir>/books/covers/. Paths are stored relative to
 // filesDir with backslashes, like the media paths (MediaFiles.resolve reads both).
 object ReadingStore {
     private fun booksDir(context: Context) = File(context.filesDir, "books").apply { mkdirs() }
 
-    fun fileOf(context: Context, book: Book) = File(context.filesDir, book.FilePath.replace('\\', '/'))
+    fun fileOf(context: Context, book: Book): File =
+        if (ProfileSlot.active) ProfileSlot.file(context, book.FilePath) else File(context.filesDir, book.FilePath.replace('\\', '/'))
+
+    /** The book's file as the readers open it (ZipFile, PdfRenderer): in a profile slot, its decrypted copy in memory. */
+    fun readable(context: Context, book: Book): File = DataFiles.readable(fileOf(context, book))
 
     // What the place a book came from knows about it, used when the file itself says nothing useful (no title, an
     // identifier as title, no cover — typical of Internet Archive conversions and of PDFs/CBZs).
     data class Hints(val title: String? = null, val author: String? = null, val coverUrl: String? = null)
 
+    // Where a book arrives before it is recognised: a .tmp in books/; in a profile slot, a file in memory.
+    private fun incoming(context: Context): File =
+        if (ProfileSlot.active) DataFiles.scratch() else File(booksDir(context), UUID.randomUUID().toString().replace("-", "") + ".tmp")
+
+    private fun discard(file: File) {
+        if (DataFiles.isScratch(file)) DataFiles.release(file) else file.delete()
+    }
+
     // Copies the picked file in (epub, PDF or CBZ), then as importFile. Its display name is the fallback title.
     suspend fun import(context: Context, db: AkashicDatabase, source: Uri): Book = withContext(Dispatchers.IO) {
-        val file = File(booksDir(context), UUID.randomUUID().toString().replace("-", "") + ".tmp")
-        context.contentResolver.openInputStream(source)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
+        val file = incoming(context)
+        try {
+            context.contentResolver.openInputStream(source)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
+        } catch (e: Exception) {
+            if (DataFiles.isScratch(file)) discard(file)
+            throw e
+        }
         val shown = context.contentResolver.query(source, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         importFile(context, db, file, Hints(title = shown?.substringBeforeLast('.')))
@@ -36,30 +56,50 @@ object ReadingStore {
 
     // Downloads a book from the catalogue (or a direct link) straight into the shelf.
     suspend fun download(context: Context, db: AkashicDatabase, hints: Hints, fetch: (File) -> Unit): Book = withContext(Dispatchers.IO) {
-        val file = File(booksDir(context), UUID.randomUUID().toString().replace("-", "") + ".tmp")
+        val file = incoming(context)
         try {
             fetch(file)
         } catch (e: Exception) {
-            file.delete()
+            discard(file)
             throw e
         }
         importFile(context, db, file, hints)
     }
 
     // A title that is really a file name or an archive identifier ("lesmiserables0001hugo", a random id).
-    private fun looksLikeId(title: String, file: File) =
-        title.isBlank() || title == file.nameWithoutExtension || (' ' !in title.trim() && title.length > 12 && title.any { it.isDigit() })
+    private fun looksLikeId(title: String, name: String) =
+        title.isBlank() || title == name || (' ' !in title.trim() && title.length > 12 && title.any { it.isDigit() })
 
-    // [file] (a .tmp in books/) is recognised from its content, renamed with its extension, its cover extracted
+    // [tmp] (a .tmp in books/) is recognised from its content, renamed with its extension, its cover extracted
     // (epub cover, or the first page of a PDF/CBZ, else the catalogue's), then the row is added.
-    private suspend fun importFile(context: Context, db: AkashicDatabase, tmp: File, hints: Hints): Book {
+    // In a profile slot [tmp] is in memory: read from there, then stored encrypted under the book's keyed name.
+    private suspend fun importFile(context: Context, db: AkashicDatabase, tmp: File, hints: Hints): Book =
+        try {
+            importChecked(context, db, tmp, hints)
+        } finally {
+            if (DataFiles.isScratch(tmp)) DataFiles.release(tmp)
+        }
+
+    private suspend fun importChecked(context: Context, db: AkashicDatabase, tmp: File, hints: Hints): Book {
+        val slot = ProfileSlot.active
         val format = BookFormat.sniff(tmp) ?: run {
             tmp.delete()
             throw IllegalArgumentException("Ce fichier n'est ni un epub, ni un PDF, ni une BD (CBZ).")
         }
-        val name = tmp.nameWithoutExtension
-        val file = File(tmp.parentFile, "$name." + format.name.lowercase()).also { tmp.renameTo(it) }
-        val coversDir = File(booksDir(context), "covers").apply { mkdirs() }
+        val name = if (slot) UUID.randomUUID().toString().replace("-", "") else tmp.nameWithoutExtension
+        val file = if (slot) tmp else File(tmp.parentFile, "$name." + format.name.lowercase()).also { tmp.renameTo(it) }
+        val coversDir = if (slot) File("") else File(booksDir(context), "covers").apply { mkdirs() }
+        // A cover file "books\covers\<file>": written in books/covers/, or stored keyed in a slot.
+        fun writeCover(fileName: String, write: (java.io.OutputStream) -> Unit): String {
+            val relative = "books\\covers\\$fileName"
+            if (slot) {
+                DataFiles.create(requireNotNull(MediaFiles.resolve(context, relative))).use(write)
+                ProfileSlot.register(context, relative)
+            } else {
+                File(coversDir, fileName).outputStream().use(write)
+            }
+            return relative
+        }
         var title: String
         var author: String
         var cover: String? = null
@@ -82,13 +122,12 @@ object ReadingStore {
                         bytes.size > 11 && bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() -> "webp"
                         else -> "jpg"
                     }
-                    File(coversDir, "$name.$ext").writeBytes(bytes)
-                    "books\\covers\\$name.$ext"
+                    writeCover("$name.$ext") { it.write(bytes) }
                 }
             }
         } else {
             val doc = try {
-                PageDoc.open(file)
+                PageDoc.open(file, format)
             } catch (e: Exception) {
                 file.delete()
                 throw IllegalArgumentException("Ce fichier ne s'ouvre pas : ${e.message}")
@@ -96,8 +135,7 @@ object ReadingStore {
             try {
                 if (doc.pageCount == 0) throw IllegalArgumentException("Ce fichier ne contient aucune page.")
                 cover = doc.render(0, 400)?.let { bmp ->
-                    File(coversDir, "$name.jpg").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
-                    "books\\covers\\$name.jpg"
+                    writeCover("$name.jpg") { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
                 }
             } catch (e: Exception) {
                 file.delete()
@@ -109,17 +147,21 @@ object ReadingStore {
             author = ""
         }
 
-        if (looksLikeId(title, file)) title = hints.title?.takeIf { it.isNotBlank() } ?: title.ifBlank { "Sans titre" }
+        if (looksLikeId(title, name)) title = hints.title?.takeIf { it.isNotBlank() } ?: title.ifBlank { "Sans titre" }
         if (author.isBlank()) author = hints.author.orEmpty()
         if (cover == null) cover = hints.coverUrl?.let { url ->
             fetchBytes(url)?.let { bytes ->
-                File(coversDir, "$name.jpg").writeBytes(bytes)
-                "books\\covers\\$name.jpg"
+                writeCover("$name.jpg") { it.write(bytes) }
             }
         }
 
+        val stored = "books\\$name." + format.name.lowercase()
+        if (slot) {
+            file.inputStream().use { DataFiles.copyIn(it, requireNotNull(MediaFiles.resolve(context, stored)), file.length()) }
+            ProfileSlot.register(context, stored)
+        }
         val book = Book(
-            Title = title, Author = author, FilePath = "books\\${file.name}", CoverPath = cover,
+            Title = title, Author = author, FilePath = if (slot) stored else "books\\${file.name}", CoverPath = cover,
             AddedAt = nowIso(), LastReadAt = null, Locator = null, Progress = 0.0, ArtworkId = null,
         )
         return book.copy(Id = db.bookDao().add(book).toInt())
@@ -162,8 +204,14 @@ object ReadingStore {
     suspend fun delete(context: Context, db: AkashicDatabase, book: Book) = withContext(Dispatchers.IO) {
         db.bookHighlightDao().deleteForBook(book.Id)
         db.bookDao().deleteById(book.Id)
+        if (ProfileSlot.active) {
+            MediaFiles.delete(context, book.FilePath)
+            MediaFiles.delete(context, book.CoverPath)
+            return@withContext
+        }
         fileOf(context, book).delete()
         book.CoverPath?.let { File(context.filesDir, it.replace('\\', '/')).delete() }
+        Unit
     }
 }
 
@@ -189,6 +237,12 @@ object ReadingLinks {
     }
 
     private fun copyCover(context: Context, relative: String): String? {
+        if (ProfileSlot.active) {
+            val src = MediaFiles.resolve(context, relative)?.takeIf { it.isFile } ?: return null
+            val target = "media\\covers\\" + UUID.randomUUID().toString().replace("-", "") + "." + relative.substringAfterLast('.', "jpg")
+            MediaFiles.store(context, target) { out -> MediaFiles.openRead(src).use { it.copyTo(out) } }
+            return target
+        }
         val src = File(context.filesDir, relative.replace('\\', '/')).takeIf { it.isFile } ?: return null
         val name = UUID.randomUUID().toString().replace("-", "") + "." + src.extension
         val dir = File(context.filesDir, "media/covers").apply { mkdirs() }

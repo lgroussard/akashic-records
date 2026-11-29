@@ -53,7 +53,8 @@ class PlayerConnection(context: Context) {
         override fun onEvents(player: Player, events: Player.Events) = refresh()
     }
 
-    private val future = MediaController.Builder(
+    // No playback in a profile slot (Musique is off there): the service is never connected to.
+    private val future = if (com.akashicrecords.slot.ProfileSlot.active) null else MediaController.Builder(
         context,
         SessionToken(context, ComponentName(context, PlaybackService::class.java)),
     ).buildAsync().also { f ->
@@ -152,7 +153,7 @@ class PlayerConnection(context: Context) {
 
     fun release() {
         controller?.removeListener(listener)
-        MediaController.releaseFuture(future)
+        future?.let { MediaController.releaseFuture(it) }
         controller = null
     }
 

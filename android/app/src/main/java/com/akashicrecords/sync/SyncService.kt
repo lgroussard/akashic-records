@@ -72,6 +72,8 @@ object SyncService {
 
     /** Hub address and this phone's token, or null when not paired. */
     fun credentials(context: Context): Pair<String, String>? {
+        // A profile slot is not synchronised (nor seen by the hub): this process behaves as not paired.
+        if (com.akashicrecords.slot.ProfileSlot.active) return null
         val p = prefs(context)
         val url = p.getString("hubUrl", "").orEmpty()
         val token = p.getString("token", "").orEmpty()
@@ -89,7 +91,7 @@ object SyncService {
     private fun publish(context: Context, busy: Boolean) {
         val p = prefs(context)
         val url = p.getString("hubUrl", "").orEmpty()
-        val paired = url.isNotEmpty() && !p.getString("token", "").isNullOrEmpty()
+        val paired = url.isNotEmpty() && !p.getString("token", "").isNullOrEmpty() && !com.akashicrecords.slot.ProfileSlot.active
         val text = when {
             !paired -> "Non appairé : ce téléphone ne synchronise rien."
             busy -> "Synchronisation…"
@@ -106,7 +108,7 @@ object SyncService {
         val p = prefs(app)
         val url = p.getString("hubUrl", "").orEmpty()
         val token = p.getString("token", "").orEmpty()
-        if (url.isEmpty() || token.isEmpty()) return null
+        if (url.isEmpty() || token.isEmpty() || com.akashicrecords.slot.ProfileSlot.active) return null
         if (!mutex.tryLock()) {
             again = true // a run is going: one more right after it, for what this request wanted
             return null
@@ -225,6 +227,7 @@ object SyncService {
 
     /** The steady background pace (survives the app being closed and the phone restarting). */
     fun schedule(context: Context) {
+        if (com.akashicrecords.slot.ProfileSlot.active) return
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             "akashic-sync",
             ExistingPeriodicWorkPolicy.KEEP,

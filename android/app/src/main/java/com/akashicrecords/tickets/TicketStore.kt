@@ -79,6 +79,12 @@ object TicketStore {
     private fun copyPdf(context: Context, uri: Uri): String {
         val dir = File(context.filesDir, "media/tickets").apply { mkdirs() }
         val name = UUID.randomUUID().toString().replace("-", "") + ".pdf"
+        if (com.akashicrecords.slot.ProfileSlot.active) {
+            val relative = "media\\tickets\\$name"
+            context.contentResolver.openInputStream(uri)!!.use { input -> com.akashicrecords.slot.DataFiles.copyIn(input, requireNotNull(MediaFiles.resolve(context, relative))) }
+            com.akashicrecords.slot.ProfileSlot.register(context, relative)
+            return relative
+        }
         context.contentResolver.openInputStream(uri)!!.use { input -> File(dir, name).outputStream().use { input.copyTo(it) } }
         return "media\\tickets\\$name"
     }
@@ -94,7 +100,7 @@ object TicketStore {
         val file = MediaFiles.resolve(context, t.FilePath)?.takeIf { it.isFile } ?: return emptyList()
         if (!t.isPdf) return listOfNotNull(MediaFiles.decode(file, 2400))
         return runCatching {
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            ParcelFileDescriptor.open(com.akashicrecords.slot.DataFiles.readable(file), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                 PdfRenderer(fd).use { pdf ->
                     (0 until minOf(pdf.pageCount, 12)).map { i ->
                         pdf.openPage(i).use { page ->

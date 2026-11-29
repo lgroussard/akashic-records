@@ -19,6 +19,8 @@ import com.akashicrecords.sync.SyncService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import com.akashicrecords.slot.DataFiles
+import com.akashicrecords.slot.ProfileSlot
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -99,7 +101,7 @@ object ImageEdits {
         val (dir, name) = split(path)
         val from = fromPattern.find(name)?.groupValues?.get(1)?.lowercase() ?: return originalOf(path)
         val prefix = root(name) + MARK + from
-        MediaFiles.resolve(context, path)?.parentFile?.listFiles()?.firstOrNull { it.name.startsWith(prefix) }?.let { return dir + it.name }
+        MediaFiles.listNear(context, path, prefix).firstOrNull()?.let { return dir + it.first }
         val key = (dir + prefix).replace('\\', '/').trimStart('/').lowercase()
         return runCatching {
             AkashicDatabase.get(context).openHelper.readableDatabase
@@ -108,8 +110,16 @@ object ImageEdits {
         }.getOrNull()
     }
 
+    // Default root: read by path, as always. Profile slot: from the decrypted content (slot.DataFiles).
+    private fun exif(file: File): ExifInterface =
+        if (!ProfileSlot.active) ExifInterface(file.path) else DataFiles.openRead(file).use { ExifInterface(it) }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
+    private fun imageSource(file: File): ImageDecoder.Source =
+        if (!ProfileSlot.active) ImageDecoder.createSource(file) else ImageDecoder.createSource(java.nio.ByteBuffer.wrap(DataFiles.readBytes(file)))
+
     private fun exifTurn(file: File): Matrix? {
-        val o = runCatching { ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+        val o = runCatching { exif(file).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
             .getOrDefault(ExifInterface.ORIENTATION_NORMAL)
         val m = Matrix()
         when (o) {
@@ -130,7 +140,7 @@ object ImageEdits {
         if (!file.isFile) return null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             return runCatching {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                ImageDecoder.decodeBitmap(imageSource(file)) { decoder, info, _ ->
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     val w = info.size.width
                     val h = info.size.height
@@ -147,11 +157,11 @@ object ImageEdits {
 
     private fun decodeLegacy(file: File, maxSide: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
+        MediaFiles.decodeFile(file, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
-        var bmp = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        var bmp = MediaFiles.decodeFile(file, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
         val long = max(bmp.width, bmp.height)
         val m = exifTurn(file) ?: Matrix()
         if (long > maxSide) m.postScale(maxSide.toFloat() / long, maxSide.toFloat() / long)
@@ -167,13 +177,13 @@ object ImageEdits {
     fun storedSize(file: File?): Pair<Int, Int>? {
         if (file == null || !file.isFile) return null
         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, b)
+        MediaFiles.decodeFile(file, b)
         if (b.outWidth > 0 && b.outHeight > 0) return b.outWidth to b.outHeight
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             // HEIC and the like: read the header only.
             var size: Pair<Int, Int>? = null
             runCatching {
-                ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { d, info, _ ->
+                ImageDecoder.decodeDrawable(imageSource(file)) { d, info, _ ->
                     size = info.size.width to info.size.height
                     d.setTargetSize(1, 1)
                 }
@@ -186,7 +196,7 @@ object ImageEdits {
     /** Pixel size as shown (width and height swapped when the EXIF orientation turns the picture a quarter). */
     fun uprightSize(file: File?): Pair<Int, Int>? {
         val (w, h) = storedSize(file) ?: return null
-        val o = runCatching { ExifInterface(file!!.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+        val o = runCatching { exif(file!!).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
             .getOrDefault(ExifInterface.ORIENTATION_NORMAL)
         val quarter = o == ExifInterface.ORIENTATION_ROTATE_90 || o == ExifInterface.ORIENTATION_ROTATE_270 ||
             o == ExifInterface.ORIENTATION_TRANSPOSE || o == ExifInterface.ORIENTATION_TRANSVERSE
@@ -242,11 +252,7 @@ object ImageEdits {
                     drawBitmap(src, m, paint)
                 }
                 val newPath = newEditPath(context, currentPath)
-                val target = requireNotNull(MediaFiles.resolve(context, newPath))
-                target.parentFile?.mkdirs()
-                val part = File(target.path + ".part")
-                part.outputStream().use { if (!out.compress(Bitmap.CompressFormat.JPEG, 92, it)) error("Échec de l'encodage.") }
-                if (!part.renameTo(target)) { part.delete(); error("Impossible d'écrire le fichier.") }
+                MediaFiles.store(context, newPath) { if (!out.compress(Bitmap.CompressFormat.JPEG, 92, it)) error("Échec de l'encodage.") }
                 Saved(newPath, outW, outH)
             } finally {
                 out.recycle()
@@ -361,23 +367,23 @@ object ImageEdits {
                 newPath = dir + base + "-" + "%08x".format(Random.nextLong(0, 1L shl 32)) + ".jpg"
                 target = requireNotNull(MediaFiles.resolve(context, newPath))
             } while (target.exists())
-            target.parentFile?.mkdirs()
-            val part = File(target.path + ".part")
-            source.inputStream().use { input -> part.outputStream().use { input.copyTo(it) } }
-            if (!part.renameTo(target)) { part.delete(); error("Impossible d'écrire le fichier.") }
+            // (In a slot: decrypted, then stored encrypted again under the new name.)
+            MediaFiles.store(context, newPath) { out -> MediaFiles.openRead(source).use { input -> input.copyTo(out) } }
 
             setPath(db, table, id, newPath, null)
             if (table == "Photo") FileSync.setKeep(db.openHelper.writableDatabase, newPath, true)
 
             // The original and the earlier edits, when nothing points at them any more.
-            val folder = MediaFiles.resolve(context, dir + root)?.parentFile
             val referenced = referencedKeys(db)
             val newKey = pathKey(newPath)
-            folder?.listFiles()?.forEach { f ->
-                if (!f.isFile || !(f.name == root || f.name.startsWith(root + MARK))) return@forEach
-                val rel = dir + f.name
+            MediaFiles.listNear(context, dir + root, root).forEach { (name, f) ->
+                if (!f.isFile || !(name == root || name.startsWith(root + MARK))) return@forEach
+                val rel = dir + name
                 if (pathKey(rel) == newKey || pathKey(rel) in referenced) return@forEach
-                if (f.delete()) forgetCachedImages(rel)
+                if (f.delete()) {
+                    forgetCachedImages(rel)
+                    if (ProfileSlot.active) ProfileSlot.unregister(context, rel)
+                }
             }
             SyncService.runNow(context)
             newPath

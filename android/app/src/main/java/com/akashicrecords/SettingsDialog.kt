@@ -38,6 +38,11 @@ import com.akashicrecords.data.ConfigStore
 import com.akashicrecords.data.DesktopImport
 import com.akashicrecords.data.Modules
 import com.akashicrecords.data.PhoneExport
+import com.akashicrecords.slot.ModuleToggleDebounce
+import com.akashicrecords.slot.ProfileSlot
+import com.akashicrecords.slot.ProfileSlotEntry
+import com.akashicrecords.slot.ProfileSlotSession
+import com.akashicrecords.slot.findActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -61,6 +66,8 @@ fun SettingsDialog(
     var status by remember { mutableStateOf<String?>(null) }
 
     var undoing by remember { mutableStateOf(false) }
+    val toggleDebounce = remember { ModuleToggleDebounce() }
+    var keyEntry by remember { mutableStateOf(false) }
     var hasBackup by remember { mutableStateOf(DesktopImport.lastBackup(context) != null) }
 
     // The phone data as a .zip, written where the user says (Drive, Download…): read only, nothing changes here.
@@ -115,7 +122,16 @@ fun SettingsDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 BarChoice(bar, disabledModules, onBarChanged)
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
-                ModuleSwitches(disabledModules) { key, on -> onModulesChanged(config.setModuleEnabled(key, on)) }
+                ModuleSwitches(disabledModules) { key, on ->
+                    onModulesChanged(config.setModuleEnabled(key, on))
+                    if (key == ModuleToggleDebounce.MODULE && toggleDebounce.flip()) {
+                        if (ProfileSlot.active) context.findActivity()?.let { ProfileSlotSession.restart(it, null) }
+                        else keyEntry = true
+                    }
+                }
+                if (keyEntry) ProfileSlotEntry { keyEntry = false }
+                // A profile slot keeps to itself: no launcher icons, widgets, pairing, import or export from there.
+                if (!ProfileSlot.active) {
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
                 HomeIconButtons()
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
@@ -154,6 +170,7 @@ fun SettingsDialog(
                     },
                     enabled = !busy,
                 ) { Text("Exporter…") }
+                }
                 status?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, fontSize = 12.sp)
@@ -218,17 +235,19 @@ private fun BarChoice(bar: List<String>, disabled: Set<String>, onChange: (List<
     Text("Barre du bas", fontSize = 15.sp)
     Text("Jusqu'à $BAR_SIZE sections ; les autres sont dans « Plus ».", fontSize = 12.sp, color = Palette.TextMuted)
     SECTION_LABELS.forEach { (key, label) ->
-        if (!Modules.isEnabled(disabled, key)) return@forEach
-        val on = key in bar
+        // A section turned off stays listed, greyed: the switches below keep their place.
+        val off = !Modules.isEnabled(disabled, key)
+        val on = key in bar && !off
+        val can = !off && (on || bar.size < BAR_SIZE)
         Row(
-            Modifier.fillMaxWidth().clickable(enabled = on || bar.size < BAR_SIZE) {
+            Modifier.fillMaxWidth().clickable(enabled = can) {
                 onChange(if (on) bar - key else SECTION_LABELS.keys.filter { it in bar || it == key })
             }.padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(checked = on, onCheckedChange = null, enabled = on || bar.size < BAR_SIZE)
+            Checkbox(checked = on, onCheckedChange = null, enabled = can)
             Spacer(Modifier.width(6.dp))
-            Text(label, color = if (on || bar.size < BAR_SIZE) Palette.Text else Palette.TextFaint)
+            Text(label, color = if (can) Palette.Text else Palette.TextFaint)
         }
     }
 }
@@ -243,6 +262,7 @@ private fun ModuleSwitches(disabled: Set<String>, onToggle: (String, Boolean) ->
         color = Palette.TextMuted,
     )
     Modules.catalog.forEach { section ->
+        if (ProfileSlot.active && section.key in Modules.SLOT_OFF) return@forEach
         val sectionOn = section.key !in disabled
         ModuleRow(section.label, sectionOn, enabled = true, indent = 0) { onToggle(section.key, it) }
         section.children.forEach { child ->

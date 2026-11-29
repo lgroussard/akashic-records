@@ -60,13 +60,13 @@ private fun openItem(context: Context, section: String, tab: String?, itemId: In
     W.open(context, section, tab).apply { if (itemId != null) putExtra(Launch.EXTRA_ITEM, itemId) }
 
 private fun cover(context: Context, path: String?, side: Int): Bitmap? =
-    path?.let { MediaFiles.resolve(context, it) }?.let { MediaFiles.decode(it, side) }
+    path?.let { MediaFiles.resolveDefault(context, it) }?.let { MediaFiles.decode(it, side) }
 
 // ---- Poésie: a poem as a page, with the phone's own formatting ----
 
 class PoemWidget : AkashicWidget<Poem?>() {
     override suspend fun load(context: Context, shift: Int): Poem? =
-        pickOfDay(runCatching { AkashicDatabase.get(context).poemDao().getAll() }.getOrDefault(emptyList()).filter { it.Text.isNotBlank() }, shift)
+        pickOfDay(runCatching { AkashicDatabase.default(context).poemDao().getAll() }.getOrDefault(emptyList()).filter { it.Text.isNotBlank() }, shift)
 
     @Composable
     override fun Content(context: Context, data: Poem?) {
@@ -111,7 +111,7 @@ data class RecipeData(val recipe: Recipe?, val photo: Bitmap?)
 
 class RecipeWidget : AkashicWidget<RecipeData>() {
     override suspend fun load(context: Context, shift: Int): RecipeData {
-        val r = pickOfDay(runCatching { AkashicDatabase.get(context).recipeDao().getAll() }.getOrDefault(emptyList()), shift)
+        val r = pickOfDay(runCatching { AkashicDatabase.default(context).recipeDao().getAll() }.getOrDefault(emptyList()), shift)
         return RecipeData(r, cover(context, r?.CoverImagePath, 360))
     }
 
@@ -152,7 +152,7 @@ data class WatchData(val film: WatchPick?, val animation: WatchPick?)
 
 class WatchlistWidget : AkashicWidget<WatchData>() {
     override suspend fun load(context: Context, shift: Int): WatchData {
-        val items = runCatching { AkashicDatabase.get(context).watchlistItemDao().getAll() }.getOrDefault(emptyList())
+        val items = runCatching { AkashicDatabase.default(context).watchlistItemDao().getAll() }.getOrDefault(emptyList())
         fun pick(category: Int) = pickOfDay(items.filter { it.Category == category }, shift) { it.Priority + 1 }
             ?.let { WatchPick(it, cover(context, it.CoverImagePath, 240)) }
         return WatchData(pick(0), pick(1))
@@ -198,7 +198,7 @@ class WatchlistWidgetReceiver : GlanceAppWidgetReceiver() {
 
 class OrganisationWidget : AkashicWidget<List<String>>() {
     override suspend fun load(context: Context, shift: Int): List<String> = runCatching {
-        val db = AkashicDatabase.get(context)
+        val db = AkashicDatabase.default(context)
         val reminders = db.transitionDao().getAll().filter { it.ShowOnDesktop && it.ReminderText.isNotBlank() }.map { "• " + it.ReminderText }
         val projects = db.personalProjectDao().getAll().filter { it.Status == 0 }.map { p ->
             val tasks = db.projectTaskDao().forProject(p.Id)
@@ -228,12 +228,12 @@ data class PhotoData(val title: String?, val bitmap: Bitmap?, val any: Boolean)
 
 class PhotoWidget : AkashicWidget<PhotoData>() {
     override suspend fun load(context: Context, shift: Int): PhotoData {
-        val photos = runCatching { AkashicDatabase.get(context).photoDao().getAll() }.getOrDefault(emptyList())
+        val photos = runCatching { AkashicDatabase.default(context).photoDao().getAll() }.getOrDefault(emptyList())
         val p = pickOfDay(photos, shift) { if (it.IsFavorite) 3 else 1 }
         // Not kept on the phone: the hub's preview (when it answers).
         val bitmap = p?.let { cover(context, it.ImagePath, 600) } ?: p?.let { photo ->
             runCatching {
-                val hash = com.akashicrecords.archives.HubPhotos.load(AkashicDatabase.get(context)).hashes[com.akashicrecords.archives.HubPhotos.key(photo)]
+                val hash = com.akashicrecords.archives.HubPhotos.load(AkashicDatabase.default(context)).hashes[com.akashicrecords.archives.HubPhotos.key(photo)]
                 hash?.let { com.akashicrecords.archives.HubPhotos.thumb(context, it) }?.let { com.akashicrecords.media.MediaFiles.decode(it, 600) }
             }.getOrNull()
         }
