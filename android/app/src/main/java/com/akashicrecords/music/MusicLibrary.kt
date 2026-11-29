@@ -178,9 +178,11 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
 
         /** Asks the hub whether it answers (3 s at most); remembers and returns the result. */
         suspend fun probe(context: Context): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val creds = SyncService.credentials(context)
-            val ok = online(context) && creds != null && runCatching {
-                val conn = java.net.URL(creds.first + "/health").openConnection() as java.net.HttpURLConnection
+            // The hub's address straight from the pairing: a profile slot reports itself unpaired but still reads its
+            // files from the hub, so "online" must not depend on that.
+            val url = context.getSharedPreferences("sync", Context.MODE_PRIVATE).getString("hubUrl", "").orEmpty().trimEnd('/')
+            val ok = online(context) && url.isNotEmpty() && runCatching {
+                val conn = java.net.URL("$url/health").openConnection() as java.net.HttpURLConnection
                 conn.connectTimeout = 3000
                 conn.readTimeout = 3000
                 try { conn.responseCode == 200 } finally { conn.disconnect() }
