@@ -163,6 +163,8 @@
 
                 <!-- Wheel / drag / double-click / + - 0 zoom and pan the photo -->
                 <views:ZoomableImage x:Name="ViewerImage" Grid.Row="1"/>
+                <!-- A video plays here instead, with its own bar (play/pause, position, sound) -->
+                <views:VideoView x:Name="ViewerVideo" Grid.Row="1" Visibility="Collapsed"/>
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center"
                             Margin="0,12,0,0">

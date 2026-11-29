@@ -183,6 +183,8 @@ private fun EntryPage(
             photos.forEachIndexed { i, p ->
                 Box(Modifier.padding(end = 6.dp)) {
                     LocalImage(p.ImagePath, Modifier.size(110.dp).clip(RoundedCornerShape(8.dp)).clickable { viewing = i }, maxSide = 400)
+                    if (com.akashicrecords.media.Videos.isVideo(p.ImagePath))
+                        Text("▶", fontSize = 20.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.9f), modifier = Modifier.align(Alignment.Center))
                     Text(
                         "✕",
                         fontSize = 12.sp,
@@ -193,7 +195,7 @@ private fun EntryPage(
                 }
             }
             OutlinedButton(
-                onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                 modifier = Modifier.size(110.dp),
                 shape = RoundedCornerShape(8.dp),
             ) { Text("+ Photo") }

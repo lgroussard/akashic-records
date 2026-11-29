@@ -29,6 +29,7 @@ public partial class ServerWindow : Window
     {
         ("music", "Musique", B(0x3B, 0x82, 0xF6)),
         ("photos", "Photos des Archives", B(0xF4, 0x72, 0xB6)),
+        ("videos", "Vidéos", B(0xEF, 0x44, 0x44)),
         ("books", "Livres", B(0xF5, 0x9E, 0x0B)),
         ("references", "Références", B(0x8B, 0x5C, 0xF6)),
         ("other", "Autres images (couvertures, journal…)", B(0x14, 0xB8, 0xA6)),

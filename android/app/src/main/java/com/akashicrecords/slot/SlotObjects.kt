@@ -28,6 +28,8 @@ object SlotObjects {
     const val THUMB_SUFFIX = "#thumb"
     private const val OFFLINE_PAUSE_MS = 20_000L
     private const val PREVIEW_SIDE = 320
+    /** Objects larger than this are read by ranges, and sent streamed from disk. */
+    const val RANGED_FROM = 16L * 1024 * 1024
 
     @Volatile private var client: CacheClient? = null
     @Volatile private var offlineUntil = 0L
@@ -134,10 +136,29 @@ object SlotObjects {
         }
     }
 
-    /** The decrypted content of a hub-only file, as a stream over memory; null when unavailable. */
-    fun openRemote(file: File): InputStream? {
+    /**
+     * The decrypted content of a hub-only file, seekable; null when unavailable. Up to [RANGED_FROM] bytes the object
+     * is fetched whole into memory; above (a video), only the ranges read are fetched (RangeSource).
+     */
+    fun openRemote(file: File): SlotFile.SlotInputStream? {
         val k = ProfileSlot.key() ?: return null
         val name = nameOf(file) ?: return null
+        cached(name)?.let { return SlotFile.openRead(it, k.fileKey) }
+        val size = synchronized(this) { known()[name]?.second }
+        if (size != null && size > RANGED_FROM) {
+            val c = client ?: return null
+            if (System.currentTimeMillis() < offlineUntil) return null
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return null
+            val source = RangeSource(size, { offset, length ->
+                try {
+                    c.getRange(name, offset, length) ?: throw java.io.FileNotFoundException("Fichier absent du hub.")
+                } catch (e: HubException) {
+                    offlineUntil = System.currentTimeMillis() + OFFLINE_PAUSE_MS
+                    throw java.io.IOException(e.message, e)
+                }
+            })
+            return try { SlotFile.SlotInputStream(source, k.fileKey) } catch (e: java.io.IOException) { null }
+        }
         val bytes = fetch(name) ?: return null
         return SlotFile.openRead(bytes, k.fileKey)
     }
@@ -155,7 +176,15 @@ object SlotObjects {
     fun copy(from: File, to: File) {
         to.parentFile?.mkdirs()
         if (from.isFile) { from.copyTo(to, overwrite = true); return }
-        val bytes = nameOf(from)?.let { fetch(it) } ?: throw java.io.FileNotFoundException("Fichier indisponible (hub injoignable).")
+        val name = nameOf(from)
+        val size = name?.let { synchronized(this) { known()[it]?.second } }
+        val c = client
+        if (name != null && size != null && size > RANGED_FROM && c != null) {
+            val ok = try { c.download(name, to) } catch (e: HubException) { false }
+            if (!ok) throw java.io.FileNotFoundException("Fichier indisponible (hub injoignable).")
+            return
+        }
+        val bytes = name?.let { fetch(it) } ?: throw java.io.FileNotFoundException("Fichier indisponible (hub injoignable).")
         to.writeBytes(bytes)
     }
 
@@ -232,32 +261,38 @@ object SlotObjects {
             if (modified > System.currentTimeMillis() - 2_000) continue // still being written
             if (!SlotFile.hasHeader(file)) continue
             val name = nameOf(file) ?: continue
-            val bytes = file.readBytes()
+            val video = com.akashicrecords.media.Videos.isVideo(relative)
+            // A large file (a video) is never read whole: hashed and sent from disk.
+            val bytes = if (video || file.length() > RANGED_FROM) null else file.readBytes()
+            val size = bytes?.size?.toLong() ?: file.length()
             val ext = relative.substringAfterLast('.', "").lowercase()
-            if (ext in pictureExtensions) {
-                preview(bytes, k.fileKey)?.let { jpeg ->
-                    val thumb = SlotFile.encrypt(jpeg, k.fileKey)
-                    jpeg.fill(0)
-                    c.put(thumbName(relative), thumb, relative + THUMB_SUFFIX)
-                    remember(thumbName(relative), thumb)
-                }
+            val jpeg = when {
+                bytes != null && ext in pictureExtensions -> preview(bytes, k.fileKey)
+                video -> videoPreview(file, k.fileKey)
+                else -> null
             }
-            val hash = CacheClient.sha256(bytes)
-            c.put(name, bytes, relative)
+            jpeg?.let {
+                val thumb = SlotFile.encrypt(it, k.fileKey)
+                it.fill(0)
+                c.put(thumbName(relative), thumb, relative + THUMB_SUFFIX)
+                remember(thumbName(relative), thumb)
+            }
+            val hash = if (bytes != null) CacheClient.sha256(bytes) else CacheClient.sha256(file)
+            if (bytes != null) c.put(name, bytes, relative) else c.putFile(name, file, hash, relative)
             val held = c.head(name)
-            if (held == null || held.first != bytes.size.toLong() || held.second != hash)
+            if (held == null || held.first != size || held.second != hash)
                 throw HubException("Le hub ne garde pas ce qui lui a été envoyé : la copie locale reste.")
             val db = db()
             db.beginTransaction()
             try {
-                db.execSQL("INSERT OR REPLACE INTO slot_object(name, path, size, hash) VALUES (?, ?, ?, ?)", arrayOf<Any?>(name, relative, bytes.size.toLong(), hash))
+                db.execSQL("INSERT OR REPLACE INTO slot_object(name, path, size, hash) VALUES (?, ?, ?, ?)", arrayOf<Any?>(name, relative, size, hash))
                 db.execSQL("DELETE FROM slot_object_gone WHERE name = ?", arrayOf<Any?>(name))
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
             }
-            synchronized(this) { known()[name] = relative to bytes.size.toLong() }
-            remember(name, bytes)
+            synchronized(this) { known()[name] = relative to size }
+            if (bytes != null) remember(name, bytes)
             if (file.lastModified() == modified) file.delete() // the hub holds exactly this: the local copy goes
             report.sent++
         }
@@ -289,6 +324,15 @@ object SlotObjects {
         } finally {
             plain.fill(0)
         }
+    }.getOrNull()
+
+    /** A small JPEG of a frame of an encrypted video file (at about 1 s), read through the decrypting stream. */
+    private fun videoPreview(file: File, fileKey: ByteArray): ByteArray? = runCatching {
+        val frame = com.akashicrecords.media.Videos.frameOf(SlotFile.openRead(file, fileKey), PREVIEW_SIDE) ?: return@runCatching null
+        val out = ByteArrayOutputStream()
+        frame.compress(Bitmap.CompressFormat.JPEG, 80, out)
+        frame.recycle()
+        out.toByteArray()
     }.getOrNull()
 
     private fun refresh(c: CacheClient, report: PassReport) {

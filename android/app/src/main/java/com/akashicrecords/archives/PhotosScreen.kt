@@ -38,6 +38,9 @@ import com.akashicrecords.media.ImageEditor
 import com.akashicrecords.media.ConfirmMakeFinal
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
+import com.akashicrecords.media.VideoPage
+import com.akashicrecords.media.VideoSource
+import com.akashicrecords.media.Videos
 import com.akashicrecords.media.ZoomState
 import com.akashicrecords.media.ZoomableFileImage
 import com.akashicrecords.media.ZoomableLocalImage
@@ -89,7 +92,7 @@ fun PhotosTab(db: AkashicDatabase) {
     }
     val albumNames = albums.associate { it.Id to it.Name }
     val currentAlbum = albums.firstOrNull { it.Id == filter }
-    val add = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             withContext(Dispatchers.IO) {
@@ -185,13 +188,14 @@ fun PhotosTab(db: AkashicDatabase) {
                     Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(4.dp)).background(Palette.Surface2).clickable { viewing = i }) {
                         val isHere = p.Id in here
                         Thumb(p, state.hashes[HubPhotos.key(p)], isHere, Modifier.fillMaxSize())
+                        if (Videos.isVideo(p.ImagePath)) Text("▶", fontSize = 20.sp, color = Color.White.copy(alpha = 0.9f), modifier = Modifier.align(Alignment.Center))
                         if (p.IsFavorite) Text("★", color = Color(0xFFF2C14E), modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
                         if (!isHere) Text("☁", fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f), modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
                     }
                 }
             }
             FloatingActionButton(
-                onClick = { add.launch("image/*") },
+                onClick = { add.launch(arrayOf("image/*", "video/*")) },
                 containerColor = Palette.Accent,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             ) { Text("+", fontSize = 24.sp) }
@@ -213,9 +217,19 @@ private fun Thumb(p: Photo, hash: String?, isHere: Boolean, modifier: Modifier) 
 // The picture full screen, zoomable: its file when stored here, else the hub's whole photo (over the grid's
 // preview while it arrives).
 @Composable
-private fun Large(p: Photo, hash: String?, isHere: Boolean, zoom: ZoomState) {
+private fun Large(p: Photo, hash: String?, isHere: Boolean, zoom: ZoomState, active: Boolean) {
     val context = LocalContext.current
     val modifier = Modifier.fillMaxSize()
+    // A video plays in place (no zoom): from its file, else streamed from the hub.
+    if (Videos.isVideo(p.ImagePath)) {
+        val credentials = remember { SyncService.credentials(context) }
+        when {
+            isHere -> VideoPage(VideoSource.Stored(p.ImagePath), active, modifier)
+            hash != null && credentials != null -> VideoPage(VideoSource.Hub(credentials.first, credentials.second, hash), active, modifier)
+            else -> NotOnServer(p, modifier)
+        }
+        return
+    }
     when {
         isHere -> ZoomableLocalImage(p.ImagePath, zoom, modifier)
         hash != null -> ZoomableFileImage("hub:$hash", zoom, modifier, placeholder = cachedImage("hub-thumb:$hash", 360)) {
@@ -288,14 +302,15 @@ private fun Viewer(
                 scope.launch { withContext(Dispatchers.IO) { HubPhotos.setKept(context, db, current, keep, hash) }; onChanged() }
             }) { Text(if (isKept) "✓ Gardée" else "⤓ Garder", fontSize = 13.sp, color = if (isKept) Palette.Accent else Palette.Text) }
             // Upscale ×4 on the PC or the hub: the result is added to the same album, here at the next sync.
-            if (paired) TextButton(enabled = !upscaling, onClick = {
+            val video = Videos.isVideo(current.ImagePath)
+            if (paired && !video) TextButton(enabled = !upscaling, onClick = {
                 val id = current.Id
                 upscaling = true
                 note = "Envoi pour agrandissement…"
                 scope.launch { note = HubCompute.upscaleNote(context, "Photo", id.toLong()); upscaling = false }
             }) { Text("×4", fontSize = 13.sp) }
             // ⋮ : « Modifier » (rotate, crop, contrast, saturation) and, after an edit, « Revenir à l'original ».
-            Box {
+            if (!video) Box {
                 TextButton(enabled = !reverting, onClick = { menu = true }) { Text("⋮", fontSize = 18.sp) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Modifier") }, onClick = { menu = false; editing = current })
@@ -342,7 +357,7 @@ private fun Viewer(
         ) { i ->
             val p = list.getOrNull(i) ?: return@SwipePages
             val zoom = rememberPageZoomState(i == page) { zoomed = it }
-            Large(p, state.hashes[HubPhotos.key(p)], remember(p.Id, p.ImagePath, kept) { HubPhotos.isHere(context, p) }, zoom)
+            Large(p, state.hashes[HubPhotos.key(p)], remember(p.Id, p.ImagePath, kept) { HubPhotos.isHere(context, p) }, zoom, i == page)
         }
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             note?.let { Text(it, fontSize = 12.sp, color = Palette.Accent, modifier = Modifier.padding(bottom = 4.dp)) }

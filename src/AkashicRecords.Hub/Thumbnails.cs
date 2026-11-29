@@ -10,6 +10,7 @@ namespace AkashicRecords.Hub;
 /// Made on first demand and kept in DataDir/thumbs (same hash, same picture: a preview never goes stale).
 /// vipsthumbnail (libvips-tools) is preferred: it reads iPhone HEIC pictures and turns them upright from their
 /// EXIF orientation. ffmpeg, already there for the downloads, is the fallback for plain JPEG/PNG.
+/// A video gets its frame at 1 s, by ffmpeg (vipsthumbnail is not tried on it).
 /// A blob that is not a picture (or that neither tool reads) is remembered until the hub restarts.
 /// </summary>
 public sealed class Thumbnails(HubOptions options, BlobStore blobs)
@@ -45,9 +46,13 @@ public sealed class Thumbnails(HubOptions options, BlobStore blobs)
             try
             {
                 var source = blobs.PathOf(hash);
-                var ok = await RunAsync("vipsthumbnail", [source, "--size", $"{Side}x{Side}", "-o", tmp + "[Q=78,strip]"], tmp)
-                         || await RunAsync(FfmpegExe(), ["-v", "error", "-y", "-i", source, "-frames:v", "1",
-                             "-vf", $"scale='min({Side},iw)':'min({Side},ih)':force_original_aspect_ratio=decrease", "-q:v", "5", tmp], tmp);
+                string[] Frame(params string[] seek) => ["-v", "error", "-y", .. seek, "-i", source, "-frames:v", "1",
+                    "-vf", $"scale='min({Side},iw)':'min({Side},ih)':force_original_aspect_ratio=decrease", "-q:v", "5", tmp];
+                // A video: its frame at 1 s (the first one is often black), else its first frame.
+                var ok = IsVideo(source)
+                    ? await RunAsync(FfmpegExe(), Frame("-ss", "1"), tmp) || await RunAsync(FfmpegExe(), Frame(), tmp)
+                    : await RunAsync("vipsthumbnail", [source, "--size", $"{Side}x{Side}", "-o", tmp + "[Q=78,strip]"], tmp)
+                      || await RunAsync(FfmpegExe(), Frame(), tmp);
                 if (!ok) { _failed[hash] = true; return null; }
                 File.Move(tmp, target, overwrite: true);
                 return target;
@@ -58,6 +63,26 @@ public sealed class Thumbnails(HubOptions options, BlobStore blobs)
             }
         }
         finally { _gate.Release(); }
+    }
+
+    // Brands of the ISO base media format that are still pictures (HEIC, AVIF), not videos.
+    private static readonly HashSet<string> PictureBrands = new(StringComparer.Ordinal) { "heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1", "avif", "avis" };
+
+    /// <summary>True when the file starts like a video: an ISO media file (mp4, mov, m4v, 3gp) that is not a picture,
+    /// Matroska / WebM, or AVI.</summary>
+    internal static bool IsVideo(string path)
+    {
+        Span<byte> head = stackalloc byte[12];
+        try
+        {
+            using var f = File.OpenRead(path);
+            if (f.ReadAtLeast(head, head.Length, throwOnEndOfStream: false) < head.Length) return false;
+        }
+        catch (IOException) { return false; }
+        if (head.Slice(4, 4).SequenceEqual("ftyp"u8))
+            return !PictureBrands.Contains(System.Text.Encoding.ASCII.GetString(head.Slice(8, 4)));
+        if (head[0] == 0x1A && head[1] == 0x45 && head[2] == 0xDF && head[3] == 0xA3) return true;
+        return head[..4].SequenceEqual("RIFF"u8) && head.Slice(8, 4).SequenceEqual("AVI "u8);
     }
 
     private string FfmpegExe()

@@ -34,6 +34,9 @@ import com.akashicrecords.media.ImageEdits
 import com.akashicrecords.media.ImageEditor
 import com.akashicrecords.media.ConfirmMakeFinal
 import com.akashicrecords.media.MediaFiles
+import com.akashicrecords.media.VideoPage
+import com.akashicrecords.media.VideoSource
+import com.akashicrecords.media.Videos
 import com.akashicrecords.media.ZoomableLocalImage
 import com.akashicrecords.media.rememberPageZoomState
 import com.akashicrecords.sync.HubCompute
@@ -92,7 +95,8 @@ internal fun PhotoViewer(
                     modifier = Modifier.weight(1f),
                 )
                 val id = ids?.getOrNull(pager.currentPage)
-                if (paired && table != null && id != null) TextButton(enabled = !sending, onClick = {
+                val video = Videos.isVideo(paths.getOrNull(pager.currentPage))
+                if (paired && table != null && id != null && !video) TextButton(enabled = !sending, onClick = {
                     sending = true
                     message = "Envoi…"
                     scope.launch {
@@ -101,7 +105,7 @@ internal fun PhotoViewer(
                     }
                 }) { Text("Agrandir ×4") }
                 // ⋮ : « Modifier » (rotate, crop, contrast, saturation) and, after an edit, « Revenir à l'original ».
-                if (table != null && id != null) Box {
+                if (table != null && id != null && !video) Box {
                     TextButton(enabled = !sending, onClick = { menu = true }) { Text("⋮", fontSize = 18.sp) }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text("Modifier") }, onClick = { menu = false; editing = pager.currentPage })
@@ -139,7 +143,7 @@ internal fun PhotoViewer(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         scope.launch {
                             message = withContext(Dispatchers.IO) {
-                                runCatching { saveToGallery(context, path); "Enregistrée dans Images/Akashic." }
+                                runCatching { saveToGallery(context, path); if (Videos.isVideo(path)) "Enregistrée dans Films/Akashic." else "Enregistrée dans Images/Akashic." }
                                     .getOrElse { "Échec : ${it.message}" }
                             }
                         }
@@ -153,8 +157,12 @@ internal fun PhotoViewer(
             // Pinch / double tap to zoom (media/Zoomable.kt); while the shown photo is zoomed a drag moves around it
             // instead of going to the next one.
             HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f), userScrollEnabled = !zoomed) { page ->
-                val zoom = rememberPageZoomState(page == pager.currentPage) { zoomed = it }
-                ZoomableLocalImage(paths[page], zoom, Modifier.fillMaxSize())
+                if (Videos.isVideo(paths[page])) {
+                    VideoPage(VideoSource.Stored(paths[page]), page == pager.currentPage, Modifier.fillMaxSize())
+                } else {
+                    val zoom = rememberPageZoomState(page == pager.currentPage) { zoomed = it }
+                    ZoomableLocalImage(paths[page], zoom, Modifier.fillMaxSize())
+                }
             }
         }
     }
@@ -191,6 +199,11 @@ private fun exportName(relativePath: String): String =
     "akashic-" + relativePath.replace('\\', '/').substringAfterLast('/')
 
 private fun mimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+    "mp4", "m4v" -> "video/mp4"
+    "mov" -> "video/quicktime"
+    "webm" -> "video/webm"
+    "mkv" -> "video/x-matroska"
+    "3gp" -> "video/3gpp"
     "png" -> "image/png"
     "webp" -> "image/webp"
     "gif" -> "image/gif"
@@ -202,14 +215,16 @@ private fun mimeOf(name: String): String = when (name.substringAfterLast('.', ""
 private fun saveToGallery(context: Context, relativePath: String) {
     val file = requireNotNull(MediaFiles.resolve(context, relativePath)) { "fichier introuvable" }
     val name = exportName(relativePath)
+    val video = Videos.isVideo(relativePath)
     val resolver = context.contentResolver
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, name)
         put(MediaStore.Images.Media.MIME_TYPE, mimeOf(name))
-        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Akashic")
+        put(MediaStore.Images.Media.RELATIVE_PATH, (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/Akashic")
         put(MediaStore.Images.Media.IS_PENDING, 1)
     }
-    val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)) { "galerie indisponible" }
+    val collection = if (video) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    val uri = requireNotNull(resolver.insert(collection, values)) { "galerie indisponible" }
     try {
         resolver.openOutputStream(uri)!!.use { out -> MediaFiles.openRead(file).use { it.copyTo(out) } }
         resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)

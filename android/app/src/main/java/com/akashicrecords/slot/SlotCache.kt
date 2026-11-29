@@ -136,6 +136,83 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
         }
     }
 
+    /** Stores the file [file] (already encrypted) under [name], streamed from disk; [hash] = [sha256] of the file. */
+    fun putFile(name: String, file: java.io.File, hash: String, label: String?) {
+        val length = file.length()
+        val conn = open("PUT", "/compute/cache/objects/$name?hash=$hash", 600_000)
+        try {
+            conn.doOutput = true
+            conn.setFixedLengthStreamingMode(length)
+            conn.setRequestProperty("Content-Type", "application/octet-stream")
+            if (label != null) conn.setRequestProperty("X-Cache-Label", keys.sealLabel(name, label))
+            file.inputStream().use { input -> conn.outputStream.use { input.copyTo(it, 64 * 1024) } }
+            check(conn)
+        } catch (e: IOException) {
+            throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** [length] bytes of the object [name] from [offset] (HTTP Range); null when the hub does not have it. */
+    fun getRange(name: String, offset: Long, length: Int): ByteArray? {
+        val conn = open("GET", "/compute/cache/objects/$name", 30_000)
+        try {
+            conn.setRequestProperty("Range", "bytes=$offset-${offset + length - 1}")
+            val status = conn.responseCode
+            if (status == 404) return null
+            check(conn)
+            val out = ByteArray(length)
+            conn.inputStream.use { input ->
+                if (status == 200) { // the range was not applied: skip to it
+                    var skip = offset
+                    while (skip > 0) { val s = input.skip(skip); if (s <= 0) throw IOException("short body"); skip -= s }
+                }
+                var done = 0
+                while (done < length) {
+                    val n = input.read(out, done, length - done)
+                    if (n < 0) throw IOException("short body")
+                    done += n
+                }
+            }
+            return out
+        } catch (e: IOException) {
+            throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** The object [name] streamed into [target] and checked against the hash the hub gives; false when it is absent. */
+    fun download(name: String, target: java.io.File): Boolean {
+        val conn = open("GET", "/compute/cache/objects/$name", 60_000)
+        try {
+            if (conn.responseCode == 404) return false
+            check(conn)
+            val sha = MessageDigest.getInstance("SHA-256")
+            conn.inputStream.use { input ->
+                target.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        sha.update(buffer, 0, n)
+                        out.write(buffer, 0, n)
+                    }
+                }
+            }
+            val tag = conn.getHeaderField("ETag")?.trim('"')
+            val actual = sha.digest().let { ProfileSlotKey.hex(it, it.size) }
+            if (tag != null && tag != actual) { target.delete(); throw HubException("Fichier reçu différent de son empreinte : ignoré.") }
+            return true
+        } catch (e: IOException) {
+            target.delete()
+            throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     /** (size, sha256) of what the hub holds under [name], or null. */
     fun head(name: String): Pair<Long, String>? = transfer("HEAD", "/compute/cache/objects/$name", 20_000) { conn ->
         val tag = conn.getHeaderField("ETag")?.trim('"')
@@ -310,6 +387,21 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
     companion object {
         fun sha256(bytes: ByteArray): String {
             val h = MessageDigest.getInstance("SHA-256").digest(bytes)
+            return ProfileSlotKey.hex(h, h.size)
+        }
+
+        /** [sha256] of a file's content, read by blocks. */
+        fun sha256(file: java.io.File): String {
+            val sha = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    sha.update(buffer, 0, n)
+                }
+            }
+            val h = sha.digest()
             return ProfileSlotKey.hex(h, h.size)
         }
     }

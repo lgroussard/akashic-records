@@ -193,7 +193,9 @@ public sealed class SlotIntakeWindow : Window
         box.Checked += (_, _) => { _selected.Add(photo.Id); UpdateStatus(); };
         box.Unchecked += (_, _) => { _selected.Remove(photo.Id); UpdateStatus(); };
         _boxes[photo.Id] = box;
-        var frame = new Border { Width = 150, Height = 120, Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x45)), Child = image, ClipToBounds = true };
+        var picture = new Grid { Children = { image } };
+        if (AkashicRecords.Infrastructure.Persistence.MediaKinds.IsVideo(photo.ImagePath)) picture.Children.Add(VideoPosters.Badge(30));
+        var frame = new Border { Width = 150, Height = 120, Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x45)), Child = picture, ClipToBounds = true };
         frame.MouseLeftButtonUp += (_, _) => box.IsChecked = box.IsChecked != true;
         _ = LoadThumbAsync(image, photo.ImagePath, generation);
         return new StackPanel { Width = 150, Margin = new Thickness(0, 0, 10, 12), Children = { frame, box } };
@@ -212,7 +214,10 @@ public sealed class SlotIntakeWindow : Window
         var bitmap = await Task.Run(() =>
         {
             if (generation != _loadGeneration) return null;
-            var bytes = _intake.ReadNormalFile(path);
+            // A video: its poster frame (ffmpeg reads the default root's file itself), never the whole file in memory.
+            var bytes = AkashicRecords.Infrastructure.Persistence.MediaKinds.IsVideo(path)
+                ? _intake.NormalFullPath(path) is { } video ? AkashicRecords.Infrastructure.Persistence.VideoFrames.Poster(video, null, 300) : null
+                : _intake.ReadNormalFile(path);
             if (bytes is null) return null;
             try
             {

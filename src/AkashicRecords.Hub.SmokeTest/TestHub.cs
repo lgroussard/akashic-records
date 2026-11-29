@@ -20,6 +20,7 @@ public sealed class TestHub : IAsyncDisposable
     public List<string> EntityTypes { get; } = new() { "Recipe", "Poem" };
     /// <summary>Models the hub runs itself. None by default: the tests' fake programs must never be started.</summary>
     public string ComputeHubModels { get; set; } = "";
+    public int MaxBlobMegabytes { get; set; } = 2;
 
     public async Task StartAsync()
     {
@@ -28,7 +29,7 @@ public sealed class TestHub : IAsyncDisposable
             DataDir = DataDir,
             Url = $"http://127.0.0.1:{_port}",
             EntityTypes = EntityTypes.ToList(),
-            MaxBlobMegabytes = 2,
+            MaxBlobMegabytes = MaxBlobMegabytes,
             ComputeHubModels = ComputeHubModels,
             Ffmpeg = Environment.GetEnvironmentVariable("AKASHIC_HUB_FFMPEG") ?? "",
         };

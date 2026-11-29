@@ -319,7 +319,7 @@ public static class DiskIndex
         [".gif"] = "image", [".bmp"] = "image", [".tif"] = "image", [".tiff"] = "image", [".avif"] = "image",
         [".mp3"] = "music", [".flac"] = "music", [".m4a"] = "music", [".ogg"] = "music", [".opus"] = "music", [".wav"] = "music", [".aac"] = "music",
         [".epub"] = "book", [".pdf"] = "document", [".doc"] = "document", [".docx"] = "document", [".odt"] = "document", [".txt"] = "document",
-        [".mp4"] = "video", [".mkv"] = "video", [".avi"] = "video", [".mov"] = "video", [".webm"] = "video",
+        [".mp4"] = "video", [".mkv"] = "video", [".avi"] = "video", [".mov"] = "video", [".webm"] = "video", [".m4v"] = "video", [".3gp"] = "video",
     };
 
     internal static string KindOf(string name) => Kinds.TryGetValue(System.IO.Path.GetExtension(name), out var k) ? k : "other";

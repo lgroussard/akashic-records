@@ -25,6 +25,8 @@ public sealed class PhotoViewerWindow : Window
     private readonly Button? _revert;
     private readonly Button? _undo;
     private readonly Button? _final;
+    private readonly VideoView _video = new() { Margin = new Thickness(16, 16, 16, 0), Visibility = Visibility.Collapsed };
+    private readonly List<UIElement> _pictureOnly = new(); // edit and upscale buttons: not for a video
 
     /// <summary>True once a picture was edited or reverted here: the caller refreshes what it shows.</summary>
     public bool ImagesChanged { get; private set; }
@@ -61,6 +63,7 @@ public sealed class PhotoViewerWindow : Window
             var edit = BarButton(ImageEditing.EditLabel, () => Apply(ImageEditing.Edit(this, upscaleTable, (int)rows[_index])));
             edit.ToolTip = "Tourner, recadrer, régler le contraste et la saturation (l'original est gardé)";
             bar.Children.Add(edit);
+            _pictureOnly.Add(edit);
             bar.Children.Add(new Border { Width = 8 });
             _undo = BarButton(ImageEditing.UndoLabel, () => Apply(ImageEditing.Undo(this, upscaleTable, (int)rows[_index])));
             _undo.ToolTip = "Remet la version d'avant la dernière modification (pas l'original)";
@@ -81,6 +84,7 @@ public sealed class PhotoViewerWindow : Window
             upscale = BarButton(UpscaleAction.Label, async () => await UpscaleAction.RequestAsync(upscale, upscaleTable, rowIds[_index]));
             upscale.ToolTip = "Demande au serveur une version 4 fois plus grande, ajoutée à côté de l'originale";
             bar.Children.Add(upscale);
+            _pictureOnly.Add(upscale);
             bar.Children.Add(new Border { Width = 8 });
         }
         bar.Children.Add(close);
@@ -89,6 +93,7 @@ public sealed class PhotoViewerWindow : Window
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.Children.Add(_image);
+        layout.Children.Add(_video);
         Grid.SetRow(bar, 1);
         layout.Children.Add(bar);
         Content = layout;
@@ -100,9 +105,11 @@ public sealed class PhotoViewerWindow : Window
                 case Key.Left: Step(-1); e.Handled = true; break;
                 case Key.Right: Step(1); e.Handled = true; break;
                 case Key.Escape: Close(); e.Handled = true; break;
+                case Key.Space when _video.Visibility == Visibility.Visible: _video.TogglePlay(); e.Handled = true; break;
             }
         };
         MouseWheel += (_, e) => Step(e.Delta < 0 ? 1 : -1);
+        Closed += (_, _) => _video.Close();
 
         Show(_index);
     }
@@ -145,7 +152,20 @@ public sealed class PhotoViewerWindow : Window
     private void Show(int index)
     {
         _index = index;
-        try
+        var isVideo = VideoPosters.IsVideo(_paths[index]);
+        _image.Visibility = isVideo ? Visibility.Collapsed : Visibility.Visible;
+        _video.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var element in _pictureOnly) element.Visibility = isVideo ? Visibility.Collapsed : Visibility.Visible;
+        if (isVideo)
+        {
+            _image.Source = null;
+            _video.Open(_paths[index]);
+        }
+        else
+        {
+            _video.Close();
+        }
+        if (!isVideo) try
         {
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
@@ -164,9 +184,9 @@ public sealed class PhotoViewerWindow : Window
         _previous.IsEnabled = index > 0;
         _next.IsEnabled = index < _paths.Count - 1;
         if (_revert is not null)
-            _revert.Visibility = ImageEditing.IsEdited(MediaStorage.DisplayName(_paths[index])) ? Visibility.Visible : Visibility.Collapsed;
+            _revert.Visibility = !isVideo && ImageEditing.IsEdited(MediaStorage.DisplayName(_paths[index])) ? Visibility.Visible : Visibility.Collapsed;
         if (_undo is not null)
-            _undo.Visibility = ImageEditing.HasPreviousStep(MediaStorage.DisplayName(_paths[index])) ? Visibility.Visible : Visibility.Collapsed;
+            _undo.Visibility = !isVideo && ImageEditing.HasPreviousStep(MediaStorage.DisplayName(_paths[index])) ? Visibility.Visible : Visibility.Collapsed;
         if (_final is not null && _revert is not null) _final.Visibility = _revert.Visibility;
     }
 
@@ -177,7 +197,7 @@ public sealed class PhotoViewerWindow : Window
         var dialog = new SaveFileDialog
         {
             FileName = "journal-photo-" + (_index + 1) + extension,
-            Filter = $"Image (*{extension})|*{extension}|Tous les fichiers|*.*",
+            Filter = $"{(MediaKinds.IsVideo(extension) ? "Vidéo" : "Image")} (*{extension})|*{extension}|Tous les fichiers|*.*",
         };
         if (dialog.ShowDialog(this) != true) return;
         try

@@ -18,7 +18,7 @@ public sealed partial class HubOptions
     public int Port { get; set; } = 5199;
     public string DataDir { get; set; } = "hub-data"; // relative = next to the executable
     public int RetentionDays { get; set; } = 30;      // tombstone retention; no purge implemented yet
-    public int MaxBlobMegabytes { get; set; } = 1024;
+    public int MaxBlobMegabytes { get; set; } = 16384; // videos of a few GB
     public int PairCodeMinutes { get; set; } = 10;
     /// <summary>Accepted entity types. "*" accepts any well-formed name.</summary>
     public List<string> EntityTypes { get; set; } = new();

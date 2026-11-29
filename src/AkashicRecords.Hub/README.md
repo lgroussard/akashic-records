@@ -121,7 +121,7 @@ Par ordre de priorité croissante :
 | `DataDir` | `hub-data` à côté de l'exécutable | dossier des données (les scripts d'installation le placent ailleurs) |
 | `EntityTypes` | les types du domaine Akashic | types d'entités acceptés ; `"*"` accepte tout nom bien formé |
 | `RetentionDays` | `30` | rétention des pierres tombales (annoncée, pas encore appliquée : aucune purge) |
-| `MaxBlobMegabytes` | `1024` | taille maximale d'un média |
+| `MaxBlobMegabytes` | `16384` | taille maximale d'un média (vidéos comprises) |
 | `PairCodeMinutes` | `10` | durée de vie d'un code d'appairage |
 | `Downloads` | `true` | téléchargements de musique faits par le hub (tableau partagé `/downloads`) |
 | `YtDlp` | vide | yt-dlp à lancer ; vide = le hub garde sa propre copie dans `<DataDir>/bin`, récupérée sur GitHub au premier usage et mise à jour chaque jour (variable `AKASHIC_HUB_YTDLP`) |

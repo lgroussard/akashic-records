@@ -19,6 +19,12 @@ internal static class MediaImage
     /// </summary>
     public static void SetSource(BitmapImage bitmap, string fullPath)
     {
+        // A video shows its poster frame wherever a picture would.
+        if (VideoPosters.IsVideo(fullPath))
+        {
+            bitmap.StreamSource = new MemoryStream(VideoPosters.Jpeg(fullPath), writable: false);
+            return;
+        }
         if (!AppPaths.InSlot)
         {
             bitmap.UriSource = new Uri(fullPath);

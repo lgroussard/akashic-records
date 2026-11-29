@@ -37,6 +37,7 @@ public sealed class SyncService
             // The slot's rows and files go to its own keyed store on the hub (SlotObjects, CacheClient); the catalogue
             // of the default root is not open in this process, so its sync waits for the next run on that root.
             SlotObjects.MakeThumbnail = picture => Views.ImageEditing.SmallPreview(picture);
+            SlotObjects.MakeVideoPoster = full => Infrastructure.Persistence.VideoFrames.PosterOfStored(full, 320);
             if (Settings.IsPaired)
                 _slotHub = new CacheClient(Settings.HubUrl, Settings.Token, slot.CacheKeys,
                     Settings.DeviceName.Length > 0 ? Settings.DeviceName : Environment.MachineName);

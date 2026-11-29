@@ -23,10 +23,11 @@ void Check(bool ok, string what)
     else { failures++; Console.WriteLine($"    FAIL  {what}"); }
 }
 
-async Task Scenario(string name, Func<TestHub, Task> body)
+async Task Scenario(string name, Func<TestHub, Task> body, Action<TestHub>? setup = null)
 {
     Console.WriteLine($"\n[{name}]");
     var hub = new TestHub();
+    setup?.Invoke(hub);
     try
     {
         await hub.StartAsync();
@@ -1492,6 +1493,94 @@ await Scenario("23. Stockages cles separes : deux cles, deux stockages, rien ne 
     Check(stale.Results[0].Status == "conflict" && stale.Results[0].Current?.Payload?.GetProperty("Title").GetString() == "t",
         "base perimee : conflit, avec l'etat courant dechiffre");
 });
+
+await Scenario("24. Gros fichiers (videos) : envoi en flux, lecture par plages", async hub =>
+{
+    var pc = await hub.Device("pc");
+    var phone = await hub.Device("phone");
+    const long size = 48L * 1024 * 1024 + 12345; // bigger than the old in-memory paths, not a whole multiple of anything
+    var file = Path.Combine(hub.DataDir, "grande-video.mp4");
+    using (var sha = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256))
+    {
+        await using (var f = File.Create(file))
+        {
+            var rng = new Random(24);
+            var block = new byte[1024 * 1024];
+            for (long done = 0; done < size;)
+            {
+                rng.NextBytes(block);
+                var n = (int)Math.Min(block.Length, size - done);
+                await f.WriteAsync(block.AsMemory(0, n));
+                done += n;
+            }
+        }
+    }
+    string hash;
+    await using (var f = File.OpenRead(file)) hash = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(f)).ToLowerInvariant();
+    byte[] Slice(long offset, int count)
+    {
+        using var f = File.OpenRead(file);
+        f.Position = offset;
+        var b = new byte[count];
+        f.ReadExactly(b);
+        return b;
+    }
+
+    // Normal mode: the catalogue's blob store (POST /media), streamed by the sync library.
+    using var hubClient = new AkashicRecords.Sync.HubClient(hub.Address.ToString(), pc.Token);
+    var before = GC.GetTotalAllocatedBytes(precise: true);
+    await hubClient.UploadFileAsync(file, hash);
+    var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+    Check(await hubClient.HasFileAsync(hash), "envoi d'un fichier de 48 Mo vers /media : le hub le garde sous son empreinte");
+    Check(allocated < size / 2, $"envoye en flux : {allocated / (1024 * 1024)} Mo alloues pour {size / (1024 * 1024)} Mo envoyes (hub compris)");
+    using (var ranged = new HttpRequestMessage(HttpMethod.Get, $"/media/{hash}"))
+    {
+        ranged.Headers.Range = new RangeHeaderValue(30_000_000, 30_000_000 + 65_535);
+        var resp = await phone.Http.SendAsync(ranged);
+        var part = await resp.Content.ReadAsByteArrayAsync();
+        Check(resp.StatusCode == HttpStatusCode.PartialContent && part.AsSpan().SequenceEqual(Slice(30_000_000, 65_536))
+              && resp.Content.Headers.ContentRange?.Length == size, "lecture d'une plage au milieu (206, Content-Range avec la taille entiere)");
+    }
+    var target = Path.Combine(hub.DataDir, "recue.mp4");
+    Check(await new AkashicRecords.Sync.HubClient(hub.Address.ToString(), phone.Token).DownloadFileAsync(hash, target)
+          && new FileInfo(target).Length == size, "l'autre appareil le recoit entier, verifie par son empreinte");
+
+    // Keyed store (profile slot): an object put as a stream, read back by ranges only.
+    var keys = AkashicRecords.Sync.CacheKeys.FromMaster(TestMaster(5));
+    using var cpc = new AkashicRecords.Sync.CacheClient(hub.Address.ToString(), pc.Token, keys, "pc");
+    using var cphone = new AkashicRecords.Sync.CacheClient(hub.Address.ToString(), phone.Token, keys, "phone");
+    var name = keys.Keyed("media/archive/video.mp4");
+    before = GC.GetTotalAllocatedBytes(precise: true);
+    await using (var f = File.OpenRead(file)) await cpc.PutAsync(name, f, size, hash, "media/archive/video.mp4");
+    allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+    var held = await cphone.HeadAsync(name);
+    Check(held is { } h && h.Size == size && h.Hash == hash, "objet de 48 Mo depose en flux dans un stockage cle : taille et empreinte justes");
+    Check(allocated < size / 2, $"depose en flux : {allocated / (1024 * 1024)} Mo alloues (hub compris)");
+    var offsets = new long[] { 0, 1_048_575, 25_000_000, size - 1000 };
+    var allSame = true;
+    foreach (var offset in offsets)
+    {
+        var count = (int)Math.Min(70_000, size - offset);
+        var got = await cphone.GetRangeAsync(name, offset, count);
+        allSame &= got is not null && got.AsSpan().SequenceEqual(Slice(offset, count));
+    }
+    Check(allSame, "lectures par plages (debut, bord d'un bloc, milieu, fin) identiques au fichier");
+    var tail = await cphone.GetRangeAsync(name, size - 10, 100);
+    Check(tail is { Length: 10 }, "plage qui depasse la fin : seulement ce qui existe");
+    Check(await cphone.GetRangeAsync(keys.Keyed("absent"), 0, 10) is null, "objet absent : rien");
+
+    // A video's preview on the hub (its frame at 1 s), when ffmpeg is around to make a small one.
+    var ffmpeg = Environment.GetEnvironmentVariable("AKASHIC_HUB_FFMPEG");
+    if (string.IsNullOrEmpty(ffmpeg)) { Console.WriteLine("    (AKASHIC_HUB_FFMPEG absent : apercu d'une vraie video non verifie)"); return; }
+    var mp4 = Path.Combine(hub.DataDir, "court.mp4");
+    var draw = Process.Start(new ProcessStartInfo(ffmpeg, $"-v error -y -f lavfi -i testsrc=size=640x360:rate=25 -t 3 -pix_fmt yuv420p \"{mp4}\"") { UseShellExecute = false })!;
+    await draw.WaitForExitAsync();
+    var r = await phone.Http.PostAsync("/media", new ByteArrayContent(await File.ReadAllBytesAsync(mp4)));
+    var videoHash = (await r.Content.ReadFromJsonAsync<MediaResponse>(SimDevice.Wire))!.Hash;
+    var t = await phone.Http.GetAsync($"/media/{videoHash}/thumb");
+    var thumb = await t.Content.ReadAsByteArrayAsync();
+    Check(t.StatusCode == HttpStatusCode.OK && thumb.Length > 500 && thumb[0] == 0xFF && thumb[1] == 0xD8, $"apercu d'une video : une image JPEG ({thumb.Length / 1024} Ko)");
+}, hub => hub.MaxBlobMegabytes = 64);
 
 
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");

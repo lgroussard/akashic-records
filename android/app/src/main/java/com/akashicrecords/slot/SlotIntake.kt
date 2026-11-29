@@ -145,6 +145,14 @@ object SlotIntake {
     /** A small preview, decoded in memory: from the file here, else from the hub's preview. Blocking (IO). */
     fun thumb(context: Context, imagePath: String, hash: String?, maxSide: Int): Bitmap? {
         normalFile(context, imagePath)?.takeIf { it.isFile }?.let { f ->
+            if (com.akashicrecords.media.Videos.isVideo(imagePath)) return runCatching {
+                val r = android.media.MediaMetadataRetriever()
+                try {
+                    r.setDataSource(f.path)
+                    val frame = r.getFrameAtTime(1_000_000, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: r.getFrameAtTime(0)
+                    frame?.let { val s = maxSide.toFloat() / maxOf(it.width, it.height); if (s < 1f) Bitmap.createScaledBitmap(it, maxOf(1, (it.width * s).toInt()), maxOf(1, (it.height * s).toInt()), true) else it }
+                } finally { r.release() }
+            }.getOrNull()
             return runCatching {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(f.path, bounds)
@@ -156,13 +164,6 @@ object SlotIntake {
         if (!IntakeRules.isHash(hash)) return null
         val bytes = runCatching { normalHub(context)?.readBytes(hash!!, thumb = true) }.getOrNull() ?: return null
         return try { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) } finally { bytes.fill(0) }
-    }
-
-    /** The whole picture, in memory: the file here, else the hub's original (checked against its hash). */
-    private fun pictureBytes(context: Context, relative: String, hash: String?): ByteArray? {
-        normalFile(context, relative)?.takeIf { it.isFile }?.let { f -> return runCatching { f.readBytes() }.getOrNull() }
-        if (!IntakeRules.isHash(hash)) return null
-        return runCatching { normalHub(context)?.readBytes(hash!!) }.getOrNull()
     }
 
     // ------------------------------------------------------------------ moves
@@ -195,10 +196,9 @@ object SlotIntake {
         val path = row["ImagePath"] as? String ?: ""
         val label = label(row["Title"] as? String, path)
         val hashes = fileHashIndex(normal)
-        val bytes = pictureBytes(context, path, hashes[IntakeRules.key(path)]) ?: return "$label : fichier absent"
         var stored: String? = null
         try {
-            stored = carry(context, bytes, path, "archive") ?: return "$label : copie illisible"
+            stored = carry(context, path, hashes[IntakeRules.key(path)], "archive") ?: return "$label : copie illisible"
             slot.beginTransaction()
             try {
                 row["ImagePath"] = stored
@@ -212,8 +212,6 @@ object SlotIntake {
         } catch (e: Exception) {
             stored?.let { runCatching { MediaFiles.delete(context, it) } }
             return "$label : ${e.message ?: e.javaClass.simpleName}"
-        } finally {
-            bytes.fill(0)
         }
 
         normal.beginTransaction()
@@ -239,14 +237,10 @@ object SlotIntake {
         val stored = ArrayList<String>()
         try {
             for ((photo, path) in photos.zip(paths)) {
-                val bytes = pictureBytes(context, path, hashes[IntakeRules.key(path)]) ?: return "$label : une photo est absente"
-                try {
-                    val s = carry(context, bytes, path, "photos") ?: return "$label : copie illisible"
-                    stored += s
-                    photo["ImagePath"] = s
-                } finally {
-                    bytes.fill(0)
-                }
+                val s = try { carry(context, path, hashes[IntakeRules.key(path)], "photos") } catch (e: java.io.FileNotFoundException) { null }
+                    ?: return "$label : une photo est absente ou illisible"
+                stored += s
+                photo["ImagePath"] = s
             }
             slot.beginTransaction()
             try {
@@ -286,17 +280,54 @@ object SlotIntake {
         return null
     }
 
-    /** Writes the picture into the slot under a new name and reads it back; its relative path, or null. */
-    private fun carry(context: Context, bytes: ByteArray, normalPath: String, folder: String): String? {
+    /**
+     * Writes the picture or video into the slot under a new name, streamed (from the file here, else from the hub,
+     * checked against its hash), then reads it back and compares SHA-256; its relative path, or null when the copy
+     * does not read back the same. Throws FileNotFoundException when there is nothing to carry.
+     */
+    private fun carry(context: Context, normalPath: String, hash: String?, folder: String): String? {
         val relative = IntakeRules.newRelative(normalPath, folder, UUID.randomUUID().toString().replace("-", ""))
-        val file = MediaFiles.store(context, relative) { it.write(bytes) }
-        val back = DataFiles.readBytes(file)
-        val same = back.contentEquals(bytes)
-        back.fill(0)
+        val target = requireNotNull(MediaFiles.resolve(context, relative))
+        val local = normalFile(context, normalPath)?.takeIf { it.isFile }
+        val expected: String
+        try {
+            if (local != null) {
+                val sha = java.security.MessageDigest.getInstance("SHA-256")
+                java.security.DigestInputStream(local.inputStream().buffered(64 * 1024), sha).use { DataFiles.copyIn(it, target, local.length()) }
+                expected = hex(sha.digest())
+            } else {
+                if (!IntakeRules.isHash(hash)) throw java.io.FileNotFoundException("fichier absent")
+                val hub = normalHub(context) ?: throw java.io.FileNotFoundException("fichier absent")
+                val sha = java.security.MessageDigest.getInstance("SHA-256")
+                hub.readStream(hash!!) { length, input ->
+                    java.security.DigestInputStream(input.buffered(64 * 1024), sha).use { DataFiles.copyIn(it, target, length) }
+                } ?: throw java.io.FileNotFoundException("fichier absent")
+                expected = hex(sha.digest())
+                if (expected != hash) { target.delete(); return null }
+            }
+        } catch (e: com.akashicrecords.sync.HubException) {
+            target.delete()
+            throw java.io.FileNotFoundException("fichier absent (${e.message})")
+        } catch (e: Exception) {
+            target.delete()
+            throw e
+        }
+        ProfileSlot.register(context, relative)
+        val back = java.security.MessageDigest.getInstance("SHA-256")
+        val same = runCatching {
+            DataFiles.openRead(target).use { s ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) { val n = s.read(buffer); if (n < 0) break; back.update(buffer, 0, n) }
+                buffer.fill(0)
+            }
+            hex(back.digest()) == expected
+        }.getOrDefault(false)
         if (same) return relative
         runCatching { MediaFiles.delete(context, relative) }
         return null
     }
+
+    private fun hex(b: ByteArray) = ProfileSlotKey.hex(b, b.size)
 
     private fun slotAlbum(normal: SQLiteDatabase, slot: SupportSQLiteDatabase, normalAlbumId: Long): Long? {
         val album = readRow(normal, "SELECT * FROM PhotoAlbum WHERE Id = ?", normalAlbumId) ?: return null

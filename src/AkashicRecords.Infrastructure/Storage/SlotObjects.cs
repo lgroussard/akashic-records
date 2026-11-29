@@ -209,10 +209,30 @@ public static class SlotObjects
         }
     }
 
-    /// <summary>A read-only stream of a hub-only file's content, decrypted from memory; null when unavailable.</summary>
+    /// <summary>Objects at least this big (videos) are read by ranges, never fetched whole.</summary>
+    public const long LargeObject = 16L * 1024 * 1024;
+
+    /// <summary>Size of the hub's object for a full path (encrypted bytes), or -1 when not listed.</summary>
+    private static long ObjectSize(string name)
+    {
+        lock (Gate) return Known().TryGetValue(name, out var k) ? k.Size : -1;
+    }
+
+    /// <summary>A read-only stream of a hub-only file's content: decrypted from memory, or for a large one (a video)
+    /// fetched by ranges as it is read; null when unavailable.</summary>
     public static Stream? OpenRemote(string fullPath)
     {
         if (AppPaths.Slot is not { } slot || NameOf(fullPath) is not { } name) return null;
+        if (ObjectSize(name) is var size and >= LargeObject && Cached(name) is null)
+        {
+            if (_client is not { } client || DateTime.UtcNow < _offlineUntil) return null;
+            try { return SlotFile.OpenRead(HubRangeStream.Over(client, name, size), slot.FileKey); }
+            catch (Exception ex) when (ex is IOException or HubException)
+            {
+                _offlineUntil = DateTime.UtcNow + OfflinePause;
+                return null;
+            }
+        }
         var bytes = Fetch(name);
         return bytes is null ? null : SlotFile.OpenRead(new MemoryStream(bytes, writable: false), slot.FileKey);
     }
@@ -234,6 +254,23 @@ public static class SlotObjects
     {
         if (File.Exists(fromFull)) { File.Copy(fromFull, toFull, overwrite); return; }
         if (!overwrite && Exists(toFull)) throw new IOException($"The file '{toFull}' already exists.");
+        if (NameOf(fromFull) is { } big && ObjectSize(big) is var size and >= LargeObject && _client is { } client)
+        {
+            // Encrypted bytes copied range by range, never whole in memory.
+            Directory.CreateDirectory(Path.GetDirectoryName(toFull)!);
+            try
+            {
+                using var source = HubRangeStream.Over(client, big, size);
+                using var target = new FileStream(toFull, FileMode.Create, FileAccess.Write);
+                source.CopyTo(target, HubRangeStream.BlockSize);
+            }
+            catch (Exception ex) when (ex is IOException or HubException)
+            {
+                try { File.Delete(toFull); } catch (IOException) { }
+                throw new FileNotFoundException("Fichier indisponible (hub injoignable).", fromFull);
+            }
+            return;
+        }
         var bytes = NameOf(fromFull) is { } name ? Fetch(name) : null;
         if (bytes is null) throw new FileNotFoundException("Fichier indisponible (hub injoignable).", fromFull);
         Directory.CreateDirectory(Path.GetDirectoryName(toFull)!);
@@ -343,8 +380,14 @@ public static class SlotObjects
             if (!info.Exists) continue;
             if (info.LastWriteTimeUtc > DateTime.UtcNow.AddSeconds(-2)) { report.Pending++; continue; } // still being written
             var name = NameOf(full)!;
-            var bytes = await File.ReadAllBytesAsync(full, ct);
             if (!SlotFile.HasHeader(full)) continue; // not in the slot's format: not ours to send
+            if (info.Length >= LargeObject)
+            {
+                await SendLargeAsync(client, slot, relative, full, name, info, ct);
+                report.Sent++;
+                continue;
+            }
+            var bytes = await File.ReadAllBytesAsync(full, ct);
 
             if (MakeThumbnail is { } make && PictureExtensions.Contains(Path.GetExtension(relative)))
             {
@@ -364,6 +407,10 @@ public static class SlotObjects
                     await client.PutAsync(thumbName, thumb, relative + ThumbSuffix, ct);
                     Remember(thumbName, thumb);
                 }
+            }
+            else if (MediaKinds.IsVideo(relative))
+            {
+                await SendPosterAsync(client, slot, relative, full, ct);
             }
 
             var hash = CacheClient.Sha256(bytes);
@@ -385,6 +432,48 @@ public static class SlotObjects
             if (File.GetLastWriteTimeUtc(full) == info.LastWriteTimeUtc) File.Delete(full);
             report.Sent++;
         }
+    }
+
+    /// <summary>A video's poster frame (decrypted JPEG), made from the stored file at a full path; set by the app (it
+    /// holds the tool). Null when it cannot be made.</summary>
+    public static Func<string, byte[]?>? MakeVideoPoster { get; set; }
+
+    /// <summary>The preview object of a video: its poster frame, as for a picture's small preview.</summary>
+    private static async Task SendPosterAsync(CacheClient client, ProfileSlotKey slot, string relative, string full, CancellationToken ct)
+    {
+        if (MakeVideoPoster is not { } make) return;
+        byte[]? jpeg;
+        try { jpeg = await Task.Run(() => make(full), ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { jpeg = null; }
+        if (jpeg is null) return;
+        var thumb = SlotFile.Encrypt(jpeg, slot.FileKey);
+        CryptographicOperations.ZeroMemory(jpeg);
+        var thumbName = ThumbName(relative);
+        await client.PutAsync(thumbName, thumb, relative + ThumbSuffix, ct);
+        Remember(thumbName, thumb);
+    }
+
+    /// <summary>A large pending file (a video): hashed then sent by streaming it from disk, checked, deleted here.</summary>
+    private static async Task SendLargeAsync(CacheClient client, ProfileSlotKey slot, string relative, string full, string name, FileInfo info, CancellationToken ct)
+    {
+        if (MediaKinds.IsVideo(relative)) await SendPosterAsync(client, slot, relative, full, ct);
+        string hash;
+        await using (var f = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true))
+            hash = Convert.ToHexString(await SHA256.HashDataAsync(f, ct)).ToLowerInvariant();
+        await using (var f = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true))
+            await client.PutAsync(name, f, info.Length, hash, relative, ct);
+        var held = await client.HeadAsync(name, ct);
+        if (held is not { } h || h.Size != info.Length || h.Hash != hash)
+            throw new HubException("Le hub ne garde pas ce qui lui a ete envoye : la copie locale reste.");
+        using (var c = OpenDb())
+        {
+            using var tx = c.BeginTransaction();
+            Exec(c, tx, "INSERT OR REPLACE INTO slot_object(name, path, size, hash) VALUES ($n, $p, $s, $h)", ("$n", name), ("$p", relative), ("$s", info.Length), ("$h", hash));
+            Exec(c, tx, "DELETE FROM slot_object_gone WHERE name = $n", ("$n", name));
+            tx.Commit();
+        }
+        lock (Gate) Known()[name] = (relative, info.Length);
+        if (File.GetLastWriteTimeUtc(full) == info.LastWriteTimeUtc) File.Delete(full);
     }
 
     /// <summary>The list of what the hub holds, into slot_object and file_index (files added on another device).</summary>

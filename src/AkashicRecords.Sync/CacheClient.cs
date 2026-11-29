@@ -127,7 +127,16 @@ public sealed class CacheClient : IRowTransport, IDisposable
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         _http.DefaultRequestHeaders.Add("X-Cache-Id", keys.StoreId);
         _http.DefaultRequestHeaders.Add("X-Cache-Key", keys.Proof);
+        // Large objects (videos): no overall timeout here, each call sets its own from the size.
+        _long = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        _long.BaseAddress = _http.BaseAddress;
+        _long.Timeout = Timeout.InfiniteTimeSpan;
+        _long.DefaultRequestHeaders.Authorization = _http.DefaultRequestHeaders.Authorization;
+        _long.DefaultRequestHeaders.Add("X-Cache-Id", keys.StoreId);
+        _long.DefaultRequestHeaders.Add("X-Cache-Key", keys.Proof);
     }
+
+    private readonly HttpClient _long;
 
     public CacheKeys Keys => _keys;
 
@@ -149,6 +158,54 @@ public sealed class CacheClient : IRowTransport, IDisposable
         var body = await resp.Content.ReadFromJsonAsync<CacheObject>(Wire, ct) ?? throw new HubException("Reponse vide du hub.");
         return body with { Label = label };
     }
+
+    /// <summary>Stores `length` bytes read from `content` under `name`, streamed (a large file never sits whole in memory);
+    /// `hash` is their SHA-256, computed by the caller beforehand. The time allowed grows with the size.</summary>
+    public async Task<CacheObject> PutAsync(string name, Stream content, long length, string hash, string? label, CancellationToken ct = default)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TransferTime(length));
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"compute/cache/objects/{name}?hash={hash}")
+        {
+            Content = new StreamContent(content, 81920),
+        };
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        request.Content.Headers.ContentLength = length;
+        if (label is not null) request.Headers.Add("X-Cache-Label", _keys.SealLabel(name, label));
+        using var resp = await Send(() => _long.SendAsync(request, limit.Token));
+        await Ensure(resp, ct);
+        var body = await resp.Content.ReadFromJsonAsync<CacheObject>(Wire, ct) ?? throw new HubException("Reponse vide du hub.");
+        return body with { Label = label };
+    }
+
+    /// <summary>`count` bytes of the object from `offset` (HTTP Range), or fewer at its end; null when the hub does not have it.</summary>
+    public async Task<byte[]?> GetRangeAsync(string name, long offset, int count, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"compute/cache/objects/{name}");
+        request.Headers.Range = new RangeHeaderValue(offset, offset + count - 1);
+        using var resp = await Send(() => _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct));
+        if (resp.StatusCode == HttpStatusCode.NotFound) return null;
+        if (resp.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable) return [];
+        await Ensure(resp, ct);
+        await using var body = await resp.Content.ReadAsStreamAsync(ct);
+        if (resp.StatusCode != HttpStatusCode.PartialContent)
+        {
+            // The whole object came back (no range support on the way): skip to the part asked for.
+            var skip = new byte[81920];
+            for (var left = offset; left > 0;)
+            {
+                var n = await body.ReadAsync(skip.AsMemory(0, (int)Math.Min(skip.Length, left)), ct);
+                if (n == 0) return [];
+                left -= n;
+            }
+        }
+        var buffer = new byte[count];
+        var read = await body.ReadAtLeastAsync(buffer, count, throwOnEndOfStream: false, ct);
+        return read == count ? buffer : buffer[..read];
+    }
+
+    /// <summary>The time a transfer of `bytes` may take: a few minutes, plus one second per 512 KB.</summary>
+    public static TimeSpan TransferTime(long bytes) => TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(bytes / (512 * 1024));
 
     /// <summary>Size and SHA-256 of what the hub holds under `name`, or null.</summary>
     public async Task<(long Size, string Hash)?> HeadAsync(string name, CancellationToken ct = default)
@@ -298,5 +355,9 @@ public sealed class CacheClient : IRowTransport, IDisposable
         return Task.CompletedTask;
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _long.Dispose();
+        _http.Dispose();
+    }
 }
