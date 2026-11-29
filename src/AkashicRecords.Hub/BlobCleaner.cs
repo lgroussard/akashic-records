@@ -166,8 +166,15 @@ public sealed class BlobCleaner(HubOptions options, HubStore store, ComputeStore
         Unmark(marks, "blob", hash);
     }
 
+    /// <summary>A listing removed at once (ContentRemoval): its mark goes. Callers hold <see cref="Gate"/>.</summary>
+    internal static void ForgetFile(HubOptions options, string entityId)
+    {
+        using var marks = OpenMarks(options);
+        Unmark(marks, "file", entityId);
+    }
+
     /// <summary>"media/archive/x.jpg.edit-1a2b3c4d.from-…jpg" → "media/archive/x.jpg" (the original's key).</summary>
-    private static string RootOf(string key)
+    internal static string RootOf(string key)
     {
         var at = key.IndexOf(".edit-", StringComparison.Ordinal);
         return at < 0 ? key : key[..at];

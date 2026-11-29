@@ -101,6 +101,9 @@ class MainActivity : ComponentActivity() {
         if (!ProfileSlot.active) {
             com.akashicrecords.sync.SyncService.init(applicationContext)
             if (com.akashicrecords.sync.SyncService.state.value.paired) com.akashicrecords.sync.SyncService.schedule(applicationContext)
+        } else {
+            // Removal requests the hub did not get at the last intake (slot.SlotIntake).
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.akashicrecords.slot.SlotIntake.retryPending(applicationContext) }
         }
         // A deep link or a share while in a profile slot belongs to the default data: opened there.
         if (ProfileSlot.active && forwardsOut(intent)) {

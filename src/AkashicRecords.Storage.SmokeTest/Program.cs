@@ -151,6 +151,149 @@ config.Save(settings); // second save: replace with backup
 Check(new ConfigService().Load().TmdbApiKey == marker, "slot: settings read back");
 Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no default config written");
 
+// ---- Intake: photos and journal entries carried from a default root into the slot ----
+var normalRoot = Path.Combine(Path.GetTempPath(), "akashic-intake-smoke-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(Path.Combine(normalRoot, "data"));
+Directory.CreateDirectory(Path.Combine(normalRoot, "media", "archive"));
+Directory.CreateDirectory(Path.Combine(normalRoot, "media", "photos"));
+var normalDb = Path.Combine(normalRoot, "data", "akashic.db");
+var photoA = Encoding.UTF8.GetBytes("original-a " + marker);
+var photoAEdit = Encoding.UTF8.GetBytes("edited-a " + marker);
+var photoKeep = Encoding.UTF8.GetBytes("other photo");
+var journalPic = Encoding.UTF8.GetBytes("journal-photo " + marker);
+File.WriteAllBytes(Path.Combine(normalRoot, @"media\archive\a.jpg"), photoA);
+File.WriteAllBytes(Path.Combine(normalRoot, @"media\archive\a.jpg.edit-1a2b3c4d.jpg"), photoAEdit);
+File.WriteAllBytes(Path.Combine(normalRoot, @"media\archive\k.jpg"), photoKeep);
+File.WriteAllBytes(Path.Combine(normalRoot, @"media\photos\j.jpg"), journalPic);
+string H(byte[] b) => Convert.ToHexString(SHA256.HashData(b)).ToLowerInvariant();
+using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = normalDb, Pooling = false }.ToString()))
+{
+    n.Open();
+    Run(n, $"""
+        CREATE TABLE PhotoAlbum (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL);
+        CREATE TABLE Photo (Id INTEGER PRIMARY KEY AUTOINCREMENT, ImagePath TEXT NOT NULL, Title TEXT NOT NULL DEFAULT '', Description TEXT NOT NULL DEFAULT '',
+            TakenDate TEXT, Tags TEXT NOT NULL DEFAULT '', IsFavorite INTEGER NOT NULL DEFAULT 0, AlbumId INTEGER, ImportedAt TEXT NOT NULL);
+        CREATE TABLE Observation (Id INTEGER PRIMARY KEY AUTOINCREMENT, ArtworkId INTEGER NOT NULL DEFAULT 0, Subject TEXT NOT NULL, Content TEXT NOT NULL,
+            CreatedAt TEXT NOT NULL, OwnerKind TEXT NOT NULL DEFAULT 'Artwork', OwnerId INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE Reference (Id INTEGER PRIMARY KEY AUTOINCREMENT, ObservationId INTEGER NOT NULL, ProjectId INTEGER NOT NULL);
+        CREATE TABLE CalendarEventLink (Id INTEGER PRIMARY KEY AUTOINCREMENT, OwnerType TEXT NOT NULL DEFAULT 'Event', OwnerId INTEGER NOT NULL, Kind TEXT NOT NULL,
+            Section TEXT NOT NULL, Title TEXT NOT NULL, PrimaryId INTEGER NOT NULL, SecondaryId INTEGER, Category INTEGER);
+        CREATE TABLE JournalEntry (Id INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT NOT NULL, Text TEXT NOT NULL, EntryDate TEXT NOT NULL, Tags TEXT NOT NULL);
+        CREATE TABLE JournalPhoto (Id INTEGER PRIMARY KEY AUTOINCREMENT, EntryId INTEGER NOT NULL, ImagePath TEXT NOT NULL);
+        CREATE TABLE sync_map (entity_type TEXT NOT NULL, sync_id TEXT NOT NULL, local_id INTEGER, rev INTEGER NOT NULL, synced_hash TEXT, deleted INTEGER NOT NULL DEFAULT 0,
+            synced_values TEXT, alias INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(entity_type, sync_id));
+        CREATE TABLE sync_file (Id INTEGER PRIMARY KEY AUTOINCREMENT, Path TEXT NOT NULL UNIQUE, Hash TEXT NOT NULL, Size INTEGER NOT NULL);
+        CREATE TABLE sync_file_local (path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL, hash TEXT NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO PhotoAlbum (Name, CreatedAt) VALUES ('Été', '2026-01-01T00:00:00');
+        INSERT INTO Photo (ImagePath, Title, Description, TakenDate, Tags, IsFavorite, AlbumId, ImportedAt)
+            VALUES ('media\archive\a.jpg.edit-1a2b3c4d.jpg', 'Plage {marker}', 'desc', '2026-07-14T10:00:00', 'mer', 1, 1, '2026-07-15T00:00:00');
+        INSERT INTO Photo (ImagePath, Title, ImportedAt) VALUES ('media\archive\k.jpg', 'Autre', '2026-07-16T00:00:00');
+        INSERT INTO Observation (Subject, Content, CreatedAt, OwnerKind, OwnerId) VALUES ('Lumière', 'note {marker}', '2026-07-15', 'Photo', 1);
+        INSERT INTO Observation (Subject, Content, CreatedAt, OwnerKind, OwnerId) VALUES ('Autre', 'reste', '2026-07-16', 'Photo', 2);
+        INSERT INTO Reference (ObservationId, ProjectId) VALUES (1, 9);
+        INSERT INTO CalendarEventLink (OwnerId, Kind, Section, Title, PrimaryId) VALUES (5, 'Photo', 'Archives', 'Plage {marker}', 1);
+        INSERT INTO JournalEntry (Title, Text, EntryDate, Tags) VALUES ('Jour', 'Première ligne {marker}
+        suite', '2026-11-20T00:00:00', 'a');
+        INSERT INTO JournalEntry (Title, Text, EntryDate, Tags) VALUES ('Garde', 'reste ici', '2026-11-21T00:00:00', '');
+        INSERT INTO JournalPhoto (EntryId, ImagePath) VALUES (1, 'media\photos\j.jpg');
+        INSERT INTO Observation (Subject, Content, CreatedAt, OwnerKind, OwnerId) VALUES ('Entrée', 'obs {marker}', '2026-11-20', 'JournalEntry', 1);
+        INSERT INTO sync_map VALUES ('Photo', 'sp1', 1, 3, 'h', 0, '{"{"}"Title":"Plage {marker}"{"}"}', 0);
+        INSERT INTO sync_map VALUES ('Observation', 'so1', 1, 1, 'h', 0, '{"{"}{"}"}', 0);
+        INSERT INTO sync_map VALUES ('Reference', 'sr1', 1, 1, 'h', 0, '{"{"}{"}"}', 0);
+        INSERT INTO sync_map VALUES ('CalendarEventLink', 'sl1', 1, 1, 'h', 0, '{"{"}{"}"}', 0);
+        INSERT INTO sync_map VALUES ('Photo', 'sp2', 2, 1, 'h', 0, '{"{"}{"}"}', 0);
+        INSERT INTO sync_map VALUES ('JournalEntry', 'sj1', 1, 1, 'h', 0, '{"{"}{"}"}', 0);
+        INSERT INTO sync_map VALUES ('JournalPhoto', 'sjp1', 1, 1, 'h', 0, '{"{"}{"}"}', 0);
+        INSERT INTO sync_map VALUES ('MediaFile', 'sfa', 1, 1, 'h', 0, '{"{"}"Path":"media/archive/a.jpg"{"}"}', 0);
+        INSERT INTO sync_file (Path, Hash, Size) VALUES ('media/archive/a.jpg', '{H(photoA)}', 1);
+        INSERT INTO sync_file (Path, Hash, Size) VALUES ('media/archive/a.jpg.edit-1a2b3c4d.jpg', '{H(photoAEdit)}', 1);
+        INSERT INTO sync_file (Path, Hash, Size) VALUES ('media/archive/k.jpg', '{H(photoKeep)}', 1);
+        INSERT INTO sync_file_local VALUES ('media/photos/j.jpg', 1, 1, '{H(journalPic)}', 1);
+        """);
+}
+var normalFilesBefore = Directory.EnumerateFiles(normalRoot, "*", SearchOption.AllDirectories).ToHashSet(StringComparer.OrdinalIgnoreCase);
+var intake = new SlotIntake(normalRoot);
+Check(intake.Available && intake.Albums().Single().Name == "Été" && intake.Photos().Count == 2
+      && intake.Entries().Single(e => e.Title == "Jour") is { Photos: 1 } jour && jour.FirstLine.StartsWith("Première ligne"),
+    "intake: the default root's albums, photos and entries are listed from the slot process");
+Check(intake.ReadNormalFile(@"media\archive\k.jpg")!.AsSpan().SequenceEqual(photoKeep) && intake.ReadNormalFile(@"..\x") is null,
+    "intake: default-root pictures read in memory; no path outside it");
+
+var sentToHub = new List<SlotIntake.PurgeItem>();
+SlotIntake.PurgeSender hubUp = (items, _) => { sentToHub.AddRange(items); return Task.CompletedTask; };
+SlotIntake.PurgeSender hubDown = (_, _) => throw new HttpRequestException("unreachable");
+var photoMove = intake.MovePhotosAsync([1], hubUp).GetAwaiter().GetResult();
+Check(photoMove.Moved == 1 && photoMove.Failed.Count == 0 && photoMove.HubDone && photoMove.HubPending == 0, "intake: one photo moved, hub told");
+using (var c = new SqliteConnectionFactory().CreateOpenConnection())
+{
+    using var cmd = c.CreateCommand();
+    cmd.CommandText = "SELECT p.ImagePath, p.Title, p.Description, p.TakenDate, p.Tags, p.IsFavorite, a.Name, p.ImportedAt, p.Id FROM Photo p LEFT JOIN PhotoAlbum a ON a.Id = p.AlbumId WHERE p.Title LIKE 'Plage%'";
+    using var r = cmd.ExecuteReader();
+    Check(r.Read() && r.GetString(1) == "Plage " + marker && r.GetString(2) == "desc" && r.GetString(3) == "2026-07-14T10:00:00" && r.GetString(4) == "mer"
+          && r.GetInt64(5) == 1 && r.GetString(6) == "Été" && r.GetString(7) == "2026-07-15T00:00:00",
+        "intake: the photo row is in the slot (title, description, date, tags, favourite, imported-at, album by name)");
+    var slotPath = r.GetString(0);
+    var slotId = r.GetInt64(8);
+    var slotFile = MediaStorage.ResolveFullPath(slotPath);
+    Check(slotPath.StartsWith(@"media\archive\") && slotPath.EndsWith(".jpg") && !slotPath.Contains(".edit-")
+          && MediaStorage.ReadAllBytes(slotPath).AsSpan().SequenceEqual(photoAEdit) && !Contains(File.ReadAllBytes(slotFile), markerBytes),
+        "intake: the picture shown (the edit) is in the slot, keyed and readable");
+    Check(Scalar(c, $"SELECT COUNT(*) FROM Observation WHERE OwnerKind = 'Photo' AND OwnerId = {slotId} AND Content = 'note {marker}'") is 1L,
+        "intake: its observation came along");
+}
+using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = normalDb, Pooling = false }.ToString()))
+{
+    n.Open();
+    Check(Scalar(n, "SELECT COUNT(*) FROM Photo WHERE Id = 1") is 0L && Scalar(n, "SELECT COUNT(*) FROM Photo WHERE Id = 2") is 1L
+          && Scalar(n, "SELECT COUNT(*) FROM Observation WHERE OwnerKind = 'Photo'") is 1L && Scalar(n, "SELECT COUNT(*) FROM Reference") is 0L
+          && Scalar(n, "SELECT COUNT(*) FROM CalendarEventLink") is 0L,
+        "intake: gone from the default database with its observation, reference and calendar link; the other photo stays");
+    Check(Scalar(n, "SELECT COUNT(*) FROM sync_file WHERE Path LIKE 'media/archive/a.jpg%'") is 0L && Scalar(n, "SELECT COUNT(*) FROM sync_file") is 1L
+          && Scalar(n, "SELECT COUNT(*) FROM sync_map WHERE synced_values LIKE '%" + marker + "%'") is 0L && Scalar(n, "SELECT COUNT(*) FROM sync_map") is 8L,
+        "intake: its file listings go, the sync map keeps ids (to receive the deletion) but no values");
+}
+Check(!File.Exists(Path.Combine(normalRoot, @"media\archive\a.jpg")) && !File.Exists(Path.Combine(normalRoot, @"media\archive\a.jpg.edit-1a2b3c4d.jpg"))
+      && File.Exists(Path.Combine(normalRoot, @"media\archive\k.jpg")),
+    "intake: the picture and its versions are deleted from the default root; the other photo's file stays");
+Check(sentToHub.Contains(new("Photo", "sp1", null)) && sentToHub.Contains(new("Observation", "so1", null)) && sentToHub.Contains(new("Reference", "sr1", null))
+      && sentToHub.Contains(new("CalendarEventLink", "sl1", null)) && sentToHub.Contains(new(null, null, H(photoA))) && sentToHub.Contains(new(null, null, H(photoAEdit)))
+      && sentToHub.Count == 6,
+    "intake: the hub is asked to remove the rows (sync ids) and the contents (hashes), nothing else");
+
+sentToHub.Clear();
+var entryMove = intake.MoveEntriesAsync([1], hubDown).GetAwaiter().GetResult();
+Check(entryMove.Moved == 1 && !entryMove.HubDone && entryMove.HubPending == 3, "intake: one journal entry moved; hub unreachable, request kept");
+using (var c = new SqliteConnectionFactory().CreateOpenConnection())
+{
+    var entryId = Scalar(c, "SELECT Id FROM JournalEntry WHERE Title = 'Jour'") as long?;
+    var jp = Scalar(c, $"SELECT ImagePath FROM JournalPhoto WHERE EntryId = {entryId}") as string;
+    Check(entryId is not null && (Scalar(c, $"SELECT Text FROM JournalEntry WHERE Id = {entryId}") as string)!.Contains(marker)
+          && jp is not null && jp.StartsWith(@"media\photos\") && MediaStorage.ReadAllBytes(jp).AsSpan().SequenceEqual(journalPic)
+          && Scalar(c, $"SELECT COUNT(*) FROM Observation WHERE OwnerKind = 'JournalEntry' AND OwnerId = {entryId}") is 1L,
+        "intake: the entry is in the slot with its photo (keyed, readable) and its observation");
+    using var cols = c.CreateCommand();
+    cols.CommandText = "SELECT group_concat(name) FROM pragma_table_info('intake_pending')";
+    Check(cols.ExecuteScalar() as string == "id,entity,sync_id,hash" && Scalar(c, "SELECT COUNT(*) FROM intake_pending") is 3L,
+        "intake: the pending request holds entity, sync id and hash only, in the slot database");
+}
+using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = normalDb, Pooling = false }.ToString()))
+{
+    n.Open();
+    Check(Scalar(n, "SELECT COUNT(*) FROM JournalEntry") is 1L && Scalar(n, "SELECT COUNT(*) FROM JournalPhoto") is 0L
+          && Scalar(n, "SELECT COUNT(*) FROM Observation WHERE OwnerKind = 'JournalEntry'") is 0L && Scalar(n, "SELECT COUNT(*) FROM sync_file_local") is 0L,
+        "intake: the entry, its photo, its observation and its file record are gone from the default database");
+}
+Check(!File.Exists(Path.Combine(normalRoot, @"media\photos\j.jpg")), "intake: the entry's picture is deleted from the default root");
+Check(SlotIntake.RetryPendingAsync(hubDown).GetAwaiter().GetResult() == 3 && SlotIntake.RetryPendingAsync(hubUp).GetAwaiter().GetResult() == 0
+      && sentToHub.Contains(new("JournalEntry", "sj1", null)) && sentToHub.Contains(new("JournalPhoto", "sjp1", null)) && sentToHub.Contains(new(null, null, H(journalPic))),
+    "intake: the kept request is sent at the next try, then forgotten");
+SqliteConnection.ClearAllPools();
+var normalFilesAfter = Directory.EnumerateFiles(normalRoot, "*", SearchOption.AllDirectories).ToList();
+Check(normalFilesAfter.All(normalFilesBefore.Contains), "intake: nothing new written under the default root (only deletions)");
+Check(!Contains(File.ReadAllBytes(normalDb), markerBytes),
+    "intake: nothing of the moved items left readable in the default database file (deleted content overwritten)");
+try { Directory.Delete(normalRoot, true); } catch (IOException) { }
+
 // Nothing telling in the slot folder
 SqliteConnection.ClearAllPools();
 var names = Directory.EnumerateFileSystemEntries(slotFolder, "*", SearchOption.AllDirectories).Select(p => Path.GetRelativePath(slotFolder, p)).ToList();
@@ -169,6 +312,13 @@ static bool Throws<T>(Action action) where T : Exception
 {
     try { action(); return false; }
     catch (T) { return true; }
+}
+
+static void Run(SqliteConnection c, string sql)
+{
+    using var cmd = c.CreateCommand();
+    cmd.CommandText = sql;
+    cmd.ExecuteNonQuery();
 }
 
 static object? Scalar(SqliteConnection c, string sql)

@@ -196,6 +196,29 @@ class HubClient(hubUrl: String, private val token: String? = null) {
         }
     }
 
+    /** Immediate removal of rows and contents, without the clean-up delay (the hub's ContentRemoval.cs). Each item:
+     *  {entity, sync_id} of a row and/or {hash} of a content. */
+    fun purge(items: JSONArray): JSONObject = call("POST", "/media/purge", JSONObject().put("items", items))
+
+    /** A content (or its preview, [thumb]) read into memory only, checked against its hash when whole; null when
+     *  the hub does not have it. */
+    fun readBytes(hash: String, thumb: Boolean = false): ByteArray? = transfer {
+        val conn = open("GET", if (thumb) "/media/$hash/thumb" else "/media/$hash")
+        try {
+            val status = conn.responseCode
+            if (status == 404 || status == 415) return@transfer null
+            if (status !in 200..299) throw HubException("Le hub a répondu $status.", status)
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (!thumb) {
+                val actual = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+                if (actual != hash) { bytes.fill(0); throw HubException("Fichier reçu différent de son empreinte : ignoré.") }
+            }
+            bytes
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     private fun call(method: String, path: String, body: JSONObject?): JSONObject {
         val conn = try {
             (URL(base + path).openConnection() as HttpURLConnection).apply {

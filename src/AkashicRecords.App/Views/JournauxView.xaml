@@ -85,6 +85,8 @@
                                         ToolTip="Ce que ce jour a représenté — et le lier à un projet artistique"/>
                                 <Button x:Name="DeleteEntryButton" Content="Supprimer cette entrée" Style="{StaticResource MiniButtonStyle}"
                                         Click="DeleteEntryButton_OnClick" Margin="14,0,0,0" VerticalAlignment="Center"/>
+                                <Button x:Name="IntakeEntriesButton" Content="Importer…" Style="{StaticResource MiniButtonStyle}"
+                                        Click="IntakeEntriesButton_OnClick" Margin="14,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </StackPanel>
                             <TextBox x:Name="EntryTitleInput" LostFocus="EntryTitleInput_OnLostFocus"
                                      FontSize="20" FontWeight="Bold" Foreground="{StaticResource TextBrush}"

@@ -1203,5 +1203,96 @@ await Scenario("20. Menage : un fichier que plus rien n'utilise est efface apres
     Check(deletedAfter.EnumerateArray().All(i => i.GetProperty("hash").GetString() != hPic), "l'image recuperee n'est plus dans la liste");
 });
 
+await Scenario("21. Retrait immediat : une ligne, ce qui va avec, ses fichiers, sans attendre le menage", async hub =>
+{
+    foreach (var t in new[] { "MediaFile", "Photo", "PhotoAlbum", "Observation", "Reference", "JournalEntry", "JournalPhoto", "CalendarEventLink" })
+        hub.EntityTypes.Add(t);
+    await hub.RestartAsync();
+    var pc = await hub.Device("pc");
+    var phone = await hub.Device("phone");
+    async Task<string> Up(string content)
+    {
+        var r = await pc.Http.PostAsync("/media", new ByteArrayContent(Encoding.UTF8.GetBytes(content)));
+        return (await r.Content.ReadFromJsonAsync<MediaResponse>(SimDevice.Wire))!.Hash;
+    }
+    string a = await Up("retrait a"), aEdit = await Up("retrait a retouchee"), b = await Up("retrait b, aussi sous un autre nom"),
+        j = await Up("retrait photo du journal"), loose = await Up("retrait envoye jamais liste"), keep = await Up("retrait autre photo");
+    JsonElement J(object o) => JsonSerializer.SerializeToElement(o);
+    Mutation M(string type, string id, object payload) => new(Guid.NewGuid().ToString(), type, id, 0, J(payload), false);
+    await pc.Http.PostAsJsonAsync("/sync/push", new PushRequest(null, new List<Mutation>
+    {
+        M("MediaFile", "fa", new { Path = "media/archive/a.jpg", Hash = a, Size = 9 }),
+        M("MediaFile", "fae", new { Path = "media/archive/a.jpg.edit-1a2b3c4d.jpg", Hash = aEdit, Size = 19 }),
+        M("MediaFile", "fb", new { Path = "media/archive/b.jpg", Hash = b, Size = 30 }),
+        M("MediaFile", "fc", new { Path = "media/archive/c.jpg", Hash = b, Size = 30 }),
+        M("MediaFile", "fj", new { Path = "media/photos/j.jpg", Hash = j, Size = 24 }),
+        M("MediaFile", "fk", new { Path = "media/archive/k.jpg", Hash = keep, Size = 21 }),
+        M("Photo", "p1", new { ImagePath = "media\\archive\\a.jpg.edit-1a2b3c4d.jpg", Title = "a" }),
+        M("Photo", "p2", new { ImagePath = "media\\archive\\b.jpg", Title = "b" }),
+        M("Photo", "p3", new { ImagePath = "media\\archive\\c.jpg", Title = "c, meme contenu que b" }),
+        M("Photo", "pk", new { ImagePath = "media\\archive\\k.jpg", Title = "k" }),
+        M("Observation", "o1", new { OwnerKind = "Photo", OwnerId = "p1", Subject = "s", Content = "c" }),
+        M("Observation", "ok", new { OwnerKind = "Photo", OwnerId = "pk", Subject = "s", Content = "c" }),
+        M("Reference", "r1", new { ObservationId = "o1", ProjectId = "x" }),
+        M("JournalEntry", "j1", new { Title = "jour", Text = "texte", EntryDate = "2026-11-20", Tags = "" }),
+        M("JournalPhoto", "jp1", new { EntryId = "j1", ImagePath = "media\\photos\\j.jpg" }),
+        M("Observation", "o2", new { OwnerKind = "JournalEntry", OwnerId = "j1", Subject = "s", Content = "c" }),
+        M("CalendarEventLink", "l1", new { Kind = "JournalEntry", PrimaryId = "j1", OwnerType = "Event", OwnerId = "e" }),
+    }), SimDevice.Wire);
+    var options = hub.Get<HubOptions>();
+    var blobs = hub.Get<BlobStore>();
+    // A preview already made, and a clean-up mark already set (the blob sent but never listed).
+    var thumb = Path.Combine(options.DataDir, "thumbs", a[..2], a + ".jpg");
+    Directory.CreateDirectory(Path.GetDirectoryName(thumb)!);
+    File.WriteAllText(thumb, "apercu");
+    BlobCleaner.Run(options, hub.Store, hub.Get<ComputeStore>(), blobs, DateTime.UtcNow);
+    var before = (await phone.Http.GetFromJsonAsync<PullResponse>("/sync/pull?since=0&limit=1000", SimDevice.Wire))!.HeadSeq;
+
+    var unauth = await hub.Anonymous().PostAsJsonAsync("/media/purge", new { items = new[] { new { entity = "Photo", sync_id = "p1" } } });
+    Check(unauth.StatusCode == HttpStatusCode.Unauthorized && hub.Store.Current("Photo", "p1") is not null, "sans jeton : refuse, rien ne bouge");
+    var bad = await pc.Http.PostAsJsonAsync("/media/purge", new { items = new object[] { new { entity = "Photo" } } });
+    var badHash = await pc.Http.PostAsJsonAsync("/media/purge", new { items = new object[] { new { hash = "xyz" } } });
+    var unknown = await pc.Http.PostAsJsonAsync("/media/purge", new { items = new object[] { new { entity = "Recette", sync_id = "x" } } });
+    var unknownRows = unknown.IsSuccessStatusCode ? JsonDocument.Parse(await unknown.Content.ReadAsStringAsync()).RootElement.GetProperty("rows").GetInt32() : -1;
+    Check(bad.StatusCode == HttpStatusCode.BadRequest && badHash.StatusCode == HttpStatusCode.BadRequest && unknownRows == 0,
+        "requete mal formee (ligne sans id, empreinte invalide) : 400 ; type que le hub ne tient pas : ignore, sans erreur");
+
+    var res = JsonDocument.Parse(await (await pc.Http.PostAsJsonAsync("/media/purge", new
+    {
+        items = new object[]
+        {
+            new { entity = "Photo", sync_id = "p1", hash = aEdit },
+            new { entity = "Photo", sync_id = "p2", hash = b },
+            new { entity = "JournalEntry", sync_id = "j1" },
+            new { hash = loose },
+        },
+    })).Content.ReadAsStringAsync()).RootElement;
+    Check(res.GetProperty("rows").GetInt32() == 8 && res.GetProperty("files").GetInt32() == 4 && res.GetProperty("blobs").GetInt32() == 4,
+        $"compte rendu : 8 lignes, 4 listages, 4 contenus ({res})");
+    Check(new[] { ("Photo", "p1"), ("Photo", "p2"), ("Observation", "o1"), ("Reference", "r1"), ("JournalEntry", "j1"), ("JournalPhoto", "jp1"),
+            ("Observation", "o2"), ("CalendarEventLink", "l1") }.All(r => hub.Store.Current(r.Item1, r.Item2) is null),
+        "la photo, l'entree et ce que l'app supprime avec (photos du journal, observations, references, liens d'agenda) sont supprimes");
+    Check(new[] { "fa", "fae", "fb", "fj" }.All(id => hub.Store.Current("MediaFile", id) is null)
+          && hub.Store.Current("MediaFile", "fc") is not null && hub.Store.Current("MediaFile", "fk") is not null,
+        "les listages du fichier et de ses versions partent ; le meme contenu sous le nom d'une autre photo reste");
+    Check(!blobs.Exists(a) && !blobs.Exists(aEdit) && !blobs.Exists(j) && !blobs.Exists(loose) && !File.Exists(thumb),
+        "contenus effaces du disque tout de suite, apercu compris");
+    Check(blobs.Exists(b) && blobs.Exists(keep) && hub.Store.Current("Photo", "p3") is not null && hub.Store.Current("Photo", "pk") is not null
+          && hub.Store.Current("Observation", "ok") is not null,
+        "un contenu encore utilise et les autres photos ne bougent pas");
+    var pulled = (await phone.Http.GetFromJsonAsync<PullResponse>($"/sync/pull?since={before}&limit=1000", SimDevice.Wire))!;
+    Check(pulled.Rows.Count == 12 && pulled.Rows.All(r => r.Deleted && r.DeviceId == HubStore.HubDevice),
+        "les autres appareils recoivent 12 suppressions, faites par le hub");
+    var waiting = JsonDocument.Parse(await pc.Http.GetStringAsync("/server/deleted")).RootElement;
+    Check(waiting.EnumerateArray().All(i => i.GetProperty("hash").GetString() is not { } h || (h != a && h != aEdit && h != j && h != loose)),
+        "plus rien en attente du menage pour ces contenus");
+    var again = JsonDocument.Parse(await (await pc.Http.PostAsJsonAsync("/media/purge", new
+        { items = new object[] { new { entity = "Photo", sync_id = "p1", hash = aEdit }, new { hash = loose } } })).Content.ReadAsStringAsync()).RootElement;
+    Check(again.GetProperty("rows").GetInt32() == 0 && again.GetProperty("files").GetInt32() == 0 && again.GetProperty("blobs").GetInt32() == 0,
+        "la meme demande une seconde fois : rien a faire, pas d'erreur");
+    var later = BlobCleaner.Run(options, hub.Store, hub.Get<ComputeStore>(), blobs, DateTime.UtcNow.AddDays(40));
+    Check(blobs.Exists(b) && blobs.Exists(keep) && later.Brake is null, "le menage suivant garde ce qui reste");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

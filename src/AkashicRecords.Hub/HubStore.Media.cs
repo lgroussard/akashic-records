@@ -47,6 +47,25 @@ public sealed partial class HubStore
         return cmd.ExecuteScalar() as string;
     }
 
+    /// <summary>The ids of the live entities of a type whose text fields have all these values (e.g. the JournalPhoto
+    /// rows with EntryId = x). Field names are code constants, never client input.</summary>
+    public List<string> LiveIdsWhere(string entityType, params (string Field, string Value)[] match)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        var where = string.Join(" AND ", match.Select((m, i) => $"json_extract(payload, '$.{m.Field}') = $v{i}"));
+        cmd.CommandText = $"""
+            SELECT entity_id FROM entities
+            WHERE entity_type = $t AND deleted = 0 AND payload IS NOT NULL AND json_valid(payload) AND {where}
+            """;
+        cmd.Parameters.AddWithValue("$t", entityType);
+        for (var i = 0; i < match.Length; i++) cmd.Parameters.AddWithValue($"$v{i}", match[i].Value);
+        using var r = cmd.ExecuteReader();
+        var ids = new List<string>();
+        while (r.Read()) ids.Add(r.GetString(0));
+        return ids;
+    }
+
     /// <summary>The content hash of a file listed by the devices (MediaFile, "media/x/y.jpg"), compared without case or slash direction.</summary>
     public string? FileHash(string path)
     {
