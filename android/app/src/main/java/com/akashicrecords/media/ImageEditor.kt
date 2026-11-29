@@ -142,7 +142,7 @@ fun ImageEditor(
 
     LaunchedEffect(currentPath) {
         val (f, bmp) = withContext(Dispatchers.IO) {
-            val f = runCatching { source() }.getOrNull()?.takeIf { it.isFile }
+            val f = runCatching { source() }.getOrNull()?.takeIf { com.akashicrecords.slot.DataFiles.exists(it) }
             f to f?.let { runCatching { ImageEdits.decodeUpright(it, 1600) }.getOrNull() }
         }
         file = f

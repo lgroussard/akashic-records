@@ -238,7 +238,7 @@ object ReadingLinks {
 
     private fun copyCover(context: Context, relative: String): String? {
         if (ProfileSlot.active) {
-            val src = MediaFiles.resolve(context, relative)?.takeIf { it.isFile } ?: return null
+            val src = MediaFiles.resolve(context, relative)?.takeIf { DataFiles.exists(it) } ?: return null
             val target = "media\\covers\\" + UUID.randomUUID().toString().replace("-", "") + "." + relative.substringAfterLast('.', "jpg")
             MediaFiles.store(context, target) { out -> MediaFiles.openRead(src).use { it.copyTo(out) } }
             return target

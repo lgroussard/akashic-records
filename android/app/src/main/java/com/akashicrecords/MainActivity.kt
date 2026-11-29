@@ -104,6 +104,8 @@ class MainActivity : ComponentActivity() {
         } else {
             // Removal requests the hub did not get at the last intake (slot.SlotIntake).
             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.akashicrecords.slot.SlotIntake.retryPending(applicationContext) }
+            // The slot's own rows and files, with its keyed store on the hub (files are kept there only).
+            com.akashicrecords.slot.SlotSync.start(applicationContext)
         }
         // A deep link or a share while in a profile slot belongs to the default data: opened there.
         if (ProfileSlot.active && forwardsOut(intent)) {
@@ -142,6 +144,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         ProfileSlotSession.onStart(this)
         com.akashicrecords.sync.SyncService.runNow(applicationContext)
+        if (ProfileSlot.active) com.akashicrecords.slot.SlotSync.requestSoon(applicationContext)
     }
 
     // In a profile slot nothing of the screens is kept by the system for a later restore.

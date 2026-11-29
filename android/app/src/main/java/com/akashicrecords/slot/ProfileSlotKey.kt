@@ -14,6 +14,7 @@ import javax.crypto.spec.SecretKeySpec
  * idKey   = HKDF-Expand-SHA256(prk = master, info = UTF-8("id"),   length = 32)
  * nameKey = HKDF-Expand-SHA256(prk = master, info = UTF-8("name"), length = 32)   HMAC key of stored file names
  * slotId  = lowercase hex of idKey[0..12]  (24 characters)
+ * and, for the copy of the slot kept on the hub (SlotCache.kt, the PC's CacheKeys): infos "store", "auth", "rows", "rowid"
  * ```
  * The passphrase is used as given (no trimming, no normalisation). HKDF-Expand is RFC 5869 step 2 only.
  * PBKDF2 is computed here with HMAC-SHA256 directly (SecretKeyFactory's PBKDF2WithHmacSHA256 is missing before
@@ -26,6 +27,9 @@ class ProfileSlotKey private constructor(master: ByteArray) {
     val fileKey: ByteArray = expand(master, "file")
     val nameKey: ByteArray = expand(master, "name")
     val slotId: String = hex(expand(master, "id"), 12)
+
+    /** The keys of the slot's store on the hub (rows and files kept there), expanded from the same master. */
+    val cacheKeys: CacheKeys by lazy { CacheKeys(this.master) }
 
     /** 64 lowercase hex digits of [dbKey], as in the PC's `PRAGMA key = "x'…'"`. */
     val dbKeyHex: String get() = hex(dbKey, dbKey.size)

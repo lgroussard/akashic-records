@@ -97,7 +97,7 @@ object TicketStore {
 
     // The ticket as pictures: the image itself, or each PDF page drawn on white at about `width` px wide.
     fun render(context: Context, t: Ticket, width: Int): List<Bitmap> {
-        val file = MediaFiles.resolve(context, t.FilePath)?.takeIf { it.isFile } ?: return emptyList()
+        val file = MediaFiles.resolve(context, t.FilePath)?.takeIf { com.akashicrecords.slot.DataFiles.exists(it) } ?: return emptyList()
         if (!t.isPdf) return listOfNotNull(MediaFiles.decode(file, 2400))
         return runCatching {
             ParcelFileDescriptor.open(com.akashicrecords.slot.DataFiles.readable(file), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->

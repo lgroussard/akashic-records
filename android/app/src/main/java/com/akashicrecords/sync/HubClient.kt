@@ -13,7 +13,13 @@ class HubException(message: String, val status: Int? = null) : Exception(message
  * Talks to the sync hub over HTTP (same contract as the desktop's AkashicRecords.Sync.HubClient).
  * Blocking calls: always used from Dispatchers.IO.
  */
-class HubClient(hubUrl: String, private val token: String? = null) {
+/** Where the sync engine sends and fetches rows: the hub's catalogue ([HubClient]) or a slot's keyed store (slot.CacheClient). */
+interface RowTransport {
+    fun push(mutations: JSONArray): JSONObject
+    fun pull(since: Long, limit: Int): JSONObject
+}
+
+class HubClient(hubUrl: String, private val token: String? = null) : RowTransport {
     private val base = hubUrl.trim().trimEnd('/')
 
     fun health(): JSONObject = call("GET", "/health", null)
@@ -33,9 +39,9 @@ class HubClient(hubUrl: String, private val token: String? = null) {
         return r.getString("device_id") to r.getString("token")
     }
 
-    fun push(mutations: JSONArray): JSONObject = call("POST", "/sync/push", JSONObject().put("mutations", mutations))
+    override fun push(mutations: JSONArray): JSONObject = call("POST", "/sync/push", JSONObject().put("mutations", mutations))
 
-    fun pull(since: Long, limit: Int): JSONObject = call("GET", "/sync/pull?since=$since&limit=$limit", null)
+    override fun pull(since: Long, limit: Int): JSONObject = call("GET", "/sync/pull?since=$since&limit=$limit", null)
 
     // ---- The download board shared by every device; the hub itself downloads (see the hub's Downloads.cs).
 

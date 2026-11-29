@@ -68,6 +68,9 @@ object SyncService {
     /** Bumped each time a sync wrote rows here: screens keyed on it reload from the database. */
     val dataVersion: StateFlow<Int> get() = _dataVersion
 
+    /** Rows were written here by another sync (a profile slot's, slot.SlotSync): screens reload. */
+    fun notifyDataChanged() { _dataVersion.value++ }
+
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("sync", Context.MODE_PRIVATE)
 
     /** Hub address and this phone's token, or null when not paired. */

@@ -212,7 +212,7 @@ fun ZoomableFileImage(
         if (!wantSharp || sharp != null) return@LaunchedEffect
         sharp = withContext(Dispatchers.IO) {
             runCatching {
-                val f = source()?.takeIf { it.isFile } ?: return@runCatching null
+                val f = source()?.takeIf { com.akashicrecords.slot.DataFiles.exists(it) } ?: return@runCatching null
                 // At most a sixth of the heap (4 bytes a pixel), and never more than 16 Mpx (64 MB).
                 val budget = min(16L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 6 / 4)
                 MediaFiles.decodeWithin(f, budget, longerThan = max(base.width, base.height))?.asImageBitmap()

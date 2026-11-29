@@ -20,21 +20,42 @@ import java.io.OutputStream
 object DataFiles {
     private val fileKey: ByteArray? get() = ProfileSlot.key()?.fileKey
 
+    // In a slot, a catalogue file not on disk is on the hub only (SlotObjects): read into memory from there.
+    private fun remote(file: File) = fileKey != null && !file.isFile && SlotObjects.nameOf(file) != null
+
     fun openRead(file: File): InputStream {
         val k = fileKey
-        return if (k != null && SlotFile.hasHeader(file)) SlotFile.openRead(file, k) else FileInputStream(file)
+        if (k != null && SlotFile.hasHeader(file)) return SlotFile.openRead(file, k)
+        if (remote(file)) return SlotObjects.openRemote(file) ?: throw java.io.FileNotFoundException("Fichier indisponible pour l'instant (hub injoignable).")
+        return FileInputStream(file)
     }
 
     fun readBytes(file: File): ByteArray {
         val k = fileKey
-        return if (k != null && SlotFile.hasHeader(file)) SlotFile.readBytes(file, k) else file.readBytes()
+        if (k != null && SlotFile.hasHeader(file)) return SlotFile.readBytes(file, k)
+        if (remote(file)) return openRead(file).use { it.readBytes() }
+        return file.readBytes()
     }
 
     /** Size of the content (the plaintext length of a slot file). */
     fun length(file: File): Long {
         val k = fileKey
+        if (k != null && remote(file)) return SlotObjects.plainLength(file).coerceAtLeast(0)
         if (k == null || !SlotFile.hasHeader(file)) return file.length()
         return runCatching { SlotFile.openRead(file, k).use { it.length } }.getOrDefault(0L)
+    }
+
+    /** file.isFile, plus (in a slot) the files kept on the hub only. */
+    fun exists(file: File): Boolean = if (fileKey == null) file.isFile else SlotObjects.exists(file)
+
+    /** Deletes a stored file; in a slot the hub's copy goes too (at the next pass). */
+    fun delete(file: File) {
+        if (fileKey == null) file.delete() else SlotObjects.delete(file)
+    }
+
+    /** Copies a stored file to another stored path (same key: the bytes stay valid; in a slot the source may be on the hub only). */
+    fun copy(from: File, to: File) {
+        if (fileKey == null) from.copyTo(to, overwrite = true) else SlotObjects.copy(from, to)
     }
 
     fun writeBytes(file: File, bytes: ByteArray) {
@@ -89,7 +110,7 @@ object DataFiles {
      * (the last three). Throws IOException where that is not possible.
      */
     fun readable(file: File): File {
-        if (fileKey == null || !SlotFile.hasHeader(file)) return file
+        if (fileKey == null || (!SlotFile.hasHeader(file) && !remote(file))) return file
         if (Build.VERSION.SDK_INT < 30) throw IOException("Indisponible sur cette version d'Android.")
         synchronized(views) {
             views[file.path]?.takeIf { it.modified == file.lastModified() }?.let { return File("/proc/self/fd/${it.pfd.fd}") }
