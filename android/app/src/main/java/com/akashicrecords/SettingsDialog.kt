@@ -235,17 +235,19 @@ private fun BarChoice(bar: List<String>, disabled: Set<String>, onChange: (List<
     Text("Barre du bas", fontSize = 15.sp)
     Text("Jusqu'à $BAR_SIZE sections ; les autres sont dans « Plus ».", fontSize = 12.sp, color = Palette.TextMuted)
     SECTION_LABELS.forEach { (key, label) ->
-        if (!Modules.isEnabled(disabled, key)) return@forEach
-        val on = key in bar
+        // A section turned off stays listed, greyed: the switches below keep their place.
+        val off = !Modules.isEnabled(disabled, key)
+        val on = key in bar && !off
+        val can = !off && (on || bar.size < BAR_SIZE)
         Row(
-            Modifier.fillMaxWidth().clickable(enabled = on || bar.size < BAR_SIZE) {
+            Modifier.fillMaxWidth().clickable(enabled = can) {
                 onChange(if (on) bar - key else SECTION_LABELS.keys.filter { it in bar || it == key })
             }.padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(checked = on, onCheckedChange = null, enabled = on || bar.size < BAR_SIZE)
+            Checkbox(checked = on, onCheckedChange = null, enabled = can)
             Spacer(Modifier.width(6.dp))
-            Text(label, color = if (on || bar.size < BAR_SIZE) Palette.Text else Palette.TextFaint)
+            Text(label, color = if (can) Palette.Text else Palette.TextFaint)
         }
     }
 }
