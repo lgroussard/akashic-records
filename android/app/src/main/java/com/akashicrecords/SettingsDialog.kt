@@ -68,6 +68,7 @@ fun SettingsDialog(
     var undoing by remember { mutableStateOf(false) }
     val toggleDebounce = remember { ModuleToggleDebounce() }
     var keyEntry by remember { mutableStateOf(false) }
+    var showSpace by remember { mutableStateOf(false) }
     var hasBackup by remember { mutableStateOf(DesktopImport.lastBackup(context) != null) }
 
     // The phone data as a .zip, written where the user says (Drive, Download…): read only, nothing changes here.
@@ -130,6 +131,15 @@ fun SettingsDialog(
                     }
                 }
                 if (keyEntry) ProfileSlotEntry { keyEntry = false }
+                // In a profile slot, in place of the pairing: what it holds, deletions, cache, « Détruire ».
+                if (ProfileSlot.active) {
+                    HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                    Text("Espace", fontSize = 15.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Ce qui est gardé, sur le hub et sur ce téléphone ; suppressions, cache.", fontSize = 12.sp, color = Palette.TextMuted)
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { showSpace = true }) { Text("Espace…") }
+                }
                 // A profile slot keeps to itself: no launcher icons, widgets, pairing, import or export from there.
                 if (!ProfileSlot.active) {
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
@@ -179,6 +189,9 @@ fun SettingsDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Fermer") } },
     )
+
+    // Over the settings (drawn after them): « Espace », in a profile slot only.
+    if (showSpace) com.akashicrecords.slot.SlotSpaceScreen(onClose = { showSpace = false })
 
     picked?.let { uri ->
         AlertDialog(

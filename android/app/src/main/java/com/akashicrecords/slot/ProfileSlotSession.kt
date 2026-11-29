@@ -48,6 +48,9 @@ object ProfileSlotSession {
         }
     }
 
+    /** Back to the default root at once, nothing written first: after « Détruire » (SlotSpace), whose files are gone. */
+    fun leaveNow(activity: Activity) = relaunch(activity, null, handoff = false)
+
     private fun handOver(activity: Activity, key: ProfileSlotKey?, forward: Intent?) {
         if (key == null) {
             relaunch(activity, forward, handoff = false)

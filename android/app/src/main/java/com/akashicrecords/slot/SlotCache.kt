@@ -230,6 +230,23 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
 
     fun delete(name: String) { call("DELETE", "/compute/cache/objects/$name", null) }
 
+    /**
+     * Removes the whole store on the hub (objects, rows, its folder): from then on the hub answers 410 to these keys,
+     * for good ([isGone]). Throws [HubException] when the hub cannot be reached or refuses.
+     */
+    fun removeStore() { call("DELETE", "/compute/cache", null) }
+
+    /** Asks the hub, within a few seconds, whether this store was removed. False for anything else (a store not
+     *  created yet, a hub that cannot be reached: nothing is concluded then). */
+    fun isRemoved(): Boolean = try {
+        val conn = open("GET", "/compute/cache/objects?limit=1", 4_000)
+        try { conn.responseCode == 410 } finally { conn.disconnect() }
+    } catch (e: IOException) {
+        false
+    } catch (e: HubException) {
+        false
+    }
+
     fun list(): List<CacheObject> {
         val all = ArrayList<CacheObject>()
         var after: String? = null
@@ -348,6 +365,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
     private fun check(conn: HttpURLConnection): Int {
         val status = conn.responseCode
         if (status == 401) throw HubException("Le hub refuse ce jeton : appareil non appairé ou révoqué.", 401)
+        if (status == 410) throw HubException("Ce stockage n'existe plus sur le hub.", 410)
         if (status !in 200..299) throw HubException("Le hub a répondu $status.", status)
         return status
     }
@@ -385,6 +403,9 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
     }
 
     companion object {
+        /** True when the hub said this store was removed (from another device, or earlier from this one). */
+        fun isGone(e: Throwable): Boolean = e is HubException && e.status == 410
+
         fun sha256(bytes: ByteArray): String {
             val h = MessageDigest.getInstance("SHA-256").digest(bytes)
             return ProfileSlotKey.hex(h, h.size)

@@ -136,6 +136,13 @@ abstract class AkashicDatabase : RoomDatabase() {
                 .build().also { slotInstance = it }
         }
 
+        /** Closes the profile slot's database (before its files are deleted: slot.SlotSpace); the next get() opens it anew. */
+        @Synchronized
+        fun closeSlot() {
+            slotInstance?.close()
+            slotInstance = null
+        }
+
         /**
          * The default database whatever the data root. Only for what must keep showing default-mode data while the
          * process is in a profile slot: the home-screen widgets and the calendar reminders.
