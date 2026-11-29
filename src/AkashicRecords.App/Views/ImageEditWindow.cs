@@ -49,6 +49,9 @@ public sealed class ImageEditWindow : Window
     /// <summary>With FixColorsRequested: the original file chosen on this computer, or null (the versions kept here).</summary>
     public string? FixColorsReference { get; private set; }
 
+    /// <summary>With FixColorsRequested: the original chosen among Akashic's pictures (a stored path), or null.</summary>
+    public string? FixColorsReferenceStored { get; private set; }
+
     /// <summary>The version chosen in « Versions » (a stored path), or null: see ImageEditing.UseVersion.</summary>
     public string? ChosenVersion { get; private set; }
 
@@ -172,18 +175,16 @@ public sealed class ImageEditWindow : Window
         }
         var withOriginal = SideButton(ImageEditing.FixColorsWithLabel, () =>
         {
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = "L'original de cette image", Filter = "Images|*.jpg;*.jpeg;*.png;*.webp;*.heic;*.bmp;*.tif;*.tiff|Tous|*.*",
-            };
-            if (dialog.ShowDialog(this) != true) return;
-            FixColorsReference = dialog.FileName;
+            var picker = new OriginalPickerWindow(storedPath) { Owner = this };
+            if (picker.ShowDialog() != true) return;
+            FixColorsReference = picker.ChosenFile;
+            FixColorsReferenceStored = picker.ChosenStored;
             FixColorsRequested = true;
             DialogResult = true;
         });
         withOriginal.Margin = new Thickness(0, 0, 8, 4);
-        withOriginal.ToolTip = "Choisir l'original (même cadrage) : ce que l'IA n'a pas changé reprend ses pixels et son voile de couleur est retiré. " +
-            "Marche aussi sur une image rendue définitive. Le fichier choisi n'est pas copié.";
+        withOriginal.ToolTip = "Choisir l'original dans Akashic (une version, une photo des Archives, même plus large) : ce que l'IA n'a pas changé " +
+            "reprend ses pixels et son voile de couleur est retiré. Marche aussi sur une image rendue définitive.";
         colours.Children.Add(withOriginal);
         panel.Children.Add(colours);
 

@@ -38,14 +38,34 @@ public static class EditColorFix
     /// The result corrected (at the picture's size, opaque), or null when nothing was done (see the report).
     /// `zone`: white where the user painted the change (any size), always counted as changed.
     /// `restorePixels` false: only the colour cast is removed (at the result's size), nothing of the picture is put back.
+    /// `asked` (« Rattraper les couleurs », chosen by the user on a picture that drifted over many edits): a looser
+    /// measure, no limit on the colour shift, and when the picture changed too much to line up (a new pose, a redrawn
+    /// scene), the result still takes the original's colours overall (<see cref="TransferColours"/>), nothing put back.
     /// </summary>
-    public static (SKBitmap? Picture, Report Report) Apply(SKBitmap before, SKBitmap after, SKBitmap? zone, bool restorePixels = true)
+    public static (SKBitmap? Picture, Report Report) Apply(SKBitmap before, SKBitmap after, SKBitmap? zone, bool restorePixels = true, bool asked = false)
     {
         int w = before.Width, h = before.Height;
+        double ra = (double)w / h, rb = (double)after.Width / after.Height;
+        if (Math.Abs(ra - rb) / ra > 0.02)
+        {
+            if (!asked) return (null, new Report(false, 0, 0, "cadrage différent"));
+            // The picture is a crop of the original (a wider photo): found in it, that part is the original.
+            if (Locate(before, after) is { } part)
+            {
+                using var cut = new SKBitmap();
+                if (before.ExtractSubset(cut, part))
+                {
+                    using var region = cut.Copy();
+                    var inPart = Apply(region, after, zone, region.Width >= after.Width * 0.8, asked: true);
+                    // Kept only when the picture really lines up with that part; a redrawn pose can match a wrong place.
+                    if (inPart.Report.Why == "corrigé") return inPart;
+                    inPart.Picture?.Dispose();
+                }
+            }
+            return (TransferColours(before, after), new Report(true, 0, 0, "couleurs seulement"));
+        }
         // Without putting pixels back (a reference smaller than the result: its pixels would blur it), the result keeps its size.
         if (!restorePixels) (w, h) = (after.Width, after.Height);
-        double ra = (double)w / h, rb = (double)after.Width / after.Height;
-        if (Math.Abs(ra - rb) / ra > 0.02) return (null, new Report(false, 0, 0, "cadrage différent"));
 
         var scale = (double)Measure / Math.Max(w, h);
         int lw = Math.Max(8, (int)Math.Round(w * scale)), lh = Math.Max(8, (int)Math.Round(h * scale));
@@ -54,6 +74,7 @@ public static class EditColorFix
         var r = Blur(Small(after, lw, lh), lw, lh);
         var painted = zone is null ? null : SmallMask(zone, lw, lh);
 
+        var changed = asked ? 22.0 : Changed;
         // Unchanged spots and the transform, fitted in turn: start from everything, keep what the fit explains.
         var keep = new bool[n];
         for (var i = 0; i < n; i++) keep[i] = painted is null || painted[i] < 0.5f;
@@ -66,22 +87,23 @@ public static class EditColorFix
             for (var i = 0; i < n; i++)
             {
                 err[i] = Distance(a, r, o, i);
-                keep[i] = err[i] < Changed && (painted is null || painted[i] < 0.5f);
+                keep[i] = err[i] < changed && (painted is null || painted[i] < 0.5f);
             }
         }
         var unchanged = keep.Count(k => k) / (double)n;
         double shift = 0;
         for (var i = 0; i < n; i++) shift += Distance(a, r, r, i);
         shift /= n;
-        if (unchanged < MinUnchanged) return (null, new Report(false, unchanged, shift, "presque tout a changé"));
-        if (shift > MaxShift) return (null, new Report(false, unchanged, shift, "changement de couleurs voulu"));
+        if (unchanged < MinUnchanged)
+            return asked ? (TransferColours(before, after), new Report(true, unchanged, shift, "couleurs seulement")) : (null, new Report(false, unchanged, shift, "presque tout a changé"));
+        if (shift > MaxShift && !asked) return (null, new Report(false, unchanged, shift, "changement de couleurs voulu"));
 
         // How much of the result is kept, per spot: 0 = the picture's pixels, 1 = the corrected result; grown a little
         // (the AI's halo around what it changed) and softened.
         var m = new float[n];
         for (var i = 0; i < n; i++)
         {
-            var t = (err[i] - Changed * 0.6) / (Changed * 0.6);
+            var t = (err[i] - changed * 0.6) / (changed * 0.6);
             m[i] = (float)Math.Clamp(t, 0, 1);
             if (painted is not null) m[i] = Math.Max(m[i], painted[i]);
         }
@@ -112,6 +134,155 @@ public static class EditColorFix
             po[p + 3] = 255;
         }
         return (output, new Report(true, unchanged, shift, "corrigé"));
+    }
+
+    /// <summary>
+    /// Where `picture` (a crop, then edited) sits in `reference` (the wider original), or null when no place matches
+    /// well enough. Brightness patterns compared with normalised correlation (the AI's colour cast does not matter), all
+    /// places and sizes on small copies, then refined on larger ones.
+    /// </summary>
+    public static SKRectI? Locate(SKBitmap reference, SKBitmap picture)
+    {
+        var aspect = (double)picture.Width / picture.Height;
+        (double Score, double X, double Y, double H) best = (-2, 0, 0, 0); // in reference fractions (x, y, height)
+        foreach (var side in new[] { 96, 192, 384 })
+        {
+            var scale = (double)side / Math.Max(reference.Width, reference.Height);
+            int rw = Math.Max(8, (int)(reference.Width * scale)), rh = Math.Max(8, (int)(reference.Height * scale));
+            var r = GrayOf(reference, rw, rh);
+            var coarse = side == 96;
+            // Sizes: from a quarter of the reference's height to all of it (coarse), or around the best found (refine).
+            var heights = new List<int>();
+            if (coarse) for (var th = rh / 4.0; th <= rh; th *= 1.05) heights.Add((int)th);
+            else for (var d = -2; d <= 2; d++) heights.Add((int)Math.Round(best.H * rh * Math.Pow(1.02, d)));
+            foreach (var th in heights.Distinct())
+            {
+                var tw = (int)Math.Round(th * aspect);
+                if (tw < 6 || th < 6 || tw > rw || th > rh) continue;
+                var t = GrayOf(picture, tw, th);
+                Normalise(t);
+                int x0 = 0, x1 = rw - tw, y0 = 0, y1 = rh - th;
+                if (!coarse)
+                {
+                    int cx = (int)Math.Round(best.X * rw), cy = (int)Math.Round(best.Y * rh);
+                    x0 = Math.Max(0, cx - 3); x1 = Math.Min(rw - tw, cx + 3); y0 = Math.Max(0, cy - 3); y1 = Math.Min(rh - th, cy + 3);
+                }
+                var step = Math.Max(1, Math.Min(tw, th) / 24); // a few hundred samples of the template are enough
+                for (var y = y0; y <= y1; y++)
+                    for (var x = x0; x <= x1; x++)
+                    {
+                        double sr = 0, srr = 0, srt = 0; var k = 0;
+                        for (var j = 0; j < th; j += step)
+                            for (var i = 0; i < tw; i += step)
+                            {
+                                double a = r[(y + j) * rw + x + i], b = t[j * tw + i];
+                                sr += a; srr += a * a; srt += a * b; k++;
+                            }
+                        var mean = sr / k;
+                        var sd = Math.Sqrt(Math.Max(1e-9, srr / k - mean * mean));
+                        var score = srt / k / sd; // the template has mean 0 and spread 1
+                        if (score > best.Score) best = (score, (double)x / rw, (double)y / rh, (double)th / rh);
+                    }
+            }
+            if (coarse && best.Score < 0.3) return null;
+        }
+        if (best.Score < 0.45) return null;
+        int height = (int)Math.Round(best.H * reference.Height), width = (int)Math.Round(height * aspect);
+        int left = Math.Clamp((int)Math.Round(best.X * reference.Width), 0, reference.Width - width);
+        int top = Math.Clamp((int)Math.Round(best.Y * reference.Height), 0, reference.Height - height);
+        return width < 8 || height < 8 ? null : SKRectI.Create(left, top, width, height);
+    }
+
+    private static float[] GrayOf(SKBitmap b, int w, int h)
+    {
+        var v = Small(b, w, h);
+        var g = new float[w * h];
+        for (var i = 0; i < g.Length; i++) g[i] = 0.3f * v[i * 3] + 0.59f * v[i * 3 + 1] + 0.11f * v[i * 3 + 2];
+        return g;
+    }
+
+    private static void Normalise(float[] t)
+    {
+        double s = 0, ss = 0;
+        foreach (var v in t) { s += v; ss += v * v; }
+        var mean = s / t.Length;
+        var sd = Math.Sqrt(Math.Max(1e-9, ss / t.Length - mean * mean));
+        for (var i = 0; i < t.Length; i++) t[i] = (float)((t[i] - mean) / sd);
+    }
+
+    /// <summary>
+    /// The result with the original's colours overall, for pictures that no longer line up with it: in Lab, each
+    /// channel of the result takes the original's mean and spread (ratio of spreads kept between 0.5 and 2), at the
+    /// result's size. It cannot know which colours changed on purpose, so a new red dress pulls the average a little.
+    /// </summary>
+    private static SKBitmap TransferColours(SKBitmap before, SKBitmap after)
+    {
+        static (double[] Mean, double[] Std) Stats(SKBitmap b)
+        {
+            var scale = (double)Measure * 2 / Math.Max(b.Width, b.Height);
+            var v = Small(b, Math.Max(8, (int)(b.Width * scale)), Math.Max(8, (int)(b.Height * scale)));
+            var n = v.Length / 3;
+            var sum = new double[3];
+            var sq = new double[3];
+            for (var i = 0; i < n; i++)
+            {
+                var lab = ToLab(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]);
+                for (var c = 0; c < 3; c++) { sum[c] += lab[c]; sq[c] += lab[c] * lab[c]; }
+            }
+            var mean = new double[3];
+            var std = new double[3];
+            for (var c = 0; c < 3; c++)
+            {
+                mean[c] = sum[c] / n;
+                std[c] = Math.Sqrt(Math.Max(1e-6, sq[c] / n - mean[c] * mean[c]));
+            }
+            return (mean, std);
+        }
+        var (mo, so) = Stats(before);
+        var (mr, sr) = Stats(after);
+        var gain = new double[3];
+        for (var c = 0; c < 3; c++) gain[c] = Math.Clamp(so[c] / sr[c], 0.5, 2);
+
+        using var src = Rgba(after);
+        var output = new SKBitmap(new SKImageInfo(after.Width, after.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        var ps = src.GetPixelSpan();
+        var po = output.GetPixelSpan();
+        for (var p = 0; p < ps.Length; p += 4)
+        {
+            var lab = ToLab(ps[p] / 255f, ps[p + 1] / 255f, ps[p + 2] / 255f);
+            for (var c = 0; c < 3; c++) lab[c] = (lab[c] - mr[c]) * gain[c] + mo[c];
+            var (r, g, b) = FromLab(lab[0], lab[1], lab[2]);
+            po[p] = r; po[p + 1] = g; po[p + 2] = b; po[p + 3] = 255;
+        }
+        return output;
+    }
+
+    private static double Linear(double c) => c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+    private static double Gamma(double c) => c <= 0.0031308 ? 12.92 * c : 1.055 * Math.Pow(c, 1 / 2.4) - 0.055;
+
+    private static double[] ToLab(double r, double g, double b)
+    {
+        r = Linear(r); g = Linear(g); b = Linear(b);
+        var x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047;
+        var y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        var z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+        static double F(double t) => t > 0.008856 ? Math.Cbrt(t) : 7.787 * t + 16.0 / 116;
+        double fx = F(x), fy = F(y), fz = F(z);
+        return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+    }
+
+    private static (byte R, byte G, byte B) FromLab(double l, double a, double bb)
+    {
+        var fy = (l + 16) / 116;
+        var fx = fy + a / 500;
+        var fz = fy - bb / 200;
+        static double Inv(double t) => t * t * t > 0.008856 ? t * t * t : (t - 16.0 / 116) / 7.787;
+        double x = Inv(fx) * 0.95047, y = Inv(fy), z = Inv(fz) * 1.08883;
+        var r = 3.2406 * x - 1.5372 * y - 0.4986 * z;
+        var g = -0.9689 * x + 1.8758 * y + 0.0415 * z;
+        var b = 0.0557 * x - 0.2040 * y + 1.0570 * z;
+        static byte To(double v) => (byte)Math.Clamp(Math.Round(Gamma(Math.Clamp(v, 0, 1)) * 255), 0, 255);
+        return (To(r), To(g), To(b));
     }
 
     // ------------------------------------------------------------------ helpers

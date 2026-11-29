@@ -3,52 +3,51 @@ package com.akashicrecords.media
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.ImageDecoder
+import android.graphics.Paint
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import com.akashicrecords.slot.DataFiles
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Rect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.abs
+import kotlin.math.cbrt
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * « Rattraper les couleurs », the phone's copy of the PC's EditColorFix (src/AkashicRecords.App/Sync/EditColorFix.cs,
- * same rules and numbers): the colour cast the AI gave the parts that did not change is measured as one colour
- * transform and removed from the whole picture, and where the picture matches once that cast is removed, the earlier
- * version's own pixels are put back, with a soft edge around what changed. New AI edits get this on the PC; this is for
- * pictures edited before.
+ * « Rattraper les couleurs », the phone's copy of the PC's EditColorFix in its "asked" form
+ * (src/AkashicRecords.App/Sync/EditColorFix.cs, same rules and numbers): the picture is lined up with its original —
+ * found inside it when the original is a wider photo — and the colour cast the AI gave the parts that did not change is
+ * measured and removed from the whole picture, the original's own pixels put back where nothing changed. When the
+ * picture no longer lines up (a redrawn pose or scene), it takes the original's colours overall. New AI edits get the
+ * correction on the PC; this is for pictures edited before, on demand.
  */
 object EditColorFix {
     private const val MEASURE = 192
-    private const val CHANGED = 14.0
+    private const val CHANGED = 22.0 // the "asked" measure (the PC's automatic step uses 14)
     private const val MIN_UNCHANGED = 0.30
-    private const val MAX_SHIFT = 28.0
     private const val MAX_SIDE = 4096
 
-    /** Why nothing was done, or null when it was. */
-    class Outcome(val saved: ImageEdits.Saved?, val why: String?)
+    /** The saved edit, or why nothing was done; [approximate] when only the overall colours could be taken. */
+    class Outcome(val saved: ImageEdits.Saved?, val why: String?, val approximate: Boolean = false)
 
-
-    /**
-     * Compares [currentPath] with the earliest version of the same framing found on this phone and saves the corrected
-     * picture as one more edit. Returns the saved edit, or the message to show.
-     */
+    /** Against the earliest version of the same framing found on this phone. */
     suspend fun run(context: Context, currentPath: String): Outcome = withContext(Dispatchers.IO) {
         val currentFile = MediaFiles.resolve(context, currentPath) ?: return@withContext Outcome(null, "L'image n'est pas sur ce téléphone.")
         val (cw, ch) = ImageEdits.uprightSize(currentFile) ?: return@withContext Outcome(null, "L'image n'est pas lisible.")
         val ratio = cw.toDouble() / ch
-        var reference: java.io.File? = null
+        var reference: File? = null
         var path = currentPath
         for (step in 0 until 100) {
             if (!ImageEdits.isEdited(path)) break
             val previous = ImageEdits.previousOf(context, path) ?: break
-            val file = MediaFiles.resolve(context, previous)?.takeIf { it.exists() } ?: break
+            val file = MediaFiles.resolve(context, previous)?.takeIf { DataFiles.exists(it) } ?: break
             val (pw, ph) = ImageEdits.uprightSize(file) ?: break
             if (abs(pw.toDouble() / ph - ratio) / ratio > 0.02) break
             reference = file
@@ -57,49 +56,61 @@ object EditColorFix {
         val ref = reference ?: return@withContext Outcome(null,
             "La version d'avant n'est pas sur ce téléphone, ou l'image a été recadrée ou tournée juste avant : rien à comparer. " +
                 "Si tu as l'original, utilise « Avec mon original… ».")
-        fix(context, currentPath, currentFile, chosen = false) { side -> ImageEdits.decodeUpright(ref, side) }
+        fix(context, currentPath, currentFile) { side -> ImageEdits.decodeUpright(ref, side) }
     }
 
-    /** « Avec mon original… »: the picture picked on the phone ([original], read only, never copied) is the original. */
+    /** « Avec mon original… » with a picture of Akashic ([original], a file on this phone or fetched from the hub). */
+    suspend fun runWithFile(context: Context, currentPath: String, original: File): Outcome = withContext(Dispatchers.IO) {
+        val currentFile = MediaFiles.resolve(context, currentPath)?.takeIf { DataFiles.exists(it) }
+            ?: return@withContext Outcome(null, "L'image n'est pas sur ce téléphone.")
+        fix(context, currentPath, currentFile) { side -> ImageEdits.decodeUpright(original, side) }
+    }
+
+    /** « Avec mon original… » with a picture of the phone's gallery (read only, never copied). */
     suspend fun runWith(context: Context, currentPath: String, original: Uri): Outcome = withContext(Dispatchers.IO) {
         val currentFile = MediaFiles.resolve(context, currentPath)?.takeIf { DataFiles.exists(it) }
             ?: return@withContext Outcome(null, "L'image n'est pas sur ce téléphone.")
-        fix(context, currentPath, currentFile, chosen = true) { side -> decodeUri(context, original, side) }
+        fix(context, currentPath, currentFile) { side -> decodeUri(context, original, side) }
     }
 
-    private fun fix(context: Context, currentPath: String, currentFile: java.io.File, chosen: Boolean, decodeRef: (Int) -> Bitmap?): Outcome =
+    private fun fix(context: Context, currentPath: String, currentFile: File, decodeRef: (Int) -> Bitmap?): Outcome =
         try {
-            correct(context, currentPath, currentFile, chosen, decodeRef, MAX_SIDE)
+            correct(context, currentPath, currentFile, decodeRef, MAX_SIDE)
         } catch (e: OutOfMemoryError) {
             System.gc()
-            correct(context, currentPath, currentFile, chosen, decodeRef, 2560)
+            correct(context, currentPath, currentFile, decodeRef, 2560)
         }
 
-    private fun mutable(b: Bitmap): Bitmap =
-        if (b.isMutable && b.config == Bitmap.Config.ARGB_8888) b else b.copy(Bitmap.Config.ARGB_8888, true).also { b.recycle() }
-
-    private fun correct(context: Context, currentPath: String, currentFile: java.io.File, chosen: Boolean, decodeRef: (Int) -> Bitmap?, maxSide: Int): Outcome {
-        val ref = decodeRef(maxSide) ?: return Outcome(null, if (chosen) "L'original choisi n'est pas lisible." else "La version d'avant n'est pas lisible.")
-        val current = ImageEdits.decodeUpright(currentFile, maxSide)
-        if (current == null) {
+    private fun correct(context: Context, currentPath: String, currentFile: File, decodeRef: (Int) -> Bitmap?, maxSide: Int): Outcome {
+        val ref = decodeRef(maxSide) ?: return Outcome(null, "L'original n'est pas lisible.")
+        val cur = ImageEdits.decodeUpright(currentFile, maxSide)
+        if (cur == null) {
             ref.recycle()
             return Outcome(null, "L'image n'est pas lisible.")
         }
-        // A reference much smaller than the picture (an original before a ×4): its pixels would blur it, only the
-        // colours are taken, and the picture is corrected in place at its own size.
-        val restore = ref.width >= current.width * 0.8
-        val before = if (restore) mutable(ref) else ref
-        val after = if (restore) current else mutable(current)
         try {
-            val why = apply(before, after, restore, chosen)
-            if (why != null) return Outcome(null, why)
-            val output = if (restore) before else after
-            val newPath = ImageEdits.newEditPath(context, currentPath)
-            MediaFiles.store(context, newPath) { if (!output.compress(Bitmap.CompressFormat.JPEG, 92, it)) error("Échec de l'encodage.") }
-            return Outcome(ImageEdits.Saved(newPath, output.width, output.height), null)
+            var approximate = false
+            val output = if (abs(ref.width.toDouble() / ref.height - cur.width.toDouble() / cur.height) / (ref.width.toDouble() / ref.height) > 0.02) {
+                // The picture is a crop of the original (a wider photo): found in it, that part is the original.
+                val part = locate(ref, cur)
+                val inPart = part?.let { r ->
+                    val region = Bitmap.createBitmap(ref, r.left, r.top, r.width(), r.height())
+                    try { aligned(region, cur) } finally { if (region !== ref) region.recycle() }
+                }
+                inPart ?: transfer(ref, cur).also { approximate = true }
+            } else {
+                aligned(ref, cur) ?: transfer(ref, cur).also { approximate = true }
+            }
+            try {
+                val newPath = ImageEdits.newEditPath(context, currentPath)
+                MediaFiles.store(context, newPath) { if (!output.compress(Bitmap.CompressFormat.JPEG, 92, it)) error("Échec de l'encodage.") }
+                return Outcome(ImageEdits.Saved(newPath, output.width, output.height), null, approximate)
+            } finally {
+                output.recycle()
+            }
         } finally {
-            before.recycle()
-            after.recycle()
+            ref.recycle()
+            cur.recycle()
         }
     }
 
@@ -124,17 +135,14 @@ object EditColorFix {
     }.getOrNull()
 
     /**
-     * Corrects [after] against [before]. With [restore], the result goes into [before] (mutable, at its size: the
-     * picture's pixels put back where nothing changed); without, into [after] (mutable: only the colour cast removed).
-     * The caller recycles both. Null when done, else why not.
+     * The picture corrected against an original of the same framing (a new bitmap; the inputs are left as they are),
+     * or null when it does not line up. An original much smaller than the picture (before a ×4) only gives its
+     * colours: the picture keeps its size, nothing of the original is put back.
      */
-    private fun apply(before: Bitmap, after: Bitmap, restore: Boolean, chosen: Boolean): String? {
-        if (abs(before.width.toDouble() / before.height - after.width.toDouble() / after.height) / (before.width.toDouble() / before.height) > 0.02)
-            return if (chosen) "L'original choisi n'a pas le même cadrage que l'image (recadrée, tournée, ou une autre photo) : rien à comparer."
-                else "L'image a été recadrée depuis : rien à comparer."
-        val target = if (restore) before else after
-        val w = target.width
-        val h = target.height
+    private fun aligned(before: Bitmap, after: Bitmap): Bitmap? {
+        val restore = before.width >= after.width * 0.8
+        val w = if (restore) before.width else after.width
+        val h = if (restore) before.height else after.height
         val scale = MEASURE.toDouble() / max(w, h)
         val lw = max(8, (w * scale).roundToInt())
         val lh = max(8, (h * scale).roundToInt())
@@ -152,18 +160,14 @@ object EditColorFix {
                 keep[i] = err[i] < CHANGED
             }
         }
-        val unchanged = keep.count { it } / n.toDouble()
-        var shift = 0.0
-        for (i in 0 until n) shift += distance(a, r, r, i)
-        shift /= n
-        if (unchanged < MIN_UNCHANGED || shift > MAX_SHIFT)
-            return "Presque toute l'image a changé depuis l'original (fond, ambiance) : il n'y a rien de sûr à rattraper."
+        if (keep.count { it } / n.toDouble() < MIN_UNCHANGED) return null
 
         var m = FloatArray(n) { i -> ((err[i] - CHANGED * 0.6) / (CHANGED * 0.6)).coerceIn(0.0, 1.0).toFloat() }
         m = boxBlur(boxBlur(grow(m, lw, lh), lw, lh), lw, lh)
         if (!restore) m.fill(1f)
 
         // Row by row at full size: the result scaled to the target, corrected, mixed through the mask (bilinear).
+        val target = (if (restore) before else after).copy(Bitmap.Config.ARGB_8888, true)
         val scaled = if (after.width == w && after.height == h) after else Bitmap.createScaledBitmap(after, w, h, true)
         try {
             val rowO = IntArray(w)
@@ -196,7 +200,128 @@ object EditColorFix {
         } finally {
             if (scaled !== after) scaled.recycle()
         }
-        return null
+        return target
+    }
+
+    /** Where [picture] sits in [reference] (the wider original), or null: as on the PC (EditColorFix.Locate). */
+    private fun locate(reference: Bitmap, picture: Bitmap): Rect? {
+        val aspect = picture.width.toDouble() / picture.height
+        var bestScore = -2.0; var bestX = 0.0; var bestY = 0.0; var bestH = 0.0
+        for (side in intArrayOf(96, 192, 384)) {
+            val scale = side.toDouble() / max(reference.width, reference.height)
+            val rw = max(8, (reference.width * scale).toInt()); val rh = max(8, (reference.height * scale).toInt())
+            val r = grayOf(reference, rw, rh)
+            val coarse = side == 96
+            val heights = mutableListOf<Int>()
+            if (coarse) { var th = rh / 4.0; while (th <= rh) { heights.add(th.toInt()); th *= 1.05 } }
+            else for (d in -2..2) heights.add((bestH * rh * 1.02.pow(d)).roundToInt())
+            for (th in heights.distinct()) {
+                val tw = (th * aspect).roundToInt()
+                if (tw < 6 || th < 6 || tw > rw || th > rh) continue
+                val t = grayOf(picture, tw, th)
+                normalise(t)
+                var x0 = 0; var x1 = rw - tw; var y0 = 0; var y1 = rh - th
+                if (!coarse) {
+                    val cx = (bestX * rw).roundToInt(); val cy = (bestY * rh).roundToInt()
+                    x0 = max(0, cx - 3); x1 = minOf(rw - tw, cx + 3); y0 = max(0, cy - 3); y1 = minOf(rh - th, cy + 3)
+                }
+                val step = max(1, minOf(tw, th) / 24)
+                for (y in y0..y1) for (x in x0..x1) {
+                    var sr = 0.0; var srr = 0.0; var srt = 0.0; var k = 0
+                    var j = 0
+                    while (j < th) {
+                        var i = 0
+                        while (i < tw) {
+                            val av = r[(y + j) * rw + x + i].toDouble(); val bv = t[j * tw + i].toDouble()
+                            sr += av; srr += av * av; srt += av * bv; k++
+                            i += step
+                        }
+                        j += step
+                    }
+                    val mean = sr / k
+                    val sd = sqrt(max(1e-9, srr / k - mean * mean))
+                    val score = srt / k / sd
+                    if (score > bestScore) { bestScore = score; bestX = x.toDouble() / rw; bestY = y.toDouble() / rh; bestH = th.toDouble() / rh }
+                }
+            }
+            if (coarse && bestScore < 0.3) return null
+        }
+        if (bestScore < 0.45) return null
+        val height = (bestH * reference.height).roundToInt(); val width = (height * aspect).roundToInt()
+        if (width < 8 || height < 8 || width > reference.width || height > reference.height) return null
+        val left = (bestX * reference.width).roundToInt().coerceIn(0, reference.width - width)
+        val top = (bestY * reference.height).roundToInt().coerceIn(0, reference.height - height)
+        return Rect(left, top, left + width, top + height)
+    }
+
+    private fun grayOf(b: Bitmap, w: Int, h: Int): FloatArray {
+        val v = small(b, w, h)
+        return FloatArray(w * h) { i -> 0.3f * v[i * 3] + 0.59f * v[i * 3 + 1] + 0.11f * v[i * 3 + 2] }
+    }
+
+    private fun normalise(t: FloatArray) {
+        var s = 0.0; var ss = 0.0
+        for (v in t) { s += v; ss += v * v }
+        val mean = s / t.size
+        val sd = sqrt(max(1e-9, ss / t.size - mean * mean))
+        for (i in t.indices) t[i] = ((t[i] - mean) / sd).toFloat()
+    }
+
+    /** The picture with the original's colours overall (Lab mean and spread per channel), as on the PC (TransferColours). */
+    private fun transfer(before: Bitmap, after: Bitmap): Bitmap {
+        fun stats(b: Bitmap): Pair<DoubleArray, DoubleArray> {
+            val scale = MEASURE * 2.0 / max(b.width, b.height)
+            val v = small(b, max(8, (b.width * scale).toInt()), max(8, (b.height * scale).toInt()))
+            val n = v.size / 3
+            val sum = DoubleArray(3); val sq = DoubleArray(3)
+            for (i in 0 until n) {
+                val lab = toLab(v[i * 3].toDouble(), v[i * 3 + 1].toDouble(), v[i * 3 + 2].toDouble())
+                for (c in 0 until 3) { sum[c] += lab[c]; sq[c] += lab[c] * lab[c] }
+            }
+            val mean = DoubleArray(3) { sum[it] / n }
+            return mean to DoubleArray(3) { sqrt(max(1e-6, sq[it] / n - mean[it] * mean[it])) }
+        }
+        val (mo, so) = stats(before)
+        val (mr, sr) = stats(after)
+        val gain = DoubleArray(3) { (so[it] / sr[it]).coerceIn(0.5, 2.0) }
+        val out = after.copy(Bitmap.Config.ARGB_8888, true)
+        val w = out.width
+        val row = IntArray(w)
+        for (y in 0 until out.height) {
+            out.getPixels(row, 0, w, 0, y, w, 1)
+            for (x in 0 until w) {
+                val p = row[x]
+                val lab = toLab(((p shr 16) and 255) / 255.0, ((p shr 8) and 255) / 255.0, (p and 255) / 255.0)
+                for (c in 0 until 3) lab[c] = (lab[c] - mr[c]) * gain[c] + mo[c]
+                row[x] = fromLab(lab[0], lab[1], lab[2])
+            }
+            out.setPixels(row, 0, w, 0, y, w, 1)
+        }
+        return out
+    }
+
+    private fun linear(c: Double) = if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
+    private fun gamma(c: Double) = if (c <= 0.0031308) 12.92 * c else 1.055 * c.pow(1 / 2.4) - 0.055
+
+    private fun toLab(r0: Double, g0: Double, b0: Double): DoubleArray {
+        val r = linear(r0); val g = linear(g0); val b = linear(b0)
+        val x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+        val y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        val z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+        fun f(t: Double) = if (t > 0.008856) cbrt(t) else 7.787 * t + 16.0 / 116
+        val fx = f(x); val fy = f(y); val fz = f(z)
+        return doubleArrayOf(116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
+    }
+
+    private fun fromLab(l: Double, a: Double, bb: Double): Int {
+        val fy = (l + 16) / 116; val fx = fy + a / 500; val fz = fy - bb / 200
+        fun inv(t: Double) = if (t * t * t > 0.008856) t * t * t else (t - 16.0 / 116) / 7.787
+        val x = inv(fx) * 0.95047; val y = inv(fy); val z = inv(fz) * 1.08883
+        fun to(v: Double) = (gamma(v.coerceIn(0.0, 1.0)) * 255).roundToInt().coerceIn(0, 255)
+        val r = to(3.2406 * x - 1.5372 * y - 0.4986 * z)
+        val g = to(-0.9689 * x + 1.8758 * y + 0.0415 * z)
+        val b = to(0.0557 * x - 0.2040 * y + 1.0570 * z)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     private fun small(b: Bitmap, lw: Int, lh: Int): FloatArray {
