@@ -52,6 +52,8 @@ internal fun PersonalJournal(db: AkashicDatabase) {
     var date by remember { mutableStateOf(LocalDate.now()) }
     var month by remember { mutableStateOf(YearMonth.now()) }
     var showCalendar by remember { mutableStateOf(false) }
+    var intake by remember { mutableStateOf(false) }
+    var intakeDone by remember { mutableStateOf(0) }
 
     suspend fun reload() {
         entries = withContext(Dispatchers.IO) { db.journalEntryDao().getAll() }
@@ -62,10 +64,14 @@ internal fun PersonalJournal(db: AkashicDatabase) {
     // Also after a sync that received something: the page was saved just before it ran (PendingEdits), so the
     // row holds the merged result and the page restarts from it.
     val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
-    LaunchedEffect(date, synced) {
+    LaunchedEffect(date, synced, intakeDone) {
         awaitPendingWrites()
         reload()
         loadedFor = date
+    }
+    if (intake) {
+        com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Entries) { moved -> intake = false; if (moved > 0) intakeDone++ }
+        return
     }
 
     val byDate = entries.mapNotNull { e -> datePart(e.EntryDate)?.let { it to e } }.toMap()
@@ -90,12 +96,13 @@ internal fun PersonalJournal(db: AkashicDatabase) {
             )
             if (date != LocalDate.now()) TextButton(onClick = { go(LocalDate.now()) }) { Text("Auj.") }
             TextButton(onClick = { next?.let(::go) }, enabled = next != null) { Text("›") }
+            if (com.akashicrecords.slot.ProfileSlot.active) TextButton(onClick = { intake = true }) { Text("Importer…") }
         }
         if (showCalendar) {
             MonthCalendar(month, date, byDate.keys, onMonth = { month = it }) { go(it); showCalendar = false }
         }
 
-        if (loadedFor == date) key(date, synced) {
+        if (loadedFor == date) key(date, synced, intakeDone) {
             EntryPage(db, date, byDate[date], onChanged = { scope.launch { reload() } }, context = context)
         }
     }

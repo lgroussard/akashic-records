@@ -68,6 +68,7 @@ fun PhotosTab(db: AkashicDatabase) {
     var state by remember { mutableStateOf(HubPhotos.State(emptyMap(), emptySet(), emptySet())) }
     var here by remember { mutableStateOf<Set<Int>>(emptySet()) } // ids of the photos stored on this phone
     var releasing by remember { mutableStateOf<List<Photo>?>(null) }
+    var intake by remember { mutableStateOf(false) }
     val online = rememberOnline()
 
     LaunchedEffect(version) {
@@ -108,6 +109,10 @@ fun PhotosTab(db: AkashicDatabase) {
         Viewer(db, shown, start, state, albumNames, onChanged = { version++ }, onClose = { viewing = null })
         return
     }
+    if (intake) {
+        com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Photos) { moved -> intake = false; if (moved > 0) version++ }
+        return
+    }
     releasing?.let { list ->
         val bytes = remember(list) { list.sumOf { MediaFiles.resolve(context, it.ImagePath)?.length() ?: 0L } }
         val mb = if (bytes >= 1024L * 1024 * 1024) "%.1f Go".format(bytes / (1024.0 * 1024 * 1024)) else "%.1f Mo".format(bytes / (1024.0 * 1024))
@@ -133,6 +138,10 @@ fun PhotosTab(db: AkashicDatabase) {
             albums.forEach { a ->
                 Spacer(Modifier.width(6.dp))
                 FilterChip(selected = filter == a.Id, onClick = { filter = a.Id }, label = { Text(a.Name) })
+            }
+            if (com.akashicrecords.slot.ProfileSlot.active) {
+                Spacer(Modifier.width(6.dp))
+                AssistChip(onClick = { intake = true }, label = { Text("Importer…") })
             }
         }
         // One line under the chips: keeping the open album, freeing the phone, or why some photos are hidden.
