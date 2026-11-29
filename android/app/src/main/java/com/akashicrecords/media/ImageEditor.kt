@@ -241,13 +241,18 @@ fun ImageEditor(
     }
 
     // « Rattraper les couleurs »: for a picture edited by the AI before the PC corrected every edit (EditColorFix).
-    // With [original] (« Avec mon original… »): a picture picked on the phone is the original (read, never copied).
-    fun fixColors(original: android.net.Uri? = null) {
+    // With an original (« Avec mon original… »): a picture of Akashic ([file]) or of the phone's gallery ([original]),
+    // read, never copied.
+    fun fixColors(original: android.net.Uri? = null, file: File? = null) {
         busy = true
         message = "Comparaison avec l'original…"
         scope.launch {
             val outcome = runCatching {
-                if (original != null) EditColorFix.runWith(context, currentPath, original) else EditColorFix.run(context, currentPath)
+                when {
+                    file != null -> EditColorFix.runWithFile(context, currentPath, file)
+                    original != null -> EditColorFix.runWith(context, currentPath, original)
+                    else -> EditColorFix.run(context, currentPath)
+                }
             }
                 .getOrElse { EditColorFix.Outcome(null, "Échec : ${it.message ?: it.javaClass.simpleName}") }
             val saved = outcome.saved
@@ -257,12 +262,22 @@ fun ImageEditor(
                 return@launch
             }
             ImageEdits.apply(context, table, id, saved)
+            if (outcome.approximate) android.widget.Toast.makeText(context,
+                "L'image ne se superpose plus à l'original : seules les couleurs d'ensemble ont été reprises. Étape précédente pour revenir.",
+                android.widget.Toast.LENGTH_LONG).show()
             onChanged(saved.path)
             onClose()
         }
     }
 
     val pickOriginal = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) fixColors(uri) }
+    var choosingOriginal by remember { mutableStateOf(false) }
+    if (choosingOriginal) OriginalPicker(
+        currentPath,
+        onDismiss = { choosingOriginal = false },
+        onGallery = { choosingOriginal = false; pickOriginal.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+        onPick = { f -> choosingOriginal = false; fixColors(file = f) },
+    )
 
     // « Versions »: every version kept of this picture (ImageEdits.versions); a tap makes one the current picture.
     var versions by remember { mutableStateOf<List<ImageEdits.Version>>(emptyList()) }
@@ -588,9 +603,7 @@ fun ImageEditor(
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     Text("Couleurs abîmées par l'IA ?", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.padding(start = 8.dp))
                     if (edited) TextButton(enabled = !busy, onClick = { fixColors() }) { Text("Rattraper les couleurs") }
-                    TextButton(enabled = !busy, onClick = {
-                        pickOriginal.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    }) { Text("Avec mon original…") }
+                    TextButton(enabled = !busy, onClick = { choosingOriginal = true }) { Text("Avec mon original…") }
                 }
                 if (versions.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${versions.size} versions gardées", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f).padding(start = 8.dp))

@@ -271,7 +271,7 @@ public static class ImageEditing
             var aiAvailable = AppPaths.InSlot ? SlotCompute.EditsAvailable : UpscaleAction.Available;
             var window = new ImageEditWindow(oriented, row.Value.Path, aiAvailable) { Owner = owner };
             if (window.ShowDialog() != true) return null;
-            if (window.FixColorsRequested) return FixColors(owner, table, id, row.Value.Path, row.Value.Width, window.FixColorsReference);
+            if (window.FixColorsRequested) return FixColors(owner, table, id, row.Value.Path, row.Value.Width, window.FixColorsReference, window.FixColorsReferenceStored);
             if (window.ChosenVersion is { } version) return UseVersion(owner, table, id, version, row.Value.Width);
             if (window.AiResult is { } ai)
             {
@@ -357,10 +357,10 @@ public static class ImageEditing
     /// (« Annuler la dernière étape » goes back). With `chosenFile` (« Avec mon original… »), that file on this
     /// computer is the original instead, read only, never copied. Returns the new state, or null (said to the user).
     /// </summary>
-    private static ImageEditOutcome? FixColors(Window? owner, string table, int id, string storedPath, double? canvasWidth, string? chosenFile = null)
+    private static ImageEditOutcome? FixColors(Window? owner, string table, int id, string storedPath, double? canvasWidth, string? chosenFile = null, string? chosenStored = null)
     {
         var fullPath = MediaStorage.ResolveFullPath(storedPath);
-        var reference = chosenFile is null ? EarliestSameFraming(storedPath, fullPath) : null;
+        var reference = chosenStored ?? (chosenFile is null ? EarliestSameFraming(storedPath, fullPath) : null);
         if (chosenFile is null && reference is null)
         {
             Say(owner, "La version d'avant n'est pas sur cet ordinateur, ou l'image a été recadrée ou tournée juste avant : rien à comparer. " +
@@ -374,7 +374,7 @@ public static class ImageEditing
                 ?? throw new IOException(chosenFile is not null ? "l'original choisi ne peut pas être lu." : "la version d'avant ne peut pas être lue.");
             using var after = DecodeOriented(fullPath) ?? throw new IOException("l'image ne peut pas être lue.");
             // A reference much smaller than the picture (an original before a ×4): its pixels would blur it, only the colours are taken.
-            var (picture, report) = EditColorFix.Apply(before, after, null, restorePixels: before.Width >= after.Width * 0.8);
+            var (picture, report) = EditColorFix.Apply(before, after, null, restorePixels: before.Width >= after.Width * 0.8, asked: true);
             if (picture is null)
             {
                 Say(owner, report.Why == "cadrage différent"
@@ -393,7 +393,11 @@ public static class ImageEditing
                 using (var file = DataFiles.Create(target))
                     data.SaveTo(file);
                 if (AppPaths.InSlot) MediaStorage.NoteStored(newPath);
-                return Apply(table, id, newPath, picture.Width, picture.Height, canvasWidth);
+                var outcome = Apply(table, id, newPath, picture.Width, picture.Height, canvasWidth);
+                if (report.Why == "couleurs seulement")
+                    Say(owner, "L'image ne se superpose plus à l'original (pose ou décor redessinés) : seules les couleurs d'ensemble ont été reprises. " +
+                        "Pour mieux, choisis une version qui a le même cadrage (« Versions »). « " + UndoLabel + " » revient en arrière.");
+                return outcome;
             }
         }
         catch (Exception ex)
