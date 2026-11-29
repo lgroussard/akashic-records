@@ -1253,8 +1253,9 @@ await Scenario("21. Retrait immediat : une ligne, ce qui va avec, ses fichiers, 
     var bad = await pc.Http.PostAsJsonAsync("/media/purge", new { items = new object[] { new { entity = "Photo" } } });
     var badHash = await pc.Http.PostAsJsonAsync("/media/purge", new { items = new object[] { new { hash = "xyz" } } });
     var unknown = await pc.Http.PostAsJsonAsync("/media/purge", new { items = new object[] { new { entity = "Recette", sync_id = "x" } } });
-    Check(bad.StatusCode == HttpStatusCode.BadRequest && badHash.StatusCode == HttpStatusCode.BadRequest && unknown.StatusCode == HttpStatusCode.BadRequest,
-        "requete mal formee (ligne sans id, empreinte invalide, type inconnu) : 400");
+    var unknownRows = unknown.IsSuccessStatusCode ? JsonDocument.Parse(await unknown.Content.ReadAsStringAsync()).RootElement.GetProperty("rows").GetInt32() : -1;
+    Check(bad.StatusCode == HttpStatusCode.BadRequest && badHash.StatusCode == HttpStatusCode.BadRequest && unknownRows == 0,
+        "requete mal formee (ligne sans id, empreinte invalide) : 400 ; type que le hub ne tient pas : ignore, sans erreur");
 
     var res = JsonDocument.Parse(await (await pc.Http.PostAsJsonAsync("/media/purge", new
     {

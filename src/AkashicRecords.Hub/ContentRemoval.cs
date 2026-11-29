@@ -49,8 +49,8 @@ public static class ContentRemoval
                 if (it is null) return Results.BadRequest(new { error = $"items[{i}]: null" });
                 if ((it.Entity is null) != (it.SyncId is null)) return Results.BadRequest(new { error = $"items[{i}]: entity and sync_id go together" });
                 if (it.Entity is null && it.Hash is null) return Results.BadRequest(new { error = $"items[{i}]: a row or a hash" });
-                if (it.Entity is not null && (!options.AcceptsEntityType(it.Entity) || string.IsNullOrWhiteSpace(it.SyncId)))
-                    return Results.BadRequest(new { error = $"items[{i}]: unknown entity '{it.Entity}'" });
+                if (it.Entity is not null && string.IsNullOrWhiteSpace(it.SyncId))
+                    return Results.BadRequest(new { error = $"items[{i}]: sync_id required" });
                 if (it.Hash is not null && !BlobStore.IsHash(it.Hash.ToLowerInvariant()))
                     return Results.BadRequest(new { error = $"items[{i}]: hash must be 64 hex characters (SHA-256)" });
             }
@@ -66,8 +66,10 @@ public static class ContentRemoval
             var rows = new List<(string Type, string Id)>();
             var seen = new HashSet<(string, string)>();
             var queue = new Queue<(string Type, string Id)>();
+            // A type this hub does not hold has nothing here to remove: skipped, so a request kept by a device never
+            // stays refused for good.
             foreach (var it in items)
-                if (it.Entity is not null && it.SyncId is not null) queue.Enqueue((it.Entity, it.SyncId));
+                if (it.Entity is not null && it.SyncId is not null && options.AcceptsEntityType(it.Entity)) queue.Enqueue((it.Entity, it.SyncId));
             while (queue.Count > 0)
             {
                 var row = queue.Dequeue();
