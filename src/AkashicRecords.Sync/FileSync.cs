@@ -69,7 +69,7 @@ public sealed class FileSync
 
     public FileSync(string dbPath, string baseDir, HubClient hub, IEnumerable<(string Table, string Column)> fileColumns)
     {
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString();
+        _connectionString = SyncDatabase.ConnectionString(dbPath);
         _baseDir = baseDir;
         _hub = hub;
         _columns = fileColumns.ToList();
@@ -78,8 +78,7 @@ public sealed class FileSync
     /// <summary>Creates `sync_file` and this device's own tables. Call before the row engine loads its tables.</summary>
     public static void EnsureSchema(string dbPath)
     {
-        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString());
-        db.Open();
+        using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
         Exec(db, """
             CREATE TABLE IF NOT EXISTS sync_file(
                 Id   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -119,16 +118,14 @@ public sealed class FileSync
     public static void SetKeep(string dbPath, string path, bool keep)
     {
         if (Normalize(path) is not { } normalized) return;
-        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString());
-        db.Open();
+        using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
         Exec(db, "INSERT INTO sync_keep(path, keep) VALUES ($p, $k) ON CONFLICT(path) DO UPDATE SET keep = excluded.keep", ("$p", normalized), ("$k", keep ? 1 : 0));
     }
 
     /// <summary>Hashes, sends and lists the referenced files that are here. Run BEFORE the row engine.</summary>
     public async Task PublishAsync(FileSyncReport report, CancellationToken ct = default)
     {
-        using var db = new SqliteConnection(_connectionString);
-        db.Open();
+        using var db = SyncDatabase.Open(_connectionString);
         var clock = Stopwatch.StartNew();
 
         // Everything already done is skipped by one query; the rest, small things before the music.
@@ -181,8 +178,7 @@ public sealed class FileSync
     /// <summary>Fetches the listed files that are missing here and wanted here. Run AFTER the row engine.</summary>
     public async Task FetchAsync(FileSyncReport report, CancellationToken ct = default)
     {
-        using var db = new SqliteConnection(_connectionString);
-        db.Open();
+        using var db = SyncDatabase.Open(_connectionString);
         var clock = Stopwatch.StartNew();
 
         var listed = new List<(string Path, string Hash, bool WasHere, long? Keep)>();

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using AkashicRecords.Infrastructure.Configuration;
+using AkashicRecords.Infrastructure.Storage;
 using AkashicRecords.Infrastructure.Web;
 
 namespace AkashicRecords.App.Views;
@@ -17,6 +18,95 @@ public partial class SettingsView : Window
 
     public event Action<bool>? MusicSaveWidgetToggled;
 
+    /// <summary>A restart on another data root was asked for: the slot's keys, or null for the default root.</summary>
+    public event Action<ProfileSlotKey?>? ProfileSlotRequested;
+
+    private readonly ModuleToggleDebounce _toggleDebounce = new();
+    private Grid? _keyEntry;
+    private ProfileSlotKey? _pendingKey;
+
+    // --- Profile slot key entry (see AppPaths, ProfileSlotKey) --------------------------------
+
+    private void OnModuleToggleBurst()
+    {
+        if (AppPaths.InSlot)
+        {
+            ProfileSlotRequested?.Invoke(null);
+            return;
+        }
+        if (_keyEntry is not null) return;
+
+        var box = new PasswordBox
+        {
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2A, 0x2A, 0x45)),
+            Foreground = System.Windows.Media.Brushes.White,
+            BorderThickness = new Thickness(1),
+            BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x55, 0x3B, 0x82, 0xF6)),
+            Padding = new Thickness(8, 6, 8, 6),
+        };
+        var hint = new TextBlock
+        {
+            Text = "…",
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x77, 0x77, 0x77)),
+            Margin = new Thickness(10, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+        };
+        box.PasswordChanged += (_, _) => hint.Visibility = box.Password.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        box.KeyDown += async (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Escape) { CloseKeyEntry(); e.Handled = true; }
+            else if (e.Key == System.Windows.Input.Key.Enter) { e.Handled = true; await SubmitKeyAsync(box, hint); }
+        };
+        _keyEntry = new Grid { Width = 220, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+        _keyEntry.Children.Add(box);
+        _keyEntry.Children.Add(hint);
+        ModulesPanel.Children.Add(_keyEntry);
+        box.Focus();
+    }
+
+    private async Task SubmitKeyAsync(PasswordBox box, TextBlock hint)
+    {
+        var text = box.Password;
+        box.Clear();
+        if (text.Length == 0)
+        {
+            CloseKeyEntry();
+            return;
+        }
+        box.IsEnabled = false;
+        var key = await Task.Run(() => ProfileSlotKey.Derive(text));
+        if (_keyEntry is null) return; // closed meanwhile
+        box.IsEnabled = true;
+
+        if (_pendingKey is null)
+        {
+            if (AppPaths.SlotExists(key))
+            {
+                CloseKeyEntry();
+                ProfileSlotRequested?.Invoke(key);
+                return;
+            }
+            // Unknown: asked once more, the same twice makes a new one.
+            _pendingKey = key;
+            hint.Text = "↻";
+            box.Focus();
+            return;
+        }
+
+        var same = System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(_pendingKey.Master, key.Master);
+        CloseKeyEntry();
+        if (same) ProfileSlotRequested?.Invoke(key);
+    }
+
+    private void CloseKeyEntry()
+    {
+        _pendingKey = null;
+        if (_keyEntry is null) return;
+        ModulesPanel.Children.Remove(_keyEntry);
+        _keyEntry = null;
+    }
+
     public SettingsView(AppConfig config, ConfigService configService)
     {
         InitializeComponent();
@@ -27,8 +117,16 @@ public partial class SettingsView : Window
         TmdbKeyInput.Text = _config.TmdbApiKey ?? string.Empty;
         PinterestKeyInput.Text = _config.PinterestToken ?? string.Empty;
         MusicSaveWidgetInput.IsChecked = _config.ShowMusicSaveWidget;
+        _toggleDebounce.Burst += OnModuleToggleBurst;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) CloseKeyEntry(); };
         BuildModulesPanel();
 
+        // A profile slot is not synchronised (yet): no pairing there.
+        if (AppPaths.InSlot)
+        {
+            SyncBlock.Visibility = Visibility.Collapsed;
+            return;
+        }
         SyncHubInput.Text = Sync.SyncService.Instance.Settings.HubUrl;
         Sync.SyncService.Instance.StateChanged += RefreshSyncStatus;
         RefreshSyncStatus();
@@ -177,6 +275,7 @@ public partial class SettingsView : Window
         };
         box.Checked += changed;
         box.Unchecked += changed;
+        if (module.Key == "Jeux.Crosswords") box.Click += (_, _) => _toggleDebounce.Flip();
         return box;
     }
 

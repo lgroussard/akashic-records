@@ -53,6 +53,11 @@ public static class Modules
         }),
         new AppModule("Calendrier", "Calendrier"),
         new AppModule("Musique", "Musique"),
+        // Kept identical to the phone's catalogue: the switch is shared by name, though the PC has no screen for it.
+        new AppModule("Jeux", "Jeux", new[]
+        {
+            new AppModule("Jeux.Crosswords", "Mots croisés"),
+        }),
     };
 
     /// <summary>

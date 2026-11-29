@@ -46,6 +46,7 @@ public sealed class MusicRecommendationService
 
     private static void Log(string reason)
     {
+        if (Configuration.AppPaths.InSlot) return; // a profile slot leaves no log outside its folder
         try
         {
             var folder = Path.Combine(

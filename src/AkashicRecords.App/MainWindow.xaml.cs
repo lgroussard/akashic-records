@@ -70,6 +70,7 @@ public partial class MainWindow : Window
         new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
         FitToScreen();
         ApplyModuleVisibility();
+        ApplySlotLook();
 
         // One-shot debounce: started on each keystroke, stopped as soon as it fires so the app
         // never keeps a timer ticking while idle (§45).
@@ -91,9 +92,27 @@ public partial class MainWindow : Window
         new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
         FitToScreen();
         ApplyModuleVisibility();
+        ApplySlotLook();
 
         _searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _searchDebounce.Tick += SearchDebounce_OnTick;
+    }
+
+    // On a profile slot's data root: the tools that hand files to other programs or to the hub are left out, and a
+    // small dot sits beside the settings button.
+    private void ApplySlotLook()
+    {
+        if (!AppPaths.InSlot) return;
+        ToolsButton.Visibility = Visibility.Collapsed;
+        if (SettingsButton.Parent is System.Windows.Controls.Panel bar)
+        {
+            bar.Children.Insert(bar.Children.IndexOf(SettingsButton) + 1, new System.Windows.Shapes.Ellipse
+            {
+                Width = 4, Height = 4, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                Fill = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x99, 0x7F, 0xB0, 0xFF)),
+                IsHitTestVisible = false,
+            });
+        }
     }
 
     private void FitToScreen()
@@ -146,10 +165,18 @@ public partial class MainWindow : Window
         _trayIcon = new TrayIcon("Archives Akashiques", StartupManager.IsEnabled());
         _trayIcon.ToggleRequested += ToggleVisibility;
         _trayIcon.ExitRequested += ExitApplication;
-        _trayIcon.StartWithWindowsChanged += StartupManager.SetEnabled;
-        _trayIcon.FilmWidgetToggled += OnFilmWidgetToggled;
-        _trayIcon.RemindersToggled += OnRemindersToggled;
-        _trayIcon.RecipeWidgetToggled += OnRecipeWidgetToggled;
+        if (!AppPaths.InSlot)
+        {
+            _trayIcon.StartWithWindowsChanged += StartupManager.SetEnabled;
+            _trayIcon.FilmWidgetToggled += OnFilmWidgetToggled;
+            _trayIcon.RemindersToggled += OnRemindersToggled;
+            _trayIcon.RecipeWidgetToggled += OnRecipeWidgetToggled;
+        }
+        else
+        {
+            // Profile slot: no desktop widgets, no startup entry; back to the default root after 5 idle minutes.
+            ProfileSlotSession.StartIdleLock(() => RestartInto(null));
+        }
 
         // Ctrl+Alt+Space may belong to another program: the app then runs without its shortcut (the tray
         // icon still shows and hides it) instead of stopping here with no widgets and no notifications.
@@ -340,6 +367,7 @@ public partial class MainWindow : Window
 
     private void ShowRecipeWidget()
     {
+        if (AppPaths.InSlot) return; // nothing from a profile slot on the desktop
         if (_weekRecipes.Count == 0)
         {
             _recipeWidget?.Hide();
@@ -419,6 +447,7 @@ public partial class MainWindow : Window
 
     private void ShowFilmWidget()
     {
+        if (AppPaths.InSlot) return; // nothing from a profile slot on the desktop
         if (_todaysFilmPick is null && _todaysAnimPick is null) return;
 
         var filmCover = ResolveCover(_todaysFilmPick);
@@ -487,6 +516,7 @@ public partial class MainWindow : Window
 
     private void ShowReminderWidget(IReadOnlyList<(string Title, string Text)> items)
     {
+        if (AppPaths.InSlot) return; // nothing from a profile slot on the desktop
         if (_reminderWidget is null)
         {
             _reminderWidget = new DesktopReminderWidget();
@@ -546,6 +576,7 @@ public partial class MainWindow : Window
 
     private void BootstrapCalendarNotifications()
     {
+        if (AppPaths.InSlot) return; // nothing from a profile slot on the desktop
         if (_screenshotMode) return;
         CheckCalendarReminders();
         RescheduleCalendarTimer();
@@ -564,6 +595,7 @@ public partial class MainWindow : Window
 
     private void CheckCalendarReminders()
     {
+        if (AppPaths.InSlot) return; // nothing from a profile slot on the desktop
         if (!_config.CalendarNotificationsEnabled)
         {
             _calendarTimer?.Stop();
@@ -666,6 +698,7 @@ public partial class MainWindow : Window
 
     private void RescheduleCalendarTimer()
     {
+        if (AppPaths.InSlot) return; // nothing from a profile slot on the desktop
         if (!_config.CalendarNotificationsEnabled)
         {
             _calendarTimer?.Stop();
@@ -840,6 +873,7 @@ public partial class MainWindow : Window
     // The floating save pill follows the player's current entry, whether the player is shown or not.
     private void UpdateSaveWidget()
     {
+        if (AppPaths.InSlot) return; // nothing from a profile slot on the desktop
         var state = _musicPlayer?.SaveableState;
         if (!_config.ShowMusicSaveWidget || state is null)
         {
@@ -885,6 +919,7 @@ public partial class MainWindow : Window
             _settingsView = new Views.SettingsView(_config, _configService);
             _settingsView.MusicSaveWidgetToggled += _ => UpdateSaveWidget();
             _settingsView.ModulesChanged += OnModulesChanged;
+            _settingsView.ProfileSlotRequested += RestartInto;
             _settingsView.Show();
             return;
         }
@@ -1325,6 +1360,15 @@ public partial class MainWindow : Window
     // Same trick for the link hover-preview card (see CalendarView.PreviewCardForScreenshot).
     public FrameworkElement? CalendarPreviewCardForScreenshot() =>
         SectionContent.Content is CalendarView cal ? cal.PreviewCardForScreenshot() : null;
+
+    // Another data root (a profile slot, or the default one when null): the next process starts, this one exits.
+    private void RestartInto(AkashicRecords.Infrastructure.Storage.ProfileSlotKey? key)
+    {
+        if (_isExiting) return;
+        try { ProfileSlotSession.Launch(key); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or System.IO.IOException or InvalidOperationException) { return; }
+        ExitApplication();
+    }
 
     private void ExitApplication()
     {

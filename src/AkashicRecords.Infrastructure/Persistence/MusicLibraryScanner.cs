@@ -14,10 +14,13 @@ public sealed class MusicLibraryScanner
         _trackRepository = trackRepository;
     }
 
-    public static string MusicFolder => Path.Combine(AppContext.BaseDirectory, "music");
+    public static string MusicFolder => Configuration.AppPaths.InSlot ? Configuration.AppPaths.Folder("music") : Path.Combine(AppContext.BaseDirectory, "music");
 
     public IReadOnlyList<MusicTrack> ScanAndSync()
     {
+        // A profile slot has no plain music folder to look through: its library is what its database holds.
+        if (Configuration.AppPaths.InSlot) return _trackRepository.GetAll();
+
         List<string>? files = null;
         try
         {
@@ -80,7 +83,7 @@ public sealed class MusicLibraryScanner
 
     // Is this track's file in this computer's music folder?
     public static bool IsOnThisDevice(MusicTrack track) =>
-        File.Exists(Path.Combine(AppContext.BaseDirectory, track.FilePath));
+        File.Exists(Configuration.AppPaths.InSlot ? Configuration.AppPaths.File(track.FilePath) : Path.Combine(AppContext.BaseDirectory, track.FilePath));
 
     // Removes DB rows whose FilePath no longer exists under music/. The scanner only ever
     // *adds* rows, so a file deleted from disk would otherwise linger forever.

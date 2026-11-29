@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Threading;
+using AkashicRecords.Infrastructure.Storage;
 
 namespace AkashicRecords.Infrastructure.Configuration;
 
@@ -16,13 +17,27 @@ public sealed class ConfigService
 
     private readonly string _filePath;
     private readonly string _backupPath;
+    private readonly string _tempPath;
+    private readonly string _unreadablePath;
 
     public ConfigService()
     {
+        if (AppPaths.InSlot)
+        {
+            // Keyed names and content (AppPaths.File, DataFiles), same rules otherwise.
+            _filePath = AppPaths.File(@"config\config.json");
+            _backupPath = AppPaths.File(@"config\config.json.bak");
+            _tempPath = AppPaths.File(@"config\config.json.tmp");
+            _unreadablePath = AppPaths.File(@"config\config.json.illisible");
+            foreach (var p in new[] { _filePath, _backupPath, _tempPath, _unreadablePath }) Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+            return;
+        }
         var folder = Path.Combine(AppContext.BaseDirectory, "config");
         Directory.CreateDirectory(folder);
         _filePath = Path.Combine(folder, "config.json");
         _backupPath = _filePath + ".bak";
+        _tempPath = _filePath + ".tmp";
+        _unreadablePath = _filePath + ".illisible";
     }
 
     public AppConfig Load()
@@ -31,7 +46,7 @@ public sealed class ConfigService
         if (!unreadable) return new AppConfig(); // first run: no file yet
 
         // Kept for a look, and so that the next save does not turn it into the .bak.
-        try { File.Copy(_filePath, _filePath + ".illisible", overwrite: true); } catch (IOException) { }
+        try { File.Copy(_filePath, _unreadablePath, overwrite: true); } catch (IOException) { }
 
         return TryRead(_backupPath, out _) ?? new AppConfig();
     }
@@ -39,11 +54,11 @@ public sealed class ConfigService
     public void Save(AppConfig config)
     {
         var json = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
-        var temp = _filePath + ".tmp";
+        var temp = _tempPath;
 
         lock (WriteLock)
         {
-            File.WriteAllText(temp, json);
+            DataFiles.WriteAllText(temp, json);
             // Only a file that reads back becomes the .bak: an unreadable one must not replace a good backup.
             if (File.Exists(_filePath) && TryRead(_filePath, out _) is not null) File.Replace(temp, _filePath, _backupPath);
             else File.Move(temp, _filePath, overwrite: true);
@@ -61,7 +76,7 @@ public sealed class ConfigService
         {
             try
             {
-                var config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(path));
+                var config = JsonSerializer.Deserialize<AppConfig>(DataFiles.ReadAllText(path));
                 unreadable = config is null;
                 return config;
             }

@@ -53,7 +53,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
             if (decodePixelWidth > 0) bitmap.DecodePixelWidth = decodePixelWidth;
-            bitmap.UriSource = new Uri(fullPath);
+            MediaImage.SetSource(bitmap, fullPath);
             bitmap.EndInit();
             bitmap.Freeze();
             return bitmap;
