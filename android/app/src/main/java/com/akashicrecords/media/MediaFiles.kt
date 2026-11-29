@@ -115,7 +115,7 @@ object MediaFiles {
     }
 
     fun delete(context: Context, relative: String?) {
-        resolve(context, relative)?.takeIf { it.isFile }?.delete()
+        resolve(context, relative)?.let { f -> if (ProfileSlot.active) DataFiles.delete(f) else if (f.isFile) f.delete() }
         if (relative != null && ProfileSlot.active) ProfileSlot.unregister(context, relative)
     }
 
@@ -126,7 +126,11 @@ object MediaFiles {
 
     // Downsampled decode, like the desktop's DecodePixelWidth.
     fun decode(file: File, maxSide: Int): Bitmap? {
-        if (!file.isFile) return null
+        // A grid tile of a picture kept on the hub only: its small preview, when it has one.
+        if (ProfileSlot.active && maxSide <= 400 && !file.isFile) {
+            com.akashicrecords.slot.SlotObjects.readThumbnail(file)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.let { return it } }
+        }
+        if (!DataFiles.exists(file)) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         decodeFile(file, bounds)
         var sample = 1
@@ -139,7 +143,7 @@ object MediaFiles {
      * not give a long side above [longerThan] (no gain over what is already shown).
      */
     fun decodeWithin(file: File, maxPixels: Long, longerThan: Int): Bitmap? {
-        if (!file.isFile) return null
+        if (!DataFiles.exists(file)) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         decodeFile(file, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -188,7 +192,7 @@ fun cachedImage(name: String, maxSide: Int): ImageBitmap? = imageCache.get("$nam
 internal suspend fun loadCachedImage(name: String, maxSide: Int, file: suspend () -> File?): ImageBitmap? =
     withContext(Dispatchers.IO) {
         val key = "$name|$maxSide"
-        val f = runCatching { file() }.getOrNull()?.takeIf { it.isFile } ?: return@withContext null
+        val f = runCatching { file() }.getOrNull()?.takeIf { DataFiles.exists(it) } ?: return@withContext null
         val modified = f.lastModified()
         (imageCache.get(key)?.takeIf { it.modified == modified }
             ?: MediaFiles.decode(f, maxSide)?.let { CachedImage(it.asImageBitmap(), it.byteCount, modified) }

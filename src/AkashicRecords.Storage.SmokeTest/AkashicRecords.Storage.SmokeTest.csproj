@@ -13,6 +13,9 @@
   <ItemGroup>
     <ProjectReference Include="..\AkashicRecords.Infrastructure\AkashicRecords.Infrastructure.csproj" />
     <ProjectReference Include="..\AkashicRecords.Sync\AkashicRecords.Sync.csproj" />
+    <!-- A real hub in-process for the files a slot keeps on the hub only (throw-away data folder). -->
+    <ProjectReference Include="..\AkashicRecords.Hub\AkashicRecords.Hub.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
 </Project>

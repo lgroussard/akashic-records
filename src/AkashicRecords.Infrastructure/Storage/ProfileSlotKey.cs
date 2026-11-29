@@ -13,6 +13,7 @@ namespace AkashicRecords.Infrastructure.Storage;
 /// idKey   = HKDF-Expand-SHA256(prk = master, info = UTF-8("id"),   length = 32)
 /// nameKey = HKDF-Expand-SHA256(prk = master, info = UTF-8("name"), length = 32)   HMAC key of stored file names
 /// slotId  = lowercase hex of idKey[0..12]  (24 characters)
+/// and, for the copy of the slot kept on the hub (AkashicRecords.Sync.CacheKeys): infos "store", "auth", "rows", "rowid"
 /// </code>
 /// The passphrase is used as given (no trimming, no normalisation). HKDF-Expand is RFC 5869 step 2 only: master,
 /// already uniform, is used directly as the pseudo-random key (no Extract step).
@@ -40,6 +41,10 @@ public sealed class ProfileSlotKey
     public byte[] FileKey { get; }
     public byte[] NameKey { get; }
     public string SlotId { get; }
+
+    /// <summary>The keys of the slot's store on the hub (rows and files kept there), expanded from the same master.</summary>
+    public AkashicRecords.Sync.CacheKeys CacheKeys => _cacheKeys ??= AkashicRecords.Sync.CacheKeys.FromMaster(Master);
+    private AkashicRecords.Sync.CacheKeys? _cacheKeys;
 
     /// <summary>The SQLCipher raw key, as used in <c>PRAGMA key = "x'…'"</c> (64 lowercase hex digits).</summary>
     public string DbKeyHex => Convert.ToHexString(DbKey).ToLowerInvariant();

@@ -75,7 +75,7 @@ object ImageEdits {
         val from = editId(name)?.let { FROM + it } ?: ""
         while (true) {
             val candidate = dir + root(name) + MARK + "%08x".format(Random.nextLong(0, 1L shl 32)) + from + ".jpg"
-            if (MediaFiles.resolve(context, candidate)?.exists() != true) return candidate
+            if (MediaFiles.resolve(context, candidate)?.let { DataFiles.exists(it) } != true) return candidate
         }
     }
 
@@ -137,7 +137,7 @@ object ImageEdits {
 
     /** The picture upright (EXIF orientation applied), its long side at most [maxSide]. */
     fun decodeUpright(file: File, maxSide: Int): Bitmap? {
-        if (!file.isFile) return null
+        if (!DataFiles.exists(file)) return null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             return runCatching {
                 ImageDecoder.decodeBitmap(imageSource(file)) { decoder, info, _ ->
@@ -175,7 +175,7 @@ object ImageEdits {
 
     /** Pixel size of a file as stored (no orientation), like ReferenceStore records it; null if unreadable. */
     fun storedSize(file: File?): Pair<Int, Int>? {
-        if (file == null || !file.isFile) return null
+        if (file == null || !DataFiles.exists(file)) return null
         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         MediaFiles.decodeFile(file, b)
         if (b.outWidth > 0 && b.outHeight > 0) return b.outWidth to b.outHeight
@@ -277,7 +277,7 @@ object ImageEdits {
      */
     suspend fun revert(context: Context, table: String, id: Int, currentPath: String): Result<String> = withContext(Dispatchers.IO) {
         val original = originalOf(currentPath) ?: return@withContext Result.failure(IllegalStateException("Cette image n'a pas été modifiée."))
-        val file = MediaFiles.resolve(context, original)?.takeIf { it.isFile }
+        val file = MediaFiles.resolve(context, original)?.takeIf { DataFiles.exists(it) }
         if (file == null && table != "Photo") {
             return@withContext Result.failure(IllegalStateException("L'original n'est pas encore sur ce téléphone : synchronise puis réessaie."))
         }
@@ -294,7 +294,7 @@ object ImageEdits {
         if (!isEdited(currentPath)) return@withContext Result.failure(IllegalStateException("Cette image n'a pas été modifiée."))
         val previous = previousOf(context, currentPath)
             ?: return@withContext Result.failure(IllegalStateException("La version précédente n'est pas connue sur ce téléphone : synchronise puis réessaie."))
-        val file = MediaFiles.resolve(context, previous)?.takeIf { it.isFile }
+        val file = MediaFiles.resolve(context, previous)?.takeIf { DataFiles.exists(it) }
         if (file == null && table != "Photo") {
             return@withContext Result.failure(IllegalStateException("La version précédente n'est pas encore sur ce téléphone : synchronise puis réessaie."))
         }
@@ -354,7 +354,7 @@ object ImageEdits {
             val (dir, name) = split(path)
             val root = root(name)
             // The edited file: here, or (an Archives photo only on the hub) fetched like the viewer does.
-            val source = MediaFiles.resolve(context, path)?.takeIf { it.isFile }
+            val source = MediaFiles.resolve(context, path)?.takeIf { DataFiles.exists(it) }
                 ?: if (table == "Photo") db.photoDao().getById(id)?.let { p ->
                     HubPhotos.original(context, p, HubPhotos.load(db).hashes[HubPhotos.key(p)])
                 }?.takeIf { it.isFile } else null
@@ -366,7 +366,7 @@ object ImageEdits {
             do {
                 newPath = dir + base + "-" + "%08x".format(Random.nextLong(0, 1L shl 32)) + ".jpg"
                 target = requireNotNull(MediaFiles.resolve(context, newPath))
-            } while (target.exists())
+            } while (DataFiles.exists(target))
             // (In a slot: decrypted, then stored encrypted again under the new name.)
             MediaFiles.store(context, newPath) { out -> MediaFiles.openRead(source).use { input -> input.copyTo(out) } }
 
@@ -377,10 +377,10 @@ object ImageEdits {
             val referenced = referencedKeys(db)
             val newKey = pathKey(newPath)
             MediaFiles.listNear(context, dir + root, root).forEach { (name, f) ->
-                if (!f.isFile || !(name == root || name.startsWith(root + MARK))) return@forEach
+                if (!DataFiles.exists(f) || !(name == root || name.startsWith(root + MARK))) return@forEach
                 val rel = dir + name
                 if (pathKey(rel) == newKey || pathKey(rel) in referenced) return@forEach
-                if (f.delete()) {
+                if (if (ProfileSlot.active) { DataFiles.delete(f); true } else f.delete()) {
                     forgetCachedImages(rel)
                     if (ProfileSlot.active) ProfileSlot.unregister(context, rel)
                 }

@@ -57,7 +57,7 @@ public sealed class HubException(string message, HttpStatusCode? status = null) 
 }
 
 /// <summary>Talks to the hub over HTTP. One instance per device; the token goes in every call.</summary>
-public sealed class HubClient : IDisposable
+public sealed class HubClient : IDisposable, IRowTransport
 {
     private static readonly JsonSerializerOptions Wire = new()
     {

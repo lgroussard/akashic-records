@@ -29,6 +29,9 @@ public static class HubApp
         });
         builder.Services.AddWindowsService(o => o.ServiceName = "AkashicHub"); // no effect outside a Windows service
         builder.WebHost.UseUrls(options.EffectiveUrl);
+        // The framework's own request lines (paths, queries) stay out of the service log: the hub writes its own
+        // (RequestLog), which knows which paths to shorten. Warnings and errors still show.
+        builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 
         builder.Services.ConfigureHttpJsonOptions(o =>
         {
@@ -44,6 +47,8 @@ public static class HubApp
         builder.Services.AddSingleton(store);
         builder.Services.AddSingleton(blobs);
         builder.Services.AddSingleton(log);
+        var cache = new ComputeCache(options);
+        builder.Services.AddSingleton(cache);
         var board = new DownloadStore(options.DownloadsDbPath);
         builder.Services.AddSingleton(board);
         if (options.Downloads) builder.Services.AddHostedService<DownloadWorker>();
@@ -208,6 +213,7 @@ public static class HubApp
         ServerStatus.Map(app, store, board, computeJobs, options, blobs);
         DeletedFiles.Map(app, store, computeJobs, blobs, options);
         ContentRemoval.Map(app, store, computeJobs, blobs, options);
+        ComputeCache.Map(app, cache, options);
         ComputeRoutes.Map(app, computeJobs, computeCatalog, computeWorkers, blobs, app.Services.GetRequiredService<ComputeAttach>(), options);
 
         log.Info($"hub {Version} starting on {options.EffectiveUrl}, data in {options.DataDir}, {options.EntityTypes.Count} entity types");

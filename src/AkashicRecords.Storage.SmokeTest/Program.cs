@@ -31,6 +31,16 @@ Console.WriteLine("vector fileKey    : " + Convert.ToHexString(vector.FileKey).T
 Console.WriteLine("vector nameKey    : " + Convert.ToHexString(vector.NameKey).ToLowerInvariant());
 Console.WriteLine("vector slotId     : " + vector.SlotId);
 Console.WriteLine("vector name(media\\covers\\a.jpg) : " + AppPaths.KeyedName(vector.NameKey, @"media\covers\a.jpg"));
+var vc = vector.CacheKeys;
+Console.WriteLine("vector storeId    : " + vc.StoreId);
+Console.WriteLine("vector proof      : " + vc.Proof);
+Console.WriteLine("vector rowKey     : " + Convert.ToHexString(vc.RowKey).ToLowerInvariant());
+Console.WriteLine("vector rowIdKey   : " + Convert.ToHexString(vc.RowIdKey).ToLowerInvariant());
+Console.WriteLine("vector rowId(Recipe, s1) : " + vc.RowId("Recipe", "s1"));
+Console.WriteLine("vector sealed(\"{\\\"t\\\":1}\", aad k) : " + vc.Seal("{\"t\":1}"u8.ToArray(), "k"));
+Console.WriteLine("vector label(n, media/a.jpg) : " + vc.SealLabel("n", "media/a.jpg"));
+Check(vc.StoreId.Length == 32 && vc.StoreId != vector.SlotId[..24] && vc.Proof.Length == 64, "cache store id and proof");
+Check(vc.OpenLabel("n", vc.SealLabel("n", "media/a.jpg")) == "media/a.jpg" && vc.OpenLabel("m", vc.SealLabel("n", "x")) is null, "sealed labels bound to their object");
 Check(vector.SlotId.Length == 24, "slot id is 24 hex");
 Check(ProfileSlotKey.FromMaster(vector.Master).DbKeyHex == vector.DbKeyHex, "keys re-expand from the master");
 Check(ProfileSlotKey.Derive("correct horse battery stapl").SlotId != vector.SlotId, "another passphrase, another slot");
@@ -293,6 +303,94 @@ Check(normalFilesAfter.All(normalFilesBefore.Contains), "intake: nothing new wri
 Check(!Contains(File.ReadAllBytes(normalDb), markerBytes),
     "intake: nothing of the moved items left readable in the default database file (deleted content overwritten)");
 try { Directory.Delete(normalRoot, true); } catch (IOException) { }
+
+// ---- Files kept on the hub only (SlotObjects): a real hub in this process, throw-away data ----
+var hubDir = Path.Combine(Path.GetTempPath(), "akashic-storage-smoke-hub-" + Guid.NewGuid().ToString("N"));
+var hubApp = AkashicRecords.Hub.HubApp.Build(new[] { "--Logging:LogLevel:Default=Warning" }, new AkashicRecords.Hub.HubOptions
+{
+    DataDir = hubDir, Url = "http://127.0.0.1:0", EntityTypes = ["Recipe"], ComputeHubModels = "", Downloads = false, Compute = false,
+});
+await hubApp.StartAsync();
+try
+{
+    var hubUrl = hubApp.Urls.First();
+    var hubStore = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<AkashicRecords.Hub.HubStore>(hubApp.Services);
+    var paired = await SyncSettings.PairAsync(new SyncSettings(), hubUrl, hubStore.CreatePairCode(10), "smoke");
+    using var cache = new CacheClient(hubUrl, paired.Token, key.CacheKeys, "smoke");
+    SlotObjects.Configure(cache);
+    byte[] Preview(byte[] picture) => Encoding.UTF8.GetBytes("preview of " + picture.Length);
+    SlotObjects.MakeThumbnail = Preview;
+
+    var picRel = new MediaStorage().ImportArchivePhoto(picked);
+    var picFull = MediaStorage.ResolveFullPath(picRel);
+    var picName = SlotObjects.NameOf(picFull)!;
+    Check(File.Exists(picFull) && !Contains(File.ReadAllBytes(picFull), markerBytes), "hub-only: a new slot file waits on disk, encrypted");
+    var fresh = await SlotObjects.RunPassAsync();
+    Check(fresh.Sent == 0 && File.Exists(picFull), "hub-only: a file still being written is left for the next pass");
+    File.SetLastWriteTimeUtc(picFull, DateTime.UtcNow.AddMinutes(-1));
+    var pass = await SlotObjects.RunPassAsync();
+    Check(pass.Error is null && pass.Sent == 1, "hub-only: uploaded (" + (pass.Error ?? pass.Sent + " sent") + ")");
+    var held = await cache.HeadAsync(picName);
+    Check(held is { } hh && hh.Size > pictureBytes.Length, "hub-only: the hub holds it (size and hash checked before deleting)");
+    Check(!File.Exists(picFull), "hub-only: local copy gone");
+    Check(DataFiles.Exists(picFull) && MediaStorage.ListStored(@"media\archive\", "").Contains(picRel), "hub-only: still listed and seen as existing");
+    SlotObjects.ClearMemory();
+    Check(MediaStorage.ReadAllBytes(picRel).AsSpan().SequenceEqual(pictureBytes), "hub-only: read back from the hub into memory, decrypted");
+    using (var s = MediaStorage.OpenRead(picRel))
+    {
+        s.Position = 100_000;
+        var part = new byte[1000];
+        s.ReadExactly(part);
+        Check(part.AsSpan().SequenceEqual(pictureBytes.AsSpan(100_000, 1000)), "hub-only: seekable stream from memory");
+    }
+    Check(SlotObjects.ReadThumbnail(picFull) is { } thumb && thumb.SequenceEqual(Preview(pictureBytes)), "hub-only: its small preview is on the hub too");
+    Check(SlotObjects.PlainLength(picFull) == pictureBytes.Length, "hub-only: content size known without fetching");
+    Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    var hubFiles = Directory.EnumerateFiles(hubDir, "*", SearchOption.AllDirectories)
+        .Select(f => { using var st = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); var b = new byte[st.Length]; st.ReadExactly(b); return b; }).ToList();
+    Check(hubFiles.All(b => !Contains(b, markerBytes) && !Contains(b, Encoding.UTF8.GetBytes("media/archive")) && !Contains(b, Encoding.UTF8.GetBytes(@"media\archive"))),
+        "hub-only: no plaintext content nor path in the hub's files");
+
+    // An edit copies a hub-only original: the copy waits on disk, then goes to the hub too.
+    var copyRel = Path.Combine("media", "archive", Path.GetFileNameWithoutExtension(picRel) + ".edit-1.jpg");
+    MediaStorage.CopyStored(picRel, copyRel);
+    var copyFull = MediaStorage.ResolveFullPath(copyRel);
+    Check(File.Exists(copyFull), "hub-only: copy of a hub-only file written locally from memory");
+    File.SetLastWriteTimeUtc(copyFull, DateTime.UtcNow.AddMinutes(-1));
+    await SlotObjects.RunPassAsync();
+    Check(!File.Exists(copyFull) && MediaStorage.ReadAllBytes(copyRel).AsSpan().SequenceEqual(pictureBytes), "hub-only: the copy is sent, then read from the hub");
+
+    // Deleting: the hub's copy and preview go at the next pass.
+    MediaStorage.DeleteFile(picRel);
+    Check(!DataFiles.Exists(picFull), "hub-only: a deleted file is gone at once here");
+    var gone = await SlotObjects.RunPassAsync();
+    Check(gone.Removed == 2 && await cache.HeadAsync(picName) is null && await cache.HeadAsync(SlotObjects.ThumbName(picRel)) is null,
+        "hub-only: its object and its preview are deleted on the hub");
+
+    // Files the slot already held on disk before this version (the intake's pictures, the covers above): sent, then gone here.
+    var waiting = MediaStorage.ListStored(@"media\photos\", "").Concat(MediaStorage.ListStored(@"media\archive\", "")).Concat(MediaStorage.ListStored(@"media\covers\", ""))
+        .Select(MediaStorage.ResolveFullPath).Where(File.Exists).ToList();
+    foreach (var f in waiting) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddMinutes(-1));
+    var earlier = await SlotObjects.RunPassAsync();
+    Check(waiting.Count > 0 && earlier.Sent == waiting.Count && waiting.All(f => !File.Exists(f) && DataFiles.Exists(f)),
+        $"hub-only: files kept on disk by an earlier version are sent then removed ({earlier.Sent}/{waiting.Count})");
+
+    // Hub unreachable: no file on disk, a quick failure (callers show a placeholder).
+    await hubApp.StopAsync();
+    SlotObjects.ClearMemory();
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    Check(Throws<FileNotFoundException>(() => MediaStorage.ReadAllBytes(copyRel)) && DataFiles.Exists(copyFull), "hub-only: hub unreachable -> not readable, still listed");
+    Check(Throws<FileNotFoundException>(() => MediaStorage.ReadAllBytes(copyRel)) && sw.ElapsedMilliseconds < 15_000 && SlotObjects.Offline, "hub-only: then fails at once for a while");
+    var log = string.Join("\n", Directory.EnumerateFiles(Path.Combine(hubDir, "logs")).Select(f => File.ReadAllText(f)));
+    Check(!log.Contains(picName) && !log.Contains(key.CacheKeys.StoreId) && log.Contains("/compute/cache/objects"), "hub-only: the hub's log names no object nor store");
+    SlotObjects.Configure(null);
+}
+finally
+{
+    await hubApp.DisposeAsync();
+    Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    try { Directory.Delete(hubDir, true); } catch (IOException) { }
+}
 
 // Nothing telling in the slot folder
 SqliteConnection.ClearAllPools();

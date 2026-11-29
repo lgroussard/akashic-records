@@ -86,7 +86,7 @@ class SyncSafetyException(message: String) : Exception(message)
  *    the user can read it and take it back: nothing is lost silently;
  *  - an edit beats a delete, whichever side did which.
  */
-class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: HubClient, private val tables: List<SyncTable>) {
+class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTransport, private val tables: List<SyncTable>) {
 
     /** Safety brake: a run that would delete more than this share of a table's synchronised rows on the hub
      * (and more than [minDeletesForBrake]) stops instead. A database swapped under the engine looks exactly

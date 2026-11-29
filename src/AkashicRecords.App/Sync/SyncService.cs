@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows.Threading;
 using AkashicRecords.Infrastructure.Configuration;
+using AkashicRecords.Infrastructure.Storage;
 using AkashicRecords.Sync;
 
 namespace AkashicRecords.App.Sync;
@@ -20,12 +21,33 @@ public sealed class SyncService
 
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
 
-    private readonly string _settingsPath = AppPaths.InSlot ? AppPaths.File(@"config\sync.json") : Path.Combine(AppContext.BaseDirectory, "config", "sync.json");
+    // In a profile slot too, the pairing is this computer's own (read only: the slot never pairs, it is not one more
+    // device for the hub).
+    private readonly string _settingsPath = Path.Combine(AppContext.BaseDirectory, "config", "sync.json");
     private readonly string _dbPath = AppPaths.DatabasePath;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private DispatcherTimer? _timer;
+    private readonly CacheClient? _slotHub;
 
-    private SyncService() => Settings = SyncSettings.Load(_settingsPath);
+    private SyncService()
+    {
+        Settings = SyncSettings.Load(_settingsPath);
+        if (AppPaths.Slot is { } slot)
+        {
+            // The slot's rows and files go to its own keyed store on the hub (SlotObjects, CacheClient); the catalogue
+            // of the default root is not open in this process, so its sync waits for the next run on that root.
+            SlotObjects.MakeThumbnail = picture => Views.ImageEditing.SmallPreview(picture);
+            if (Settings.IsPaired)
+                _slotHub = new CacheClient(Settings.HubUrl, Settings.Token, slot.CacheKeys,
+                    Settings.DeviceName.Length > 0 ? Settings.DeviceName : Environment.MachineName);
+            SlotObjects.Configure(_slotHub);
+            // A new file waits on disk only until the next pass: one a few seconds after it was written.
+            _soon = new Timer(_ => System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => RunAsync()));
+            SlotObjects.PendingAdded += () => _soon.Change(TimeSpan.FromSeconds(3), Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private readonly Timer? _soon;
 
     public SyncSettings Settings { get; private set; }
     public DateTime? LastSuccess { get; private set; }
@@ -68,7 +90,7 @@ public sealed class SyncService
     /// <summary>Starts the background pace. Called once the main window is up (never in screenshot mode).</summary>
     public void Start()
     {
-        if (_timer is not null || AppPaths.InSlot) return;
+        if (_timer is not null) return;
         _timer = new DispatcherTimer { Interval = Interval };
         _timer.Tick += async (_, _) => await RunAsync();
         _timer.Start();
@@ -78,7 +100,8 @@ public sealed class SyncService
     /// <summary>One sync now. Returns null when not paired or when a run is already going.</summary>
     public async Task<SyncReport?> RunAsync()
     {
-        if (!Settings.IsPaired || AppPaths.InSlot) return null; // a profile slot is not synchronised (yet)
+        if (!Settings.IsPaired) return null;
+        if (AppPaths.InSlot) return await RunSlotAsync();
         if (!await _gate.WaitAsync(0)) return null;
         SyncReport? report = null;
         try
@@ -123,6 +146,48 @@ public sealed class SyncService
         return report;
     }
 
+    /// <summary>
+    /// One pass in a profile slot: the files waiting on disk go to the slot's store on the hub (and leave this disk),
+    /// deletions follow, then the rows (same engine, sealed by CacheClient), then the list of files again when rows
+    /// arrived (files added elsewhere come before the rows that use them).
+    /// </summary>
+    private async Task<SyncReport?> RunSlotAsync()
+    {
+        if (_slotHub is not { } hub) return null;
+        if (!await _gate.WaitAsync(0)) return null;
+        SyncReport? report = null;
+        try
+        {
+            try { BeforeSync?.Invoke(); } catch { /* a view that cannot save must not stop the sync */ }
+            report = await Task.Run(async () =>
+            {
+                var files = await SlotObjects.RunPassAsync();
+                if (files.Error is not null) throw new HubException(files.Error);
+                var rows = await new SyncEngine(_dbPath, hub, AkashicCatalog.Tables).RunAsync();
+                if (rows.Inserted + rows.Updated + rows.Deleted > 0) await SlotObjects.RunPassAsync();
+                return rows;
+            });
+            LastReport = report;
+            LastSuccess = DateTime.Now;
+            LastError = null;
+        }
+        catch (Exception ex) when (ex is HubException or SyncSafetyException)
+        {
+            LastError = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            LastError = ex.GetType().Name;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+        StateChanged?.Invoke();
+        if (report is not null && report.Inserted + report.Updated + report.Deleted > 0) DataChanged?.Invoke(report);
+        return report;
+    }
+
     /// <summary>Versions that lost a field-level conflict (same field changed here and elsewhere): kept so the
     /// user can read them and copy back what matters.</summary>
     public List<SyncConflict> SetAside()
@@ -141,6 +206,7 @@ public sealed class SyncService
     /// Throws HubException with a message fit for the user when the hub or the code is wrong.</summary>
     public async Task PairAsync(string hubUrl, string code)
     {
+        if (AppPaths.InSlot) throw new HubException("Indisponible ici.");
         var current = Settings;
         Settings = await Task.Run(() => SyncSettings.PairAsync(current, hubUrl, code, Environment.MachineName));
         Settings.Save(_settingsPath);
@@ -155,6 +221,7 @@ public sealed class SyncService
     /// id is kept so that pairing again resumes where it stopped.</summary>
     public void Unpair()
     {
+        if (AppPaths.InSlot) return;
         Settings = new SyncSettings { DeviceId = Settings.DeviceId, DeviceName = Settings.DeviceName };
         Settings.Save(_settingsPath);
         LastError = null;

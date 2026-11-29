@@ -98,7 +98,7 @@ fun CollectionGrid(db: AkashicDatabase, category: Int) {
 private fun CoverTile(w: Artwork, onClick: () -> Unit) {
     // A cover whose file is not on this phone (imported without its media) shows the title, like no cover.
     val context = LocalContext.current
-    val hasCover = remember(w.CoverImagePath) { MediaFiles.resolve(context, w.CoverImagePath)?.isFile == true }
+    val hasCover = remember(w.CoverImagePath) { MediaFiles.resolve(context, w.CoverImagePath)?.let { com.akashicrecords.slot.DataFiles.exists(it) } == true }
     Column(Modifier.clickable(onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Palette.Surface2), contentAlignment = Alignment.Center) {
             if (hasCover) LocalImage(w.CoverImagePath, Modifier.fillMaxSize(), maxSide = 400)
@@ -145,7 +145,7 @@ private fun ArtworkPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
                 Modifier.width(120.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Palette.Surface2).clickable { pickCover.launch("image/*") },
                 contentAlignment = Alignment.Center,
             ) {
-                if (MediaFiles.resolve(context, w.CoverImagePath)?.isFile == true) LocalImage(w.CoverImagePath, Modifier.fillMaxSize(), maxSide = 600)
+                if (MediaFiles.resolve(context, w.CoverImagePath)?.let { com.akashicrecords.slot.DataFiles.exists(it) } == true) LocalImage(w.CoverImagePath, Modifier.fillMaxSize(), maxSide = 600)
                 else Text("+ Couverture", fontSize = 12.sp, color = Palette.TextMuted)
             }
             Spacer(Modifier.width(14.dp))

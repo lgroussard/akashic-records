@@ -100,7 +100,41 @@ object SlotFile {
     fun writeBytes(file: File, plain: ByteArray, key: ByteArray) = file.writeBytes(encrypt(plain, key))
 
     /** The decrypted content as a stream (seekable through [SlotInputStream.seek]). Throws [FormatException]. */
-    fun openRead(file: File, key: ByteArray): SlotInputStream = SlotInputStream(RandomAccessFile(file, "r"), key)
+    fun openRead(file: File, key: ByteArray): SlotInputStream = SlotInputStream(FileSource(RandomAccessFile(file, "r")), key)
+
+    /** The same over bytes already in memory (an object fetched from the hub, see SlotObjects). */
+    fun openRead(bytes: ByteArray, key: ByteArray): SlotInputStream = SlotInputStream(BytesSource(bytes), key)
+
+    fun readBytes(bytes: ByteArray, key: ByteArray): ByteArray = openRead(bytes, key).use { s ->
+        ByteArray(s.length.toInt()).also { readFully(s, it, it.size) }
+    }
+
+    /** Where a [SlotInputStream] reads its encrypted bytes. */
+    internal interface Source {
+        fun length(): Long
+        fun seek(pos: Long)
+        fun readFully(b: ByteArray, off: Int = 0, len: Int = b.size)
+        fun close()
+    }
+
+    private class FileSource(private val f: RandomAccessFile) : Source {
+        override fun length() = f.length()
+        override fun seek(pos: Long) = f.seek(pos)
+        override fun readFully(b: ByteArray, off: Int, len: Int) = f.readFully(b, off, len)
+        override fun close() = f.close()
+    }
+
+    private class BytesSource(private val bytes: ByteArray) : Source {
+        private var at = 0L
+        override fun length() = bytes.size.toLong()
+        override fun seek(pos: Long) { at = pos }
+        override fun readFully(b: ByteArray, off: Int, len: Int) {
+            if (at + len > bytes.size) throw EOFException("source ended early")
+            System.arraycopy(bytes, at.toInt(), b, off, len)
+            at += len
+        }
+        override fun close() {}
+    }
 
     fun readBytes(file: File, key: ByteArray): ByteArray = openRead(file, key).use { s ->
         if (s.length > Int.MAX_VALUE - 16) throw FormatException("too large")
@@ -131,7 +165,7 @@ object SlotFile {
     private fun intLe(b: ByteArray, at: Int): Long { var v = 0L; for (k in 3 downTo 0) v = (v shl 8) or (b[at + k].toLong() and 0xff); return v }
 
     /** Read-only decrypting view of a slot file; each chunk is authenticated before any of its bytes is returned. */
-    class SlotInputStream internal constructor(private val file: RandomAccessFile, key: ByteArray) : InputStream() {
+    class SlotInputStream internal constructor(private val file: Source, key: ByteArray) : InputStream() {
         private val header = ByteArray(HEADER_SIZE)
         private val chunkSize: Int
         val length: Long

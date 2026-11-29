@@ -72,7 +72,7 @@ object ReferenceStore {
 
     suspend fun delete(context: Context, db: AkashicDatabase, img: RefImage) = withContext(Dispatchers.IO) {
         db.refImageDao().deleteById(img.Id)
-        fileOf(context, img).delete()
+        fileOf(context, img).let { if (com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.slot.DataFiles.delete(it) else it.delete() }
         com.akashicrecords.slot.ProfileSlot.unregister(context, img.ImagePath)
         changes++
     }

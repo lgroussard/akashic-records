@@ -48,7 +48,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     {
         try
         {
-            if (!File.Exists(fullPath)) return null;
+            if (!AkashicRecords.Infrastructure.Storage.DataFiles.Exists(fullPath)) return null;
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
@@ -70,7 +70,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         Width = size, Height = size, Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x45)),
         Child = new TextBlock
         {
-            Text = File.Exists(MediaStorage.ResolveFullPath(photo.ImagePath))
+            Text = AkashicRecords.Infrastructure.Storage.DataFiles.Exists(MediaStorage.ResolveFullPath(photo.ImagePath))
                 ? "Format non lisible sur ce PC (" + Path.GetExtension(photo.ImagePath).TrimStart('.').ToUpperInvariant() + ")"
                 : "Photo en cours d'arrivée",
             Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xB5)), FontSize = 11, TextWrapping = TextWrapping.Wrap,

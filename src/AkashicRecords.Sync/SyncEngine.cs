@@ -108,7 +108,7 @@ public sealed class SyncEngine
     private const int PushBatch = 200;
 
     private readonly string _connectionString;
-    private readonly HubClient _hub;
+    private readonly IRowTransport _hub;
     private readonly IReadOnlyList<SyncTable> _tables;
 
     /// <summary>Safety brake: a run that would delete more than this share of a table's synchronised
@@ -120,7 +120,7 @@ public sealed class SyncEngine
     /// <summary>Receive only: nothing is sent to the hub (for checks on a copy of a real database).</summary>
     public bool PullOnly { get; set; }
 
-    public SyncEngine(string dbPath, HubClient hub, IReadOnlyList<SyncTable> tables)
+    public SyncEngine(string dbPath, IRowTransport hub, IReadOnlyList<SyncTable> tables)
     {
         _connectionString = SyncDatabase.ConnectionString(dbPath);
         _hub = hub;

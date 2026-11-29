@@ -14,6 +14,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\AkashicRecords.Hub\AkashicRecords.Hub.csproj" />
+    <ProjectReference Include="..\AkashicRecords.Sync\AkashicRecords.Sync.csproj" />
     <!-- The real domain class, linked as source: the payload is the app's own Recipe,
          without building (or locking) the Domain project. -->
     <Compile Include="..\AkashicRecords.Domain\Recipe.cs" Link="Domain\Recipe.cs" />

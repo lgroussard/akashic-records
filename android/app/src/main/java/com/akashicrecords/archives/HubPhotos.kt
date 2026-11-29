@@ -29,7 +29,7 @@ object HubPhotos {
 
     fun key(photo: Photo): String = MusicFiles.key(photo.ImagePath)
 
-    fun isHere(context: Context, photo: Photo) = MediaFiles.resolve(context, photo.ImagePath)?.isFile == true
+    fun isHere(context: Context, photo: Photo) = MediaFiles.resolve(context, photo.ImagePath)?.let { com.akashicrecords.slot.DataFiles.exists(it) } == true
 
     fun load(db: AkashicDatabase): State {
         val sql = db.openHelper.writableDatabase
@@ -57,7 +57,7 @@ object HubPhotos {
 
     /** The whole picture: the kept file when there is one, else the cache, else the hub. */
     fun original(context: Context, photo: Photo, hash: String?): File? {
-        MediaFiles.resolve(context, photo.ImagePath)?.takeIf { it.isFile }?.let { return it }
+        MediaFiles.resolve(context, photo.ImagePath)?.takeIf { com.akashicrecords.slot.DataFiles.exists(it) }?.let { return it }
         hash ?: return null
         return fetch(context, hash, File(cacheDir(context), "o-$hash"))
     }

@@ -72,6 +72,7 @@ object ProfileSlot {
         if (key == null) return
         AkashicDatabase.get(context).openHelper.writableDatabase
             .execSQL("INSERT OR REPLACE INTO file_index (key, path) VALUES (?, ?)", arrayOf<Any?>(ProfileSlotKey.normalise(relative), relative))
+        SlotObjects.notePending(relative)
     }
 
     fun unregister(context: Context, relative: String) {
