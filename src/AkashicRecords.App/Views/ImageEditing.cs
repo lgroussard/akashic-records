@@ -142,6 +142,110 @@ public static class ImageEditing
         return null;
     }
 
+
+    // ---- The versions of a picture (« Versions ») ----
+
+    /// <summary>One version of a picture: its stored path, its step in the line that led to the current one (0 = the
+    /// original; -1 = another try, off that line), whether it is the current one, and whether its file is here.</summary>
+    public sealed record ImageVersion(string Path, int Step, bool Current, bool Here);
+
+    /// <summary>
+    /// Every version known of the picture at `storedPath` (on this computer or in the synchronised file list): first
+    /// the line from the original to the current one, in order, then the other tries, oldest first. Upscaled copies
+    /// made beside (their own rows) are not versions of this one.
+    /// </summary>
+    public static List<ImageVersion> Versions(string storedPath)
+    {
+        var (folder, name) = Split(storedPath);
+        var root = RootName(name);
+        var pattern = new System.Text.RegularExpressions.Regex(
+            "^" + System.Text.RegularExpressions.Regex.Escape(root) + @"\.edit-([0-9a-fA-F]{8})(?:\.from-[0-9a-fA-F]{8})?\.jpg$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        // An upscaled copy of an edit (".edit-xxxxxxxx-x4.jpg") is a row of its own: no history shared with the edits'.
+        if (!name.Equals(root, StringComparison.OrdinalIgnoreCase) && !pattern.IsMatch(name)) return [new ImageVersion(storedPath, 0, true, true)];
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+        if (AppPaths.InSlot)
+        {
+            foreach (var stored in MediaStorage.ListStored(folder, root)) names.Add(stored[(stored.LastIndexOfAny(['\\', '/']) + 1)..]);
+        }
+        else
+        {
+            var fullFolder = Path.GetDirectoryName(MediaStorage.ResolveFullPath(storedPath));
+            if (fullFolder is not null && Directory.Exists(fullFolder))
+                foreach (var file in Directory.EnumerateFiles(fullFolder, root + "*")) names.Add(Path.GetFileName(file));
+            try
+            {
+                using var connection = new SqliteConnectionFactory().CreateOpenConnection();
+                using var command = connection.CreateCommand();
+                command.CommandText = "SELECT Path FROM sync_file WHERE lower(Path) LIKE $p ESCAPE '\\';";
+                var key = (folder + root).Replace('\\', '/').ToLowerInvariant().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+                command.Parameters.AddWithValue("$p", key + "%");
+                using var reader = command.ExecuteReader();
+                while (reader.Read()) { var p = reader.GetString(0); names.Add(p[(p.LastIndexOf('/') + 1)..]); }
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException) { /* never synchronised: no sync_file */ }
+        }
+        names.RemoveWhere(n => !n.Equals(root, StringComparison.OrdinalIgnoreCase) && !pattern.IsMatch(n));
+
+        var byId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var n in names) if (EditId(n) is { } eid) byId[eid] = n;
+        // The line, from the current one back to the original.
+        var line = new List<string>();
+        var at = name;
+        while (at is not null && !line.Contains(at, StringComparer.OrdinalIgnoreCase))
+        {
+            line.Add(at);
+            if (!at.Contains(EditMarker, StringComparison.Ordinal)) break;
+            at = FromId(at) is { } from ? byId.GetValueOrDefault(from) : names.FirstOrDefault(n => n.Equals(root, StringComparison.OrdinalIgnoreCase));
+        }
+        line.Reverse();
+        var startsAtOriginal = line.Count > 0 && !line[0].Contains(EditMarker, StringComparison.Ordinal);
+
+        bool Here(string n) => DataFiles.Exists(MediaStorage.ResolveFullPath(folder + n));
+        DateTime When(string n) { try { return File.GetLastWriteTimeUtc(MediaStorage.ResolveFullPath(folder + n)); } catch { return DateTime.MaxValue; } }
+        var result = line.Select((n, i) => new ImageVersion(folder + n, startsAtOriginal ? i : i + 1, n.Equals(name, StringComparison.OrdinalIgnoreCase), Here(n))).ToList();
+        result.AddRange(names.Where(n => !line.Contains(n, StringComparer.OrdinalIgnoreCase))
+            .OrderBy(When).ThenBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .Select(n => new ImageVersion(folder + n, -1, false, Here(n))));
+        return result;
+    }
+
+    /// <summary>A small upright copy of a version for the history (null when its file is not here or unreadable).</summary>
+    public static SKBitmap? VersionThumbnail(string storedPath, int side)
+    {
+        try
+        {
+            var full = MediaStorage.ResolveFullPath(storedPath);
+            if (!DataFiles.Exists(full)) return null;
+            using var picture = DecodeOriented(full);
+            if (picture is null) return null;
+            var scale = (double)side / Math.Max(picture.Width, picture.Height);
+            return picture.Resize(new SKImageInfo(Math.Max(1, (int)(picture.Width * scale)), Math.Max(1, (int)(picture.Height * scale))),
+                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>« Versions »: points the row at the chosen version (nothing is deleted). Returns the new state, or null.</summary>
+    private static ImageEditOutcome? UseVersion(Window? owner, string table, int id, string path, double? canvasWidth)
+    {
+        try
+        {
+            var fullPath = MediaStorage.ResolveFullPath(path);
+            if (!DataFiles.Exists(fullPath))
+            {
+                Say(owner, "Cette version n'est pas encore sur cet ordinateur : synchronise puis réessaie.");
+                return null;
+            }
+            var (w, h) = ReadOrientedSize(fullPath);
+            return Apply(table, id, path, w, h, canvasWidth, revert: !IsEdited(path));
+        }
+        catch (Exception ex)
+        {
+            Say(owner, "Cette version n'a pas pu être reprise : " + ex.Message);
+            return null;
+        }
+    }
     // ---- Actions (called from the views) ----
 
     /// <summary>Opens the editor on the row's current picture. Returns what was saved, or null (cancelled, unreadable).</summary>
@@ -167,6 +271,7 @@ public static class ImageEditing
             var window = new ImageEditWindow(oriented, row.Value.Path, aiAvailable) { Owner = owner };
             if (window.ShowDialog() != true) return null;
             if (window.FixColorsRequested) return FixColors(owner, table, id, row.Value.Path, row.Value.Width);
+            if (window.ChosenVersion is { } version) return UseVersion(owner, table, id, version, row.Value.Width);
             if (window.AiResult is { } ai)
             {
                 if (AppPaths.InSlot) _ = SlotCompute.Instance.EditAsync(owner, table, id, ai);

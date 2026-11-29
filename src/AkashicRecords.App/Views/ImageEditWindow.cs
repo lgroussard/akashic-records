@@ -46,6 +46,9 @@ public sealed class ImageEditWindow : Window
     /// <summary>« Rattraper les couleurs » was chosen (an edited picture only): see ImageEditing.FixColors.</summary>
     public bool FixColorsRequested { get; private set; }
 
+    /// <summary>The version chosen in « Versions » (a stored path), or null: see ImageEditing.UseVersion.</summary>
+    public string? ChosenVersion { get; private set; }
+
     // The AI zone and the parts hidden from the AI: brush strokes in preview pixels (only on the unturned picture: the
     // masks match the stored picture).
     private readonly List<(List<Point> Points, double Size, bool Hide)> _strokes = new();
@@ -159,6 +162,8 @@ public sealed class ImageEditWindow : Window
             panel.Children.Add(fixColors);
         }
 
+        AddVersions(panel, storedPath);
+
         if (aiAvailable) AddAiPart(panel);
 
         var reset = SideButton("Réinitialiser", Reset);
@@ -215,6 +220,74 @@ public sealed class ImageEditWindow : Window
 
     private static TextBlock ValueText() => new() { HorizontalAlignment = HorizontalAlignment.Right, FontSize = 11 };
 
+
+    /// <summary>
+    /// « Versions »: every version kept of this picture, as thumbnails — the line from the original to the current one
+    /// (numbered), then the other tries. A click makes that version the current one (nothing is deleted). Thumbnails
+    /// are drawn in the background.
+    /// </summary>
+    private void AddVersions(StackPanel panel, string storedPath)
+    {
+        List<ImageEditing.ImageVersion> versions;
+        try { versions = ImageEditing.Versions(storedPath); }
+        catch (Exception) { return; }
+        if (versions.Count < 2) return;
+        var header = Header("VERSIONS");
+        header.Margin = new Thickness(0, 18, 0, 6);
+        panel.Children.Add(header);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "De l'original à l'image actuelle, puis les autres essais. Un clic reprend cette version (rien n'est supprimé).",
+            TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 6),
+        });
+        var wrap = new WrapPanel();
+        panel.Children.Add(wrap);
+        const int side = 72;
+        var others = false;
+        foreach (var v in versions)
+        {
+            if (v.Step < 0 && !others)
+            {
+                others = true;
+                wrap.Children.Add(new TextBlock
+                {
+                    Text = "Autres essais", Width = 230, Foreground = Brush("TextFaintBrush"), FontSize = 11, Margin = new Thickness(0, 6, 0, 2),
+                });
+            }
+            var image = new Image { Width = side, Height = side, Stretch = Stretch.Uniform };
+            var label = new TextBlock
+            {
+                Text = v.Step == 0 ? "Original" : v.Step > 0 ? "Étape " + v.Step : "Essai",
+                FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = v.Current ? Brush("AccentBrush") : Brush("TextMutedBrush"),
+            };
+            var stack = new StackPanel();
+            stack.Children.Add(image);
+            stack.Children.Add(label);
+            var tile = new Border
+            {
+                Child = stack, Padding = new Thickness(3), Margin = new Thickness(0, 0, 6, 6), CornerRadius = new CornerRadius(4),
+                BorderThickness = new Thickness(2), BorderBrush = v.Current ? Brush("AccentBrush") : Brushes.Transparent,
+                Cursor = v.Current ? Cursors.Arrow : Cursors.Hand,
+                ToolTip = v.Current ? "Version actuelle" : v.Here ? "Reprendre cette version" : "Pas encore sur cet ordinateur",
+            };
+            if (!v.Current)
+                tile.MouseLeftButtonUp += (_, _) => { ChosenVersion = v.Path; DialogResult = true; };
+            wrap.Children.Add(tile);
+            if (!v.Here)
+            {
+                image.Source = null;
+                label.Text += " ☁";
+                continue;
+            }
+            var path = v.Path;
+            _ = Task.Run(() => ImageEditing.VersionThumbnail(path, side * 2)).ContinueWith(t =>
+            {
+                using var thumb = t.Result;
+                if (thumb is not null) image.Source = ImageEditing.ToBitmapSource(thumb);
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+    }
     private static TextBlock Header(string text) => new()
     {
         Text = text, FontSize = 11, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6),
