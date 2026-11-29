@@ -5,7 +5,9 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using AkashicRecords.App.Sync;
+using AkashicRecords.Infrastructure.Configuration;
 using AkashicRecords.Infrastructure.Persistence;
+using AkashicRecords.Infrastructure.Storage;
 using SkiaSharp;
 
 namespace AkashicRecords.App.Views;
@@ -110,6 +112,13 @@ public static class ImageEditing
         if (from is null) return OriginalPath(storedPath);
         var prefix = RootName(name) + EditMarker + from;
 
+        if (AppPaths.InSlot)
+        {
+            // Keyed names: the stored list says what is in the folder.
+            var stored = MediaStorage.ListStored(folder, prefix);
+            return stored.Count > 0 ? stored[0] : null;
+        }
+
         var fullFolder = Path.GetDirectoryName(MediaStorage.ResolveFullPath(storedPath));
         if (fullFolder is not null && Directory.Exists(fullFolder))
             foreach (var file in Directory.EnumerateFiles(fullFolder, prefix + "*"))
@@ -163,6 +172,7 @@ public static class ImageEditing
             try
             {
                 var (w, h) = RenderAndSave(fullPath, MediaStorage.ResolveFullPath(newPath), settings);
+                if (AppPaths.InSlot) MediaStorage.NoteStored(newPath);
                 return Apply(table, id, newPath, w, h, row.Value.Width);
             }
             finally
@@ -294,7 +304,8 @@ public static class ImageEditing
     {
         if (!Tables.Contains(table)) throw new ArgumentException("Table inconnue : " + table);
         var finalPath = NewFinalPath(storedPath);
-        File.Copy(MediaStorage.ResolveFullPath(storedPath), MediaStorage.ResolveFullPath(finalPath), overwrite: false);
+        if (AppPaths.InSlot) MediaStorage.CopyStored(storedPath, finalPath);
+        else File.Copy(MediaStorage.ResolveFullPath(storedPath), MediaStorage.ResolveFullPath(finalPath), overwrite: false);
 
         // Path only: the content is the same picture, so RefImage / CanvasElement sizes stay as they are.
         using (var connection = new SqliteConnectionFactory().CreateOpenConnection())
@@ -325,7 +336,8 @@ public static class ImageEditing
         var root = RootName(name);
         var candidates = new List<string> { folder + root };
         var fullFolder = Path.GetDirectoryName(MediaStorage.ResolveFullPath(folder + root));
-        if (fullFolder is not null && Directory.Exists(fullFolder))
+        if (AppPaths.InSlot) candidates.AddRange(MediaStorage.ListStored(folder, root + EditMarker));
+        else if (fullFolder is not null && Directory.Exists(fullFolder))
         {
             foreach (var file in Directory.EnumerateFiles(fullFolder))
             {
@@ -341,7 +353,11 @@ public static class ImageEditing
             if (SamePath(candidate, finalPath) || referenced.Contains(NormalisePath(candidate))) continue;
             var full = MediaStorage.ResolveFullPath(candidate);
             if (referenced.Contains(NormaliseFull(full)) || !File.Exists(full)) continue;
-            try { File.Delete(full); }
+            try
+            {
+                if (AppPaths.InSlot) MediaStorage.DeleteFile(candidate);
+                else File.Delete(full);
+            }
             catch (IOException) { failed++; }
             catch (UnauthorizedAccessException) { failed++; }
         }
@@ -518,7 +534,7 @@ public static class ImageEditing
     // Skia first; Windows' own codecs (WIC: HEIC when its extension is installed, among others) when Skia cannot.
     private static (SKBitmap? Bitmap, SKEncodedOrigin Origin) DecodeRaw(string fullPath)
     {
-        using (var codec = SKCodec.Create(fullPath))
+        using (var codec = OpenCodec(fullPath))
         {
             if (codec is not null)
             {
@@ -531,7 +547,7 @@ public static class ImageEditing
         }
         try
         {
-            using var stream = File.OpenRead(fullPath);
+            using var stream = DataFiles.OpenRead(fullPath);
             var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
             var origin = SKEncodedOrigin.TopLeft;
             try
@@ -553,10 +569,18 @@ public static class ImageEditing
         }
     }
 
+    // The file itself in default mode; in a profile slot its decrypted bytes (in memory, owned by the codec).
+    private static SKCodec? OpenCodec(string fullPath)
+    {
+        if (!AppPaths.InSlot) return SKCodec.Create(fullPath);
+        try { return SKCodec.Create(new SKMemoryStream(DataFiles.ReadAllBytes(fullPath))); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { return null; }
+    }
+
     /// <summary>Upright pixel size of a file (orientation applied), or (0, 0).</summary>
     private static (int Width, int Height) ReadOrientedSize(string fullPath)
     {
-        using (var codec = SKCodec.Create(fullPath))
+        using (var codec = OpenCodec(fullPath))
         {
             if (codec is not null)
             {
@@ -700,7 +724,7 @@ public static class ImageEditing
             using (var data = result.Encode(SKEncodedImageFormat.Jpeg, JpegQuality))
             {
                 if (data is null) throw new IOException("l'encodage JPEG a échoué.");
-                using var file = File.Create(targetFull);
+                using var file = DataFiles.Create(targetFull);
                 data.SaveTo(file);
             }
             return (result.Width, result.Height);

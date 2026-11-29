@@ -16,7 +16,7 @@ public static class HubDownloadQueue
     public static async Task<int> SendQueuedAsync()
     {
         var settings = SyncService.Instance.Settings;
-        if (!settings.IsPaired) return 0;
+        if (!settings.IsPaired || AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot) return 0;
         if (!await Gate.WaitAsync(0)) return 0;
         try
         {

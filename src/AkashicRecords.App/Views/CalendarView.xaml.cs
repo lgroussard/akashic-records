@@ -1296,7 +1296,7 @@ public partial class CalendarView : UserControl
         bitmap.BeginInit();
         bitmap.CacheOption = BitmapCacheOption.OnLoad;
         bitmap.DecodePixelWidth = decodeWidth;
-        bitmap.UriSource = new Uri(fullPath);
+        MediaImage.SetSource(bitmap, fullPath);
         bitmap.EndInit();
         bitmap.Freeze();
         return bitmap;

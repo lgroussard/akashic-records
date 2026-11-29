@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using AkashicRecords.Infrastructure.Persistence;
 using Microsoft.Win32;
 
 namespace AkashicRecords.App.Views;
@@ -129,7 +130,7 @@ public sealed class PhotoViewerWindow : Window
     private void Apply(ImageEditOutcome? outcome)
     {
         if (outcome is null) return;
-        _paths[_index] = AkashicRecords.Infrastructure.Persistence.MediaStorage.ResolveFullPath(outcome.ImagePath);
+        _paths[_index] = MediaStorage.ResolveFullPath(outcome.ImagePath);
         ImagesChanged = true;
         Show(_index);
     }
@@ -149,7 +150,7 @@ public sealed class PhotoViewerWindow : Window
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad; // the file is not kept open
-            bitmap.UriSource = new Uri(_paths[index]);
+            MediaImage.SetSource(bitmap, _paths[index]);
             bitmap.EndInit();
             bitmap.Freeze();
             _image.Source = bitmap;
@@ -163,16 +164,16 @@ public sealed class PhotoViewerWindow : Window
         _previous.IsEnabled = index > 0;
         _next.IsEnabled = index < _paths.Count - 1;
         if (_revert is not null)
-            _revert.Visibility = ImageEditing.IsEdited(Path.GetFileName(_paths[index])) ? Visibility.Visible : Visibility.Collapsed;
+            _revert.Visibility = ImageEditing.IsEdited(MediaStorage.DisplayName(_paths[index])) ? Visibility.Visible : Visibility.Collapsed;
         if (_undo is not null)
-            _undo.Visibility = ImageEditing.HasPreviousStep(Path.GetFileName(_paths[index])) ? Visibility.Visible : Visibility.Collapsed;
+            _undo.Visibility = ImageEditing.HasPreviousStep(MediaStorage.DisplayName(_paths[index])) ? Visibility.Visible : Visibility.Collapsed;
         if (_final is not null && _revert is not null) _final.Visibility = _revert.Visibility;
     }
 
     private void Save()
     {
         var source = _paths[_index];
-        var extension = Path.GetExtension(source);
+        var extension = Path.GetExtension(MediaStorage.DisplayName(source));
         var dialog = new SaveFileDialog
         {
             FileName = "journal-photo-" + (_index + 1) + extension,
@@ -181,7 +182,7 @@ public sealed class PhotoViewerWindow : Window
         if (dialog.ShowDialog(this) != true) return;
         try
         {
-            File.Copy(source, dialog.FileName, overwrite: true);
+            AkashicRecords.Infrastructure.Storage.DataFiles.CopyOut(source, dialog.FileName, overwrite: true);
         }
         catch (Exception ex)
         {

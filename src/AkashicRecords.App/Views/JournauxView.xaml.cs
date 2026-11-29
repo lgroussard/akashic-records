@@ -556,7 +556,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         var bitmap = new BitmapImage();
         bitmap.BeginInit();
         bitmap.CacheOption = BitmapCacheOption.OnLoad;
-        bitmap.UriSource = new Uri(fullPath);
+        MediaImage.SetSource(bitmap, fullPath);
         bitmap.EndInit();
         bitmap.Freeze();
         return bitmap;
@@ -1460,6 +1460,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             }
             catch (Exception ex)
             {
+                if (!AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot) // no log outside a profile slot's folder
                 System.IO.File.WriteAllText(
                     System.IO.Path.Combine(
                         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

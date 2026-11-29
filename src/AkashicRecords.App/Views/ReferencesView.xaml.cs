@@ -644,10 +644,17 @@ public partial class ReferencesView : UserControl
             width = frame.PixelWidth;
             height = frame.PixelHeight;
         }
-        var folder = Path.Combine(AppContext.BaseDirectory, "media", "references");
-        Directory.CreateDirectory(folder);
         var name = $"{Guid.NewGuid():N}{(string.IsNullOrEmpty(extension) ? ".jpg" : extension.ToLowerInvariant())}";
-        File.WriteAllBytes(Path.Combine(folder, name), bytes);
+        if (AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot)
+        {
+            MediaStorage.WriteBytes(Path.Combine("media", "references", name), bytes);
+        }
+        else
+        {
+            var folder = Path.Combine(AppContext.BaseDirectory, "media", "references");
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, name), bytes);
+        }
         _imageRepository.Add(new RefImage
         {
             BoardId = board, ImagePath = Path.Combine("media", "references", name), Title = title.Trim(), Author = author.Trim(),
@@ -668,7 +675,7 @@ public partial class ReferencesView : UserControl
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
             bitmap.DecodePixelWidth = width;
-            bitmap.UriSource = new Uri(path);
+            MediaImage.SetSource(bitmap, path);
             bitmap.EndInit();
             bitmap.Freeze();
             return bitmap;

@@ -135,7 +135,7 @@ public partial class RecipeOfTheWeekWidget : Window
         bitmap.BeginInit();
         bitmap.CacheOption = BitmapCacheOption.OnLoad;
         bitmap.DecodePixelWidth = 100;
-        bitmap.UriSource = new Uri(fullPath);
+        Views.MediaImage.SetSource(bitmap, fullPath);
         bitmap.EndInit();
         bitmap.Freeze();
         return bitmap;

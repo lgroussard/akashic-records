@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using AkashicRecords.Infrastructure.Configuration;
 using AkashicRecords.Sync;
 
 namespace AkashicRecords.App.Sync;
@@ -95,7 +96,7 @@ public sealed class ComputeService
     /// <summary>Starts asking the hub for work, in the background, for the life of the app.</summary>
     public void Start()
     {
-        if (_started) return;
+        if (_started || AppPaths.InSlot) return; // nothing shared from a profile slot
         _started = true;
         // What the older engine left here (its program and .param/.bin models): no longer used.
         try
@@ -273,7 +274,7 @@ public sealed class ComputeService
         var fetched = 0;
         foreach (var f in files)
         {
-            if (f.Path.Split('/').Any(p => p is "" or "." or "..")) throw new InvalidOperationException($"Chemin refusé : {f.Path}");
+            if (f.Path.Split('/').Any(p => p is "" or "." or ".." || p.StartsWith('.'))) throw new InvalidOperationException($"Chemin refusé : {f.Path}");
             var target = Path.Combine(dir, f.Path.Replace('/', Path.DirectorySeparatorChar));
             if (File.Exists(target) && new FileInfo(target).Length == f.Size && await HashAsync(target) == f.Hash) continue;
             Current = $"téléchargement de {f.Path} depuis le serveur";
@@ -380,6 +381,7 @@ public sealed class ComputeService
     /// <summary>The id a row has on the hub (sync_map), or null when it has not been synchronised yet.</summary>
     private static string? SyncIdOf(string table, long localId)
     {
+        if (AppPaths.InSlot) return null;
         var db = Path.Combine(AppContext.BaseDirectory, "data", "akashic.db");
         if (!File.Exists(db)) return null;
         using var c = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = db }.ToString());

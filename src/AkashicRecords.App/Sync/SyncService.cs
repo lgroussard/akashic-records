@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows.Threading;
+using AkashicRecords.Infrastructure.Configuration;
 using AkashicRecords.Sync;
 
 namespace AkashicRecords.App.Sync;
@@ -19,8 +20,8 @@ public sealed class SyncService
 
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
 
-    private readonly string _settingsPath = Path.Combine(AppContext.BaseDirectory, "config", "sync.json");
-    private readonly string _dbPath = Path.Combine(AppContext.BaseDirectory, "data", "akashic.db");
+    private readonly string _settingsPath = AppPaths.InSlot ? AppPaths.File(@"config\sync.json") : Path.Combine(AppContext.BaseDirectory, "config", "sync.json");
+    private readonly string _dbPath = AppPaths.DatabasePath;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private DispatcherTimer? _timer;
 
@@ -67,7 +68,7 @@ public sealed class SyncService
     /// <summary>Starts the background pace. Called once the main window is up (never in screenshot mode).</summary>
     public void Start()
     {
-        if (_timer is not null) return;
+        if (_timer is not null || AppPaths.InSlot) return;
         _timer = new DispatcherTimer { Interval = Interval };
         _timer.Tick += async (_, _) => await RunAsync();
         _timer.Start();
@@ -77,7 +78,7 @@ public sealed class SyncService
     /// <summary>One sync now. Returns null when not paired or when a run is already going.</summary>
     public async Task<SyncReport?> RunAsync()
     {
-        if (!Settings.IsPaired) return null;
+        if (!Settings.IsPaired || AppPaths.InSlot) return null; // a profile slot is not synchronised (yet)
         if (!await _gate.WaitAsync(0)) return null;
         SyncReport? report = null;
         try
@@ -91,7 +92,7 @@ public sealed class SyncService
                 // The files the rows point at: sent before the rows, fetched after (see FileSync).
                 FileSync.EnsureSchema(_dbPath);
                 // This computer holds the whole music library: every track of the catalogue is wanted here.
-                var fileSync = new FileSync(_dbPath, AppContext.BaseDirectory, hub, AkashicCatalog.FileColumns) { Music = MusicPolicy.All };
+                var fileSync = new FileSync(_dbPath, AppPaths.Root, hub, AkashicCatalog.FileColumns) { Music = MusicPolicy.All };
                 await fileSync.PublishAsync(files);
                 var rows = await new SyncEngine(_dbPath, hub, Tables).RunAsync();
                 await fileSync.FetchAsync(files);

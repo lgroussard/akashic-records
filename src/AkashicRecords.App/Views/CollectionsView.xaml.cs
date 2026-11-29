@@ -89,7 +89,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         var bitmap = new BitmapImage();
         bitmap.BeginInit();
         bitmap.CacheOption = BitmapCacheOption.OnLoad;
-        bitmap.UriSource = new Uri(fullPath);
+        MediaImage.SetSource(bitmap, fullPath);
         bitmap.EndInit();
         bitmap.Freeze();
         return bitmap;

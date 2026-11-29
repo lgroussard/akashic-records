@@ -38,6 +38,7 @@ public sealed class ImageSearchService
 
     private static void LogFailure(string title, string reason)
     {
+        if (Configuration.AppPaths.InSlot) return; // a profile slot leaves no log outside its folder
         try
         {
             var folder = Path.Combine(

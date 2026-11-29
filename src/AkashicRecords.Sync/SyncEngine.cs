@@ -122,7 +122,7 @@ public sealed class SyncEngine
 
     public SyncEngine(string dbPath, HubClient hub, IReadOnlyList<SyncTable> tables)
     {
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString();
+        _connectionString = SyncDatabase.ConnectionString(dbPath);
         _hub = hub;
         _tables = tables;
     }
@@ -130,8 +130,7 @@ public sealed class SyncEngine
     public async Task<SyncReport> RunAsync(CancellationToken ct = default)
     {
         var report = new SyncReport();
-        using var db = new SqliteConnection(_connectionString);
-        db.Open();
+        using var db = SyncDatabase.Open(_connectionString);
         EnsureSchema(db);
         var tables = _tables.Select(t => TableInfo.Load(db, t)).Where(t => t is not null).Select(t => t!).ToList();
         foreach (var t in tables) t.NormalizeDecimalText(db);
@@ -207,8 +206,7 @@ public sealed class SyncEngine
     /// </summary>
     public static List<string> WireDump(string dbPath, IReadOnlyList<SyncTable> tables)
     {
-        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString());
-        db.Open();
+        using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
         EnsureSchema(db);
         var infos = tables.Select(d => TableInfo.Load(db, d)).Where(t => t is not null).Select(t => t!).ToList();
         var lines = new List<string>();
@@ -223,8 +221,7 @@ public sealed class SyncEngine
     /// <summary>The versions set aside by field-level conflicts, newest first.</summary>
     public static List<SyncConflict> Conflicts(string dbPath)
     {
-        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString());
-        db.Open();
+        using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
         var list = new List<SyncConflict>();
         using var exists = Cmd(db, null, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sync_conflict'");
         if ((long)exists.ExecuteScalar()! == 0) return list;
@@ -239,8 +236,7 @@ public sealed class SyncEngine
     /// <summary>Forgets one set-aside version (the user has read it, or taken it back by hand).</summary>
     public static void DismissConflict(string dbPath, long id)
     {
-        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString());
-        db.Open();
+        using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
         Exec(db, null, "DELETE FROM sync_conflict WHERE id = $id", ("$id", id));
     }
 

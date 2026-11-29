@@ -12,7 +12,7 @@ public static class UpscaleAction
     public const string Confirmation = "Envoyée à l'agrandissement : la version ×4 apparaîtra à côté de l'original dans quelques instants.";
 
     /// <summary>Only offered when this computer is paired with the hub.</summary>
-    public static bool Available => SyncService.Instance.Settings.IsPaired;
+    public static bool Available => !AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot && SyncService.Instance.Settings.IsPaired;
 
     /// <summary>
     /// Sends the request with `control` disabled meanwhile, then says how it went: through `report` when the view has

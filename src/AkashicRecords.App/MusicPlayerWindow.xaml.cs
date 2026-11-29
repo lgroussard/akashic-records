@@ -791,6 +791,9 @@ public partial class MusicPlayerWindow : Window
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.UriSource = new Uri(url);
+            // On a profile slot's data root nothing fetched goes to the system's download cache.
+            if (AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot)
+                bitmap.UriCachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             bitmap.DecodePixelWidth = (int)Math.Max(size * 2, 100);
             bitmap.EndInit();
             slot.Child = new Image { Source = bitmap, Stretch = Stretch.UniformToFill };
@@ -931,6 +934,8 @@ public partial class MusicPlayerWindow : Window
     // two attempts since YouTube answers 403 now and then. Null when nothing came down.
     private static async Task<string?> FetchAudioAsync(SimilarTrack track)
     {
+        // Written in the temp folder: never from a profile slot (the 30 s clip plays instead).
+        if (AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot) return null;
         var cfg = new ConfigService().Load();
         var toolsDir = System.IO.Path.Combine(AppContext.BaseDirectory, "tools");
         var bundled = System.IO.Path.Combine(toolsDir, "yt-dlp.exe");
@@ -1540,7 +1545,7 @@ public partial class MusicPlayerWindow : Window
         var bitmap = new BitmapImage();
         bitmap.BeginInit();
         bitmap.CacheOption = BitmapCacheOption.OnLoad;
-        bitmap.UriSource = new Uri(fullPath);
+        Views.MediaImage.SetSource(bitmap, fullPath);
         bitmap.EndInit();
         bitmap.Freeze();
         return bitmap;

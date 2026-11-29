@@ -31,6 +31,10 @@ public partial class App : Application
     // driving mouse clicks. Example: --screenshot Journaux:Personal D:\shot.png
     protected override void OnStartup(StartupEventArgs e)
     {
+        // The data root first: nothing below may read or write data before it is chosen (see AppPaths).
+        var restarted = ProfileSlotSession.IsRestart(e.Args);
+        if (ProfileSlotSession.ReadHandoff(e.Args) is { } slot) ProfileSlotSession.Enter(slot);
+
         WindowKeeper.Register(); // small windows never stranded in full screen or off screen
         var idx = Array.IndexOf(e.Args, "--screenshot");
         if (idx >= 0 && idx + 2 <= e.Args.Length - 1)
@@ -71,7 +75,17 @@ public partial class App : Application
         // hand) could not register the global hotkey, ended up with no tray icon — so no way to quit
         // it — and wrote the same config.json and database. It simply leaves; headless captures above
         // are not concerned and still run beside the app.
-        _singleInstance = new Mutex(initiallyOwned: true, @"Local\AkashicRecords.App.SingleInstance", out var isFirst);
+        // A restart (other data root) waits for the previous process to be gone.
+        bool isFirst;
+        if (restarted)
+        {
+            _singleInstance = new Mutex(initiallyOwned: false, SingleInstanceName);
+            isFirst = ProfileSlotSession.WaitForMutex(_singleInstance);
+        }
+        else
+        {
+            _singleInstance = new Mutex(initiallyOwned: true, SingleInstanceName, out isFirst);
+        }
         if (!isFirst)
         {
             Shutdown();
@@ -83,6 +97,8 @@ public partial class App : Application
 
     /// <summary>True for a capture run: background work that talks to the outside (the sync) stays off.</summary>
     public static bool Headless { get; private set; }
+
+    private const string SingleInstanceName = @"Local\AkashicRecords.App.SingleInstance";
 
     // Held for the life of the process (a collected Mutex would release the name).
     private static Mutex? _singleInstance;
@@ -365,6 +381,7 @@ public partial class App : Application
 
     private static void LogCrash(Exception exception)
     {
+        if (AppPaths.InSlot) return; // a profile slot leaves no log outside its folder
         var folder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "AkashicRecords");
