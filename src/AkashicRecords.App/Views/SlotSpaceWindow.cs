@@ -307,10 +307,9 @@ public sealed class SlotSpaceWindow : Window
         }
         SetBusy(true, "Effacement…");
         await sync.HaltAsync();
-        bool complete;
         try
         {
-            complete = await SlotSpace.DestroyAsync(sync.SlotHub);
+            await SlotSpace.DestroyAsync(sync.SlotHub); // false when a file was still open: taken on the way out (below)
         }
         catch (HubException ex)
         {
@@ -323,7 +322,9 @@ public sealed class SlotSpaceWindow : Window
             _understood.IsChecked = false;
             return;
         }
-        if (!complete) ProfileSlotSession.WipeOnExit = slot.SlotId;
+        // Once more as the process ends, whatever happened here: what could not go yet (a file still open), and what the
+        // way out writes again (the window states saved to the settings file, a view saving what was typed).
+        ProfileSlotSession.WipeOnExit = slot.SlotId;
         Destroyed = true;
         _busy = false;
         Close();
