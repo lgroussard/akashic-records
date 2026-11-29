@@ -2,6 +2,7 @@ package com.akashicrecords.sync
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.akashicrecords.Palette
+import com.akashicrecords.media.rememberPageZoomState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -89,7 +94,8 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
         }.onSuccess { view = it; error = null; if (it.optString("path") != p) onPath(it.optString("path")) }
             .onFailure { error = "Serveur injoignable : ${it.message}" }
     }
-    var openFile by remember(path) { mutableStateOf<String?>(null) }
+    // The file opened full screen (its place among this folder's files: a swipe goes to the next one).
+    var openFile by remember(path) { mutableStateOf<Int?>(null) }
     LaunchedEffect(path, access) { load(path) }
     // This phone being measured: the count, every second, then the result.
     var count by remember { mutableStateOf(0L) }
@@ -207,12 +213,8 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
                 }
 
                 if (largest.isNotEmpty()) Card("PLUS GROS FICHIERS") {
-                    largest.forEach { f ->
-                        // A tap opens the file under its row (larger, with what can be done with it); a second tap closes it.
-                        val key = f.optString("hash") + "|" + f.optString("label") + "|" + f.optString("name")
-                        FileRow(f, local = phone, open = openFile == key, onClick = { openFile = if (openFile == key) null else key })
-                        if (openFile == key) FileDetail(f, local = phone, onRecovered = { openFile = null; scope.launch { load(path) } }, onClose = { openFile = null })
-                    }
+                    // A tap opens the file full screen; a swipe there goes through the others of this list.
+                    largest.forEachIndexed { i, f -> FileRow(f, local = phone, onClick = { openFile = i }) }
                     val other = v.optLong("other_files_bytes")
                     if (other > 0) Text("+ les autres fichiers : ${size(other)}", fontSize = 11.sp, color = Palette.TextFaint)
                 }
@@ -222,6 +224,10 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
                     fontSize = 11.sp, color = Palette.TextFaint, modifier = Modifier.padding(vertical = 12.dp),
                 )
             }
+        }
+        openFile?.let { start ->
+            val files = view?.optJSONArray("largest")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+            if (start < files.size) FileViewer(files, start, local = phone, onRecovered = { scope.launch { load(path) } }, onClose = { openFile = null })
         }
     }
 }
@@ -300,54 +306,85 @@ private fun FileRow(f: JSONObject, local: Boolean = false, open: Boolean = false
 /** The hub's made-up folder of the files nothing uses (DiskIndex.DeletedName): "/Fichiers non reliés" leads straight to it. */
 internal const val DELETED_FOLDER = "Fichiers non reliés"
 
-// Under a file's row once tapped: the picture large and zoomable (pinch, double tap), where it is, and for a deleted
-// picture of the server « Récupérer dans Archives » (it becomes a photo again, album « Récupérées »). Nothing else
-// is changed from here.
+// A file of the list opened full screen: the picture large and zoomable (pinch, double tap), a swipe to the next or
+// previous file of the list (not while zoomed: then a drag moves around the picture), and in the bars where it is and,
+// for a picture of the server nothing uses, « Relier aux Archives » (it becomes a photo again, album « Récupérées »).
+// Nothing else is changed from here. [onClose] is told whether a file was linked, so the list is read again.
 @Composable
-private fun FileDetail(f: JSONObject, local: Boolean, onRecovered: () -> Unit, onClose: () -> Unit) {
+private fun FileViewer(files: List<JSONObject>, start: Int, local: Boolean, onRecovered: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val kind = f.optString("kind", "other")
-    val hash = f.str("hash")
-    val label = f.str("label")
-    val picture = kind == "image" || (kind == "unknown" && hash != null)
+    val pager = rememberPagerState(initialPage = start) { files.size }
+    var zoomed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 10.dp)) {
-        if (picture) {
-            val key = "server:" + (hash ?: label)
-            com.akashicrecords.media.ZoomableFileImage(
-                key, com.akashicrecords.media.rememberZoomState(key),
-                Modifier.fillMaxWidth().height(380.dp).clip(RoundedCornerShape(6.dp)).background(Palette.Surface1),
-            ) {
-                withContext(Dispatchers.IO) {
-                    if (local) label?.let { java.io.File(it) }
-                    else hash?.let { com.akashicrecords.archives.HubPhotos.blob(context, it) }
+    val linked = remember { mutableStateListOf<String>() }
+    val close = { if (linked.isNotEmpty()) onRecovered(); onClose() }
+
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(Palette.AppBg)) {
+            val f = files[pager.currentPage]
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = close) { Text("‹ Retour") }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(nameOf(f), fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${pager.currentPage + 1} / ${files.size} · ${size(f.optLong("size"))}", fontSize = 11.sp, color = Palette.TextFaint)
+                }
+                Spacer(Modifier.width(72.dp))
+            }
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f), userScrollEnabled = !zoomed) { page ->
+                val p = files[page]
+                val hash = p.str("hash")
+                val label = p.str("label")
+                if (isPicture(p)) {
+                    val zoom = rememberPageZoomState(page == pager.currentPage) { zoomed = it }
+                    com.akashicrecords.media.ZoomableFileImage((if (local) "phone:" else "server:") + (hash ?: label), zoom, Modifier.fillMaxSize()) {
+                        withContext(Dispatchers.IO) {
+                            if (local) label?.let { java.io.File(it) }
+                            else hash?.let { com.akashicrecords.archives.HubPhotos.blob(context, it) }
+                        }
+                    }
+                } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(iconOf(p.optString("kind", "other")), fontSize = 48.sp)
+                    Text("Pas d'aperçu pour ce fichier", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+            // The bar under the picture: what it is, and what can be done with it.
+            Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 14.dp, vertical = 8.dp)) {
+                val hash = f.str("hash")
+                val label = f.str("label")
+                f.str("note")?.let { Text(it, fontSize = 12.sp, color = if (it.startsWith("Non relié")) Color(0xFFFBBF24) else Palette.TextMuted) }
+                val where = if (local) label else label?.let { "dans Akashic : $it" } ?: hash?.let { "empreinte ${it.take(16)}…" }
+                where?.let { Text(it, fontSize = 11.sp, color = Palette.TextFaint, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                if (!local && f.optBoolean("deleted") && isPicture(f) && hash != null) {
+                    if (hash in linked) Text("✓ Reliée aux Archives › ${DeletedAlbum}", fontSize = 13.sp, color = Color(0xFF34D399), modifier = Modifier.padding(top = 6.dp))
+                    else androidx.compose.material3.Button(enabled = !busy, modifier = Modifier.padding(top = 6.dp), onClick = {
+                        busy = true
+                        scope.launch {
+                            val creds = SyncService.credentials(context)
+                            val result = runCatching {
+                                withContext(Dispatchers.IO) { HubClient(creds!!.first, creds.second).recoverDeleted(listOf(hash)) }
+                            }
+                            result.onSuccess { r ->
+                                if (r.optInt("recovered") > 0) { linked.add(hash); SyncService.requestSoon(context) }
+                                else android.widget.Toast.makeText(context, "Pas reliée : " +
+                                    (r.optJSONArray("skipped")?.let { a -> (0 until a.length()).joinToString(" ; ") { a.getString(it) } } ?: ""),
+                                    android.widget.Toast.LENGTH_LONG).show()
+                            }.onFailure { android.widget.Toast.makeText(context, "Échec : ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+                            busy = false
+                        }
+                    }) { Text("Relier aux Archives") }
                 }
             }
         }
-        val where = if (local) label else label?.let { "dans Akashic : $it" } ?: hash?.let { "empreinte $it" }
-        where?.let { Text(it, fontSize = 11.sp, color = Palette.TextFaint, modifier = Modifier.padding(top = 6.dp)) }
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!local && f.optBoolean("deleted") && picture && hash != null)
-                androidx.compose.material3.Button(enabled = !busy, onClick = {
-                    busy = true
-                    scope.launch {
-                        val creds = SyncService.credentials(context)
-                        val message = runCatching {
-                            withContext(Dispatchers.IO) { HubClient(creds!!.first, creds.second).recoverDeleted(listOf(hash)) }
-                        }.fold(
-                            onSuccess = { r ->
-                                if (r.optInt("recovered") > 0) "Photo de retour dans Archives › ${r.optString("album")} (à la prochaine synchro)."
-                                else "Pas récupérée : " + (r.optJSONArray("skipped")?.let { a -> (0 until a.length()).joinToString(" ; ") { a.getString(it) } } ?: "")
-                            },
-                            onFailure = { "Échec : ${it.message}" },
-                        )
-                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
-                        busy = false
-                        if (message.startsWith("Photo")) { SyncService.requestSoon(context); onRecovered() }
-                    }
-                }) { Text("Relier aux Archives") }
-            TextButton(onClick = onClose) { Text("Fermer") }
-        }
     }
 }
+
+private const val DeletedAlbum = "Récupérées"
+
+private fun isPicture(f: JSONObject): Boolean {
+    val kind = f.optString("kind", "other")
+    return kind == "image" || (kind == "unknown" && f.str("hash") != null)
+}
+
+private fun nameOf(f: JSONObject): String =
+    (f.str("label") ?: f.optString("name")).substringAfterLast('/')
