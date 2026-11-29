@@ -80,7 +80,8 @@ fun PhotosTab(db: AkashicDatabase) {
         }
     }
     // Offline, only the photos stored here; online, every photo (the hub's ones load as previews).
-    val visible = if (online) photos else photos.filter { it.Id in here }
+    // A profile slot keeps no file here (they live on the hub): every photo is listed, unreachable ones show empty.
+    val visible = if (online || com.akashicrecords.slot.ProfileSlot.active) photos else photos.filter { it.Id in here }
     val shown = when (filter) {
         ALL -> visible
         FAVORITES -> visible.filter { it.IsFavorite }
