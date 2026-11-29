@@ -12,7 +12,8 @@ public static class UpscaleAction
     public const string Confirmation = "Envoyée à l'agrandissement : la version ×4 apparaîtra à côté de l'original dans quelques instants.";
 
     /// <summary>Only offered when this computer is paired with the hub.</summary>
-    public static bool Available => !AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot && SyncService.Instance.Settings.IsPaired;
+    // In a profile slot, done on this computer itself (in memory), never through the hub's queue.
+    public static bool Available => AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot ? SlotCompute.UpscaleAvailable : SyncService.Instance.Settings.IsPaired;
 
     /// <summary>
     /// Sends the request with `control` disabled meanwhile, then says how it went: through `report` when the view has
@@ -24,8 +25,12 @@ public static class UpscaleAction
         string message;
         try
         {
-            await ComputeService.Instance.RequestFromAsync(table, localId);
-            message = Confirmation;
+            if (AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot) message = await SlotCompute.Instance.UpscaleAsync(table, localId);
+            else
+            {
+                await ComputeService.Instance.RequestFromAsync(table, localId);
+                message = Confirmation;
+            }
         }
         catch (HubException ex)
         {

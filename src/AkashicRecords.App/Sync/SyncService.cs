@@ -186,8 +186,14 @@ public sealed class SyncService
         }
         StateChanged?.Invoke();
         if (report is not null && report.Inserted + report.Updated + report.Deleted > 0) DataChanged?.Invoke(report);
+        // Requests the phone left in the slot's store (AI edits, ×4): done here when this computer can.
+        if (report is not null) _ = SlotCompute.Instance.PollAsync(hub);
         return report;
     }
+
+    /// <summary>Rows changed here by work done in the background (a result put in place): open views reload, as
+    /// after a sync. UI thread.</summary>
+    public void NotifyLocalChange() => DataChanged?.Invoke(new SyncReport { Updated = 1 });
 
     /// <summary>Versions that lost a field-level conflict (same field changed here and elsewhere): kept so the
     /// user can read them and copy back what matters.</summary>

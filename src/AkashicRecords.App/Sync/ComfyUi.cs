@@ -72,16 +72,56 @@ public sealed class ComfyUi
 
     public bool Available => Missing() is null;
 
-    /// <summary>Does one job: returns the paths of its versions (PNG, one per try) in `work`.</summary>
+    /// <summary>
+    /// One edit, from memory: the picture's bytes (any format the app reads), "edit" (a sentence, optionally a mask PNG —
+    /// white where the change goes — and words naming the zone, erase or not, the engine) or "restore"; `Hide` = white
+    /// where the picture is hidden from the AI. `Tries` versions are drawn.
+    /// </summary>
+    public sealed record EditInput(string Kind, byte[] Picture, string? Prompt, byte[]? Mask, string? MaskText, bool Erase, int Tries, string Engine, byte[]? Hide);
+
+    /// <summary>Does one job of the hub: returns the paths of its versions (PNG, one per try) in `work`.</summary>
     public async Task<List<string>> RunAsync(HubClient hub, HubComputeJob job, string work)
     {
+        var (prompt, maskHash, maskText, erase, tries, engine, hideHash) = ReadParams(job);
+        async Task<byte[]> Fetch(string hash, string file, string missing)
+        {
+            var path = Path.Combine(work, file);
+            if (!await hub.DownloadFileAsync(hash, path)) throw new InvalidOperationException(missing);
+            return await File.ReadAllBytesAsync(path);
+        }
+        var picture = await Fetch(job.InputHash, "input" + Path.GetExtension(job.InputName).ToLowerInvariant(), "L'image n'est plus sur le serveur.");
+        var mask = maskHash is null ? null : await Fetch(maskHash, "mask.png", "Le masque n'est plus sur le serveur.");
+        var hide = hideHash is null ? null : await Fetch(hideHash, "hide.png", "Le cache n'est plus sur le serveur.");
+        var versions = await RunAsync(new EditInput(job.Kind ?? "edit", picture, prompt, mask, maskText, erase, tries, engine, hide), job.Id);
+        var paths = new List<string>();
+        for (var i = 0; i < versions.Count; i++)
+        {
+            var path = Path.Combine(work, $"result-{i + 1}.png");
+            await File.WriteAllBytesAsync(path, versions[i]);
+            paths.Add(path);
+        }
+        return paths;
+    }
+
+    /// <summary>
+    /// Does one edit and returns its versions (PNG bytes, one per try). `jobId` names the files of a hub job in
+    /// ComfyUI's folders (deleted afterwards). Without it (a profile slot), nothing is left behind: the upload gets a
+    /// random name and is deleted once the work is done, the result comes back over ComfyUI's websocket
+    /// (SaveImageWebsocket) or, without that node, as a preview read then deleted at once, the prompt is taken out of
+    /// ComfyUI's history, and a ComfyUI started for it writes no log.
+    /// </summary>
+    public async Task<List<byte[]>> RunAsync(EditInput input, string? jobId)
+    {
+        var leaveNothing = jobId is null;
         await _gate.WaitAsync();
         var uploaded = new List<string>();
         var produced = new List<string>();
+        var prompts = new List<string>();
         try
         {
-            var (prompt, maskHash, maskText, erase, tries, engine, hideHash) = ReadParams(job);
-            string? hideFile = null;
+            var (prompt, maskText, erase, tries, engine) = (input.Prompt, input.MaskText, input.Erase, Math.Clamp(input.Tries, 1, 4), input.Engine);
+            if (input.Kind == "restore") (prompt, maskText, erase, engine) = (RestorePrompt, null, false, "kontext");
+            else if (string.IsNullOrWhiteSpace(prompt)) throw new InvalidOperationException("Demande de modification sans phrase.");
             if (engine == "sdxl" && !File.Exists(Path.Combine(Dir!, RealVisXlFile)))
                 throw new InvalidOperationException("RealVisXL n'est pas dans ce ComfyUI (" + RealVisXlFile + ").");
             if (engine == "qwen" && QwenFiles.FirstOrDefault(f => !File.Exists(Path.Combine(Dir!, f))) is { } absentQwen)
@@ -89,55 +129,44 @@ public sealed class ComfyUi
 
             // The picture upright (orientation applied), with the painted zone as transparency: ComfyUI's LoadImage
             // turns transparency into its mask.
-            var source = Path.Combine(work, "input" + Path.GetExtension(job.InputName).ToLowerInvariant());
-            if (!await hub.DownloadFileAsync(job.InputHash, source)) throw new InvalidOperationException("L'image n'est plus sur le serveur.");
-            string? maskFile = null;
-            if (maskHash is not null)
-            {
-                maskFile = Path.Combine(work, "mask.png");
-                if (!await hub.DownloadFileAsync(maskHash, maskFile)) throw new InvalidOperationException("Le masque n'est plus sur le serveur.");
-            }
+            var source = input.Picture;
+            var mask = input.Kind == "restore" ? null : input.Mask;
             // Hidden parts (painted with « Cacher à l'IA »): Kontext is only shown the rest — cut to its bounding box,
             // the hidden pixels inside it filled flat grey — and each result is put back into the whole picture with
             // the hidden parts restored exactly as they were.
-            string? whole = null;
+            byte[]? whole = null;
+            var hide = input.Kind == "restore" ? null : input.Hide;
             SKRectI visible = default;
-            if (hideHash is not null)
+            if (hide is not null)
             {
-                hideFile = Path.Combine(work, "hide.png");
-                if (!await hub.DownloadFileAsync(hideHash, hideFile)) throw new InvalidOperationException("Le cache n'est plus sur le serveur.");
                 whole = source;
-                (source, maskFile, visible) = Conceal(whole, maskFile, hideFile, work);
+                (source, mask, visible) = Conceal(whole, mask, hide);
             }
-            var name = $"akashic-{job.Id}.png";
-            var prepared = Path.Combine(work, name);
-            var (width, height, zone) = Prepare(source, maskFile, prepared);
+            var tag = jobId ?? Guid.NewGuid().ToString("N");
+            var name = leaveNothing ? tag + ".png" : $"akashic-{tag}.png";
+            var (prepared, width, height, zone) = Prepare(source, mask);
 
-            await EnsureRunningAsync();
+            await EnsureRunningAsync(quiet: leaveNothing);
             uploaded.Add(await UploadAsync(prepared, name));
+            var output = leaveNothing ? await QuietOutputAsync() : Output.Saved;
 
             // One run per try, each with its own seed: the versions differ, the user keeps one.
-            var results = new List<string>();
+            var results = new List<byte[]>();
             // A removal with Kontext is checked: when the painted zone barely changed, Kontext kept what was to be
             // removed (it does on some draws), and the try is drawn again with another seed, twice at most.
-            var check = erase && engine != "sdxl" && maskFile is not null && job.Kind != "restore";
+            var check = erase && engine != "sdxl" && mask is not null && input.Kind != "restore";
             for (var t = 0; t < tries; t++)
             {
-                var result = Path.Combine(work, $"result-{t + 1}.png");
+                byte[] result;
                 for (var attempt = 0; ; attempt++)
                 {
-                    var graph = job.Kind == "restore" ? Restore(name, job.Id)
-                        : engine == "sdxl" ? EditSdxl(name, job.Id, prompt!, maskFile is not null, maskText, erase, width, height)
-                        : Edit(name, job.Id, prompt!, maskFile is not null, maskText, erase, width, height, zone, whole is not null, engine == "qwen");
-                    var (file, subfolder) = await QueueAndWaitAsync(graph);
-                    produced.Add(Path.Combine(subfolder, file));
-                    var url = $"/view?filename={Uri.EscapeDataString(file)}&subfolder={Uri.EscapeDataString(subfolder)}&type=output";
-                    await using (var stream = await _http.GetStreamAsync(url))
-                    await using (var target = File.Create(result))
-                        await stream.CopyToAsync(target);
-                    if (!check || attempt == 2 || ZoneChange(source, result, maskFile!) >= KeptBelow) break;
+                    var graph = input.Kind == "restore" ? Restore(name, tag)
+                        : engine == "sdxl" ? EditSdxl(name, tag, prompt!, mask is not null, maskText, erase, width, height)
+                        : Edit(name, tag, prompt!, mask is not null, maskText, erase, width, height, zone, whole is not null, engine == "qwen");
+                    result = await RunGraphAsync(graph, output, produced, prompts);
+                    if (!check || attempt == 2 || ZoneChange(source, result, mask!) >= KeptBelow) break;
                 }
-                if (whole is not null) Unconceal(whole, hideFile!, visible, result);
+                if (whole is not null) result = Unconceal(whole, hide!, visible, result);
                 results.Add(result);
             }
             return results;
@@ -146,6 +175,7 @@ public sealed class ComfyUi
         {
             _lastUse = DateTime.UtcNow;
             Cleanup(uploaded, produced);
+            if (leaveNothing) await ForgetAsync(prompts);
             _gate.Release();
         }
     }
@@ -167,7 +197,7 @@ public sealed class ComfyUi
     private const double KeptBelow = 25;
 
     /// <summary>How much the painted zone changed between the picture and a result (mean of the brightness difference).</summary>
-    private static double ZoneChange(string before, string after, string maskFile)
+    private static double ZoneChange(byte[] before, byte[] after, byte[] maskFile)
     {
         using var source = ImageEditing.DecodeOriented(before) ?? throw new InvalidOperationException("Image illisible.");
         var info = new SKImageInfo(Math.Max(1, source.Width / 8), Math.Max(1, source.Height / 8));
@@ -205,7 +235,7 @@ public sealed class ComfyUi
     }
 
     /// <summary>A mask (white = on, any size) at the given size, as 0-255 per pixel.</summary>
-    private static byte[] MaskValues(string maskFile, int width, int height)
+    private static byte[] MaskValues(byte[] maskFile, int width, int height)
     {
         using var mask = SKBitmap.Decode(maskFile) ?? throw new InvalidOperationException("Masque illisible.");
         using var scaled = mask.Resize(new SKImageInfo(width, height), new SKSamplingOptions(SKFilterMode.Linear));
@@ -223,7 +253,7 @@ public sealed class ComfyUi
     /// What Kontext is shown when parts are hidden: the bounding box of what is not hidden, the hidden pixels inside it
     /// flat grey (Kontext keeps a flat grey as it is, seen on 4 tries out of 4), and the zone mask cut the same way.
     /// </summary>
-    private static (string Source, string? Mask, SKRectI Visible) Conceal(string whole, string? maskFile, string hideFile, string work)
+    private static (byte[] Source, byte[]? Mask, SKRectI Visible) Conceal(byte[] whole, byte[]? maskFile, byte[] hideFile)
     {
         using var picture = ImageEditing.DecodeOriented(whole) ?? throw new InvalidOperationException("Format d'image illisible sur cet ordinateur.");
         int w = picture.Width, h = picture.Height;
@@ -247,18 +277,16 @@ public sealed class ComfyUi
                 var a = hide[(rect.Top + y) * w + rect.Left + x] / 255.0;
                 part.SetPixel(x, y, new SKColor((byte)(c.Red + (128 - c.Red) * a), (byte)(c.Green + (128 - c.Green) * a), (byte)(c.Blue + (128 - c.Blue) * a)));
             }
-        var source = Path.Combine(work, "concealed.png");
-        Save(part, source);
+        var source = Png(part);
 
-        string? mask = null;
+        byte[]? mask = null;
         if (maskFile is not null)
         {
             using var m = SKBitmap.Decode(maskFile) ?? throw new InvalidOperationException("Masque illisible.");
             using var full = m.Resize(new SKImageInfo(w, h), new SKSamplingOptions(SKFilterMode.Linear));
             using var cut = new SKBitmap(rect.Width, rect.Height);
             full.ExtractSubset(cut, rect);
-            mask = Path.Combine(work, "mask-concealed.png");
-            Save(cut, mask);
+            mask = Png(cut);
         }
         return (source, mask, rect);
     }
@@ -268,7 +296,7 @@ public sealed class ComfyUi
     /// get their original back exactly; the original also fades out over a thin band around them, so whatever Kontext
     /// drew against the grey edge does not show. Outside the visible box nothing changes.
     /// </summary>
-    private static void Unconceal(string whole, string hideFile, SKRectI visible, string result)
+    private static byte[] Unconceal(byte[] whole, byte[] hideFile, SKRectI visible, byte[] result)
     {
         using var picture = ImageEditing.DecodeOriented(whole) ?? throw new InvalidOperationException("Image illisible.");
         int w = picture.Width, h = picture.Height;
@@ -305,12 +333,12 @@ public sealed class ComfyUi
                 var o = output.GetPixel(px, py);
                 output.SetPixel(px, py, new SKColor((byte)(c.Red + (o.Red - c.Red) * keep), (byte)(c.Green + (o.Green - c.Green) * keep), (byte)(c.Blue + (o.Blue - c.Blue) * keep)));
             }
-        Save(output, result);
+        return Png(output);
     }
 
     /// <summary>Writes the upright picture as a PNG, the mask (white = zone, any size) as transparency. Returns its size
     /// and the painted zone's bounding box in its pixels (null without a painted zone).</summary>
-    private static (int Width, int Height, SKRectI? Zone) Prepare(string source, string? maskFile, string target)
+    private static (byte[] Png, int Width, int Height, SKRectI? Zone) Prepare(byte[] source, byte[]? maskFile)
     {
         using var picture = ImageEditing.DecodeOriented(source) ?? throw new InvalidOperationException("Format d'image illisible sur cet ordinateur.");
         if (maskFile is not null)
@@ -332,18 +360,15 @@ public sealed class ComfyUi
                         top = Math.Min(top, y); bottom = Math.Max(bottom, y);
                     }
                 }
-            Save(withAlpha, target);
-            return (picture.Width, picture.Height, right < 0 ? null : new SKRectI(left, top, right + 1, bottom + 1));
+            return (Png(withAlpha), picture.Width, picture.Height, right < 0 ? null : new SKRectI(left, top, right + 1, bottom + 1));
         }
-        Save(picture, target);
-        return (picture.Width, picture.Height, null);
+        return (Png(picture), picture.Width, picture.Height, null);
     }
 
-    private static void Save(SKBitmap bitmap, string path)
+    private static byte[] Png(SKBitmap bitmap)
     {
         using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100) ?? throw new IOException("Encodage PNG impossible.");
-        using var file = File.Create(path);
-        data.SaveTo(file);
+        return data.ToArray();
     }
 
     // ------------------------------------------------------------------ the recipes (ComfyUI API graphs)
@@ -587,7 +612,8 @@ public sealed class ComfyUi
 
     private static string PidFile => Path.Combine(AppContext.BaseDirectory, "compute", "comfyui.pid");
 
-    private async Task EnsureRunningAsync()
+    // `quiet` (a profile slot): a ComfyUI started now writes no log and leaves no process id file.
+    private async Task EnsureRunningAsync(bool quiet = false)
     {
         if (await UpAsync())
         {
@@ -597,8 +623,8 @@ public sealed class ComfyUi
         var dir = Dir ?? throw new InvalidOperationException("Dossier ComfyUI non choisi.");
         if (_process is null || _process.HasExited)
         {
-            var log = Path.Combine(AppContext.BaseDirectory, "compute", "comfyui.log");
-            Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+            var log = quiet ? "NUL" : Path.Combine(AppContext.BaseDirectory, "compute", "comfyui.log");
+            if (!quiet) Directory.CreateDirectory(Path.GetDirectoryName(log)!);
             // Through cmd, ComfyUI writes straight into its log file: nothing ties it to this app. Its output used to
             // come to the app through pipes; once the app was stopped abruptly, the ComfyUI left running could no
             // longer write and every job crashed ("OSError: [Errno 22] Invalid argument" in KSampler).
@@ -609,12 +635,12 @@ public sealed class ComfyUi
                 Arguments = $"/c \"\"{python}\" -s ComfyUI\\main.py --windows-standalone-build --listen 127.0.0.1 --port 8188 --disable-auto-launch > \"{log}\" 2>&1\"",
             };
             _process = Process.Start(psi) ?? throw new InvalidOperationException("ComfyUI n'a pas pu démarrer.");
-            try { File.WriteAllText(PidFile, _process.Id.ToString()); } catch (IOException) { }
+            if (!quiet) try { File.WriteAllText(PidFile, _process.Id.ToString()); } catch (IOException) { }
             WatchIdle();
         }
         for (var i = 0; i < 180; i++)
         {
-            if (_process.HasExited) throw new InvalidOperationException("ComfyUI s'est arrêté au démarrage (voir compute\\comfyui.log).");
+            if (_process.HasExited) throw new InvalidOperationException(quiet ? "ComfyUI s'est arrêté au démarrage." : "ComfyUI s'est arrêté au démarrage (voir compute\\comfyui.log).");
             await Task.Delay(1000);
             if (await UpAsync()) return;
         }
@@ -661,10 +687,10 @@ public sealed class ComfyUi
         try { if (_process is { HasExited: false }) _process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
     }
 
-    private async Task<string> UploadAsync(string path, string name)
+    private async Task<string> UploadAsync(byte[] png, string name)
     {
         using var form = new MultipartFormDataContent();
-        var content = new ByteArrayContent(await File.ReadAllBytesAsync(path));
+        var content = new ByteArrayContent(png);
         content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
         form.Add(content, "image", name);
         form.Add(new StringContent("true"), "overwrite");
@@ -674,15 +700,65 @@ public sealed class ComfyUi
         return doc.RootElement.GetProperty("name").GetString()!;
     }
 
-    private async Task<(string File, string Subfolder)> QueueAndWaitAsync(JsonObject graph)
+    /// <summary>How a result comes back: saved in ComfyUI's output (hub jobs), over the websocket, or as a preview.</summary>
+    private enum Output { Saved, Socket, Preview }
+
+    /// <summary>The way that leaves nothing on disk when this ComfyUI can (its SaveImageWebsocket node), else a preview
+    /// (a file in ComfyUI's temp folder, read then deleted at once).</summary>
+    private async Task<Output> QuietOutputAsync()
     {
-        var body = new JsonObject { ["prompt"] = graph }.ToJsonString();
-        using var queued = await _http.PostAsync("/prompt", new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+        try
+        {
+            using var doc = JsonDocument.Parse(await _http.GetStringAsync("/object_info/SaveImageWebsocket"));
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("SaveImageWebsocket", out _) ? Output.Socket : Output.Preview;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException) { return Output.Preview; }
+    }
+
+    /// <summary>Runs a graph (its output node "99") and returns the picture it made (PNG bytes).</summary>
+    private async Task<byte[]> RunGraphAsync(JsonObject graph, Output output, List<string> produced, List<string> prompts)
+    {
+        if (output != Output.Saved)
+        {
+            // The same picture, sent another way: never written to ComfyUI's output folder.
+            var images = ((JsonObject)graph["99"]!["inputs"]!)["images"]!.DeepClone();
+            graph["99"] = new JsonObject
+            {
+                ["class_type"] = output == Output.Socket ? "SaveImageWebsocket" : "PreviewImage",
+                ["inputs"] = new JsonObject { ["images"] = images },
+            };
+        }
+        if (output == Output.Socket) return await OverSocketAsync(graph, prompts);
+
+        var id = await QueueAsync(graph, null);
+        prompts.Add(id);
+        var (file, subfolder, type) = await WaitAsync(id);
+        var dir = Dir;
+        string? full = dir is null ? null : Path.Combine(dir, "ComfyUI", type == "temp" ? "temp" : "output", subfolder, file);
+        if (full is not null) produced.Add(full);
+        try
+        {
+            return await _http.GetByteArrayAsync($"/view?filename={Uri.EscapeDataString(file)}&subfolder={Uri.EscapeDataString(subfolder)}&type={Uri.EscapeDataString(type)}");
+        }
+        finally
+        {
+            if (output == Output.Preview && full is not null) TryDelete(full); // read: gone at once
+        }
+    }
+
+    private async Task<string> QueueAsync(JsonObject graph, string? clientId)
+    {
+        var request = new JsonObject { ["prompt"] = graph };
+        if (clientId is not null) request["client_id"] = clientId;
+        using var queued = await _http.PostAsync("/prompt", new StringContent(request.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
         var answer = await queued.Content.ReadAsStringAsync();
         if (!queued.IsSuccessStatusCode) throw new InvalidOperationException("ComfyUI a refusé le travail : " + Shorten(answer));
-        string id;
-        using (var doc = JsonDocument.Parse(answer)) id = doc.RootElement.GetProperty("prompt_id").GetString()!;
+        using var doc = JsonDocument.Parse(answer);
+        return doc.RootElement.GetProperty("prompt_id").GetString()!;
+    }
 
+    private async Task<(string File, string Subfolder, string Type)> WaitAsync(string id)
+    {
         var started = DateTime.UtcNow;
         while (DateTime.UtcNow - started < TimeSpan.FromMinutes(20))
         {
@@ -696,10 +772,98 @@ public sealed class ComfyUi
                 && save.TryGetProperty("images", out var images) && images.GetArrayLength() > 0)
             {
                 var image = images[0];
-                return (image.GetProperty("filename").GetString()!, image.TryGetProperty("subfolder", out var sub) ? sub.GetString() ?? "" : "");
+                string Text(string key, string fallback) => image.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : fallback;
+                return (Text("filename", ""), Text("subfolder", ""), Text("type", "output"));
             }
         }
         throw new InvalidOperationException("ComfyUI n'a pas fini en 20 minutes.");
+    }
+
+    /// <summary>
+    /// Runs a graph whose output is SaveImageWebsocket: the picture comes as a binary message of the websocket while
+    /// that node runs (a PNG after a small header), never as a file.
+    /// </summary>
+    private async Task<byte[]> OverSocketAsync(JsonObject graph, List<string> prompts)
+    {
+        var clientId = Guid.NewGuid().ToString("N");
+        using var socket = new System.Net.WebSockets.ClientWebSocket();
+        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(20));
+        await socket.ConnectAsync(new Uri($"ws://127.0.0.1:8188/ws?clientId={clientId}"), limit.Token);
+        var id = await QueueAsync(graph, clientId);
+        prompts.Add(id);
+        string? running = null;
+        byte[]? picture = null;
+        var buffer = new byte[64 * 1024];
+        try
+        {
+            while (true)
+            {
+                using var message = new MemoryStream();
+                System.Net.WebSockets.WebSocketReceiveResult received;
+                do
+                {
+                    received = await socket.ReceiveAsync(buffer, limit.Token);
+                    if (received.MessageType == System.Net.WebSockets.WebSocketMessageType.Close) throw new InvalidOperationException("ComfyUI a fermé la connexion.");
+                    message.Write(buffer, 0, received.Count);
+                } while (!received.EndOfMessage);
+
+                if (received.MessageType == System.Net.WebSockets.WebSocketMessageType.Binary)
+                {
+                    // Previews of the sampler may come too (JPEG): only a PNG sent while the output node runs is the result.
+                    if (running == "99" && PngIn(message.GetBuffer(), (int)message.Length) is { } png) picture = png;
+                    continue;
+                }
+                using var doc = JsonDocument.Parse(message.ToArray());
+                var root = doc.RootElement;
+                var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
+                var data = root.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object ? d : default;
+                var prompt = data.ValueKind == JsonValueKind.Object && data.TryGetProperty("prompt_id", out var p) ? p.GetString() : null;
+                if (prompt != id) continue;
+                switch (type)
+                {
+                    case "executing":
+                        running = data.TryGetProperty("node", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+                        if (running is null) return picture ?? throw new InvalidOperationException("ComfyUI n'a rien renvoyé.");
+                        break;
+                    case "execution_success":
+                        return picture ?? throw new InvalidOperationException("ComfyUI n'a rien renvoyé.");
+                    case "execution_error":
+                        string Text(string key) => data.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+                        throw new InvalidOperationException("ComfyUI a échoué : " + Shorten($"{Text("node_type")} : {Text("exception_type")} {Text("exception_message")}".Trim()));
+                    case "execution_interrupted":
+                        throw new InvalidOperationException("ComfyUI a interrompu le travail.");
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw new InvalidOperationException("ComfyUI n'a pas fini en 20 minutes.");
+        }
+        finally
+        {
+            try { if (socket.State == System.Net.WebSockets.WebSocketState.Open) await socket.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, null, CancellationToken.None); }
+            catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or InvalidOperationException) { }
+        }
+    }
+
+    /// <summary>The PNG inside a binary message of ComfyUI (after its header of a few bytes), or null.</summary>
+    private static byte[]? PngIn(byte[] message, int length)
+    {
+        ReadOnlySpan<byte> signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        var at = message.AsSpan(0, Math.Min(length, 64 * 1024)).IndexOf(signature);
+        return at < 0 ? null : message.AsSpan(at, length - at).ToArray();
+    }
+
+    /// <summary>Takes these prompts (their graphs: the sentence, the file names) out of ComfyUI's history.</summary>
+    private async Task ForgetAsync(List<string> prompts)
+    {
+        if (prompts.Count == 0) return;
+        try
+        {
+            var body = new JsonObject { ["delete"] = new JsonArray(prompts.Select(p => (JsonNode)p).ToArray()) }.ToJsonString();
+            using var r = await _http.PostAsync("/history", new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { /* ComfyUI gone: its history went with it */ }
     }
 
     /// <summary>The error ComfyUI reported, readable: the step and its message (else the raw status, shortened).</summary>
@@ -718,13 +882,13 @@ public sealed class ComfyUi
 
     private static string Shorten(string s) => s.Length > 300 ? s[..300] + "…" : s;
 
-    // The files a job left in ComfyUI's folders: the upload and the result are deleted (they live on the hub).
+    // The files a job left in ComfyUI's folders (full paths of the results): the upload and the results are deleted.
     private void Cleanup(List<string> uploaded, List<string> produced)
     {
         var dir = Dir;
         if (dir is null) return;
         foreach (var name in uploaded) TryDelete(Path.Combine(dir, @"ComfyUI\input", name));
-        foreach (var name in produced) TryDelete(Path.Combine(dir, @"ComfyUI\output", name));
+        foreach (var full in produced) TryDelete(full);
     }
 
     private static void TryDelete(string path)

@@ -474,6 +474,38 @@ try
     Check(videoGone.Removed >= 1 && !DataFiles.Exists(videoFull), "video: deleted, on the hub too");
     try { Directory.Delete(videoDir, true); } catch (IOException) { }
 
+    // Requests for work left in the store by one device for another (SealedJobs): sealed, listed apart from the files.
+    var jobMarker = "zz-job-sentence-" + Guid.NewGuid().ToString("N");
+    var job = new SealedJob(SealedJobs.NewId(), "edit", "Photo", "sync-1", @"media\archive\x.jpg", jobMarker, MaskText: "le ciel", Erase: true,
+        Engine: "kontext", Mask: Convert.ToBase64String(new byte[] { 1, 2, 3 }), AddedAt: "2026-11-29T10:00:00", Device: "smoke");
+    var jobName = SealedJobs.NameOf(key.CacheKeys, job.Id);
+    var jobBytes = SealedJobs.Seal(key.CacheKeys, job);
+    Check(SealedJobs.Open(key.CacheKeys, jobName, jobBytes) == job && !Contains(jobBytes, Encoding.UTF8.GetBytes(jobMarker)), "jobs: sealed round trip, nothing readable");
+    Check(SealedJobs.Open(key.CacheKeys, SealedJobs.NameOf(key.CacheKeys, SealedJobs.NewId()), jobBytes) is null, "jobs: refused under another name");
+    Check(SealedJobs.Open(ProfileSlotKey.Derive("another passphrase").CacheKeys, jobName, jobBytes) is null, "jobs: refused with another slot's keys");
+    await SealedJobs.PutAsync(cache, job);
+    var listedJobs = await SealedJobs.ListAsync(cache);
+    Check(listedJobs.Count == 1 && listedJobs[0].Name == jobName && listedJobs[0].Job.Prompt == jobMarker && listedJobs[0].Job.Mask == job.Mask,
+        "jobs: put in the store, listed and opened by another client of the same slot");
+    var jobPass = await SlotObjects.RunPassAsync();
+    int JobRows()
+    {
+        using var jc = new SqliteConnectionFactory().CreateOpenConnection();
+        using var cmd = jc.CreateCommand();
+        cmd.CommandText = "SELECT (SELECT COUNT(*) FROM slot_object WHERE path LIKE 'jobs/%') + (SELECT COUNT(*) FROM file_index WHERE path LIKE 'jobs/%')";
+        return Convert.ToInt32(cmd.ExecuteScalar());
+    }
+    Check(jobPass.Error is null && JobRows() == 0, "jobs: not taken for files of the catalogue by a pass");
+    Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    var hubFilesWithJob = Directory.EnumerateFiles(hubDir, "*", SearchOption.AllDirectories)
+        .Select(f => { using var st = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); var b = new byte[st.Length]; st.ReadExactly(b); return b; }).ToList();
+    Check(hubFilesWithJob.All(b => !Contains(b, Encoding.UTF8.GetBytes(jobMarker)) && !Contains(b, Encoding.UTF8.GetBytes("jobs/")) && !Contains(b, Encoding.UTF8.GetBytes("sync-1"))),
+        "jobs: no sentence, label nor row id in the hub's files");
+    await SealedJobs.PutAsync(cache, job with { Error = "pas de ComfyUI" });
+    Check((await SealedJobs.ListAsync(cache)).Single().Job.Error == "pas de ComfyUI", "jobs: written back with an error for the device that asked");
+    await cache.DeleteAsync(jobName);
+    Check((await SealedJobs.ListAsync(cache)).Count == 0, "jobs: deleted once done");
+
     // Hub unreachable: no file on disk, a quick failure (callers show a placeholder).
     await hubApp.StopAsync();
     SlotObjects.ClearMemory();
