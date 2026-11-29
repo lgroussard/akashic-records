@@ -55,6 +55,7 @@ import org.json.JSONObject
 private val kinds = listOf(
     Triple("music", "Musique", Color(0xFF3B82F6)),
     Triple("photos", "Photos des Archives", Color(0xFFF472B6)),
+    Triple("videos", "Vidéos", Color(0xFFEF4444)),
     Triple("books", "Livres", Color(0xFFF59E0B)),
     Triple("references", "Références", Color(0xFF8B5CF6)),
     Triple("other", "Autres images", Color(0xFF14B8A6)),
