@@ -1294,5 +1294,205 @@ await Scenario("21. Retrait immediat : une ligne, ce qui va avec, ses fichiers, 
     Check(blobs.Exists(b) && blobs.Exists(keep) && later.Brake is null, "le menage suivant garde ce qui reste");
 });
 
+// ------------------------------------------------------------------------------------------
+// Keyed cache stores (ComputeCache.cs): a profile slot's rows and files, sealed by the devices.
+
+static byte[] TestMaster(byte seed) => Enumerable.Range(0, 32).Select(i => (byte)(seed + i * 7)).ToArray();
+
+static string NewSlotDb(string dir, string name)
+{
+    var path = Path.Combine(dir, name + ".db");
+    using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}");
+    c.Open();
+    using var cmd = c.CreateCommand();
+    cmd.CommandText = "CREATE TABLE Recipe(Id INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT NOT NULL, Notes TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL);";
+    cmd.ExecuteNonQuery();
+    return path;
+}
+
+static void SlotSql(string db, string sql)
+{
+    using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db}");
+    c.Open();
+    using var cmd = c.CreateCommand();
+    cmd.CommandText = sql;
+    cmd.ExecuteNonQuery();
+}
+
+static string? SlotScalar(string db, string sql)
+{
+    using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db}");
+    c.Open();
+    using var cmd = c.CreateCommand();
+    cmd.CommandText = sql;
+    return cmd.ExecuteScalar()?.ToString();
+}
+
+static bool AnyFileContains(string dir, params string[] needles)
+{
+    foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+    {
+        byte[] bytes;
+        try { using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); bytes = new byte[s.Length]; s.ReadExactly(bytes); }
+        catch (IOException) { continue; }
+        foreach (var n in needles)
+        {
+            if (bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(n)) >= 0) return true;
+            if (bytes.AsSpan().IndexOf(Encoding.Unicode.GetBytes(n)) >= 0) return true;
+        }
+    }
+    return false;
+}
+
+await Scenario("22. Stockage cle : deux appareils echangent lignes et fichiers, le hub ne lit rien", async hub =>
+{
+    var pc = await hub.Device("pc");
+    var phone = await hub.Device("phone");
+    var keys = AkashicRecords.Sync.CacheKeys.FromMaster(TestMaster(3));
+    var work = Path.Combine(Path.GetTempPath(), "akashic-slot-smoke-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(work);
+    try
+    {
+        var dbPc = NewSlotDb(work, "pc");
+        var dbPhone = NewSlotDb(work, "phone");
+        var tables = new[] { new AkashicRecords.Sync.SyncTable("Recipe", "Recipe") { MatchColumns = ["CreatedAt"] } };
+        using var cpc = new AkashicRecords.Sync.CacheClient(hub.Address.ToString(), pc.Token, keys, "pc");
+        using var cphone = new AkashicRecords.Sync.CacheClient(hub.Address.ToString(), phone.Token, keys, "phone");
+        async Task Run(string db, AkashicRecords.Sync.CacheClient c) => await new AkashicRecords.Sync.SyncEngine(db, c, tables).RunAsync();
+
+        SlotSql(dbPc, "INSERT INTO Recipe(Title, Notes, CreatedAt) VALUES ('Marqueur-titre-91c4', 'note-a', '2026-11-29T10:00:00')");
+        await Run(dbPc, cpc);
+        await Run(dbPhone, cphone);
+        Check(SlotScalar(dbPhone, "SELECT Title || '|' || Notes FROM Recipe") == "Marqueur-titre-91c4|note-a", "le telephone recoit la ligne creee sur le PC");
+
+        // Both edit a different field of the same row: merged field by field, on the devices.
+        SlotSql(dbPc, "UPDATE Recipe SET Title = 'Marqueur-titre-pc'");
+        SlotSql(dbPhone, "UPDATE Recipe SET Notes = 'note-telephone'");
+        await Run(dbPc, cpc);
+        await Run(dbPhone, cphone);
+        await Run(dbPc, cpc);
+        Check(SlotScalar(dbPc, "SELECT Title || '|' || Notes FROM Recipe") == "Marqueur-titre-pc|note-telephone"
+              && SlotScalar(dbPhone, "SELECT Title || '|' || Notes FROM Recipe") == "Marqueur-titre-pc|note-telephone",
+            "deux modifications de champs differents : fusionnees champ par champ des deux cotes");
+
+        SlotSql(dbPhone, "INSERT INTO Recipe(Title, CreatedAt) VALUES ('Deuxieme', '2026-11-29T11:00:00')");
+        await Run(dbPhone, cphone);
+        SlotSql(dbPc, "DELETE FROM Recipe WHERE Title = 'Marqueur-titre-pc'");
+        await Run(dbPc, cpc);
+        await Run(dbPhone, cphone);
+        Check(SlotScalar(dbPhone, "SELECT group_concat(Title) FROM Recipe") == "Deuxieme" && SlotScalar(dbPc, "SELECT group_concat(Title) FROM Recipe") == "Deuxieme",
+            "une suppression et un ajout passent d'un appareil a l'autre");
+
+        // Files: sealed by the device (as SlotFile does), only the hub keeps them.
+        var plain = Encoding.UTF8.GetBytes("Marqueur-contenu-5d2e " + new string('x', 5000));
+        var content = Encoding.UTF8.GetBytes(keys.Seal(plain, "test"));
+        var name = keys.Keyed("media/archive/marqueur-chemin.jpg");
+        var put = await cpc.PutAsync(name, content, "media/archive/marqueur-chemin.jpg");
+        var head = await cphone.HeadAsync(name);
+        Check(head is { } h && h.Size == content.Length && h.Hash == AkashicRecords.Sync.CacheClient.Sha256(content) && put.Hash == h.Hash,
+            "objet depose : le hub donne sa taille et son empreinte (verification avant d'effacer la copie locale)");
+        var listed = await cphone.ListAsync();
+        Check(listed.Count == 1 && listed[0].Label == "media/archive/marqueur-chemin.jpg", "l'autre appareil liste l'objet et relit son etiquette");
+        var got = await cphone.GetAsync(name);
+        Check(got is not null && got.SequenceEqual(content) && keys.Open(Encoding.UTF8.GetString(got), "test").SequenceEqual(plain),
+            "l'autre appareil le lit et le dechiffre");
+        using (var ranged = new HttpRequestMessage(HttpMethod.Get, $"/compute/cache/objects/{name}"))
+        {
+            ranged.Headers.Range = new RangeHeaderValue(10, 19);
+            ranged.Headers.Add("X-Cache-Id", keys.StoreId);
+            ranged.Headers.Add("X-Cache-Key", keys.Proof);
+            var resp = await phone.Http.SendAsync(ranged);
+            var part = await resp.Content.ReadAsByteArrayAsync();
+            Check(resp.StatusCode == HttpStatusCode.PartialContent && part.SequenceEqual(content.Skip(10).Take(10)), "lecture d'une plage (206)");
+        }
+
+        var folder = hub.Get<ComputeCache>().Folder(keys.StoreId);
+        Check(Directory.Exists(folder) && folder.Replace('\\', '/').Contains("/compute/models/.cache/"), "range dans compute/models/.cache/<id>, hors du depot des fichiers");
+        var blobDir = Path.Combine(hub.DataDir, "blobs");
+        Check(!Directory.EnumerateFiles(blobDir, "*", SearchOption.AllDirectories).Any(f => Path.GetFileName(f) == name), "rien dans blobs/");
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        Check(!AnyFileContains(hub.DataDir, "Marqueur", "marqueur", "Recipe", "note-telephone", "Deuxieme", "media/archive"),
+            "aucun fichier du hub ne contient un titre, un type, un chemin ou un contenu en clair");
+        var log = string.Join("\n", Directory.EnumerateFiles(Path.Combine(hub.DataDir, "logs")).Select(f => File.ReadAllText(f)));
+        Check(!log.Contains(keys.StoreId) && !log.Contains(name) && log.Contains("\tPUT\t/compute/cache/objects\t200"),
+            "journal : ni l'identifiant du stockage ni le nom des objets, seulement la route");
+
+        // Without the proof: refused, nothing changes.
+        var other = AkashicRecords.Sync.CacheKeys.FromMaster(TestMaster(9)).Proof;
+        using var wrong = WithToken(hub, phone.Token);
+        wrong.DefaultRequestHeaders.Add("X-Cache-Id", keys.StoreId);
+        wrong.DefaultRequestHeaders.Add("X-Cache-Key", other);
+        var codes = new[]
+        {
+            (await wrong.GetAsync($"/compute/cache/objects/{name}")).StatusCode,
+            (await wrong.SendAsync(new HttpRequestMessage(HttpMethod.Head, $"/compute/cache/objects/{name}"))).StatusCode,
+            (await wrong.PutAsync($"/compute/cache/objects/{name}", new ByteArrayContent(new byte[] { 1, 2, 3 }))).StatusCode,
+            (await wrong.DeleteAsync($"/compute/cache/objects/{name}")).StatusCode,
+            (await wrong.GetAsync("/compute/cache/objects")).StatusCode,
+            (await wrong.GetAsync("/compute/cache/rows/pull?since=0")).StatusCode,
+            (await wrong.PostAsJsonAsync("/compute/cache/rows/push", new { mutations = Array.Empty<object>() })).StatusCode,
+        };
+        Check(codes.All(c => c == HttpStatusCode.Forbidden), $"mauvaise preuve : tout est refuse (403) ({string.Join(",", codes.Select(c => (int)c))})");
+        Check((await cphone.GetAsync(name))?.SequenceEqual(content) == true, "l'objet est intact apres les essais refuses");
+        using var noToken = hub.Anonymous();
+        noToken.DefaultRequestHeaders.Add("X-Cache-Id", keys.StoreId);
+        noToken.DefaultRequestHeaders.Add("X-Cache-Key", keys.Proof);
+        Check((await noToken.GetAsync($"/compute/cache/objects/{name}")).StatusCode == HttpStatusCode.Unauthorized, "sans jeton d'appareil : 401");
+        Check(hub.Store.Devices().Count == 2, "aucun appareil de plus dans la liste du hub");
+
+        // The hub's own clean-up and lists never see it.
+        var options = hub.Get<HubOptions>();
+        BlobCleaner.Run(options, hub.Store, hub.Get<ComputeStore>(), hub.Get<BlobStore>(), DateTime.UtcNow.AddDays(400));
+        BlobCleaner.Run(options, hub.Store, hub.Get<ComputeStore>(), hub.Get<BlobStore>(), DateTime.UtcNow.AddDays(800));
+        Check(File.Exists(hub.Get<ComputeCache>().ObjectPath(keys.StoreId, name)) && File.Exists(Path.Combine(folder, "i")),
+            "le menage (meme bien plus tard) n'y touche pas");
+        DiskIndex.Run(hub.DataDir, Path.Combine(hub.DataDir, DiskIndex.FileName));
+        var views = new[]
+        {
+            await pc.Http.GetStringAsync("/server/disk?path=" + Uri.EscapeDataString("/" + DiskIndex.DeletedName)),
+            await pc.Http.GetStringAsync("/server/disk?path=" + Uri.EscapeDataString("/blobs")),
+            await pc.Http.GetStringAsync("/server/disk?path=" + Uri.EscapeDataString("/blobs/" + DiskIndex.OutsideName)),
+            await pc.Http.GetStringAsync("/server/deleted"),
+        };
+        Check(views.All(v => !v.Contains(name) && !v.Contains(name[2..]) && !v.Contains(keys.StoreId)),
+            "ni les fichiers non relies, ni le catalogue, ni les fichiers supprimes ne le listent");
+
+        // Delete: only with the proof.
+        await cphone.DeleteAsync(name);
+        Check(await cpc.HeadAsync(name) is null && (await cpc.ListAsync()).Count == 0 && !File.Exists(hub.Get<ComputeCache>().ObjectPath(keys.StoreId, name)),
+            "suppression avec la preuve : l'objet part du disque du hub");
+        Check(hub.Store.HeadSeq() == 0, "le catalogue normal n'a rien recu");
+    }
+    finally
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try { Directory.Delete(work, true); } catch (IOException) { }
+    }
+});
+
+await Scenario("23. Stockages cles separes : deux cles, deux stockages, rien ne se melange", async hub =>
+{
+    var pc = await hub.Device("pc");
+    var a = AkashicRecords.Sync.CacheKeys.FromMaster(TestMaster(3));
+    var b = AkashicRecords.Sync.CacheKeys.FromMaster(TestMaster(4));
+    using var ca = new AkashicRecords.Sync.CacheClient(hub.Address.ToString(), pc.Token, a, "pc");
+    using var cb = new AkashicRecords.Sync.CacheClient(hub.Address.ToString(), pc.Token, b, "pc");
+    var name = a.Keyed("x");
+    await ca.PutAsync(name, new byte[] { 1, 2, 3 }, "a");
+    JsonElement Row(string title) => JsonDocument.Parse("{\"Title\":\"" + title + "\"}").RootElement;
+    await ca.PushAsync([new AkashicRecords.Sync.HubMutation("m1", "Recipe", "s1", 0, Row("t"), false)]);
+    Check(a.StoreId != b.StoreId && (await cb.ListAsync()).Count == 0 && await cb.GetAsync(name) is null, "l'autre stockage ne voit pas l'objet");
+    Check((await cb.PullAsync(0, 100)).Rows.Count == 0, "ni les lignes");
+    var own = await ca.PullAsync(0, 100);
+    Check(own.Rows.Count == 1 && own.Rows[0].EntityType == "Recipe" && own.Rows[0].EntityId == "s1" && own.Rows[0].DeviceId == "pc"
+          && own.Rows[0].Payload!.Value.GetProperty("Title").GetString() == "t", "le sien relit type, id et contenu dechiffres");
+    var again = await ca.PushAsync([new AkashicRecords.Sync.HubMutation("m1", "Recipe", "s1", 0, Row("t"), false)]);
+    Check(again.Results[0].Status == "duplicate", "renvoi de la meme mutation : doublon");
+    var stale = await ca.PushAsync([new AkashicRecords.Sync.HubMutation("m2", "Recipe", "s1", 0, Row("u"), false)]);
+    Check(stale.Results[0].Status == "conflict" && stale.Results[0].Current?.Payload?.GetProperty("Title").GetString() == "t",
+        "base perimee : conflit, avec l'etat courant dechiffre");
+});
+
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

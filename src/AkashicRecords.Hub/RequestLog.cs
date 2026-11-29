@@ -29,7 +29,7 @@ public sealed class RequestLog
             ctx.Connection.RemoteIpAddress?.ToString() ?? "-",
             ctx.Items[HubApp.DeviceItem] as string ?? "-",
             ctx.Request.Method,
-            Clean(ctx.Request.Path + ctx.Request.QueryString),
+            Clean(Shown(ctx.Request.Path.Value ?? "", ctx.Request.QueryString.Value ?? "")),
             ctx.Response.StatusCode,
             elapsedMs + "ms");
         Append(now, line);
@@ -45,6 +45,17 @@ public sealed class RequestLog
                 File.AppendAllText(Path.Combine(_dir, $"hub-{day:yyyy-MM-dd}.log"), line + Environment.NewLine, Encoding.UTF8);
         }
         catch (IOException) { /* a full or locked disk must not fail the request */ }
+    }
+
+    /// <summary>The path as written: the keyed cache's routes (ComputeCache) without the object name nor the query.</summary>
+    internal static string Shown(string path, string query)
+    {
+        const string cache = "/compute/cache/";
+        if (!path.StartsWith(cache, StringComparison.OrdinalIgnoreCase)) return path + query;
+        var rest = path[cache.Length..].ToLowerInvariant();
+        foreach (var known in new[] { "rows/push", "rows/pull", "objects" })
+            if (rest.StartsWith(known, StringComparison.Ordinal)) return cache + known;
+        return cache + "-";
     }
 
     // The path is client-controlled: keep it on one line and bounded.
