@@ -245,6 +245,20 @@ public sealed class CacheClient : IRowTransport, IDisposable
         await Ensure(resp, ct);
     }
 
+    /// <summary>Asks the hub, within a few seconds, whether this store was removed. False for anything else: a store
+    /// not created yet, a hub that cannot be reached (nothing is concluded then).</summary>
+    public async Task<bool> IsRemovedAsync(CancellationToken ct = default)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            using var resp = await _http.GetAsync("compute/cache/objects?limit=1", cts.Token);
+            return resp.StatusCode == HttpStatusCode.Gone;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return false; }
+    }
+
     /// <summary>True when the hub said this store was removed (from another device, or earlier from this one).</summary>
     public static bool IsGone(Exception ex) => ex is HubException { Status: HttpStatusCode.Gone };
 
