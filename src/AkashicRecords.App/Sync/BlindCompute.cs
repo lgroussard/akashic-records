@@ -132,7 +132,7 @@ public sealed class BlindCompute
         {
             var versions = await ComfyUi.Instance.RunAsync(new ComfyUi.EditInput(
                 kind, picture, (string?)json["prompt"], Png(json["mask"]), (string?)json["mask_text"],
-                (bool?)json["erase"] ?? false, 1, (string?)json["engine"] ?? "kontext", Png(json["hide"])), null);
+                (bool?)json["erase"] ?? false, 1, (string?)json["engine"] ?? "kontext", Png(json["hide"]), (bool?)json["keep_colors"] ?? false), null);
             try { return await Task.Run(() => SlotCompute.Jpeg(versions[0])); }
             finally { foreach (var v in versions) CryptographicOperations.ZeroMemory(v); }
         }

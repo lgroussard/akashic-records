@@ -342,7 +342,7 @@ public sealed class ComputeService
     /// with ComfyUI; once done, the hub makes the result an edit of the same row. Throws HubException for the user.
     /// </summary>
     public async Task<HubComputeJob> RequestEditAsync(string table, long localId, string kind, string? prompt, byte[]? maskPng, string? maskText, bool erase,
-        int tries = 1, string engine = "kontext", byte[]? hidePng = null)
+        int tries = 1, string engine = "kontext", byte[]? hidePng = null, bool keepColors = false)
     {
         if (!InPlaceKinds.Contains(table)) throw new HubException("Ce type d'image ne peut pas être modifié par l'IA.");
         var s = SyncService.Instance.Settings;
@@ -356,7 +356,7 @@ public sealed class ComputeService
         using var hub = new HubClient(s.HubUrl, s.Token);
         var maskHash = await SendMaskAsync(hub, maskPng);
         var hideHash = await SendMaskAsync(hub, hidePng);
-        return await hub.AddComputeEditAsync(table, syncId, kind, prompt, maskHash, maskText, erase, tries, engine, hideHash);
+        return await hub.AddComputeEditAsync(table, syncId, kind, prompt, maskHash, maskText, erase, tries, engine, hideHash, keepColors);
     }
 
     // A mask PNG sent to the hub as a blob (once); its hash, or null without a mask.

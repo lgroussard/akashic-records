@@ -185,7 +185,7 @@ object HubCompute {
      */
     suspend fun requestEdit(
         context: Context, table: String, localId: Long, kind: String, prompt: String?, mask: Bitmap?, maskText: String?, erase: Boolean,
-        tries: Int = 1, engine: String = "kontext", hide: Bitmap? = null,
+        tries: Int = 1, engine: String = "kontext", hide: Bitmap? = null, keepColors: Boolean = false,
     ): String? = withContext(Dispatchers.IO) {
         if (table !in inPlaceKinds) return@withContext "Ce type d'image ne peut pas être modifié par l'IA."
         val hub = hub(context) ?: return@withContext "Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation)."
@@ -208,7 +208,7 @@ object HubCompute {
                     temp.delete()
                 }
             }
-            hub.addComputeEdit(table, syncId, kind, prompt, send(mask), maskText, erase, tries, engine, send(hide))
+            hub.addComputeEdit(table, syncId, kind, prompt, send(mask), maskText, erase, tries, engine, send(hide), keepColors)
             refresh(context)
             null
         } catch (e: Exception) {

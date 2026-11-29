@@ -53,7 +53,7 @@ public sealed class SlotCompute
                 try
                 {
                     return await ComfyUi.Instance.RunAsync(
-                        new ComfyUi.EditInput(ai.Kind, picture, ai.Prompt, ai.MaskPng, ai.MaskText, ai.Erase, ai.Tries, ai.Engine, ai.HidePng), null);
+                        new ComfyUi.EditInput(ai.Kind, picture, ai.Prompt, ai.MaskPng, ai.MaskText, ai.Erase, ai.Tries, ai.Engine, ai.HidePng, ai.KeepColors), null);
                 }
                 finally { CryptographicOperations.ZeroMemory(picture); }
             });

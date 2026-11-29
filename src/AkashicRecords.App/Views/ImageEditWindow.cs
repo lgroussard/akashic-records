@@ -43,6 +43,9 @@ public sealed class ImageEditWindow : Window
     /// <summary>What to ask the AI, when the window was closed with « Envoyer à l'IA » or « Restaurer ».</summary>
     public ImageAiRequest? AiResult { get; private set; }
 
+    /// <summary>« Rattraper les couleurs » was chosen (an edited picture only): see ImageEditing.FixColors.</summary>
+    public bool FixColorsRequested { get; private set; }
+
     // The AI zone and the parts hidden from the AI: brush strokes in preview pixels (only on the unturned picture: the
     // masks match the stored picture).
     private readonly List<(List<Point> Points, double Size, bool Hide)> _strokes = new();
@@ -72,6 +75,7 @@ public sealed class ImageEditWindow : Window
     private readonly TextBox _prompt = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 60, Margin = new Thickness(0, 0, 0, 8) };
     private readonly TextBox _maskText = new() { Margin = new Thickness(0, 0, 0, 8) };
     private readonly CheckBox _erase = new() { Content = "Effacer d'abord ce qu'il y a dans la zone", Margin = new Thickness(0, 0, 0, 10) };
+    private readonly CheckBox _keepColors = new() { Content = "Garder les couleurs de l'IA", Margin = new Thickness(0, 0, 0, 10) };
     private readonly ComboBox _tries = new() { Width = 70, Margin = new Thickness(8, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly ComboBox _engine = new() { Width = 170, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly Canvas _paint = new() { IsHitTestVisible = false };
@@ -147,6 +151,12 @@ public sealed class ImageEditWindow : Window
                 Text = "Cette image est déjà une version modifiée : l'original reste disponible avec « " + ImageEditing.RevertLabel + " ».",
                 TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextFaintBrush"), FontSize = 11, Margin = new Thickness(0, 8, 0, 0),
             });
+            var fixColors = SideButton(ImageEditing.FixColorsLabel, () => { FixColorsRequested = true; DialogResult = true; });
+            fixColors.HorizontalAlignment = HorizontalAlignment.Left;
+            fixColors.Margin = new Thickness(0, 8, 0, 0);
+            fixColors.ToolTip = "Pour une image modifiée plusieurs fois par l'IA : ce qui n'a pas changé depuis l'original reprend ses pixels, " +
+                "et le voile de couleur ajouté au fil des modifications est retiré. « " + ImageEditing.UndoLabel + " » revient en arrière.";
+            panel.Children.Add(fixColors);
         }
 
         if (aiAvailable) AddAiPart(panel);
@@ -527,6 +537,9 @@ public sealed class ImageEditWindow : Window
         panel.Children.Add(_maskText);
         _erase.ToolTip = "Coché : ce qui est dans la zone disparaît d'abord (pour remplacer un objet). Décoché : la zone dit seulement où placer le nouvel objet.";
         panel.Children.Add(_erase);
+        _keepColors.ToolTip = "Décoché (conseillé) : après l'IA, ce qu'elle n'a pas changé reprend les pixels d'origine et le voile de couleur qu'elle ajoute est retiré. " +
+            "Coché : le résultat de l'IA tel quel, pour une demande qui change les couleurs exprès (« la nuit », « en noir et blanc »).";
+        panel.Children.Add(_keepColors);
 
         // How many versions (they wait in the computing window, where one is kept), and which engine.
         foreach (var n in new[] { 1, 2, 4 }) _tries.Items.Add(new ComboBoxItem { Content = n.ToString(), Tag = n });
@@ -590,7 +603,7 @@ public sealed class ImageEditWindow : Window
             return;
         }
         AiResult = new ImageAiRequest("edit", prompt, zone ? RenderMask(hide: false) : null, maskText, _erase.IsChecked == true, Tries(), engine,
-            hidden ? RenderMask(hide: true) : null);
+            hidden ? RenderMask(hide: true) : null, _keepColors.IsChecked == true);
         DialogResult = true;
     }
 
@@ -651,4 +664,4 @@ public sealed class ImageEditWindow : Window
 /// words naming the zone; Erase = empty the zone first; HidePng = white where the picture is hidden from the AI, restored
 /// as it was in the result) or "restore".</summary>
 public sealed record ImageAiRequest(string Kind, string? Prompt, byte[]? MaskPng, string? MaskText, bool Erase, int Tries = 1, string Engine = "kontext",
-    byte[]? HidePng = null);
+    byte[]? HidePng = null, bool KeepColors = false);

@@ -132,7 +132,7 @@ public static class ComputeRoutes
     /// "sdxl" (RealVisXL, with a zone only) or "qwen" (Qwen-Image 2.1 Turbo, on trial). HideHash: a PNG blob, white where the picture is hidden from the AI
     /// (restored as it was in the result).</summary>
     public sealed record FromRequest(string? EntityType, string? EntityId, string? Kind = null, string? Prompt = null,
-        string? MaskHash = null, string? MaskText = null, bool? Erase = null, int? Tries = null, string? Engine = null, string? HideHash = null);
+        string? MaskHash = null, string? MaskText = null, bool? Erase = null, int? Tries = null, string? Engine = null, string? HideHash = null, bool? KeepColors = null);
 
     public const string KindEdit = "edit";
     public const string KindRestore = "restore";
@@ -220,7 +220,7 @@ public static class ComputeRoutes
                     parameters = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object?>
                     {
                         ["prompt"] = prompt, ["mask_hash"] = mask, ["mask_text"] = maskText, ["erase"] = req.Erase == true,
-                        ["tries"] = Math.Clamp(req.Tries ?? 1, 1, 4), ["engine"] = engine, ["hide_hash"] = hide,
+                        ["tries"] = Math.Clamp(req.Tries ?? 1, 1, 4), ["engine"] = engine, ["hide_hash"] = hide, ["keep_colors"] = req.KeepColors == true,
                     });
                 }
                 else if (req.Tries is > 1)

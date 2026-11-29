@@ -128,6 +128,8 @@ fun ImageEditor(
     var prompt by remember { mutableStateOf("") }
     var zoneWords by remember { mutableStateOf("") }
     var eraseFirst by remember { mutableStateOf(false) }
+    // Off (the default): the PC puts the picture's own pixels back where the AI changed nothing and removes its colour cast.
+    var keepColors by remember { mutableStateOf(false) }
     var brushing by remember { mutableIntStateOf(0) } // 0 off, 1 the zone, 2 what to hide from the AI
     val painting = brushing != 0
     var brush by remember { mutableFloatStateOf(0.06f) }
@@ -217,6 +219,7 @@ fun ImageEditor(
                     context, kind, table, id.toLong(), if (kind == "edit") prompt.trim() else null,
                     if (kind == "edit") zoneMask() else null, zoneWords.trim().ifEmpty { null }.takeIf { kind == "edit" }, eraseFirst && kind == "edit",
                     if (kind == "edit") engine else "kontext", if (kind == "edit") zoneMask(hide = true) else null,
+                    keepColors = keepColors && kind == "edit",
                 )
                 busy = false
                 message = failure ?: "Envoyée au PC : l'image modifiée arrivera dans quelques minutes, dès qu'Akashic y tourne (Revenir à l'original restera possible)."
@@ -226,10 +229,30 @@ fun ImageEditor(
                 context, table, id.toLong(), kind, if (kind == "edit") prompt.trim() else null,
                 if (kind == "edit") zoneMask() else null, zoneWords.trim().ifEmpty { null }.takeIf { kind == "edit" }, eraseFirst && kind == "edit",
                 tries, if (kind == "edit") engine else "kontext", if (kind == "edit") zoneMask(hide = true) else null,
+                keepColors = keepColors && kind == "edit",
             )
             busy = false
             message = failure ?: if (tries > 1) "Envoyée : $tries versions à choisir d'ici quelques minutes dans Plus → Agrandir et IA."
                 else "Envoyée : l'image modifiée arrivera d'ici quelques minutes (Revenir à l'original restera possible)."
+        }
+    }
+
+    // « Rattraper les couleurs »: for a picture edited by the AI before the PC corrected every edit (EditColorFix).
+    fun fixColors() {
+        busy = true
+        message = "Comparaison avec l'original…"
+        scope.launch {
+            val outcome = runCatching { EditColorFix.run(context, currentPath) }
+                .getOrElse { EditColorFix.Outcome(null, "Échec : ${it.message ?: it.javaClass.simpleName}") }
+            val saved = outcome.saved
+            if (saved == null) {
+                message = outcome.why
+                busy = false
+                return@launch
+            }
+            ImageEdits.apply(context, table, id, saved)
+            onChanged(saved.path)
+            onClose()
         }
     }
 
@@ -508,6 +531,9 @@ fun ImageEditor(
                     TextButton(enabled = !busy, onClick = { engine = when (engine) { "kontext" -> "sdxl"; "sdxl" -> "qwen"; else -> "kontext" } }) {
                         Text(when (engine) { "sdxl" -> "Moteur : RealVisXL (zone)"; "qwen" -> "Moteur : Qwen Image 2.1"; else -> "Moteur : FLUX Kontext" })
                     }
+                    TextButton(enabled = !busy, onClick = { keepColors = !keepColors }) {
+                        Text(if (keepColors) "Couleurs : celles de l'IA" else "Couleurs : corrigées", color = if (keepColors) Palette.Accent else Palette.Text)
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(eraseFirst, { eraseFirst = it }, enabled = !busy, colors = CheckboxDefaults.colors(checkedColor = Palette.Accent))
@@ -536,6 +562,10 @@ fun ImageEditor(
                     if (ImageEdits.hasPreviousStep(currentPath)) TextButton(enabled = !busy, onClick = { undo() }) { Text("Étape précédente") }
                     TextButton(enabled = !busy, onClick = { revert() }) { Text("Revenir à l'original") }
                     TextButton(enabled = !busy, onClick = { confirmFinal = true }) { Text("Rendre définitif") }
+                }
+                if (edited) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Couleurs abîmées par l'IA ?", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    TextButton(enabled = !busy, onClick = { fixColors() }) { Text("Rattraper les couleurs") }
                 }
             }
         }

@@ -63,7 +63,7 @@ import java.security.SecureRandom
  * name  = keyed("job\n" + id)                       the object's 64-hex name
  * label = "wait/" + id (sent to the box) | "jobs/" + id (older requests, done by the PC opened on the slot)
  * bytes = UTF-8 of seal(UTF-8 JSON, aad = "job\n" + name)
- * JSON  = {"id","kind","table","sync_id","path","prompt","mask_text","erase","engine","mask","hide","added_at","device","error",
+ * JSON  = {"id","kind","table","sync_id","path","prompt","mask_text","erase","engine","mask","hide","keep_colors","added_at","device","error",
  *          "box_name","box_key"}   box_name: the job's name in the box; box_key: base64 of its one-time key
  * ```
  * Older "jobs/" requests are sent to the box the same way at the next pass, once the PC has announced its key.
@@ -117,7 +117,7 @@ object SlotJobs {
      */
     suspend fun request(
         context: Context, kind: String, table: String, localId: Long, prompt: String? = null, mask: Bitmap? = null,
-        maskText: String? = null, erase: Boolean = false, engine: String = "kontext", hide: Bitmap? = null,
+        maskText: String? = null, erase: Boolean = false, engine: String = "kontext", hide: Bitmap? = null, keepColors: Boolean = false,
     ): String? = withContext(Dispatchers.IO) {
         if (table !in setOf("Photo", "JournalPhoto", "RefImage", "CanvasElement")) return@withContext "Ce type d'image ne peut pas être traité."
         val client = SlotSync.client() ?: return@withContext "Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation)."
@@ -136,7 +136,7 @@ object SlotJobs {
             .put("id", id).put("kind", kind).put("table", table).put("sync_id", syncId)
             .put("path", pathOf(context, table, localId) ?: JSONObject.NULL)
             .put("prompt", prompt ?: JSONObject.NULL).put("mask_text", maskText ?: JSONObject.NULL).put("erase", erase)
-            .put("engine", engine).put("mask", png(mask)).put("hide", png(hide))
+            .put("engine", engine).put("mask", png(mask)).put("hide", png(hide)).put("keep_colors", keepColors)
             .put("added_at", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date()))
             .put("device", "Téléphone ${Build.MODEL}").put("error", JSONObject.NULL)
         try {
@@ -161,7 +161,7 @@ object SlotJobs {
         val file = MediaFiles.resolve(context, path) ?: return "Cette image n'existe plus."
         val picture = try { DataFiles.readBytes(file) } catch (e: java.io.IOException) { return "L'image n'est pas lisible pour l'instant (serveur injoignable ?)." }
         val request = JSONObject().put("kind", kind)
-        for (k in listOf("prompt", "mask_text", "erase", "engine", "mask", "hide")) request.put(k, job.opt(k) ?: JSONObject.NULL)
+        for (k in listOf("prompt", "mask_text", "erase", "engine", "mask", "hide", "keep_colors")) request.put(k, job.opt(k) ?: JSONObject.NULL)
         val plain = ComputeBox.pack(request, picture)
         picture.fill(0)
         val boxName = ComputeBox.newJobName()
