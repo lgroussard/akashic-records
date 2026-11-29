@@ -88,8 +88,16 @@ private val TrashWarn = Color(0xFFF87171)
 private val TrashGood = Color(0xFF34D399)
 private const val RecoveredAlbum = "Récupérées"
 
-/** One item of the system trash. [expires]: when Android removes it for good (epoch seconds, 0 = unknown). */
-internal data class TrashItem(val uri: Uri, val name: String, val video: Boolean, val size: Long, val expires: Long, val folder: String)
+/**
+ * One item of a trash. [expires]: when it is removed for good (epoch seconds, 0 = unknown). [file]: set for an item
+ * found on the disk rather than through Android's MediaStore (a file another app trashed, or a gallery's own trash
+ * folder); it is restored and deleted directly, with « accès à tous les fichiers ». [gallery]: from a gallery's own
+ * trash folder, whose original place is not known (restored into Pictures/Récupérées).
+ */
+internal data class TrashItem(
+    val uri: Uri, val name: String, val video: Boolean, val size: Long, val expires: Long, val folder: String,
+    val file: java.io.File? = null, val gallery: Boolean = false,
+)
 
 internal object PhoneTrash {
     val supported get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
@@ -107,6 +115,7 @@ internal object PhoneTrash {
     @RequiresApi(Build.VERSION_CODES.R)
     fun list(context: Context): List<TrashItem> {
         val out = mutableListOf<TrashItem>()
+        val known = mutableSetOf<String>() // paths MediaStore listed, so the disk scan does not list them twice
         for ((collection, video) in listOf(
             MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL) to false,
             MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL) to true,
@@ -115,14 +124,17 @@ internal object PhoneTrash {
                 putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
                 putStringArray(android.content.ContentResolver.QUERY_ARG_SORT_COLUMNS, arrayOf(MediaStore.MediaColumns.DATE_EXPIRES))
             }
+            @Suppress("DEPRECATION")
             val columns = arrayOf(
                 MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE,
                 MediaStore.MediaColumns.DATE_EXPIRES, MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.IS_TRASHED,
+                MediaStore.MediaColumns.DATA,
             )
             runCatching {
                 context.contentResolver.query(collection, columns, args, null)?.use { c ->
                     while (c.moveToNext()) {
                         if (c.getInt(5) != 1) continue
+                        c.getString(6)?.let { known += it }
                         val name = c.getString(1) ?: "?"
                         out += TrashItem(
                             uri = ContentUris.withAppendedId(collection, c.getLong(0)),
@@ -134,11 +146,138 @@ internal object PhoneTrash {
                 }
             }
         }
+        if (Environment.isExternalStorageManager()) runCatching { out += scanDisk(known) }
         return out.sortedBy { if (it.expires > 0) it.expires else Long.MAX_VALUE }
+    }
+
+    /** True when the app may read the whole storage, so other apps' trash shows too. */
+    val allFiles: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+
+    private val trashedName = Regex("^\\.trashed-(\\d+)-(.+)$")
+    private val imageExt = setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp", "dng")
+    private val videoExt = setOf("mp4", "mov", "3gp", "mkv", "webm", "m4v", "avi")
+
+    /** "image", "video" or null, by the name's extension, else by the first bytes (gallery trash files lose theirs). */
+    private fun kindOf(f: java.io.File): String? {
+        val ext = f.name.substringAfterLast('.', "").lowercase()
+        if (ext in imageExt) return "image"
+        if (ext in videoExt) return "video"
+        val head = ByteArray(12)
+        val n = runCatching { f.inputStream().use { it.read(head) } }.getOrDefault(-1)
+        if (n < 12) return null
+        val b = head.map { it.toInt() and 0xFF }
+        if (b[0] == 0xFF && b[1] == 0xD8) return "image"
+        if (b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return "image"
+        if (String(head, 0, 4, Charsets.US_ASCII) == "RIFF" && String(head, 8, 4, Charsets.US_ASCII) == "WEBP") return "image"
+        if (String(head, 4, 4, Charsets.US_ASCII) == "ftyp") {
+            val brand = String(head, 8, 4, Charsets.US_ASCII)
+            return if (brand in setOf("heic", "heix", "mif1", "msf1", "avif")) "image" else "video"
+        }
+        return null
+    }
+
+    /** The extension to give a gallery trash file back, from its kind and first bytes. */
+    private fun extensionFor(f: java.io.File, video: Boolean): String {
+        val ext = f.name.substringAfterLast('.', "").lowercase()
+        if (ext in imageExt || ext in videoExt) return ext
+        val head = runCatching { f.inputStream().use { s -> ByteArray(12).also { s.read(it) } } }.getOrNull() ?: return if (video) "mp4" else "jpg"
+        return when {
+            (head[0].toInt() and 0xFF) == 0x89 -> "png"
+            String(head, 8, 4, Charsets.US_ASCII).startsWith("hei") || String(head, 8, 4, Charsets.US_ASCII) == "mif1" -> "heic"
+            String(head, 8, 4, Charsets.US_ASCII).startsWith("qt") -> "mov"
+            video -> "mp4"
+            else -> "jpg"
+        }
+    }
+
+    /**
+     * Trash on the disk itself, readable with « accès à tous les fichiers »: files Android's trash renamed
+     * ".trashed-<expiry>-<name>" (whoever trashed them) and galleries' own trash folders (Samsung Galerie keeps its
+     * trash under Android/.Trash). Android/data and Android/obb stay closed to every app, and are skipped.
+     */
+    private fun scanDisk(known: Set<String>): List<TrashItem> {
+        val root = Environment.getExternalStorageDirectory()
+        val out = mutableListOf<TrashItem>()
+        fun add(f: java.io.File, gallery: Boolean) {
+            if (f.absolutePath in known || f.length() == 0L) return
+            val kind = kindOf(f) ?: return
+            val m = trashedName.find(f.name)
+            out += TrashItem(
+                uri = Uri.fromFile(f),
+                name = m?.groupValues?.get(2) ?: f.name,
+                video = kind == "video", size = f.length(),
+                expires = m?.groupValues?.get(1)?.toLongOrNull() ?: 0L,
+                folder = f.parentFile?.absolutePath?.removePrefix(root.absolutePath)?.trimStart('/') ?: "",
+                file = f, gallery = gallery,
+            )
+        }
+        fun walk(dir: java.io.File, depth: Int, gallery: Boolean) {
+            if (depth > 10 || out.size > 5000) return
+            val children = dir.listFiles() ?: return
+            for (f in children) {
+                if (f.isDirectory) {
+                    val n = f.name
+                    if (dir == root && n == "Android") continue // handled below
+                    if (!gallery && n.startsWith(".") && !n.equals(".Trash", true) && !n.equals(".trash", true)) continue
+                    walk(f, depth + 1, gallery || n.equals(".Trash", true) || n.equals(".trash", true))
+                } else if (gallery || f.name.startsWith(".trashed-")) add(f, gallery)
+            }
+        }
+        walk(root, 0, false)
+        // Galleries' trash folders under Android/ (Samsung: Android/.Trash/com.sec.android.gallery3d/…).
+        java.io.File(root, "Android").listFiles()?.filter { it.isDirectory && it.name.equals(".Trash", true) }?.forEach { walk(it, 1, true) }
+        return out
+    }
+
+    /** Puts disk items back: a ".trashed-" file gets its name back in its folder; a gallery trash file goes to
+     * Pictures/Récupérées (its original place is not known). Returns how many could not be moved. */
+    fun restoreFiles(context: Context, items: List<TrashItem>): Int {
+        var failed = 0
+        val scan = mutableListOf<String>()
+        for (item in items) {
+            val f = item.file ?: continue
+            val target = if (item.gallery) {
+                val dir = java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), RecoveredAlbum).apply { mkdirs() }
+                val base = item.name.substringBeforeLast('.').ifBlank { "recuperee" }
+                java.io.File(dir, "$base.${extensionFor(f, item.video)}")
+            } else java.io.File(f.parentFile, item.name)
+            val free = freeName(target)
+            val ok = f.renameTo(free) || runCatching { f.copyTo(free); f.delete() }.getOrDefault(false)
+            if (ok) { scan += f.absolutePath; scan += free.absolutePath } else failed++
+        }
+        if (scan.isNotEmpty()) android.media.MediaScannerConnection.scanFile(context, scan.toTypedArray(), null, null)
+        return failed
+    }
+
+    /** Erases disk items for good. Returns how many could not be erased. */
+    fun deleteFiles(context: Context, items: List<TrashItem>): Int {
+        val gone = items.mapNotNull { it.file }.filter { it.delete() || !it.exists() }
+        if (gone.isNotEmpty()) android.media.MediaScannerConnection.scanFile(context, gone.map { it.absolutePath }.toTypedArray(), null, null)
+        return items.count { it.file != null } - gone.size
+    }
+
+    private fun freeName(f: java.io.File): java.io.File {
+        if (!f.exists()) return f
+        val base = f.name.substringBeforeLast('.')
+        val ext = f.name.substringAfterLast('.', "")
+        var i = 2
+        while (true) {
+            val c = java.io.File(f.parentFile, if (ext.isEmpty()) "$base ($i)" else "$base ($i).$ext")
+            if (!c.exists()) return c
+            i++
+        }
     }
 
     fun thumbnail(context: Context, item: TrashItem): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        item.file?.let { f ->
+            if (!item.video) return decode(context, item.uri, 320)
+            return runCatching {
+                val r = android.media.MediaMetadataRetriever()
+                try { r.setDataSource(f.absolutePath); r.getScaledFrameAtTime(1_000_000, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 320) }
+                finally { r.release() }
+            }.getOrNull()
+        }
         return runCatching { context.contentResolver.loadThumbnail(item.uri, Size(320, 320), null) }.getOrNull()
             ?: if (!item.video) decode(context, item.uri, 320) else null
     }
@@ -207,20 +346,48 @@ fun PhoneTrashScreen(onClose: () -> Unit) {
         access = PhoneTrash.hasAccess(context)
     }
     LaunchedEffect(Unit) { if (PhoneTrash.supported && !access) askAccess.launch(PhoneTrash.permissions) }
-    LaunchedEffect(access) { load() }
+    var allFiles by remember { mutableStateOf(PhoneTrash.allFiles) }
+    LaunchedEffect(access, allFiles) { load() }
+    // Back from Android's settings page (« accès à tous les fichiers »): read the rights and the trash again.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                access = PhoneTrash.hasAccess(context)
+                allFiles = PhoneTrash.allFiles
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     // Restore and delete: Android asks the user itself; the list is read again afterwards either way.
     val system = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) selected.clear()
         scope.launch { load() }
     }
-    fun restore(list: List<TrashItem>) {
+    // Disk items (found with « accès à tous les fichiers ») are moved directly; the others go through Android.
+    fun onDisk(list: List<TrashItem>, work: (List<TrashItem>) -> Int, verb: String) {
+        val disk = list.filter { it.file != null }
+        if (disk.isEmpty()) return
+        scope.launch {
+            val failed = withContext(Dispatchers.IO) { work(disk) }
+            if (failed > 0) android.widget.Toast.makeText(context, "$failed élément(s) non $verb", android.widget.Toast.LENGTH_LONG).show()
+            selected.removeAll(disk.map { it.uri }.toSet())
+            load()
+        }
+    }
+    fun restore(all: List<TrashItem>) {
+        onDisk(all, { PhoneTrash.restoreFiles(context, it) }, "restauré(s)")
+        val list = all.filter { it.file == null }
         if (list.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         runCatching { MediaStore.createTrashRequest(context.contentResolver, list.map { it.uri }, false) }
             .onSuccess { system.launch(IntentSenderRequest.Builder(it.intentSender).build()) }
             .onFailure { android.widget.Toast.makeText(context, "Échec : ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
     }
-    fun deleteForGood(list: List<TrashItem>) {
+    fun deleteForGood(all: List<TrashItem>) {
+        onDisk(all, { PhoneTrash.deleteFiles(context, it) }, "supprimé(s)")
+        val list = all.filter { it.file == null }
         if (list.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         runCatching { MediaStore.createDeleteRequest(context.contentResolver, list.map { it.uri }) }
             .onSuccess { system.launch(IntentSenderRequest.Builder(it.intentSender).build()) }
@@ -261,8 +428,21 @@ fun PhoneTrashScreen(onClose: () -> Unit) {
                     TextButton(onClick = { selected.clear(); selected.addAll(list.map { it.uri }) }) { Text("Tout") }
                 }
             }
-            Text(
-                "Les corbeilles de Samsung Galerie et de Google Photos sont à part : Android ne les ouvre à aucune autre appli.",
+            if (PhoneTrash.supported && access && !allFiles) Column(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clip(RoundedCornerShape(10.dp))
+                    .background(Palette.Surface2).padding(10.dp),
+            ) {
+                Text(
+                    "Android ne montre ici que ce qu'Akashic a supprimé lui-même. Pour voir ce que la Galerie, Google Photos " +
+                        "ou les autres applis ont mis à la corbeille, autorise « l'accès à tous les fichiers ».",
+                    fontSize = 12.sp, color = Palette.TextMuted,
+                )
+                Button(onClick = { com.akashicrecords.sync.PhoneDisk.askAccess(context) }, modifier = Modifier.padding(top = 6.dp)) {
+                    Text("Autoriser l'accès à tous les fichiers", fontSize = 13.sp)
+                }
+            } else if (allFiles) Text(
+                "Les fichiers venant de la corbeille de la Galerie reviennent dans Images › $RecoveredAlbum. " +
+                    "Google Photos garde une partie de sa corbeille dans le cloud, invisible ici.",
                 fontSize = 11.sp, color = Palette.TextFaint, modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
             )
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -352,7 +532,7 @@ fun PhoneTrashScreen(onClose: () -> Unit) {
             text = {
                 Text(
                     (if (gone.size == 1) "« ${gone[0].name} » sera effacé du téléphone." else "${gone.size} éléments seront effacés du téléphone.") +
-                        " Ce ne sera pas annulable. Android demande ensuite de confirmer.",
+                        " Ce ne sera pas annulable." + if (gone.any { it.file == null }) " Android demande ensuite de confirmer." else "",
                 )
             },
             confirmButton = { TextButton(onClick = { askDelete = null; deleteForGood(gone) }) { Text("Supprimer", color = TrashWarn) } },
