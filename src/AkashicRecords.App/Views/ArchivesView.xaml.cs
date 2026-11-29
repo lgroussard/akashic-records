@@ -261,6 +261,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         var source = LoadImage(MediaStorage.ResolveFullPath(photo.ImagePath), ThumbnailDecodeWidth);
         var content = new Grid { Width = ThumbnailSize, Height = ThumbnailSize };
         content.Children.Add(source is null ? Placeholder(photo, ThumbnailSize) : new Image { Source = source, Stretch = Stretch.UniformToFill });
+        if (MediaKinds.IsVideo(photo.ImagePath)) content.Children.Add(VideoPosters.Badge());
 
         // Favorite star, top-right.
         if (photo.IsFavorite)
@@ -553,7 +554,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         var dialog = new OpenFileDialog
         {
             Multiselect = true,
-            Filter = "Image files|*.jpg;*.jpeg;*.png;*.gif;*.bmp;*.webp"
+            Filter = MediaKinds.PicturesAndVideosFilter
         };
         if (dialog.ShowDialog() != true) return;
 
@@ -622,13 +623,27 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         var photo = _filteredPhotos[_viewerIndex];
 
         SaveActiveItem();
-        ViewerImage.Source = LoadImage(MediaStorage.ResolveFullPath(photo.ImagePath));
+        // A video plays in the picture's place; editing and upscaling are for pictures only.
+        var isVideo = MediaKinds.IsVideo(photo.ImagePath);
+        ViewerImage.Visibility = isVideo ? Visibility.Collapsed : Visibility.Visible;
+        ViewerVideo.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
+        if (isVideo)
+        {
+            ViewerImage.Source = null;
+            ViewerVideo.Open(MediaStorage.ResolveFullPath(photo.ImagePath));
+        }
+        else
+        {
+            ViewerVideo.Close();
+            ViewerImage.Source = LoadImage(MediaStorage.ResolveFullPath(photo.ImagePath));
+        }
+        ViewerEditButton.Visibility = isVideo ? Visibility.Collapsed : Visibility.Visible;
         ViewerCounterText.Text = $"{_viewerIndex + 1} / {_filteredPhotos.Count}";
         ViewerObservationsButton.Content = ObservationsDialog.ButtonLabel(Observation.PhotoOwner, photo.Id);
-        ViewerUpscaleButton.Visibility = UpscaleAction.Available ? Visibility.Visible : Visibility.Collapsed;
+        ViewerUpscaleButton.Visibility = UpscaleAction.Available && !isVideo ? Visibility.Visible : Visibility.Collapsed;
         ViewerUpscaleStatus.Visibility = Visibility.Collapsed;
-        ViewerRevertButton.Visibility = ImageEditing.IsEdited(photo.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
-        ViewerUndoButton.Visibility = ImageEditing.HasPreviousStep(photo.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
+        ViewerRevertButton.Visibility = !isVideo && ImageEditing.IsEdited(photo.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
+        ViewerUndoButton.Visibility = !isVideo && ImageEditing.HasPreviousStep(photo.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
         ViewerFinalButton.Visibility = ViewerRevertButton.Visibility;
 
         _isRebuildingCombos = true;
@@ -666,6 +681,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         StopSlideshow();
         ViewerOverlay.Visibility = Visibility.Collapsed;
         ViewerImage.Source = null;
+        ViewerVideo.Close();
         _viewerIndex = -1;
         // Forget the photo, or the next visit would reopen the one the user just closed.
         SaveActiveItem();
@@ -735,6 +751,10 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
                 break;
             case Key.Delete:
                 DeleteCurrentPhoto();
+                e.Handled = true;
+                break;
+            case Key.Space when ViewerVideo.Visibility == Visibility.Visible:
+                ViewerVideo.TogglePlay();
                 e.Handled = true;
                 break;
         }
@@ -879,6 +899,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         // Release the fullscreen Image handle before touching the file. LoadImage already
         // freezes each frame, but clearing the Source drops the last reference just in case.
         ViewerImage.Source = null;
+        ViewerVideo.Close();
 
         // Delete the FILE first: if it fails the DB row is left intact so the photo isn't orphaned.
         try

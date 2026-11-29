@@ -14,6 +14,7 @@ public sealed partial class HubStore
         cmd.CommandText = """
             SELECT CASE
                      WHEN p LIKE 'music/%' THEN 'music'
+                     WHEN p LIKE 'media/%' AND (p LIKE '%.mp4' OR p LIKE '%.mov' OR p LIKE '%.m4v' OR p LIKE '%.webm' OR p LIKE '%.mkv' OR p LIKE '%.3gp') THEN 'videos'
                      WHEN p LIKE 'media/archive/%' THEN 'photos'
                      WHEN p LIKE 'books/%' THEN 'books'
                      WHEN p LIKE 'references/%' THEN 'references'

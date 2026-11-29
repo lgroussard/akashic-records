@@ -4,7 +4,7 @@
     "Port": 5199,
     "DataDir": "hub-data",
     "RetentionDays": 30,
-    "MaxBlobMegabytes": 1024,
+    "MaxBlobMegabytes": 16384,
     "PairCodeMinutes": 10,
     "EntityTypes": [
       "Recipe",

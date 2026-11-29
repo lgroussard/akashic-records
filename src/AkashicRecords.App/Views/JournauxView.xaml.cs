@@ -1740,6 +1740,15 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
             var grid = new Grid();
             grid.Children.Add(image);
+            if (MediaKinds.IsVideo(photo.ImagePath))
+            {
+                // No editing or upscaling for a video: only the play mark over its poster.
+                image.ContextMenu = null;
+                image.ToolTip = "Lire la vidéo";
+                var badge = VideoPosters.Badge(30);
+                badge.Margin = new Thickness(0, 0, 6, 6);
+                grid.Children.Add(badge);
+            }
             grid.Children.Add(deleteButton);
             EntryPhotosPanel.Children.Add(grid);
         }
@@ -1747,7 +1756,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
     private void AddEntryPhotoButton_OnClick(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+        var dialog = new OpenFileDialog { Filter = MediaKinds.PicturesAndVideosFilter };
         if (dialog.ShowDialog() != true) return;
 
         var entry = EnsureSelectedEntryExists();

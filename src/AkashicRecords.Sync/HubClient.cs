@@ -243,6 +243,9 @@ public sealed class HubClient : IDisposable, IRowTransport
 
     private static readonly TimeSpan FileTimeout = TimeSpan.FromMinutes(15);
 
+    /// <summary>The time a file of `bytes` may take (a video of a few GB takes longer than a picture).</summary>
+    private static TimeSpan FileTime(long bytes) => FileTimeout + CacheClient.TransferTime(bytes) - TimeSpan.FromMinutes(5);
+
     /// <summary>Does the hub already hold this content?</summary>
     public async Task<bool> HasFileAsync(string hash, CancellationToken ct = default)
     {
@@ -256,8 +259,8 @@ public sealed class HubClient : IDisposable, IRowTransport
     public async Task UploadFileAsync(string path, string hash, CancellationToken ct = default)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(FileTimeout);
         await using var file = File.OpenRead(path);
+        limit.CancelAfter(FileTime(file.Length));
         using var content = new StreamContent(file);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         using var req = new HttpRequestMessage(HttpMethod.Post, $"media?hash={hash}") { Content = content };
@@ -286,6 +289,7 @@ public sealed class HubClient : IDisposable, IRowTransport
         if (resp.StatusCode == HttpStatusCode.NotFound) return false;
         if (!resp.IsSuccessStatusCode)
             throw new HubException($"Telechargement d'un fichier refuse par le hub ({(int)resp.StatusCode}).", resp.StatusCode);
+        if (resp.Content.Headers.ContentLength is long size) limit.CancelAfter(FileTime(size));
 
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         var temp = target + ".part";

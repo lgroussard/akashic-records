@@ -375,6 +375,105 @@ try
     Check(waiting.Count > 0 && earlier.Sent == waiting.Count && waiting.All(f => !File.Exists(f) && DataFiles.Exists(f)),
         $"hub-only: files kept on disk by an earlier version are sent then removed ({earlier.Sent}/{waiting.Count})");
 
+    // Videos: sent streamed, read back by ranges (never whole in memory), poster frame as their preview, served on the
+    // loopback with Range for the player.
+    VideoFrames.Override = Environment.GetEnvironmentVariable("AKASHIC_HUB_FFMPEG");
+    var withTool = VideoFrames.Ffmpeg is not null;
+    var videoDir = Path.Combine(Path.GetTempPath(), "akashic-storage-smoke-video-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(videoDir);
+    var videoSource = Path.Combine(videoDir, "film.mp4");
+    if (withTool)
+    {
+        // A real video, its index (moov) at its end as cameras write them: ffmpeg cannot read it through a pipe.
+        var make = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(VideoFrames.Ffmpeg!,
+            $"-v error -y -f lavfi -i testsrc=size=960x540:rate=25 -t 2 -vf noise=alls=60:allf=t -c:v mpeg4 -q:v 2 -pix_fmt yuv420p \"{videoSource}\"") { UseShellExecute = false })!;
+        make.WaitForExit();
+    }
+    if (!File.Exists(videoSource) || new FileInfo(videoSource).Length < SlotObjects.LargeObject)
+    {
+        if (withTool) Console.WriteLine("(ffmpeg made a small video: padding a random one instead)");
+        withTool = false;
+        var random = new byte[20 * 1024 * 1024];
+        new Random(7).NextBytes(random);
+        File.WriteAllBytes(videoSource, random);
+    }
+    if (!withTool) Console.WriteLine("(AKASHIC_HUB_FFMPEG absent: video posters not checked)");
+    var videoBytes = File.ReadAllBytes(videoSource);
+    using (var vs = File.OpenRead(videoSource)) Check(!withTool || !VideoFrames.ReadableFromStart(vs), "video: index at the end detected (not readable through a pipe)");
+
+    var videoRel = new MediaStorage().ImportArchivePhoto(videoSource);
+    var videoFull = MediaStorage.ResolveFullPath(videoRel);
+    Check(MediaKinds.IsVideo(videoRel) && File.Exists(videoFull) && SlotFile.HasHeader(videoFull), "video: imported as a picture would be, encrypted, waiting to be sent");
+    if (withTool)
+    {
+        var poster = VideoFrames.PosterOfStored(videoFull, 320);
+        Check(poster is { Length: > 500 } && poster[0] == 0xFF && poster[1] == 0xD8 && !LocalMediaServer.Running,
+            "video: poster frame made from the encrypted file (through the loopback server, closed after)");
+    }
+    if (withTool)
+    {
+        // Index first ("fast start"): ffmpeg reads it from its standard input.
+        var small = Path.Combine(videoDir, "court.mp4");
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(VideoFrames.Ffmpeg!,
+            $"-v error -y -f lavfi -i testsrc=size=320x240:rate=25 -t 2 -pix_fmt yuv420p -movflags +faststart \"{small}\"") { UseShellExecute = false })!.WaitForExit();
+        var smallRel = new MediaStorage().ImportJournalPhoto(small);
+        var smallFull = MediaStorage.ResolveFullPath(smallRel);
+        bool fromStart;
+        using (var ss = DataFiles.OpenRead(smallFull)) fromStart = VideoFrames.ReadableFromStart(ss);
+        var smallPoster = VideoFrames.PosterOfStored(smallFull, 320);
+        Check(fromStart && smallPoster is { Length: > 300 } && smallPoster[0] == 0xFF && !LocalMediaServer.Running, "video: index first -> poster through a pipe");
+        MediaStorage.DeleteFile(smallRel);
+    }
+    SlotObjects.MakeVideoPoster = f => VideoFrames.PosterOfStored(f, 320);
+    File.SetLastWriteTimeUtc(videoFull, DateTime.UtcNow.AddMinutes(-1));
+    var allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+    var videoPass = await SlotObjects.RunPassAsync();
+    var allocatedSend = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
+    Check(videoPass.Error is null && videoPass.Sent == 1 && !File.Exists(videoFull) && DataFiles.Exists(videoFull),
+        "video: sent to the hub, checked, local copy gone (" + (videoPass.Error ?? videoPass.Sent + " sent") + ")");
+    Check(allocatedSend < videoBytes.Length / 2, $"video: sent streamed ({allocatedSend / (1024 * 1024)} MB allocated for {videoBytes.Length / (1024 * 1024)} MB, hub included)");
+    SlotObjects.ClearMemory();
+    allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+    var rangesMatch = true;
+    using (var s = MediaStorage.OpenRead(videoRel))
+    {
+        rangesMatch &= s.Length == videoBytes.Length;
+        foreach (var offset in new long[] { videoBytes.Length / 2, 65_530, videoBytes.Length - 5000, 0 })
+        {
+            s.Position = offset;
+            var part = new byte[Math.Min(200_000, videoBytes.Length - (int)offset)];
+            s.ReadExactly(part);
+            rangesMatch &= part.AsSpan().SequenceEqual(videoBytes.AsSpan((int)offset, part.Length));
+        }
+    }
+    var allocatedRead = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
+    Check(rangesMatch, "video: read back from the hub at any position, decrypted");
+    Check(allocatedRead < 12 * 1024 * 1024, $"video: only the ranges read are fetched ({allocatedRead / (1024 * 1024)} MB allocated)");
+    if (withTool)
+        Check(SlotObjects.ReadThumbnail(videoFull) is { } vthumb && vthumb[0] == 0xFF && vthumb[1] == 0xD8, "video: its preview on the hub is its poster frame");
+
+    var url = LocalMediaServer.Register(() => MediaStorage.OpenRead(videoRel), MediaKinds.VideoContentType(videoRel), ".mp4");
+    using (var http = new HttpClient())
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(1_000_000, 1_000_999);
+        var response = await http.SendAsync(request);
+        var body = await response.Content.ReadAsByteArrayAsync();
+        Check(url.StartsWith("http://127.0.0.1:") && response.StatusCode == System.Net.HttpStatusCode.PartialContent
+              && response.Content.Headers.ContentRange?.Length == videoBytes.Length && body.AsSpan().SequenceEqual(videoBytes.AsSpan(1_000_000, 1000)),
+            "video: loopback server answers a range (206) with the decrypted bytes");
+        var head = await http.SendAsync(new HttpRequestMessage(HttpMethod.Head, url));
+        Check(head.Content.Headers.ContentLength == videoBytes.Length && head.Headers.AcceptRanges.Contains("bytes"), "video: loopback server gives the size and accepts ranges");
+        var wrongToken = url[..(url.IndexOf("/", 8) + 1)] + new string('0', 32) + "/v.mp4";
+        Check((await http.GetAsync(wrongToken)).StatusCode == System.Net.HttpStatusCode.NotFound, "video: another token -> 404");
+    }
+    LocalMediaServer.Unregister(url);
+    Check(!LocalMediaServer.Running, "video: the loopback server stops with its last URL");
+    MediaStorage.DeleteFile(videoRel);
+    var videoGone = await SlotObjects.RunPassAsync();
+    Check(videoGone.Removed >= 1 && !DataFiles.Exists(videoFull), "video: deleted, on the hub too");
+    try { Directory.Delete(videoDir, true); } catch (IOException) { }
+
     // Hub unreachable: no file on disk, a quick failure (callers show a placeholder).
     await hubApp.StopAsync();
     SlotObjects.ClearMemory();

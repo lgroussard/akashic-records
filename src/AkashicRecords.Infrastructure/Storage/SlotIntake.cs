@@ -129,6 +129,9 @@ public sealed class SlotIntake
         catch (UnauthorizedAccessException) { return null; }
     }
 
+    /// <summary>The full path of an existing file of the default root (relative path as stored), else null.</summary>
+    public string? NormalFullPath(string relative) => NormalFile(relative) is { } full && File.Exists(full) ? full : null;
+
     private string? NormalFile(string relative)
     {
         if (string.IsNullOrWhiteSpace(relative) || Path.IsPathRooted(relative)) return null;
@@ -175,12 +178,11 @@ public sealed class SlotIntake
         if (row is null) return "";
         var path = row["ImagePath"] as string ?? "";
         var label = Label(row["Title"] as string, path);
-        var bytes = ReadNormalFile(path);
-        if (bytes is null) return label + " : fichier absent";
+        if (NormalFullPath(path) is not { } source) return label + " : fichier absent";
         string? stored = null;
         try
         {
-            stored = CarryFile(bytes, path, "archive");
+            stored = CarryFile(source, path, "archive");
             if (stored is null) return label + " : copie illisible";
             using (var tx = slot.BeginTransaction())
             {
@@ -196,7 +198,6 @@ public sealed class SlotIntake
             if (stored is not null) TryDeleteStored(stored);
             return label + " : " + e.Message;
         }
-        finally { CryptographicOperations.ZeroMemory(bytes); }
 
         // Copied and checked: now gone from the default root.
         using (var tx = normal.BeginTransaction())
@@ -225,16 +226,11 @@ public sealed class SlotIntake
         {
             foreach (var (photo, path) in photos.Zip(paths))
             {
-                var bytes = ReadNormalFile(path);
-                if (bytes is null) return label + " : une photo est absente (" + Path.GetFileName(path) + ")";
-                try
-                {
-                    var s = CarryFile(bytes, path, "photos");
-                    if (s is null) return label + " : copie illisible";
-                    stored.Add(s);
-                    carried.Add((photo, s));
-                }
-                finally { CryptographicOperations.ZeroMemory(bytes); }
+                if (NormalFullPath(path) is not { } source) return label + " : une photo est absente (" + Path.GetFileName(path) + ")";
+                var s = CarryFile(source, path, "photos");
+                if (s is null) return label + " : copie illisible";
+                stored.Add(s);
+                carried.Add((photo, s));
             }
             using var tx = slot.BeginTransaction();
             var newId = Insert(slot, tx, "JournalEntry", row);
@@ -277,18 +273,24 @@ public sealed class SlotIntake
 
     private static string Label(string? title, string fallback) => string.IsNullOrWhiteSpace(title) ? Path.GetFileName(fallback) : title.Trim();
 
-    /// <summary>Writes the picture into the slot under a new name (same kind of folder, same extension) and reads it
-    /// back; returns its relative path, or null when the stored copy does not read back identical.</summary>
-    private static string? CarryFile(byte[] bytes, string normalPath, string folder)
+    /// <summary>Writes the picture or video into the slot under a new name (same kind of folder, same extension),
+    /// streamed (a video is never whole in memory), and reads it back; returns its relative path, or null when the
+    /// stored copy does not read back identical (SHA-256 of both).</summary>
+    private static string? CarryFile(string sourceFull, string normalPath, string folder)
     {
         var ext = Path.GetExtension(normalPath);
         if (ext.Length > 10 || ext.Any(ch => !char.IsLetterOrDigit(ch) && ch != '.')) ext = ".jpg";
         var relative = Path.Combine("media", folder, Guid.NewGuid().ToString("N") + ext.ToLowerInvariant());
-        MediaStorage.WriteBytes(relative, bytes);
-        var back = MediaStorage.ReadAllBytes(relative);
-        var same = back.AsSpan().SequenceEqual(bytes);
-        CryptographicOperations.ZeroMemory(back);
-        if (same) return relative;
+        var full = MediaStorage.ResolveFullPath(relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        byte[] expected;
+        using (var source = File.OpenRead(sourceFull)) expected = SHA256.HashData(source);
+        DataFiles.CopyIn(sourceFull, full);
+        MediaStorage.NoteStored(relative);
+        byte[]? back;
+        try { using var stored = DataFiles.OpenRead(full); back = SHA256.HashData(stored); }
+        catch (CryptographicException) { back = null; }
+        if (back is not null && CryptographicOperations.FixedTimeEquals(back, expected)) return relative;
         TryDeleteStored(relative);
         return null;
     }
