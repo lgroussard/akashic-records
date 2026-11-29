@@ -31,6 +31,16 @@ Console.WriteLine("vector fileKey    : " + Convert.ToHexString(vector.FileKey).T
 Console.WriteLine("vector nameKey    : " + Convert.ToHexString(vector.NameKey).ToLowerInvariant());
 Console.WriteLine("vector slotId     : " + vector.SlotId);
 Console.WriteLine("vector name(media\\covers\\a.jpg) : " + AppPaths.KeyedName(vector.NameKey, @"media\covers\a.jpg"));
+var vc = vector.CacheKeys;
+Console.WriteLine("vector storeId    : " + vc.StoreId);
+Console.WriteLine("vector proof      : " + vc.Proof);
+Console.WriteLine("vector rowKey     : " + Convert.ToHexString(vc.RowKey).ToLowerInvariant());
+Console.WriteLine("vector rowIdKey   : " + Convert.ToHexString(vc.RowIdKey).ToLowerInvariant());
+Console.WriteLine("vector rowId(Recipe, s1) : " + vc.RowId("Recipe", "s1"));
+Console.WriteLine("vector sealed(\"{\\\"t\\\":1}\", aad k) : " + vc.Seal("{\"t\":1}"u8.ToArray(), "k"));
+Console.WriteLine("vector label(n, media/a.jpg) : " + vc.SealLabel("n", "media/a.jpg"));
+Check(vc.StoreId.Length == 32 && vc.StoreId != vector.SlotId[..24] && vc.Proof.Length == 64, "cache store id and proof");
+Check(vc.OpenLabel("n", vc.SealLabel("n", "media/a.jpg")) == "media/a.jpg" && vc.OpenLabel("m", vc.SealLabel("n", "x")) is null, "sealed labels bound to their object");
 Check(vector.SlotId.Length == 24, "slot id is 24 hex");
 Check(ProfileSlotKey.FromMaster(vector.Master).DbKeyHex == vector.DbKeyHex, "keys re-expand from the master");
 Check(ProfileSlotKey.Derive("correct horse battery stapl").SlotId != vector.SlotId, "another passphrase, another slot");

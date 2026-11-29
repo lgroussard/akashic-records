@@ -68,7 +68,8 @@ public static class SlotObjects
     public static bool IsHubOnly(string relative)
     {
         var p = relative.Replace('\\', '/').TrimStart('/').ToLowerInvariant();
-        return p.StartsWith("media/", StringComparison.Ordinal) || p.StartsWith("books/", StringComparison.Ordinal) || p.StartsWith("tickets/", StringComparison.Ordinal);
+        return p.StartsWith("media/", StringComparison.Ordinal) || p.StartsWith("books/", StringComparison.Ordinal) || p.StartsWith("tickets/", StringComparison.Ordinal)
+            || p.StartsWith("references/", StringComparison.Ordinal);
     }
 
     /// <summary>The object name of a full path inside the slot folder (&lt;slot&gt;\hh\&lt;62 hex&gt;), else null.</summary>
