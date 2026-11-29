@@ -286,6 +286,60 @@ object ImageEdits {
         Result.success(original)
     }
 
+    /** One version of a picture: its path, its step in the line to the current one (0 = original, -1 = another try),
+     *  whether it is the current one, and its file on this phone (null when only on the hub). */
+    class Version(val path: String, val step: Int, val current: Boolean, val file: File?)
+
+    /**
+     * « Versions », as on the PC (ImageEditing.Versions): every version known of the picture at [path] (on this phone
+     * or in the synchronised file list), the line from the original to the current one first, then the other tries.
+     * An upscaled copy of an edit (`.edit-xxxxxxxx-x4.jpg`) is a row of its own, without a shared history.
+     */
+    suspend fun versions(context: Context, path: String): List<Version> = withContext(Dispatchers.IO) {
+        val (dir, name) = split(path)
+        val root = root(name)
+        val pattern = Regex("^" + Regex.escape(root) + "\\.edit-([0-9a-fA-F]{8})(?:\\.from-[0-9a-fA-F]{8})?\\.jpg$", RegexOption.IGNORE_CASE)
+        fun fileOf(n: String) = MediaFiles.resolve(context, dir + n)?.takeIf { DataFiles.exists(it) }
+        if (!name.equals(root, true) && !pattern.matches(name)) return@withContext listOf(Version(path, 0, true, fileOf(name)))
+        val names = sortedSetOf(String.CASE_INSENSITIVE_ORDER, name)
+        MediaFiles.listNear(context, path, root).forEach { names.add(it.first) }
+        if (!ProfileSlot.active) runCatching {
+            val key = (dir + root).replace('\\', '/').trimStart('/').lowercase()
+            AkashicDatabase.get(context).openHelper.readableDatabase
+                .query("SELECT Path FROM sync_file WHERE substr(lower(Path), 1, ?) = ?", arrayOf<Any?>(key.length, key))
+                .use { c -> while (c.moveToNext()) names.add(c.getString(0).substringAfterLast('/')) }
+        }
+        names.removeAll { !it.equals(root, true) && !pattern.matches(it) }
+        val byId = names.mapNotNull { n -> editId(n)?.let { it to n } }.toMap()
+        val line = mutableListOf<String>()
+        var at: String? = name
+        while (at != null && line.none { it.equals(at, true) }) {
+            line.add(at)
+            if (!at.contains(MARK)) break
+            at = fromPattern.find(at)?.groupValues?.get(1)?.lowercase()?.let { byId[it] } ?: if (fromPattern.containsMatchIn(at)) null
+                else names.firstOrNull { it.equals(root, true) }
+        }
+        line.reverse()
+        val startsAtOriginal = line.isNotEmpty() && !line[0].contains(MARK)
+        val result = line.mapIndexed { i, n -> Version(dir + n, if (startsAtOriginal) i else i + 1, n.equals(name, true), fileOf(n)) }.toMutableList()
+        names.filter { n -> line.none { it.equals(n, true) } }
+            .map { n -> n to fileOf(n) }
+            .sortedWith(compareBy({ it.second?.lastModified() ?: Long.MAX_VALUE }, { it.first.lowercase() }))
+            .forEach { (n, f) -> result.add(Version(dir + n, -1, false, f)) }
+        result
+    }
+
+    /** « Versions »: the row takes the chosen version (nothing is deleted). Returns its path, or the message to show. */
+    suspend fun useVersion(context: Context, table: String, id: Int, version: String): Result<String> = withContext(Dispatchers.IO) {
+        val file = MediaFiles.resolve(context, version)?.takeIf { DataFiles.exists(it) }
+        if (file == null && table != "Photo") {
+            return@withContext Result.failure(IllegalStateException("Cette version n'est pas encore sur ce téléphone : synchronise puis réessaie."))
+        }
+        setPath(AkashicDatabase.get(context), table, id, version, uprightSize(file))
+        SyncService.runNow(context)
+        Result.success(version)
+    }
+
     /**
      * « Annuler la dernière étape »: the row goes back to the version before the current edit (the edits stay on
      * disk). Returns that path, or the message to show. An Archives photo's file may be only on the hub: the viewer fetches it.

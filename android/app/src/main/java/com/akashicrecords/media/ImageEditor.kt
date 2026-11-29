@@ -256,6 +256,20 @@ fun ImageEditor(
         }
     }
 
+    // « Versions »: every version kept of this picture (ImageEdits.versions); a tap makes one the current picture.
+    var versions by remember { mutableStateOf<List<ImageEdits.Version>>(emptyList()) }
+    var showVersions by remember { mutableStateOf(false) }
+    LaunchedEffect(currentPath) { versions = runCatching { ImageEdits.versions(context, currentPath) }.getOrDefault(emptyList()) }
+
+    fun useVersion(path: String) {
+        busy = true
+        scope.launch {
+            ImageEdits.useVersion(context, table, id, path)
+                .onSuccess { onChanged(it); onClose() }
+                .onFailure { message = it.message; busy = false }
+        }
+    }
+
     fun undo() {
         busy = true
         scope.launch {
@@ -567,6 +581,13 @@ fun ImageEditor(
                     Text("Couleurs abîmées par l'IA ?", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f).padding(start = 8.dp))
                     TextButton(enabled = !busy, onClick = { fixColors() }) { Text("Rattraper les couleurs") }
                 }
+                if (versions.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${versions.size} versions gardées", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    TextButton(enabled = !busy, onClick = { showVersions = !showVersions }) {
+                        Text(if (showVersions) "✓ Versions" else "Versions", color = if (showVersions) Palette.Accent else Palette.Text)
+                    }
+                }
+                if (showVersions && versions.size > 1) VersionStrip(versions, enabled = !busy) { useVersion(it.path) }
             }
         }
     }
