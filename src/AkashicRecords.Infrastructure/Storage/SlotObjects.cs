@@ -177,6 +177,12 @@ public static class SlotObjects
     }
 
     /// <summary>Drops every object kept in memory (leaving the slot, tests).</summary>
+    /// <summary>How many objects, and bytes, the memory cache holds now (« Espace »).</summary>
+    public static (int Objects, long Bytes) MemoryUse
+    {
+        get { lock (Lru) return (LruIndex.Count, _lruBytes); }
+    }
+
     public static void ClearMemory()
     {
         lock (Lru)
@@ -308,6 +314,8 @@ public static class SlotObjects
     {
         public int Sent, Removed, Listed, Pending;
         public string? Error;
+        /// <summary>The hub said the store was removed (another device's « Détruire »).</summary>
+        public bool Gone;
     }
 
     private static readonly HashSet<string> PictureExtensions = new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif" };
@@ -329,6 +337,7 @@ public static class SlotObjects
         catch (HubException ex)
         {
             report.Error = ex.Message;
+            report.Gone = CacheClient.IsGone(ex);
             _offlineUntil = DateTime.UtcNow + OfflinePause;
         }
         finally
@@ -356,6 +365,41 @@ public static class SlotObjects
             Exec(c, null, "DELETE FROM slot_object_gone WHERE name = $n", ("$n", name));
             report.Removed++;
         }
+    }
+
+    /// <summary>
+    /// The copies left on disk of files the hub already holds (a delete after upload that failed, a copy made while
+    /// offline and sent since): checked against the hub's size and SHA-256, then deleted. Files still waiting are kept.
+    /// </summary>
+    public static (int Files, long Bytes) RemoveLeftovers()
+    {
+        if (AppPaths.Slot is null) return (0, 0);
+        var held = new List<(string Name, long Size, string Hash)>();
+        using (var c = OpenDb())
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT name, size, hash FROM slot_object";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) held.Add((r.GetString(0), r.GetInt64(1), r.GetString(2)));
+        }
+        var files = 0;
+        long bytes = 0;
+        foreach (var (name, size, hash) in held)
+        {
+            var local = new FileInfo(LocalPathOfName(name));
+            if (!local.Exists || local.Length != size) continue;
+            try
+            {
+                string actual;
+                using (var f = local.OpenRead()) actual = Convert.ToHexString(SHA256.HashData(f)).ToLowerInvariant();
+                if (actual != hash) continue; // changed here since: it goes to the hub again at the next pass
+                local.Delete();
+                files++;
+                bytes += size;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return (files, bytes);
     }
 
     private static string LocalPathOfName(string name) => Path.Combine(AppPaths.SlotFolder(AppPaths.Slot!.SlotId), name[..2], name[2..]);
@@ -481,7 +525,8 @@ public static class SlotObjects
     {
         var objects = await client.ListAsync(ct);
         report.Listed = objects.Count;
-        var main = objects.Where(o => o.Label is { } l && !l.EndsWith(ThumbSuffix, StringComparison.Ordinal)).ToList();
+        // Previews and requests for work (SealedJobs) are objects of the store too, not files of the catalogue.
+        var main = objects.Where(o => o.Label is { } l && !l.EndsWith(ThumbSuffix, StringComparison.Ordinal) && !SealedJobs.IsJobLabel(l)).ToList();
         HashSet<string> gone;
         using (var c = OpenDb())
         {

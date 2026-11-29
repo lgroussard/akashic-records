@@ -260,7 +260,7 @@ private fun Viewer(
     // Local copy, so ★ and deletions show at once.
     var list by remember { mutableStateOf(photos) }
     var confirm by remember { mutableStateOf(false) }
-    val paired = remember { SyncService.credentials(context) != null }
+    val paired = remember { HubCompute.canAsk(context) }
     var upscaling by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) } // the answer to « ×4 », under the photo
     var menu by remember { mutableStateOf(false) }

@@ -56,6 +56,12 @@ public sealed class OnnxUpscaler : IDisposable
     public void Run(string input, string output, CancellationToken ct = default)
     {
         using var decoded = SKBitmap.Decode(input) ?? throw new InvalidOperationException("Image illisible.");
+        File.WriteAllBytes(output, Run(decoded, ct));
+    }
+
+    /// <summary>The ×4 result of a decoded picture, as PNG bytes (memory only: nothing written anywhere).</summary>
+    public byte[] Run(SKBitmap decoded, CancellationToken ct = default)
+    {
         var longer = Math.Max(decoded.Width, decoded.Height);
         var f = longer > MaxInputSide ? (double)MaxInputSide / longer : 1.0;
         int w = Math.Max(1, (int)Math.Round(decoded.Width * f)), h = Math.Max(1, (int)Math.Round(decoded.Height * f));
@@ -110,8 +116,7 @@ public sealed class OnnxUpscaler : IDisposable
         using var pixels = SKData.CreateCopy(dst);
         using var outImage = SKImage.FromPixels(info, pixels, ow * 4);
         using var png = outImage.Encode(SKEncodedImageFormat.Png, 100);
-        using var file = File.Create(output);
-        png.SaveTo(file);
+        return png.ToArray();
     }
 
     private static byte Byte(float v) => (byte)Math.Clamp(MathF.Round(v * 255f), 0, 255);

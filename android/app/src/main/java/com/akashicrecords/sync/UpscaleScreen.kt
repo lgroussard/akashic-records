@@ -62,6 +62,8 @@ private fun prefs(context: Context) = context.getSharedPreferences("akashic_upsc
 // server does the work. The list is the one every device sees; a result is fetched only when it is opened.
 @Composable
 fun UpscaleScreen(onClose: () -> Unit) {
+    // In a profile slot: only the requests waiting for the PC in the slot's own store.
+    if (com.akashicrecords.slot.ProfileSlot.active) { com.akashicrecords.slot.SlotJobsScreen(onClose); return }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val board by HubCompute.board.collectAsState()

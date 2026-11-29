@@ -92,7 +92,17 @@ public partial class App : Application
             return;
         }
 
+        // The previous process has let go of the slot's files: its store may be asked about now (see CheckStore).
+        ProfileSlotSession.CheckStore();
+
         base.OnStartup(e);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        // « Détruire » left files it could not delete while they were open (see SlotSpace.DestroyAsync).
+        if (ProfileSlotSession.WipeOnExit is { } slotId) AkashicRecords.Infrastructure.Storage.SlotSpace.WipeLocal(slotId);
+        base.OnExit(e);
     }
 
     /// <summary>True for a capture run: background work that talks to the outside (the sync) stays off.</summary>

@@ -64,8 +64,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.akashicrecords.Palette
+import com.akashicrecords.slot.ProfileSlot
 import com.akashicrecords.sync.HubCompute
-import com.akashicrecords.sync.SyncService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -123,7 +123,7 @@ fun ImageEditor(
     var contrast by remember { mutableFloatStateOf(0f) }
     var saturation by remember { mutableFloatStateOf(0f) }
     val edited = ImageEdits.isEdited(currentPath)
-    val aiAvailable = remember { SyncService.credentials(context) != null }
+    val aiAvailable = remember { HubCompute.canAsk(context) }
     var aiMode by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var zoneWords by remember { mutableStateOf("") }
@@ -211,6 +211,17 @@ fun ImageEditor(
         busy = true
         message = "Envoi…"
         scope.launch {
+            if (ProfileSlot.active) {
+                // Left sealed in the slot's own store for the PC (SlotJobs); the result comes back through the slot's sync.
+                val failure = com.akashicrecords.slot.SlotJobs.request(
+                    context, kind, table, id.toLong(), if (kind == "edit") prompt.trim() else null,
+                    if (kind == "edit") zoneMask() else null, zoneWords.trim().ifEmpty { null }.takeIf { kind == "edit" }, eraseFirst && kind == "edit",
+                    if (kind == "edit") engine else "kontext", if (kind == "edit") zoneMask(hide = true) else null,
+                )
+                busy = false
+                message = failure ?: "En attente du PC : l'image modifiée arrivera quand Akashic y sera ouvert (Revenir à l'original restera possible)."
+                return@launch
+            }
             val failure = HubCompute.requestEdit(
                 context, table, id.toLong(), kind, if (kind == "edit") prompt.trim() else null,
                 if (kind == "edit") zoneMask() else null, zoneWords.trim().ifEmpty { null }.takeIf { kind == "edit" }, eraseFirst && kind == "edit",
@@ -488,8 +499,9 @@ fun ImageEditor(
                 )
                 // How many versions (kept one in the computing screen), and which engine.
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Essais", fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.padding(start = 8.dp))
-                    for (n in listOf(1, 2, 4)) TextButton(enabled = !busy, onClick = { tries = n }) {
+                    // In a profile slot the PC does one version, put in place by itself: no choosing.
+                    if (!ProfileSlot.active) Text("Essais", fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.padding(start = 8.dp))
+                    if (!ProfileSlot.active) for (n in listOf(1, 2, 4)) TextButton(enabled = !busy, onClick = { tries = n }) {
                         Text(if (tries == n) "✓$n" else "$n", color = if (tries == n) Palette.Accent else Palette.Text)
                     }
                     // A tap goes to the next engine: FLUX Kontext → RealVisXL → Qwen Image 2.1.

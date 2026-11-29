@@ -120,6 +120,12 @@ object SlotObjects {
 
     private fun forget(name: String) = synchronized(lru) { lru.remove(name)?.let { lruBytes -= it.size } }
 
+    /** How many objects, and bytes, the memory cache holds now (« Espace »). */
+    val memoryUse: Pair<Int, Long> get() = synchronized(lru) { lru.size to lruBytes }
+
+    /** The link to the hub of this process (null: not paired, or the store is gone). */
+    internal val hubClient: CacheClient? get() = client
+
     fun clearMemory() = synchronized(lru) { lru.clear(); lruBytes = 0 }
 
     /** Encrypted bytes of an object, from memory or from the hub (blocking: never on the main thread). */
@@ -212,7 +218,8 @@ object SlotObjects {
 
     // ------------------------------------------------------------------ the pass
 
-    class PassReport { var sent = 0; var removed = 0; var listed = 0; var error: String? = null }
+    /** [gone]: the hub said the store was removed (another device's « Détruire »). */
+    class PassReport { var sent = 0; var removed = 0; var listed = 0; var error: String? = null; var gone = false }
 
     private val pictureExtensions = setOf("jpg", "jpeg", "png", "webp", "bmp", "gif", "heic", "heif")
 
@@ -228,6 +235,7 @@ object SlotObjects {
             offlineUntil = 0
         } catch (e: HubException) {
             report.error = e.message
+            report.gone = CacheClient.isGone(e)
             offlineUntil = System.currentTimeMillis() + OFFLINE_PAUSE_MS
         }
         return report
@@ -236,6 +244,25 @@ object SlotObjects {
     private fun localOf(name: String): File {
         val k = checkNotNull(ProfileSlot.key())
         return File(File(ProfileSlot.folder(appContext, k.slotId), name.substring(0, 2)), name.substring(2))
+    }
+
+    /**
+     * The copies left on disk of files the hub already holds (a delete after upload that failed): checked against the
+     * hub's size and SHA-256, then deleted. Files still waiting are kept. Returns (files, bytes).
+     */
+    fun removeLeftovers(): Pair<Int, Long> {
+        if (ProfileSlot.key() == null || !::appContext.isInitialized) return 0 to 0L
+        val held = ArrayList<Triple<String, Long, String>>()
+        db().query("SELECT name, size, hash FROM slot_object").use { cur -> while (cur.moveToNext()) held += Triple(cur.getString(0), cur.getLong(1), cur.getString(2)) }
+        var files = 0
+        var bytes = 0L
+        for ((name, size, hash) in held) {
+            val local = localOf(name)
+            if (!local.isFile || local.length() != size) continue
+            if (runCatching { CacheClient.sha256(local) }.getOrNull() != hash) continue // changed here: sent again at the next pass
+            if (local.delete()) { files++; bytes += size }
+        }
+        return files to bytes
     }
 
     private fun sendDeletions(c: CacheClient, report: PassReport) {
@@ -346,7 +373,8 @@ object SlotObjects {
         try {
             for (o in objects) {
                 val label = o.label ?: continue
-                if (label.endsWith(THUMB_SUFFIX) || o.name in gone) continue
+                // Previews and requests for work (SlotJobs) are objects of the store too, not files of the catalogue.
+                if (label.endsWith(THUMB_SUFFIX) || label.startsWith(SlotJobs.LABEL_PREFIX) || o.name in gone) continue
                 onHub += o.name
                 db.execSQL("INSERT OR REPLACE INTO slot_object(name, path, size, hash) VALUES (?, ?, ?, ?)", arrayOf<Any?>(o.name, label, o.size, o.hash))
                 db.execSQL("INSERT OR IGNORE INTO file_index(key, path) VALUES (?, ?)", arrayOf<Any?>(ProfileSlotKey.normalise(label), label))

@@ -61,6 +61,16 @@
                 </StackPanel>
                 </StackPanel>
 
+                <!-- Shown in a profile slot only, in place of the synchronisation block (see SlotSpaceWindow). -->
+                <StackPanel x:Name="SlotBlock" Visibility="Collapsed">
+                    <TextBlock Text="Espace" FontSize="14" FontWeight="SemiBold"
+                               Foreground="#7FB0FF" Margin="0,8,0,4"/>
+                    <TextBlock TextWrapping="Wrap" Foreground="#AAAAAA" FontSize="12" Margin="0,0,0,8"
+                               Text="Ce qui est gardé, sur le hub et sur cet ordinateur ; suppressions, cache."/>
+                    <Button x:Name="SlotSpaceButton" Content="Espace…" HorizontalAlignment="Left" Margin="0,0,0,16"
+                            Style="{StaticResource ChipButtonStyle}" Padding="16,6" Click="SlotSpaceButton_OnClick"/>
+                </StackPanel>
+
                 <TextBlock Text="Recherche d'images automatiques" FontSize="14" FontWeight="SemiBold"
                            Foreground="#7FB0FF" Margin="0,8,0,12"/>
 

@@ -336,7 +336,7 @@ private fun ImageViewer(
     var confirm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val paired = remember { SyncService.credentials(context) != null }
+    val paired = remember { HubCompute.canAsk(context) }
     var upscaling by remember { mutableStateOf(false) }
     var note by remember(img.Id) { mutableStateOf<String?>(null) } // the answer to « Agrandir ×4 »
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {

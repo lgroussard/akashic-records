@@ -378,6 +378,35 @@ public sealed class ComputeService
         }
     }
 
+    /// <summary>
+    /// The ×4 of a picture given as bytes, done here in memory (the upscaler on this computer's graphics card): PNG
+    /// bytes, nothing written anywhere but the model, fetched from the hub the first time. For a profile slot.
+    /// </summary>
+    public async Task<byte[]> UpscaleInMemoryAsync(byte[] picture)
+    {
+        var model = await UpscalerModelAsync();
+        return await Task.Run(() =>
+        {
+            using var decoded = AkashicRecords.App.Views.ImageEditing.DecodeOriented(picture) ?? throw new InvalidOperationException("Format d'image illisible sur cet ordinateur.");
+            using var upscaler = AkashicRecords.Hub.OnnxUpscaler.Load(model, preferGpu: true);
+            return upscaler.Run(decoded);
+        });
+    }
+
+    /// <summary>The upscaler's model on this computer: the one already here, else fetched from the hub.</summary>
+    private async Task<string> UpscalerModelAsync()
+    {
+        if (Directory.Exists(ModelsDir) && Directory.EnumerateFiles(ModelsDir, "*.onnx", SearchOption.AllDirectories).FirstOrDefault() is { } here) return here;
+        var s = SyncService.Instance.Settings;
+        if (!s.IsPaired) throw new InvalidOperationException("Le modèle d'agrandissement n'est pas encore sur ce PC.");
+        using var hub = new HubClient(s.HubUrl, s.Token);
+        var manifest = await hub.ComputeManifestAsync();
+        var model = manifest.Models.FirstOrDefault() ?? throw new InvalidOperationException("Le serveur n'a pas encore de modèle d'agrandissement.");
+        try { await EnsureAsync(hub, model.Files, ModelsDir); }
+        finally { Current = null; StateChanged?.Invoke(); }
+        return Path.Combine(ModelsDir, model.Files[0].Path);
+    }
+
     /// <summary>The id a row has on the hub (sync_map), or null when it has not been synchronised yet.</summary>
     private static string? SyncIdOf(string table, long localId)
     {

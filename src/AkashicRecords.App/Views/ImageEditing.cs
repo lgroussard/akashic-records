@@ -34,6 +34,9 @@ public static class ImageEditing
 
     private static readonly string[] Tables = ["Photo", "JournalPhoto", "RefImage", "CanvasElement"];
 
+    /// <summary>The tables whose rows hold one picture this editing applies to.</summary>
+    internal static IReadOnlyCollection<string> EditableTables => Tables;
+
     // ---- Path rules (identical on the phone) ----
 
     /// <summary>True when the stored path is an edit, i.e. « Revenir à l'original » applies.</summary>
@@ -158,11 +161,14 @@ public static class ImageEditing
                 return null;
             }
 
-            var window = new ImageEditWindow(oriented, row.Value.Path, aiAvailable: UpscaleAction.Available) { Owner = owner };
+            // In a profile slot the AI runs on this computer only (its own ComfyUI), never through the hub's queue.
+            var aiAvailable = AppPaths.InSlot ? SlotCompute.EditsAvailable : UpscaleAction.Available;
+            var window = new ImageEditWindow(oriented, row.Value.Path, aiAvailable) { Owner = owner };
             if (window.ShowDialog() != true) return null;
             if (window.AiResult is { } ai)
             {
-                _ = SendToAiAsync(owner, table, id, ai);
+                if (AppPaths.InSlot) _ = SlotCompute.Instance.EditAsync(owner, table, id, ai);
+                else _ = SendToAiAsync(owner, table, id, ai);
                 return null; // the picture changes later, when the result comes back through the sync
             }
             if (window.Result is not { } settings) return null;
@@ -483,6 +489,26 @@ public static class ImageEditing
         return (path, reader.IsDBNull(1) ? null : reader.GetDouble(1));
     }
 
+    /// <summary>
+    /// A finished picture (JPEG bytes, from memory) made the row's new edit, exactly as « Enregistrer » does: a new file
+    /// next to the current one (keyed and encrypted in a profile slot), the row pointed at it. Null when the row is gone
+    /// or has no picture any more. Called on the UI thread.
+    /// </summary>
+    internal static ImageEditOutcome? StoreEdit(string table, int id, byte[] jpeg)
+    {
+        var row = ReadRow(table, id);
+        if (row is null) return null;
+        int w, h;
+        using (var codec = SKCodec.Create(new SKMemoryStream(jpeg)) ?? throw new IOException("résultat illisible."))
+            (w, h) = (codec.Info.Width, codec.Info.Height);
+        var newPath = NewEditPath(row.Value.Path);
+        MediaStorage.WriteBytes(newPath, jpeg);
+        return Apply(table, id, newPath, w, h, row.Value.Width);
+    }
+
+    /// <summary>The row's current picture path, or null.</summary>
+    internal static string? CurrentPath(string table, int id) => ReadRow(table, id)?.Path;
+
     // Writes the new path (and the size columns the table has), then lets the sync carry it: rows are compared by
     // content, and a newly referenced file is sent by itself.
     private static ImageEditOutcome Apply(string table, int id, string path, int width, int height, double? canvasWidth, bool revert = false)
@@ -519,9 +545,15 @@ public static class ImageEditing
     // ---- Decoding ----
 
     /// <summary>The file decoded upright (EXIF orientation applied), opaque BGRA. Null when it cannot be read.</summary>
-    public static SKBitmap? DecodeOriented(string fullPath)
+    public static SKBitmap? DecodeOriented(string fullPath) => Upright(DecodeRaw(() => OpenCodec(fullPath), () => DataFiles.OpenRead(fullPath)));
+
+    /// <summary>A picture given as bytes (memory only), decoded upright as <see cref="DecodeOriented(string)"/>.</summary>
+    public static SKBitmap? DecodeOriented(byte[] picture) =>
+        Upright(DecodeRaw(() => SKCodec.Create(new SKMemoryStream(picture)), () => new MemoryStream(picture, writable: false)));
+
+    private static SKBitmap? Upright((SKBitmap? Bitmap, SKEncodedOrigin Origin) decoded)
     {
-        var (bitmap, origin) = DecodeRaw(fullPath);
+        var (bitmap, origin) = decoded;
         if (bitmap is null) return null;
         if (origin == SKEncodedOrigin.TopLeft && bitmap.AlphaType == SKAlphaType.Opaque) return bitmap;
         using (bitmap)
@@ -532,9 +564,9 @@ public static class ImageEditing
     }
 
     // Skia first; Windows' own codecs (WIC: HEIC when its extension is installed, among others) when Skia cannot.
-    private static (SKBitmap? Bitmap, SKEncodedOrigin Origin) DecodeRaw(string fullPath)
+    private static (SKBitmap? Bitmap, SKEncodedOrigin Origin) DecodeRaw(Func<SKCodec?> openCodec, Func<Stream> openStream)
     {
-        using (var codec = OpenCodec(fullPath))
+        using (var codec = openCodec())
         {
             if (codec is not null)
             {
@@ -547,7 +579,7 @@ public static class ImageEditing
         }
         try
         {
-            using var stream = DataFiles.OpenRead(fullPath);
+            using var stream = openStream();
             var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
             var origin = SKEncodedOrigin.TopLeft;
             try
