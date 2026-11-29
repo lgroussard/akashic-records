@@ -98,10 +98,11 @@
                         BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1"
                         CornerRadius="0">
                     <Grid>
+                        <!-- No sideways scrolling: the WrapPanel then has the panel's width and wraps into rows. -->
                         <ScrollViewer x:Name="GridScrollViewer" VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Auto">
+                                      HorizontalScrollBarVisibility="Disabled">
                             <WrapPanel x:Name="ThumbnailPanel" Margin="16"
-                                       ItemWidth="150" ItemHeight="150"
+                                       ItemWidth="162" ItemHeight="162"
                                        HorizontalAlignment="Left" VerticalAlignment="Top"/>
                         </ScrollViewer>
                         <Border x:Name="EmptyState" Visibility="Collapsed" Background="Transparent">
