@@ -176,6 +176,7 @@ public partial class MainWindow : Window
         {
             // Profile slot: no desktop widgets, no startup entry; back to the default root after 5 idle minutes.
             ProfileSlotSession.StartIdleLock(() => RestartInto(null));
+            _ = Views.SlotIntakeWindow.RetryPendingAsync(); // removal requests the hub did not get last time
         }
 
         // Ctrl+Alt+Space may belong to another program: the app then runs without its shortcut (the tray

@@ -144,6 +144,12 @@ public sealed class HubClient : IDisposable
     public async Task<HubRecoverResult> RecoverDeletedAsync(IReadOnlyCollection<string> hashes, CancellationToken ct = default) =>
         await Read<HubRecoverResult>(await Send(() => _http.PostAsJsonAsync("server/deleted/recover", new { hashes }, Wire, ct)), ct);
 
+    /// <summary>Immediate removal of rows and contents, without the clean-up delay (the hub's ContentRemoval.cs).
+    /// Each item: (entity type, hub id) of a row, and/or the hash of a content.</summary>
+    public async Task PurgeAsync(IReadOnlyList<(string? Entity, string? SyncId, string? Hash)> items, CancellationToken ct = default) =>
+        await Ensure(await Send(() => _http.PostAsJsonAsync("media/purge",
+            new { items = items.Select(i => new { entity = i.Entity, sync_id = i.SyncId, hash = i.Hash }).ToList() }, Wire, ct)), ct);
+
     public async Task<HubCleanup> CleanupNowAsync(CancellationToken ct = default) =>
         await Read<HubCleanup>(await Send(() => _http.PostAsJsonAsync("server/cleanup/now", new { }, Wire, ct)), ct);
 

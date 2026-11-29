@@ -82,6 +82,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     {
         InitializeComponent();
         _config = config;
+        if (AppPaths.InSlot) IntakePhotosButton.Visibility = Visibility.Visible;
 
         _slideshowTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         // The slideshow waits while a field of the viewer is being typed in.
@@ -584,6 +585,14 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
                 "Import partiel", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
+        RefreshGrid();
+        BuildAlbumList();
+    }
+
+    // In a profile slot only: photos of the default root brought here (SlotIntakeWindow).
+    private void IntakePhotosButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (SlotIntakeWindow.Show(this, SlotIntakeWindow.Kind.Photos) == 0) return;
         RefreshGrid();
         BuildAlbumList();
     }

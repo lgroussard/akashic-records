@@ -53,6 +53,8 @@
                 <!-- Import button -->
                 <Button Grid.Column="2" Content="＋ Importer" Click="ImportButton_OnClick"
                         Style="{StaticResource PrimaryPillButtonStyle}"/>
+                <Button Grid.Column="3" x:Name="IntakePhotosButton" Content="Importer…" Click="IntakePhotosButton_OnClick"
+                        Style="{StaticResource SecondaryPillButtonStyle}" Margin="8,0,0,0" Visibility="Collapsed"/>
             </Grid>
 
             <!-- Photos tab: pinned to the stretching row (index 3), not the Auto row 2, so the

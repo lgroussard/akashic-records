@@ -113,6 +113,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     public JournauxView(AppConfig config, bool art = false)
     {
         InitializeComponent();
+        if (AppPaths.InSlot) IntakeEntriesButton.Visibility = Visibility.Visible;
         _config = config;
         _art = art;
         var mine = art ? new[] { PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab } : new[] { PersonalJournalTab, RecipesJournalTab };
@@ -1753,6 +1754,14 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         var relativePath = _mediaStorage.ImportJournalPhoto(dialog.FileName);
         _journalPhotoRepository.Add(new JournalPhoto { EntryId = entry.Id, ImagePath = relativePath });
         RefreshEntryPhotos();
+    }
+
+    // In a profile slot only: entries of the default root brought here (SlotIntakeWindow).
+    private void IntakeEntriesButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (SlotIntakeWindow.Show(this, SlotIntakeWindow.Kind.Entries) == 0) return;
+        RefreshCalendarChips();
+        NavigateToDate(_currentPageDate);
     }
 
     private void DeleteEntryButton_OnClick(object sender, RoutedEventArgs e)
