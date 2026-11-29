@@ -236,9 +236,22 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         return photos.ToList();
     }
 
+    // Thumbnails are decoded in the background, four at a time, in grid order (a profile slot's files are unsealed on
+    // read: decoding them all on the UI thread froze the view), and kept in memory for this session so changing album
+    // or filter shows them at once. Nothing is written to disk.
+    private static readonly Dictionary<string, BitmapImage> ThumbCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _thumbGate = new(4);
+    private int _gridGeneration;
+
+    // Photos picked with Ctrl+click: dragged together onto an album of the sidebar.
+    private readonly HashSet<int> _selected = new();
+    private const string DragFormat = "akashic-photo-ids";
+
     private void RefreshGrid()
     {
         _filteredPhotos = GetFilteredPhotos();
+        _gridGeneration++;
+        _selected.IntersectWith(_filteredPhotos.Select(p => p.Id));
 
         ThumbnailPanel.Children.Clear();
         foreach (var photo in _filteredPhotos)
@@ -258,9 +271,15 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
 
     private Button CreateThumbnail(Photo photo)
     {
-        var source = LoadImage(MediaStorage.ResolveFullPath(photo.ImagePath), ThumbnailDecodeWidth);
         var content = new Grid { Width = ThumbnailSize, Height = ThumbnailSize };
-        content.Children.Add(source is null ? Placeholder(photo, ThumbnailSize) : new Image { Source = source, Stretch = Stretch.UniformToFill });
+        var image = new Image { Stretch = Stretch.UniformToFill };
+        content.Children.Add(image);
+        var fullPath = MediaStorage.ResolveFullPath(photo.ImagePath);
+        lock (ThumbCache)
+        {
+            if (ThumbCache.TryGetValue(fullPath, out var cached)) image.Source = cached;
+        }
+        if (image.Source is null) _ = LoadThumbAsync(photo, fullPath, image, content, _gridGeneration);
         if (MediaKinds.IsVideo(photo.ImagePath)) content.Children.Add(VideoPosters.Badge());
 
         // Favorite star, top-right.
@@ -308,10 +327,96 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x45)),
             BorderBrush = BorderStrong,
             BorderThickness = new Thickness(1),
-            Cursor = Cursors.Hand
+            Cursor = Cursors.Hand,
+            ToolTip = "Clic : ouvrir · Ctrl+clic : sélectionner · glisser sur un album pour l'y ranger",
         };
-        button.Click += (_, _) => OpenViewer(photo);
+        ShowSelected(button, photo.Id);
+
+        // Ctrl+click picks; a drag (of the picked ones, or of this one) goes onto an album of the sidebar.
+        Point? pressedAt = null;
+        var dragged = false;
+        button.PreviewMouseLeftButtonDown += (_, e) => { pressedAt = e.GetPosition(button); dragged = false; };
+        button.PreviewMouseMove += (_, e) =>
+        {
+            if (pressedAt is not { } start || e.LeftButton != MouseButtonState.Pressed) return;
+            var d = e.GetPosition(button) - start;
+            if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            pressedAt = null;
+            dragged = true;
+            var ids = _selected.Contains(photo.Id) ? _selected.ToArray() : new[] { photo.Id };
+            DragDrop.DoDragDrop(button, new DataObject(DragFormat, ids), DragDropEffects.Move);
+        };
+        button.Click += (_, _) =>
+        {
+            pressedAt = null;
+            if (dragged) { dragged = false; return; }
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            {
+                if (!_selected.Remove(photo.Id)) _selected.Add(photo.Id);
+                ShowSelected(button, photo.Id);
+                return;
+            }
+            OpenViewer(photo);
+        };
         return button;
+    }
+
+    private void ShowSelected(Button button, int id)
+    {
+        var on = _selected.Contains(id);
+        button.BorderBrush = on ? (Brush)FindResource("AccentBrush") : BorderStrong;
+        button.BorderThickness = new Thickness(on ? 3 : 1);
+    }
+
+    private async Task LoadThumbAsync(Photo photo, string fullPath, Image image, Grid content, int generation)
+    {
+        await _thumbGate.WaitAsync();
+        BitmapImage? source;
+        try
+        {
+            if (generation != _gridGeneration) return; // the grid was rebuilt: this tile is gone
+            source = await Task.Run(() => LoadImage(fullPath, ThumbnailDecodeWidth));
+        }
+        finally
+        {
+            _thumbGate.Release();
+        }
+        if (source is null)
+        {
+            var at = content.Children.IndexOf(image);
+            if (at >= 0)
+            {
+                content.Children.RemoveAt(at);
+                content.Children.Insert(at, Placeholder(photo, ThumbnailSize));
+            }
+            return;
+        }
+        lock (ThumbCache)
+        {
+            if (ThumbCache.Count > 800) ThumbCache.Clear();
+            ThumbCache[fullPath] = source;
+        }
+        image.Source = source;
+    }
+
+    // An album row of the sidebar takes the photos dropped on it (« Tout » takes them out of their album).
+    private void AcceptPhotoDrops(ToggleButton row, int? albumId)
+    {
+        row.AllowDrop = true;
+        row.DragOver += (_, e) =>
+        {
+            e.Effects = e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        };
+        row.Drop += (_, e) =>
+        {
+            if (e.Data.GetData(DragFormat) is not int[] ids || ids.Length == 0) return;
+            foreach (var id in ids) _photoRepo.SetAlbum(id, albumId);
+            _selected.Clear();
+            BuildAlbumList();
+            RefreshGrid();
+            e.Handled = true;
+        };
     }
 
     // Dark card outline. The old value (0x24,0xFF,0xFF) painted a near-white cyan frame on every
@@ -459,6 +564,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             Style = AlbumRowStyle()
         };
         row.Click += (_, _) => SelectAlbumRow(row, albumId);
+        AcceptPhotoDrops(row, albumId);
         return row;
     }
 
