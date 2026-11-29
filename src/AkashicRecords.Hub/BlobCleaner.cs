@@ -112,6 +112,7 @@ public sealed class BlobCleaner(HubOptions options, HubStore store, ComputeStore
                 File.Delete(b.Path);
                 var thumb = Path.Combine(options.DataDir, "thumbs", b.Hash[..2], b.Hash + ".jpg");
                 if (File.Exists(thumb)) File.Delete(thumb);
+                PlayableVideos.Forget(options, b.Hash);
                 deletedBlobs++;
                 deletedBytes += b.Size;
                 Unmark(marks, "blob", b.Hash);

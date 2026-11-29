@@ -224,7 +224,7 @@ private fun Large(p: Photo, hash: String?, isHere: Boolean, zoom: ZoomState, act
     if (Videos.isVideo(p.ImagePath)) {
         val credentials = remember { SyncService.credentials(context) }
         when {
-            isHere -> VideoPage(VideoSource.Stored(p.ImagePath), active, modifier)
+            isHere -> VideoPage(VideoSource.Stored(p.ImagePath, if (hash != null && credentials != null) VideoSource.Hub(credentials.first, credentials.second, hash) else null), active, modifier)
             hash != null && credentials != null -> VideoPage(VideoSource.Hub(credentials.first, credentials.second, hash), active, modifier)
             else -> NotOnServer(p, modifier)
         }
