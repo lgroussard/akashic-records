@@ -181,7 +181,7 @@ public sealed class SlotCompute
         SyncService.Instance.NotifyLocalChange();
     }
 
-    private static byte[] Jpeg(byte[] png)
+    internal static byte[] Jpeg(byte[] png)
     {
         using var bitmap = SKBitmap.Decode(png) ?? throw new InvalidOperationException("Résultat illisible.");
         using var image = SKImage.FromBitmap(bitmap);

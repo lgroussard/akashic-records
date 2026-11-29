@@ -219,7 +219,7 @@ fun ImageEditor(
                     if (kind == "edit") engine else "kontext", if (kind == "edit") zoneMask(hide = true) else null,
                 )
                 busy = false
-                message = failure ?: "En attente du PC : l'image modifiée arrivera quand Akashic y sera ouvert (Revenir à l'original restera possible)."
+                message = failure ?: "Envoyée au PC : l'image modifiée arrivera dans quelques minutes, dès qu'Akashic y tourne (Revenir à l'original restera possible)."
                 return@launch
             }
             val failure = HubCompute.requestEdit(

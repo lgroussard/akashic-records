@@ -56,6 +56,13 @@ public sealed class Lab : IAsyncDisposable
         return device;
     }
 
+    /// <summary>The token of a newly paired device (for clients other than the sync engine).</summary>
+    public async Task<string> TokenAsync(string name)
+    {
+        using var anonymous = new HubClient(Address.ToString());
+        return (await anonymous.PairAsync(Store.CreatePairCode(10), name, name)).Token;
+    }
+
     /// <summary>PC and phone holding the same recipes and already in sync.</summary>
     public async Task<(Device Pc, Device Phone)> SeededPair(params string[] titles)
     {
