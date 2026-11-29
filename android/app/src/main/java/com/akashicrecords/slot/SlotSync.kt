@@ -33,6 +33,9 @@ object SlotSync {
     private var soon: Job? = null
     @Volatile private var hub: CacheClient? = null
 
+    /** The slot's store on the hub, or null (not paired, or not started). */
+    fun client(): CacheClient? = hub
+
     /** The last pass's problem, or null (not shown anywhere for now; for checks). */
     @Volatile var lastError: String? = null
         private set

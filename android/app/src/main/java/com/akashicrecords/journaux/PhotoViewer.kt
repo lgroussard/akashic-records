@@ -65,7 +65,7 @@ internal fun PhotoViewer(
     var menu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) } // page being edited
     var message by remember { mutableStateOf<String?>(null) }
-    val paired = remember { SyncService.credentials(context) != null }
+    val paired = remember { HubCompute.canAsk(context) }
     var sending by remember { mutableStateOf(false) }
     var zoomed by remember { mutableStateOf(false) } // the shown photo is zoomed in: no swipe to the next
     var finalizing by remember { mutableStateOf<Int?>(null) } // page whose « Rendre définitif » awaits confirmation

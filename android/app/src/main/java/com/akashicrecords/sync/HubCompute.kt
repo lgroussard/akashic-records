@@ -166,9 +166,15 @@ object HubCompute {
         }
     }
 
-    /** [requestFrom] as the line to show the user, for the « Agrandir ×4 » buttons of the viewers. */
+    /** [requestFrom] as the line to show the user, for the « Agrandir ×4 » buttons of the viewers. In a profile slot the
+     *  request waits for the PC in the slot's own store (SlotJobs), never in the hub's shared list. */
     suspend fun upscaleNote(context: Context, table: String, localId: Long): String =
-        requestFrom(context, table, localId) ?: "Envoyée : la version ×4 arrivera à côté de l'original."
+        if (com.akashicrecords.slot.ProfileSlot.active)
+            com.akashicrecords.slot.SlotJobs.request(context, "upscale", table, localId) ?: "En attente du PC : la version ×4 arrivera à côté de l'original."
+        else requestFrom(context, table, localId) ?: "Envoyée : la version ×4 arrivera à côté de l'original."
+
+    /** Pictures of the app can be sent to the ×4 and the AI: paired, or in a profile slot whose store is reachable. */
+    fun canAsk(context: Context): Boolean = SyncService.credentials(context) != null || com.akashicrecords.slot.SlotJobs.available()
 
     /**
      * Asks for an AI edit of a picture of the app (FLUX Kontext, done by a PC with ComfyUI): [kind] "edit" (a sentence,
