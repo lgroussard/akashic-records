@@ -46,6 +46,9 @@ public sealed class ImageEditWindow : Window
     /// <summary>« Rattraper les couleurs » was chosen (an edited picture only): see ImageEditing.FixColors.</summary>
     public bool FixColorsRequested { get; private set; }
 
+    /// <summary>With FixColorsRequested: the original file chosen on this computer, or null (the versions kept here).</summary>
+    public string? FixColorsReference { get; private set; }
+
     /// <summary>The version chosen in « Versions » (a stored path), or null: see ImageEditing.UseVersion.</summary>
     public string? ChosenVersion { get; private set; }
 
@@ -154,13 +157,35 @@ public sealed class ImageEditWindow : Window
                 Text = "Cette image est déjà une version modifiée : l'original reste disponible avec « " + ImageEditing.RevertLabel + " ».",
                 TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextFaintBrush"), FontSize = 11, Margin = new Thickness(0, 8, 0, 0),
             });
+        }
+
+        // « Rattraper les couleurs »: against the versions kept here (an edit), or against an original file chosen on
+        // this computer (any picture, a finalised one too).
+        var colours = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        if (ImageEditing.IsEdited(storedPath))
+        {
             var fixColors = SideButton(ImageEditing.FixColorsLabel, () => { FixColorsRequested = true; DialogResult = true; });
-            fixColors.HorizontalAlignment = HorizontalAlignment.Left;
-            fixColors.Margin = new Thickness(0, 8, 0, 0);
+            fixColors.Margin = new Thickness(0, 0, 8, 4);
             fixColors.ToolTip = "Pour une image modifiée plusieurs fois par l'IA : ce qui n'a pas changé depuis l'original reprend ses pixels, " +
                 "et le voile de couleur ajouté au fil des modifications est retiré. « " + ImageEditing.UndoLabel + " » revient en arrière.";
-            panel.Children.Add(fixColors);
+            colours.Children.Add(fixColors);
         }
+        var withOriginal = SideButton(ImageEditing.FixColorsWithLabel, () =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "L'original de cette image", Filter = "Images|*.jpg;*.jpeg;*.png;*.webp;*.heic;*.bmp;*.tif;*.tiff|Tous|*.*",
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            FixColorsReference = dialog.FileName;
+            FixColorsRequested = true;
+            DialogResult = true;
+        });
+        withOriginal.Margin = new Thickness(0, 0, 8, 4);
+        withOriginal.ToolTip = "Choisir l'original (même cadrage) : ce que l'IA n'a pas changé reprend ses pixels et son voile de couleur est retiré. " +
+            "Marche aussi sur une image rendue définitive. Le fichier choisi n'est pas copié.";
+        colours.Children.Add(withOriginal);
+        panel.Children.Add(colours);
 
         AddVersions(panel, storedPath);
 
@@ -609,6 +634,8 @@ public sealed class ImageEditWindow : Window
         });
         panel.Children.Add(_maskText);
         _erase.ToolTip = "Coché : ce qui est dans la zone disparaît d'abord (pour remplacer un objet). Décoché : la zone dit seulement où placer le nouvel objet.";
+        _erase.Foreground = Brush("TextBrush");
+        _keepColors.Foreground = Brush("TextBrush");
         panel.Children.Add(_erase);
         _keepColors.ToolTip = "Décoché (conseillé) : après l'IA, ce qu'elle n'a pas changé reprend les pixels d'origine et le voile de couleur qu'elle ajoute est retiré. " +
             "Coché : le résultat de l'IA tel quel, pour une demande qui change les couleurs exprès (« la nuit », « en noir et blanc »).";

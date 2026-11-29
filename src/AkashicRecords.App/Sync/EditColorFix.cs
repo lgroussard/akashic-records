@@ -37,10 +37,13 @@ public static class EditColorFix
     /// <summary>
     /// The result corrected (at the picture's size, opaque), or null when nothing was done (see the report).
     /// `zone`: white where the user painted the change (any size), always counted as changed.
+    /// `restorePixels` false: only the colour cast is removed (at the result's size), nothing of the picture is put back.
     /// </summary>
-    public static (SKBitmap? Picture, Report Report) Apply(SKBitmap before, SKBitmap after, SKBitmap? zone)
+    public static (SKBitmap? Picture, Report Report) Apply(SKBitmap before, SKBitmap after, SKBitmap? zone, bool restorePixels = true)
     {
         int w = before.Width, h = before.Height;
+        // Without putting pixels back (a reference smaller than the result: its pixels would blur it), the result keeps its size.
+        if (!restorePixels) (w, h) = (after.Width, after.Height);
         double ra = (double)w / h, rb = (double)after.Width / after.Height;
         if (Math.Abs(ra - rb) / ra > 0.02) return (null, new Report(false, 0, 0, "cadrage différent"));
 
@@ -84,11 +87,12 @@ public static class EditColorFix
         }
         m = Grow(m, lw, lh);
         m = BoxBlur(BoxBlur(m, lw, lh), lw, lh);
+        if (!restorePixels) Array.Fill(m, 1f);
 
         // Full size: the result scaled to the picture, corrected, mixed with the picture through the mask.
         using var big = after.Resize(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul), new SKSamplingOptions(SKCubicResampler.Mitchell))
             ?? throw new InvalidOperationException("Résultat illisible.");
-        using var src = Rgba(before);
+        using var src = restorePixels ? Rgba(before) : big.Copy();
         using var maskBig = MaskBitmap(m, lw, lh).Resize(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul), new SKSamplingOptions(SKFilterMode.Linear))!;
         var output = new SKBitmap(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul));
         var ps = src.GetPixelSpan();
