@@ -29,6 +29,7 @@ public static class ImageEditing
     public const string EditLabel = "Modifier";
     public const string RevertLabel = "Revenir à l'original";
     public const string FinalLabel = "Rendre définitif";
+    public const string FixColorsLabel = "Rattraper les couleurs";
     public const string EditMarker = ".edit-";
     public const int JpegQuality = 92;
 
@@ -165,6 +166,7 @@ public static class ImageEditing
             var aiAvailable = AppPaths.InSlot ? SlotCompute.EditsAvailable : UpscaleAction.Available;
             var window = new ImageEditWindow(oriented, row.Value.Path, aiAvailable) { Owner = owner };
             if (window.ShowDialog() != true) return null;
+            if (window.FixColorsRequested) return FixColors(owner, table, id, row.Value.Path, row.Value.Width);
             if (window.AiResult is { } ai)
             {
                 if (AppPaths.InSlot) _ = SlotCompute.Instance.EditAsync(owner, table, id, ai);
@@ -199,7 +201,7 @@ public static class ImageEditing
         string message;
         try
         {
-            await ComputeService.Instance.RequestEditAsync(table, id, ai.Kind, ai.Prompt, ai.MaskPng, ai.MaskText, ai.Erase, ai.Tries, ai.Engine, ai.HidePng);
+            await ComputeService.Instance.RequestEditAsync(table, id, ai.Kind, ai.Prompt, ai.MaskPng, ai.MaskText, ai.Erase, ai.Tries, ai.Engine, ai.HidePng, ai.KeepColors);
             message = (ai.Kind == "restore" ? "Envoyée à la restauration" : "Envoyée à l'IA") + (ai.Tries > 1
                 ? $" : {ai.Tries} versions seront prêtes d'ici quelques minutes, à choisir dans la fenêtre des calculs (« Garder celle-ci »)."
                 : " : la version modifiée remplacera l'image d'ici quelques minutes (suivi dans la fenêtre des calculs).") +
@@ -241,6 +243,78 @@ public static class ImageEditing
         }
     }
 
+
+    /// <summary>
+    /// « Rattraper les couleurs », for a picture edited by the AI before every edit went through
+    /// <see cref="EditColorFix"/>: the current version is compared with the earliest version of the same framing (the
+    /// original, or the first version after a crop or a turn), and the corrected picture is saved as one more edit
+    /// (« Annuler la dernière étape » goes back). Returns the new state, or null (said to the user).
+    /// </summary>
+    private static ImageEditOutcome? FixColors(Window? owner, string table, int id, string storedPath, double? canvasWidth)
+    {
+        var fullPath = MediaStorage.ResolveFullPath(storedPath);
+        var reference = EarliestSameFraming(storedPath, fullPath);
+        if (reference is null)
+        {
+            Say(owner, "La version d'avant n'est pas sur cet ordinateur, ou l'image a été recadrée ou tournée juste avant : rien à comparer.");
+            return null;
+        }
+        System.Windows.Input.Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
+        try
+        {
+            using var before = DecodeOriented(MediaStorage.ResolveFullPath(reference)) ?? throw new IOException("la version d'avant ne peut pas être lue.");
+            using var after = DecodeOriented(fullPath) ?? throw new IOException("l'image ne peut pas être lue.");
+            var (picture, report) = EditColorFix.Apply(before, after, null);
+            if (picture is null)
+            {
+                Say(owner, report.Why == "cadrage différent"
+                    ? "L'image a été recadrée depuis : rien à comparer."
+                    : "Presque toute l'image a changé depuis l'original (fond, ambiance) : il n'y a rien de sûr à rattraper.");
+                return null;
+            }
+            using (picture)
+            {
+                var newPath = NewEditPath(storedPath);
+                var target = MediaStorage.ResolveFullPath(newPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                using (var data = picture.Encode(SKEncodedImageFormat.Jpeg, JpegQuality) ?? throw new IOException("l'encodage JPEG a échoué."))
+                using (var file = DataFiles.Create(target))
+                    data.SaveTo(file);
+                if (AppPaths.InSlot) MediaStorage.NoteStored(newPath);
+                return Apply(table, id, newPath, picture.Width, picture.Height, canvasWidth);
+            }
+        }
+        catch (Exception ex)
+        {
+            Say(owner, "Les couleurs n'ont pas pu être rattrapées : " + ex.Message);
+            return null;
+        }
+        finally
+        {
+            System.Windows.Input.Mouse.OverrideCursor = null;
+        }
+    }
+
+    /// <summary>Going back through the versions while their framing stays the current one's: the earliest found on this computer, or null.</summary>
+    private static string? EarliestSameFraming(string storedPath, string fullPath)
+    {
+        var (w, h) = ReadOrientedSize(fullPath);
+        var ratio = (double)w / h;
+        string? best = null;
+        var path = storedPath;
+        for (var step = 0; step < 100 && IsEdited(path); step++)
+        {
+            var previous = PreviousPath(path);
+            if (previous is null) break;
+            var full = MediaStorage.ResolveFullPath(previous);
+            if (!DataFiles.Exists(full)) break;
+            var (pw, ph) = ReadOrientedSize(full);
+            if (Math.Abs((double)pw / ph - ratio) / ratio > 0.02) break;
+            best = previous;
+            path = previous;
+        }
+        return best;
+    }
     /// <summary>« Annuler la dernière étape »: points the row at the version before the current edit. Returns the new state, or null.</summary>
     public static ImageEditOutcome? Undo(DependencyObject? from, string table, int id)
     {

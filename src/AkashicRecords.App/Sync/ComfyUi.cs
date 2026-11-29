@@ -75,14 +75,16 @@ public sealed class ComfyUi
     /// <summary>
     /// One edit, from memory: the picture's bytes (any format the app reads), "edit" (a sentence, optionally a mask PNG —
     /// white where the change goes — and words naming the zone, erase or not, the engine) or "restore"; `Hide` = white
-    /// where the picture is hidden from the AI. `Tries` versions are drawn.
+    /// where the picture is hidden from the AI. `Tries` versions are drawn. Each version of an edit goes through
+    /// <see cref="EditColorFix"/> (the picture's own pixels back where nothing changed, the AI's colour cast removed) unless `KeepColors`.
     /// </summary>
-    public sealed record EditInput(string Kind, byte[] Picture, string? Prompt, byte[]? Mask, string? MaskText, bool Erase, int Tries, string Engine, byte[]? Hide);
+    public sealed record EditInput(string Kind, byte[] Picture, string? Prompt, byte[]? Mask, string? MaskText, bool Erase, int Tries, string Engine, byte[]? Hide,
+        bool KeepColors = false);
 
     /// <summary>Does one job of the hub: returns the paths of its versions (PNG, one per try) in `work`.</summary>
     public async Task<List<string>> RunAsync(HubClient hub, HubComputeJob job, string work)
     {
-        var (prompt, maskHash, maskText, erase, tries, engine, hideHash) = ReadParams(job);
+        var (prompt, maskHash, maskText, erase, tries, engine, hideHash, keepColors) = ReadParams(job);
         async Task<byte[]> Fetch(string hash, string file, string missing)
         {
             var path = Path.Combine(work, file);
@@ -92,7 +94,7 @@ public sealed class ComfyUi
         var picture = await Fetch(job.InputHash, "input" + Path.GetExtension(job.InputName).ToLowerInvariant(), "L'image n'est plus sur le serveur.");
         var mask = maskHash is null ? null : await Fetch(maskHash, "mask.png", "Le masque n'est plus sur le serveur.");
         var hide = hideHash is null ? null : await Fetch(hideHash, "hide.png", "Le cache n'est plus sur le serveur.");
-        var versions = await RunAsync(new EditInput(job.Kind ?? "edit", picture, prompt, mask, maskText, erase, tries, engine, hide), job.Id);
+        var versions = await RunAsync(new EditInput(job.Kind ?? "edit", picture, prompt, mask, maskText, erase, tries, engine, hide, keepColors), job.Id);
         var paths = new List<string>();
         for (var i = 0; i < versions.Count; i++)
         {
@@ -167,6 +169,7 @@ public sealed class ComfyUi
                     if (!check || attempt == 2 || ZoneChange(source, result, mask!) >= KeptBelow) break;
                 }
                 if (whole is not null) result = Unconceal(whole, hide!, visible, result);
+                if (input.Kind != "restore" && !input.KeepColors) result = Settle(input.Picture, result, input.Mask);
                 results.Add(result);
             }
             return results;
@@ -196,6 +199,30 @@ public sealed class ComfyUi
     /// </summary>
     private const double KeptBelow = 25;
 
+    /// <summary>
+    /// The result through <see cref="EditColorFix"/> against the picture it was made from (PNG at the picture's size),
+    /// or the result as it was when the step does nothing or fails: a correction never costs the edit.
+    /// </summary>
+    private static byte[] Settle(byte[] picture, byte[] result, byte[]? maskFile)
+    {
+        try
+        {
+            using var before = ImageEditing.DecodeOriented(picture);
+            using var after = SKBitmap.Decode(result);
+            if (before is null || after is null) return result;
+            using var zone = maskFile is null ? null : SKBitmap.Decode(maskFile);
+            var (fixedPicture, report) = EditColorFix.Apply(before, after, zone);
+            Debug.WriteLine($"EditColorFix: {report}");
+            if (fixedPicture is null) return result;
+            using (fixedPicture) return Png(fixedPicture);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine("EditColorFix failed: " + ex.Message);
+            return result;
+        }
+    }
+
     /// <summary>How much the painted zone changed between the picture and a result (mean of the brightness difference).</summary>
     private static double ZoneChange(byte[] before, byte[] after, byte[] maskFile)
     {
@@ -221,17 +248,17 @@ public sealed class ComfyUi
         return count == 0 ? 255 : total / count;
     }
 
-    private static (string? Prompt, string? MaskHash, string? MaskText, bool Erase, int Tries, string Engine, string? HideHash) ReadParams(HubComputeJob job)
+    private static (string? Prompt, string? MaskHash, string? MaskText, bool Erase, int Tries, string Engine, string? HideHash, bool KeepColors) ReadParams(HubComputeJob job)
     {
         using var doc = JsonDocument.Parse(job.Params ?? "{}");
         var r = doc.RootElement;
         var tries = r.TryGetProperty("tries", out var n) && n.ValueKind == JsonValueKind.Number ? Math.Clamp(n.GetInt32(), 1, 4) : 1;
-        if (job.Kind == "restore") return (RestorePrompt, null, null, false, tries, "kontext", null);
+        if (job.Kind == "restore") return (RestorePrompt, null, null, false, tries, "kontext", null, false);
         string? Text(string key) => r.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
         var prompt = Text("prompt");
         if (string.IsNullOrWhiteSpace(prompt)) throw new InvalidOperationException("Demande de modification sans phrase.");
         return (prompt, Text("mask_hash"), Text("mask_text"), r.TryGetProperty("erase", out var e) && e.ValueKind == JsonValueKind.True,
-            tries, Text("engine") ?? "kontext", Text("hide_hash"));
+            tries, Text("engine") ?? "kontext", Text("hide_hash"), r.TryGetProperty("keep_colors", out var k) && k.ValueKind == JsonValueKind.True);
     }
 
     /// <summary>A mask (white = on, any size) at the given size, as 0-255 per pixel.</summary>
