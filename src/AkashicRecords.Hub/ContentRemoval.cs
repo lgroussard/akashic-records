@@ -133,6 +133,7 @@ public static class ContentRemoval
                     }
                     var thumb = Path.Combine(options.DataDir, "thumbs", hash[..2], hash + ".jpg");
                     if (File.Exists(thumb)) File.Delete(thumb);
+                    PlayableVideos.Forget(options, hash);
                     BlobCleaner.ForgetBlob(options, hash);
                 }
                 catch (IOException) { } // left to the daily clean-up

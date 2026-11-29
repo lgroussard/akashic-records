@@ -654,6 +654,8 @@ await Scenario("15. Apercus des photos : le hub fait une petite image a la deman
     var refused = await phone.Http.GetAsync($"/media/{notPicture}/thumb");
     Check(refused.StatusCode == HttpStatusCode.UnsupportedMediaType, "fichier qui n'est pas une image -> 415");
     Check((await phone.Http.GetAsync($"/media/{new string('c', 64)}/thumb")).StatusCode == HttpStatusCode.NotFound, "apercu d'un fichier inconnu -> 404");
+    Check((await phone.Http.GetAsync($"/media/{notPicture}/play")).StatusCode == HttpStatusCode.UnsupportedMediaType, "copie lisible d'un fichier qui n'est pas une video -> 415");
+    Check((await phone.Http.GetAsync($"/media/{new string('c', 64)}/play")).StatusCode == HttpStatusCode.NotFound, "copie lisible d'un fichier inconnu -> 404");
 
     // A real picture, when ffmpeg is around to draw one (and to shrink it, if vipsthumbnail is absent).
     var ffmpeg = Environment.GetEnvironmentVariable("AKASHIC_HUB_FFMPEG");
@@ -670,6 +672,20 @@ await Scenario("15. Apercus des photos : le hub fait une petite image a la deman
     var again = await phone.Http.GetByteArrayAsync($"/media/{hash}/thumb");
     Check(again.AsSpan().SequenceEqual(thumb) && File.Exists(Path.Combine(hub.DataDir, "thumbs", hash[..2], hash + ".jpg")),
         "garde sur le disque du hub : la 2e demande renvoie le meme apercu sans le refaire");
+
+    // A video in HEVC 10 bits (like an iPhone .mov): the hub answers 202, then serves an H.264 copy.
+    var mov = Path.Combine(hub.DataDir, "clip.mov");
+    var make = Process.Start(new ProcessStartInfo(ffmpeg, $"-v error -y -f lavfi -i testsrc=size=640x360:rate=25 -t 2 -c:v libx265 -pix_fmt yuv420p10le \"{mov}\"") { UseShellExecute = false })!;
+    await make.WaitForExitAsync();
+    if (make.ExitCode != 0) { Console.WriteLine("    (pas de libx265 : copie lisible d'une video non verifiee)"); return; }
+    var video = await Upload(await File.ReadAllBytesAsync(mov));
+    var first = await phone.Http.GetAsync($"/media/{video}/play");
+    Check(first.StatusCode == HttpStatusCode.Accepted, "video HEVC 10 bits : le hub prepare une copie (202)");
+    HttpResponseMessage play = first;
+    for (var i = 0; i < 120 && play.StatusCode == HttpStatusCode.Accepted; i++) { await Task.Delay(500); play = await phone.Http.GetAsync($"/media/{video}/play"); }
+    var copy = await play.Content.ReadAsByteArrayAsync();
+    Check(play.StatusCode == HttpStatusCode.OK && play.Content.Headers.ContentType?.MediaType == "video/mp4" && copy.Length > 1000
+        && File.Exists(Path.Combine(hub.DataDir, "playable", video[..2], video + ".mp4")), $"puis la copie MP4 ({copy.Length / 1024} Ko), gardee sur le disque");
 });
 
 await Scenario("16. Agrandir une image de l'app : le resultat se range a cote de l'original", async hub =>

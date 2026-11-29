@@ -98,9 +98,10 @@ internal class StoredFileDataSource : BaseDataSource(true) {
     }
 }
 
-/** Where a video page reads from: a stored file (relative path), or the hub's copy of it by hash. */
+/** Where a video page reads from: a stored file (relative path), or the hub's copy of it by hash. A stored file may
+ * name its hub copy: when this phone cannot decode the file, the page plays the hub's phone-ready copy instead. */
 sealed class VideoSource {
-    data class Stored(val relativePath: String) : VideoSource()
+    data class Stored(val relativePath: String, val hub: Hub? = null) : VideoSource()
     data class Hub(val url: String, val token: String, val hash: String) : VideoSource()
 }
 
@@ -109,13 +110,58 @@ private fun clock(ms: Long): String {
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
+/** Asks the hub for its phone-ready copy of a video (GET /media/{hash}/play, first byte only): 200/206 ready, 202
+ * still being made, anything else a problem (-1: no answer). */
+private suspend fun hubCopyState(s: VideoSource.Hub): Int = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    runCatching {
+        val conn = java.net.URL("${s.url.trimEnd('/')}/media/${s.hash}/play").openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 5_000
+        conn.readTimeout = 30_000
+        conn.setRequestProperty("Authorization", "Bearer ${s.token}")
+        conn.setRequestProperty("Range", "bytes=0-0")
+        try { conn.responseCode } finally { conn.disconnect() }
+    }.getOrDefault(-1)
+}
+
 /**
- * A video in a viewer page, with its controls in a bar under it (play/pause, seek, sound). Paused when the page is
- * no longer [active]; released when it leaves. No zoom.
+ * A video in a viewer page. A hub video plays from the hub's phone-ready copy (iPhone .mov files are often HEVC HDR,
+ * which many phones cannot decode): the first time the hub makes it, and the page waits. A stored file that this
+ * phone cannot decode switches to that copy when it has one.
+ */
+@Composable
+fun VideoPage(source: VideoSource, active: Boolean, modifier: Modifier = Modifier) {
+    var current by remember(source) { mutableStateOf(source) }
+    val hub = current as? VideoSource.Hub
+    var ready by remember(current) { mutableStateOf(hub == null) }
+    var waiting by remember(current) { mutableStateOf("Chargement…") }
+    LaunchedEffect(current, active) {
+        if (hub == null || ready || !active) return@LaunchedEffect
+        while (true) {
+            when (hubCopyState(hub)) {
+                200, 206 -> { ready = true; return@LaunchedEffect }
+                202 -> waiting = "Le serveur prépare la vidéo pour ce téléphone (la première fois seulement, quelques minutes)…"
+                415, 422 -> { waiting = "Le serveur n'a pas pu convertir cette vidéo."; return@LaunchedEffect }
+                else -> { waiting = "Serveur injoignable."; return@LaunchedEffect }
+            }
+            delay(5_000)
+        }
+    }
+    if (!ready) {
+        Box(modifier, contentAlignment = Alignment.Center) { Text(waiting, fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.padding(16.dp)) }
+    } else {
+        androidx.compose.runtime.key(current) {
+            PlayerPage(current, active, modifier) { (current as? VideoSource.Stored)?.hub?.let { current = it } }
+        }
+    }
+}
+
+/**
+ * The player, with its controls in a bar under it (play/pause, seek, sound). Paused and its decoder freed when the
+ * page is no longer [active]; released when it leaves. No zoom.
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun VideoPage(source: VideoSource, active: Boolean, modifier: Modifier = Modifier) {
+private fun PlayerPage(source: VideoSource, active: Boolean, modifier: Modifier, onUndecodable: () -> Unit) {
     val context = LocalContext.current
     val player = remember(source) {
         val (factory: DataSource.Factory, uri: Uri?) = when (source) {
@@ -126,14 +172,13 @@ fun VideoPage(source: VideoSource, active: Boolean, modifier: Modifier = Modifie
             }
             is VideoSource.Hub -> DefaultHttpDataSource.Factory()
                 .setDefaultRequestProperties(mapOf("Authorization" to "Bearer ${source.token}"))
-                .setConnectTimeoutMs(5_000).setReadTimeoutMs(30_000) to Uri.parse("${source.url.trimEnd('/')}/media/${source.hash}")
+                .setConnectTimeoutMs(5_000).setReadTimeoutMs(30_000) to Uri.parse("${source.url.trimEnd('/')}/media/${source.hash}/play")
         }
-        ExoPlayer.Builder(context).build().apply {
+        // Decoder fallback: when the phone's first (hardware) decoder refuses the file, the next one is tried.
+        val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        ExoPlayer.Builder(context, renderers).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
-            if (uri != null) {
-                setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(uri)))
-                prepare()
-            }
+            if (uri != null) setMediaSource(ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(uri)))
         }
     }
     var playing by remember(player) { mutableStateOf(false) }
@@ -150,7 +195,12 @@ fun VideoPage(source: VideoSource, active: Boolean, modifier: Modifier = Modifie
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) ratio = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
             }
-            override fun onPlayerError(e: PlaybackException) { error = "Lecture impossible (${e.errorCodeName})." }
+            override fun onPlayerError(e: PlaybackException) {
+                // 4xxx: the phone's decoders refuse the file (format, profile, size).
+                val undecodable = e.errorCode in 4000..4999
+                if (undecodable && source is VideoSource.Stored && source.hub != null) onUndecodable()
+                else error = if (undecodable) "Ce téléphone ne sait pas lire cette vidéo (${e.errorCodeName})." else "Lecture impossible (${e.errorCodeName})."
+            }
             override fun onPlaybackStateChanged(state: Int) {
                 if (player.duration != C.TIME_UNSET) duration = player.duration
                 if (state == Player.STATE_ENDED) { player.pause(); player.seekTo(0) }
@@ -162,7 +212,12 @@ fun VideoPage(source: VideoSource, active: Boolean, modifier: Modifier = Modifie
             player.release()
         }
     }
-    LaunchedEffect(active) { if (!active) player.pause() }
+    // Only the page on screen holds a decoder: the pager keeps its neighbours composed, and a phone has few
+    // hardware decoders (several players at once fail with a decoder error).
+    LaunchedEffect(player, active) {
+        if (active) { if (player.playbackState == Player.STATE_IDLE) { error = null; player.prepare() } }
+        else { player.pause(); player.stop() }
+    }
     LaunchedEffect(player, playing) {
         while (true) {
             if (seeking == null) position = player.currentPosition
@@ -181,7 +236,7 @@ fun VideoPage(source: VideoSource, active: Boolean, modifier: Modifier = Modifie
             error?.let { Text(it, fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.padding(16.dp)) }
         }
         Row(Modifier.fillMaxWidth().background(Color(0xFF07070A)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { if (player.isPlaying) player.pause() else { error = null; player.play() } }) {
+            TextButton(onClick = { if (player.isPlaying) player.pause() else { error = null; if (player.playbackState == Player.STATE_IDLE) player.prepare(); player.play() } }) {
                 Text(if (playing) "❚❚" else "▶", fontSize = 18.sp)
             }
             Slider(

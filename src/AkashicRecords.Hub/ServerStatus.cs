@@ -106,7 +106,7 @@ public static class ServerStatus
             {
                 ["blobs"] = blobBytes,
                 ["blob_files"] = blobFiles,
-                ["thumbs"] = Walk(Path.Combine(options.DataDir, "thumbs")).Bytes,
+                ["thumbs"] = Walk(Path.Combine(options.DataDir, "thumbs")).Bytes + Walk(Path.Combine(options.DataDir, "playable")).Bytes,
                 ["compute"] = Walk(options.ComputeDir).Bytes,
                 ["bin"] = Walk(options.ToolDir).Bytes,
             };
