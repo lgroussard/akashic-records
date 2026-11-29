@@ -2,6 +2,11 @@ package com.akashicrecords.media
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import com.akashicrecords.slot.DataFiles
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -29,6 +34,7 @@ object EditColorFix {
     /** Why nothing was done, or null when it was. */
     class Outcome(val saved: ImageEdits.Saved?, val why: String?)
 
+
     /**
      * Compares [currentPath] with the earliest version of the same framing found on this phone and saves the corrected
      * picture as one more edit. Returns the saved edit, or the message to show.
@@ -49,39 +55,86 @@ object EditColorFix {
             path = previous
         }
         val ref = reference ?: return@withContext Outcome(null,
-            "La version d'avant n'est pas sur ce téléphone, ou l'image a été recadrée ou tournée juste avant : rien à comparer.")
-        return@withContext try {
-            correct(context, currentPath, ref, currentFile, MAX_SIDE)
+            "La version d'avant n'est pas sur ce téléphone, ou l'image a été recadrée ou tournée juste avant : rien à comparer. " +
+                "Si tu as l'original, utilise « Avec mon original… ».")
+        fix(context, currentPath, currentFile, chosen = false) { side -> ImageEdits.decodeUpright(ref, side) }
+    }
+
+    /** « Avec mon original… »: the picture picked on the phone ([original], read only, never copied) is the original. */
+    suspend fun runWith(context: Context, currentPath: String, original: Uri): Outcome = withContext(Dispatchers.IO) {
+        val currentFile = MediaFiles.resolve(context, currentPath)?.takeIf { DataFiles.exists(it) }
+            ?: return@withContext Outcome(null, "L'image n'est pas sur ce téléphone.")
+        fix(context, currentPath, currentFile, chosen = true) { side -> decodeUri(context, original, side) }
+    }
+
+    private fun fix(context: Context, currentPath: String, currentFile: java.io.File, chosen: Boolean, decodeRef: (Int) -> Bitmap?): Outcome =
+        try {
+            correct(context, currentPath, currentFile, chosen, decodeRef, MAX_SIDE)
         } catch (e: OutOfMemoryError) {
             System.gc()
-            correct(context, currentPath, ref, currentFile, 2560)
+            correct(context, currentPath, currentFile, chosen, decodeRef, 2560)
         }
-    }
 
-    private fun correct(context: Context, currentPath: String, ref: java.io.File, currentFile: java.io.File, maxSide: Int): Outcome {
-        val decoded = ImageEdits.decodeUpright(ref, maxSide) ?: return Outcome(null, "La version d'avant n'est pas lisible.")
-        val before = if (decoded.isMutable && decoded.config == Bitmap.Config.ARGB_8888) decoded
-            else decoded.copy(Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }
+    private fun mutable(b: Bitmap): Bitmap =
+        if (b.isMutable && b.config == Bitmap.Config.ARGB_8888) b else b.copy(Bitmap.Config.ARGB_8888, true).also { b.recycle() }
+
+    private fun correct(context: Context, currentPath: String, currentFile: java.io.File, chosen: Boolean, decodeRef: (Int) -> Bitmap?, maxSide: Int): Outcome {
+        val ref = decodeRef(maxSide) ?: return Outcome(null, if (chosen) "L'original choisi n'est pas lisible." else "La version d'avant n'est pas lisible.")
+        val current = ImageEdits.decodeUpright(currentFile, maxSide)
+        if (current == null) {
+            ref.recycle()
+            return Outcome(null, "L'image n'est pas lisible.")
+        }
+        // A reference much smaller than the picture (an original before a ×4): its pixels would blur it, only the
+        // colours are taken, and the picture is corrected in place at its own size.
+        val restore = ref.width >= current.width * 0.8
+        val before = if (restore) mutable(ref) else ref
+        val after = if (restore) current else mutable(current)
         try {
-            val after = ImageEdits.decodeUpright(currentFile, maxSide) ?: return Outcome(null, "L'image n'est pas lisible.")
-            val why = apply(before, after)
+            val why = apply(before, after, restore, chosen)
             if (why != null) return Outcome(null, why)
+            val output = if (restore) before else after
             val newPath = ImageEdits.newEditPath(context, currentPath)
-            MediaFiles.store(context, newPath) { if (!before.compress(Bitmap.CompressFormat.JPEG, 92, it)) error("Échec de l'encodage.") }
-            return Outcome(ImageEdits.Saved(newPath, before.width, before.height), null)
+            MediaFiles.store(context, newPath) { if (!output.compress(Bitmap.CompressFormat.JPEG, 92, it)) error("Échec de l'encodage.") }
+            return Outcome(ImageEdits.Saved(newPath, output.width, output.height), null)
         } finally {
             before.recycle()
+            after.recycle()
         }
     }
 
-    /** Corrects [after] (recycled here) against [before], written into [before] (mutable). Null when done, else why not. */
-    private fun apply(before: Bitmap, after: Bitmap): String? {
-        val w = before.width
-        val h = before.height
-        if (abs(w.toDouble() / h - after.width.toDouble() / after.height) / (w.toDouble() / h) > 0.02) {
-            after.recycle()
-            return "L'image a été recadrée depuis : rien à comparer."
+    /** An upright picture from a picked Uri, at most [maxSide] on its long side. */
+    private fun decodeUri(context: Context, uri: Uri, maxSide: Int): Bitmap? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val long = max(info.size.width, info.size.height)
+                if (long > maxSide) {
+                    val s = maxSide.toFloat() / long
+                    decoder.setTargetSize((info.size.width * s).roundToInt().coerceAtLeast(1), (info.size.height * s).roundToInt().coerceAtLeast(1))
+                }
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
         }
+    }.getOrNull()
+
+    /**
+     * Corrects [after] against [before]. With [restore], the result goes into [before] (mutable, at its size: the
+     * picture's pixels put back where nothing changed); without, into [after] (mutable: only the colour cast removed).
+     * The caller recycles both. Null when done, else why not.
+     */
+    private fun apply(before: Bitmap, after: Bitmap, restore: Boolean, chosen: Boolean): String? {
+        if (abs(before.width.toDouble() / before.height - after.width.toDouble() / after.height) / (before.width.toDouble() / before.height) > 0.02)
+            return if (chosen) "L'original choisi n'a pas le même cadrage que l'image (recadrée, tournée, ou une autre photo) : rien à comparer."
+                else "L'image a été recadrée depuis : rien à comparer."
+        val target = if (restore) before else after
+        val w = target.width
+        val h = target.height
         val scale = MEASURE.toDouble() / max(w, h)
         val lw = max(8, (w * scale).roundToInt())
         val lh = max(8, (h * scale).roundToInt())
@@ -103,22 +156,20 @@ object EditColorFix {
         var shift = 0.0
         for (i in 0 until n) shift += distance(a, r, r, i)
         shift /= n
-        if (unchanged < MIN_UNCHANGED || shift > MAX_SHIFT) {
-            after.recycle()
+        if (unchanged < MIN_UNCHANGED || shift > MAX_SHIFT)
             return "Presque toute l'image a changé depuis l'original (fond, ambiance) : il n'y a rien de sûr à rattraper."
-        }
 
         var m = FloatArray(n) { i -> ((err[i] - CHANGED * 0.6) / (CHANGED * 0.6)).coerceIn(0.0, 1.0).toFloat() }
         m = boxBlur(boxBlur(grow(m, lw, lh), lw, lh), lw, lh)
+        if (!restore) m.fill(1f)
 
-        // Row by row at full size: the result scaled to the picture, corrected, mixed through the mask (bilinear).
-        val scaled = if (after.width == w && after.height == h) after else Bitmap.createScaledBitmap(after, w, h, true).also { after.recycle() }
-        val mutable = before
+        // Row by row at full size: the result scaled to the target, corrected, mixed through the mask (bilinear).
+        val scaled = if (after.width == w && after.height == h) after else Bitmap.createScaledBitmap(after, w, h, true)
         try {
             val rowO = IntArray(w)
             val rowR = IntArray(w)
             for (y in 0 until h) {
-                mutable.getPixels(rowO, 0, w, 0, y, w, 1)
+                target.getPixels(rowO, 0, w, 0, y, w, 1)
                 scaled.getPixels(rowR, 0, w, 0, y, w, 1)
                 val fy = ((y + 0.5) * lh / h - 0.5).coerceIn(0.0, lh - 1.0)
                 val y0 = fy.toInt(); val y1 = minOf(y0 + 1, lh - 1); val ty = (fy - y0).toFloat()
@@ -140,10 +191,10 @@ object EditColorFix {
                     }
                     rowO[x] = out
                 }
-                mutable.setPixels(rowO, 0, w, 0, y, w, 1)
+                target.setPixels(rowO, 0, w, 0, y, w, 1)
             }
         } finally {
-            scaled.recycle()
+            if (scaled !== after) scaled.recycle()
         }
         return null
     }

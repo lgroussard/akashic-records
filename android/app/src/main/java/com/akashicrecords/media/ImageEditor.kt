@@ -1,6 +1,9 @@
 package com.akashicrecords.media
 
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Matrix
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -238,11 +241,14 @@ fun ImageEditor(
     }
 
     // « Rattraper les couleurs »: for a picture edited by the AI before the PC corrected every edit (EditColorFix).
-    fun fixColors() {
+    // With [original] (« Avec mon original… »): a picture picked on the phone is the original (read, never copied).
+    fun fixColors(original: android.net.Uri? = null) {
         busy = true
         message = "Comparaison avec l'original…"
         scope.launch {
-            val outcome = runCatching { EditColorFix.run(context, currentPath) }
+            val outcome = runCatching {
+                if (original != null) EditColorFix.runWith(context, currentPath, original) else EditColorFix.run(context, currentPath)
+            }
                 .getOrElse { EditColorFix.Outcome(null, "Échec : ${it.message ?: it.javaClass.simpleName}") }
             val saved = outcome.saved
             if (saved == null) {
@@ -255,6 +261,8 @@ fun ImageEditor(
             onClose()
         }
     }
+
+    val pickOriginal = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) fixColors(uri) }
 
     // « Versions »: every version kept of this picture (ImageEdits.versions); a tap makes one the current picture.
     var versions by remember { mutableStateOf<List<ImageEdits.Version>>(emptyList()) }
@@ -577,9 +585,12 @@ fun ImageEditor(
                     TextButton(enabled = !busy, onClick = { revert() }) { Text("Revenir à l'original") }
                     TextButton(enabled = !busy, onClick = { confirmFinal = true }) { Text("Rendre définitif") }
                 }
-                if (edited) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Couleurs abîmées par l'IA ?", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                    TextButton(enabled = !busy, onClick = { fixColors() }) { Text("Rattraper les couleurs") }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Couleurs abîmées par l'IA ?", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.padding(start = 8.dp))
+                    if (edited) TextButton(enabled = !busy, onClick = { fixColors() }) { Text("Rattraper les couleurs") }
+                    TextButton(enabled = !busy, onClick = {
+                        pickOriginal.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }) { Text("Avec mon original…") }
                 }
                 if (versions.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${versions.size} versions gardées", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f).padding(start = 8.dp))

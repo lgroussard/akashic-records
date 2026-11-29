@@ -30,6 +30,7 @@ public static class ImageEditing
     public const string RevertLabel = "Revenir à l'original";
     public const string FinalLabel = "Rendre définitif";
     public const string FixColorsLabel = "Rattraper les couleurs";
+    public const string FixColorsWithLabel = "Avec mon original…";
     public const string EditMarker = ".edit-";
     public const int JpegQuality = 92;
 
@@ -270,7 +271,7 @@ public static class ImageEditing
             var aiAvailable = AppPaths.InSlot ? SlotCompute.EditsAvailable : UpscaleAction.Available;
             var window = new ImageEditWindow(oriented, row.Value.Path, aiAvailable) { Owner = owner };
             if (window.ShowDialog() != true) return null;
-            if (window.FixColorsRequested) return FixColors(owner, table, id, row.Value.Path, row.Value.Width);
+            if (window.FixColorsRequested) return FixColors(owner, table, id, row.Value.Path, row.Value.Width, window.FixColorsReference);
             if (window.ChosenVersion is { } version) return UseVersion(owner, table, id, version, row.Value.Width);
             if (window.AiResult is { } ai)
             {
@@ -353,27 +354,33 @@ public static class ImageEditing
     /// « Rattraper les couleurs », for a picture edited by the AI before every edit went through
     /// <see cref="EditColorFix"/>: the current version is compared with the earliest version of the same framing (the
     /// original, or the first version after a crop or a turn), and the corrected picture is saved as one more edit
-    /// (« Annuler la dernière étape » goes back). Returns the new state, or null (said to the user).
+    /// (« Annuler la dernière étape » goes back). With `chosenFile` (« Avec mon original… »), that file on this
+    /// computer is the original instead, read only, never copied. Returns the new state, or null (said to the user).
     /// </summary>
-    private static ImageEditOutcome? FixColors(Window? owner, string table, int id, string storedPath, double? canvasWidth)
+    private static ImageEditOutcome? FixColors(Window? owner, string table, int id, string storedPath, double? canvasWidth, string? chosenFile = null)
     {
         var fullPath = MediaStorage.ResolveFullPath(storedPath);
-        var reference = EarliestSameFraming(storedPath, fullPath);
-        if (reference is null)
+        var reference = chosenFile is null ? EarliestSameFraming(storedPath, fullPath) : null;
+        if (chosenFile is null && reference is null)
         {
-            Say(owner, "La version d'avant n'est pas sur cet ordinateur, ou l'image a été recadrée ou tournée juste avant : rien à comparer.");
+            Say(owner, "La version d'avant n'est pas sur cet ordinateur, ou l'image a été recadrée ou tournée juste avant : rien à comparer. " +
+                "Si tu as l'original, utilise « " + FixColorsWithLabel + " ».");
             return null;
         }
         System.Windows.Input.Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
         try
         {
-            using var before = DecodeOriented(MediaStorage.ResolveFullPath(reference)) ?? throw new IOException("la version d'avant ne peut pas être lue.");
+            using var before = (chosenFile is not null ? DecodeOriented(File.ReadAllBytes(chosenFile)) : DecodeOriented(MediaStorage.ResolveFullPath(reference!)))
+                ?? throw new IOException(chosenFile is not null ? "l'original choisi ne peut pas être lu." : "la version d'avant ne peut pas être lue.");
             using var after = DecodeOriented(fullPath) ?? throw new IOException("l'image ne peut pas être lue.");
-            var (picture, report) = EditColorFix.Apply(before, after, null);
+            // A reference much smaller than the picture (an original before a ×4): its pixels would blur it, only the colours are taken.
+            var (picture, report) = EditColorFix.Apply(before, after, null, restorePixels: before.Width >= after.Width * 0.8);
             if (picture is null)
             {
                 Say(owner, report.Why == "cadrage différent"
-                    ? "L'image a été recadrée depuis : rien à comparer."
+                    ? chosenFile is not null
+                        ? "L'original choisi n'a pas le même cadrage que l'image (recadrée, tournée, ou une autre photo) : rien à comparer."
+                        : "L'image a été recadrée depuis : rien à comparer."
                     : "Presque toute l'image a changé depuis l'original (fond, ambiance) : il n'y a rien de sûr à rattraper.");
                 return null;
             }
