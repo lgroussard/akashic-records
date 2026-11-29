@@ -1,0 +1,156 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace AkashicRecords.Sync;
+
+/// <summary>
+/// Work on a picture done by a computer that never sees the data root it comes from ("blind" work): a device in a
+/// keyed data root leaves a picture and what to do with it, locked for one computer, in a box every paired device
+/// can reach; that computer (the PC with ComfyUI) does it in memory, whatever data root it has open itself, and
+/// leaves the result locked with the request's own one-time key. Only the device that asked can open the result,
+/// and it files it in its data root itself. The computer keeps nothing; the hub only sees opaque objects.
+/// </summary>
+/// <remarks>
+/// Wire (identical on the phone, slot/ComputeBox.kt):
+/// <code>
+/// box keys   = CacheKeys(SHA-256(UTF-8 "akashic compute box v1"))  a keyed store of the hub (ComputeCache) every
+///                                                                 paired device can open: it only holds locked bytes
+/// offer      name = keys.Keyed("offer"), label "offer"
+///            UTF-8 JSON {"v":1,"key": base64 SubjectPublicKeyInfo (RSA 3072),"device","edits": bool,"at"}
+/// job        name = 64 random lowercase hex, label "job"
+///            "AKB1" | u16 BE n | RSA-OAEP-SHA256 (MGF1 SHA-256) of K (32 bytes), n bytes | nonce 12 |
+///            AES-256-GCM(K, nonce, plain, aad = UTF-8 "akashic-job\n" + name) | tag 16
+/// result     name = keys.Keyed("result\n" + job name), label "result"
+///            "AKR1" | nonce 12 | AES-256-GCM(K, nonce, plain, aad = UTF-8 "akashic-result\n" + job name) | tag 16
+/// plain      u32 BE n | UTF-8 JSON, n bytes | data
+///            job JSON    {"kind": "edit"|"restore"|"upscale","prompt","mask_text","erase","engine","mask","hide"}
+///                        (mask / hide: base64 PNG, white = on, or null); data = the picture
+///            result JSON {"error": null | message}; data = the result, JPEG
+/// </code>
+/// The computer writes the result, then deletes the job; a job it cannot open (locked for another computer) stays.
+/// </remarks>
+public static class ComputeBox
+{
+    public const string OfferLabel = "offer";
+    public const string JobLabel = "job";
+    public const string ResultLabel = "result";
+
+    private static readonly byte[] JobMagic = "AKB1"u8.ToArray();
+    private static readonly byte[] ResultMagic = "AKR1"u8.ToArray();
+
+    public static readonly CacheKeys Keys = CacheKeys.FromMaster(SHA256.HashData("akashic compute box v1"u8));
+
+    public static string OfferName => Keys.Keyed("offer");
+    public static string ResultName(string jobName) => Keys.Keyed("result\n" + jobName);
+
+    public static bool IsName(string? s) => s is { Length: 64 } && s.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
+
+    public static string NewJobName() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+    // ---------------------------------------------------------------- framing
+
+    public static byte[] Pack(JsonObject json, ReadOnlySpan<byte> data)
+    {
+        var head = Encoding.UTF8.GetBytes(json.ToJsonString());
+        var plain = new byte[4 + head.Length + data.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(plain, (uint)head.Length);
+        head.CopyTo(plain, 4);
+        data.CopyTo(plain.AsSpan(4 + head.Length));
+        return plain;
+    }
+
+    public static (JsonObject Json, byte[] Data) Unpack(byte[] plain)
+    {
+        if (plain.Length < 4) throw new CryptographicException("short");
+        var n = (int)BinaryPrimitives.ReadUInt32BigEndian(plain);
+        if (n < 0 || 4 + n > plain.Length) throw new CryptographicException("bad length");
+        var json = JsonNode.Parse(Encoding.UTF8.GetString(plain, 4, n)) as JsonObject ?? throw new CryptographicException("bad json");
+        return (json, plain[(4 + n)..]);
+    }
+
+    // ---------------------------------------------------------------- jobs
+
+    /// <summary>A job locked for the computer whose public key is `spki`. Returns the bytes and the one-time key.</summary>
+    public static (byte[] Bytes, byte[] Key) SealJob(byte[] spki, string name, byte[] plain)
+    {
+        using var rsa = RSA.Create();
+        rsa.ImportSubjectPublicKeyInfo(spki, out _);
+        var key = RandomNumberGenerator.GetBytes(32);
+        var wrapped = rsa.Encrypt(key, RSAEncryptionPadding.OaepSHA256);
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var cipher = new byte[plain.Length];
+        var tag = new byte[16];
+        using (var gcm = new AesGcm(key, 16)) gcm.Encrypt(nonce, plain, cipher, tag, Encoding.UTF8.GetBytes("akashic-job\n" + name));
+        var bytes = new byte[4 + 2 + wrapped.Length + 12 + cipher.Length + 16];
+        JobMagic.CopyTo(bytes, 0);
+        BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(4), (ushort)wrapped.Length);
+        wrapped.CopyTo(bytes, 6);
+        nonce.CopyTo(bytes, 6 + wrapped.Length);
+        cipher.CopyTo(bytes, 6 + wrapped.Length + 12);
+        tag.CopyTo(bytes, 6 + wrapped.Length + 12 + cipher.Length);
+        return (bytes, key);
+    }
+
+    /// <summary>The job's plain bytes and one-time key, or null when it is not locked for this private key (or damaged).</summary>
+    public static (byte[] Plain, byte[] Key)? OpenJob(RSA privateKey, string name, byte[] bytes)
+    {
+        try
+        {
+            if (bytes.Length < 6 || !bytes.AsSpan(0, 4).SequenceEqual(JobMagic)) return null;
+            int n = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(4));
+            if (bytes.Length < 6 + n + 12 + 16) return null;
+            var key = privateKey.Decrypt(bytes.AsSpan(6, n).ToArray(), RSAEncryptionPadding.OaepSHA256);
+            if (key.Length != 32) return null;
+            var at = 6 + n;
+            var nonce = bytes.AsSpan(at, 12);
+            var cipher = bytes.AsSpan(at + 12, bytes.Length - at - 12 - 16);
+            var tag = bytes.AsSpan(bytes.Length - 16);
+            var plain = new byte[cipher.Length];
+            using (var gcm = new AesGcm(key, 16)) gcm.Decrypt(nonce, cipher, tag, plain, Encoding.UTF8.GetBytes("akashic-job\n" + name));
+            return (plain, key);
+        }
+        catch (CryptographicException) { return null; }
+    }
+
+    // ---------------------------------------------------------------- results
+
+    public static byte[] SealResult(byte[] key, string jobName, byte[] plain)
+    {
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var cipher = new byte[plain.Length];
+        var tag = new byte[16];
+        using (var gcm = new AesGcm(key, 16)) gcm.Encrypt(nonce, plain, cipher, tag, Encoding.UTF8.GetBytes("akashic-result\n" + jobName));
+        var bytes = new byte[4 + 12 + cipher.Length + 16];
+        ResultMagic.CopyTo(bytes, 0);
+        nonce.CopyTo(bytes, 4);
+        cipher.CopyTo(bytes, 16);
+        tag.CopyTo(bytes, 16 + cipher.Length);
+        return bytes;
+    }
+
+    public static byte[]? OpenResult(byte[] key, string jobName, byte[] bytes)
+    {
+        try
+        {
+            if (bytes.Length < 4 + 12 + 16 || !bytes.AsSpan(0, 4).SequenceEqual(ResultMagic)) return null;
+            var plain = new byte[bytes.Length - 32];
+            using var gcm = new AesGcm(key, 16);
+            gcm.Decrypt(bytes.AsSpan(4, 12), bytes.AsSpan(16, plain.Length), bytes.AsSpan(bytes.Length - 16), plain, Encoding.UTF8.GetBytes("akashic-result\n" + jobName));
+            return plain;
+        }
+        catch (CryptographicException) { return null; }
+    }
+
+    // ---------------------------------------------------------------- offer
+
+    public static byte[] Offer(byte[] spki, string device, bool edits) => Encoding.UTF8.GetBytes(new JsonObject
+    {
+        ["v"] = 1,
+        ["key"] = Convert.ToBase64String(spki),
+        ["device"] = device,
+        ["edits"] = edits,
+        ["at"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+    }.ToJsonString());
+}

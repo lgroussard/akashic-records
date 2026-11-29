@@ -37,6 +37,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.akashicrecords.Palette
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.sync.HubException
+import com.akashicrecords.sync.SyncService
+import com.akashicrecords.media.ImageEdits
+import com.akashicrecords.media.MediaFiles
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -47,22 +51,26 @@ import java.security.GeneralSecurityException
 import java.security.SecureRandom
 
 /**
- * In a profile slot the phone never sends work to the hub's queue: an AI edit, a restore or an ×4 is left sealed in
- * the slot's own store, for the PC to do when Akashic is opened there on the same slot (the PC's SlotCompute). The
- * result comes back as any change of the slot: a file and a row, through [SlotSync]. Same wire as the PC's
- * AkashicRecords.Sync.SealedJobs:
+ * In a profile slot the phone never sends work to the hub's queue. An AI edit, a restore or an ×4 goes to the PC
+ * "blind" ([ComputeBox]): the picture and the request, locked for the PC's announced key with a one-time key, wait in
+ * the box every paired device reaches; the PC does it whatever it has open (normal mode included) and never holds the
+ * slot's keys. What the phone needs to take the result back — the request and its one-time key — is kept in the
+ * slot's own store, sealed like any object of the slot ("wait/" label), so only this slot can open the result; when
+ * the result is in the box, [collect] files it in the slot (a new edit of the row, or an ×4 copy next to it) and
+ * removes both. Records of the slot's store (wire shared with the PC's AkashicRecords.Sync.SealedJobs):
  * ```
  * id    = 32 lowercase hex (random)
  * name  = keyed("job\n" + id)                       the object's 64-hex name
- * label = "jobs/" + id                              sealed like any label
+ * label = "wait/" + id (sent to the box) | "jobs/" + id (older requests, done by the PC opened on the slot)
  * bytes = UTF-8 of seal(UTF-8 JSON, aad = "job\n" + name)
- * JSON  = {"id","kind","table","sync_id","path","prompt","mask_text","erase","engine","mask","hide","added_at","device","error"}
- *         kind = "edit" | "restore" | "upscale"; mask / hide = base64 PNG (white = on) or null
+ * JSON  = {"id","kind","table","sync_id","path","prompt","mask_text","erase","engine","mask","hide","added_at","device","error",
+ *          "box_name","box_key"}   box_name: the job's name in the box; box_key: base64 of its one-time key
  * ```
- * The PC deletes a request once done, or writes it back with "error" set.
+ * Older "jobs/" requests are sent to the box the same way at the next pass, once the PC has announced its key.
  */
 object SlotJobs {
     const val LABEL_PREFIX = "jobs/"
+    const val WAIT_PREFIX = "wait/"
 
     /** What the phone is waiting for, as shown in the list. */
     class Pending(val name: String, val kind: String, val prompt: String?, val addedAt: String, val error: String?)
@@ -95,10 +103,17 @@ object SlotJobs {
         }
     }
 
+    private val upscaled = Regex("-x4(-\\d+)?\\.jpg$", RegexOption.IGNORE_CASE)
+
+    private fun rootName(path: String): String {
+        val name = path.substring(maxOf(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+        return name.substringBefore(".edit-")
+    }
+
     /**
-     * Leaves a request for the picture of [table] row [localId]: "edit" ([prompt], [mask] — white where the change goes —,
-     * [maskText], [erase], [engine], [hide] — white where the picture is hidden from the AI), "restore" or "upscale".
-     * Returns null when it is waiting for the PC, else a message for the user.
+     * Sends a request for the picture of [table] row [localId] to the PC: "edit" ([prompt], [mask] — white where the
+     * change goes —, [maskText], [erase], [engine], [hide] — white where the picture is hidden from the AI), "restore" or
+     * "upscale". Returns null when it is on its way, else a message for the user.
      */
     suspend fun request(
         context: Context, kind: String, table: String, localId: Long, prompt: String? = null, mask: Bitmap? = null,
@@ -125,25 +140,176 @@ object SlotJobs {
             .put("added_at", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date()))
             .put("device", "Téléphone ${Build.MODEL}").put("error", JSONObject.NULL)
         try {
-            val name = nameOf(client.keys, id)
-            client.put(name, seal(client.keys, job), LABEL_PREFIX + id)
-            null
+            val box = ComputeBox.client(context) ?: return@withContext "Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation)."
+            val offer = ComputeBox.readOffer(box)
+                ?: return@withContext "Le PC ne s'est pas encore annoncé : lance Akashic sur le PC (version à jour), puis réessaie."
+            send(context, client, box, offer, job, localId)
         } catch (e: HubException) {
             e.message ?: "Hub injoignable."
         }
     }
 
-    /** The requests waiting in the slot's store (or written back with an error), newest first. */
+    /**
+     * Locks the picture and [job] for the PC and leaves them in the box, the record (with the one-time key) first in
+     * the slot's store, so a result never arrives that this phone cannot open. Null when sent, else the message.
+     */
+    private fun send(context: Context, client: CacheClient, box: CacheClient, offer: ComputeBox.Offer, job: JSONObject, localId: Long): String? {
+        val table = job.getString("table")
+        val kind = job.getString("kind")
+        val path = pathOf(context, table, localId) ?: return "Cette image n'existe plus."
+        if (kind == "upscale" && upscaled.containsMatchIn(rootName(path))) return "Cette image est déjà agrandie : l'agrandir encore n'ajouterait presque rien."
+        val file = MediaFiles.resolve(context, path) ?: return "Cette image n'existe plus."
+        val picture = try { DataFiles.readBytes(file) } catch (e: java.io.IOException) { return "L'image n'est pas lisible pour l'instant (serveur injoignable ?)." }
+        val request = JSONObject().put("kind", kind)
+        for (k in listOf("prompt", "mask_text", "erase", "engine", "mask", "hide")) request.put(k, job.opt(k) ?: JSONObject.NULL)
+        val plain = ComputeBox.pack(request, picture)
+        picture.fill(0)
+        val boxName = ComputeBox.newJobName()
+        val (bytes, key) = try { ComputeBox.sealJob(offer.publicKey, boxName, plain) } finally { plain.fill(0) }
+        val id = job.getString("id")
+        job.put("path", path).put("box_name", boxName).put("box_key", Base64Text.encode(key)).put("error", JSONObject.NULL)
+        key.fill(0)
+        client.put(nameOf(client.keys, id), seal(client.keys, job), WAIT_PREFIX + id)
+        box.put(boxName, bytes, ComputeBox.JOB_LABEL)
+        return null
+    }
+
+    /**
+     * After a pass of the slot's sync: the results the PC left in the box are filed here (a new edit of the row, or
+     * an ×4 copy next to it), then removed with their record; a failure is kept on the record for the list. Older
+     * "jobs/" requests go to the box once the PC has announced its key. Never throws.
+     */
+    suspend fun collect(context: Context) = withContext(Dispatchers.IO) {
+        val client = SlotSync.client() ?: return@withContext
+        val box = ComputeBox.client(context) ?: return@withContext
+        try {
+            val mine = client.list().filter { it.label?.startsWith(WAIT_PREFIX) == true || it.label?.startsWith(LABEL_PREFIX) == true }
+            if (mine.isEmpty()) return@withContext
+            var offer: ComputeBox.Offer? = null
+            for (o in mine) {
+                val record = client.get(o.name)?.let { open(client.keys, o.name, it) } ?: continue
+                if (!record.isNull("error")) continue
+                val id = record.getString("id")
+                if (o.label!!.startsWith(LABEL_PREFIX)) {
+                    val localId = localIdOf(context, record.getString("table"), record.getString("sync_id")) ?: continue
+                    offer = offer ?: ComputeBox.readOffer(box) ?: return@withContext
+                    send(context, client, box, offer, record, localId) // same id, same name: the record becomes "wait/"
+                    continue
+                }
+                val boxName = record.optString("box_name")
+                val resultName = ComputeBox.resultName(boxName)
+                val sealed = box.get(resultName) ?: continue
+                val key = Base64Text.decode(record.getString("box_key"))
+                val plain = ComputeBox.openResult(key, boxName, sealed)
+                key.fill(0)
+                var error: String? = if (plain == null) "Résultat illisible." else null
+                if (plain != null) {
+                    val (json, data) = try { ComputeBox.unpack(plain) } catch (e: GeneralSecurityException) { JSONObject().put("error", "Résultat illisible.") to ByteArray(0) }
+                    plain.fill(0)
+                    error = if (json.isNull("error")) null else json.optString("error")
+                    if (error == null) error = runCatching { file(context, record, data) }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+                    data.fill(0)
+                }
+                if (error == null) client.delete(o.name)
+                else client.put(o.name, seal(client.keys, record.put("error", error)), WAIT_PREFIX + id)
+                box.delete(resultName)
+            }
+        } catch (e: HubException) {
+            // hub away: the next pass
+        } catch (e: Exception) {
+            // never let a result break the slot's sync
+        }
+    }
+
+    /** Files a result (JPEG) for [record]'s row: its new edit, or an ×4 copy next to it. */
+    private suspend fun file(context: Context, record: JSONObject, jpeg: ByteArray) {
+        val table = record.getString("table")
+        val localId = localIdOf(context, table, record.getString("sync_id")) ?: error("L'image a été supprimée entre-temps.")
+        val current = pathOf(context, table, localId) ?: error("L'image a été supprimée entre-temps.")
+        if (jpeg.isEmpty()) error("Résultat vide.")
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
+        if (record.getString("kind") == "upscale") addBeside(context, table, localId, current, jpeg)
+        else {
+            val newPath = ImageEdits.newEditPath(context, current)
+            MediaFiles.store(context, newPath) { it.write(jpeg) }
+            ImageEdits.apply(context, table, localId.toInt(), ImageEdits.Saved(newPath, bounds.outWidth, bounds.outHeight))
+        }
+        SyncService.notifyDataChanged()
+        SlotSync.requestSoon(context)
+    }
+
+    /**
+     * The ×4 copy next to its original, as the PC and the hub do: a file named after the picture's first name with
+     * "-x4", and a new row copied from the original (same album, entry, board or canvas).
+     */
+    private fun addBeside(context: Context, table: String, id: Long, path: String, jpeg: ByteArray) {
+        val folder = path.substring(0, maxOf(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+        val root = rootName(path)
+        val base = root.substringBeforeLast('.', root)
+        var newPath = folder + base + "-x4.jpg"
+        var i = 2
+        while (MediaFiles.resolve(context, newPath)?.let { DataFiles.exists(it) } == true) newPath = folder + base + "-x4-${i++}.jpg"
+        MediaFiles.store(context, newPath) { it.write(jpeg) }
+
+        val db = AkashicDatabase.get(context.applicationContext).openHelper.writableDatabase
+        val columns = db.query("PRAGMA table_info(`$table`)").use { c ->
+            buildList { while (c.moveToNext()) c.getString(1).takeIf { !it.equals("Id", true) }?.let(::add) }
+        }
+        val values = android.content.ContentValues()
+        db.query("SELECT ${columns.joinToString(", ") { "`$it`" }} FROM `$table` WHERE Id = ?", arrayOf<Any>(id)).use { c ->
+            if (!c.moveToFirst()) error("L'original a été supprimé entre-temps.")
+            columns.forEachIndexed { i2, col ->
+                when (c.getType(i2)) {
+                    android.database.Cursor.FIELD_TYPE_NULL -> values.putNull(col)
+                    android.database.Cursor.FIELD_TYPE_INTEGER -> values.put(col, c.getLong(i2))
+                    android.database.Cursor.FIELD_TYPE_FLOAT -> values.put(col, c.getDouble(i2))
+                    android.database.Cursor.FIELD_TYPE_BLOB -> values.put(col, c.getBlob(i2))
+                    else -> values.put(col, c.getString(i2))
+                }
+            }
+        }
+        values.put("ImagePath", newPath)
+        val now = com.akashicrecords.journaux.nowIso()
+        when (table) {
+            "Photo" -> if ("ImportedAt" in columns) values.put("ImportedAt", now)
+            "RefImage" -> {
+                if ("CreatedAt" in columns) values.put("CreatedAt", now)
+                values.getAsLong("Width")?.let { values.put("Width", it * 4) }
+                values.getAsLong("Height")?.let { values.put("Height", it * 4) }
+                values.getAsString("Title")?.takeIf { it.isNotEmpty() }?.let { values.put("Title", "$it (×4)") }
+            }
+            "CanvasElement" -> {
+                // Beside the original on the canvas, same size on screen.
+                val x = values.getAsDouble("X") ?: 0.0
+                val w = values.getAsDouble("Width") ?: 200.0
+                values.put("X", x + w + 24)
+            }
+        }
+        db.insert(table, android.database.sqlite.SQLiteDatabase.CONFLICT_NONE, values)
+    }
+
+    /** The requests waiting (or kept with an error), newest first. */
     suspend fun list(): List<Pending> = withContext(Dispatchers.IO) {
         val client = SlotSync.client() ?: return@withContext emptyList()
-        client.list().filter { it.label?.startsWith(LABEL_PREFIX) == true }.mapNotNull { o ->
+        client.list().filter { it.label?.startsWith(LABEL_PREFIX) == true || it.label?.startsWith(WAIT_PREFIX) == true }.mapNotNull { o ->
             val job = client.get(o.name)?.let { open(client.keys, o.name, it) } ?: return@mapNotNull null
             fun JSONObject.str(k: String) = if (isNull(k)) null else optString(k)
             Pending(o.name, job.optString("kind"), job.str("prompt"), job.optString("added_at"), job.str("error"))
         }.sortedByDescending { it.addedAt }
     }
 
-    suspend fun remove(name: String) = withContext(Dispatchers.IO) { SlotSync.client()?.delete(name) }
+    /** Removes a request: its record, and what it left in the box. */
+    suspend fun remove(context: Context, name: String) = withContext(Dispatchers.IO) {
+        val client = SlotSync.client() ?: return@withContext
+        val record = client.get(name)?.let { open(client.keys, name, it) }
+        val boxName = record?.optString("box_name").orEmpty()
+        if (boxName.length == 64) ComputeBox.client(context)?.let { box ->
+            runCatching { box.delete(boxName) }
+            runCatching { box.delete(ComputeBox.resultName(boxName)) }
+        }
+        client.delete(name)
+    }
 
     private fun syncIdOf(context: Context, table: String, localId: Long): String? = try {
         AkashicDatabase.get(context.applicationContext).openHelper.readableDatabase
@@ -151,6 +317,15 @@ object SlotJobs {
             .use { c -> if (c.moveToFirst()) c.getString(0) else null }
     } catch (e: android.database.sqlite.SQLiteException) {
         null // never synchronised: no sync_map yet
+    }
+
+    private fun localIdOf(context: Context, table: String, syncId: String): Long? = try {
+        if (table !in setOf("Photo", "JournalPhoto", "RefImage", "CanvasElement")) null
+        else AkashicDatabase.get(context.applicationContext).openHelper.readableDatabase
+            .query("SELECT local_id FROM sync_map WHERE entity_type = ? AND sync_id = ? AND deleted = 0 LIMIT 1", arrayOf<Any>(table, syncId))
+            .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+    } catch (e: android.database.sqlite.SQLiteException) {
+        null
     }
 
     private fun pathOf(context: Context, table: String, localId: Long): String? = try {
@@ -166,6 +341,7 @@ object SlotJobs {
 @Composable
 fun SlotJobsScreen(onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var jobs by remember { mutableStateOf<List<SlotJobs.Pending>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     suspend fun refresh() {
@@ -190,7 +366,7 @@ fun SlotJobsScreen(onClose: () -> Unit) {
                         !SlotJobs.available() -> "Ce téléphone n'est pas appairé au serveur."
                         problem != null -> "Serveur injoignable : $problem"
                         jobs == null -> "Lecture de la liste…"
-                        else -> "Ces demandes attendent le PC : elles sont faites quand Akashic y est ouvert, puis le résultat arrive ici tout seul."
+                        else -> "Ces demandes sont faites par le PC dès qu'Akashic y tourne, même en mode normal : il ne voit que l'image envoyée. Le résultat arrive ici tout seul."
                     },
                     fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(vertical = 8.dp),
                 )
@@ -216,7 +392,7 @@ fun SlotJobsScreen(onClose: () -> Unit) {
                                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            TextButton(onClick = { scope.launch { runCatching { SlotJobs.remove(job.name) }; refresh() } }) { Text("Retirer") }
+                            TextButton(onClick = { scope.launch { runCatching { SlotJobs.remove(context, job.name) }; refresh() } }) { Text("Retirer") }
                         }
                     }
                 }

@@ -471,5 +471,100 @@ await Scenario("7. Usage melange (30 tirages aleatoires)", async lab =>
     Check(bad == 0, "30 tirages d'ajouts, modifs, suppressions et synchros dans le desordre : PC et telephone toujours identiques");
 });
 
+await Scenario("Boite de travail : le PC fait le travail sans les cles du profil", async lab =>
+{
+    using var pcKey = System.Security.Cryptography.RSA.Create(3072);
+    using var pc = new CacheClient(lab.Address.ToString(), await lab.TokenAsync("pc-box"), ComputeBox.Keys, "pc");
+    using var phone = new CacheClient(lab.Address.ToString(), await lab.TokenAsync("phone-box"), ComputeBox.Keys, "phone");
+    var spki = pcKey.ExportSubjectPublicKeyInfo();
+
+    await pc.PutAsync(ComputeBox.OfferName, ComputeBox.Offer(spki, "PC", edits: true), ComputeBox.OfferLabel);
+    var offer = System.Text.Json.Nodes.JsonNode.Parse(await phone.GetAsync(ComputeBox.OfferName) ?? Array.Empty<byte>())!;
+    Check(Convert.FromBase64String((string)offer["key"]!).SequenceEqual(spki) && (bool)offer["edits"]!, "l'annonce du PC (sa cle publique) est lue par le telephone");
+
+    var picture = System.Security.Cryptography.RandomNumberGenerator.GetBytes(50_000);
+    var name = ComputeBox.NewJobName();
+    var request = new System.Text.Json.Nodes.JsonObject { ["kind"] = "edit", ["prompt"] = "un ciel rose", ["mask"] = null, ["erase"] = false };
+    var (jobBytes, oneTime) = ComputeBox.SealJob(spki, name, ComputeBox.Pack(request, picture));
+    await phone.PutAsync(name, jobBytes, ComputeBox.JobLabel);
+    Check(jobBytes.AsSpan().IndexOf(picture.AsSpan(0, 64)) < 0 && jobBytes.AsSpan().IndexOf("ciel"u8) < 0, "la demande deposee ne laisse voir ni l'image ni la consigne");
+
+    var listed = (await pc.ListAsync()).Where(o => o.Label == ComputeBox.JobLabel).ToList();
+    Check(listed.Count == 1 && listed[0].Name == name, "le PC trouve la demande dans la boite");
+    var opened = ComputeBox.OpenJob(pcKey, name, (await pc.GetAsync(name))!);
+    Check(opened is not null, "le PC ouvre la demande avec sa cle");
+    var (json, data) = ComputeBox.Unpack(opened!.Value.Plain);
+    Check((string?)json["prompt"] == "un ciel rose" && data.SequenceEqual(picture) && opened.Value.Key.SequenceEqual(oneTime), "consigne, image et cle a usage unique intactes");
+    using (var other = System.Security.Cryptography.RSA.Create(3072))
+        Check(ComputeBox.OpenJob(other, name, jobBytes) is null, "un autre PC ne peut pas l'ouvrir");
+    Check(ComputeBox.OpenJob(pcKey, ComputeBox.NewJobName(), jobBytes) is null, "deplacee sous un autre nom, elle ne s'ouvre plus");
+
+    var result = System.Security.Cryptography.RandomNumberGenerator.GetBytes(80_000);
+    var resultBytes = ComputeBox.SealResult(opened.Value.Key, name, ComputeBox.Pack(new System.Text.Json.Nodes.JsonObject { ["error"] = null }, result));
+    await pc.PutAsync(ComputeBox.ResultName(name), resultBytes, ComputeBox.ResultLabel);
+    await pc.DeleteAsync(name);
+    var back = await phone.GetAsync(ComputeBox.ResultName(name));
+    var plainBack = back is null ? null : ComputeBox.OpenResult(oneTime, name, back);
+    Check(plainBack is not null && ComputeBox.Unpack(plainBack).Data.SequenceEqual(result) && ComputeBox.Unpack(plainBack).Json["error"] is null,
+        "le telephone ouvre le resultat avec sa cle a usage unique");
+    Check(ComputeBox.OpenResult(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32), name, back!) is null, "sans cette cle, le resultat ne s'ouvre pas");
+    Check(await pc.GetAsync(name) is null, "la demande a quitte la boite une fois faite");
+
+    if (OperatingSystem.IsWindows())
+    {
+        var keyName = "Akashic smoke " + Guid.NewGuid().ToString("N");
+        var p = new System.Security.Cryptography.CngKeyCreationParameters { ExportPolicy = System.Security.Cryptography.CngExportPolicies.None, KeyUsage = System.Security.Cryptography.CngKeyUsages.Decryption };
+        p.Parameters.Add(new System.Security.Cryptography.CngProperty("Length", BitConverter.GetBytes(3072), System.Security.Cryptography.CngPropertyOptions.None));
+        using var cng = System.Security.Cryptography.CngKey.Create(System.Security.Cryptography.CngAlgorithm.Rsa, keyName, p);
+        try
+        {
+            using var rsa = new System.Security.Cryptography.RSACng(cng);
+            var pub = rsa.ExportSubjectPublicKeyInfo();
+            var n2 = ComputeBox.NewJobName();
+            var (b2, k2) = ComputeBox.SealJob(pub, n2, ComputeBox.Pack(request, picture));
+            var o2 = ComputeBox.OpenJob(rsa, n2, b2);
+            Check(o2 is not null && o2.Value.Key.SequenceEqual(k2), "cle du PC dans le magasin de Windows (non exportable) : elle ouvre les demandes");
+            var exported = false;
+            try { rsa.ExportPkcs8PrivateKey(); exported = true; } catch (System.Security.Cryptography.CryptographicException) { }
+            Check(!exported, "la cle privee du PC ne peut pas etre sortie de Windows");
+        }
+        finally { cng.Delete(); }
+    }
+
+    // Vectors for the phone's test (ComputeBoxFormatTest): written when asked.
+    if (Environment.GetEnvironmentVariable("AKASHIC_BOX_VECTOR") is { Length: > 0 } vectorPath)
+    {
+        var vector = new System.Text.Json.Nodes.JsonObject
+        {
+            ["store_id"] = ComputeBox.Keys.StoreId,
+            ["proof"] = ComputeBox.Keys.Proof,
+            ["offer_name"] = ComputeBox.OfferName,
+            ["result_name"] = ComputeBox.ResultName(name),
+            ["private_key"] = Convert.ToBase64String(pcKey.ExportPkcs8PrivateKey()),
+            ["public_key"] = Convert.ToBase64String(spki),
+            ["job_name"] = name,
+            ["job"] = Convert.ToBase64String(jobBytes),
+            ["one_time_key"] = Convert.ToBase64String(oneTime),
+            ["picture_sha256"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(picture)).ToLowerInvariant(),
+            ["result"] = Convert.ToBase64String(resultBytes),
+            ["result_sha256"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(result)).ToLowerInvariant(),
+        };
+        File.WriteAllText(vectorPath, vector.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        Console.WriteLine($"    vecteurs ecrits dans {vectorPath}");
+    }
+    // A job sealed by the phone's test (written there): the PC's side opens it.
+    if (Environment.GetEnvironmentVariable("AKASHIC_BOX_FROM_PHONE") is { Length: > 0 } fromPhone && File.Exists(fromPhone))
+    {
+        var v = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(fromPhone))!;
+        using var key = System.Security.Cryptography.RSA.Create();
+        key.ImportPkcs8PrivateKey(Convert.FromBase64String((string)v["private_key"]!), out _);
+        var jn = (string)v["job_name"]!;
+        var o3 = ComputeBox.OpenJob(key, jn, Convert.FromBase64String((string)v["job"]!));
+        var ok = o3 is not null && (string?)ComputeBox.Unpack(o3.Value.Plain).Json["prompt"] == (string?)v["prompt"];
+        var r3 = ComputeBox.OpenResult(Convert.FromBase64String((string)v["one_time_key"]!), jn, Convert.FromBase64String((string)v["result"]!));
+        Check(ok && r3 is not null, "une demande et un resultat scelles par le telephone s'ouvrent cote PC");
+    }
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

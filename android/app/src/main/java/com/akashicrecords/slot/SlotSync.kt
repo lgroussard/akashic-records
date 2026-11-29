@@ -133,6 +133,9 @@ object SlotSync {
         if (gone && !halted) {
             halted = true // once is enough: the restart follows
             _storeGone.value = true
+            return
         }
+        // Results the PC left in the box (AI edits, ×4): filed in the slot.
+        if (!halted) SlotJobs.collect(context.applicationContext)
     }
 }

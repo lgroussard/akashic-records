@@ -236,6 +236,7 @@ public partial class MainWindow : Window
         {
             Sync.SyncService.Instance.Start();
             Sync.ComputeService.Instance.Start();
+            Sync.BlindCompute.Instance.Start();
         }
     }
 
