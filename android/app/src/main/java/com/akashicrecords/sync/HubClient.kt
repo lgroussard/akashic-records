@@ -206,6 +206,21 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
      *  {entity, sync_id} of a row and/or {hash} of a content. */
     fun purge(items: JSONArray): JSONObject = call("POST", "/media/purge", JSONObject().put("items", items))
 
+    /** A content streamed to [read] (its length, -1 when unknown, and the body); null when the hub does not have it.
+     *  The caller checks the hash of what it read. */
+    fun <T> readStream(hash: String, read: (Long, java.io.InputStream) -> T): T? = transfer {
+        val conn = open("GET", "/media/$hash")
+        try {
+            val status = conn.responseCode
+            if (status == 404) return@transfer null
+            if (status !in 200..299) throw HubException("Le hub a répondu $status.", status)
+            val length = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+            conn.inputStream.use { read(length, it) }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     /** A content (or its preview, [thumb]) read into memory only, checked against its hash when whole; null when
      *  the hub does not have it. */
     fun readBytes(hash: String, thumb: Boolean = false): ByteArray? = transfer {

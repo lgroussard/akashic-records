@@ -30,6 +30,14 @@ object DataFiles {
         return FileInputStream(file)
     }
 
+    /** In a slot: the decrypted content as a seekable stream (on disk, or read by ranges from the hub); else null. */
+    fun openSeekable(file: File): SlotFile.SlotInputStream? {
+        val k = fileKey ?: return null
+        if (SlotFile.hasHeader(file)) return SlotFile.openRead(file, k)
+        if (remote(file)) return SlotObjects.openRemote(file)
+        return null
+    }
+
     fun readBytes(file: File): ByteArray {
         val k = fileKey
         if (k != null && SlotFile.hasHeader(file)) return SlotFile.readBytes(file, k)

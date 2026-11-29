@@ -89,16 +89,46 @@ object MediaFiles {
         return resolve(context, relative)?.parentFile?.listFiles()?.filter { it.name.startsWith(prefix) }?.map { it.name to it } ?: emptyList()
     }
 
-    // Copies a picked image into media/<sub>/ and returns the relative path for the DB.
+    private val knownExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "tif", "tiff", "avif", "pdf") + Videos.EXTENSIONS
+
+    /** The extension (with its dot) a picked file is stored under: its name's, else its MIME type's, else its first bytes'. */
+    private fun extensionOf(context: Context, source: Uri): String {
+        val resolver = context.contentResolver
+        val name = runCatching {
+            resolver.query(source, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+            }
+        }.getOrNull() ?: source.lastPathSegment
+        name?.substringAfterLast('.', "")?.lowercase()?.takeIf { it in knownExtensions }?.let { return ".$it" }
+        val mime = resolver.getType(source)
+        Videos.extensionOfMime(mime)?.let { return ".$it" }
+        if (mime != null && !mime.startsWith("video/")) MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.let { return ".$it" }
+        val head = runCatching {
+            resolver.openInputStream(source)?.use { s -> ByteArray(64).let { b -> val n = s.read(b); if (n > 0) b.copyOf(n) else ByteArray(0) } }
+        }.getOrNull() ?: ByteArray(0)
+        Videos.extensionOfHead(head)?.let { return ".$it" }
+        return ".jpg"
+    }
+
+    /** The size of a picked file, or -1 when the provider does not say it. */
+    private fun sizeOf(context: Context, source: Uri): Long = runCatching {
+        context.contentResolver.query(source, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+        }
+    }.getOrNull() ?: -1L
+
+    // Copies a picked image or video into media/<sub>/ and returns the relative path for the DB. Streamed: a video of
+    // a few GB is never held in memory.
     fun import(context: Context, source: Uri, sub: String): String {
         val resolver = context.contentResolver
-        val ext = resolver.getType(source)
-            ?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
-            ?.let { ".$it" } ?: ".jpg"
+        val ext = extensionOf(context, source)
         if (ProfileSlot.active) {
             val relative = "media\\$sub\\" + UUID.randomUUID().toString().replace("-", "") + ext
             val target = requireNotNull(resolve(context, relative))
-            resolver.openInputStream(source)!!.use { input -> DataFiles.copyIn(input, target) }
+            // The encrypted format states the length first: counted by a first read when the provider does not say it.
+            var length = sizeOf(context, source)
+            if (length < 0) length = resolver.openInputStream(source)!!.use { s -> var n = 0L; val b = ByteArray(64 * 1024); while (true) { val r = s.read(b); if (r < 0) break; n += r }; n }
+            resolver.openInputStream(source)!!.use { input -> DataFiles.copyIn(input, target, length) }
             ProfileSlot.register(context, relative)
             return relative
         }
@@ -131,6 +161,7 @@ object MediaFiles {
             com.akashicrecords.slot.SlotObjects.readThumbnail(file)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.let { return it } }
         }
         if (!DataFiles.exists(file)) return null
+        if (Videos.isVideo(nameOf(file))) return Videos.poster(file, maxSide)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         decodeFile(file, bounds)
         var sample = 1
