@@ -39,7 +39,7 @@ data class AgendaData(val today: LocalDate, val todays: List<AgendaItem>, val ne
 class AgendaWidget : AkashicWidget<AgendaData>() {
     override suspend fun load(context: Context, shift: Int): AgendaData {
         val today = LocalDate.now()
-        val all = runCatching { Agenda.range(AkashicDatabase.get(context), today, today.plusDays(14)) }.getOrDefault(emptyList())
+        val all = runCatching { Agenda.range(AkashicDatabase.default(context), today, today.plusDays(14)) }.getOrDefault(emptyList())
             .filter { !it.isSpanContinuation || it.date == today }
         return AgendaData(today, all.filter { it.date == today }, all.filter { it.date > today }.take(4))
     }

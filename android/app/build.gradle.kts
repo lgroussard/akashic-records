@@ -80,6 +80,10 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
+    // Profile slots: their database is SQLCipher 4 (default settings, raw key), the same engine as the PC's slot
+    // database. The default database stays on Android's own SQLite.
+    implementation("net.zetetic:sqlcipher-android:4.6.1@aar")
+    implementation("androidx.sqlite:sqlite:2.4.0")
     testImplementation("junit:junit:4.13.2")
     // The real org.json for JVM tests (the Android jar only has stubs of it).
     testImplementation("org.json:json:20240303")

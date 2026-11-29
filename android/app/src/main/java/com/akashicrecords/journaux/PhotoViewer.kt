@@ -73,7 +73,7 @@ internal fun PhotoViewer(
             message = withContext(Dispatchers.IO) {
                 runCatching {
                     val file = requireNotNull(MediaFiles.resolve(context, paths[pager.currentPage]))
-                    context.contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+                    context.contentResolver.openOutputStream(uri)!!.use { out -> MediaFiles.openRead(file).use { it.copyTo(out) } }
                     "Photo enregistrée."
                 }.getOrElse { "Échec : ${it.message}" }
             }
@@ -133,7 +133,8 @@ internal fun PhotoViewer(
                         })
                     }
                 }
-                TextButton(onClick = {
+                // A profile slot writes nothing outside itself: no copy to the gallery there.
+                if (!com.akashicrecords.slot.ProfileSlot.active) TextButton(onClick = {
                     val path = paths[pager.currentPage]
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         scope.launch {
@@ -210,7 +211,7 @@ private fun saveToGallery(context: Context, relativePath: String) {
     }
     val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)) { "galerie indisponible" }
     try {
-        resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+        resolver.openOutputStream(uri)!!.use { out -> MediaFiles.openRead(file).use { it.copyTo(out) } }
         resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
     } catch (e: Exception) {
         resolver.delete(uri, null, null) // no half-written file left in the gallery

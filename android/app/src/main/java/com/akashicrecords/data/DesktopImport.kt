@@ -44,11 +44,13 @@ object DesktopImport {
     // Puts the shared tables back as they were before the last import (the tables the phone owns were never
     // touched by it). Media files the import overwrote are not restored.
     fun undo(context: Context, db: AkashicDatabase): Result {
+        check(!com.akashicrecords.slot.ProfileSlot.active) { "indisponible" } // works on the default akashic.db only
         val file = requireNotNull(lastBackup(context)) { "Aucune copie d'avant import." }
         return run(context, Uri.fromFile(file), db, keepBackup = false)
     }
 
     fun run(context: Context, source: Uri, db: AkashicDatabase, keepBackup: Boolean = true): Result {
+        check(!com.akashicrecords.slot.ProfileSlot.active) { "indisponible" } // works on the default akashic.db only
         val work = File(context.cacheDir, "import").apply { deleteRecursively(); mkdirs() }
         val dbFile = File(work, "akashic.db")
         var media = 0

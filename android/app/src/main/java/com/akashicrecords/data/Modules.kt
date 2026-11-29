@@ -11,6 +11,9 @@ object Modules {
     // Collections tabs are stored by desktop ArtworkCategory ordinal on the phone; these are the matching keys.
     val COLLECTION_KEYS = listOf("Film", "FilmAnimation", "Anime", "Livre", "VideoGame", "TvSeries")
 
+    // Off in a profile slot, whatever its settings (and not offered there).
+    val SLOT_OFF = setOf("Musique")
+
     val catalog = listOf(
         // "Journaux" was split in two (2026-11): the everyday (key kept: "Journaux", shown as "Quotidien") and "Art".
         AppModule("Journaux", "Quotidien", listOf(

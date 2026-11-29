@@ -38,6 +38,11 @@ import com.akashicrecords.data.ConfigStore
 import com.akashicrecords.data.DesktopImport
 import com.akashicrecords.data.Modules
 import com.akashicrecords.data.PhoneExport
+import com.akashicrecords.slot.ModuleToggleDebounce
+import com.akashicrecords.slot.ProfileSlot
+import com.akashicrecords.slot.ProfileSlotEntry
+import com.akashicrecords.slot.ProfileSlotSession
+import com.akashicrecords.slot.findActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -61,6 +66,8 @@ fun SettingsDialog(
     var status by remember { mutableStateOf<String?>(null) }
 
     var undoing by remember { mutableStateOf(false) }
+    val toggleDebounce = remember { ModuleToggleDebounce() }
+    var keyEntry by remember { mutableStateOf(false) }
     var hasBackup by remember { mutableStateOf(DesktopImport.lastBackup(context) != null) }
 
     // The phone data as a .zip, written where the user says (Drive, Download…): read only, nothing changes here.
@@ -115,7 +122,16 @@ fun SettingsDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 BarChoice(bar, disabledModules, onBarChanged)
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
-                ModuleSwitches(disabledModules) { key, on -> onModulesChanged(config.setModuleEnabled(key, on)) }
+                ModuleSwitches(disabledModules) { key, on ->
+                    onModulesChanged(config.setModuleEnabled(key, on))
+                    if (key == ModuleToggleDebounce.MODULE && toggleDebounce.flip()) {
+                        if (ProfileSlot.active) context.findActivity()?.let { ProfileSlotSession.restart(it, null) }
+                        else keyEntry = true
+                    }
+                }
+                if (keyEntry) ProfileSlotEntry { keyEntry = false }
+                // A profile slot keeps to itself: no launcher icons, widgets, pairing, import or export from there.
+                if (!ProfileSlot.active) {
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
                 HomeIconButtons()
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
@@ -154,6 +170,7 @@ fun SettingsDialog(
                     },
                     enabled = !busy,
                 ) { Text("Exporter…") }
+                }
                 status?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(it, fontSize = 12.sp)
@@ -243,6 +260,7 @@ private fun ModuleSwitches(disabled: Set<String>, onToggle: (String, Boolean) ->
         color = Palette.TextMuted,
     )
     Modules.catalog.forEach { section ->
+        if (ProfileSlot.active && section.key in Modules.SLOT_OFF) return@forEach
         val sectionOn = section.key !in disabled
         ModuleRow(section.label, sectionOn, enabled = true, indent = 0) { onToggle(section.key, it) }
         section.children.forEach { child ->

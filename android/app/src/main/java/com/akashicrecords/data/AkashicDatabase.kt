@@ -105,7 +105,42 @@ abstract class AkashicDatabase : RoomDatabase() {
         @Volatile
         private var instance: AkashicDatabase? = null
 
+        @Volatile
+        private var slotInstance: AkashicDatabase? = null
+
+        /** The database of this process's data root: the default one, or the profile slot's (slot.ProfileSlot). */
         fun get(context: Context): AkashicDatabase =
+            if (com.akashicrecords.slot.ProfileSlot.active) slot(context) else default(context)
+
+        // A profile slot: SQLCipher 4 with its default settings and the raw 32-byte key, given as the "x'<64 hex>'"
+        // key string so that no passphrase derivation is added on top: the same file the PC opens with
+        // PRAGMA key = "x'<hex>'" (KeyedSqlite). Created fresh at the current version (no migration runs on it);
+        // TRUNCATE journal, so the one file is the whole database between transactions.
+        @Synchronized
+        private fun slot(context: Context): AkashicDatabase {
+            slotInstance?.let { return it }
+            val key = checkNotNull(com.akashicrecords.slot.ProfileSlot.key())
+            System.loadLibrary("sqlcipher")
+            val file = com.akashicrecords.slot.ProfileSlot.databaseFile(context, key)
+            file.parentFile?.mkdirs()
+            val pass = "x'${key.dbKeyHex}'".toByteArray(Charsets.US_ASCII)
+            return Room.databaseBuilder(context.applicationContext, AkashicDatabase::class.java, file.absolutePath)
+                .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(pass))
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .setJournalMode(JournalMode.TRUNCATE)
+                .addCallback(object : Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        db.execSQL(com.akashicrecords.slot.ProfileSlot.INDEX_DDL)
+                    }
+                })
+                .build().also { slotInstance = it }
+        }
+
+        /**
+         * The default database whatever the data root. Only for what must keep showing default-mode data while the
+         * process is in a profile slot: the home-screen widgets and the calendar reminders.
+         */
+        fun default(context: Context): AkashicDatabase =
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AkashicDatabase::class.java,

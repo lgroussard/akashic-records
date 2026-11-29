@@ -26,7 +26,8 @@ object ReferenceStore {
 
     private const val MAX_BYTES = 30L * 1024 * 1024
 
-    fun fileOf(context: Context, img: RefImage) = File(context.filesDir, img.ImagePath)
+    fun fileOf(context: Context, img: RefImage): File =
+        if (com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.slot.ProfileSlot.file(context, img.ImagePath) else File(context.filesDir, img.ImagePath)
 
     suspend fun saveHit(context: Context, db: AkashicDatabase, hit: ImageHit, boardId: Int?): RefImage =
         saveUrl(context, db, hit.fullUrl, hit.pageUrl, hit.title, hit.author, hit.source, boardId, fallbackUrl = hit.thumbUrl)
@@ -72,6 +73,7 @@ object ReferenceStore {
     suspend fun delete(context: Context, db: AkashicDatabase, img: RefImage) = withContext(Dispatchers.IO) {
         db.refImageDao().deleteById(img.Id)
         fileOf(context, img).delete()
+        com.akashicrecords.slot.ProfileSlot.unregister(context, img.ImagePath)
         changes++
     }
 
@@ -83,9 +85,14 @@ object ReferenceStore {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("Ce n'est pas une image lisible.")
         val ext = mime?.substringBefore(';')?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) } ?: "jpg"
-        val dir = File(context.filesDir, "references").apply { mkdirs() }
         val name = UUID.randomUUID().toString().replace("-", "") + "." + ext
-        File(dir, name).writeBytes(bytes)
+        if (com.akashicrecords.slot.ProfileSlot.active) {
+            com.akashicrecords.slot.DataFiles.writeBytes(com.akashicrecords.slot.ProfileSlot.file(context, "references/$name"), bytes)
+            com.akashicrecords.slot.ProfileSlot.register(context, "references/$name")
+        } else {
+            val dir = File(context.filesDir, "references").apply { mkdirs() }
+            File(dir, name).writeBytes(bytes)
+        }
         val img = RefImage(
             BoardId = boardId, ImagePath = "references/$name", Title = title.trim(), Author = author.trim(), Source = source,
             SourceUrl = sourceUrl, PageUrl = pageUrl, Width = bounds.outWidth, Height = bounds.outHeight, Note = "", CreatedAt = nowIso(),

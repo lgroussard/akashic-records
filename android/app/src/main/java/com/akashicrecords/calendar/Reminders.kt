@@ -99,7 +99,7 @@ object Reminders {
 
     suspend fun check(context: Context) = checking.withLock {
         ensureChannels(context)
-        val db = AkashicDatabase.get(context)
+        val db = AkashicDatabase.default(context) // default-mode data even when the process is in a profile slot
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val notified = prefs.getStringSet(KEY_NOTIFIED, emptySet())!!.toMutableSet()
         val now = LocalDateTime.now()

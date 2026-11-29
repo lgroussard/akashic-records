@@ -20,3 +20,7 @@
 
 # Home-screen widget buttons: Glance creates them from their class name when tapped.
 -keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }
+
+# SQLCipher (profile slot database): its native code calls back into these classes by name.
+-keep class net.zetetic.database.** { *; }
+-dontwarn net.zetetic.database.**
