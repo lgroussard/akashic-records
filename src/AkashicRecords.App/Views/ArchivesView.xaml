@@ -40,10 +40,12 @@
                                   Style="{StaticResource SubTabStyle}" Click="SubTab_OnClick"/>
                     <ToggleButton x:Name="FamilialeTab" Content="Archive familiale" Tag="Familiale"
                                   Style="{StaticResource SubTabStyle}" Click="SubTab_OnClick"/>
+                    <ToggleButton x:Name="DocumentsTab" Content="Documents" Tag="Documents"
+                                  Style="{StaticResource SubTabStyle}" Click="SubTab_OnClick"/>
                 </StackPanel>
 
                 <!-- Filter tags -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" x:Name="PhotoFilters" Orientation="Horizontal" VerticalAlignment="Center">
                     <ToggleButton x:Name="AllPhotosToggle" Content="Toutes" Tag="All"
                                   Style="{StaticResource TagChipStyle}" Click="FilterToggle_OnClick"/>
                     <ToggleButton x:Name="FavoritesToggle" Content="★ Favoris" Tag="Favorites"
@@ -51,7 +53,7 @@
                 </StackPanel>
 
                 <!-- Import button -->
-                <Button Grid.Column="2" Content="＋ Importer" Click="ImportButton_OnClick"
+                <Button Grid.Column="2" x:Name="ImportPhotosButton" Content="＋ Importer" Click="ImportButton_OnClick"
                         Style="{StaticResource PrimaryPillButtonStyle}"/>
                 <Button Grid.Column="3" x:Name="IntakePhotosButton" Content="Importer…" Click="IntakePhotosButton_OnClick"
                         Style="{StaticResource SecondaryPillButtonStyle}" Margin="8,0,0,0" Visibility="Collapsed"/>
@@ -118,6 +120,11 @@
                         </Border>
                     </Grid>
                 </Border>
+            </Grid>
+
+            <!-- Documents: official papers, sealed and locked (own control, see DocumentsView) -->
+            <Grid x:Name="DocumentsRoot" Grid.Row="3" Visibility="Collapsed">
+                <views:DocumentsView x:Name="DocumentsPane"/>
             </Grid>
 
             <!-- Archive familiale tab: deferred placeholder (stretches the same row as the photos tab) -->

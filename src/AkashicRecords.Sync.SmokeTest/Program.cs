@@ -566,5 +566,44 @@ await Scenario("Boite de travail : le PC fait le travail sans les cles du profil
     }
 });
 
+await Scenario("Documents : scelles partout, partages entre appareils par la phrase", async lab =>
+{
+    var keys = CacheKeys.FromMaster(PapersKey.Derive("une phrase de test"));
+    var root = Path.Combine(Path.GetTempPath(), "akashic-papers-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        using var pcHub = new CacheClient(lab.Address.ToString(), await lab.TokenAsync("pc-papers"), keys, "pc");
+        using var phoneHub = new CacheClient(lab.Address.ToString(), await lab.TokenAsync("phone-papers"), keys, "phone");
+        var pc = new PapersStore(Path.Combine(root, "pc"), keys, () => pcHub);
+        var scan = System.Text.Encoding.UTF8.GetBytes("%PDF-1.4 passeport de test " + new string('x', 5000));
+        var doc = await pc.AddAsync(scan, "Passeport", "Identité", ".pdf", "2031-05-02", "");
+        Check(Directory.GetFiles(Path.Combine(root, "pc")).All(f => File.ReadAllBytes(f).AsSpan().IndexOf("passeport"u8) < 0 && File.ReadAllBytes(f).AsSpan().IndexOf("Passeport"u8) < 0),
+            "sur le disque, ni le contenu ni le titre ne se lisent");
+        Check(await pc.SyncAsync() is null, "envoi au serveur");
+        foreach (var o in await pcHub.ListAsync())
+            Check((await pcHub.GetAsync(o.Name))!.AsSpan().IndexOf("asseport"u8) < 0, "sur le serveur, l'objet " + o.Name[..8] + " ne laisse rien lire");
+
+        var phone = new PapersStore(Path.Combine(root, "phone"), keys, () => phoneHub);
+        Check(await phone.SyncAsync() is null && phone.Docs.Count == 1 && phone.Docs[0].Title == "Passeport" && phone.Docs[0].Expires == "2031-05-02", "l'autre appareil retrouve le document avec la meme phrase");
+        Check((await phone.ReadAsync(phone.Docs[0]))?.SequenceEqual(scan) == true, "et son contenu, intact");
+
+        await phone.UpdateAsync(phone.Docs[0] with { Title = "Passeport (renouvele)" });
+        Check(await phone.SyncAsync() is null && await pc.SyncAsync() is null && pc.Docs[0].Title == "Passeport (renouvele)", "une modification revient sur le premier appareil");
+
+        var otherKeys = CacheKeys.FromMaster(PapersKey.Derive("une autre phrase"));
+        using var otherHub = new CacheClient(lab.Address.ToString(), await lab.TokenAsync("other-papers"), otherKeys, "other");
+        Check(!await new PapersStore(Path.Combine(root, "other"), otherKeys, () => otherHub).ExistsOnHubAsync(), "une autre phrase ne trouve pas d'espace sur le serveur");
+        var other = new PapersStore(Path.Combine(root, "other"), otherKeys, () => otherHub);
+        Check(other.Docs.Count == 0 && await other.SyncAsync() is null && other.Docs.Count == 0, "une autre phrase n'ouvre rien (un espace vide, a part)");
+    Check(await pc.ExistsOnHubAsync(), "la bonne phrase retrouve son espace sur le serveur");
+
+        await pc.DeleteAsync(doc.Id);
+        Check(await pc.SyncAsync() is null && await phone.SyncAsync() is null && phone.Docs.Count == 0, "une suppression va partout");
+        Check((await pcHub.ListAsync()).Count == 1, "le fichier a quitte le serveur (reste l'index)");
+        Check(!Directory.GetFiles(Path.Combine(root, "phone")).Any(f => Path.GetFileName(f) == keys.Keyed("file\n" + doc.File)), "et l'autre appareil");
+    }
+    finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;
