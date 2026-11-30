@@ -45,6 +45,7 @@ public static class Modules
         {
             new AppModule("Archives.Photos", "Photos"),
             new AppModule("Archives.Familiale", "Archive familiale"),
+            new AppModule("Archives.Documents", "Documents"),
         }),
         new AppModule("Budget", "Budget", new[]
         {

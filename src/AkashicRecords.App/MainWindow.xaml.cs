@@ -1343,6 +1343,9 @@ public partial class MainWindow : Window
                 case OrganisationView org when tab is "Projets" or "Transitions":
                     org.ShowTabForScreenshot(tab);
                     break;
+                case ArchivesView arch when tab is "Documents":
+                    arch.ShowDocumentsForScreenshot();
+                    break;
                 case JournauxView jour when tab is "Personal" or "Recipes" or "Notes" or "Poetry" or "Artistic" or "References":
                     jour.ShowTabForScreenshot(tab);
                     break;

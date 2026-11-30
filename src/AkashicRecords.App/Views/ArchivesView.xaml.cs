@@ -127,8 +127,10 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         // Photos tab.
         PhotosTab.IsChecked = true;
         FamilialeTab.IsChecked = false;
+        DocumentsTab.IsChecked = false;
         PhotosRoot.Visibility = Visibility.Visible;
         FamilialeRoot.Visibility = Visibility.Collapsed;
+        DocumentsRoot.Visibility = Visibility.Collapsed;
 
         // Clear every filter so the target photo is guaranteed to be in the viewer's set.
         _favoritesOnly = false;
@@ -149,11 +151,16 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
 
         PhotosTab.IsChecked = clicked == PhotosTab;
         FamilialeTab.IsChecked = clicked == FamilialeTab;
+        DocumentsTab.IsChecked = clicked == DocumentsTab;
 
         PhotosRoot.Visibility = tab == "Photos" ? Visibility.Visible : Visibility.Collapsed;
         FamilialeRoot.Visibility = tab == "Familiale" ? Visibility.Visible : Visibility.Collapsed;
+        DocumentsRoot.Visibility = tab == "Documents" ? Visibility.Visible : Visibility.Collapsed;
+        // The photo filters and import belong to the photos.
+        PhotoFilters.Visibility = ImportPhotosButton.Visibility = tab == "Documents" ? Visibility.Collapsed : Visibility.Visible;
 
-        _config.ArchivesActiveTab = tab;
+        // Documents always reopen locked: Archives comes back on Photos rather than on a lock screen.
+        _config.ArchivesActiveTab = tab == "Documents" ? "Photos" : tab;
     }
 
     // Records the exact photo the user is viewing plus the active filters, so reopening
@@ -168,11 +175,24 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
 
     public void CaptureViewState() => SaveActiveItem();
 
+    /// <summary>Headless capture (App --screenshot Archives:Documents): the Documents tab, as a click would open it.</summary>
+    /// With AKASHIC_TEST_PAPERS_PHRASE set (a throw-away test folder only), opened with it, on its first document.
+    public void ShowDocumentsForScreenshot() =>
+        Loaded += async (_, _) =>
+        {
+            if (Environment.GetEnvironmentVariable("AKASHIC_TEST_PAPERS_PHRASE") is { Length: > 0 } phrase)
+            {
+                await Sync.PapersSession.UnlockWithPhraseAsync(phrase);
+                DocumentsView.SelectFirstForScreenshot = true;
+            }
+            SubTab_OnClick(DocumentsTab, new RoutedEventArgs());
+        };
+
     // Reopens the exact photo the user last viewed, restoring the sub-tab, filters, and viewer.
     private void RestoreActiveItem()
     {
         var savedTab = _config.ArchivesActiveTab;
-        _config.ArchivesActiveTab = ModuleTabs.Apply(_config, "Archives", savedTab, "Photos", PhotosTab, FamilialeTab);
+        _config.ArchivesActiveTab = ModuleTabs.Apply(_config, "Archives", savedTab, "Photos", PhotosTab, FamilialeTab, DocumentsTab);
         // The photo viewer belongs to the Photos tab: not reopened if that tab was just swapped for another.
         if (_config.ArchivesActiveTab != savedTab) _config.ArchivesActivePhotoId = null;
         PhotosTab.IsChecked = _config.ArchivesActiveTab != "Familiale";
