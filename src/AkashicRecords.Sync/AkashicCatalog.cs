@@ -115,5 +115,6 @@ public static class AkashicCatalog
         // ---- Written on the phone
         new("CrosswordGame", "CrosswordGame") { MatchColumns = ["CreatedAt"] },
         new("ShoppingItem", "ShoppingItem") { MatchColumns = ["CreatedAt"] },
+        new("QuickNote", "QuickNote") { MatchColumns = ["CreatedAt"] },
     ];
 }

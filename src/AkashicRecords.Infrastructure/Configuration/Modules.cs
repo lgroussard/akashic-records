@@ -26,6 +26,7 @@ public static class Modules
         {
             new AppModule("Journaux.Personal", "Journal personnel"),
             new AppModule("Journaux.Recipes", "Journal de recettes"),
+            new AppModule("Journaux.Notes", "Notes"),
             new AppModule("Journaux.Poetry", "Recueil de poésie"),
             new AppModule("Journaux.Artistic", "Archive artistique"),
             new AppModule("Journaux.References", "Références"),

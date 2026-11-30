@@ -16,6 +16,7 @@
     <string name="widget_crossword_desc">La grille de mots croisés en cours</string>
     <string name="widget_recipe_desc">Une recette du jour</string>
     <string name="widget_shopping_desc">La liste de courses, à cocher sans ouvrir l\'appli</string>
+    <string name="widget_notes_desc">Les dernières notes, et une nouvelle note en un geste</string>
     <string name="widget_watch_desc">Un film « À voir » pour ce soir</string>
     <string name="widget_organisation_desc">Projets actifs et rappels</string>
     <string name="widget_photo_desc">Une photo souvenir du jour</string>

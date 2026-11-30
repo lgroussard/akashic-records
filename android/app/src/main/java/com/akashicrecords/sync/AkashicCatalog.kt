@@ -105,5 +105,6 @@ object AkashicCatalog {
         // ---- Written on the phone
         t("CrosswordGame", created),
         t("ShoppingItem", created),
+        t("QuickNote", created),
     )
 }

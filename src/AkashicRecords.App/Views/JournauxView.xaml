@@ -21,6 +21,8 @@
                               Style="{StaticResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
                 <ToggleButton x:Name="RecipesJournalTab" Content="Journal de recettes" Tag="Recipes"
                               Style="{StaticResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
+                <ToggleButton x:Name="NotesJournalTab" Content="Notes" Tag="Notes"
+                              Style="{StaticResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
                 <ToggleButton x:Name="PoetryJournalTab" Content="Recueil de poésie" Tag="Poetry"
                               Style="{StaticResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
                 <ToggleButton x:Name="ArtisticJournalTab" Content="Archive artistique" Tag="Artistic"
@@ -783,6 +785,11 @@
                         </StackPanel>
                     </Border>
                 </Border>
+            </Grid>
+
+            <!-- Notes rapides: free text or checklists (own control, see NotesView) -->
+            <Grid x:Name="NotesRoot" Visibility="Collapsed">
+                <views:NotesView x:Name="NotesPane"/>
             </Grid>
 
             <!-- Références: image boards in place of Pinterest (own control, see ReferencesView) -->

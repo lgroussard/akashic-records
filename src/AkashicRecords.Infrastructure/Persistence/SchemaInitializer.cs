@@ -404,6 +404,16 @@ public sealed class SchemaInitializer
                     Source TEXT NOT NULL,
                     CreatedAt TEXT NOT NULL
                 );
+
+                -- Notes rapides (Room v10): free text or a checklist ("[ ] item" / "[x] item" lines), pinned first.
+                CREATE TABLE IF NOT EXISTS QuickNote (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Text TEXT NOT NULL,
+                    IsChecklist INTEGER NOT NULL,
+                    IsPinned INTEGER NOT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL
+                );
                 """;
             command.ExecuteNonQuery();
         }

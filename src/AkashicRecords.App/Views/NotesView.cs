@@ -1,0 +1,328 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using AkashicRecords.Domain;
+using AkashicRecords.Infrastructure.Persistence;
+
+namespace AkashicRecords.App.Views;
+
+/// <summary>
+/// Quotidien › Notes: quick notes, free text or a checklist ("[ ] item" / "[x] item" lines, same as the phone).
+/// Left, the notes (pinned first, then the latest changed) with a search; right, the open note, saved as you type.
+/// </summary>
+public sealed class NotesView : UserControl
+{
+    private readonly QuickNoteRepository _repo = new(new SqliteConnectionFactory());
+    private readonly TextBox _search = new() { Margin = new Thickness(0, 0, 0, 10) };
+    private readonly StackPanel _list = new();
+    private readonly Grid _editorHost = new();
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    private List<QuickNote> _notes = new();
+    private QuickNote? _open;
+    private bool _dirty;
+
+    public NotesView()
+    {
+        _search.Style = Application.Current.TryFindResource("DarkTextBoxStyle") as Style;
+        _search.TextChanged += (_, _) => RefreshList();
+        _search.ToolTip = "Chercher dans les notes";
+
+        var newNote = Pill("＋ Note", "PrimaryPillButtonStyle", () => Create(checklist: false));
+        var newList = Pill("＋ Liste", "SecondaryPillButtonStyle", () => Create(checklist: true));
+        newList.Margin = new Thickness(8, 0, 0, 0);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+        buttons.Children.Add(newNote);
+        buttons.Children.Add(newList);
+
+        var left = new DockPanel { Margin = new Thickness(14) };
+        DockPanel.SetDock(buttons, Dock.Top);
+
+        left.Children.Add(buttons);
+        var searchHint = new TextBlock { Text = "Chercher…", Foreground = Brush("TextFaintBrush"), Margin = new Thickness(9, 7, 0, 0), IsHitTestVisible = false };
+        _search.TextChanged += (_, _) => searchHint.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var searchBox = new Grid();
+        searchBox.Children.Add(_search);
+        searchBox.Children.Add(searchHint);
+        DockPanel.SetDock(searchBox, Dock.Top);
+        left.Children.Add(searchBox);
+        left.Children.Add(new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+
+        var leftBorder = new Border
+        {
+            Child = left, Background = Brush("Surface1Brush"), BorderBrush = Brush("BorderStrongBrush"), BorderThickness = new Thickness(0, 0, 1, 0),
+        };
+        var root = new Grid();
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
+        root.ColumnDefinitions.Add(new ColumnDefinition());
+        Grid.SetColumn(_editorHost, 1);
+        root.Children.Add(leftBorder);
+        root.Children.Add(_editorHost);
+        Content = root;
+
+        _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveOpen(); };
+        Unloaded += (_, _) => SaveOpen();
+        Loaded += (_, _) => Refresh();
+    }
+
+    /// <summary>Reloads the notes (another device may have changed them) and keeps the open one if it still exists.</summary>
+    public void Refresh()
+    {
+        SaveOpen();
+        _notes = _repo.GetAll().ToList();
+        _open = _open is null ? _notes.FirstOrDefault() : _notes.FirstOrDefault(n => n.Id == _open.Id) ?? _notes.FirstOrDefault();
+        RefreshList();
+        ShowEditor();
+    }
+
+    private void Create(bool checklist)
+    {
+        SaveOpen();
+        var now = DateTime.Now;
+        var note = new QuickNote { Text = checklist ? "[ ] " : "", IsChecklist = checklist, CreatedAt = now, UpdatedAt = now };
+        note.Id = _repo.Add(note);
+        _notes.Insert(_notes.Count(n => n.IsPinned), note);
+        _open = note;
+        RefreshList();
+        ShowEditor(focus: true);
+    }
+
+    private void RefreshList()
+    {
+        _list.Children.Clear();
+        var query = _search.Text.Trim();
+        var shown = query.Length == 0 ? _notes : _notes.Where(n => n.Text.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (shown.Count == 0)
+        {
+            _list.Children.Add(new TextBlock
+            {
+                Text = _notes.Count == 0 ? "Aucune note. « ＋ Note » ou « ＋ Liste » pour commencer." : "Rien ne correspond.",
+                TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"),
+            });
+            return;
+        }
+        foreach (var note in shown) _list.Children.Add(Row(note));
+    }
+
+    private Border Row(QuickNote note)
+    {
+        var lines = note.Text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0).ToList();
+        var title = lines.Count == 0 ? "(vide)" : Clean(lines[0]);
+        var rest = string.Join(" · ", lines.Skip(1).Take(3).Select(Clean));
+        if (note.IsChecklist && lines.Count > 0)
+        {
+            var done = lines.Count(l => l.TrimStart().StartsWith("[x]", StringComparison.OrdinalIgnoreCase));
+            rest = $"{done}/{lines.Count} faits" + (rest.Length > 0 ? " · " + rest : "");
+        }
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock
+        {
+            Text = (note.IsPinned ? "📌 " : "") + title, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextBrush"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        if (rest.Length > 0)
+            stack.Children.Add(new TextBlock { Text = rest, FontSize = 11.5, Foreground = Brush("TextMutedBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
+        stack.Children.Add(new TextBlock { Text = note.UpdatedAt.ToString("d MMM, HH:mm"), FontSize = 10.5, Foreground = Brush("TextFaintBrush") });
+        var row = new Border
+        {
+            Child = stack, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 0, 4), CornerRadius = new CornerRadius(6),
+            Background = note == _open ? Brush("AccentSoftBrush") : Brushes.Transparent, Cursor = Cursors.Hand,
+        };
+        row.MouseLeftButtonUp += (_, _) => { SaveOpen(); _open = note; RefreshList(); ShowEditor(); };
+        return row;
+    }
+
+    private static string Clean(string line)
+    {
+        var t = line.TrimStart();
+        if (t.StartsWith("[ ]") || t.StartsWith("[x]", StringComparison.OrdinalIgnoreCase)) t = t[3..].TrimStart();
+        return t;
+    }
+
+    private void ShowEditor(bool focus = false)
+    {
+        _editorHost.Children.Clear();
+        if (_open is not { } note)
+        {
+            _editorHost.Children.Add(new TextBlock
+            {
+                Text = "Choisis une note, ou crées-en une.", Foreground = Brush("TextMutedBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            });
+            return;
+        }
+
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        bar.Children.Add(Pill(note.IsPinned ? "📌 Épinglée" : "Épingler", "SecondaryPillButtonStyle", () =>
+        {
+            note.IsPinned = !note.IsPinned;
+            Touch();
+            SaveOpen();
+            _notes = _repo.GetAll().ToList();
+            _open = _notes.FirstOrDefault(n => n.Id == note.Id);
+            RefreshList();
+            ShowEditor();
+        }));
+        var mode = Pill(note.IsChecklist ? "En texte" : "En liste", "SecondaryPillButtonStyle", () =>
+        {
+            note.Text = note.IsChecklist ? string.Join("\n", Lines(note).Select(Clean)) : string.Join("\n", Lines(note).Select(l => "[ ] " + l.Trim()));
+            note.IsChecklist = !note.IsChecklist;
+            Touch();
+            SaveOpen();
+            RefreshList();
+            ShowEditor();
+        });
+        mode.Margin = new Thickness(8, 0, 0, 0);
+        bar.Children.Add(mode);
+        var delete = Pill("Supprimer", "SecondaryPillButtonStyle", () =>
+        {
+            if (MessageBox.Show(Window.GetWindow(this), "Supprimer cette note ?", "Notes", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            _repo.Delete(note.Id);
+            _dirty = false;
+            _notes.Remove(note);
+            _open = null;
+            RefreshList();
+            ShowEditor();
+        });
+        delete.Margin = new Thickness(8, 0, 0, 0);
+        bar.Children.Add(delete);
+
+        var panel = new DockPanel { Margin = new Thickness(24, 18, 24, 18) };
+        DockPanel.SetDock(bar, Dock.Top);
+        panel.Children.Add(bar);
+        panel.Children.Add(note.IsChecklist ? ChecklistEditor(note, focus) : TextEditor(note, focus));
+        _editorHost.Children.Add(panel);
+    }
+
+    private FrameworkElement TextEditor(QuickNote note, bool focus)
+    {
+        var box = new TextBox
+        {
+            Text = note.Text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontSize = 15,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(10),
+            Background = Brush("Surface1Brush"), Foreground = Brush("TextBrush"), BorderBrush = Brush("BorderStrongBrush"),
+            CaretBrush = Brush("TextBrush"),
+        };
+        box.TextChanged += (_, _) => { note.Text = box.Text; Touch(); };
+        if (focus) box.Loaded += (_, _) => { box.Focus(); box.CaretIndex = box.Text.Length; };
+        return box;
+    }
+
+    private FrameworkElement ChecklistEditor(QuickNote note, bool focus)
+    {
+        var items = new StackPanel();
+        var lines = Lines(note);
+        if (lines.Count == 0) lines.Add("[ ] ");
+        TextBox? first = null;
+        TextBox? last = null;
+
+        void Write()
+        {
+            note.Text = string.Join("\n", items.Children.OfType<DockPanel>().Select(row =>
+            {
+                var check = (CheckBox)row.Children[0];
+                var text = (TextBox)row.Children[1];
+                return (check.IsChecked == true ? "[x] " : "[ ] ") + text.Text;
+            }));
+            Touch();
+        }
+
+        DockPanel AddRow(string line, int at)
+        {
+            var isDone = line.TrimStart().StartsWith("[x]", StringComparison.OrdinalIgnoreCase);
+            var check = new CheckBox { IsChecked = isDone, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            var text = new TextBox
+            {
+                Text = Clean(line), FontSize = 14, Padding = new Thickness(6, 4, 6, 4), BorderThickness = new Thickness(0, 0, 0, 1),
+                Background = Brushes.Transparent, Foreground = Brush(isDone ? "TextMutedBrush" : "TextBrush"), BorderBrush = Brush("BorderStrongBrush"),
+                CaretBrush = Brush("TextBrush"),
+            };
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+            row.Children.Add(check);
+            row.Children.Add(text);
+            check.Click += (_, _) => { text.Foreground = Brush(check.IsChecked == true ? "TextMutedBrush" : "TextBrush"); Write(); };
+            text.TextChanged += (_, _) => Write();
+            text.PreviewKeyDown += (_, e) =>
+            {
+                var index = items.Children.IndexOf(row);
+                if (e.Key == Key.Enter)
+                {
+                    var next = AddRow("[ ] ", index + 1);
+                    ((TextBox)next.Children[1]).Focus();
+                    Write();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.Back && text.Text.Length == 0 && items.Children.Count > 1)
+                {
+                    items.Children.Remove(row);
+                    var focusAt = items.Children[Math.Max(0, index - 1)] as DockPanel;
+                    if (focusAt?.Children[1] is TextBox previous) { previous.Focus(); previous.CaretIndex = previous.Text.Length; }
+                    Write();
+                    e.Handled = true;
+                }
+            };
+            items.Children.Insert(Math.Min(at, items.Children.Count), row);
+            first ??= text;
+            last = text;
+            return row;
+        }
+
+        for (var i = 0; i < lines.Count; i++) AddRow(lines[i], i);
+        var add = Pill("＋ Élément", "SecondaryPillButtonStyle", () =>
+        {
+            var row = AddRow("[ ] ", items.Children.Count);
+            ((TextBox)row.Children[1]).Focus();
+            Write();
+        });
+        add.HorizontalAlignment = HorizontalAlignment.Left;
+        add.Margin = new Thickness(0, 8, 0, 0);
+        var clear = Pill("Retirer les éléments faits", "SecondaryPillButtonStyle", () =>
+        {
+            foreach (var row in items.Children.OfType<DockPanel>().Where(r => ((CheckBox)r.Children[0]).IsChecked == true).ToList())
+                items.Children.Remove(row);
+            if (items.Children.Count == 0) AddRow("[ ] ", 0);
+            Write();
+        });
+        clear.HorizontalAlignment = HorizontalAlignment.Left;
+        clear.Margin = new Thickness(8, 8, 0, 0);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        actions.Children.Add(add);
+        actions.Children.Add(clear);
+        var stack = new StackPanel();
+        stack.Children.Add(items);
+        stack.Children.Add(actions);
+        if (focus) stack.Loaded += (_, _) => last?.Focus();
+        return new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    private static List<string> Lines(QuickNote note) =>
+        note.Text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => !note.IsChecklist || l.Length > 0).ToList();
+
+    private void Touch()
+    {
+        if (_open is null) return;
+        _open.UpdatedAt = DateTime.Now;
+        _dirty = true;
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    private void SaveOpen()
+    {
+        _saveTimer.Stop();
+        if (!_dirty || _open is null) return;
+        _dirty = false;
+        _repo.Update(_open);
+        RefreshList();
+    }
+
+    private static Button Pill(string text, string style, Action onClick)
+    {
+        var b = new Button { Content = text, Style = Application.Current.TryFindResource(style) as Style, Cursor = Cursors.Hand };
+        b.Click += (_, _) => onClick();
+        return b;
+    }
+
+    private static Brush Brush(string key) => Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
+}

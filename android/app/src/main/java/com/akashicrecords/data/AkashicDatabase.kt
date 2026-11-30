@@ -52,8 +52,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CrosswordGame::class,
         Ticket::class,
         ShoppingItem::class,
+        QuickNote::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -100,6 +101,7 @@ abstract class AkashicDatabase : RoomDatabase() {
     abstract fun crosswordGameDao(): CrosswordGameDao
     abstract fun ticketDao(): TicketDao
     abstract fun shoppingItemDao(): ShoppingItemDao
+    abstract fun quickNoteDao(): QuickNoteDao
 
     companion object {
         @Volatile
@@ -126,7 +128,7 @@ abstract class AkashicDatabase : RoomDatabase() {
             val pass = "x'${key.dbKeyHex}'".toByteArray(Charsets.US_ASCII)
             return Room.databaseBuilder(context.applicationContext, AkashicDatabase::class.java, file.absolutePath)
                 .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(pass))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
@@ -152,7 +154,7 @@ abstract class AkashicDatabase : RoomDatabase() {
                 context.applicationContext,
                 AkashicDatabase::class.java,
                 "akashic.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { instance = it }
 
         // v2: phone-only poem formatting next to the PC columns (the desktop schema has the same
         // columns, so imports and the future sync carry both layouts).
@@ -249,6 +251,16 @@ abstract class AkashicDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `Ticket` ADD COLUMN `Hour` INTEGER")
                 db.execSQL("ALTER TABLE `Ticket` ADD COLUMN `Minute` INTEGER")
+            }
+        }
+
+        // v10: quick notes (Quotidien › Notes). Same table in the desktop SchemaInitializer.
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `QuickNote` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `Text` TEXT NOT NULL, " +
+                        "`IsChecklist` INTEGER NOT NULL, `IsPinned` INTEGER NOT NULL, `CreatedAt` TEXT NOT NULL, `UpdatedAt` TEXT NOT NULL)",
+                )
             }
         }
     }
