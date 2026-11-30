@@ -20,6 +20,8 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
+import com.akashicrecords.data.ConfigStore
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
@@ -89,6 +91,10 @@ abstract class AkashicWidget<D> : GlanceAppWidget() {
     @Composable
     abstract fun Content(context: Context, data: D)
 
+    /** The same data in the « Classique » look (Réglages → Style des widgets): the widgets as they first were. */
+    @Composable
+    abstract fun Classic(context: Context, data: D)
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = runCatching { getAppWidgetState(context, PreferencesGlanceStateDefinition, id) }.getOrNull()
         val initial = withContext(Dispatchers.IO) { load(context, shiftOf(prefs)) }
@@ -98,10 +104,14 @@ abstract class AkashicWidget<D> : GlanceAppWidget() {
             val data by produceState(initial, tick, shift) {
                 value = withContext(Dispatchers.IO) { load(context, shift) }
             }
-            Content(context, data)
+            // Read on every render (a style change bumps TICK, see Widgets.restyleAll), not kept from the first one.
+            if (classicLook(context)) InMaterial(Material.CLASSIC) { Classic(context, data) } else Content(context, data)
         }
     }
 }
+
+/** Réglages → Style des widgets is « Classique » on this phone. */
+internal fun classicLook(context: Context): Boolean = ConfigStore.widgetStyle(context) == ConfigStore.WIDGET_STYLE_CLASSIC
 
 /**
  * What a widget is made of, so each one is an object of its own on the home screen rather than one more dark card:
@@ -139,6 +149,8 @@ internal data class Material(
         val BOARD = Material(Color(0xFFECEFF1), Color(0xFF263238), Color(0xFF455A64), Color(0xFF607D8B), Color(0xFF37474F), Color(0xFFCFD8DC), 16.dp)
         /** Recette: the dish's photo, framed in near black. */
         val PLATE = Material(Color(0xFF141414), Color.White, Color(0xFFCCCCCC), Color(0xFF888888), Color.White, Color(0xFF2A2A2A), 14.dp)
+        /** « Classique »: the original dark card shared by every widget, its inks as they were. */
+        val CLASSIC = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF6F6F8C), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
     }
 }
 
@@ -172,6 +184,17 @@ internal fun InsetBox(material: Material, content: @Composable () -> Unit) {
 /** Runs [content] in [material] (widgets that draw their own frame). */
 @Composable
 internal fun InMaterial(material: Material, content: @Composable () -> Unit) = CompositionLocalProvider(LocalMaterial provides material, content = content)
+
+/** « Classique »: the original card, the same for every widget. */
+@Composable
+internal fun ClassicCard(modifier: GlanceModifier = GlanceModifier, content: @Composable ColumnScope.() -> Unit) =
+    WidgetCard(Material.CLASSIC, modifier, content = content)
+
+/** « Classique »: the original title, in the accent colour. */
+@Composable
+internal fun ClassicHeader(text: String, modifier: GlanceModifier = GlanceModifier) {
+    Text(text, style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold), modifier = modifier)
+}
 
 /** A small, quiet label (what the widget is), not a coloured title. */
 @Composable
@@ -211,6 +234,27 @@ object Widgets {
     suspend fun refreshTicket(context: Context) {
         if (!NextTicket.hasWidget(context)) { NextTicket.arm(context, null); return }
         bump(context, TicketWidget::class.java, TicketWidget())
+    }
+
+    // Réglages → Style des widgets changed: every placed widget redrawn now, in the new look (TICK bumped so a widget
+    // whose session is still running renders again, then updateAll on each).
+    suspend fun restyleAll(context: Context) {
+        val all: List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> = listOf(
+            AgendaWidget::class.java to AgendaWidget(), JournalWidget::class.java to JournalWidget(),
+            MusicWidget::class.java to MusicWidget(), PoemWidget::class.java to PoemWidget(),
+            RecipeWidget::class.java to RecipeWidget(), ShoppingWidget::class.java to ShoppingWidget(),
+            NotesWidget::class.java to NotesWidget(), WatchlistWidget::class.java to WatchlistWidget(),
+            OrganisationWidget::class.java to OrganisationWidget(), PhotoWidget::class.java to PhotoWidget(),
+            CrosswordWidget::class.java to CrosswordWidget(), TicketWidget::class.java to TicketWidget(),
+        )
+        all.forEach { (cls, widget) ->
+            runCatching {
+                GlanceAppWidgetManager(context).getGlanceIds(cls).forEach { id ->
+                    updateAppWidgetState(context, id) { it[TICK] = System.nanoTime() }
+                }
+                widget.updateAll(context)
+            }
+        }
     }
 
     suspend fun refreshAll(context: Context) {

@@ -12,6 +12,8 @@ import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.compose.ui.graphics.Color
 import androidx.glance.layout.Box
 import androidx.glance.layout.fillMaxHeight
@@ -92,6 +94,41 @@ class NotesWidget : AkashicWidget<List<QuickNote>>() {
             GlanceModifier.size(48.dp).cornerRadius(24.dp).background(ColorProvider(Color(0xB3000000))).clickable(action),
             contentAlignment = Alignment.Center,
         ) { Text(label, style = TextStyle(color = ColorProvider(Color.White), fontSize = 20.sp, fontWeight = FontWeight.Bold)) }
+    }
+
+    // « Classique »: the dark card, « ＋ Note » / « ＋ Liste » beside the title, then the notes as a scrolling list.
+    @Composable
+    override fun Classic(context: Context, data: List<QuickNote>) {
+        ClassicCard {
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Notes", style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(open(context, null))),
+                )
+                Text(
+                    "＋ Note", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    modifier = GlanceModifier.padding(start = 8.dp).clickable(actionStartActivity(open(context, NEW_NOTE))),
+                )
+                Text(
+                    "＋ Liste", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    modifier = GlanceModifier.padding(start = 10.dp).clickable(actionStartActivity(open(context, NEW_LIST))),
+                )
+            }
+            Spacer(GlanceModifier.height(4.dp))
+            if (data.isEmpty()) {
+                Text("Aucune note pour l'instant.", style = TextStyle(color = W.muted, fontSize = 13.sp))
+                return@ClassicCard
+            }
+            LazyColumn {
+                items(data, itemId = { it.Id.toLong() }) { note ->
+                    val (title, rest) = note.preview()
+                    Column(GlanceModifier.fillMaxWidth().padding(vertical = 5.dp).clickable(actionStartActivity(open(context, note.Id)))) {
+                        Text((if (note.IsPinned) "📌 " else "") + title, style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+                        if (rest.isNotEmpty()) Text(rest, style = TextStyle(color = W.faint, fontSize = 11.sp), maxLines = 1)
+                    }
+                }
+            }
+        }
     }
 }
 

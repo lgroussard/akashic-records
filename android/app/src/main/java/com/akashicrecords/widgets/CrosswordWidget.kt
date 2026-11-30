@@ -43,7 +43,11 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
         val games = runCatching { AkashicDatabase.default(context).crosswordGameDao().getAll() }.getOrDefault(emptyList())
         val finished = games.count { it.CompletedAt != null }
         val g = games.firstOrNull { it.CompletedAt == null } ?: return CrosswordData(null, "", 0f, null, finished)
-        val thumb = runCatching { newsprint(Puzzle.fromJson(g.PuzzleJson), g.Progress, 300) }.getOrNull()
+        // « Classique »: the app's own thumbnail, as it first was; otherwise the newspaper grid.
+        val thumb = runCatching {
+            val puzzle = Puzzle.fromJson(g.PuzzleJson)
+            if (classicLook(context)) Thumbnail.render(puzzle, g.Progress, 270) else newsprint(puzzle, g.Progress, 300)
+        }.getOrNull()
         return CrosswordData(g.Id, g.Title, Thumbnail.filled(g.Progress), thumb, finished)
     }
 
@@ -73,6 +77,37 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
                     Text("touche pour reprendre", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1)
                     Spacer(GlanceModifier.height(6.dp))
                     LinearProgressIndicator(progress = data.share, modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = W.accent, backgroundColor = W.tile)
+                }
+            }
+        }
+    }
+
+    // « Classique »: the dark card, a small thumbnail beside the name and the percentage in words.
+    @Composable
+    override fun Classic(context: Context, data: CrosswordData) {
+        val open = W.open(context, "Jeux", "Crosswords").apply { data.id?.let { putExtra(Launch.EXTRA_ITEM, it) } }
+        ClassicCard(GlanceModifier.clickable(actionStartActivity(open))) {
+            ClassicHeader("Mots croisés")
+            Spacer(GlanceModifier.height(6.dp))
+            if (data.id == null) {
+                Text("Pas de grille en cours", style = TextStyle(color = W.text, fontSize = 15.sp))
+                Text(
+                    if (data.finishedCount > 0) "${data.finishedCount} grille(s) terminée(s) · touche pour en commencer une"
+                    else "Touche pour commencer une grille",
+                    style = TextStyle(color = W.muted, fontSize = 12.sp),
+                )
+                return@ClassicCard
+            }
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                data.thumb?.let {
+                    Image(ImageProvider(it), contentDescription = null, contentScale = ContentScale.Fit, modifier = GlanceModifier.size(72.dp).cornerRadius(6.dp))
+                    Spacer(GlanceModifier.width(12.dp))
+                }
+                Column(GlanceModifier.defaultWeight()) {
+                    Text(data.title, style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text("${(data.share * 100).toInt()} % rempli · touche pour reprendre", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 2)
+                    Spacer(GlanceModifier.height(6.dp))
+                    LinearProgressIndicator(progress = data.share, modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = W.accent, backgroundColor = W.faint)
                 }
             }
         }

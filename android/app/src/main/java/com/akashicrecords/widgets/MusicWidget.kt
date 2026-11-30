@@ -110,6 +110,29 @@ class MusicWidget : AkashicWidget<NowPlaying.State?>() {
         }
     }
 
+    // « Classique »: the dark card, title and artist, then ⏮ ⏯ ⏭ (and ⤓ on a suggestion) all alike.
+    @Composable
+    override fun Classic(context: Context, data: NowPlaying.State?) {
+        Box(GlanceModifier.fillMaxSize().background(W.bg).cornerRadius(20.dp)) {
+            Row(GlanceModifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(W.open(context, "Musique")))) {
+                    Text(data?.title ?: "Rien en lecture", style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text(
+                        data?.artist?.takeIf { it.isNotBlank() } ?: "Akashic · Musique",
+                        style = TextStyle(color = W.muted, fontSize = 12.sp),
+                        maxLines = 1,
+                    )
+                }
+                Button(R.drawable.ic_prev, "Précédent", actionRunCallback<PrevAction>())
+                Button(if (data?.playing == true) R.drawable.ic_pause else R.drawable.ic_play, "Lecture", actionRunCallback<PlayPauseAction>())
+                Button(R.drawable.ic_next, "Suivant", actionRunCallback<NextAction>())
+                if (data?.suggestion == true) {
+                    Button(if (data.saved) R.drawable.ic_downloaded else R.drawable.ic_download, "Télécharger", actionRunCallback<DownloadAction>())
+                }
+            }
+        }
+    }
+
     @Composable
     private fun Button(icon: Int, label: String, action: androidx.glance.action.Action) {
         Image(ImageProvider(icon), contentDescription = label, modifier = GlanceModifier.size(44.dp).padding(10.dp).clickable(action))
