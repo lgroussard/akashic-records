@@ -39,6 +39,9 @@ public sealed class Lab : IAsyncDisposable
 
     public long HubRows() => Store.HeadSeq();
 
+    /// <summary>Rows written by the hub itself (as its own jobs do: ComputeAttach, MailWorker).</summary>
+    public PushResponse PushAsHub(IReadOnlyList<Mutation> mutations) => Store.Push(HubStore.HubDevice, mutations);
+
     /// <summary>A device with its own database, paired with the hub through the real flow.</summary>
     public async Task<Device> Device(string name, bool withoutServings = false, string? existingDb = null, bool chosenMusic = false, int budgetMs = 25_000)
     {

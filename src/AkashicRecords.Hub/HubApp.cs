@@ -61,6 +61,7 @@ public static class HubApp
         builder.Services.AddSingleton<ComputeAttach>();
         if (options.Compute) builder.Services.AddHostedService<HubComputeWorker>();
         builder.Services.AddHostedService<BlobCleaner>(); // files nothing uses any more: removed after DeleteAfterDays
+        builder.Services.AddHostedService<MailWorker>(); // bookings by mail into the calendar, once a mailbox is set (hub mail)
 
         var app = builder.Build();
         var lastTouch = new ConcurrentDictionary<string, long>();

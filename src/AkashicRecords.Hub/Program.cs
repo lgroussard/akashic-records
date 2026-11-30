@@ -6,6 +6,7 @@ using AkashicRecords.Hub;
 //   AkashicRecords.Hub devices         list paired devices
 //   AkashicRecords.Hub revoke <id>     revoke a device's token
 //   AkashicRecords.Hub config          print the effective settings
+//   AkashicRecords.Hub mail            set the bookings mailbox (asks for it, password included; see MailIntake.cs)
 //   AkashicRecords.Hub index-disk <root> <out.json>   measure a disk folder by folder (run as root, see DiskIndex.cs)
 // Settings: see HubOptions (hub.json, hub.local.json, AKASHIC_HUB_* variables, --Hub:Key=value).
 
@@ -27,6 +28,8 @@ try
 {
     var rest = args.Skip(1).ToArray();
     var options = HubOptions.Load(rest.Where(a => a.StartsWith("--")).ToArray());
+
+    if (command == "mail") return await MailWorker.SetupAsync(options);
 
     if (command == "config")
     {
@@ -63,7 +66,7 @@ try
             return done ? 0 : 1;
 
         default:
-            Console.Error.WriteLine($"Commande inconnue : {command}. Commandes : pair, devices, revoke <id>, config.");
+            Console.Error.WriteLine($"Commande inconnue : {command}. Commandes : pair, devices, revoke <id>, config, mail.");
             return 2;
     }
 }

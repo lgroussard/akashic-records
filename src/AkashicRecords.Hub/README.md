@@ -209,3 +209,20 @@ Mise en place (une fois, puis si le modèle change) :
 2. Copier ce dossier sur le mini-PC, puis `sudo bash ~/compute-seed/setup-compute.sh ~/compute-seed`.
 
 Réglages : `"Compute": false` coupe tout, `"ComputeHubModels": ""` empêche le hub de calculer lui-même.
+
+## Réservations par mail → calendrier
+
+Une boite mail à part (par exemple une adresse Infomaniak gratuite), où arrivent les mails de réservation (transférés,
+ou donnés directement aux compagnies). Toutes les 10 minutes le hub lit les nouveaux mails (IMAP chiffré, rien n'est
+supprimé ni modifié dans la boite) et chaque réservation reconnue devient un événement du calendrier pour tous les
+appareils ; un billet PDF joint devient un billet (Billets) relié à l'événement. Reconnu : les données schema.org que
+mettent les sites de réservation (train, car, avion, hôtel, restaurant, location de voiture, événement), sinon une
+invitation .ics jointe. Un mail sans l'un ni l'autre ne donne rien. Une même réservation n'est jamais ajoutée deux fois.
+
+Mise en place, une fois (le mot de passe est tapé sur le mini-PC, jamais affiché ni envoyé ailleurs) :
+
+| Linux | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub mail` |
+|---|---|
+
+Au premier passage, les mails des 60 derniers jours sont lus. Réglages : `<données>/mail.json` (lisible par le service
+seulement) ; état : `<données>/mail-state.json` (dernier mail lu, réservations ajoutées, dernier problème).
