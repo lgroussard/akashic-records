@@ -1,3 +1,4 @@
+using AkashicRecords.Infrastructure.Configuration;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -164,6 +165,7 @@ public sealed class ImageEditWindow : Window
 
         // « Rattraper les couleurs »: against the versions kept here (an edit), or against an original file chosen on
         // this computer (any picture, a finalised one too).
+        // In a profile slot only, like the AI edits it goes with.
         var colours = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         if (ImageEditing.IsEdited(storedPath))
         {
@@ -186,7 +188,7 @@ public sealed class ImageEditWindow : Window
         withOriginal.ToolTip = "Choisir l'original dans Akashic (une version, une photo des Archives, même plus large) : ce que l'IA n'a pas changé " +
             "reprend ses pixels et son voile de couleur est retiré. Marche aussi sur une image rendue définitive.";
         colours.Children.Add(withOriginal);
-        panel.Children.Add(colours);
+        if (AppPaths.InSlot) panel.Children.Add(colours);
 
         AddVersions(panel, storedPath);
 

@@ -102,7 +102,7 @@ fun UpscaleScreen(onClose: () -> Unit) {
         Column(Modifier.fillMaxSize().background(Palette.AppBg)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onClose) { Text("Fermer") }
-                Text("Agrandir et IA", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                Text("Agrandir", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(72.dp))
             }
             Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {

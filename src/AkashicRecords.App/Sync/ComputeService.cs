@@ -154,8 +154,7 @@ public sealed class ComputeService
             return Outcome.NoModel;
         }
         var models = _manifest.Models.Select(m => m.Name).ToList();
-        // The AI edits, when this computer's ComfyUI has what they need.
-        if (ComfyUi.Instance.Available) models.Add(ComfyUi.Model);
+        // Upscaling only from the hub's queue: the other kinds are done for a profile slot, through its own box (BlindCompute).
         var job = await hub.ClaimComputeAsync(string.IsNullOrEmpty(settings.DeviceName) ? Environment.MachineName : settings.DeviceName, Rid, models);
         if (job is null)
         {

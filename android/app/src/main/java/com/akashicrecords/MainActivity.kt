@@ -476,7 +476,8 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 6.dp))
                 // Upscaling is done by the PC or the server: only offered when this phone is paired with the hub.
                 if (com.akashicrecords.sync.SyncService.credentials(context) != null)
-                    MoreRow("Agrandir et IA", "Agrandissements et modifications par IA : suivi, choix des versions") { showMore = false; showUpscale = true }
+                    MoreRow(if (com.akashicrecords.slot.ProfileSlot.active) "Agrandir et IA" else "Agrandir",
+                        if (com.akashicrecords.slot.ProfileSlot.active) "Agrandissements et modifications par IA : suivi, choix des versions" else "Agrandissements : suivi") { showMore = false; showUpscale = true }
                 if (com.akashicrecords.sync.SyncService.credentials(context) != null)
                     MoreRow("Serveur", "Place, sauvegarde, appareils reliés") { showMore = false; showServer = true }
                 // The phone's own trash: normal mode only (a profile slot reads nothing of the phone's gallery).
