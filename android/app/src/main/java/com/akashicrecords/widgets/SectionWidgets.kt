@@ -76,7 +76,7 @@ class PoemWidget : AkashicWidget<Poem?>() {
 
     @Composable
     override fun Content(context: Context, data: Poem?) {
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Poetry", data?.Id)))) {
+        WidgetCard(Material.INK, GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Poetry", data?.Id)))) {
             HeaderRow("Poème du jour", if (data != null) "poem" else null)
             if (data == null) {
                 Text("Aucun poème pour l'instant.", style = TextStyle(color = W.muted, fontSize = 13.sp))
@@ -127,7 +127,7 @@ class RecipeWidget : AkashicWidget<RecipeData>() {
     override fun Content(context: Context, data: RecipeData) {
         val r = data.recipe
         val photo = data.photo
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Recipes", r?.Id))), padded = photo == null || r == null) {
+        WidgetCard(Material.PLATE, GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Recipes", r?.Id))), padded = photo == null || r == null) {
             if (r == null) {
                 WidgetHeader("Recette du jour")
                 Text("Aucune recette pour l'instant.", style = TextStyle(color = W.muted, fontSize = 13.sp))
@@ -181,9 +181,9 @@ class WatchlistWidget : AkashicWidget<WatchData>() {
     // Two posters side by side, as large as the widget allows, the title under each.
     @Composable
     override fun Content(context: Context, data: WatchData) {
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Collections")))) {
+        WidgetCard(Material.CINEMA, GlanceModifier.clickable(actionStartActivity(W.open(context, "Collections")))) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                WidgetHeader("À voir ce soir", GlanceModifier.defaultWeight())
+                Text("À VOIR CE SOIR", style = TextStyle(color = W.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold), modifier = GlanceModifier.defaultWeight())
                 if (data.film != null || data.animation != null) Text(
                     "↻", style = TextStyle(color = W.muted, fontSize = 16.sp),
                     modifier = GlanceModifier.padding(start = 8.dp).clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to "watch"))),
@@ -238,7 +238,7 @@ class OrganisationWidget : AkashicWidget<OrgData>() {
 
     @Composable
     override fun Content(context: Context, data: OrgData) {
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Organisation")))) {
+        WidgetCard(Material.BOARD, GlanceModifier.clickable(actionStartActivity(W.open(context, "Organisation")))) {
             WidgetHeader("Projets")
             Spacer(GlanceModifier.height(6.dp))
             if (data.reminders.isEmpty() && data.projects.isEmpty()) Text("Aucun projet actif.", style = TextStyle(color = W.muted, fontSize = 13.sp))
@@ -283,22 +283,27 @@ class PhotoWidget : AkashicWidget<PhotoData>() {
         return PhotoData(p?.Title, bitmap, photos.isNotEmpty())
     }
 
-    // The photo edge to edge; only a small ↻ over its corner.
+    // A polaroid: the photo in a white frame with a deeper bottom edge, where its title is written by hand; ↻ in the
+    // bottom corner of the frame.
     @Composable
     override fun Content(context: Context, data: PhotoData) {
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Archives"))), padded = data.bitmap == null) {
-            if (data.bitmap == null) {
-                WidgetHeader("Souvenir du jour")
-                Text(if (!data.any) "Aucune photo pour l'instant." else data.title ?: "Photo absente du téléphone", style = TextStyle(color = W.muted, fontSize = 13.sp))
-                return@WidgetCard
-            }
-            Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
-                Image(ImageProvider(data.bitmap), contentDescription = data.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(20.dp))
-                Box(
-                    GlanceModifier.padding(8.dp).size(30.dp).cornerRadius(15.dp).background(ColorProvider(Color(0x99000000)))
-                        .clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to "photo"))),
-                    contentAlignment = Alignment.Center,
-                ) { Text("↻", style = TextStyle(color = W.text, fontSize = 15.sp)) }
+        WidgetCard(Material.POLAROID, GlanceModifier.clickable(actionStartActivity(W.open(context, "Archives"))), padded = false) {
+            Column(GlanceModifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 10.dp)) {
+                Box(GlanceModifier.fillMaxWidth().defaultWeight().background(W.tile), contentAlignment = Alignment.Center) {
+                    if (data.bitmap != null) Image(ImageProvider(data.bitmap), contentDescription = data.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize())
+                    else Text(if (!data.any) "Aucune photo pour l'instant." else "Photo absente du téléphone", style = TextStyle(color = W.muted, fontSize = 13.sp))
+                }
+                Row(GlanceModifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        data.title?.takeIf { it.isNotBlank() } ?: "Souvenir du jour",
+                        style = TextStyle(color = W.text, fontSize = 16.sp, fontFamily = FontFamily.Cursive, textAlign = TextAlign.Center),
+                        maxLines = 1, modifier = GlanceModifier.defaultWeight(),
+                    )
+                    if (data.any) Text(
+                        "↻", style = TextStyle(color = W.faint, fontSize = 16.sp),
+                        modifier = GlanceModifier.padding(start = 6.dp).clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to "photo"))),
+                    )
+                }
             }
         }
     }

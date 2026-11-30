@@ -22,6 +22,8 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.text.FontFamily
+import androidx.glance.text.FontStyle
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -41,14 +43,14 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
         val games = runCatching { AkashicDatabase.default(context).crosswordGameDao().getAll() }.getOrDefault(emptyList())
         val finished = games.count { it.CompletedAt != null }
         val g = games.firstOrNull { it.CompletedAt == null } ?: return CrosswordData(null, "", 0f, null, finished)
-        val thumb = runCatching { Thumbnail.render(Puzzle.fromJson(g.PuzzleJson), g.Progress, 270) }.getOrNull()
+        val thumb = runCatching { newsprint(Puzzle.fromJson(g.PuzzleJson), g.Progress, 300) }.getOrNull()
         return CrosswordData(g.Id, g.Title, Thumbnail.filled(g.Progress), thumb, finished)
     }
 
     @Composable
     override fun Content(context: Context, data: CrosswordData) {
         val open = W.open(context, "Jeux", "Crosswords").apply { data.id?.let { putExtra(Launch.EXTRA_ITEM, it) } }
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(open))) {
+        WidgetCard(Material.NEWSPRINT, GlanceModifier.clickable(actionStartActivity(open))) {
             WidgetHeader("Mots croisés")
             Spacer(GlanceModifier.height(6.dp))
             if (data.id == null) {
@@ -66,8 +68,8 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
                     Spacer(GlanceModifier.width(12.dp))
                 }
                 Column(GlanceModifier.defaultWeight()) {
-                    Text("${(data.share * 100).toInt()} %", style = TextStyle(color = W.text, fontSize = 30.sp, fontWeight = FontWeight.Bold))
-                    Text(data.title, style = TextStyle(color = W.muted, fontSize = 13.sp), maxLines = 1)
+                    Text("${(data.share * 100).toInt()} %", style = TextStyle(color = W.text, fontSize = 32.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif))
+                    Text(data.title, style = TextStyle(color = W.muted, fontSize = 13.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic), maxLines = 1)
                     Text("touche pour reprendre", style = TextStyle(color = W.faint, fontSize = 11.sp), maxLines = 1)
                     Spacer(GlanceModifier.height(6.dp))
                     LinearProgressIndicator(progress = data.share, modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = W.accent, backgroundColor = W.tile)
@@ -79,4 +81,28 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
 
 class CrosswordWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = CrosswordWidget()
+}
+
+/** The grid as printed in a newspaper: black lines and squares, white squares, the letters already found in ink. */
+private fun newsprint(puzzle: Puzzle, progress: String, sizePx: Int): Bitmap {
+    val cell = sizePx / maxOf(puzzle.rows, puzzle.cols)
+    val bitmap = Bitmap.createBitmap(cell * puzzle.cols + 2, cell * puzzle.rows + 2, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val letter = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF22224A.toInt(); textAlign = android.graphics.Paint.Align.CENTER; textSize = cell * 0.7f
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD)
+    }
+    val lines = progress.split('\n')
+    canvas.drawColor(0xFF1A1A1A.toInt())
+    for (r in 0 until puzzle.rows) for (c in 0 until puzzle.cols) {
+        if (puzzle.isBlack(r, c)) continue
+        fill.color = 0xFFFFFFFF.toInt()
+        val left = c * cell + 2f
+        val top = r * cell + 2f
+        canvas.drawRect(left, top, left + cell - 2f, top + cell - 2f, fill)
+        val ch = lines.getOrNull(r)?.getOrNull(c) ?: '.'
+        if (ch in 'A'..'Z') canvas.drawText(ch.toString(), left + (cell - 2f) / 2, top + cell * 0.75f, letter)
+    }
+    return bitmap
 }

@@ -12,7 +12,10 @@ import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.glance.layout.Box
+import androidx.glance.layout.fillMaxHeight
+import androidx.glance.unit.ColorProvider
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.layout.Column
@@ -45,28 +48,39 @@ class NotesWidget : AkashicWidget<List<QuickNote>>() {
         data = Uri.parse("akashic://notes/" + (item ?: 0))
     }
 
-    // Tiles, two per row like notes pinned to a board (the first six, pinned first), and two round buttons for a
-    // new note or list.
+    // Yellow sticky notes straight on the wallpaper (the first four, pinned first), each with its darker glue strip at
+    // the top, and a round translucent ＋ for a new note (☑ for a list).
     @Composable
     override fun Content(context: Context, data: List<QuickNote>) {
-        WidgetCard {
-            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                WidgetHeader("Notes", GlanceModifier.defaultWeight().clickable(actionStartActivity(open(context, null))))
+        WidgetCard(Material.STICKY, padded = false) {
+            val notes = data.take(4)
+            val cells: List<QuickNote?> = notes + listOf(null) // the last cell holds the buttons
+            cells.chunked(2).forEach { pair ->
+                Row(GlanceModifier.fillMaxWidth().defaultWeight().padding(bottom = 6.dp)) {
+                    Cell(context, pair[0], GlanceModifier.defaultWeight().fillMaxHeight())
+                    Spacer(GlanceModifier.width(6.dp))
+                    if (pair.size > 1) Cell(context, pair[1], GlanceModifier.defaultWeight().fillMaxHeight()) else Spacer(GlanceModifier.defaultWeight())
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Cell(context: Context, note: QuickNote?, modifier: GlanceModifier) {
+        if (note == null) {
+            Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
                 RoundButton("＋", actionStartActivity(open(context, NEW_NOTE)))
-                Spacer(GlanceModifier.width(8.dp))
+                Spacer(GlanceModifier.width(10.dp))
                 RoundButton("☑", actionStartActivity(open(context, NEW_LIST)))
             }
-            Spacer(GlanceModifier.height(8.dp))
-            if (data.isEmpty()) {
-                Text("Aucune note. ＋ pour en écrire une.", style = TextStyle(color = W.muted, fontSize = 13.sp))
-                return@WidgetCard
-            }
-            data.take(6).chunked(2).forEach { pair ->
-                Row(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                    Tile(context, pair[0], GlanceModifier.defaultWeight())
-                    Spacer(GlanceModifier.width(6.dp))
-                    if (pair.size > 1) Tile(context, pair[1], GlanceModifier.defaultWeight()) else Spacer(GlanceModifier.defaultWeight())
-                }
+            return
+        }
+        val (title, rest) = note.preview()
+        Column(modifier.cornerRadius(2.dp).background(W.tile).clickable(actionStartActivity(open(context, note.Id)))) {
+            Box(GlanceModifier.fillMaxWidth().height(10.dp).background(W.accent)) {}
+            Column(GlanceModifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text(title, style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 2)
+                if (rest.isNotEmpty()) Text(rest, style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 3)
             }
         }
     }
@@ -74,18 +88,9 @@ class NotesWidget : AkashicWidget<List<QuickNote>>() {
     @Composable
     private fun RoundButton(label: String, action: androidx.glance.action.Action) {
         Box(
-            GlanceModifier.size(32.dp).cornerRadius(16.dp).background(W.tile).clickable(action),
+            GlanceModifier.size(44.dp).cornerRadius(22.dp).background(ColorProvider(Color(0x66FFFFFF))).clickable(action),
             contentAlignment = Alignment.Center,
-        ) { Text(label, style = TextStyle(color = W.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)) }
-    }
-
-    @Composable
-    private fun Tile(context: Context, note: QuickNote, modifier: GlanceModifier) {
-        val (title, rest) = note.preview()
-        Column(modifier.height(72.dp).cornerRadius(12.dp).background(W.tile).padding(horizontal = 10.dp, vertical = 8.dp).clickable(actionStartActivity(open(context, note.Id)))) {
-            Text((if (note.IsPinned) "• " else "") + title, style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-            if (rest.isNotEmpty()) Text(rest, style = TextStyle(color = W.muted, fontSize = 11.sp), maxLines = 2)
-        }
+        ) { Text(label, style = TextStyle(color = ColorProvider(Color.White), fontSize = 20.sp, fontWeight = FontWeight.Bold)) }
     }
 }
 
