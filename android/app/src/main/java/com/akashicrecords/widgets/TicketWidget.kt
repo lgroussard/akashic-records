@@ -134,7 +134,7 @@ class TicketWidget : AkashicWidget<NextTicket.State>() {
                 Column(GlanceModifier.defaultWeight().padding(start = 16.dp, end = 10.dp)) {
                     Text("BILLETS", style = TextStyle(color = ColorProvider(TicketColor), fontSize = 12.sp, fontWeight = FontWeight.Bold))
                     Text("Aucun billet à venir", style = TextStyle(color = W.text, fontSize = 17.sp, fontWeight = FontWeight.Bold), maxLines = 2)
-                    Text("Les billets reçus par mail arrivent ici", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 2)
+                    Text("Les billets reçus par mail arrivent ici", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1)
                 }
                 Column(GlanceModifier.fillMaxHeight().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     repeat(8) {
