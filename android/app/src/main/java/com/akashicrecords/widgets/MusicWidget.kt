@@ -68,7 +68,10 @@ class MusicWidget : AkashicWidget<NowPlaying.State?>() {
     override suspend fun load(context: Context, shift: Int) = NowPlaying.read(context)
 
     @Composable
-    override fun Content(context: Context, data: NowPlaying.State?) {
+    override fun Content(context: Context, data: NowPlaying.State?) = WithLook(WidgetLook.MUSIC) { Body(context, data) }
+
+    @Composable
+    private fun Body(context: Context, data: NowPlaying.State?) {
         Box(GlanceModifier.fillMaxSize().background(W.bg).cornerRadius(20.dp)) {
             Row(GlanceModifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(W.open(context, "Musique")))) {

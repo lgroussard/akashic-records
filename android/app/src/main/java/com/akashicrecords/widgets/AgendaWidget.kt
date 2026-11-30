@@ -46,7 +46,7 @@ class AgendaWidget : AkashicWidget<AgendaData>() {
 
     @Composable
     override fun Content(context: Context, data: AgendaData) {
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Calendrier")))) {
+        WidgetCard(WidgetLook.AGENDA, GlanceModifier.clickable(actionStartActivity(W.open(context, "Calendrier")))) {
             WidgetHeader(data.today.format(HEADER).replaceFirstChar { it.uppercase() })
             Spacer(GlanceModifier.height(4.dp))
             if (data.todays.isEmpty()) {

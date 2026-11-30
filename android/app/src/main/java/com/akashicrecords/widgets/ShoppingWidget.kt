@@ -48,10 +48,10 @@ class ShoppingWidget : AkashicWidget<List<ShoppingItem>>() {
         val todo = data.filter { !it.IsDone }
         val done = data.filter { it.IsDone }
         val open = W.open(context, "Journaux", "Recipes").apply { putExtra(Launch.EXTRA_ITEM, OPEN_SHOPPING) }
-        WidgetCard {
+        WidgetCard(WidgetLook.SHOPPING) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (data.isEmpty()) "Courses" else "Courses · ${todo.size} à prendre",
+                    titled(if (data.isEmpty()) "Courses" else "Courses · ${todo.size} à prendre"),
                     style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold),
                     modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(open)),
                 )

@@ -45,7 +45,7 @@ import com.akashicrecords.media.MediaFiles
 @Composable
 private fun HeaderRow(title: String, shuffleKey: String?) {
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold), modifier = GlanceModifier.defaultWeight())
+        WidgetHeader(title, GlanceModifier.defaultWeight())
         if (shuffleKey != null) {
             Text(
                 "↻",
@@ -70,7 +70,7 @@ class PoemWidget : AkashicWidget<Poem?>() {
 
     @Composable
     override fun Content(context: Context, data: Poem?) {
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Poetry", data?.Id)))) {
+        WidgetCard(WidgetLook.POEM, GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Poetry", data?.Id)))) {
             HeaderRow("Poème du jour", if (data != null) "poem" else null)
             if (data == null) {
                 Text("Aucun poème pour l'instant.", style = TextStyle(color = W.muted, fontSize = 13.sp))
@@ -118,7 +118,7 @@ class RecipeWidget : AkashicWidget<RecipeData>() {
     @Composable
     override fun Content(context: Context, data: RecipeData) {
         val r = data.recipe
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Recipes", r?.Id)))) {
+        WidgetCard(WidgetLook.RECIPE, GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Recipes", r?.Id)))) {
             HeaderRow("Recette du jour", if (r != null) "recipe" else null)
             if (r == null) {
                 Text("Aucune recette pour l'instant.", style = TextStyle(color = W.muted, fontSize = 13.sp))
@@ -160,7 +160,7 @@ class WatchlistWidget : AkashicWidget<WatchData>() {
 
     @Composable
     override fun Content(context: Context, data: WatchData) {
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Collections")))) {
+        WidgetCard(WidgetLook.WATCHLIST, GlanceModifier.clickable(actionStartActivity(W.open(context, "Collections")))) {
             HeaderRow("À voir ce soir", if (data.film != null || data.animation != null) "watch" else null)
             if (data.film == null && data.animation == null) {
                 Text("Liste « À voir » vide.", style = TextStyle(color = W.muted, fontSize = 13.sp))
@@ -209,7 +209,7 @@ class OrganisationWidget : AkashicWidget<List<String>>() {
 
     @Composable
     override fun Content(context: Context, data: List<String>) {
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Organisation")))) {
+        WidgetCard(WidgetLook.ORGANISATION, GlanceModifier.clickable(actionStartActivity(W.open(context, "Organisation")))) {
             HeaderRow("Organisation", null)
             Spacer(GlanceModifier.height(4.dp))
             if (data.isEmpty()) Text("Aucun projet actif.", style = TextStyle(color = W.muted, fontSize = 13.sp))
@@ -242,7 +242,7 @@ class PhotoWidget : AkashicWidget<PhotoData>() {
 
     @Composable
     override fun Content(context: Context, data: PhotoData) {
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Archives")))) {
+        WidgetCard(WidgetLook.PHOTO, GlanceModifier.clickable(actionStartActivity(W.open(context, "Archives")))) {
             HeaderRow("Souvenir du jour", if (data.any) "photo" else null)
             if (data.bitmap == null) {
                 Text(if (!data.any) "Aucune photo pour l'instant." else data.title ?: "Photo absente du téléphone", style = TextStyle(color = W.muted, fontSize = 13.sp))

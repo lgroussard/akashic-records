@@ -44,10 +44,10 @@ class NotesWidget : AkashicWidget<List<QuickNote>>() {
 
     @Composable
     override fun Content(context: Context, data: List<QuickNote>) {
-        WidgetCard {
+        WidgetCard(WidgetLook.NOTES) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Notes", style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    titled("Notes"), style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold),
                     modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(open(context, null))),
                 )
                 Text(
