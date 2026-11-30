@@ -18,6 +18,11 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
+import androidx.compose.ui.graphics.Color
+import androidx.glance.ColorFilter
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.width
+import androidx.glance.unit.ColorProvider
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -70,12 +75,17 @@ class MusicWidget : AkashicWidget<NowPlaying.State?>() {
     @Composable
     override fun Content(context: Context, data: NowPlaying.State?) = Body(context, data)
 
+    // A black pill: a round disc on the left, title and artist, the controls with play/pause in a white circle.
     @Composable
-    private fun Body(context: Context, data: NowPlaying.State?) {
-        Box(GlanceModifier.fillMaxSize().background(W.bg).cornerRadius(20.dp)) {
-            Row(GlanceModifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    private fun Body(context: Context, data: NowPlaying.State?) = InMaterial(Material.PILL) {
+        Box(GlanceModifier.fillMaxSize().background(W.bg).cornerRadius(999.dp)) {
+            Row(GlanceModifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(GlanceModifier.size(44.dp).cornerRadius(22.dp).background(W.tile), contentAlignment = Alignment.Center) {
+                    Text("♪", style = TextStyle(color = W.muted, fontSize = 18.sp))
+                }
+                Spacer(GlanceModifier.width(10.dp))
                 Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(W.open(context, "Musique")))) {
-                    Text(data?.title ?: "Rien en lecture", style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text(data?.title ?: "Rien en lecture", style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                     Text(
                         data?.artist?.takeIf { it.isNotBlank() } ?: "Akashic · Musique",
                         style = TextStyle(color = W.muted, fontSize = 12.sp),
@@ -83,7 +93,15 @@ class MusicWidget : AkashicWidget<NowPlaying.State?>() {
                     )
                 }
                 Button(R.drawable.ic_prev, "Précédent", actionRunCallback<PrevAction>())
-                Button(if (data?.playing == true) R.drawable.ic_pause else R.drawable.ic_play, "Lecture", actionRunCallback<PlayPauseAction>())
+                Box(
+                    GlanceModifier.size(44.dp).cornerRadius(22.dp).background(ColorProvider(Color.White)).clickable(actionRunCallback<PlayPauseAction>()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        ImageProvider(if (data?.playing == true) R.drawable.ic_pause else R.drawable.ic_play), contentDescription = "Lecture",
+                        modifier = GlanceModifier.size(24.dp), colorFilter = ColorFilter.tint(ColorProvider(Color.Black)),
+                    )
+                }
                 Button(R.drawable.ic_next, "Suivant", actionRunCallback<NextAction>())
                 if (data?.suggestion == true) {
                     Button(if (data.saved) R.drawable.ic_downloaded else R.drawable.ic_download, "Télécharger", actionRunCallback<DownloadAction>())

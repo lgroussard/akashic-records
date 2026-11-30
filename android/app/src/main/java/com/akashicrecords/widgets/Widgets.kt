@@ -24,6 +24,9 @@ import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.currentState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.Dp
 import androidx.glance.layout.Box
 import androidx.glance.layout.Row
 import androidx.glance.layout.fillMaxHeight
@@ -49,13 +52,14 @@ import java.time.LocalDate
 // Akashic (Android does not let apps take over the left-most "feed" page itself). Same dark
 // palette as the app; each widget opens the matching section.
 internal object W {
-    val bg = ColorProvider(Color(0xF216162A))
-    /** Inner tiles and rows (a step lighter than the card). */
-    val tile = ColorProvider(Color(0xFF23233D))
-    val text = ColorProvider(Color(0xFFECECF4))
-    val muted = ColorProvider(Color(0xFFA0A0BD))
-    val faint = ColorProvider(Color(0xFF6F6F8C))
-    val accent = ColorProvider(Color(0xFF5B8CFF))
+    /** The current widget's material (see [Material]): its background and inks. */
+    val bg: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.bg ?: Color.Transparent)
+    /** Inner tiles, rules and tracks (a step off the background). */
+    val tile: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.tile)
+    val text: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.text)
+    val muted: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.muted)
+    val faint: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.faint)
+    val accent: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.accent)
 
     fun open(context: Context, section: String, tab: String? = null) =
         Intent(context, MainActivity::class.java).apply {
@@ -100,16 +104,62 @@ abstract class AkashicWidget<D> : GlanceAppWidget() {
 }
 
 /**
- * The frame every widget shares: one sober dark card. What tells the widgets apart is their layout, each drawn for
- * what it shows (a date tile, a page, tiles, posters, a full photo…), not colours or signs.
+ * What a widget is made of, so each one is an object of its own on the home screen rather than one more dark card:
+ * its background ([bg] null: none, the text sits on the wallpaper), its inks and its corners.
+ */
+internal data class Material(
+    val bg: Color?, val text: Color, val muted: Color, val faint: Color, val accent: Color, val tile: Color, val radius: Dp,
+) {
+    companion object {
+        /** The app's dark card (Billets, and what has no material of its own). */
+        val DARK = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF6F6F8C), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
+        /** Agenda: no card, white type straight on the wallpaper. */
+        val WALLPAPER = Material(null, Color.White, Color(0xE6FFFFFF), Color(0xB3FFFFFF), Color.White, Color(0x33FFFFFF), 0.dp)
+        /** Journal: a cream page, ink-blue serif, blue rules, a red margin. */
+        val PAPER = Material(Color(0xFFF5EEE0), Color(0xFF2B2B3A), Color(0xFF3A3F5A), Color(0xFF8A8A9A), Color(0xFFD96B6B), Color(0x8C9CB8D8), 6.dp)
+        /** Notes: yellow sticky notes on the wallpaper. */
+        val STICKY = Material(null, Color(0xFF3A3310), Color(0xFF5A5020), Color(0xFF7A6E30), Color(0xFFFFD54F), Color(0xFFFFE26E), 2.dp)
+        /** Courses: a till receipt, typewriter ink. */
+        val RECEIPT = Material(Color(0xFFFCFCF8), Color(0xFF222222), Color(0xFF666666), Color(0xFFAAAAAA), Color(0xFF222222), Color(0xFFE5E5E0), 0.dp)
+        /** Photo: a polaroid. */
+        val POLAROID = Material(Color(0xFFFAFAF7), Color(0xFF3A3A4A), Color(0xFF6A6A7A), Color(0xFF9A9AA8), Color(0xFF3A3A4A), Color(0xFFE8E8E2), 4.dp)
+        /** Mots croisés: newsprint, black ink. */
+        val NEWSPRINT = Material(Color(0xFFF7F5EF), Color(0xFF1A1A1A), Color(0xFF555555), Color(0xFF888888), Color(0xFF1A1A1A), Color(0xFFDDDDD5), 2.dp)
+        /** Poème: a black page, white serif. */
+        val INK = Material(Color(0xFF0E0E0E), Color.White, Color(0xFFDDDDDD), Color(0xFF888888), Color.White, Color(0xFF2A2A2A), 0.dp)
+        /** Musique: a black pill. */
+        val PILL = Material(Color(0xEE121212), Color.White, Color(0xFFAAAAAA), Color(0xFF777777), Color.White, Color(0xFF2A2A2A), 999.dp)
+        /** À voir: the dark of a cinema, a red marquee. */
+        val CINEMA = Material(Color(0xFF0B0B0B), Color.White, Color(0xFFBBBBBB), Color(0xFF777777), Color(0xFFE5484D), Color(0xFF1E1E1E), 8.dp)
+        /** Organisation: a light grey board, slate ink. */
+        val BOARD = Material(Color(0xFFECEFF1), Color(0xFF263238), Color(0xFF546E7A), Color(0xFF90A4AE), Color(0xFF37474F), Color(0xFFCFD8DC), 16.dp)
+        /** Recette: the dish's photo, framed in near black. */
+        val PLATE = Material(Color(0xFF141414), Color.White, Color(0xFFCCCCCC), Color(0xFF888888), Color.White, Color(0xFF2A2A2A), 14.dp)
+    }
+}
+
+internal val LocalMaterial = compositionLocalOf { Material.DARK }
+
+/**
+ * The frame of a widget, in its [material]: background and corners (none for a material without background).
  * [padded] false: the content goes edge to edge (a photo).
  */
 @Composable
-internal fun WidgetCard(modifier: GlanceModifier = GlanceModifier, padded: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    Box(GlanceModifier.fillMaxSize().background(W.bg).cornerRadius(20.dp).then(modifier)) {
-        Column(GlanceModifier.fillMaxSize().then(if (padded) GlanceModifier.padding(horizontal = 14.dp, vertical = 12.dp) else GlanceModifier), content = content)
+internal fun WidgetCard(
+    material: Material = Material.DARK, modifier: GlanceModifier = GlanceModifier, padded: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    CompositionLocalProvider(LocalMaterial provides material) {
+        val frame = if (material.bg != null) GlanceModifier.fillMaxSize().background(W.bg).cornerRadius(material.radius) else GlanceModifier.fillMaxSize()
+        Box(frame.then(modifier)) {
+            Column(GlanceModifier.fillMaxSize().then(if (padded) GlanceModifier.padding(horizontal = 14.dp, vertical = 12.dp) else GlanceModifier), content = content)
+        }
     }
 }
+
+/** Runs [content] in [material] (widgets that draw their own frame). */
+@Composable
+internal fun InMaterial(material: Material, content: @Composable () -> Unit) = CompositionLocalProvider(LocalMaterial provides material, content = content)
 
 /** A small, quiet label (what the widget is), not a coloured title. */
 @Composable

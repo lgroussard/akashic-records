@@ -10,6 +10,12 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.background
 import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.fillMaxHeight
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.text.FontFamily
@@ -37,28 +43,39 @@ class JournalWidget : AkashicWidget<JournalData>() {
         return JournalData(today, entry)
     }
 
-    // A page: the date as its heading in serif, the day's text below like handwriting on the page; an empty day shows
-    // the invitation on ruled lines.
+    // A cream paper page: blue rules across it and a red margin line, the date as an italic serif heading in ink, the
+    // day's text in serif; an empty day shows the invitation.
     @Composable
     override fun Content(context: Context, data: JournalData) {
         val entry = data.entry
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Journaux", "Personal")))) {
-            Text(
-                data.today.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)).replaceFirstChar { it.uppercase() },
-                style = TextStyle(color = W.text, fontSize = 17.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic),
-                maxLines = 1,
-            )
-            Box(GlanceModifier.fillMaxWidth().height(1.dp).background(W.faint)) {}
-            Spacer(GlanceModifier.height(6.dp))
-            if (entry == null || (entry.Title.isBlank() && entry.Text.isBlank())) {
-                Text("Écrire la journée…", style = TextStyle(color = W.muted, fontSize = 14.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic))
-                repeat(3) {
-                    Spacer(GlanceModifier.height(18.dp))
-                    Box(GlanceModifier.fillMaxWidth().height(1.dp).background(W.tile)) {}
+        WidgetCard(Material.PAPER, GlanceModifier.clickable(actionStartActivity(W.open(context, "Journaux", "Personal"))), padded = false) {
+            Box(GlanceModifier.fillMaxSize()) {
+                // The paper: rules every 22dp under the heading, the margin line.
+                Column(GlanceModifier.fillMaxSize().padding(top = 50.dp)) {
+                    repeat(12) {
+                        Box(GlanceModifier.fillMaxWidth().height(1.dp).padding(horizontal = 10.dp).background(W.tile)) {}
+                        Spacer(GlanceModifier.height(21.dp))
+                    }
                 }
-            } else {
-                if (entry.Title.isNotBlank()) Text(entry.Title, style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif), maxLines = 1)
-                if (entry.Text.isNotBlank()) Text(entry.Text.trim(), style = TextStyle(color = W.muted, fontSize = 13.sp, fontFamily = FontFamily.Serif), maxLines = 6)
+                Row(GlanceModifier.fillMaxSize()) {
+                    Spacer(GlanceModifier.width(30.dp))
+                    Box(GlanceModifier.width(1.dp).fillMaxHeight().background(W.accent)) {}
+                }
+                // The writing.
+                Column(GlanceModifier.fillMaxSize().padding(start = 40.dp, end = 12.dp, top = 12.dp)) {
+                    Text(
+                        data.today.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)).replaceFirstChar { it.uppercase() },
+                        style = TextStyle(color = W.text, fontSize = 18.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic),
+                        maxLines = 1,
+                    )
+                    Spacer(GlanceModifier.height(12.dp))
+                    if (entry == null || (entry.Title.isBlank() && entry.Text.isBlank())) {
+                        Text("Écrire la journée…", style = TextStyle(color = W.faint, fontSize = 15.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic))
+                    } else {
+                        if (entry.Title.isNotBlank()) Text(entry.Title, style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif), maxLines = 1)
+                        if (entry.Text.isNotBlank()) Text(entry.Text.trim(), style = TextStyle(color = W.muted, fontSize = 15.sp, fontFamily = FontFamily.Serif), maxLines = 7)
+                    }
+                }
             }
         }
     }
