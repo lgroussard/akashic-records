@@ -635,13 +635,16 @@ private fun ArchivesSection(db: AkashicDatabase, config: ConfigStore) {
     val disabled = remember { config.disabledModules() }
     var tab by remember { mutableStateOf(Modules.pickTab(disabled, "Archives", restored, "Photos")) }
     SubTabs(
-        Modules.visibleTabs(disabled, "Archives", listOf("Photos" to "Photos", "Archive familiale" to "Familiale")),
+        Modules.visibleTabs(disabled, "Archives", listOf("Photos" to "Photos", "Archive familiale" to "Familiale", "Documents" to "Documents")),
         tab,
-    ) { tab = it; config.saveArchivesTab(it) }
+    ) { tab = it; config.saveArchivesTab(if (it == "Documents") "Photos" else it) } // Documents always reopen locked
 
     if (tab == "Photos") {
         // Gallery, full-screen viewer, favourites, adding from the phone (archives/PhotosScreen.kt).
         Box(Modifier.fillMaxSize()) { com.akashicrecords.archives.PhotosTab(db) }
+    } else if (tab == "Documents") {
+        // Official papers, sealed and locked (papers/DocumentsScreen.kt).
+        com.akashicrecords.papers.DocumentsScreen()
     } else {
         // Same as the desktop: the family-blog archive (scraper) is not built yet. Calendar events
         // and birthdays live in the Calendrier section, not here.

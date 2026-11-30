@@ -49,6 +49,7 @@ object Modules {
         AppModule("Archives", "Archives", listOf(
             AppModule("Archives.Photos", "Photos"),
             AppModule("Archives.Familiale", "Archive familiale"),
+            AppModule("Archives.Documents", "Documents"),
         )),
     )
 

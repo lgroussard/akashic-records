@@ -4,8 +4,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="compute/models/.cache" />
+        <exclude domain="file" path="papers" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="compute/models/.cache" />
+        <exclude domain="file" path="papers" />
     </device-transfer>
 </data-extraction-rules>

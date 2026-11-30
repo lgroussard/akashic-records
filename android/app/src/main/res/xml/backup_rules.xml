@@ -2,4 +2,5 @@
 <!-- Android backup (up to Android 11): everything as before, except the keyed data roots (slot.ProfileSlot). -->
 <full-backup-content>
     <exclude domain="file" path="compute/models/.cache" />
+    <exclude domain="file" path="papers" />
 </full-backup-content>
