@@ -24,8 +24,6 @@ import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.currentState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
 import androidx.glance.layout.Box
 import androidx.glance.layout.Row
 import androidx.glance.layout.fillMaxHeight
@@ -51,13 +49,13 @@ import java.time.LocalDate
 // Akashic (Android does not let apps take over the left-most "feed" page itself). Same dark
 // palette as the app; each widget opens the matching section.
 internal object W {
-    /** The widget's own background: the app's dark base tinted with its colour (see [WidgetLook]). */
-    val bg: ColorProvider @Composable get() = ColorProvider(LocalLook.current.background)
+    val bg = ColorProvider(Color(0xF216162A))
+    /** Inner tiles and rows (a step lighter than the card). */
+    val tile = ColorProvider(Color(0xFF23233D))
     val text = ColorProvider(Color(0xFFECECF4))
     val muted = ColorProvider(Color(0xFFA0A0BD))
     val faint = ColorProvider(Color(0xFF6F6F8C))
-    /** The widget's own colour: titles, progress, the stripe on its left. */
-    val accent: ColorProvider @Composable get() = ColorProvider(LocalLook.current.accent)
+    val accent = ColorProvider(Color(0xFF5B8CFF))
 
     fun open(context: Context, section: String, tab: String? = null) =
         Intent(context, MainActivity::class.java).apply {
@@ -102,61 +100,22 @@ abstract class AkashicWidget<D> : GlanceAppWidget() {
 }
 
 /**
- * Each widget's own look, so they tell apart at a glance on the home screen: a colour (titles, the stripe on the
- * left, a tint of the background) and a small sign before its title.
+ * The frame every widget shares: one sober dark card. What tells the widgets apart is their layout, each drawn for
+ * what it shows (a date tile, a page, tiles, posters, a full photo…), not colours or signs.
+ * [padded] false: the content goes edge to edge (a photo).
  */
-internal data class WidgetLook(val accent: Color, val icon: String) {
-    /** The app's dark base (0x16162A) with a little of the colour in it. */
-    val background: Color
-        get() {
-            fun mix(base: Float, c: Float) = base * 0.78f + c * 0.22f
-            return Color(mix(0x16 / 255f, accent.red), mix(0x16 / 255f, accent.green), mix(0x2A / 255f, accent.blue), 0.95f)
-        }
-
-    companion object {
-        val AGENDA = WidgetLook(Color(0xFF5B8CFF), "📅")
-        val JOURNAL = WidgetLook(Color(0xFFF2B35B), "📓")
-        val NOTES = WidgetLook(Color(0xFFE8D44D), "📝")
-        val SHOPPING = WidgetLook(Color(0xFF5BC88A), "🛒")
-        val TICKETS = WidgetLook(Color(0xFF2DD4BF), "🎫") // the tickets' colour in the calendar (TicketColor)
-        val MUSIC = WidgetLook(Color(0xFFE46BB0), "♪")
-        val POEM = WidgetLook(Color(0xFF9B7BFF), "✒")
-        val RECIPE = WidgetLook(Color(0xFFF28B5B), "🍲")
-        val WATCHLIST = WidgetLook(Color(0xFFE5606B), "🎬")
-        val ORGANISATION = WidgetLook(Color(0xFFC9B27C), "✓")
-        val PHOTO = WidgetLook(Color(0xFFF47292), "🖼")
-        val CROSSWORD = WidgetLook(Color(0xFFA6D25B), "✎")
+@Composable
+internal fun WidgetCard(modifier: GlanceModifier = GlanceModifier, padded: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    Box(GlanceModifier.fillMaxSize().background(W.bg).cornerRadius(20.dp).then(modifier)) {
+        Column(GlanceModifier.fillMaxSize().then(if (padded) GlanceModifier.padding(horizontal = 14.dp, vertical = 12.dp) else GlanceModifier), content = content)
     }
 }
 
-internal val LocalLook = compositionLocalOf { WidgetLook.AGENDA }
-
-/** Runs [content] with [look] as the widget's look (for widgets that draw their own frame, like Musique). */
-@Composable
-internal fun WithLook(look: WidgetLook, content: @Composable () -> Unit) = CompositionLocalProvider(LocalLook provides look, content = content)
-
-@Composable
-internal fun WidgetCard(look: WidgetLook, modifier: GlanceModifier = GlanceModifier, content: @Composable ColumnScope.() -> Unit) {
-    WithLook(look) {
-        Box(GlanceModifier.fillMaxSize().background(W.bg).cornerRadius(20.dp).then(modifier)) {
-            Row(GlanceModifier.fillMaxSize()) {
-                // The widget's colour as a stripe down its left edge.
-                Box(GlanceModifier.width(4.dp).fillMaxHeight().background(W.accent)) {}
-                Column(GlanceModifier.defaultWeight().fillMaxHeight().padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), content = content)
-            }
-        }
-    }
-}
-
-/** A widget's title: its sign, then the text, in its colour. */
+/** A small, quiet label (what the widget is), not a coloured title. */
 @Composable
 internal fun WidgetHeader(text: String, modifier: GlanceModifier = GlanceModifier) {
-    Text(titled(text), style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold), modifier = modifier)
+    Text(text.uppercase(), style = TextStyle(color = W.faint, fontSize = 10.sp, fontWeight = FontWeight.Bold), modifier = modifier)
 }
-
-/** "📝  Notes": the look's sign before a title. */
-@Composable
-internal fun titled(text: String): String = LocalLook.current.icon.let { if (it.isEmpty()) text else "$it  $text" }
 
 // Day-stable pick, shifted by the ↻ count; heavier items come up more often.
 internal fun <T> pickOfDay(items: List<T>, shift: Int, weight: (T) -> Int = { 1 }): T? {

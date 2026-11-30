@@ -48,7 +48,7 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
     @Composable
     override fun Content(context: Context, data: CrosswordData) {
         val open = W.open(context, "Jeux", "Crosswords").apply { data.id?.let { putExtra(Launch.EXTRA_ITEM, it) } }
-        WidgetCard(WidgetLook.CROSSWORD, GlanceModifier.clickable(actionStartActivity(open))) {
+        WidgetCard(GlanceModifier.clickable(actionStartActivity(open))) {
             WidgetHeader("Mots croisés")
             Spacer(GlanceModifier.height(6.dp))
             if (data.id == null) {
@@ -62,14 +62,15 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
             }
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 data.thumb?.let {
-                    Image(ImageProvider(it), contentDescription = null, contentScale = ContentScale.Fit, modifier = GlanceModifier.size(72.dp).cornerRadius(6.dp))
+                    Image(ImageProvider(it), contentDescription = null, contentScale = ContentScale.Fit, modifier = GlanceModifier.size(104.dp).cornerRadius(6.dp))
                     Spacer(GlanceModifier.width(12.dp))
                 }
                 Column(GlanceModifier.defaultWeight()) {
-                    Text(data.title, style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-                    Text("${(data.share * 100).toInt()} % rempli · touche pour reprendre", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 2)
+                    Text("${(data.share * 100).toInt()} %", style = TextStyle(color = W.text, fontSize = 30.sp, fontWeight = FontWeight.Bold))
+                    Text(data.title, style = TextStyle(color = W.muted, fontSize = 13.sp), maxLines = 1)
+                    Text("touche pour reprendre", style = TextStyle(color = W.faint, fontSize = 11.sp), maxLines = 1)
                     Spacer(GlanceModifier.height(6.dp))
-                    LinearProgressIndicator(progress = data.share, modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = W.accent, backgroundColor = W.faint)
+                    LinearProgressIndicator(progress = data.share, modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = W.accent, backgroundColor = W.tile)
                 }
             }
         }

@@ -14,7 +14,13 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.background
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.fillMaxHeight
+import androidx.glance.unit.ColorProvider
 import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
@@ -70,7 +76,7 @@ class PoemWidget : AkashicWidget<Poem?>() {
 
     @Composable
     override fun Content(context: Context, data: Poem?) {
-        WidgetCard(WidgetLook.POEM, GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Poetry", data?.Id)))) {
+        WidgetCard(GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Poetry", data?.Id)))) {
             HeaderRow("Poème du jour", if (data != null) "poem" else null)
             if (data == null) {
                 Text("Aucun poème pour l'instant.", style = TextStyle(color = W.muted, fontSize = 13.sp))
@@ -115,25 +121,39 @@ class RecipeWidget : AkashicWidget<RecipeData>() {
         return RecipeData(r, cover(context, r?.CoverImagePath, 360))
     }
 
+    // The dish's photo across the whole widget, the name over its bottom edge (no photo: the name large, the
+    // ingredients under it).
     @Composable
     override fun Content(context: Context, data: RecipeData) {
         val r = data.recipe
-        WidgetCard(WidgetLook.RECIPE, GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Recipes", r?.Id)))) {
-            HeaderRow("Recette du jour", if (r != null) "recipe" else null)
+        val photo = data.photo
+        WidgetCard(GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Recipes", r?.Id))), padded = photo == null || r == null) {
             if (r == null) {
+                WidgetHeader("Recette du jour")
                 Text("Aucune recette pour l'instant.", style = TextStyle(color = W.muted, fontSize = 13.sp))
                 return@WidgetCard
             }
-            Spacer(GlanceModifier.height(4.dp))
-            Row(GlanceModifier.fillMaxWidth()) {
-                if (data.photo != null) {
-                    Image(ImageProvider(data.photo), contentDescription = null, contentScale = ContentScale.Crop, modifier = GlanceModifier.size(64.dp).cornerRadius(10.dp))
-                    Spacer(GlanceModifier.width(10.dp))
-                }
-                Column(GlanceModifier.defaultWeight()) {
-                    Text(r.Title, style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 2)
-                    if (r.Category.isNotBlank()) Text(r.Category, style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1)
-                    if (r.Ingredients.isNotBlank()) Text(r.Ingredients.trim(), style = TextStyle(color = W.faint, fontSize = 11.sp), maxLines = 3)
+            if (photo == null) {
+                HeaderRow("Recette du jour", "recipe")
+                Spacer(GlanceModifier.height(4.dp))
+                Text(r.Title, style = TextStyle(color = W.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif), maxLines = 2)
+                if (r.Ingredients.isNotBlank()) Text(r.Ingredients.trim(), style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 5)
+                return@WidgetCard
+            }
+            Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+                Image(ImageProvider(photo), contentDescription = r.Title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(20.dp))
+                Row(
+                    GlanceModifier.fillMaxWidth().background(ColorProvider(Color(0xB3000000))).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(GlanceModifier.defaultWeight()) {
+                        Text(r.Title, style = TextStyle(color = W.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif), maxLines = 1)
+                        if (r.Category.isNotBlank()) Text(r.Category, style = TextStyle(color = W.muted, fontSize = 11.sp), maxLines = 1)
+                    }
+                    Text(
+                        "↻", style = TextStyle(color = W.text, fontSize = 16.sp),
+                        modifier = GlanceModifier.padding(start = 8.dp).clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to "recipe"))),
+                    )
                 }
             }
         }
@@ -158,34 +178,39 @@ class WatchlistWidget : AkashicWidget<WatchData>() {
         return WatchData(pick(0), pick(1))
     }
 
+    // Two posters side by side, as large as the widget allows, the title under each.
     @Composable
     override fun Content(context: Context, data: WatchData) {
-        WidgetCard(WidgetLook.WATCHLIST, GlanceModifier.clickable(actionStartActivity(W.open(context, "Collections")))) {
-            HeaderRow("À voir ce soir", if (data.film != null || data.animation != null) "watch" else null)
+        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Collections")))) {
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                WidgetHeader("À voir ce soir", GlanceModifier.defaultWeight())
+                if (data.film != null || data.animation != null) Text(
+                    "↻", style = TextStyle(color = W.muted, fontSize = 16.sp),
+                    modifier = GlanceModifier.padding(start = 8.dp).clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to "watch"))),
+                )
+            }
             if (data.film == null && data.animation == null) {
                 Text("Liste « À voir » vide.", style = TextStyle(color = W.muted, fontSize = 13.sp))
                 return@WidgetCard
             }
-            Spacer(GlanceModifier.height(4.dp))
-            Row(GlanceModifier.fillMaxWidth()) {
-                Pick(data.animation, "Animation", GlanceModifier.defaultWeight())
+            Spacer(GlanceModifier.height(6.dp))
+            Row(GlanceModifier.fillMaxSize()) {
+                Poster(data.film, "Film", GlanceModifier.defaultWeight())
                 Spacer(GlanceModifier.width(10.dp))
-                Pick(data.film, "Film", GlanceModifier.defaultWeight())
+                Poster(data.animation, "Animation", GlanceModifier.defaultWeight())
             }
         }
     }
 
     @Composable
-    private fun Pick(p: WatchPick?, label: String, modifier: GlanceModifier) {
-        Row(modifier, verticalAlignment = Alignment.Top) {
-            if (p?.cover != null) {
-                Image(ImageProvider(p.cover), contentDescription = null, contentScale = ContentScale.Crop, modifier = GlanceModifier.size(width = 44.dp, height = 64.dp).cornerRadius(6.dp))
-                Spacer(GlanceModifier.width(6.dp))
+    private fun Poster(p: WatchPick?, label: String, modifier: GlanceModifier) {
+        Column(modifier.fillMaxHeight()) {
+            Box(GlanceModifier.fillMaxWidth().defaultWeight().cornerRadius(10.dp).background(W.tile), contentAlignment = Alignment.Center) {
+                if (p?.cover != null) Image(ImageProvider(p.cover), contentDescription = p.item.Title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(10.dp))
+                else Text(label, style = TextStyle(color = W.faint, fontSize = 12.sp))
             }
-            Column {
-                Text(label.uppercase(), style = TextStyle(color = W.faint, fontSize = 10.sp, fontWeight = FontWeight.Bold))
-                Text(p?.item?.Title ?: "—", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Bold), maxLines = 3)
-            }
+            Spacer(GlanceModifier.height(4.dp))
+            Text(p?.item?.Title ?: "—", style = TextStyle(color = W.text, fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
         }
     }
 }
@@ -196,24 +221,42 @@ class WatchlistWidgetReceiver : GlanceAppWidgetReceiver() {
 
 // ---- Organisation: the transitions pinned to the desktop, then active projects (progress) ----
 
-class OrganisationWidget : AkashicWidget<List<String>>() {
-    override suspend fun load(context: Context, shift: Int): List<String> = runCatching {
+data class OrgProject(val title: String, val done: Int, val total: Int)
+data class OrgData(val reminders: List<String>, val projects: List<OrgProject>)
+
+// The reminders pinned to the desktop in italics, then each active project with its progress bar.
+class OrganisationWidget : AkashicWidget<OrgData>() {
+    override suspend fun load(context: Context, shift: Int): OrgData = runCatching {
         val db = AkashicDatabase.default(context)
-        val reminders = db.transitionDao().getAll().filter { it.ShowOnDesktop && it.ReminderText.isNotBlank() }.map { "• " + it.ReminderText }
+        val reminders = db.transitionDao().getAll().filter { it.ShowOnDesktop && it.ReminderText.isNotBlank() }.map { it.ReminderText }
         val projects = db.personalProjectDao().getAll().filter { it.Status == 0 }.map { p ->
             val tasks = db.projectTaskDao().forProject(p.Id)
-            if (tasks.isEmpty()) p.Title else "${p.Title}  ${tasks.count { it.IsDone }}/${tasks.size}"
+            OrgProject(p.Title, tasks.count { it.IsDone }, tasks.size)
         }
-        reminders + projects
-    }.getOrDefault(emptyList())
+        OrgData(reminders, projects)
+    }.getOrDefault(OrgData(emptyList(), emptyList()))
 
     @Composable
-    override fun Content(context: Context, data: List<String>) {
-        WidgetCard(WidgetLook.ORGANISATION, GlanceModifier.clickable(actionStartActivity(W.open(context, "Organisation")))) {
-            HeaderRow("Organisation", null)
-            Spacer(GlanceModifier.height(4.dp))
-            if (data.isEmpty()) Text("Aucun projet actif.", style = TextStyle(color = W.muted, fontSize = 13.sp))
-            data.take(6).forEach { Text(it, style = TextStyle(color = W.text, fontSize = 13.sp), maxLines = 1) }
+    override fun Content(context: Context, data: OrgData) {
+        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Organisation")))) {
+            WidgetHeader("Projets")
+            Spacer(GlanceModifier.height(6.dp))
+            if (data.reminders.isEmpty() && data.projects.isEmpty()) Text("Aucun projet actif.", style = TextStyle(color = W.muted, fontSize = 13.sp))
+            data.reminders.take(2).forEach {
+                Text("« $it »", style = TextStyle(color = W.muted, fontSize = 13.sp, fontStyle = FontStyle.Italic), maxLines = 2)
+                Spacer(GlanceModifier.height(4.dp))
+            }
+            data.projects.take(4).forEach { p ->
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.title, style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1, modifier = GlanceModifier.defaultWeight())
+                    if (p.total > 0) Text("${p.done}/${p.total}", style = TextStyle(color = W.faint, fontSize = 11.sp))
+                }
+                LinearProgressIndicator(
+                    progress = if (p.total == 0) 0f else p.done.toFloat() / p.total,
+                    modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = W.accent, backgroundColor = W.tile,
+                )
+                Spacer(GlanceModifier.height(8.dp))
+            }
         }
     }
 }
@@ -240,15 +283,22 @@ class PhotoWidget : AkashicWidget<PhotoData>() {
         return PhotoData(p?.Title, bitmap, photos.isNotEmpty())
     }
 
+    // The photo edge to edge; only a small ↻ over its corner.
     @Composable
     override fun Content(context: Context, data: PhotoData) {
-        WidgetCard(WidgetLook.PHOTO, GlanceModifier.clickable(actionStartActivity(W.open(context, "Archives")))) {
-            HeaderRow("Souvenir du jour", if (data.any) "photo" else null)
+        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Archives"))), padded = data.bitmap == null) {
             if (data.bitmap == null) {
+                WidgetHeader("Souvenir du jour")
                 Text(if (!data.any) "Aucune photo pour l'instant." else data.title ?: "Photo absente du téléphone", style = TextStyle(color = W.muted, fontSize = 13.sp))
-            } else {
-                Spacer(GlanceModifier.height(4.dp))
-                Image(ImageProvider(data.bitmap), contentDescription = data.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(12.dp))
+                return@WidgetCard
+            }
+            Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
+                Image(ImageProvider(data.bitmap), contentDescription = data.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(20.dp))
+                Box(
+                    GlanceModifier.padding(8.dp).size(30.dp).cornerRadius(15.dp).background(ColorProvider(Color(0x99000000)))
+                        .clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to "photo"))),
+                    contentAlignment = Alignment.Center,
+                ) { Text("↻", style = TextStyle(color = W.text, fontSize = 15.sp)) }
             }
         }
     }
