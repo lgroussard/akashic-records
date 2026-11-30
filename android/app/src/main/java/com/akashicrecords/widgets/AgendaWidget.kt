@@ -35,6 +35,7 @@ import java.util.Locale
 
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.FRENCH)
 private val MONTH = DateTimeFormatter.ofPattern("MMMM", Locale.FRENCH)
+private val HEADER = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 private val SHORT = DateTimeFormatter.ofPattern("EEE d", Locale.FRENCH)
 
 data class AgendaData(val today: LocalDate, val todays: List<AgendaItem>, val next: List<AgendaItem>)
@@ -87,6 +88,36 @@ class AgendaWidget : AkashicWidget<AgendaData>() {
                 item.title, style = TextStyle(color = if (bright) W.text else W.muted, fontSize = if (bright) 16.sp else 14.sp),
                 maxLines = if (bright) 2 else 1, modifier = GlanceModifier.defaultWeight(),
             )
+        }
+    }
+
+    // « Classique »: the dark card, the date as a title, a coloured dot per line, « À VENIR » below.
+    @Composable
+    override fun Classic(context: Context, data: AgendaData) {
+        ClassicCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Calendrier")))) {
+            ClassicHeader(data.today.format(HEADER).replaceFirstChar { it.uppercase() })
+            Spacer(GlanceModifier.height(4.dp))
+            if (data.todays.isEmpty()) {
+                Text("Rien aujourd'hui", style = TextStyle(color = W.muted, fontSize = 13.sp))
+            } else {
+                data.todays.take(3).forEach { ClassicLine(it, null) }
+                if (data.todays.size > 3) Text("+${data.todays.size - 3}", style = TextStyle(color = W.faint, fontSize = 11.sp))
+            }
+            if (data.next.isNotEmpty()) {
+                Spacer(GlanceModifier.height(6.dp))
+                Text("À VENIR", style = TextStyle(color = W.faint, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                data.next.forEach { ClassicLine(it, it.date.format(SHORT)) }
+            }
+        }
+    }
+
+    @Composable
+    private fun ClassicLine(item: AgendaItem, day: String?) {
+        Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(ColorProvider(item.color))) {}
+            Spacer(GlanceModifier.width(8.dp))
+            val prefix = listOfNotNull(day, item.timeText.takeIf { it.isNotEmpty() }).joinToString(" ")
+            Text((if (prefix.isNotEmpty()) "$prefix  " else "") + item.title, style = TextStyle(color = W.text, fontSize = 13.sp), maxLines = 1)
         }
     }
 }

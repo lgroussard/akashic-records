@@ -79,6 +79,22 @@ class JournalWidget : AkashicWidget<JournalData>() {
             }
         }
     }
+
+    // « Classique »: the dark card, « Journal · date » as the title, the entry's title and its first lines.
+    @Composable
+    override fun Classic(context: Context, data: JournalData) {
+        val entry = data.entry
+        ClassicCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Journaux", "Personal")))) {
+            ClassicHeader("Journal · " + data.today.format(DateTimeFormatter.ofPattern("d MMMM", Locale.FRENCH)))
+            Spacer(GlanceModifier.height(4.dp))
+            if (entry == null || (entry.Title.isBlank() && entry.Text.isBlank())) {
+                Text("Écrire la journée…", style = TextStyle(color = W.muted, fontSize = 14.sp, fontStyle = FontStyle.Italic))
+            } else {
+                if (entry.Title.isNotBlank()) Text(entry.Title, style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                if (entry.Text.isNotBlank()) Text(entry.Text.trim(), style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 4)
+            }
+        }
+    }
 }
 
 class JournalWidgetReceiver : GlanceAppWidgetReceiver() {

@@ -115,6 +115,15 @@ class ConfigStore(context: Context) {
         const val LECTURE_CATALOGS = "LectureCatalogs"
         const val LECTURE_SOURCES_OFF = "LectureSourcesOff"
         const val DEFAULT_MUSIC_FOLDER = "Music/Akashic"
+        const val WIDGET_STYLE = "WidgetStyle"
+        const val WIDGET_STYLE_OBJECTS = "Objects"
+        const val WIDGET_STYLE_CLASSIC = "Classic"
+
+        // Phone only: the look of every home-screen widget, « Objets » (default) or « Classique ». Never synced, and
+        // kept in the phone's own settings even from a profile slot: the widgets belong to the phone.
+        private fun devicePrefs(context: Context) = context.applicationContext.getSharedPreferences("akashic_config", Context.MODE_PRIVATE)
+        fun widgetStyle(context: Context): String = devicePrefs(context).getString(WIDGET_STYLE, null) ?: WIDGET_STYLE_OBJECTS
+        fun saveWidgetStyle(context: Context, style: String) = devicePrefs(context).edit().putString(WIDGET_STYLE, style).apply()
     }
 
     private fun putString(key: String, value: String?) {

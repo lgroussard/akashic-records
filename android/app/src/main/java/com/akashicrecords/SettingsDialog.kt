@@ -323,6 +323,37 @@ private fun WidgetSwitches() {
             })
         }
     }
+    WidgetStyleChoice()
+}
+
+// The look of every widget on this phone (never synced): « Objets » (each one drawn as a thing of its own) or
+// « Classique » (the original dark cards). Placed widgets are redrawn at once.
+@Composable
+private fun WidgetStyleChoice() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var style by remember { mutableStateOf(ConfigStore.widgetStyle(context)) }
+    Spacer(Modifier.height(8.dp))
+    Text("Style des widgets", fontSize = 14.sp)
+    listOf(
+        ConfigStore.WIDGET_STYLE_OBJECTS to "Objets",
+        ConfigStore.WIDGET_STYLE_CLASSIC to "Classique",
+    ).forEach { (key, label) ->
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                if (style != key) {
+                    style = key
+                    ConfigStore.saveWidgetStyle(context, key)
+                    scope.launch(NonCancellable) { com.akashicrecords.widgets.Widgets.restyleAll(context.applicationContext) }
+                }
+            }.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.RadioButton(selected = style == key, onClick = null)
+            Spacer(Modifier.width(6.dp))
+            Text(label)
+        }
+    }
 }
 
 // Colored home-screen icons for Musique, Poésie and Calendrier.

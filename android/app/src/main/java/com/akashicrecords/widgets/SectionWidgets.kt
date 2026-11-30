@@ -49,9 +49,9 @@ import com.akashicrecords.media.MediaFiles
 // in Réglages → Widgets. "Du jour" widgets show the same item all day; ↻ moves to the next one.
 
 @Composable
-private fun HeaderRow(title: String, shuffleKey: String?) {
+private fun HeaderRow(title: String, shuffleKey: String?, classic: Boolean = false) {
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        WidgetHeader(title, GlanceModifier.defaultWeight())
+        if (classic) ClassicHeader(title, GlanceModifier.defaultWeight()) else WidgetHeader(title, GlanceModifier.defaultWeight())
         if (shuffleKey != null) {
             Text(
                 "↻",
@@ -75,9 +75,16 @@ class PoemWidget : AkashicWidget<Poem?>() {
         pickOfDay(runCatching { AkashicDatabase.default(context).poemDao().getAll() }.getOrDefault(emptyList()).filter { it.Text.isNotBlank() }, shift)
 
     @Composable
-    override fun Content(context: Context, data: Poem?) {
-        WidgetCard(Material.INK, GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Poetry", data?.Id)))) {
-            HeaderRow("Poème du jour", if (data != null) "poem" else null)
+    override fun Content(context: Context, data: Poem?) = Page(context, data, classic = false)
+
+    // « Classique »: the same page on the original dark card, the title in the accent colour.
+    @Composable
+    override fun Classic(context: Context, data: Poem?) = Page(context, data, classic = true)
+
+    @Composable
+    private fun Page(context: Context, data: Poem?, classic: Boolean) {
+        WidgetCard(if (classic) Material.CLASSIC else Material.INK, GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Poetry", data?.Id)))) {
+            HeaderRow("Poème du jour", if (data != null) "poem" else null, classic)
             if (data == null) {
                 Text("Aucun poème pour l'instant.", style = TextStyle(color = W.muted, fontSize = 13.sp))
                 return@WidgetCard
@@ -158,6 +165,31 @@ class RecipeWidget : AkashicWidget<RecipeData>() {
             }
         }
     }
+
+    // « Classique »: the dark card, a small photo beside the name, its category and ingredients.
+    @Composable
+    override fun Classic(context: Context, data: RecipeData) {
+        val r = data.recipe
+        ClassicCard(GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Recipes", r?.Id)))) {
+            HeaderRow("Recette du jour", if (r != null) "recipe" else null, classic = true)
+            if (r == null) {
+                Text("Aucune recette pour l'instant.", style = TextStyle(color = W.muted, fontSize = 13.sp))
+                return@ClassicCard
+            }
+            Spacer(GlanceModifier.height(4.dp))
+            Row(GlanceModifier.fillMaxWidth()) {
+                if (data.photo != null) {
+                    Image(ImageProvider(data.photo), contentDescription = null, contentScale = ContentScale.Crop, modifier = GlanceModifier.size(64.dp).cornerRadius(10.dp))
+                    Spacer(GlanceModifier.width(10.dp))
+                }
+                Column(GlanceModifier.defaultWeight()) {
+                    Text(r.Title, style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 2)
+                    if (r.Category.isNotBlank()) Text(r.Category, style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1)
+                    if (r.Ingredients.isNotBlank()) Text(r.Ingredients.trim(), style = TextStyle(color = W.faint, fontSize = 11.sp), maxLines = 3)
+                }
+            }
+        }
+    }
 }
 
 class RecipeWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -213,6 +245,38 @@ class WatchlistWidget : AkashicWidget<WatchData>() {
             Text(p?.item?.Title ?: "—", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 2)
         }
     }
+
+    // « Classique »: the dark card, Animation and Film side by side, a small cover beside each title.
+    @Composable
+    override fun Classic(context: Context, data: WatchData) {
+        ClassicCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Collections")))) {
+            HeaderRow("À voir ce soir", if (data.film != null || data.animation != null) "watch" else null, classic = true)
+            if (data.film == null && data.animation == null) {
+                Text("Liste « À voir » vide.", style = TextStyle(color = W.muted, fontSize = 13.sp))
+                return@ClassicCard
+            }
+            Spacer(GlanceModifier.height(4.dp))
+            Row(GlanceModifier.fillMaxWidth()) {
+                ClassicPick(data.animation, "Animation", GlanceModifier.defaultWeight())
+                Spacer(GlanceModifier.width(10.dp))
+                ClassicPick(data.film, "Film", GlanceModifier.defaultWeight())
+            }
+        }
+    }
+
+    @Composable
+    private fun ClassicPick(p: WatchPick?, label: String, modifier: GlanceModifier) {
+        Row(modifier, verticalAlignment = Alignment.Top) {
+            if (p?.cover != null) {
+                Image(ImageProvider(p.cover), contentDescription = null, contentScale = ContentScale.Crop, modifier = GlanceModifier.size(width = 44.dp, height = 64.dp).cornerRadius(6.dp))
+                Spacer(GlanceModifier.width(6.dp))
+            }
+            Column {
+                Text(label.uppercase(), style = TextStyle(color = W.faint, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+                Text(p?.item?.Title ?: "—", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Bold), maxLines = 3)
+            }
+        }
+    }
 }
 
 class WatchlistWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -257,6 +321,18 @@ class OrganisationWidget : AkashicWidget<OrgData>() {
                 )
                 Spacer(GlanceModifier.height(8.dp))
             }
+        }
+    }
+
+    // « Classique »: the dark card, one line per reminder (•) then per project (with its tasks done / total).
+    @Composable
+    override fun Classic(context: Context, data: OrgData) {
+        val lines = data.reminders.map { "• $it" } + data.projects.map { p -> if (p.total == 0) p.title else "${p.title}  ${p.done}/${p.total}" }
+        ClassicCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Organisation")))) {
+            HeaderRow("Organisation", null, classic = true)
+            Spacer(GlanceModifier.height(4.dp))
+            if (lines.isEmpty()) Text("Aucun projet actif.", style = TextStyle(color = W.muted, fontSize = 13.sp))
+            lines.take(6).forEach { Text(it, style = TextStyle(color = W.text, fontSize = 13.sp), maxLines = 1) }
         }
     }
 }
@@ -304,6 +380,20 @@ class PhotoWidget : AkashicWidget<PhotoData>() {
                         modifier = GlanceModifier.padding(start = 6.dp).clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to "photo"))),
                     )
                 }
+            }
+        }
+    }
+
+    // « Classique »: the dark card, the title, the photo below it with rounded corners.
+    @Composable
+    override fun Classic(context: Context, data: PhotoData) {
+        ClassicCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Archives")))) {
+            HeaderRow("Souvenir du jour", if (data.any) "photo" else null, classic = true)
+            if (data.bitmap == null) {
+                Text(if (!data.any) "Aucune photo pour l'instant." else data.title ?: "Photo absente du téléphone", style = TextStyle(color = W.muted, fontSize = 13.sp))
+            } else {
+                Spacer(GlanceModifier.height(4.dp))
+                Image(ImageProvider(data.bitmap), contentDescription = data.title, contentScale = ContentScale.Crop, modifier = GlanceModifier.fillMaxSize().cornerRadius(12.dp))
             }
         }
     }

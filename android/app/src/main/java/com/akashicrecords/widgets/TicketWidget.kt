@@ -107,12 +107,33 @@ class TicketWidget : AkashicWidget<NextTicket.State>() {
 
     @Composable
     override fun Content(context: Context, data: NextTicket.State) {
-        val day = data.day
-        if (day == null || data.rows.isEmpty()) {
+        if (data.day == null || data.rows.isEmpty()) {
             EmptyStub(context)
             return
         }
-        WidgetCard() {
+        Day(context, data, Material.DARK)
+    }
+
+    // « Classique »: the same rows on the original card; no ticket ahead, the original barely-there frame (a faint 🎫,
+    // tapping it opens the list of tickets).
+    @Composable
+    override fun Classic(context: Context, data: NextTicket.State) {
+        if (data.day == null || data.rows.isEmpty()) {
+            Box(
+                GlanceModifier.fillMaxSize().clickable(actionStartActivity(W.open(context, Launch.TICKETS))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("🎫", style = TextStyle(color = W.faint, fontSize = 14.sp))
+            }
+            return
+        }
+        Day(context, data, Material.CLASSIC)
+    }
+
+    @Composable
+    private fun Day(context: Context, data: NextTicket.State, material: Material) {
+        val day = data.day ?: return
+        WidgetCard(material) {
             Text(
                 "🎫 BILLETS · " + ticketDay(day).uppercase(),
                 style = TextStyle(color = ColorProvider(TicketColor), fontSize = 12.sp, fontWeight = FontWeight.Bold),

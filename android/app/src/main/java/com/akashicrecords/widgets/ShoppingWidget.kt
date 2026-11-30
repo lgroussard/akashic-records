@@ -108,6 +108,63 @@ class ShoppingWidget : AkashicWidget<List<ShoppingItem>>() {
             )
         }
     }
+
+    // « Classique »: the dark card, the count in the title, « Retirer les cochés », a ☐ / ☑ list.
+    @Composable
+    override fun Classic(context: Context, data: List<ShoppingItem>) {
+        val todo = data.filter { !it.IsDone }
+        val done = data.filter { it.IsDone }
+        val open = W.open(context, "Journaux", "Recipes").apply { putExtra(Launch.EXTRA_ITEM, OPEN_SHOPPING) }
+        ClassicCard {
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (data.isEmpty()) "Courses" else "Courses · ${todo.size} à prendre",
+                    style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(open)),
+                )
+                if (done.isNotEmpty()) Text(
+                    "Retirer les cochés",
+                    style = TextStyle(color = W.muted, fontSize = 11.sp),
+                    modifier = GlanceModifier.padding(start = 8.dp).clickable(actionRunCallback<ClearDoneShoppingAction>()),
+                )
+            }
+            Spacer(GlanceModifier.height(4.dp))
+            if (data.isEmpty()) {
+                Text(
+                    "Liste vide. Ajoute des recettes depuis Recettes › 🛒.",
+                    style = TextStyle(color = W.muted, fontSize = 13.sp),
+                    modifier = GlanceModifier.clickable(actionStartActivity(open)),
+                )
+                return@ClassicCard
+            }
+            LazyColumn {
+                items(todo + done, itemId = { it.Id.toLong() }) { item -> ClassicLine(item) }
+            }
+        }
+    }
+
+    @Composable
+    private fun ClassicLine(item: ShoppingItem) {
+        Row(
+            GlanceModifier.fillMaxWidth().padding(vertical = 5.dp)
+                .clickable(actionRunCallback<ToggleShoppingAction>(actionParametersOf(SHOPPING_ITEM to item.Id))),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (item.IsDone) "☑" else "☐", style = TextStyle(color = if (item.IsDone) W.faint else W.text, fontSize = 17.sp))
+            Spacer(GlanceModifier.width(8.dp))
+            Column(GlanceModifier.defaultWeight()) {
+                Text(
+                    ShoppingParser.display(item.Name, item.Quantity, item.Unit),
+                    style = TextStyle(
+                        color = if (item.IsDone) W.faint else W.text, fontSize = 14.sp,
+                        textDecoration = if (item.IsDone) TextDecoration.LineThrough else TextDecoration.None,
+                    ),
+                    maxLines = 2,
+                )
+                if (item.Source.isNotBlank() && !item.IsDone) Text(item.Source, style = TextStyle(color = W.faint, fontSize = 10.sp), maxLines = 1)
+            }
+        }
+    }
 }
 
 /** The receipt's torn bottom edge: paper teeth on transparent, drawn once. */
