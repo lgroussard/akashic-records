@@ -210,7 +210,7 @@ class WatchlistWidget : AkashicWidget<WatchData>() {
                 else Text(label, style = TextStyle(color = W.faint, fontSize = 12.sp))
             }
             Spacer(GlanceModifier.height(4.dp))
-            Text(p?.item?.Title ?: "—", style = TextStyle(color = W.text, fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+            Text(p?.item?.Title ?: "—", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 2)
         }
     }
 }
@@ -248,8 +248,8 @@ class OrganisationWidget : AkashicWidget<OrgData>() {
             }
             data.projects.take(4).forEach { p ->
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(p.title, style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1, modifier = GlanceModifier.defaultWeight())
-                    if (p.total > 0) Text("${p.done}/${p.total}", style = TextStyle(color = W.faint, fontSize = 11.sp))
+                    Text(p.title, style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 2, modifier = GlanceModifier.defaultWeight())
+                    if (p.total > 0) Text("${p.done}/${p.total}", style = TextStyle(color = W.muted, fontSize = 12.sp))
                 }
                 LinearProgressIndicator(
                     progress = if (p.total == 0) 0f else p.done.toFloat() / p.total,
@@ -300,7 +300,7 @@ class PhotoWidget : AkashicWidget<PhotoData>() {
                         maxLines = 1, modifier = GlanceModifier.defaultWeight(),
                     )
                     if (data.any) Text(
-                        "↻", style = TextStyle(color = W.faint, fontSize = 16.sp),
+                        "↻", style = TextStyle(color = W.muted, fontSize = 18.sp),
                         modifier = GlanceModifier.padding(start = 6.dp).clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to "photo"))),
                     )
                 }

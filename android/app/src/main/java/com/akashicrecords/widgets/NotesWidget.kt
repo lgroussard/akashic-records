@@ -79,8 +79,8 @@ class NotesWidget : AkashicWidget<List<QuickNote>>() {
         Column(modifier.cornerRadius(2.dp).background(W.tile).clickable(actionStartActivity(open(context, note.Id)))) {
             Box(GlanceModifier.fillMaxWidth().height(10.dp).background(W.accent)) {}
             Column(GlanceModifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Text(title, style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 2)
-                if (rest.isNotEmpty()) Text(rest, style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 3)
+                Text(title, style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 2)
+                if (rest.isNotEmpty()) Text(rest, style = TextStyle(color = W.muted, fontSize = 13.sp), maxLines = 3)
             }
         }
     }
@@ -88,7 +88,8 @@ class NotesWidget : AkashicWidget<List<QuickNote>>() {
     @Composable
     private fun RoundButton(label: String, action: androidx.glance.action.Action) {
         Box(
-            GlanceModifier.size(44.dp).cornerRadius(22.dp).background(ColorProvider(Color(0x66FFFFFF))).clickable(action),
+            // Dark glass, white sign: readable on a light wallpaper too (white on translucent white was not).
+            GlanceModifier.size(48.dp).cornerRadius(24.dp).background(ColorProvider(Color(0xB3000000))).clickable(action),
             contentAlignment = Alignment.Center,
         ) { Text(label, style = TextStyle(color = ColorProvider(Color.White), fontSize = 20.sp, fontWeight = FontWeight.Bold)) }
     }

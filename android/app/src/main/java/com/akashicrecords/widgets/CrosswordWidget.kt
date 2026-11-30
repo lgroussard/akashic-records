@@ -58,7 +58,7 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
                 Text(
                     if (data.finishedCount > 0) "${data.finishedCount} grille(s) terminée(s) · touche pour en commencer une"
                     else "Touche pour commencer une grille",
-                    style = TextStyle(color = W.muted, fontSize = 12.sp),
+                    style = TextStyle(color = W.muted, fontSize = 13.sp),
                 )
                 return@WidgetCard
             }
@@ -70,7 +70,7 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
                 Column(GlanceModifier.defaultWeight()) {
                     Text("${(data.share * 100).toInt()} %", style = TextStyle(color = W.text, fontSize = 32.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif))
                     Text(data.title, style = TextStyle(color = W.muted, fontSize = 13.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic), maxLines = 1)
-                    Text("touche pour reprendre", style = TextStyle(color = W.faint, fontSize = 11.sp), maxLines = 1)
+                    Text("touche pour reprendre", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1)
                     Spacer(GlanceModifier.height(6.dp))
                     LinearProgressIndicator(progress = data.share, modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = W.accent, backgroundColor = W.tile)
                 }

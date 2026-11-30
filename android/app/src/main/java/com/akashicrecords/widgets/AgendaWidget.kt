@@ -48,12 +48,12 @@ class AgendaWidget : AkashicWidget<AgendaData>() {
         return AgendaData(today, all.filter { it.date == today }, all.filter { it.date > today }.take(4))
     }
 
-    // No card: white type straight on the wallpaper. The weekday small, the day number very large with the month
+    // Smoked glass over the wallpaper (bare white type was lost on light, busy wallpapers), white type. The weekday small, the day number very large with the month
     // beside it, then the day's times and titles; the next days dimmer.
     @Composable
     override fun Content(context: Context, data: AgendaData) {
         WidgetCard(Material.WALLPAPER, GlanceModifier.clickable(actionStartActivity(W.open(context, "Calendrier"))), padded = false) {
-            Column(GlanceModifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp)) {
+            Column(GlanceModifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text(data.today.format(WEEKDAY).uppercase(), style = TextStyle(color = W.muted, fontSize = 13.sp, fontWeight = FontWeight.Bold))
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(data.today.dayOfMonth.toString(), style = TextStyle(color = W.text, fontSize = 52.sp))
@@ -79,11 +79,14 @@ class AgendaWidget : AkashicWidget<AgendaData>() {
         Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 day ?: item.timeText.ifEmpty { "—" },
-                style = TextStyle(color = if (bright) W.text else W.faint, fontSize = if (bright) 16.sp else 13.sp),
-                modifier = GlanceModifier.width(if (bright) 62.dp else 56.dp),
+                style = TextStyle(color = if (bright) W.text else W.muted, fontSize = if (bright) 16.sp else 14.sp, fontWeight = if (bright) FontWeight.Medium else FontWeight.Normal),
+                modifier = GlanceModifier.width(if (bright) 62.dp else 60.dp),
                 maxLines = 1,
             )
-            Text(item.title, style = TextStyle(color = if (bright) W.text else W.faint, fontSize = if (bright) 16.sp else 13.sp), maxLines = 1)
+            Text(
+                item.title, style = TextStyle(color = if (bright) W.text else W.muted, fontSize = if (bright) 16.sp else 14.sp),
+                maxLines = if (bright) 2 else 1, modifier = GlanceModifier.defaultWeight(),
+            )
         }
     }
 }
