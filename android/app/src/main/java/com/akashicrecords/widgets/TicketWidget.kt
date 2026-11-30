@@ -117,7 +117,7 @@ class TicketWidget : AkashicWidget<NextTicket.State>() {
             }
             return
         }
-        WidgetCard(WidgetLook.TICKETS) {
+        WidgetCard() {
             Text(
                 "🎫 BILLETS · " + ticketDay(day).uppercase(),
                 style = TextStyle(color = ColorProvider(TicketColor), fontSize = 12.sp, fontWeight = FontWeight.Bold),

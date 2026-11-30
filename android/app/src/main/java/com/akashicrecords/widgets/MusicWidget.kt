@@ -68,7 +68,7 @@ class MusicWidget : AkashicWidget<NowPlaying.State?>() {
     override suspend fun load(context: Context, shift: Int) = NowPlaying.read(context)
 
     @Composable
-    override fun Content(context: Context, data: NowPlaying.State?) = WithLook(WidgetLook.MUSIC) { Body(context, data) }
+    override fun Content(context: Context, data: NowPlaying.State?) = Body(context, data)
 
     @Composable
     private fun Body(context: Context, data: NowPlaying.State?) {
