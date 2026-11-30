@@ -605,5 +605,44 @@ await Scenario("Documents : scelles partout, partages entre appareils par la phr
     finally { try { Directory.Delete(root, true); } catch (IOException) { } }
 });
 
+await Scenario("Reservations par mail : le hub ajoute l'evenement et le billet, chaque appareil les recoit", async lab =>
+{
+    var booking = new Booking("k1", "Train Paris Montparnasse → Nantes (TGV 8823)", Bookings.Voyage, new DateTime(2026, 12, 5), null, 8, 12,
+        "Paris Montparnasse", "Réservation QWERTY. Ajouté depuis un mail reçu le 30 novembre 2026.");
+    var pushed = lab.PushAsHub(MailWorker.Rows(booking, [("Billet QWERTY", new string('a', 64), 1234)]));
+    Check(pushed.Results.All(r => r.Status != MutationStatus.Conflict), "le catalogue accepte l'evenement, le fichier et le billet");
+
+    var db = Path.Combine(Path.GetTempPath(), "akashic-mail-" + Guid.NewGuid().ToString("N") + ".db");
+    try
+    {
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + db))
+        {
+            c.Open();
+            var cmd = c.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE CalendarEvent (Id INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT NOT NULL, Kind INTEGER NOT NULL, Date TEXT NOT NULL, EndDate TEXT,
+                    StartHour INTEGER, StartMinute INTEGER, RecurringYearly INTEGER NOT NULL DEFAULT 0, Location TEXT NOT NULL DEFAULT '', Notes TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL);
+                CREATE TABLE Ticket (Id INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT NOT NULL, FilePath TEXT NOT NULL, MimeType TEXT NOT NULL, Date TEXT NOT NULL,
+                    EventId INTEGER, EventTitle TEXT NOT NULL, CreatedAt TEXT NOT NULL, Hour INTEGER, Minute INTEGER);
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        using var hub = new HubClient(lab.Address.ToString(), await lab.TokenAsync("phone-mail"));
+        var tables = AkashicCatalog.Tables.Where(t => t.EntityType is "CalendarEvent" or "Ticket").Append(FileSync.IndexTable).ToList();
+        await new SyncEngine(db, hub, tables).RunAsync();
+        using var r = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + db);
+        r.Open();
+        var q = r.CreateCommand();
+        q.CommandText = "SELECT e.Title, e.Kind, substr(e.Date,1,10), e.StartHour, e.StartMinute, e.Location, t.Title, t.FilePath, t.Date, t.EventTitle FROM Ticket t JOIN CalendarEvent e ON e.Id = t.EventId";
+        using var row = q.ExecuteReader();
+        Check(row.Read() && row.GetString(0) == booking.Title && row.GetInt64(1) == Bookings.Voyage && row.GetString(2) == "2026-12-05" && row.GetInt64(3) == 8
+            && row.GetInt64(4) == 12 && row.GetString(5) == "Paris Montparnasse" && row.GetString(6) == "Billet QWERTY" && row.GetString(7).StartsWith(@"media\tickets\")
+            && row.GetString(8) == "2026-12-05" && row.GetString(9) == booking.Title,
+            "l'appareil a l'evenement (Voyage, 5 decembre 8h12) et le billet relie a lui");
+    }
+    finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); try { File.Delete(db); } catch (IOException) { } }
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;
