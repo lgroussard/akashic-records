@@ -48,8 +48,8 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
     @Composable
     override fun Content(context: Context, data: CrosswordData) {
         val open = W.open(context, "Jeux", "Crosswords").apply { data.id?.let { putExtra(Launch.EXTRA_ITEM, it) } }
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(open))) {
-            Text("Mots croisés", style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold))
+        WidgetCard(WidgetLook.CROSSWORD, GlanceModifier.clickable(actionStartActivity(open))) {
+            WidgetHeader("Mots croisés")
             Spacer(GlanceModifier.height(6.dp))
             if (data.id == null) {
                 Text("Pas de grille en cours", style = TextStyle(color = W.text, fontSize = 15.sp))

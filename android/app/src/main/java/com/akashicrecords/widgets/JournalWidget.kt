@@ -36,7 +36,7 @@ class JournalWidget : AkashicWidget<JournalData>() {
     @Composable
     override fun Content(context: Context, data: JournalData) {
         val entry = data.entry
-        WidgetCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Journaux", "Personal")))) {
+        WidgetCard(WidgetLook.JOURNAL, GlanceModifier.clickable(actionStartActivity(W.open(context, "Journaux", "Personal")))) {
             WidgetHeader("Journal · " + data.today.format(DateTimeFormatter.ofPattern("d MMMM", Locale.FRENCH)))
             Spacer(GlanceModifier.height(4.dp))
             if (entry == null || (entry.Title.isBlank() && entry.Text.isBlank())) {
