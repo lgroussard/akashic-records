@@ -175,3 +175,24 @@ Le serveur peut être acheté à tout moment.
   Détail dans `HANDOFF.md` §8. Téléphone : mêmes colonnes (Room v7) et vues en lecture seule.
 - **Méthode** : tester pour de vrai sur l'émulateur (captures d'écran, données importées du PC) avant d'annoncer qu'un
   point marche ; plusieurs bugs n'ont été trouvés qu'ainsi (migration manquante, boutons du widget musique, décembre vide).
+
+## 6. Ajouts du 29-30/11/2026 (vue d'ensemble)
+
+Résumé volontairement global : le détail est dans les commentaires en tête de chaque fichier et dans les commits de `dev`.
+Rien de ceci n'a encore été vérifié par l'utilisateur sur un vrai appareil, sauf mention contraire.
+
+- **Retouches IA, qualité** : chaque résultat d'IA est corrigé automatiquement (couleurs et décor ramenés vers l'image
+  de départ). Un bouton « Rattraper les couleurs » corrige les anciennes images, avec un original choisi dans Akashic
+  (la partie correspondante est retrouvée dans une photo plus large). Validé par l'utilisateur sur ses images ; limite
+  connue : quand la pose ou le décor sont redessinés, seules les couleurs d'ensemble sont reprises.
+- **Historique des versions** : l'éditeur d'image (PC et téléphone) montre toutes les versions gardées d'une image et
+  permet d'en reprendre une. Rien n'est supprimé.
+- **Calcul « à l'aveugle »** : un profil peut faire faire ses retouches et agrandissements par le PC sans que celui-ci
+  ait ce profil ouvert ; le PC ne voit rien en dehors du travail demandé.
+- **Téléphone** : moodboard (canvas) éditable, widget Courses, corbeille du téléphone qui trouve vraiment les fichiers
+  (avec « Vider la corbeille »).
+- **Archives (PC)** : vraie grille avec défilement vertical, chargement en arrière-plan, glisser des photos sur un album.
+- **Données** : sauvegardes locales reparties de zéro le 30/11 ; le zip de `build-mobile.ps1` sur le Drive contient les
+  données et photos du mode normal (jamais celles d'un profil).
+- **À attendre** : le hub n'a pas encore la dernière version (le réglage « garder les couleurs de l'IA » n'y est pas
+  transmis en mode normal tant qu'il n'est pas mis à jour).
