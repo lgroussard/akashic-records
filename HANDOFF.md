@@ -188,3 +188,13 @@ Third ambient widget, same shape as Film du jour but over the recipe journal: `R
 - **Schema**: Room v8 (`MIGRATION_7_8`: `Recipe.Servings`, table `ShoppingItem`), mirrored in `SchemaInitializer`. `ShoppingItem` is phone-owned (`DesktopImport.PHONE_ONLY`).
 - `tools/AddRecipe`: lists the recipes of a db, dumps their ingredients, or adds one from a JSON file.
 - Verified: 5 parser tests; release APK installed over the previous one on the emulator (migration ran, recipes intact), list built from two recipes for two people, amounts added up, ticking, list kept across a reinstall. **Not** verified: on the real phone; the PC « Portions » field on screen (compiled only).
+
+---
+
+## 11. Session update (2026-11-27 → 29) — AI picture editing
+
+- **What exists:** the image editor (PC and phone) can edit a picture with AI from one sentence, optionally limited to a painted zone, with a brush to hide parts from the model. The phone and PC send edit jobs to the hub; the **PC does the work** by driving a local ComfyUI (`App/Sync/ComfyUi.cs`), which Akashic starts and stops itself. Results land next to the original as versions you can keep or undo.
+- **Engines (all three kept on purpose, don't remove any):** FLUX Kontext (default, best quality, slow), RealVisXL (zone inpainting), Qwen Image 2.1 Turbo (faster, less censored). Compute lists show the engine that really ran.
+- **Phone:** engine picker in the IA bars; painting the zone supports two-finger zoom and pan.
+- **What to expect:** edits need the PC on with ComfyUI installed (D:\workspace\tools\ComfyUI_windows_portable); the hub only relays. A new engine needs both the hub (it validates the engine name) and the PC worker updated. Phone gestures were compiled but not tried on a real device.
+- **Planned, not started:** a LoRA for Qwen trained on the user's own photos.
