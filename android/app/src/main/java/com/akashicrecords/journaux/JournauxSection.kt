@@ -15,7 +15,7 @@ import com.akashicrecords.data.Modules
 // Each tab keeps its own paradigm, as on the desktop.
 @Composable
 fun JournauxSection(db: AkashicDatabase, config: ConfigStore, openItem: Int? = null, onOpenItem: (String, Int, Int?) -> Unit = { _, _, _ -> }) =
-    TabbedJournals(db, config, "Journaux", listOf("Journal personnel" to "Personal", "Recettes" to "Recipes"), "Personal",
+    TabbedJournals(db, config, "Journaux", listOf("Journal personnel" to "Personal", "Recettes" to "Recipes", "Notes" to "Notes"), "Personal",
         restored = config.load().journauxActiveTab, save = config::saveJournauxTab, openItem = openItem, onOpenItem = onOpenItem)
 
 @Composable
@@ -44,6 +44,7 @@ private fun TabbedJournals(
                 when (tab) {
                     "Personal" -> PersonalJournal(db)
                     "Recipes" -> RecipesJournal(db, openItem)
+                    "Notes" -> NotesJournal(db, openItem)
                     "Poetry" -> PoetryJournal(db, openItem)
                     "Artistic" -> ArtisticJournal(db, onOpenItem)
                     "References" -> com.akashicrecords.references.ReferencesJournal(db)

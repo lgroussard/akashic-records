@@ -19,6 +19,7 @@ object Modules {
         AppModule("Journaux", "Quotidien", listOf(
             AppModule("Journaux.Personal", "Journal personnel"),
             AppModule("Journaux.Recipes", "Recettes"),
+            AppModule("Journaux.Notes", "Notes"),
         )),
         AppModule("Art", "Art", listOf(
             AppModule("Art.Poetry", "Poésie"),

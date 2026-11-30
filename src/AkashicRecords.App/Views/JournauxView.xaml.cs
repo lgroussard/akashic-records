@@ -116,8 +116,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         if (AppPaths.InSlot) IntakeEntriesButton.Visibility = Visibility.Visible;
         _config = config;
         _art = art;
-        var mine = art ? new[] { PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab } : new[] { PersonalJournalTab, RecipesJournalTab };
-        var others = art ? new[] { PersonalJournalTab, RecipesJournalTab } : new[] { PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab };
+        var mine = art ? new[] { PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab } : new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab };
+        var others = art ? new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab } : new[] { PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab };
         // This section's last tab; before the split there was only JournauxActiveTab.
         var saved = art ? config.ArtActiveTab : config.QuotidienActiveTab;
         if (saved is null && IsArtTab(config.JournauxActiveTab) == art) saved = config.JournauxActiveTab;
@@ -132,6 +132,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             {
                 "Personal" => PersonalJournalTab,
                 "Recipes" => RecipesJournalTab,
+                "Notes" => NotesJournalTab,
                 "Poetry" => PoetryJournalTab,
                 "Artistic" => ArtisticJournalTab,
                 "References" => ReferencesJournalTab,
@@ -234,6 +235,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         var target = tab switch
         {
             "Recipes" => RecipesJournalTab,
+            "Notes" => NotesJournalTab,
             "Poetry" => PoetryJournalTab,
             "Artistic" => ArtisticJournalTab,
             "References" => ReferencesJournalTab,
@@ -245,6 +247,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         SwitchJournalTab(target, tab);
 
         if (tab == "Recipes") RefreshRecipesList();
+        else if (tab == "Notes") NotesPane.Refresh();
         else if (tab == "Poetry") RefreshPoetry();
         else if (fil) { RefreshProjectsList(); SetFilMode(true); }
         else if (tab == "Artistic") RefreshProjectsList();
@@ -309,13 +312,14 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     // Mirrors JournalTypeTab_OnClick without needing the original event args, for deep-linking.
     private void SwitchJournalTab(ToggleButton tab, string type)
     {
-        foreach (var t in new[] { PersonalJournalTab, RecipesJournalTab, PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab })
+        foreach (var t in new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab, PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab })
         {
             t.IsChecked = t == tab;
         }
 
         PersonalJournalRoot.Visibility = type == "Personal" ? Visibility.Visible : Visibility.Collapsed;
         RecipesRoot.Visibility = type == "Recipes" ? Visibility.Visible : Visibility.Collapsed;
+        NotesRoot.Visibility = type == "Notes" ? Visibility.Visible : Visibility.Collapsed;
         PoetryRoot.Visibility = type == "Poetry" ? Visibility.Visible : Visibility.Collapsed;
         ArtisticJournalRoot.Visibility = type == "Artistic" ? Visibility.Visible : Visibility.Collapsed;
         ReferencesRoot.Visibility = type == "References" ? Visibility.Visible : Visibility.Collapsed;
@@ -451,7 +455,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     {
         if (sender is not ToggleButton clicked || clicked.Tag is not string type) return;
 
-        foreach (var tab in new[] { PersonalJournalTab, RecipesJournalTab, PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab })
+        foreach (var tab in new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab, PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab })
         {
             tab.IsChecked = tab == clicked;
         }
@@ -461,6 +465,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         if (type == "Recipes") RefreshRecipesList();
         if (type == "Poetry") RefreshPoetry();
         if (type == "References") ReferencesPane.Refresh();
+        if (type == "Notes") NotesPane.Refresh();
 
         // Re-point at what the new tab shows, so the item of the tab just left can't drag the user back there.
         SaveActiveItem();

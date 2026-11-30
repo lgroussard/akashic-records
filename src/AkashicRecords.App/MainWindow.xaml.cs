@@ -963,7 +963,7 @@ public partial class MainWindow : Window
             button.Visibility = _config.IsEnabled(key) ? Visibility.Visible : Visibility.Collapsed;
         }
         // The split of Journaux: each of its two buttons shows while one of its own tabs is on.
-        JournauxNav.Visibility = _config.IsEnabled("Journaux", "Personal") || _config.IsEnabled("Journaux", "Recipes") ? Visibility.Visible : Visibility.Collapsed;
+        JournauxNav.Visibility = _config.IsEnabled("Journaux", "Personal") || _config.IsEnabled("Journaux", "Recipes") || _config.IsEnabled("Journaux", "Notes") ? Visibility.Visible : Visibility.Collapsed;
         ArtNav.Visibility = Views.JournauxView.ArtTabs.Any(t => _config.IsEnabled("Journaux", t)) ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -1343,7 +1343,7 @@ public partial class MainWindow : Window
                 case OrganisationView org when tab is "Projets" or "Transitions":
                     org.ShowTabForScreenshot(tab);
                     break;
-                case JournauxView jour when tab is "Personal" or "Recipes" or "Poetry" or "Artistic" or "References":
+                case JournauxView jour when tab is "Personal" or "Recipes" or "Notes" or "Poetry" or "Artistic" or "References":
                     jour.ShowTabForScreenshot(tab);
                     break;
                 case CollectionsView coll when tab is "Film" or "FilmAnimation" or "TvSeries" or "Anime" or "Livre" or "VideoGame" or "Watchlist":
