@@ -267,8 +267,9 @@ public static class ImageEditing
                 return null;
             }
 
-            // In a profile slot the AI runs on this computer only (its own ComfyUI), never through the hub's queue.
-            var aiAvailable = AppPaths.InSlot ? SlotCompute.EditsAvailable : UpscaleAction.Available;
+
+            // AI edits exist in a profile slot only (this computer's own ComfyUI or the PC working blind); upscaling stays everywhere.
+            var aiAvailable = AppPaths.InSlot && SlotCompute.EditsAvailable;
             var window = new ImageEditWindow(oriented, row.Value.Path, aiAvailable) { Owner = owner };
             if (window.ShowDialog() != true) return null;
             if (window.FixColorsRequested) return FixColors(owner, table, id, row.Value.Path, row.Value.Width, window.FixColorsReference, window.FixColorsReferenceStored);

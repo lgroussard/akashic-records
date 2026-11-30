@@ -126,7 +126,8 @@ fun ImageEditor(
     var contrast by remember { mutableFloatStateOf(0f) }
     var saturation by remember { mutableFloatStateOf(0f) }
     val edited = ImageEdits.isEdited(currentPath)
-    val aiAvailable = remember { HubCompute.canAsk(context) }
+    // AI edits exist in a profile slot only (the PC works for it blind); upscaling stays everywhere, outside this editor.
+    val aiAvailable = remember { ProfileSlot.active && HubCompute.canAsk(context) }
     var aiMode by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var zoneWords by remember { mutableStateOf("") }
@@ -600,7 +601,7 @@ fun ImageEditor(
                     TextButton(enabled = !busy, onClick = { revert() }) { Text("Revenir à l'original") }
                     TextButton(enabled = !busy, onClick = { confirmFinal = true }) { Text("Rendre définitif") }
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                if (ProfileSlot.active) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     Text("Couleurs abîmées par l'IA ?", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.padding(start = 8.dp))
                     if (edited) TextButton(enabled = !busy, onClick = { fixColors() }) { Text("Rattraper les couleurs") }
                     TextButton(enabled = !busy, onClick = { choosingOriginal = true }) { Text("Avec mon original…") }
