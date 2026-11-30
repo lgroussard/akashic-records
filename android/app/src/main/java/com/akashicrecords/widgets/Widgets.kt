@@ -109,30 +109,34 @@ abstract class AkashicWidget<D> : GlanceAppWidget() {
  */
 internal data class Material(
     val bg: Color?, val text: Color, val muted: Color, val faint: Color, val accent: Color, val tile: Color, val radius: Dp,
+    /** A transparent margin around the object: the launcher's rounded clip (One UI clips every widget) then falls on
+     *  nothing, and paper keeps its square corners. 9dp clears a ~30dp launcher radius (r × (1 − 1/√2)). */
+    val inset: Dp = 0.dp,
 ) {
+    // Readability: every ink is at least ~4.5:1 on its own background, "faint" included (it carries real text).
     companion object {
         /** The app's dark card (Billets, and what has no material of its own). */
-        val DARK = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF6F6F8C), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
-        /** Agenda: no card, white type straight on the wallpaper. */
-        val WALLPAPER = Material(null, Color.White, Color(0xE6FFFFFF), Color(0xB3FFFFFF), Color.White, Color(0x33FFFFFF), 0.dp)
+        val DARK = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF8A8AA6), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
+        /** Agenda: smoked glass over the wallpaper, white type (readable on any wallpaper, light and busy included). */
+        val WALLPAPER = Material(Color(0xA6000000), Color.White, Color(0xF2FFFFFF), Color(0xD9FFFFFF), Color.White, Color(0x33FFFFFF), 24.dp)
         /** Journal: a cream page, ink-blue serif, blue rules, a red margin. */
-        val PAPER = Material(Color(0xFFF5EEE0), Color(0xFF2B2B3A), Color(0xFF3A3F5A), Color(0xFF8A8A9A), Color(0xFFD96B6B), Color(0x8C9CB8D8), 6.dp)
+        val PAPER = Material(Color(0xFFF5EEE0), Color(0xFF2B2B3A), Color(0xFF3A3F5A), Color(0xFF6A6A7C), Color(0xFFD96B6B), Color(0x8C9CB8D8), 6.dp, inset = 9.dp)
         /** Notes: yellow sticky notes on the wallpaper. */
-        val STICKY = Material(null, Color(0xFF3A3310), Color(0xFF5A5020), Color(0xFF7A6E30), Color(0xFFFFD54F), Color(0xFFFFE26E), 2.dp)
+        val STICKY = Material(null, Color(0xFF3A3310), Color(0xFF4A4218), Color(0xFF6A5E28), Color(0xFFFFD54F), Color(0xFFFFE26E), 2.dp, inset = 9.dp)
         /** Courses: a till receipt, typewriter ink. */
-        val RECEIPT = Material(Color(0xFFFCFCF8), Color(0xFF222222), Color(0xFF666666), Color(0xFFAAAAAA), Color(0xFF222222), Color(0xFFE5E5E0), 0.dp)
+        val RECEIPT = Material(Color(0xFFFCFCF8), Color(0xFF1E1E1E), Color(0xFF555555), Color(0xFF8A8A8A), Color(0xFF1E1E1E), Color(0xFFE5E5E0), 0.dp, inset = 9.dp)
         /** Photo: a polaroid. */
-        val POLAROID = Material(Color(0xFFFAFAF7), Color(0xFF3A3A4A), Color(0xFF6A6A7A), Color(0xFF9A9AA8), Color(0xFF3A3A4A), Color(0xFFE8E8E2), 4.dp)
+        val POLAROID = Material(Color(0xFFFAFAF7), Color(0xFF2E2E3C), Color(0xFF5A5A6A), Color(0xFF7A7A88), Color(0xFF3A3A4A), Color(0xFFE8E8E2), 4.dp, inset = 9.dp)
         /** Mots croisés: newsprint, black ink. */
-        val NEWSPRINT = Material(Color(0xFFF7F5EF), Color(0xFF1A1A1A), Color(0xFF555555), Color(0xFF888888), Color(0xFF1A1A1A), Color(0xFFDDDDD5), 2.dp)
+        val NEWSPRINT = Material(Color(0xFFF7F5EF), Color(0xFF1A1A1A), Color(0xFF4A4A4A), Color(0xFF6A6A6A), Color(0xFF1A1A1A), Color(0xFFDDDDD5), 2.dp, inset = 9.dp)
         /** Poème: a black page, white serif. */
-        val INK = Material(Color(0xFF0E0E0E), Color.White, Color(0xFFDDDDDD), Color(0xFF888888), Color.White, Color(0xFF2A2A2A), 0.dp)
+        val INK = Material(Color(0xFF0E0E0E), Color.White, Color(0xFFDDDDDD), Color(0xFFA0A0A0), Color.White, Color(0xFF2A2A2A), 0.dp, inset = 9.dp)
         /** Musique: a black pill. */
-        val PILL = Material(Color(0xEE121212), Color.White, Color(0xFFAAAAAA), Color(0xFF777777), Color.White, Color(0xFF2A2A2A), 999.dp)
+        val PILL = Material(Color(0xEE121212), Color.White, Color(0xFFBDBDBD), Color(0xFF8A8A8A), Color.White, Color(0xFF2A2A2A), 999.dp)
         /** À voir: the dark of a cinema, a red marquee. */
-        val CINEMA = Material(Color(0xFF0B0B0B), Color.White, Color(0xFFBBBBBB), Color(0xFF777777), Color(0xFFE5484D), Color(0xFF1E1E1E), 8.dp)
+        val CINEMA = Material(Color(0xFF0B0B0B), Color.White, Color(0xFFC8C8C8), Color(0xFF999999), Color(0xFFFF5A5F), Color(0xFF1E1E1E), 8.dp)
         /** Organisation: a light grey board, slate ink. */
-        val BOARD = Material(Color(0xFFECEFF1), Color(0xFF263238), Color(0xFF546E7A), Color(0xFF90A4AE), Color(0xFF37474F), Color(0xFFCFD8DC), 16.dp)
+        val BOARD = Material(Color(0xFFECEFF1), Color(0xFF263238), Color(0xFF455A64), Color(0xFF607D8B), Color(0xFF37474F), Color(0xFFCFD8DC), 16.dp)
         /** Recette: the dish's photo, framed in near black. */
         val PLATE = Material(Color(0xFF141414), Color.White, Color(0xFFCCCCCC), Color(0xFF888888), Color.White, Color(0xFF2A2A2A), 14.dp)
     }
@@ -151,10 +155,18 @@ internal fun WidgetCard(
 ) {
     CompositionLocalProvider(LocalMaterial provides material) {
         val frame = if (material.bg != null) GlanceModifier.fillMaxSize().background(W.bg).cornerRadius(material.radius) else GlanceModifier.fillMaxSize()
-        Box(frame.then(modifier)) {
-            Column(GlanceModifier.fillMaxSize().then(if (padded) GlanceModifier.padding(horizontal = 14.dp, vertical = 12.dp) else GlanceModifier), content = content)
+        InsetBox(material) {
+            Box(frame.then(modifier)) {
+                Column(GlanceModifier.fillMaxSize().then(if (padded) GlanceModifier.padding(horizontal = 14.dp, vertical = 12.dp) else GlanceModifier), content = content)
+            }
         }
     }
+}
+
+/** The transparent margin of [material] (see [Material.inset]) around [content]. */
+@Composable
+internal fun InsetBox(material: Material, content: @Composable () -> Unit) {
+    if (material.inset > 0.dp) Box(GlanceModifier.fillMaxSize().padding(material.inset)) { content() } else content()
 }
 
 /** Runs [content] in [material] (widgets that draw their own frame). */
@@ -164,7 +176,7 @@ internal fun InMaterial(material: Material, content: @Composable () -> Unit) = C
 /** A small, quiet label (what the widget is), not a coloured title. */
 @Composable
 internal fun WidgetHeader(text: String, modifier: GlanceModifier = GlanceModifier) {
-    Text(text.uppercase(), style = TextStyle(color = W.faint, fontSize = 10.sp, fontWeight = FontWeight.Bold), modifier = modifier)
+    Text(text.uppercase(), style = TextStyle(color = W.muted, fontSize = 11.sp, fontWeight = FontWeight.Bold), modifier = modifier)
 }
 
 // Day-stable pick, shifted by the ↻ count; heavier items come up more often.

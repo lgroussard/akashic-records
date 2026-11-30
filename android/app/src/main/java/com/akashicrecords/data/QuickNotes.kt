@@ -58,11 +58,11 @@ fun checklistText(items: List<Pair<Boolean, String>>): String = items.joinToStri
 fun QuickNote.preview(): Pair<String, String> {
     if (IsChecklist) {
         val its = items()
-        val title = its.firstOrNull()?.second?.ifBlank { null } ?: "(liste vide)"
+        val title = its.firstOrNull()?.second?.ifBlank { null } ?: "Liste vide"
         val done = its.count { it.first }
         val rest = its.drop(1).take(3).joinToString(" · ") { it.second }
         return title to ("$done/${its.size} faits" + if (rest.isNotEmpty()) " · $rest" else "")
     }
     val lines = Text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
-    return (lines.firstOrNull() ?: "(vide)") to lines.drop(1).take(3).joinToString(" · ")
+    return (lines.firstOrNull() ?: "Note vide") to lines.drop(1).take(3).joinToString(" · ")
 }

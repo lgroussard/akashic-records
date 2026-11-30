@@ -23,6 +23,7 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -48,7 +49,7 @@ import java.time.ZoneId
 // The tickets of the day, one row each, a tap on a row opens that ticket full screen. Which day: today, as long as
 // one of its tickets is still to come (a timed one stays until half an hour after its time, the inspector comes after
 // the departure, as in TicketStore.currentIndex; one without a time stays all day); otherwise the next day that has
-// tickets. The ticket leaving within the hour is lit up. No ticket ahead: a faint, empty frame.
+// tickets. The ticket leaving within the hour is lit up. No ticket ahead: an empty ticket stub saying so.
 // It changes on its own: an alarm is armed for the next moment it has to (a ticket lit up or dropped, midnight),
 // re-armed on every render; edits, syncs and the 15-min reminder work refresh it too.
 object NextTicket {
@@ -108,13 +109,7 @@ class TicketWidget : AkashicWidget<NextTicket.State>() {
     override fun Content(context: Context, data: NextTicket.State) {
         val day = data.day
         if (day == null || data.rows.isEmpty()) {
-            // Empty: a barely-there frame, tapping it opens the list of tickets.
-            Box(
-                GlanceModifier.fillMaxSize().clickable(actionStartActivity(W.open(context, Launch.TICKETS))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("🎫", style = TextStyle(color = W.faint, fontSize = 14.sp))
-            }
+            EmptyStub(context)
             return
         }
         WidgetCard() {
@@ -126,6 +121,30 @@ class TicketWidget : AkashicWidget<NextTicket.State>() {
             Spacer(GlanceModifier.height(4.dp))
             LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
                 items(data.rows, itemId = { it.ticket.Id.toLong() }) { row -> TicketRow(context, row) }
+            }
+        }
+    }
+
+    // No ticket ahead: an empty ticket stub, readable, rather than a barely-there frame. The body says so in plain words,
+    // a dashed perforation, the stub with its 🎫; a tap opens the tickets.
+    @Composable
+    private fun EmptyStub(context: Context) {
+        WidgetCard(Material.DARK, GlanceModifier.clickable(actionStartActivity(W.open(context, Launch.TICKETS))), padded = false) {
+            Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Column(GlanceModifier.defaultWeight().padding(start = 16.dp, end = 10.dp)) {
+                    Text("BILLETS", style = TextStyle(color = ColorProvider(TicketColor), fontSize = 12.sp, fontWeight = FontWeight.Bold))
+                    Text("Aucun billet à venir", style = TextStyle(color = W.text, fontSize = 17.sp, fontWeight = FontWeight.Bold), maxLines = 2)
+                    Text("Les billets reçus par mail arrivent ici", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 2)
+                }
+                Column(GlanceModifier.fillMaxHeight().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    repeat(8) {
+                        Box(GlanceModifier.width(2.dp).height(6.dp).background(W.faint)) {}
+                        Spacer(GlanceModifier.height(5.dp))
+                    }
+                }
+                Box(GlanceModifier.width(64.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Text("🎫", style = TextStyle(color = W.text, fontSize = 26.sp))
+                }
             }
         }
     }

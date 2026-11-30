@@ -28,6 +28,7 @@ import androidx.glance.layout.size
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
@@ -59,8 +60,10 @@ class ShoppingWidget : AkashicWidget<List<ShoppingItem>>() {
         val done = data.filter { it.IsDone }
         val open = W.open(context, "Journaux", "Recipes").apply { putExtra(Launch.EXTRA_ITEM, OPEN_SHOPPING) }
         val mono = FontFamily.Monospace
-        WidgetCard(Material.RECEIPT, padded = false) {
-            Column(GlanceModifier.fillMaxWidth().defaultWeight().padding(horizontal = 14.dp, vertical = 10.dp)) {
+        // Drawn here rather than in WidgetCard: the paper colour stops above the torn edge, so its teeth show against
+        // the wallpaper (under a full-size background they were paper on paper).
+        InMaterial(Material.RECEIPT) { InsetBox(Material.RECEIPT) { Column(GlanceModifier.fillMaxSize()) {
+            Column(GlanceModifier.fillMaxWidth().defaultWeight().background(W.bg).padding(horizontal = 10.dp, vertical = 10.dp)) {
                 Text(
                     "COURSES", style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = mono, textAlign = TextAlign.Center),
                     modifier = GlanceModifier.fillMaxWidth().clickable(actionStartActivity(open)),
@@ -68,7 +71,7 @@ class ShoppingWidget : AkashicWidget<List<ShoppingItem>>() {
                 Text("- - - - - - - - - - - - - - - - - -", style = TextStyle(color = W.faint, fontSize = 11.sp, fontFamily = mono, textAlign = TextAlign.Center), maxLines = 1, modifier = GlanceModifier.fillMaxWidth())
                 if (data.isEmpty()) {
                     Spacer(GlanceModifier.height(8.dp))
-                    Text("Liste vide. Ajoute des recettes depuis Recettes.", style = TextStyle(color = W.muted, fontSize = 12.sp, fontFamily = mono), modifier = GlanceModifier.clickable(actionStartActivity(open)))
+                    Text("Liste vide. Ajoute des recettes depuis Recettes.", style = TextStyle(color = W.muted, fontSize = 13.sp, fontFamily = mono), modifier = GlanceModifier.clickable(actionStartActivity(open)))
                 } else {
                     LazyColumn(GlanceModifier.defaultWeight()) {
                         items(todo + done, itemId = { it.Id.toLong() }) { item -> Line(item) }
@@ -76,14 +79,14 @@ class ShoppingWidget : AkashicWidget<List<ShoppingItem>>() {
                     Row(GlanceModifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${todo.size} À PRENDRE", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = mono), modifier = GlanceModifier.defaultWeight())
                         if (done.isNotEmpty()) Text(
-                            "retirer cochés", style = TextStyle(color = W.muted, fontSize = 11.sp, fontFamily = mono),
+                            "retirer cochés", style = TextStyle(color = W.muted, fontSize = 12.sp, fontFamily = mono),
                             modifier = GlanceModifier.clickable(actionRunCallback<ClearDoneShoppingAction>()),
                         )
                     }
                 }
             }
             Image(ImageProvider(TornEdge.bitmap), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxWidth().height(8.dp))
-        }
+        } } }
     }
 
     @Composable
@@ -95,11 +98,13 @@ class ShoppingWidget : AkashicWidget<List<ShoppingItem>>() {
                 .clickable(actionRunCallback<ToggleShoppingAction>(actionParametersOf(SHOPPING_ITEM to item.Id))),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(if (item.IsDone) "[x] " else "[ ] ", style = TextStyle(color = ink, fontSize = 13.sp, fontFamily = mono))
+            // A two-character box (was « [ ] », four): the item gets the width; long ones wrap onto up to three lines
+            // instead of being cut after a dozen characters.
+            Text(if (item.IsDone) "☑ " else "☐ ", style = TextStyle(color = ink, fontSize = 14.sp))
             Text(
                 ShoppingParser.display(item.Name.trim(), item.Quantity, item.Unit),
                 style = TextStyle(color = ink, fontSize = 13.sp, fontFamily = mono, textDecoration = if (item.IsDone) TextDecoration.LineThrough else TextDecoration.None),
-                maxLines = 1, modifier = GlanceModifier.defaultWeight(),
+                maxLines = 3, modifier = GlanceModifier.defaultWeight(),
             )
         }
     }
