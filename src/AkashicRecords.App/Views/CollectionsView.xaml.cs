@@ -965,6 +965,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
                 _ => WatchPriority.WantToWatch
             };
             _watchlistRepository.UpdatePriority(item.Id, p);
+            RenderHero(); // « Ce soir » (Nouveau) picks by priority and shows it
         };
         actions.Children.Add(priority);
 
