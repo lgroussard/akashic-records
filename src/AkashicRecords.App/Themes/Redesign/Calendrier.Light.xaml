@@ -11,11 +11,11 @@
     <SolidColorBrush x:Key="Rd.Line" Color="#FFE6EAF2"/>
     <SolidColorBrush x:Key="Rd.Ink" Color="#FF14213D"/>
     <SolidColorBrush x:Key="Rd.InkSoft" Color="#FF4A5A7A"/>
-    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF6A7A9A"/>
-    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF8A96B0"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF54627D"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF55627F"/>
     <SolidColorBrush x:Key="Rd.Accent" Color="#FF2F5FD0"/>
     <SolidColorBrush x:Key="Rd.OnAccent" Color="#FFFFFFFF"/>
-    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF2F5FD0"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF2D5BC8"/>
     <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FF14213D"/>
     <SolidColorBrush x:Key="Rd.Tint" Color="#FFF0F3FA"/>
     <SolidColorBrush x:Key="Rd.TintStrong" Color="#FFE3E9F6"/>
@@ -28,7 +28,7 @@
     <!-- The grid: hour lines, today's column, the selected day. -->
     <SolidColorBrush x:Key="Rd.Cal.GridLine" Color="#FFEEF1F7"/>
     <SolidColorBrush x:Key="Rd.Cal.TodayBg" Color="#FFFAFBFF"/>
-    <SolidColorBrush x:Key="Rd.Cal.TodayInk" Color="#FF2F5FD0"/>
+    <SolidColorBrush x:Key="Rd.Cal.TodayInk" Color="#FF2C59C4"/>
     <!-- One colour per agenda source (the classic palette's hues, set for a white page). -->
     <SolidColorBrush x:Key="Rd.Cal.Birthday" Color="#FFE04F9A"/>
     <SolidColorBrush x:Key="Rd.Cal.Sortie" Color="#FFE07A47"/>

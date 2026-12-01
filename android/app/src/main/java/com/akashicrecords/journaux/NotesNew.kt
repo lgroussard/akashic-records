@@ -217,7 +217,7 @@ private fun StickyNote(note: QuickNote, onOpen: () -> Unit) {
             if (lines.size > 1) Text(lines.drop(1).joinToString("\n"), style = small, maxLines = 6, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(noteWhen(note.UpdatedAt), style = TextStyle(fontFamily = s.base.body, fontSize = 11.sp, color = s.inkMuted), modifier = Modifier.weight(1f))
+            Text(noteWhen(note.UpdatedAt), style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, color = s.inkMuted), modifier = Modifier.weight(1f))
             if (note.IsPinned) Text("📌", style = TextStyle(fontSize = 11.sp))
         }
     }

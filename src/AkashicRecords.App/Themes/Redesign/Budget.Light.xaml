@@ -9,11 +9,11 @@
     <SolidColorBrush x:Key="Rd.Line" Color="#FFEEF1EE"/>
     <SolidColorBrush x:Key="Rd.Ink" Color="#FF16241C"/>
     <SolidColorBrush x:Key="Rd.InkSoft" Color="#FF3A5A48"/>
-    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF6B7A71"/>
-    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF8A968F"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF58645D"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF5A655F"/>
     <SolidColorBrush x:Key="Rd.Accent" Color="#FF1F7A4D"/>
     <SolidColorBrush x:Key="Rd.OnAccent" Color="#FFFFFFFF"/>
-    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF1F7A4D"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF1C7047"/>
     <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FF16241C"/>
     <SolidColorBrush x:Key="Rd.Tint" Color="#FFEEF3EF"/>
     <SolidColorBrush x:Key="Rd.TintStrong" Color="#FFE2EAE4"/>
@@ -21,10 +21,10 @@
     <SolidColorBrush x:Key="Rd.Selection" Color="#FFEEF3EF"/>
     <SolidColorBrush x:Key="Rd.Hover" Color="#FFF6F8F6"/>
     <SolidColorBrush x:Key="Rd.Budget.In" Color="#FF1F7A4D"/>
-    <SolidColorBrush x:Key="Rd.Budget.Out" Color="#FFC8553D"/>
+    <SolidColorBrush x:Key="Rd.Budget.Out" Color="#FFC14F37"/>
     <SolidColorBrush x:Key="Rd.Budget.Ok" Color="#FF2E9E66"/>
     <SolidColorBrush x:Key="Rd.Budget.Over" Color="#FFD9822B"/>
-    <SolidColorBrush x:Key="Rd.Budget.OverInk" Color="#FFB5651D"/>
+    <SolidColorBrush x:Key="Rd.Budget.OverInk" Color="#FFAC601C"/>
     <SolidColorBrush x:Key="Rd.Budget.Neutral" Color="#FFA9BDB1"/>
     <SolidColorBrush x:Key="Rd.Budget.Track" Color="#FFEEF1EE"/>
     <SolidColorBrush x:Key="Rd.Budget.TagBg" Color="#FFEEF3EF"/>

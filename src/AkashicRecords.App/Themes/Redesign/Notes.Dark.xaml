@@ -13,7 +13,7 @@
     <SolidColorBrush x:Key="Rd.Ink" Color="#FFF6EEDA"/>
     <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFE2D8C0"/>
     <SolidColorBrush x:Key="Rd.InkMuted" Color="#FFA89D84"/>
-    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF857B64"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FFA29984"/>
     <SolidColorBrush x:Key="Rd.Accent" Color="#FFD9C27A"/>
     <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF1A160C"/>
     <SolidColorBrush x:Key="Rd.AccentText" Color="#FFE0CB86"/>
@@ -31,7 +31,7 @@
     <SolidColorBrush x:Key="Rd.Notes.Paper5" Color="#FF242739"/>
     <SolidColorBrush x:Key="Rd.Notes.PaperInk" Color="#FFF6EEDA"/>
     <SolidColorBrush x:Key="Rd.Notes.PaperInkSoft" Color="#FFDCD2BA"/>
-    <SolidColorBrush x:Key="Rd.Notes.PaperDone" Color="#FF9C927A"/>
+    <SolidColorBrush x:Key="Rd.Notes.PaperDone" Color="#FFA69D87"/>
     <SolidColorBrush x:Key="Rd.Notes.Box" Color="#FFB8AA82"/>
     <SolidColorBrush x:Key="Rd.Notes.ActionBg" Color="#14FFFFFF"/>
     <SolidColorBrush x:Key="Rd.Notes.ActionHover" Color="#24FFFFFF"/>

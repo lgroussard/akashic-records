@@ -192,7 +192,7 @@ public partial class CalendarView
             var label = new TextBlock
             {
                 Text = $"{first + h}h",
-                FontSize = 11,
+                FontSize = 12,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(0, 3, 10, 0),
@@ -287,7 +287,7 @@ public partial class CalendarView
         var text = new Emoji.Wpf.TextBlock
         {
             Text = withTime && item.TimeText.Length > 0 ? $"{item.TimeText}  {title}" : title,
-            FontSize = 11.5,
+            FontSize = 12,
             FontWeight = FontWeights.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -322,7 +322,7 @@ public partial class CalendarView
         title.SetResourceReference(TextBlock.ForegroundProperty, "Rd.Ink");
         stack.Children.Add(title);
         var detail = item.Subtitle.Length > 0 ? $"{item.TimeText} · {item.Subtitle}" : item.TimeText;
-        var sub = new Emoji.Wpf.TextBlock { Text = detail, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis };
+        var sub = new Emoji.Wpf.TextBlock { Text = detail, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         sub.SetResourceReference(TextBlock.ForegroundProperty, "Rd.InkSoft");
         stack.Children.Add(sub);
         var block = new Border
@@ -377,7 +377,7 @@ public partial class CalendarView
         foreach (var item in dayItems.Take(3)) stack.Children.Add(BuildPlannerChip(item, true));
         if (dayItems.Count > 3)
         {
-            var more = new TextBlock { Text = $"+{dayItems.Count - 3} autre(s)", FontSize = 11, Margin = new Thickness(2, 0, 0, 0) };
+            var more = new TextBlock { Text = $"+{dayItems.Count - 3} autre(s)", FontSize = 12, Margin = new Thickness(2, 0, 0, 0) };
             more.SetResourceReference(TextBlock.ForegroundProperty, "Rd.InkMuted");
             stack.Children.Add(more);
         }

@@ -131,11 +131,28 @@
         <Setter Property="HorizontalAlignment" Value="Left"/>
     </Style>
 
-    <!-- ✎ ✕ on a notebook: small and quiet. -->
+    <!-- ✎ ✕ on a notebook: small and quiet, in the cover's own ink (the button's Foreground, set in JournauxView.xaml
+         for Classique, is the page's muted grey, which does not read on a dark cover). -->
     <Style x:Key="RecueilChipStyle" TargetType="Button" BasedOn="{StaticResource Rd.GhostButton}">
         <Setter Property="Padding" Value="0"/>
         <Setter Property="Margin" Value="0"/>
         <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bg" Background="Transparent" CornerRadius="{DynamicResource Rd.Radius.Pill}" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter x:Name="Glyph" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          TextElement.Foreground="{DynamicResource Rd.Poesie.CoverCount}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="#26FFFFFF"/>
+                            <Setter TargetName="Glyph" Property="TextElement.Foreground" Value="{DynamicResource Rd.Poesie.CoverTitle}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- The open book's header is folded away in Nouveau (ArrangePoetry); its title style stays for the fly-out paths. -->
@@ -269,7 +286,7 @@
         <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
     <Style x:Key="PoetryMarginNoteDateStyle" TargetType="TextBlock" BasedOn="{StaticResource PoetryHandMutedStyle}">
-        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontSize" Value="18"/>
         <Setter Property="Margin" Value="0,2,0,0"/>
     </Style>
     <Style x:Key="PoetryMarginTagsStyle" TargetType="TextBlock" BasedOn="{StaticResource PoetryHandMutedStyle}">

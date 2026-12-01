@@ -25,7 +25,7 @@
     <!-- Small mono caps (PROJETS EN COURS, DEPUIS, ÉTAPE EN COURS…). -->
     <Style x:Key="Rd.Org.Caps" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Mono}"/>
-        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontSize" Value="12"/>
         <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
     </Style>
 
@@ -41,7 +41,7 @@
     <Style x:Key="OrgSideTabStyle" TargetType="ToggleButton">
         <Setter Property="Foreground" Value="{DynamicResource Rd.InkFaint}"/>
         <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Mono}"/>
-        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontSize" Value="12"/>
         <Setter Property="Margin" Value="0,0,16,0"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
@@ -312,7 +312,7 @@
         <StackPanel HorizontalAlignment="Center" Margin="4,0">
             <Ellipse x:Name="Dot" Width="14" Height="14" Margin="0,13,0,0" StrokeThickness="3"
                      Fill="{DynamicResource Rd.Surface}" Stroke="{DynamicResource Rd.Org.StopRing}"/>
-            <TextBlock x:Name="Label" Text="{Binding Text}" FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="11"
+            <TextBlock x:Name="Label" Text="{Binding Text}" FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="12"
                        Foreground="{DynamicResource Rd.InkFaint}" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="110"
                        Margin="0,6,0,0"/>
         </StackPanel>

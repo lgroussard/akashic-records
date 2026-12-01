@@ -9,11 +9,11 @@
     <SolidColorBrush x:Key="Rd.Line" Color="#FFE2E8E6"/>
     <SolidColorBrush x:Key="Rd.Ink" Color="#FF173A32"/>
     <SolidColorBrush x:Key="Rd.InkSoft" Color="#FF2F5A4E"/>
-    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF5A7A70"/>
-    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF6A7F78"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF445D55"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF4C5B56"/>
     <SolidColorBrush x:Key="Rd.Accent" Color="#FF2B7A68"/>
     <SolidColorBrush x:Key="Rd.OnAccent" Color="#FFFFFFFF"/>
-    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF2B7A68"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF226153"/>
     <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FF173A32"/>
     <SolidColorBrush x:Key="Rd.Tint" Color="#FFD7E0DC"/>
     <SolidColorBrush x:Key="Rd.TintStrong" Color="#FFC9D5D0"/>
@@ -23,7 +23,7 @@
     <SolidColorBrush x:Key="Rd.Doc.AlertBg" Color="#FFFFF6E6"/>
     <SolidColorBrush x:Key="Rd.Doc.AlertLine" Color="#FFF2D9A6"/>
     <SolidColorBrush x:Key="Rd.Doc.AlertInk" Color="#FF7A4A0A"/>
-    <SolidColorBrush x:Key="Rd.Doc.Soon" Color="#FFB5651D"/>
+    <SolidColorBrush x:Key="Rd.Doc.Soon" Color="#FFAC601C"/>
     <SolidColorBrush x:Key="Rd.Doc.Expired" Color="#FFB3261E"/>
     <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.07" Color="#FF173A32"/>
     <SolidColorBrush x:Key="Rd.CardLine" Color="#00000000"/>

@@ -233,13 +233,13 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                                         modifier = Modifier.weight(1f),
                                     )
                                     val day = poemDate(p)
-                                    if (day.isNotEmpty()) Text(day, style = s.handText(17.sp, s.accentInk), modifier = Modifier.padding(start = g))
+                                    if (day.isNotEmpty()) Text(day, style = s.handText(18.sp, s.accentInk), modifier = Modifier.padding(start = g))
                                 }
                                 val first = p.Text.lineSequence().firstOrNull { it.isNotBlank() }
                                 val sub = listOfNotNull(p.RecueilId?.let { names[it] }, first).joinToString(" — ")
                                 if (sub.isNotEmpty()) Text(
                                     sub,
-                                    style = s.displayText(15.sp, italic = true, color = s.inkMuted),
+                                    style = s.displayText(17.sp, italic = true, color = s.inkMuted),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -381,7 +381,7 @@ private fun PoemPageNew(db: AkashicDatabase, original: Poem, recueils: List<Recu
                     val words = listOf(o.Subject, o.Content).filter { it.isNotBlank() }.joinToString(" : ")
                     Text(words, style = s.handText(19.sp, s.handInk.takeOrElse { s.inkSoft }).copy(lineHeight = 23.sp))
                     val day = shortDate(o.CreatedAt)
-                    if (day.isNotEmpty()) Text(day, style = s.handText(14.sp, s.inkMuted), modifier = Modifier.padding(bottom = g))
+                    if (day.isNotEmpty()) Text(day, style = s.handText(18.sp, s.inkMuted), modifier = Modifier.padding(bottom = g))
                 }
                 Spacer(Modifier.height(g))
                 val handStyle = s.handText(19.sp, s.inkMuted)

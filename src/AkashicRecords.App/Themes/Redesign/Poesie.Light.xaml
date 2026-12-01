@@ -12,11 +12,11 @@
     <SolidColorBrush x:Key="Rd.Line" Color="#FFDDD8CC"/>
     <SolidColorBrush x:Key="Rd.Ink" Color="#FF1A2238"/>
     <SolidColorBrush x:Key="Rd.InkSoft" Color="#FF2B3450"/>
-    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF6B6F86"/>
-    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FFA7A8B4"/>
-    <SolidColorBrush x:Key="Rd.Accent" Color="#FF94641C"/>      <!-- brown gold -->
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF4C4F60"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF4F505C"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FF6D4A15"/>      <!-- brown gold -->
     <SolidColorBrush x:Key="Rd.OnAccent" Color="#FFFFF9EE"/>
-    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF94641C"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF6D4A15"/>
     <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FF94641C"/>
     <SolidColorBrush x:Key="Rd.Tint" Color="#FFEAE6DB"/>
     <SolidColorBrush x:Key="Rd.TintStrong" Color="#FFDDD8CC"/>

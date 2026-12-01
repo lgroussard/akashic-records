@@ -143,7 +143,7 @@ internal fun ShelfNew(db: AkashicDatabase, onOpen: (Int) -> Unit) {
                     Spacer(Modifier.height(g * 0.5f))
                     Text(b.Title, style = s.displayText(13.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (b.Author.isNotBlank()) Text(
-                        b.Author, style = TextStyle(fontFamily = s.base.body, fontSize = 11.sp, color = s.inkMuted),
+                        b.Author, style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, color = s.inkMuted),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (b.Progress > 0) {
@@ -243,7 +243,7 @@ internal fun ScanReaderBarsNew(
             ReaderFrame(
                 title, null, progress, status, showBars, onBack,
                 actions = {},
-                bottomStart = { Text(hint, style = TextStyle(fontFamily = styles.base.body, fontSize = 11.sp, color = LocalReaderChrome.current.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) },
+                bottomStart = { Text(hint, style = TextStyle(fontFamily = styles.base.body, fontSize = 12.sp, color = LocalReaderChrome.current.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) },
             ) { content(styles.deep) }
         }
     }
@@ -270,7 +270,7 @@ private fun ReaderFrame(
                 ReaderBarAction("‹", onClick = onBack)
                 Column(Modifier.weight(1f)) {
                     Text(title, style = TextStyle(fontFamily = s.base.body, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (subtitle != null) Text(subtitle, style = TextStyle(fontFamily = s.base.body, fontSize = 11.sp, color = c.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (subtitle != null) Text(subtitle, style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, color = c.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 actions()
             }

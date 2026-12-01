@@ -105,7 +105,7 @@
     <!-- Small uppercase label above a group (ENVELOPPES, DOSSIERS). -->
     <Style x:Key="Rd.Overline" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
-        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontSize" Value="12"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
     </Style>

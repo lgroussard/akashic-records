@@ -204,7 +204,7 @@ private fun NextTicket(t: Ticket, onOpen: () -> Unit) {
 private fun Field(label: String, value: String) {
     val s = LocalSectionStyle.current
     Column {
-        Text(label, style = TextStyle(fontFamily = ExtraFonts.mono, fontSize = s.base.smallSize * 0.92f, color = s.inkFaint))
+        Text(label, style = TextStyle(fontFamily = ExtraFonts.mono, fontSize = s.base.smallSize, color = s.inkFaint))
         Text(value, style = TextStyle(fontFamily = ExtraFonts.mono, fontSize = s.base.headingSize * 0.9f, fontWeight = FontWeight.Bold, color = s.ink))
     }
 }

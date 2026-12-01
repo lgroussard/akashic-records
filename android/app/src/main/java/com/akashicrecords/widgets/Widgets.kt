@@ -181,7 +181,7 @@ internal data class Material(
 
         private val R = 22.dp
         /** Calendrier: white card, navy ink, blue weekday; tile = an event's tint. */
-        val AGENDA = Material(Color(0xFFFFFFFF), Color(0xFF14213D), Color(0xFF6A7A9A), Color(0xFF6E7C98), Color(0xFF2F5FD0), Color(0xFFEEF3FF), R)
+        val AGENDA = Material(Color(0xFFFFFFFF), Color(0xFF14213D), Color(0xFF657595), Color(0xFF667490), Color(0xFF2F5FD0), Color(0xFFEEF3FF), R)
         val AGENDA_DARK = Material(Color(0xFF0E1422), Color(0xFFF3F6FF), Color(0xFF98A1B6), Color(0xFF7D879C), Color(0xFF8FB0FF), Color(0xFF1B2846), R)
         /** Journal: cream page, ink-blue Fraunces, blue rules (tile). */
         val JOURNAL = Material(Color(0xFFF7F1E4), Color(0xFF2B2B3A), Color(0xFF34344A), Color(0xFF6A6A7C), Color(0xFF2F5FD0), Color(0x5A7896BE), R)
@@ -190,11 +190,11 @@ internal data class Material(
         val POETRY = Material(Color(0xFFFCFAF5), Color(0xFF1A2238), Color(0xFF2B3450), Color(0xFF6B6F86), Color(0xFF94641C), Color(0xFFEAE6DB), R)
         val POETRY_DARK = Material(Color(0xFF111829), Color(0xFFEDE7D7), Color(0xFFDCD5C4), Color(0xFF9C998F), Color(0xFFDDB86E), Color(0xFF1D2740), R)
         /** Recettes: warm paper, terracotta; tile = the ingredients chip. */
-        val RECIPE = Material(Color(0xFFFBF6EF), Color(0xFF3B2416), Color(0xFF8C7360), Color(0xFF8C7360), Color(0xFFB4532A), Color(0xFFEADCCB), R)
+        val RECIPE = Material(Color(0xFFFBF6EF), Color(0xFF3B2416), Color(0xFF836C5A), Color(0xFF836C5A), Color(0xFFB4532A), Color(0xFFEADCCB), R)
         val RECIPE_DARK = Material(Color(0xFF1C1510), Color(0xFFFBF6EF), Color(0xFFA6A09A), Color(0xFFA6A09A), Color(0xFFF09868), Color(0xFF33281F), R)
         /** Courses « Marché »: white card under a slate band, tomato quantities; tile = the rules between lines. */
-        val SHOPPING = Material(Color(0xFFFFFFFF), Color(0xFF1E2B22), Color(0xFF6E766A), Color(0xFF8E968A), Color(0xFFB5381F), Color(0xFFECE6D8), R)
-        val SHOPPING_DARK = Material(Color(0xFF161E1C), Color(0xFFF4F1E8), Color(0xFF9EA39A), Color(0xFF7E837A), Color(0xFFF07A5E), Color(0xFF222C2A), R)
+        val SHOPPING = Material(Color(0xFFFFFFFF), Color(0xFF1E2B22), Color(0xFF6E766A), Color(0xFF6F786B), Color(0xFFB5381F), Color(0xFFECE6D8), R)
+        val SHOPPING_DARK = Material(Color(0xFF161E1C), Color(0xFFF4F1E8), Color(0xFF9EA39A), Color(0xFF82877E), Color(0xFFF07A5E), Color(0xFF222C2A), R)
         /** Notes: swatches straight on the wallpaper (no background of their own); accent = the glue strip. */
         val NOTES = Material(null, Color(0xFF3A3220), Color(0xFF5A4E30), Color(0xFF5A4E30), Color(0x0F000000), Color(0xFFFFF1A8), 6.dp, inset = 9.dp)
         val NOTES_DARK = Material(null, Color(0xFFFBF7EC), Color(0xFFEDE5CF), Color(0xFFEDE5CF), Color(0x0FFFFFFF), Color(0xFF3A3318), 6.dp, inset = 9.dp)
@@ -211,8 +211,8 @@ internal data class Material(
         val ORGANISATION = Material(Color(0xFFF4F5F2), Color(0xFF1E2A22), Color(0xFF3A463E), Color(0xFF5F6A62), Color(0xFF2F6B4F), Color(0xFFE1E4DE), R)
         val ORGANISATION_DARK = Material(Color(0xFF111A14), Color(0xFFF4F5F2), Color(0xFFD6DCD5), Color(0xFF9FA8A0), Color(0xFF7FC29E), Color(0xFF1E2A22), R)
         /** Billets: cream ticket, coloured head (accent); tile = the perforation. */
-        val TICKET = Material(Color(0xFFFFFDF7), Color(0xFF2A241A), Color(0xFF766B56), Color(0xFF8A7E68), Color(0xFF0E8A7D), Color(0xFFD8CDB6), 18.dp)
-        val TICKET_DARK = Material(Color(0xFF25211A), Color(0xFFFFFDF7), Color(0xFFA7A196), Color(0xFF8E887D), Color(0xFF0E8A7D), Color(0xFF3F382C), 18.dp)
+        val TICKET = Material(Color(0xFFFFFDF7), Color(0xFF2A241A), Color(0xFF766B56), Color(0xFF7D725E), Color(0xFF0D8175), Color(0xFFD8CDB6), 18.dp)
+        val TICKET_DARK = Material(Color(0xFF25211A), Color(0xFFFFFDF7), Color(0xFFA7A196), Color(0xFF8E887D), Color(0xFF109A8C), Color(0xFF3F382C), 18.dp)
     }
 }
 
@@ -274,7 +274,7 @@ internal fun ClassicHeader(text: String, modifier: GlanceModifier = GlanceModifi
 /** A small label in capitals (what the widget is), in the section's accent (or [color]). */
 @Composable
 internal fun WidgetHeader(text: String, modifier: GlanceModifier = GlanceModifier, color: ColorProvider? = null) {
-    Text(text.uppercase(), style = TextStyle(color = color ?: W.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold), modifier = modifier, maxLines = 1)
+    Text(text.uppercase(), style = TextStyle(color = color ?: W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold), modifier = modifier, maxLines = 1)
 }
 
 // Day-stable pick, shifted by the ↻ count; heavier items come up more often.

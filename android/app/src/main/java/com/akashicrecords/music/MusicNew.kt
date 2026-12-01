@@ -458,7 +458,7 @@ private fun LibraryPage(
             if (lists.hasStreamed) MusicChip("📱 Sur ce téléphone", on = offlineOnly, onClick = onOfflineOnly)
             Text(
                 "AMBIANCES",
-                style = TextStyle(fontFamily = s.base.body, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.12.em, color = s.inkFaint),
+                style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.12.em, color = s.inkFaint),
                 modifier = Modifier.padding(horizontal = g / 2),
             )
             moods.forEach { m -> MusicChip(m.Name, on = m.Id == selectedMood) { onMood(m.Id) } }
@@ -627,7 +627,7 @@ private fun MusicField(value: String, onValueChange: (String) -> Unit, modifier:
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(s.base.photoRadius)).background(s.page)
                     .padding(horizontal = g * 1.25f, vertical = g),
             ) {
-                if (label != null) Text(label, style = TextStyle(fontFamily = s.base.body, fontSize = 11.sp, color = s.inkFaint))
+                if (label != null) Text(label, style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, color = s.inkFaint))
                 Box {
                     if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, style = s.bodyText(s.inkFaint), maxLines = 1)
                     inner()

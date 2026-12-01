@@ -232,7 +232,7 @@ private fun FilTimeline(db: AkashicDatabase, project: ArtisticProject, onOpenIte
                     val date = datePart(o.CreatedAt)?.format(FIL_DAY)
                     Text(
                         listOfNotNull(date, kinds[owner.kind] ?: "Autres").joinToString(" · "),
-                        style = TextStyle(fontFamily = s.base.body, fontSize = 11.sp, color = s.inkFaint),
+                        style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, color = s.inkFaint),
                         modifier = Modifier.padding(top = g * 0.5f),
                     )
                     Spacer(Modifier.height(g * 0.75f))
