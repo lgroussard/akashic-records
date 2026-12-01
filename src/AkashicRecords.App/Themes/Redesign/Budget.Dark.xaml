@@ -1,0 +1,38 @@
+<!-- BUDGET, colour tokens in DARK (« Thème » = Sombre): the ledger at night — its green-grey at ~9 % lightness, pale green ink, the greens and the orange lifted to read (AA). Same keys as Budget.Light.xaml. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="Rd.Page" Color="#FF0F1612"/>
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FF131C17"/>
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FF16201A"/>
+    <SolidColorBrush x:Key="Rd.Field" Color="#FF1A251F"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FF2B3A31"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#FF212D26"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FFE6F0EA"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFB8CABF"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF8FA398"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF6F8379"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FF4CC38A"/>
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF0F1612"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF5BD198"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FFE6F0EA"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#FF1C2922"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FF26352C"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FFC8DBCF"/>
+    <SolidColorBrush x:Key="Rd.Selection" Color="#FF1C2922"/>
+    <SolidColorBrush x:Key="Rd.Hover" Color="#FF141E18"/>
+    <SolidColorBrush x:Key="Rd.Budget.In" Color="#FF5BD198"/>
+    <SolidColorBrush x:Key="Rd.Budget.Out" Color="#FFF08A6E"/>
+    <SolidColorBrush x:Key="Rd.Budget.Ok" Color="#FF43B57D"/>
+    <SolidColorBrush x:Key="Rd.Budget.Over" Color="#FFF0A04B"/>
+    <SolidColorBrush x:Key="Rd.Budget.OverInk" Color="#FFF0A04B"/>
+    <SolidColorBrush x:Key="Rd.Budget.Neutral" Color="#FF5E7568"/>
+    <SolidColorBrush x:Key="Rd.Budget.Track" Color="#FF223029"/>
+    <SolidColorBrush x:Key="Rd.Budget.TagBg" Color="#FF1F2D25"/>
+    <SolidColorBrush x:Key="Rd.Budget.TagInk" Color="#FFB8CABF"/>
+    <SolidColorBrush x:Key="Rd.Budget.TodoBg" Color="#FF33270F"/>
+    <SolidColorBrush x:Key="Rd.Budget.TodoInk" Color="#FFF2C27A"/>
+    <SolidColorBrush x:Key="Rd.Budget.TodoRow" Color="#FF1C1B12"/>
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="0" ShadowDepth="0" Opacity="0" Color="#FF000000"/>
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#FF212D26"/>
+    <Thickness x:Key="Rd.Card.BorderThickness">1</Thickness>
+</ResourceDictionary>

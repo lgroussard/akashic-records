@@ -1,0 +1,13 @@
+<!-- The redesigned look: the PHOTOS personality (Archives › Photos and Archive familiale) — a darkroom at dusk: warm
+     browns, an amber accent, the months under italic serif headings. Merged into ArchivesView's StyleRoot in the Nouveau
+     style while a photo tab is open (see RedesignTheme). Colours: Photos.Light.xaml / Photos.Dark.xaml. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Archives.Layout.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- Display: the mockup's Instrument Serif is not bundled; the bundled Fraunces, in italic, is the closest. -->
+    <FontFamily x:Key="Rd.Font.Display">pack://application:,,,/Fonts/#Fraunces, Georgia, Cambria</FontFamily>
+    <FontStyle x:Key="Rd.Font.DisplayStyle">Italic</FontStyle>
+</ResourceDictionary>

@@ -36,6 +36,19 @@
                                  Checked="AppStyleInput_OnChecked"/>
                 </StackPanel>
 
+                <TextBlock Text="Thème" FontSize="14" FontWeight="SemiBold"
+                           Foreground="#7FB0FF" Margin="0,8,0,4"/>
+                <TextBlock TextWrapping="Wrap" Foreground="#AAAAAA" FontSize="12" Margin="0,0,0,8"
+                           Text="Clair ou sombre, pour le style Nouveau. « Comme le système » suit le mode choisi dans Windows (Paramètres › Personnalisation › Couleurs). Propre à cet ordinateur."/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                    <RadioButton x:Name="AppThemeSystemInput" Content="Comme le système" GroupName="AppTheme" Foreground="White" FontSize="13"
+                                 Margin="0,0,24,0" Checked="AppThemeInput_OnChecked"/>
+                    <RadioButton x:Name="AppThemeLightInput" Content="Clair" GroupName="AppTheme" Foreground="White" FontSize="13"
+                                 Margin="0,0,24,0" Checked="AppThemeInput_OnChecked"/>
+                    <RadioButton x:Name="AppThemeDarkInput" Content="Sombre" GroupName="AppTheme" Foreground="White" FontSize="13"
+                                 Checked="AppThemeInput_OnChecked"/>
+                </StackPanel>
+
                 <StackPanel x:Name="SyncBlock">
                 <TextBlock Text="Synchronisation" FontSize="14" FontWeight="SemiBold"
                            Foreground="#7FB0FF" Margin="0,8,0,4"/>

@@ -102,23 +102,27 @@ public partial class MiniDatePicker : UserControl
         var isToday = date.Date == DateTime.Today;
         var isSelected = SelectedDate?.Date == date.Date;
 
+        // Resource references, not the app's brushes: inside a redesigned screen (« Style de l'app » = Nouveau) the keys
+        // resolve to its tokens; elsewhere to the app's classic brushes, as before.
         var border = new Border
         {
-            Background = isSelected ? (Brush)Application.Current.Resources["AccentBrush"] : Brushes.Transparent,
+            Background = Brushes.Transparent,
             CornerRadius = new CornerRadius(6),
         };
-        border.Child = new TextBlock
+        if (isSelected) border.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+        var day = new TextBlock
         {
             Text = date.Day.ToString(),
             FontSize = 11.5,
             TextAlignment = TextAlignment.Center,
             FontWeight = isSelected || isToday ? FontWeights.Bold : FontWeights.Normal,
-            Foreground = inMonth
-                ? (Brush)Application.Current.Resources[isSelected ? "TextBrush" : isToday ? "AccentBrush" : "TextMutedBrush"]
-                : (Brush)Application.Current.Resources["TextFaintBrush"],
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        var selectedInk = TryFindResource("Rd.OnAccent") is not null ? "Rd.OnAccent" : "TextBrush";
+        day.SetResourceReference(TextBlock.ForegroundProperty,
+            inMonth ? (isSelected ? selectedInk : isToday ? "AccentBrush" : "TextMutedBrush") : "TextFaintBrush");
+        border.Child = day;
 
         var cell = new Button
         {

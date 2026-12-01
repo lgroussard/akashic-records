@@ -1,0 +1,51 @@
+<!-- JOURNAL PERSONNEL, colour tokens in LIGHT (« Thème » = Clair). Same keys as Journal.Dark.xaml; layout in Journal.xaml. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- The desk around the notebook, the left page (calendar), the right page (the day). -->
+    <SolidColorBrush x:Key="Rd.Page" Color="#FFE9E1D3"/>
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FFF2EBDD"/>
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FFF7F1E4"/>
+    <SolidColorBrush x:Key="Rd.Field" Color="#FFFFFDF8"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FFDCCFB8"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#FFDCCFB8"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FF2B2B3A"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FF34344A"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF6A5A44"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF9A8A70"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FF2B2B3A"/>
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF8A5A3A"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FF2B2B3A"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#FFEADFCB"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FFDFD1B8"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FF4A3A2A"/>
+    <SolidColorBrush x:Key="Rd.Dot" Color="#FFB5864A"/>
+    <SolidColorBrush x:Key="Rd.MarginLine" Color="#80D26464"/>
+    <SolidColorBrush x:Key="Rd.PhotoFrame" Color="#FFFFFFFF"/>
+    <!-- Ruled paper: one blue line every 34 px, the body text's line height. -->
+    <DrawingBrush x:Key="Rd.RuledPaper" TileMode="Tile" Viewport="0,0,34,34" ViewportUnits="Absolute"
+                  Viewbox="0,0,34,34" ViewboxUnits="Absolute" Stretch="None" AlignmentX="Left" AlignmentY="Top">
+        <DrawingBrush.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#00FFFFFF">
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,0,34,34"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Brush="#597896BE">
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,33,34,1"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
+    <!-- The fold between the two pages. -->
+    <LinearGradientBrush x:Key="Rd.PageFold" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#00000000" Offset="0"/>
+        <GradientStop Color="#1F000000" Offset="1"/>
+    </LinearGradientBrush>
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.08" Color="#FF2B2B3A"/>
+    <DropShadowEffect x:Key="Rd.Shadow.Photo" BlurRadius="10" ShadowDepth="4" Direction="270" Opacity="0.18" Color="#FF000000"/>
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#00000000"/>
+</ResourceDictionary>

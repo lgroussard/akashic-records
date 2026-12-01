@@ -78,6 +78,15 @@ public partial class MainWindow : Window
         _searchDebounce.Tick += SearchDebounce_OnTick;
 
         Loaded += (_, _) => SetupWindowsIntegration();
+
+        // « Thème » = Comme le système: the open redesigned screen follows Windows switching between light and dark.
+        Themes.RedesignTheme.WatchSystemTheme();
+        Themes.RedesignTheme.SystemThemeChanged += () =>
+        {
+            if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle();
+            _musicPlayer?.ApplyAppStyle();
+        };
+        Themes.RedesignTheme.PageOwnershipChanged += UpdateSectionBackdrop;
     }
 
     // Screenshot-mode ctor: opens the window headless (no tray/hotkey integration), so the
@@ -872,7 +881,7 @@ public partial class MainWindow : Window
     // Positioned bottom-right of the primary screen once it has measured itself.
     private MusicPlayerWindow CreateMusicPlayer()
     {
-        var player = new MusicPlayerWindow();
+        var player = new MusicPlayerWindow(_config);
         player.Loaded += (_, _) =>
         {
             player.Left = SystemParameters.PrimaryScreenWidth - player.ActualWidth - 24;
@@ -932,7 +941,12 @@ public partial class MainWindow : Window
             _settingsView = new Views.SettingsView(_config, _configService);
             _settingsView.MusicSaveWidgetToggled += _ => UpdateSaveWidget();
             _settingsView.ModulesChanged += OnModulesChanged;
-            _settingsView.AppStyleChanged += () => { if (SectionContent.Content is JournauxView journaux) journaux.ApplyAppStyle(); };
+            _settingsView.AppStyleChanged += () =>
+            {
+                if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle();
+                _musicPlayer?.ApplyAppStyle();
+                UpdateSectionBackdrop();
+            };
             _settingsView.ProfileSlotRequested += RestartInto;
             _settingsView.Show();
             return;
@@ -1294,15 +1308,21 @@ public partial class MainWindow : Window
             _ => null
         };
 
-        // Only paint/block the backdrop when a section is actually open.
-        SectionBackdrop.Background = _activeSection is null
-            ? System.Windows.Media.Brushes.Transparent
-            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xEE, 0x1A, 0x1A, 0x2E));
+        UpdateSectionBackdrop();
 
         if (_activeSection is not null)
         {
             _config.LastActiveSection = _activeSection;
         }
+    }
+
+    // Only paint/block the backdrop when a section is actually open, and not under a redesigned screen that paints its
+    // own translucent page (« Style de l'app » = Nouveau, see IStyledSection.OwnsPage).
+    private void UpdateSectionBackdrop()
+    {
+        SectionBackdrop.Background = _activeSection is null || SectionContent.Content is Themes.IStyledSection { OwnsPage: true }
+            ? System.Windows.Media.Brushes.Transparent
+            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xEE, 0x1A, 0x1A, 0x2E));
     }
 
     // Headless capture: opens the named section and, if a sub-tab is given, selects it so the
@@ -1356,8 +1376,18 @@ public partial class MainWindow : Window
                 case BudgetView bud when tab is "Overview" or "Transactions" or "Plans":
                     bud.ShowTabForScreenshot(tab);
                     break;
-                case CalendarView cal when tab is "Event" or "Settings" or "Edit" or "Picker" or "Hover":
+                case CalendarView cal when tab is "Event" or "Settings" or "Edit" or "Picker" or "Hover" or "Month" or "Day":
                     cal.ShowPaneForScreenshot(tab);
+                    break;
+                case JournauxView jour when tab == "Artistic:Fil":
+                    // The project's Fil, the other face of the board.
+                    jour.ShowTabForScreenshot("Artistic");
+                    jour.ShowFilForScreenshot();
+                    break;
+                case JournauxView jour when tab == "Notes:Open":
+                    // The open note beside the board (Nouveau) / in the editor (Classique).
+                    jour.ShowTabForScreenshot("Notes");
+                    jour.NotesPane.OpenFirstForScreenshot();
                     break;
                 case JournauxView jour when tab == "Recipes:Edit":
                     // The recipe form behind « Modifier » (Nouveau style; Classique always shows it).

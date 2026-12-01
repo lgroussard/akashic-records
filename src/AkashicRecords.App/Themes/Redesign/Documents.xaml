@@ -1,0 +1,14 @@
+<!-- The redesigned look: the DOCUMENTS personality (Archives › Documents) — a filing folder: sage greens, white sheets,
+     category tabs and dates in a typewriter mono. Merged into ArchivesView's StyleRoot in the Nouveau style while the
+     Documents tab is open (see RedesignTheme). Colours: Documents.Light.xaml / Documents.Dark.xaml. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Archives.Layout.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
+    <FontFamily x:Key="Rd.Font.Display">pack://application:,,,/Fonts/#Inter, Segoe UI</FontFamily>
+    <FontStyle x:Key="Rd.Font.DisplayStyle">Normal</FontStyle>
+    <!-- The mockup's IBM Plex Mono is not bundled: Windows' Cascadia Mono, then Consolas. -->
+    <FontFamily x:Key="Rd.Font.Mono">Cascadia Mono, Consolas, Courier New</FontFamily>
+</ResourceDictionary>

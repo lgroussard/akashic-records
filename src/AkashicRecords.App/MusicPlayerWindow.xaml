@@ -109,9 +109,60 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- « Style de l'app »: the CLASSIC values of the keys the redesigned look (Themes\Redesign\Musique.xaml) redefines.
+             In the Nouveau style the Musique dictionary is merged into PlayerRoot and its keys win. -->
+        <Style x:Key="PlayerRootStyle" TargetType="Border">
+            <Setter Property="Background" Value="#EE1A1A2E"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="BorderBrush" Value="#553B82F6"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="12"/>
+        </Style>
+        <Style x:Key="PlayerCoverStyle" TargetType="Border">
+            <Setter Property="Width" Value="48"/>
+            <Setter Property="Height" Value="48"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Background" Value="#2A2A45"/>
+            <Setter Property="Margin" Value="0,0,10,0"/>
+        </Style>
+        <Style x:Key="PlayerTimeStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#AAAAAA"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="PlayerSectionHeaderStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#8888AA"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+        <Style x:Key="PlayerInputStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="#22223A"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#553B82F6"/>
+            <Setter Property="Padding" Value="6,3"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="PlayerExpandedStyle" TargetType="Border">
+            <Setter Property="Margin" Value="0,10,0,0"/>
+            <Setter Property="BorderBrush" Value="#553B82F6"/>
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+            <Setter Property="Padding" Value="0,10,0,0"/>
+        </Style>
+        <Style x:Key="PlayerPopupStyle" TargetType="Border">
+            <Setter Property="Background" Value="#EE1A1A2E"/>
+            <Setter Property="BorderBrush" Value="#553B82F6"/>
+        </Style>
+        <Style x:Key="PlayerTransportButton" TargetType="Button" BasedOn="{StaticResource PlayerIconButton}"/>
+        <Style x:Key="PlayerPlayButton" TargetType="Button" BasedOn="{StaticResource PlayerIconButton}"/>
+        <Style x:Key="PlayerSliderStyle" TargetType="Slider"/>
+        <SolidColorBrush x:Key="PlayerTitleInk" Color="White"/>
+        <SolidColorBrush x:Key="PlayerArtistInk" Color="#AAAAAA"/>
+        <SolidColorBrush x:Key="PlayerPlaceholderInk" Color="#8888AA"/>
     </Window.Resources>
 
-    <Border Background="#EE1A1A2E" CornerRadius="10" BorderBrush="#553B82F6" BorderThickness="1" Padding="12">
+    <!-- PlayerRoot carries the Musique dictionary in the Nouveau style (see ApplyAppStyle). -->
+    <Border x:Name="PlayerRoot" Style="{DynamicResource PlayerRootStyle}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -120,75 +171,99 @@
 
             <StackPanel Grid.Row="0">
                 <!-- Compact bar (always visible) -->
-                <Grid>
+                <Grid x:Name="CompactRow">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0" Width="48" Height="48" CornerRadius="6" Background="#2A2A45" Margin="0,0,10,0">
+                    <Border x:Name="CoverFrame" Grid.Column="0" Style="{DynamicResource PlayerCoverStyle}" ClipToBounds="True">
                         <Grid>
-                            <TextBlock x:Name="CoverPlaceholder" Text="♪" FontSize="22" Foreground="#8888AA"
+                            <TextBlock x:Name="CoverPlaceholder" Text="♪" FontSize="22" Foreground="{DynamicResource PlayerPlaceholderInk}"
                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             <Image x:Name="CoverImage" Stretch="UniformToFill" Visibility="Collapsed"/>
                         </Grid>
                     </Border>
 
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <emoji:TextBlock x:Name="TitleText" Text="Aucune piste" Foreground="White" FontWeight="SemiBold"
+                    <StackPanel x:Name="TitleStack" Grid.Column="1" VerticalAlignment="Center">
+                        <emoji:TextBlock x:Name="TitleText" Text="Aucune piste" Foreground="{DynamicResource PlayerTitleInk}" FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis"/>
-                        <emoji:TextBlock x:Name="ArtistText" Text="" Foreground="#AAAAAA" FontSize="11"
+                        <emoji:TextBlock x:Name="ArtistText" Text="" Foreground="{DynamicResource PlayerArtistInk}" FontSize="11"
                                    TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
 
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="SaveButton" Content="⤓" Style="{StaticResource PlayerGhostButton}"
+                    <!-- Nouveau, open window: the window's own line ("Musique · ambiance") instead of the track. -->
+                    <TextBlock x:Name="PlayerHeaderText" Grid.Column="1" Visibility="Collapsed" Style="{DynamicResource Player.HeaderText}"
+                               TextTrimming="CharacterEllipsis"/>
+
+                    <!-- Nouveau, closed: the pill's own ⏮ ▶ ⏭ (same actions as the controls below). -->
+                    <StackPanel x:Name="PillTransport" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                        <Button Content="⏮" Style="{DynamicResource Player.PillGlyph}" Click="PrevButton_OnClick" ToolTip="Précédent"/>
+                        <Button Content="{Binding Content, ElementName=PlayPauseButton}" Style="{DynamicResource Player.PillPlay}"
+                                Click="PlayPauseButton_OnClick" ToolTip="Lecture / pause"/>
+                        <Button Content="⏭" Style="{DynamicResource Player.PillGlyph}" Click="NextButton_OnClick" ToolTip="Suivant"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="SaveButton" Content="⤓" Style="{DynamicResource PlayerGhostButton}"
                                 Visibility="Collapsed" Click="SaveButton_OnClick"
                                 ToolTip="Ajouter à la file de téléchargement"/>
-                        <Button x:Name="ObservationsButton" Content="✎" Style="{StaticResource PlayerGhostButton}"
+                        <Button x:Name="ObservationsButton" Content="✎" Style="{DynamicResource PlayerGhostButton}"
                                 Visibility="Collapsed" Click="ObservationsButton_OnClick"
                                 ToolTip="Observations sur ce titre"/>
-                        <Button x:Name="ExpandButton" Content="▾" Style="{StaticResource PlayerIconButton}"
+                        <Button x:Name="ExpandButton" Content="▾" Style="{DynamicResource PlayerIconButton}"
                                 Click="ExpandButton_OnClick" ToolTip="Développer"/>
-                        <Button Content="✕" Style="{StaticResource PlayerIconButton}"
+                        <Button Content="✕" Style="{DynamicResource PlayerIconButton}"
                                 Click="CloseButton_OnClick" ToolTip="Masquer"/>
                     </StackPanel>
                 </Grid>
 
+                <!-- Nouveau, open window: the cover large, the title under it (bound to the compact line's). -->
+                <StackPanel x:Name="BigBlock" Visibility="Collapsed">
+                    <Border Style="{DynamicResource Player.BigCover}">
+                        <Grid>
+                            <TextBlock Text="♪" FontSize="64" Foreground="{DynamicResource PlayerPlaceholderInk}" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" Visibility="{Binding Visibility, ElementName=CoverPlaceholder}"/>
+                            <Image Source="{Binding Source, ElementName=CoverImage}" Stretch="UniformToFill"/>
+                        </Grid>
+                    </Border>
+                    <emoji:TextBlock Text="{Binding Text, ElementName=TitleText}" Style="{DynamicResource Player.BigTitle}"/>
+                    <emoji:TextBlock Text="{Binding Text, ElementName=ArtistText}" Style="{DynamicResource Player.BigArtist}"/>
+                </StackPanel>
+
                 <!-- Position -->
-                <Grid Margin="0,8,0,0">
+                <Grid x:Name="PositionRow" Margin="0,8,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="ElapsedText" Grid.Column="0" Text="0:00" Foreground="#AAAAAA" FontSize="10"
-                               VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="ElapsedText" Grid.Column="0" Text="0:00" Style="{DynamicResource PlayerTimeStyle}" Margin="0,0,6,0"/>
                     <Slider x:Name="PositionSlider" Grid.Column="1" Minimum="0" Maximum="1" Value="0"
-                            IsMoveToPointEnabled="True" VerticalAlignment="Center"
+                            IsMoveToPointEnabled="True" VerticalAlignment="Center" Style="{DynamicResource PlayerSliderStyle}"
                             ValueChanged="PositionSlider_OnValueChanged"/>
-                    <TextBlock x:Name="TotalText" Grid.Column="2" Text="0:00" Foreground="#AAAAAA" FontSize="10"
-                               VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    <TextBlock x:Name="TotalText" Grid.Column="2" Text="0:00" Style="{DynamicResource PlayerTimeStyle}" Margin="6,0,0,0"/>
                 </Grid>
 
                 <!-- Controls -->
-                <Grid Margin="0,4,0,0">
+                <Grid x:Name="ControlsRow" Margin="0,4,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Button Content="⏮" Style="{StaticResource PlayerIconButton}" Click="PrevButton_OnClick"/>
-                        <Button x:Name="PlayPauseButton" Content="▶" Style="{StaticResource PlayerIconButton}"
+                        <Button Content="⏮" Style="{DynamicResource PlayerTransportButton}" Click="PrevButton_OnClick"/>
+                        <Button x:Name="PlayPauseButton" Content="▶" Style="{DynamicResource PlayerPlayButton}"
                                 Click="PlayPauseButton_OnClick"/>
-                        <Button Content="⏭" Style="{StaticResource PlayerIconButton}" Click="NextButton_OnClick"/>
+                        <Button Content="⏭" Style="{DynamicResource PlayerTransportButton}" Click="NextButton_OnClick"/>
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="🔊" Foreground="#AAAAAA" FontSize="12" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                        <Slider x:Name="VolumeSlider" Width="70" Minimum="0" Maximum="1" Value="0.5"
+                        <TextBlock Text="🔊" Foreground="{DynamicResource PlayerArtistInk}" FontSize="12" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <Slider x:Name="VolumeSlider" Width="70" Minimum="0" Maximum="1" Value="0.5" Style="{DynamicResource PlayerSliderStyle}"
                                 VerticalAlignment="Center" ValueChanged="VolumeSlider_OnValueChanged"/>
                     </StackPanel>
                 </Grid>
@@ -199,72 +274,87 @@
             </StackPanel>
 
             <!-- Expanded panel (fills remaining space; the window is resizeable) -->
-            <Border x:Name="ExpandedPanel" Grid.Row="1" Visibility="Collapsed" Margin="0,10,0,0"
-                    BorderBrush="#553B82F6" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+            <Border x:Name="ExpandedPanel" Grid.Row="1" Visibility="Collapsed" Style="{DynamicResource PlayerExpandedStyle}">
+                <DockPanel>
+                <!-- Nouveau: one part of the panel at a time. -->
+                <Border x:Name="PlayerTabs" DockPanel.Dock="Top" Visibility="Collapsed" Style="{DynamicResource Player.TabStrip}">
+                    <UniformGrid Rows="1">
+                        <ToggleButton x:Name="QueueTabButton" Content="À suivre" Tag="Queue" Style="{DynamicResource Player.Tab}" Click="PlayerTab_OnClick"/>
+                        <ToggleButton x:Name="MoodTabButton" Content="Ambiances" Tag="Moods" Style="{DynamicResource Player.Tab}" Click="PlayerTab_OnClick"/>
+                        <ToggleButton x:Name="LibraryTabButton" Content="Bibliothèque" Tag="Library" Style="{DynamicResource Player.Tab}" Click="PlayerTab_OnClick"/>
+                    </UniformGrid>
+                </Border>
                 <ScrollViewer x:Name="ExpandedScroll" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
+                        <StackPanel x:Name="SearchSection">
                         <!-- Online search (iTunes catalogue), first in the panel: same rows as SIMILAIRES, ▶ full track, ⤓ download -->
-                        <TextBlock Text="RECHERCHER EN LIGNE" Foreground="#8888AA" FontSize="10"
-                                   FontWeight="Bold" Margin="0,0,0,4"/>
-                        <TextBox x:Name="OnlineSearchInput" Background="#22223A" Foreground="White" Margin="0,0,0,6"
-                                 BorderBrush="#553B82F6" Padding="6,3" VerticalContentAlignment="Center"
+                        <TextBlock Text="RECHERCHER EN LIGNE" Style="{DynamicResource PlayerSectionHeaderStyle}"
+                                    Margin="0,0,0,4"/>
+                        <TextBox x:Name="OnlineSearchInput" Style="{DynamicResource PlayerInputStyle}" Margin="0,0,0,6"
                                  ToolTip="Titre, artiste ou album — les résultats arrivent pendant que vous tapez"
                                  TextChanged="OnlineSearchInput_OnTextChanged"/>
-                        <TextBlock x:Name="OnlineSearchStatus" Foreground="#8888AA" FontSize="11" TextWrapping="Wrap"
+                        <TextBlock x:Name="OnlineSearchStatus" Foreground="{DynamicResource PlayerPlaceholderInk}" FontSize="11" TextWrapping="Wrap"
                                    Margin="0,0,0,4" Visibility="Collapsed"/>
                         <StackPanel x:Name="OnlineResultsPanel" Margin="0,0,0,10"/>
-
+                        </StackPanel>
 
                         <!-- Ambiances -->
+                        <StackPanel x:Name="MoodSection">
                         <Grid Margin="0,0,0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="AMBIANCES" Foreground="#8888AA" FontSize="10"
-                                       FontWeight="Bold" VerticalAlignment="Center"/>
-                            <Button Grid.Column="1" x:Name="AddMoodButton" Content="+" Style="{StaticResource PlayerIconButton}"
+                            <TextBlock Grid.Column="0" Text="AMBIANCES" Style="{DynamicResource PlayerSectionHeaderStyle}"
+                                        VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" x:Name="AddMoodButton" Content="+" Style="{DynamicResource PlayerIconButton}"
                                     Click="AddMoodButton_OnClick" ToolTip="Nouvelle ambiance"/>
                         </Grid>
                         <Popup x:Name="NewMoodPopup" PlacementTarget="{Binding ElementName=AddMoodButton}"
                                Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
-                            <Border Background="#EE1A1A2E" BorderBrush="#553B82F6" BorderThickness="1" CornerRadius="6" Padding="8">
+                            <Border Style="{DynamicResource PlayerPopupStyle}" BorderThickness="1" CornerRadius="6" Padding="8">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBox x:Name="NewMoodInput" Width="130" Background="#22223A" Foreground="White"
-                                             BorderBrush="#553B82F6" Padding="4,2" VerticalContentAlignment="Center"/>
-                                    <Button Content="Créer" Style="{StaticResource PlayerSmallButton}" Margin="6,0,0,0"
+                                    <TextBox x:Name="NewMoodInput" Width="130" Style="{DynamicResource PlayerInputStyle}" Padding="4,2"/>
+                                    <Button Content="Créer" Style="{DynamicResource PlayerSmallButton}" Margin="6,0,0,0"
                                             Click="CreateMoodButton_OnClick"/>
                                 </StackPanel>
                             </Border>
                         </Popup>
                         <WrapPanel x:Name="MoodChipsPanel" Margin="0,0,0,10"/>
+                        </StackPanel>
 
                         <!-- Library (album accordions; flat filtered list when an ambiance/search is active) -->
+                        <StackPanel x:Name="LibrarySection">
                         <Grid Margin="0,0,0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="BIBLIOTHÈQUE" Foreground="#8888AA" FontSize="10"
-                                       FontWeight="Bold" VerticalAlignment="Center"/>
-                            <Button Grid.Column="1" Content="⟳ Rescanner" Style="{StaticResource PlayerSmallButton}"
+                            <TextBlock Grid.Column="0" Text="BIBLIOTHÈQUE" Style="{DynamicResource PlayerSectionHeaderStyle}"
+                                        VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Content="⟳ Rescanner" Style="{DynamicResource PlayerSmallButton}"
                                     Click="RescanButton_OnClick"/>
                         </Grid>
-                        <TextBox x:Name="LibrarySearchInput" Background="#22223A" Foreground="White" BorderBrush="#553B82F6"
-                                 Padding="6,3" Margin="0,0,0,6" VerticalContentAlignment="Center"
+                        <TextBox x:Name="LibrarySearchInput" Style="{DynamicResource PlayerInputStyle}" Margin="0,0,0,6"
                                  TextChanged="LibrarySearchInput_OnTextChanged"/>
                         <StackPanel x:Name="LibraryPanel"/>
+                        </StackPanel>
 
                         <!-- Similar tracks (Spotify-style, filled on demand) -->
-                        <TextBlock x:Name="SimilarHeader" Text="SIMILAIRES" Foreground="#8888AA" FontSize="10"
-                                   FontWeight="Bold" Margin="0,10,0,4" Visibility="Collapsed"/>
+                        <StackPanel x:Name="SimilarSection">
+                        <TextBlock x:Name="SimilarHeader" Text="SIMILAIRES" Style="{DynamicResource PlayerSectionHeaderStyle}"
+                                    Margin="0,10,0,4" Visibility="Collapsed"/>
                         <StackPanel x:Name="SimilarPanel"/>
+                        </StackPanel>
 
                         <!-- Queue -->
-                        <TextBlock Text="FILE D'ATTENTE" Foreground="#8888AA" FontSize="10" FontWeight="Bold" Margin="0,10,0,4"/>
+                        <StackPanel x:Name="QueueSection">
+                        <TextBlock Text="FILE D'ATTENTE" Style="{DynamicResource PlayerSectionHeaderStyle}" Margin="0,10,0,4"/>
                         <StackPanel x:Name="QueuePanel"/>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
+                </DockPanel>
             </Border>
         </Grid>
     </Border>

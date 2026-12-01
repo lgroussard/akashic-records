@@ -1,0 +1,57 @@
+<!-- JOURNAL PERSONNEL, colour tokens in DARK (« Thème » = Sombre). Same keys as Journal.Light.xaml; layout in
+     Journal.xaml. The notebook at night: the desk and pages take the hue of the journal's ink (deep indigo) at ~9-13 %
+     lightness, so the journal stays apart from the warm brown of Recettes; the writing is in the cream of the light
+     pages. Photos unchanged; ruled lines, margin line and shadows toned down. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- The desk around the notebook, the left page (calendar), the right page (the day). -->
+    <SolidColorBrush x:Key="Rd.Page" Color="#FF14141D"/>
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FF1A1A25"/>
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FF1E1E2A"/>
+    <SolidColorBrush x:Key="Rd.Field" Color="#FF242432"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FF3A3A4C"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#FF30303F"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FFF3ECDE"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFE4DCCC"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FFAAA395"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF85806F"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FFEADFCB"/>
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF1A1A25"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FFD9A877"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FFEADFCB"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#FF2A2A38"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FF353546"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FFE4DCCC"/>
+    <SolidColorBrush x:Key="Rd.Dot" Color="#FFD6A462"/>
+    <SolidColorBrush x:Key="Rd.MarginLine" Color="#66E07A7A"/>
+    <!-- Prints keep a paper border, dimmed so it does not glare on the dark page. -->
+    <SolidColorBrush x:Key="Rd.PhotoFrame" Color="#FFD8D0C0"/>
+    <!-- Ruled paper: one faint blue line every 34 px, the body text's line height. -->
+    <DrawingBrush x:Key="Rd.RuledPaper" TileMode="Tile" Viewport="0,0,34,34" ViewportUnits="Absolute"
+                  Viewbox="0,0,34,34" ViewboxUnits="Absolute" Stretch="None" AlignmentX="Left" AlignmentY="Top">
+        <DrawingBrush.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#00FFFFFF">
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,0,34,34"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Brush="#3D8FA8D0">
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,33,34,1"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
+    <!-- The fold between the two pages. -->
+    <LinearGradientBrush x:Key="Rd.PageFold" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#00000000" Offset="0"/>
+        <GradientStop Color="#33000000" Offset="1"/>
+    </LinearGradientBrush>
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="0" ShadowDepth="0" Opacity="0" Color="#FF000000"/>
+    <DropShadowEffect x:Key="Rd.Shadow.Photo" BlurRadius="10" ShadowDepth="3" Direction="270" Opacity="0.35" Color="#FF000000"/>
+    <!-- Cards: a faint border instead of the shadow. -->
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#FF30303F"/>
+    <Thickness x:Key="Rd.Card.BorderThickness">1</Thickness>
+</ResourceDictionary>

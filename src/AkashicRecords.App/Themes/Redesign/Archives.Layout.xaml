@@ -1,0 +1,75 @@
+<!-- The redesigned look: the ARCHIVES frame, shared by its two personalities (Photos.xaml and Documents.xaml merge it):
+     the tabs as a text strip over a line, the albums as a quiet folder list, the photo grid flush on the page, the year
+     rail. Tokens only; each personality brings its colours and display font. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Styles.Forms.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
+    <Style x:Key="ArchRootStyle" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Rd.Page}"/>
+        <Setter Property="Margin" Value="-16"/>
+        <Setter Property="TextElement.FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
+    </Style>
+    <Style x:Key="ArchToolbarStyle" TargetType="Border">
+        <Setter Property="Height" Value="46"/>
+        <Setter Property="Padding" Value="24,0"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Rd.Line}"/>
+        <Setter Property="BorderThickness" Value="0,0,0,1"/>
+    </Style>
+    <Style x:Key="Arch.LockHint" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.AccentText}"/>
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="TagChipStyle" TargetType="ToggleButton" BasedOn="{StaticResource Rd.ToggleChip}">
+        <Setter Property="Margin" Value="18,0,0,0"/>
+        <Setter Property="Padding" Value="12,4"/>
+    </Style>
+    <Style x:Key="PrimaryPillButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.PrimaryButton}">
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Padding" Value="16,0"/>
+        <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style x:Key="SecondaryPillButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.SecondaryButton}">
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Padding" Value="16,0"/>
+        <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <Style x:Key="ArchSidebarStyle" TargetType="Border">
+        <Setter Property="Padding" Value="4,6,4,4"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Rd.Line}"/>
+        <Setter Property="BorderThickness" Value="0,0,1,0"/>
+    </Style>
+    <Style x:Key="ArchGridCardStyle" TargetType="Border"/>
+    <Style x:Key="ArchThumbsStyle" TargetType="WrapPanel">
+        <Setter Property="Margin" Value="0"/>
+    </Style>
+    <!-- « ＋ Nouvel album »: a line of accent text under the folders. -->
+    <Style x:Key="ArchNewAlbumButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.GhostButton}">
+        <Setter Property="Foreground" Value="{DynamicResource Rd.AccentText}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+    </Style>
+    <Style x:Key="Arch.YearRail" TargetType="Border">
+        <Setter Property="Padding" Value="0,18,0,0"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Rd.Line}"/>
+        <Setter Property="BorderThickness" Value="1,0,0,0"/>
+    </Style>
+    <Style x:Key="ArchDocumentsStyle" TargetType="Grid">
+        <Setter Property="Margin" Value="30,14,30,26"/>
+    </Style>
+    <Style x:Key="ArchFamilialeCardStyle" TargetType="Border" BasedOn="{StaticResource Rd.Card}"/>
+    <Style x:Key="PanelSectionHeaderStyle" TargetType="TextBlock" BasedOn="{StaticResource Rd.Overline}">
+        <Setter Property="Foreground" Value="{DynamicResource Rd.InkFaint}"/>
+        <Setter Property="FontSize" Value="11"/>
+    </Style>
+    <!-- A quiet text action in the section's accent (« Enregistrer une copie »). -->
+    <Style x:Key="Doc.LinkButton" TargetType="Button" BasedOn="{StaticResource Rd.GhostButton}">
+        <Setter Property="Foreground" Value="{DynamicResource Rd.AccentText}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Padding" Value="8,4"/>
+    </Style>
+</ResourceDictionary>

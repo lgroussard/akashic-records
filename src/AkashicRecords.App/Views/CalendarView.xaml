@@ -16,6 +16,93 @@
         <SolidColorBrush x:Key="AutreBrush" Color="#94A3B8"/>
         <SolidColorBrush x:Key="DeadlineBrush" Color="#F2C14E"/>
 
+        <!-- « Style de l'app »: the CLASSIC values of the keys the redesigned look (Themes\Redesign\Calendrier.xaml)
+             redefines. In the Nouveau style the section's dictionary is merged into StyleRoot and its keys win; in
+             Classique these apply, with exactly the values the elements carried inline before. -->
+        <Style x:Key="NouveauOnly" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+        <Style x:Key="ClassiqueOnly" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Visible"/>
+        </Style>
+        <Style x:Key="CalRootStyle" TargetType="Border"/>
+        <Style x:Key="CalGridCardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+            <Setter Property="Padding" Value="20"/>
+            <Setter Property="Margin" Value="0,0,16,0"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+        </Style>
+        <Style x:Key="CalSidePaneStyle" TargetType="Border"/>
+        <Style x:Key="CalDayCardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+            <Setter Property="Padding" Value="20"/>
+            <Setter Property="MaxHeight" Value="430"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+        </Style>
+        <Style x:Key="CalUpcomingCardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+            <Setter Property="Padding" Value="20"/>
+            <Setter Property="Margin" Value="0,14,0,0"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        </Style>
+        <Style x:Key="CalFormCardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+            <Setter Property="Padding" Value="22"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Width" Value="720"/>
+        </Style>
+        <Style x:Key="CalSettingsCardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+            <Setter Property="Padding" Value="22"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+        </Style>
+        <Style x:Key="CalCardTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+        </Style>
+        <Style x:Key="CalFormTitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+        </Style>
+        <Style x:Key="CalOverlineStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextFaintBrush}"/>
+        </Style>
+        <Style x:Key="CalLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+        </Style>
+        <Style x:Key="CalWeekdayStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextFaintBrush}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="CalLegendTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
+        </Style>
+        <Style x:Key="CalFormScrollStyle" TargetType="ScrollViewer">
+            <Setter Property="VerticalScrollBarVisibility" Value="Disabled"/>
+        </Style>
+        <Style x:Key="CalLegendStyle" TargetType="WrapPanel">
+            <Setter Property="Margin" Value="0,12,0,0"/>
+        </Style>
+        <Style x:Key="CalWeekdayRowStyle" TargetType="UniformGrid">
+            <Setter Property="Margin" Value="0,0,0,4"/>
+        </Style>
+        <!-- The link picker (a popup in this screen's tree, so it follows the section's colours in Nouveau). -->
+        <Style x:Key="CalPickerCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="#F21A1A2E"/>
+            <Setter Property="BorderBrush" Value="#553B82F6"/>
+        </Style>
+        <SolidColorBrush x:Key="CalPickerInk" Color="White"/>
+        <SolidColorBrush x:Key="CalPickerSectionInk" Color="#7FB0FF"/>
+        <SolidColorBrush x:Key="CalPickerSnippetInk" Color="#AAAAAA"/>
+
         <!-- Chip look for ToggleButtons (all-day / recurring / settings switches). Separate from
              ChipButtonStyle because that one targets Button — applying it to a ToggleButton is a
              XAML parse error (known dialect trap). -->
@@ -50,34 +137,71 @@
         </Style>
     </UserControl.Resources>
 
+    <!-- StyleRoot carries the Calendrier dictionary in the Nouveau style (see ApplyAppStyle). -->
+    <Border x:Name="StyleRoot" Style="{DynamicResource CalRootStyle}">
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
         <!-- Title + subtitle -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,2">
+        <StackPanel Grid.Row="0" Margin="0,0,0,2" Style="{DynamicResource ClassiqueOnly}">
             <TextBlock Text="Calendrier" FontSize="22" FontWeight="800" Foreground="White" Margin="0,0,0,2"/>
             <TextBlock Text="Vos échéances de projets, les anniversaires de vos proches et vos sorties, au même endroit."
                        Foreground="{StaticResource TextMutedBrush}" FontSize="13" Margin="0,0,0,12"/>
         </StackPanel>
 
-        <Grid Grid.Row="1">
+        <!-- Nouveau: one bar over the planner — the range shown, its navigation, the source filters, the actions and
+             the Jour / Semaine / Mois switch. The filters mirror the classic ones (same state, two-way). -->
+        <Border Grid.Row="1" Style="{DynamicResource NouveauOnly}">
+            <Border Style="{DynamicResource Cal.HeaderBar}">
+                <DockPanel LastChildFill="False">
+                    <TextBlock x:Name="RangeHeader" DockPanel.Dock="Left" Style="{DynamicResource Cal.RangeTitle}"/>
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,24,0">
+                        <Button Content="‹" Style="{DynamicResource Rd.OutlineButton}" Click="PreviousRangeButton_OnClick" ToolTip="Précédent"/>
+                        <Button Content="Aujourd'hui" Style="{DynamicResource Rd.OutlineButton}" Click="TodayButton_OnClick"/>
+                        <Button Content="›" Style="{DynamicResource Rd.OutlineButton}" Click="NextRangeButton_OnClick" ToolTip="Suivant"/>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ToggleButton Content="Anniversaires" Style="{DynamicResource Cal.FilterChip}" Click="FilterChip_OnClick"
+                                      IsChecked="{Binding IsChecked, ElementName=FilterBirthdays, Mode=TwoWay}"/>
+                        <ToggleButton Content="Événements" Style="{DynamicResource Cal.FilterChip}" Click="FilterChip_OnClick"
+                                      IsChecked="{Binding IsChecked, ElementName=FilterEvents, Mode=TwoWay}"/>
+                        <ToggleButton Content="Échéances" Style="{DynamicResource Cal.FilterChip}" Click="FilterChip_OnClick"
+                                      IsChecked="{Binding IsChecked, ElementName=FilterDeadlines, Mode=TwoWay}"/>
+                    </StackPanel>
+                    <Border DockPanel.Dock="Right" Style="{DynamicResource Cal.SegmentGroup}">
+                        <StackPanel Orientation="Horizontal">
+                            <ToggleButton x:Name="DayModeButton" Content="Jour" Style="{DynamicResource Rd.Segment}" Click="ViewModeButton_OnClick" Tag="Day"/>
+                            <ToggleButton x:Name="WeekModeButton" Content="Semaine" Style="{DynamicResource Rd.Segment}" Click="ViewModeButton_OnClick" Tag="Week"/>
+                            <ToggleButton x:Name="MonthModeButton" Content="Mois" Style="{DynamicResource Rd.Segment}" Click="ViewModeButton_OnClick" Tag="Month"/>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,0">
+                        <Button Content="+ Anniversaire" Style="{DynamicResource Cal.HeaderSecondary}" Click="NewBirthdayButton_OnClick" Margin="0,0,8,0"/>
+                        <Button Content="+ Événement" Style="{DynamicResource Cal.HeaderPrimary}" Click="NewEventButton_OnClick" Margin="0,0,8,0"/>
+                        <Button Content="⚙" Style="{DynamicResource Rd.IconButton}" Click="SettingsButton_OnClick" ToolTip="Réglages des notifications"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Border>
+
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="540"/>
-                <ColumnDefinition Width="*"/>
+                <ColumnDefinition x:Name="GridColumn" Width="540"/>
+                <ColumnDefinition x:Name="SideColumn" Width="*"/>
             </Grid.ColumnDefinitions>
 
             <!-- ===== Left: month grid + legend ===== -->
-            <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,16,0"
-                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+            <Border Grid.Column="0" Style="{DynamicResource CalGridCardStyle}">
                 <DockPanel LastChildFill="True">
                     <!-- Month header + prev/next/today (top). LastChildFill=False: with the default True,
                          the nav row (last child) filled whatever was left of the header and slid left and
                          right as "Novembre 2026" grew or shrank against "Mai 2026". Docked right with no
                          fill, it stays pinned to the card's edge whatever the label says. -->
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" LastChildFill="False">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" LastChildFill="False" Style="{DynamicResource ClassiqueOnly}">
                         <TextBlock x:Name="MonthHeader" FontSize="15" FontWeight="Bold" Foreground="{StaticResource TextBrush}"
                                    VerticalAlignment="Center"/>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -91,34 +215,34 @@
                     </DockPanel>
 
                     <!-- Legend (bottom): one dot per category color -->
-                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                    <WrapPanel DockPanel.Dock="Bottom" Style="{DynamicResource CalLegendStyle}">
                         <StackPanel Orientation="Horizontal" Margin="0,2,12,2">
-                            <Ellipse Width="8" Height="8" Fill="{StaticResource BirthdayBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                            <TextBlock Text="Anniversaires" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5"/>
+                            <Ellipse Width="8" Height="8" Fill="{DynamicResource BirthdayBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="Anniversaires" Style="{DynamicResource CalLegendTextStyle}"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,2,12,2">
-                            <Ellipse Width="8" Height="8" Fill="{StaticResource SortieBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                            <TextBlock Text="Sorties" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5"/>
+                            <Ellipse Width="8" Height="8" Fill="{DynamicResource SortieBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="Sorties" Style="{DynamicResource CalLegendTextStyle}"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,2,12,2">
-                            <Ellipse Width="8" Height="8" Fill="{StaticResource PlanBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                            <TextBlock Text="Plans" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5"/>
+                            <Ellipse Width="8" Height="8" Fill="{DynamicResource PlanBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="Plans" Style="{DynamicResource CalLegendTextStyle}"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,2,12,2">
-                            <Ellipse Width="8" Height="8" Fill="{StaticResource VoyageBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                            <TextBlock Text="Voyages" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5"/>
+                            <Ellipse Width="8" Height="8" Fill="{DynamicResource VoyageBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="Voyages" Style="{DynamicResource CalLegendTextStyle}"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,2,12,2">
-                            <Ellipse Width="8" Height="8" Fill="{StaticResource RendezvousBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                            <TextBlock Text="Rendez-vous" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5"/>
+                            <Ellipse Width="8" Height="8" Fill="{DynamicResource RendezvousBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="Rendez-vous" Style="{DynamicResource CalLegendTextStyle}"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,2,12,2">
-                            <Ellipse Width="8" Height="8" Fill="{StaticResource AutreBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                            <TextBlock Text="Autre" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5"/>
+                            <Ellipse Width="8" Height="8" Fill="{DynamicResource AutreBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="Autre" Style="{DynamicResource CalLegendTextStyle}"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,2,0,2">
-                            <Ellipse Width="8" Height="8" Fill="{StaticResource DeadlineBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                            <TextBlock Text="Échéances" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5"/>
+                            <Ellipse Width="8" Height="8" Fill="{DynamicResource DeadlineBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="Échéances" Style="{DynamicResource CalLegendTextStyle}"/>
                         </StackPanel>
                     </WrapPanel>
 
@@ -127,26 +251,31 @@
                          day number and inline event chips — unlike the native Calendar control,
                          which couldn't stretch and offered no room for content. -->
                     <Grid>
+                    <Grid x:Name="MonthHost">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-                        <UniformGrid Grid.Row="0" Columns="7" Margin="0,0,0,4">
-                            <TextBlock Text="Lun" Foreground="{StaticResource TextFaintBrush}" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Mar" Foreground="{StaticResource TextFaintBrush}" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Mer" Foreground="{StaticResource TextFaintBrush}" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Jeu" Foreground="{StaticResource TextFaintBrush}" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Ven" Foreground="{StaticResource TextFaintBrush}" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Sam" Foreground="{StaticResource TextFaintBrush}" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Dim" Foreground="{StaticResource TextFaintBrush}" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        <UniformGrid Grid.Row="0" Columns="7" Style="{DynamicResource CalWeekdayRowStyle}">
+                            <TextBlock Text="Lun" Style="{DynamicResource CalWeekdayStyle}"/>
+                            <TextBlock Text="Mar" Style="{DynamicResource CalWeekdayStyle}"/>
+                            <TextBlock Text="Mer" Style="{DynamicResource CalWeekdayStyle}"/>
+                            <TextBlock Text="Jeu" Style="{DynamicResource CalWeekdayStyle}"/>
+                            <TextBlock Text="Ven" Style="{DynamicResource CalWeekdayStyle}"/>
+                            <TextBlock Text="Sam" Style="{DynamicResource CalWeekdayStyle}"/>
+                            <TextBlock Text="Dim" Style="{DynamicResource CalWeekdayStyle}"/>
                         </UniformGrid>
                         <UniformGrid Grid.Row="1" x:Name="MonthGrid" Rows="6" Columns="7"/>
+                    </Grid>
+                    <!-- Nouveau, Jour / Semaine: the days side by side over the hours, built in code (BuildTimeGrid). -->
+                    <Grid x:Name="TimeGridHost" Visibility="Collapsed"/>
                     </Grid>
                 </DockPanel>
             </Border>
 
             <!-- ===== Right: day agenda + upcoming (or the form/settings panel over them) ===== -->
-            <Grid Grid.Column="1">
+            <Border Grid.Column="1" Style="{DynamicResource CalSidePaneStyle}">
+            <Grid>
 
                 <!-- Default pane: day agenda + upcoming horizon -->
                 <Grid x:Name="AgendaRoot">
@@ -157,7 +286,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- Actions + source filters -->
-                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <Grid Grid.Row="0" Margin="0,0,0,10" Style="{DynamicResource ClassiqueOnly}">
                         <StackPanel Orientation="Horizontal">
                             <ToggleButton x:Name="FilterBirthdays" Content="Anniversaires" Tag="Birthday" IsChecked="True"
                                           Style="{StaticResource SubTabStyle}" Click="FilterChip_OnClick"/>
@@ -177,16 +306,14 @@
                     </Grid>
 
                     <!-- Selected-day card: sizes to content, capped so the upcoming card below keeps room -->
-                    <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="20" MaxHeight="430"
-                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                    <Border Grid.Row="1" Style="{DynamicResource CalDayCardStyle}">
                         <DockPanel LastChildFill="True">
-                            <TextBlock x:Name="SelectedDayHeader" DockPanel.Dock="Top" FontSize="15" FontWeight="Bold"
-                                       Foreground="{StaticResource TextBrush}" Margin="0,0,0,10"/>
+                            <TextBlock x:Name="SelectedDayHeader" DockPanel.Dock="Top" Style="{DynamicResource CalCardTitleStyle}" Margin="0,0,0,10"/>
                             <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
                                 <StackPanel>
                                     <StackPanel x:Name="DayItemsPanel"/>
                                     <TextBlock x:Name="DayEmptyText" Text="Rien ce jour-là. Ajoutez un anniversaire ou un événement."
-                                               Foreground="{StaticResource TextFaintBrush}" FontSize="12.5" Margin="0,4,0,0"
+                                               Foreground="{DynamicResource TextFaintBrush}" FontSize="12.5" Margin="0,4,0,0"
                                                Visibility="Collapsed"/>
                                 </StackPanel>
                             </ScrollViewer>
@@ -194,16 +321,14 @@
                     </Border>
 
                     <!-- Upcoming horizon card: fills the remaining height -->
-                    <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,14,0,0"
-                            HorizontalAlignment="Stretch">
+                    <Border Grid.Row="2" Style="{DynamicResource CalUpcomingCardStyle}">
                         <DockPanel LastChildFill="True">
-                            <TextBlock Text="À VENIR (30 JOURS)" DockPanel.Dock="Top" FontSize="11" FontWeight="Bold"
-                                       Foreground="{StaticResource TextFaintBrush}" Margin="0,0,0,8"/>
+                            <TextBlock Text="À VENIR (30 JOURS)" DockPanel.Dock="Top" Style="{DynamicResource CalOverlineStyle}" Margin="0,0,0,8"/>
                             <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
                                 <StackPanel>
                                     <StackPanel x:Name="UpcomingPanel"/>
                                     <TextBlock x:Name="UpcomingEmptyText" Text="Rien dans les 30 prochains jours."
-                                               Foreground="{StaticResource TextFaintBrush}" FontSize="12.5" Margin="0,4,0,0"
+                                               Foreground="{DynamicResource TextFaintBrush}" FontSize="12.5" Margin="0,4,0,0"
                                                Visibility="Collapsed"/>
                                 </StackPanel>
                             </ScrollViewer>
@@ -212,35 +337,34 @@
                 </Grid>
 
                 <!-- Event / birthday form pane (over the agenda) -->
-                <Border x:Name="FormRoot" Style="{StaticResource CardBorderStyle}" Padding="22" Visibility="Collapsed"
-                        HorizontalAlignment="Left" VerticalAlignment="Top" Width="720">
+                <Border x:Name="FormRoot" Style="{DynamicResource CalFormCardStyle}" Visibility="Collapsed">
+                    <ScrollViewer Focusable="False" PanningMode="VerticalOnly" Style="{DynamicResource CalFormScrollStyle}">
                     <StackPanel>
-                        <TextBlock x:Name="FormTitle" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextBrush}"
-                                   Margin="0,0,0,14"/>
+                        <TextBlock x:Name="FormTitle" Style="{DynamicResource CalFormTitleStyle}" Margin="0,0,0,14"/>
 
                         <!-- Birthday form -->
                         <StackPanel x:Name="BirthdayFormPanel" Visibility="Collapsed">
-                            <TextBlock Text="Nom" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                            <TextBox x:Name="BirthdayNameInput" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,12"/>
-                            <TextBlock Text="Date (le jour et le mois comptent, l'année sert à l'âge)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
+                            <TextBlock Text="Nom" Style="{DynamicResource CalLabelStyle}"/>
+                            <TextBox x:Name="BirthdayNameInput" Style="{DynamicResource DarkTextBoxStyle}" Margin="0,0,0,12"/>
+                            <TextBlock Text="Date (le jour et le mois comptent, l'année sert à l'âge)" Style="{DynamicResource CalLabelStyle}"/>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                                 <views:MiniDatePicker x:Name="BirthdayDateInput" Width="190"/>
-                                <TextBox x:Name="BirthdayYearInput" Style="{StaticResource DarkTextBoxStyle}" Width="80" Margin="10,0,0,0"
+                                <TextBox x:Name="BirthdayYearInput" Style="{DynamicResource DarkTextBoxStyle}" Width="80" Margin="10,0,0,0"
                                          ToolTip="Année de naissance (optionnelle, pour afficher l'âge)"/>
                             </StackPanel>
-                            <TextBlock Text="Note (optionnelle)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                            <TextBox x:Name="BirthdayNotesInput" Style="{StaticResource DarkTextBoxStyle}" AcceptsReturn="True"
+                            <TextBlock Text="Note (optionnelle)" Style="{DynamicResource CalLabelStyle}"/>
+                            <TextBox x:Name="BirthdayNotesInput" Style="{DynamicResource DarkTextBoxStyle}" AcceptsReturn="True"
                                      TextWrapping="Wrap" MinHeight="52" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12"/>
-                            <TextBlock Text="Éléments liés (poèmes, projets, observations… )" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
+                            <TextBlock Text="Éléments liés (poèmes, projets, observations… )" Style="{DynamicResource CalLabelStyle}"/>
                             <WrapPanel x:Name="BirthdayLinksPanel" Margin="0,0,0,4"/>
-                            <Button Content="+ Lier un élément" Style="{StaticResource MiniButtonStyle}"
+                            <Button Content="+ Lier un élément" Style="{DynamicResource MiniButtonStyle}"
                                     HorizontalAlignment="Left" Margin="0,0,0,4" Click="AddLinkButton_OnClick"/>
                         </StackPanel>
 
                         <!-- Event form -->
                         <StackPanel x:Name="EventFormPanel" Visibility="Collapsed">
-                            <TextBlock Text="Titre" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                            <TextBox x:Name="EventTitleInput" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,12"/>
+                            <TextBlock Text="Titre" Style="{DynamicResource CalLabelStyle}"/>
+                            <TextBox x:Name="EventTitleInput" Style="{DynamicResource DarkTextBoxStyle}" Margin="0,0,0,12"/>
                             <Grid Margin="0,0,0,12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="170"/>
@@ -248,11 +372,11 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                    <TextBlock Text="Catégorie" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Catégorie" Style="{DynamicResource CalLabelStyle}"/>
                                     <!-- Explicit ItemTemplate instead of DisplayMemberPath: the custom
                                          DarkComboBoxStyle doesn't forward the display-member template
                                          to the closed box (known dialect trap). -->
-                                    <ComboBox x:Name="EventKindPicker" Style="{StaticResource DarkComboBoxStyle}">
+                                    <ComboBox x:Name="EventKindPicker" Style="{DynamicResource DarkComboBoxStyle}">
                                         <ComboBox.ItemTemplate>
                                             <DataTemplate>
                                                 <TextBlock Text="{Binding Display}"/>
@@ -261,15 +385,15 @@
                                     </ComboBox>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Margin="0,0,10,0">
-                                    <TextBlock Text="Date" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Date" Style="{DynamicResource CalLabelStyle}"/>
                                     <views:MiniDatePicker x:Name="EventDateInput"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Heure (HH:MM)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                                    <ToggleButton x:Name="EventAllDayToggle" Content="Toute la journée" Style="{StaticResource CheckChipStyle}"
+                                    <TextBlock Text="Heure (HH:MM)" Style="{DynamicResource CalLabelStyle}"/>
+                                    <ToggleButton x:Name="EventAllDayToggle" Content="Toute la journée" Style="{DynamicResource CheckChipStyle}"
                                                   Checked="EventAllDayToggle_OnChecked" Unchecked="EventAllDayToggle_OnUnchecked"
                                                   Margin="0,0,0,6"/>
-                                    <TextBox x:Name="EventTimeInput" Style="{StaticResource DarkTextBoxStyle}" Width="90" HorizontalAlignment="Left"/>
+                                    <TextBox x:Name="EventTimeInput" Style="{DynamicResource DarkTextBoxStyle}" Width="90" HorizontalAlignment="Left"/>
                                 </StackPanel>
                             </Grid>
                             <Grid Margin="0,0,0,12">
@@ -278,95 +402,95 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                    <TextBlock Text="Fin (facultatif, multi-jours)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Fin (facultatif, multi-jours)" Style="{DynamicResource CalLabelStyle}"/>
                                     <views:MiniDatePicker x:Name="EventEndDateInput"/>
                                 </StackPanel>
                                 <ToggleButton x:Name="EventSameDurationToggle" Grid.Column="1" Content="Même durée que le dernier créé"
-                                              Style="{StaticResource CheckChipStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                              Style="{DynamicResource CheckChipStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                               ToolTip="Reprend le nombre de jours de votre dernier événement" Click="SameDuration_OnClick"/>
                             </Grid>
-                            <TextBlock Text="Lieu (optionnel)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                            <TextBox x:Name="EventLocationInput" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,12"/>
-                            <TextBlock Text="Notes (optionnelles)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                            <TextBox x:Name="EventNotesInput" Style="{StaticResource DarkTextBoxStyle}" AcceptsReturn="True"
+                            <TextBlock Text="Lieu (optionnel)" Style="{DynamicResource CalLabelStyle}"/>
+                            <TextBox x:Name="EventLocationInput" Style="{DynamicResource DarkTextBoxStyle}" Margin="0,0,0,12"/>
+                            <TextBlock Text="Notes (optionnelles)" Style="{DynamicResource CalLabelStyle}"/>
+                            <TextBox x:Name="EventNotesInput" Style="{DynamicResource DarkTextBoxStyle}" AcceptsReturn="True"
                                      TextWrapping="Wrap" MinHeight="52" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12"/>
-                            <TextBlock Text="Éléments liés (poèmes, projets, observations… )" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
+                            <TextBlock Text="Éléments liés (poèmes, projets, observations… )" Style="{DynamicResource CalLabelStyle}"/>
                             <WrapPanel x:Name="EventLinksPanel" Margin="0,0,0,4"/>
-                            <Button Content="+ Lier un élément" Style="{StaticResource MiniButtonStyle}"
+                            <Button Content="+ Lier un élément" Style="{DynamicResource MiniButtonStyle}"
                                     HorizontalAlignment="Left" Margin="0,0,0,10" Click="AddLinkButton_OnClick"/>
-                            <ToggleButton x:Name="EventRecurringToggle" Content="Se répète chaque année" Style="{StaticResource CheckChipStyle}"
+                            <ToggleButton x:Name="EventRecurringToggle" Content="Se répète chaque année" Style="{DynamicResource CheckChipStyle}"
                                          HorizontalAlignment="Left" Margin="0,0,0,16"/>
                         </StackPanel>
 
                         <!-- Why the form was not saved (missing name/title/date, unreadable time). -->
-                        <TextBlock x:Name="FormErrorText" Foreground="{StaticResource SortieBrush}" FontSize="12.5"
+                        <TextBlock x:Name="FormErrorText" Foreground="{DynamicResource SortieBrush}" FontSize="12.5"
                                    Margin="0,0,0,10" Visibility="Collapsed"/>
 
                         <StackPanel Orientation="Horizontal">
-                            <Button x:Name="SaveFormButton" Content="Enregistrer" Style="{StaticResource PrimaryButtonStyle}"
+                            <Button x:Name="SaveFormButton" Content="Enregistrer" Style="{DynamicResource PrimaryButtonStyle}"
                                     Click="SaveFormButton_OnClick" Margin="0,0,8,0"/>
-                            <Button x:Name="CancelFormButton" Content="Annuler" Style="{StaticResource SecondaryButtonStyle}"
+                            <Button x:Name="CancelFormButton" Content="Annuler" Style="{DynamicResource SecondaryButtonStyle}"
                                     Click="CancelFormButton_OnClick"/>
-                            <Button x:Name="DeleteFormButton" Content="Supprimer" Style="{StaticResource MiniButtonStyle}"
+                            <Button x:Name="DeleteFormButton" Content="Supprimer" Style="{DynamicResource MiniButtonStyle}"
                                     Click="DeleteFormButton_OnClick" Margin="16,0,0,0" Visibility="Collapsed"/>
                         </StackPanel>
                     </StackPanel>
+                    </ScrollViewer>
                 </Border>
 
                 <!-- Notification settings pane (over the agenda) -->
-                <Border x:Name="SettingsRoot" Style="{StaticResource CardBorderStyle}" Padding="22" Visibility="Collapsed"
-                        HorizontalAlignment="Stretch" VerticalAlignment="Top">
+                <Border x:Name="SettingsRoot" Style="{DynamicResource CalSettingsCardStyle}" Visibility="Collapsed">
                     <StackPanel>
-                        <TextBlock Text="Notifications" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextBrush}"
-                                   Margin="0,0,0,4"/>
-                        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource TextMutedBrush}" FontSize="12" Margin="0,0,0,14"
+                        <TextBlock Text="Notifications" Style="{DynamicResource CalFormTitleStyle}" Margin="0,0,0,4"/>
+                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,0,0,14"
                                    Text="Délai de rappel avant chaque type (en minutes) : 0 = le jour même à 9h, 120 = 2h avant l'heure de l'événement, 1440 = la veille, 10080 = une semaine avant. -1 désactive le rappel pour ce type."/>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
-                            <ToggleButton x:Name="SettingsNotificationsToggle" Content="Notifications" Style="{StaticResource CheckChipStyle}"
+                            <ToggleButton x:Name="SettingsNotificationsToggle" Content="Notifications" Style="{DynamicResource CheckChipStyle}"
                                           Margin="0,0,8,0"/>
-                            <ToggleButton x:Name="SettingsDailyToastToggle" Content="Toast du matin" Style="{StaticResource CheckChipStyle}"/>
+                            <ToggleButton x:Name="SettingsDailyToastToggle" Content="Toast du matin" Style="{DynamicResource CheckChipStyle}"/>
                         </StackPanel>
 
                         <UniformGrid Columns="2">
                             <StackPanel Margin="0,0,14,10">
-                                <TextBlock Text="Anniversaires (min)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                                <TextBox x:Name="LeadBirthdayInput" Style="{StaticResource DarkTextBoxStyle}"/>
+                                <TextBlock Text="Anniversaires (min)" Style="{DynamicResource CalLabelStyle}"/>
+                                <TextBox x:Name="LeadBirthdayInput" Style="{DynamicResource DarkTextBoxStyle}"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,0,10">
-                                <TextBlock Text="Échéances de projets (min)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                                <TextBox x:Name="LeadDeadlineInput" Style="{StaticResource DarkTextBoxStyle}"/>
+                                <TextBlock Text="Échéances de projets (min)" Style="{DynamicResource CalLabelStyle}"/>
+                                <TextBox x:Name="LeadDeadlineInput" Style="{DynamicResource DarkTextBoxStyle}"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,14,10">
-                                <TextBlock Text="Sorties (min)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                                <TextBox x:Name="LeadSortieInput" Style="{StaticResource DarkTextBoxStyle}"/>
+                                <TextBlock Text="Sorties (min)" Style="{DynamicResource CalLabelStyle}"/>
+                                <TextBox x:Name="LeadSortieInput" Style="{DynamicResource DarkTextBoxStyle}"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,0,10">
-                                <TextBlock Text="Plans (min)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                                <TextBox x:Name="LeadPlanInput" Style="{StaticResource DarkTextBoxStyle}"/>
+                                <TextBlock Text="Plans (min)" Style="{DynamicResource CalLabelStyle}"/>
+                                <TextBox x:Name="LeadPlanInput" Style="{DynamicResource DarkTextBoxStyle}"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,14,10">
-                                <TextBlock Text="Voyages (min)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                                <TextBox x:Name="LeadVoyageInput" Style="{StaticResource DarkTextBoxStyle}"/>
+                                <TextBlock Text="Voyages (min)" Style="{DynamicResource CalLabelStyle}"/>
+                                <TextBox x:Name="LeadVoyageInput" Style="{DynamicResource DarkTextBoxStyle}"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,0,10">
-                                <TextBlock Text="Rendez-vous (min)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                                <TextBox x:Name="LeadRendezvousInput" Style="{StaticResource DarkTextBoxStyle}"/>
+                                <TextBlock Text="Rendez-vous (min)" Style="{DynamicResource CalLabelStyle}"/>
+                                <TextBox x:Name="LeadRendezvousInput" Style="{DynamicResource DarkTextBoxStyle}"/>
                             </StackPanel>
                             <StackPanel Margin="0,0,14,0">
-                                <TextBlock Text="Autre (min)" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,4"/>
-                                <TextBox x:Name="LeadAutreInput" Style="{StaticResource DarkTextBoxStyle}"/>
+                                <TextBlock Text="Autre (min)" Style="{DynamicResource CalLabelStyle}"/>
+                                <TextBox x:Name="LeadAutreInput" Style="{DynamicResource DarkTextBoxStyle}"/>
                             </StackPanel>
                         </UniformGrid>
 
                         <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                            <Button Content="Enregistrer" Style="{StaticResource PrimaryButtonStyle}"
+                            <Button Content="Enregistrer" Style="{DynamicResource PrimaryButtonStyle}"
                                     Click="SaveSettingsButton_OnClick" Margin="0,0,8,0"/>
-                            <Button Content="Fermer" Style="{StaticResource SecondaryButtonStyle}"
+                            <Button Content="Fermer" Style="{DynamicResource SecondaryButtonStyle}"
                                     Click="CancelSettingsButton_OnClick"/>
                         </StackPanel>
                     </StackPanel>
                 </Border>
             </Grid>
+            </Border>
         </Grid>
 
         <!-- Link picker: reuses the global search so an event can point at any item of the app
@@ -374,40 +498,40 @@
              ↗ button opens the item directly without linking it. -->
         <Popup x:Name="LinkPickerPopup" Placement="Mouse" StaysOpen="False" Focusable="True"
                AllowsTransparency="True" PopupAnimation="Fade">
-            <Border Width="440" Background="#F21A1A2E" BorderBrush="#553B82F6" BorderThickness="1"
+            <Border Width="440" Style="{DynamicResource CalPickerCardStyle}" BorderThickness="1"
                     CornerRadius="8" Padding="12">
                 <StackPanel>
                     <TextBlock Text="Lier un élément de l'application" FontSize="13" FontWeight="Bold"
-                               Foreground="{StaticResource TextBrush}" Margin="0,0,0,8"/>
-                    <TextBox x:Name="LinkSearchInput" Style="{StaticResource DarkTextBoxStyle}"
+                               Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8"/>
+                    <TextBox x:Name="LinkSearchInput" Style="{DynamicResource DarkTextBoxStyle}"
                              TextChanged="LinkSearchInput_OnTextChanged" Margin="0,0,0,8"/>
                     <ListBox x:Name="LinkResultsList" MaxHeight="320" Background="Transparent"
-                             BorderThickness="0" Foreground="White"
+                             BorderThickness="0" Foreground="{DynamicResource CalPickerInk}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              PreviewMouseLeftButtonUp="LinkResult_OnClick">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                 <Setter Property="Padding" Value="8,6"/>
-                                <Setter Property="Foreground" Value="White"/>
+                                <Setter Property="Foreground" Value="{DynamicResource CalPickerInk}"/>
                             </Style>
                         </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel Orientation="Horizontal" Background="Transparent" ToolTip="{Binding Tip}">
                                     <Border Width="46" Height="46" CornerRadius="5" Margin="0,0,9,0"
-                                            Background="{StaticResource Surface2Brush}"
+                                            Background="{DynamicResource Surface2Brush}"
                                             Visibility="{Binding ThumbVisibility}">
                                         <Image Source="{Binding Thumb}" Stretch="Uniform"/>
                                     </Border>
                                     <StackPanel VerticalAlignment="Center" MaxWidth="300">
-                                        <TextBlock Text="{Binding Section}" Foreground="#7FB0FF" FontSize="10" FontWeight="Bold"/>
-                                        <TextBlock Text="{Binding Title}" Foreground="White" FontWeight="SemiBold"
+                                        <TextBlock Text="{Binding Section}" Foreground="{DynamicResource CalPickerSectionInk}" FontSize="10" FontWeight="Bold"/>
+                                        <TextBlock Text="{Binding Title}" Foreground="{DynamicResource CalPickerInk}" FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding Snippet}" Foreground="#AAAAAA" FontSize="11"
+                                        <TextBlock Text="{Binding Snippet}" Foreground="{DynamicResource CalPickerSnippetInk}" FontSize="11"
                                                    TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
-                                    <Button Content="↗" Style="{StaticResource MiniButtonStyle}" Padding="7,3"
+                                    <Button Content="↗" Style="{DynamicResource MiniButtonStyle}" Padding="7,3"
                                             VerticalAlignment="Center" Margin="8,0,0,0"
                                             ToolTip="Ouvrir cet élément"
                                             Tag="{Binding}" Click="OpenResultButton_OnClick"
@@ -416,10 +540,11 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                    <TextBlock x:Name="LinkNoResultsText" Text="Aucun résultat." Foreground="{StaticResource TextFaintBrush}"
+                    <TextBlock x:Name="LinkNoResultsText" Text="Aucun résultat." Foreground="{DynamicResource TextFaintBrush}"
                                FontSize="12" Margin="2,4" Visibility="Collapsed"/>
                 </StackPanel>
             </Border>
         </Popup>
     </Grid>
+    </Border>
 </UserControl>

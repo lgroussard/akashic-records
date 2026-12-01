@@ -14,7 +14,7 @@ namespace AkashicRecords.App.Views;
 /// Archives › Documents: official papers (identity, health, housing…), sealed on disk and on the hub, opened with
 /// Windows Hello (or the documents' phrase). Locked while the tab is not shown. Pictures and PDF pages zoom.
 /// </summary>
-public sealed class DocumentsView : UserControl
+public sealed partial class DocumentsView : UserControl
 {
     private readonly Grid _root = new();
     private readonly StackPanel _list = new();
@@ -30,13 +30,13 @@ public sealed class DocumentsView : UserControl
     public DocumentsView()
     {
         Content = _root;
-        _search.Style = Application.Current.TryFindResource("DarkTextBoxStyle") as Style;
+        _search.Style = StyleOf("DarkTextBoxStyle");
         _search.ToolTip = "Chercher un document";
         _search.TextChanged += (_, _) => RefreshList();
         _category.Items.Add(new ComboBoxItem { Content = "Toutes les catégories", Tag = "" });
         foreach (var c in PapersStore.Categories) _category.Items.Add(new ComboBoxItem { Content = c, Tag = c });
         _category.SelectedIndex = 0;
-        _category.Style = Application.Current.TryFindResource("DarkComboBoxStyle") as Style;
+        _category.Style = StyleOf("DarkComboBoxStyle");
         _category.SelectionChanged += (_, _) => RefreshList();
         _status.Foreground = Brush("TextMutedBrush");
         IsVisibleChanged += async (_, e) =>
@@ -47,7 +47,28 @@ public sealed class DocumentsView : UserControl
         Unloaded += (_, _) => PapersSession.Lock();
     }
 
+    private bool _showing;
+
     private async Task ShowAsync()
+    {
+        if (_showing) return;
+        _showing = true;
+        try { await ShowCoreAsync(); }
+        finally { _showing = false; }
+    }
+
+    // The shared parts (list, viewer, tabs) go into a freshly built screen: they leave the previous one first.
+    private static void Detach(FrameworkElement element)
+    {
+        switch (element.Parent)
+        {
+            case Panel panel: panel.Children.Remove(element); break;
+            case ContentControl control: control.Content = null; break;
+            case Decorator decorator: decorator.Child = null; break;
+        }
+    }
+
+    private async Task ShowCoreAsync()
     {
         if (PapersSession.Store is null) await ShowLockedAsync();
         else await ShowOpenAsync();
@@ -141,6 +162,14 @@ public sealed class DocumentsView : UserControl
     private async Task ShowOpenAsync()
     {
         _root.Children.Clear();
+        Detach(_list);
+        Detach(_viewer);
+        Detach(_tabs);
+        Detach(_search);
+        Detach(_category);
+        Detach(_status);
+        // Nouveau: the folder tabs choose the category; the box stays the state they set.
+        _category.Visibility = IsNew ? Visibility.Collapsed : Visibility.Visible;
         var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 12), LastChildFill = true };
         var left = new StackPanel { Orientation = Orientation.Horizontal };
         left.Children.Add(Pill("＋ Ajouter…", "PrimaryPillButtonStyle", async () => await AddAsync()));
@@ -165,28 +194,35 @@ public sealed class DocumentsView : UserControl
         bar.Children.Add(right);
         bar.Children.Add(_status);
 
-        var listBorder = new Border
-        {
-            Child = new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(10) },
-            Background = Brush("Surface1Brush"), BorderBrush = Brush("BorderStrongBrush"), BorderThickness = new Thickness(1), Width = 320,
-        };
-        var body = new DockPanel();
-        DockPanel.SetDock(listBorder, Dock.Left);
-        body.Children.Add(listBorder);
-        _viewer.Margin = new Thickness(14, 0, 0, 0);
-        body.Children.Add(_viewer);
-
         var page = new DockPanel { Margin = new Thickness(0) };
         DockPanel.SetDock(bar, Dock.Top);
         page.Children.Add(bar);
-        page.Children.Add(body);
+        if (IsNew) page.Children.Add(FolderBody());
+        else
+        {
+            var listBorder = new Border
+            {
+                Child = new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(10) },
+                Background = Brush("Surface1Brush"), BorderBrush = Brush("BorderStrongBrush"), BorderThickness = new Thickness(1), Width = 320,
+            };
+            var body = new DockPanel();
+            DockPanel.SetDock(listBorder, Dock.Left);
+            body.Children.Add(listBorder);
+            _viewer.Margin = new Thickness(14, 0, 0, 0);
+            body.Children.Add(_viewer);
+            page.Children.Add(body);
+        }
         _root.Children.Add(page);
 
         if (SelectFirstForScreenshot) _selected = PapersSession.Store!.Docs.FirstOrDefault(d => d.IsPdf) ?? PapersSession.Store!.Docs.FirstOrDefault();
+        var store = PapersSession.Store;
         RefreshList();
         await ShowDocAsync();
+        // Locked meanwhile (the tab was left, « Verrouiller »): nothing more to sync or show.
+        if (store is null || PapersSession.Store != store) return;
         _status.Text = "Synchronisation…";
-        var why = await PapersSession.Store!.SyncAsync();
+        var why = await store.SyncAsync();
+        if (PapersSession.Store != store) return;
         _status.Text = why ?? "";
         RefreshList();
         if (_selected is null) await ShowDocAsync();
@@ -200,9 +236,16 @@ public sealed class DocumentsView : UserControl
         var category = (_category.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
         var docs = store.Docs.Where(d => (category.Length == 0 || d.Category == category) &&
             (query.Length == 0 || d.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || d.Note.Contains(query, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (IsNew) RenderFolderTabs(store, category);
         if (docs.Count == 0)
         {
             _list.Children.Add(Muted(store.Docs.Count == 0 ? "Aucun document. « ＋ Ajouter… » pour en mettre un (PDF ou image)." : "Rien ne correspond."));
+            return;
+        }
+        if (IsNew)
+        {
+            if (SoonestExpiry(docs) is { } alert) _list.Children.Add(alert);
+            foreach (var d in docs) _list.Children.Add(FolderRow(d));
             return;
         }
         string? group = null;
@@ -238,11 +281,12 @@ public sealed class DocumentsView : UserControl
     }
 
     /// <summary>"expire le 2 mai 2031" (red once expired, orange within 3 months), or "" without a date.</summary>
-    private static (string Text, Brush? Color) Expiry(PaperDoc d)
+    private (string Text, Brush? Color) Expiry(PaperDoc d)
     {
         if (!DateTime.TryParse(d.Expires, out var date)) return ("", null);
         var days = (date.Date - DateTime.Today).TotalDays;
         var text = (days < 0 ? "expiré le " : "expire le ") + date.ToString("d MMMM yyyy");
+        if (IsNew) return (text, days < 0 ? Brush("Rd.Doc.Expired") : days <= 90 ? Brush("Rd.Doc.Soon") : null);
         return (text, days < 0 ? Brushes.IndianRed : days <= 90 ? Brushes.Orange : null);
     }
 
@@ -260,6 +304,7 @@ public sealed class DocumentsView : UserControl
             return;
         }
         d = store.Docs.First(x => x.Id == d.Id);
+        if (IsNew) { await ShowDocPanelAsync(store, d, generation); return; }
         var head = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
         head.Children.Add(new TextBlock { Text = d.Title, FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextBrush"), TextWrapping = TextWrapping.Wrap });
         var (expiry, color) = Expiry(d);
@@ -313,7 +358,7 @@ public sealed class DocumentsView : UserControl
         dock.Children.Add(d.IsPdf ? await PdfPagesAsync(bytes) : ImageView(bytes));
     }
 
-    private static FrameworkElement ImageView(byte[] bytes)
+    private FrameworkElement ImageView(byte[] bytes)
     {
         using var bitmap = ImageEditing.DecodeOriented(bytes);
         if (bitmap is null) return Muted("Cette image ne s'ouvre pas sur cet ordinateur.");
@@ -321,7 +366,7 @@ public sealed class DocumentsView : UserControl
     }
 
     /// <summary>Every page of a PDF (Windows' own renderer), one under the other; Ctrl+wheel zooms, a drag scrolls.</summary>
-    private static async Task<FrameworkElement> PdfPagesAsync(byte[] bytes)
+    private async Task<FrameworkElement> PdfPagesAsync(byte[] bytes)
     {
         var pages = new StackPanel();
         try
@@ -398,7 +443,7 @@ public sealed class DocumentsView : UserControl
         var window = new Window
         {
             Title = "Document", Width = 440, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = Window.GetWindow(this), Background = Brush("AppBgBrush"),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = Window.GetWindow(this), Background = AppBrush("AppBgBrush"),
         };
         var titleBox = new TextBox { Text = title, Style = Application.Current.TryFindResource("DarkTextBoxStyle") as Style };
         var categoryBox = new ComboBox { Style = Application.Current.TryFindResource("DarkComboBoxStyle") as Style };
@@ -416,6 +461,7 @@ public sealed class DocumentsView : UserControl
         stack.Children.Add(Label("Note (facultatif)"));
         stack.Children.Add(noteBox);
         var ok = Pill("Enregistrer", "PrimaryPillButtonStyle", () => window.DialogResult = true);
+        ok.Style = Application.Current.TryFindResource("PrimaryPillButtonStyle") as Style;
         ok.IsDefault = true;
         ok.Margin = new Thickness(0, 14, 0, 0);
         ok.HorizontalAlignment = HorizontalAlignment.Right;
@@ -429,26 +475,29 @@ public sealed class DocumentsView : UserControl
 
     private static string Safe(string name) => string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
 
-    private static TextBlock Label(string text) => new()
+    // The add / edit dialog is its own window: it cannot see the section's tokens (Nouveau), so it keeps the app's look.
+    private static Brush AppBrush(string key) => Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
+
+    private TextBlock Label(string text) => new()
     {
-        Text = text, Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 10, 0, 4),
+        Text = text, Foreground = AppBrush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 10, 0, 4),
     };
 
-    private static TextBlock Muted(string text, double size = 13, Thickness? margin = null) => new()
+    private TextBlock Muted(string text, double size = 13, Thickness? margin = null) => new()
     {
         Text = text, Foreground = Brush("TextMutedBrush"), FontSize = size, TextWrapping = TextWrapping.Wrap, Margin = margin ?? new Thickness(0),
     };
 
-    private static Button Pill(string text, string style, Action onClick)
+    private Button Pill(string text, string style, Action onClick)
     {
-        var b = new Button { Content = text, Style = Application.Current.TryFindResource(style) as Style, Cursor = Cursors.Hand };
+        var b = new Button { Content = text, Style = StyleOf(style), Cursor = Cursors.Hand };
         b.Click += (_, _) => onClick();
         return b;
     }
 
-    private static Button Pill(string text, string style, Func<Task> onClick)
+    private Button Pill(string text, string style, Func<Task> onClick)
     {
-        var b = new Button { Content = text, Style = Application.Current.TryFindResource(style) as Style, Cursor = Cursors.Hand };
+        var b = new Button { Content = text, Style = StyleOf(style), Cursor = Cursors.Hand };
         b.Click += async (_, _) =>
         {
             try { await onClick(); }
@@ -457,5 +506,21 @@ public sealed class DocumentsView : UserControl
         return b;
     }
 
-    private static Brush Brush(string key) => Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
+    // Through the tree: inside Archives in the Nouveau style the keys resolve to the Documents tokens; otherwise to the
+    // app's brushes, as before.
+    private Brush Brush(string key) => TryFindResource(key) as Brush ?? Brushes.Gray;
+
+    private Style? StyleOf(string key) => TryFindResource(key) as Style;
+
+    /// <summary>True inside a redesigned screen (« Style de l'app » = Nouveau).</summary>
+    private bool IsNew => TryFindResource("Rd.Page") is not null;
+
+    /// <summary>« Style de l'app » or « Thème » changed: the open screen is rebuilt in the new colours.</summary>
+    public async void Restyle()
+    {
+        _search.Style = StyleOf("DarkTextBoxStyle");
+        _category.Style = StyleOf("DarkComboBoxStyle");
+        _status.Foreground = Brush("TextMutedBrush");
+        if (IsVisible) await ShowAsync();
+    }
 }

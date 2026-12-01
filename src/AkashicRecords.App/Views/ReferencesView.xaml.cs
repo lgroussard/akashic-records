@@ -57,8 +57,9 @@ public partial class ReferencesView : UserControl
             var toggle = new ToggleButton
             {
                 Content = source, IsChecked = true, Margin = new Thickness(4, 0, 0, 0),
-                Style = (Style)FindResource("MiniToggleButtonStyle"),
             };
+            // Resolved live, so the section's Nouveau dictionary restyles it once the view is in the tree.
+            toggle.SetResourceReference(StyleProperty, "MiniToggleButtonStyle");
             toggle.Click += (_, _) =>
             {
                 if (toggle.IsChecked == true) _enabledSources.Add(source); else _enabledSources.Remove(source);
@@ -66,6 +67,8 @@ public partial class ReferencesView : UserControl
             };
             SourcesPanel.Children.Add(toggle);
         }
+        // The in-box hint, shown while the field is empty (TextBox has no placeholder).
+        SearchInput.TextChanged += (_, _) => SearchHint.Visibility = SearchInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Loaded += (_, _) => Refresh();
     }
 
@@ -125,7 +128,9 @@ public partial class ReferencesView : UserControl
         {
             Content = text, Margin = new Thickness(0, 0, 6, 4), Style = (Style)FindResource("ChipButtonStyle"),
         };
-        if (selected) chip.Background = (Brush)FindResource("AccentSoftBrush");
+        // Nouveau (References.xaml) has its own selected chip; Classique tints the plain one, as before.
+        if (selected && TryFindResource("Rd.Ref.ChipSelected") is Style selectedStyle) chip.Style = selectedStyle;
+        else if (selected) chip.Background = (Brush)FindResource("AccentSoftBrush");
         chip.Click += (_, _) => { select(); BuildBoardsBar(); ShowSaved(); };
         BoardsBar.Children.Add(chip);
     }
@@ -214,7 +219,7 @@ public partial class ReferencesView : UserControl
             var border = new Border
             {
                 Height = height, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 6),
-                Background = (Brush)FindResource("Surface2Brush"), ClipToBounds = true, Cursor = Cursors.Hand,
+                Background = TryFindResource("Rd.Ref.Placeholder") as Brush ?? (Brush)FindResource("Surface2Brush"), ClipToBounds = true, Cursor = Cursors.Hand,
                 Child = image,
             };
             border.Clip = new RectangleGeometry(new Rect(0, 0, columnWidth - 6, height), 8, 8);
@@ -257,6 +262,14 @@ public partial class ReferencesView : UserControl
     }
 
     // ---- Search ----
+
+    // « Chercher » (Nouveau): the same as Entrée in the field.
+    private void SearchButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var q = SearchInput.Text.Trim();
+        if (q.Length == 0) { BackToBoards(); return; }
+        StartSearch(q);
+    }
 
     private void SearchInput_OnKeyDown(object sender, KeyEventArgs e)
     {

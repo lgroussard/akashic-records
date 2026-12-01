@@ -12,7 +12,7 @@ namespace AkashicRecords.App.Views;
 /// Quotidien › Notes: quick notes, free text or a checklist ("[ ] item" / "[x] item" lines, same as the phone).
 /// Left, the notes (pinned first, then the latest changed) with a search; right, the open note, saved as you type.
 /// </summary>
-public sealed class NotesView : UserControl
+public sealed partial class NotesView : UserControl
 {
     private readonly QuickNoteRepository _repo = new(new SqliteConnectionFactory());
     private readonly TextBox _search = new() { Margin = new Thickness(0, 0, 0, 10) };
@@ -59,6 +59,7 @@ public sealed class NotesView : UserControl
         Grid.SetColumn(_editorHost, 1);
         root.Children.Add(leftBorder);
         root.Children.Add(_editorHost);
+        _classicRoot = root;
         Content = root;
 
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveOpen(); };
@@ -71,7 +72,9 @@ public sealed class NotesView : UserControl
     {
         SaveOpen();
         _notes = _repo.GetAll().ToList();
-        _open = _open is null ? _notes.FirstOrDefault() : _notes.FirstOrDefault(n => n.Id == _open.Id) ?? _notes.FirstOrDefault();
+        // Nouveau: the board alone until a note is opened; Classique opens the first one, as before.
+        _open = _isNew ? (_open is null ? null : _notes.FirstOrDefault(n => n.Id == _open.Id))
+            : _open is null ? _notes.FirstOrDefault() : _notes.FirstOrDefault(n => n.Id == _open.Id) ?? _notes.FirstOrDefault();
         RefreshList();
         ShowEditor();
     }
@@ -90,6 +93,11 @@ public sealed class NotesView : UserControl
 
     private void RefreshList()
     {
+        if (_isNew)
+        {
+            RefreshBoard();
+            return;
+        }
         _list.Children.Clear();
         var query = _search.Text.Trim();
         var shown = query.Length == 0 ? _notes : _notes.Where(n => n.Text.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -142,6 +150,11 @@ public sealed class NotesView : UserControl
 
     private void ShowEditor(bool focus = false)
     {
+        if (_isNew)
+        {
+            ShowBoardEditor(focus);
+            return;
+        }
         _editorHost.Children.Clear();
         if (_open is not { } note)
         {
@@ -154,37 +167,11 @@ public sealed class NotesView : UserControl
         }
 
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
-        bar.Children.Add(Pill(note.IsPinned ? "📌 Épinglée" : "Épingler", "SecondaryPillButtonStyle", () =>
-        {
-            note.IsPinned = !note.IsPinned;
-            Touch();
-            SaveOpen();
-            _notes = _repo.GetAll().ToList();
-            _open = _notes.FirstOrDefault(n => n.Id == note.Id);
-            RefreshList();
-            ShowEditor();
-        }));
-        var mode = Pill(note.IsChecklist ? "En texte" : "En liste", "SecondaryPillButtonStyle", () =>
-        {
-            note.Text = note.IsChecklist ? string.Join("\n", Lines(note).Select(Clean)) : string.Join("\n", Lines(note).Select(l => "[ ] " + l.Trim()));
-            note.IsChecklist = !note.IsChecklist;
-            Touch();
-            SaveOpen();
-            RefreshList();
-            ShowEditor();
-        });
+        bar.Children.Add(Pill(note.IsPinned ? "📌 Épinglée" : "Épingler", "SecondaryPillButtonStyle", () => TogglePin(note)));
+        var mode = Pill(note.IsChecklist ? "En texte" : "En liste", "SecondaryPillButtonStyle", () => ToggleChecklist(note));
         mode.Margin = new Thickness(8, 0, 0, 0);
         bar.Children.Add(mode);
-        var delete = Pill("Supprimer", "SecondaryPillButtonStyle", () =>
-        {
-            if (MessageBox.Show(Window.GetWindow(this), "Supprimer cette note ?", "Notes", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-            _repo.Delete(note.Id);
-            _dirty = false;
-            _notes.Remove(note);
-            _open = null;
-            RefreshList();
-            ShowEditor();
-        });
+        var delete = Pill("Supprimer", "SecondaryPillButtonStyle", () => DeleteNote(note));
         delete.Margin = new Thickness(8, 0, 0, 0);
         bar.Children.Add(delete);
 
@@ -193,6 +180,38 @@ public sealed class NotesView : UserControl
         panel.Children.Add(bar);
         panel.Children.Add(note.IsChecklist ? ChecklistEditor(note, focus) : TextEditor(note, focus));
         _editorHost.Children.Add(panel);
+    }
+
+    private void TogglePin(QuickNote note)
+    {
+        note.IsPinned = !note.IsPinned;
+        Touch();
+        SaveOpen();
+        _notes = _repo.GetAll().ToList();
+        _open = _notes.FirstOrDefault(n => n.Id == note.Id);
+        RefreshList();
+        ShowEditor();
+    }
+
+    private void ToggleChecklist(QuickNote note)
+    {
+        note.Text = note.IsChecklist ? string.Join("\n", Lines(note).Select(Clean)) : string.Join("\n", Lines(note).Select(l => "[ ] " + l.Trim()));
+        note.IsChecklist = !note.IsChecklist;
+        Touch();
+        SaveOpen();
+        RefreshList();
+        ShowEditor();
+    }
+
+    private void DeleteNote(QuickNote note)
+    {
+        if (MessageBox.Show(Window.GetWindow(this), "Supprimer cette note ?", "Notes", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        _repo.Delete(note.Id);
+        _dirty = false;
+        _notes.Remove(note);
+        _open = null;
+        RefreshList();
+        ShowEditor();
     }
 
     private FrameworkElement TextEditor(QuickNote note, bool focus)
@@ -317,12 +336,13 @@ public sealed class NotesView : UserControl
         RefreshList();
     }
 
-    private static Button Pill(string text, string style, Action onClick)
+    private Button Pill(string text, string style, Action onClick)
     {
-        var b = new Button { Content = text, Style = Application.Current.TryFindResource(style) as Style, Cursor = Cursors.Hand };
+        var b = new Button { Content = text, Style = TryFindResource(style) as Style, Cursor = Cursors.Hand };
         b.Click += (_, _) => onClick();
         return b;
     }
 
-    private static Brush Brush(string key) => Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
+    // Resolved from the view (Nouveau: the section's tokens behind the classic keys), else from the app, as before.
+    private Brush Brush(string key) => TryFindResource(key) as Brush ?? Brushes.Gray;
 }

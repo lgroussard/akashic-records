@@ -14,6 +14,14 @@ public sealed class AppConfig
 
     public const string ClassicAppStyle = "Classique";
 
+    // « Thème » of the Nouveau style on THIS computer (never synced): "Système" (follows Windows' light/dark setting for
+    // apps, the default), "Clair" or "Sombre". Classique is not concerned.
+    public string AppTheme { get; set; } = SystemAppTheme;
+
+    public const string SystemAppTheme = "Système";
+    public const string LightAppTheme = "Clair";
+    public const string DarkAppTheme = "Sombre";
+
     // Journaux sub-tab the user last had open (Personal/Recipes/Poetry/Artistic), so
     // reopening Journaux returns them there instead of defaulting to the personal diary.
     public string? JournauxActiveTab { get; set; }

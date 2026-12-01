@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 namespace AkashicRecords.App.Views;
 
-public partial class JournauxView : UserControl, ISearchNavigable, IRemembersViewState
+public partial class JournauxView : UserControl, ISearchNavigable, IRemembersViewState, Themes.IStyledSection
 {
     private interface ICanvasCommand
     {
@@ -99,7 +99,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     // a reopen that never tripped a section-save would keep replaying the stale poem.
     private readonly ConfigService _configService = new();
 
-    private static readonly SolidColorBrush NormalBorderBrush = new(Color.FromArgb(0x55, 0x3B, 0x82, 0xF6));
+    private static readonly SolidColorBrush ClassicElementBorderBrush = new(Color.FromArgb(0x55, 0x3B, 0x82, 0xF6));
     private static readonly SolidColorBrush PendingConnectBrush = Brushes.Gold;
 
     /// <summary>The tabs of the "Art" section; the others make up "Quotidien".</summary>
@@ -115,6 +115,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         InitializeComponent();
         if (AppPaths.InSlot) IntakeEntriesButton.Visibility = Visibility.Visible;
         _config = config;
+        _styler = new Themes.SectionStyler(StyleRoot, null, config);
         _art = art;
         var mine = art ? new[] { PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab } : new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab };
         var others = art ? new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab } : new[] { PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab };
@@ -332,20 +333,27 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     }
 
     // --- « Style de l'app » (Nouveau / Classique) ---
-    // The Recettes and Journal personnel screens resolve their styles and brushes with DynamicResource. In the Nouveau
-    // style the open section's dictionary (RedesignTheme) is merged into StyleRoot and its keys win; in Classique, or
-    // on any other tab, StyleRoot holds nothing and the app's classic resources apply, as before.
+    // Its redesigned tabs resolve their styles and brushes with DynamicResource. In the Nouveau
+    // style the open tab's dictionary (RedesignTheme, through SectionStyler) is merged into StyleRoot and its keys win;
+    // in Classique, or on a tab without a redesign, StyleRoot holds nothing and the app's classic resources apply.
 
     private bool IsNewStyle => Themes.RedesignTheme.IsNew(_config);
-    private Themes.RedesignTheme.Section? _appliedSection;
-    private readonly Dictionary<Themes.RedesignTheme.Section, ResourceDictionary> _themes = new();
 
-    /// <summary>The setting changed (Settings): restyles the open screen at once, nothing to reopen.</summary>
+    // One styler, its section switched with the open tab (each tab has its own personality).
+    private readonly Themes.SectionStyler _styler;
+
+    /// <summary>Every redesigned tab paints its own translucent page in Nouveau (MainWindow drops its backdrop).</summary>
+    public bool OwnsPage => _styler.Applied is not null;
+
+    /// <summary>« Style de l'app » or « Thème » changed (Settings, or Windows' light/dark with « Comme le système »):
+    /// restyles the open screen at once, nothing to reopen.</summary>
     public void ApplyAppStyle()
     {
         ApplyStyleDictionary();
         // The few parts built in code with a style-dependent shape.
         if (_activeTab == "Recipes") RefreshRecipesList();
+        if (_activeTab == "Poetry") RefreshBookshelf();
+        if (_activeTab == "References") ReferencesPane.Refresh();
         RenderEntryTags();
         RefreshEntryPhotos();
         RefreshCalendarChips();
@@ -354,27 +362,59 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private void ApplyStyleDictionary()
     {
         var isNew = IsNewStyle;
-        Themes.RedesignTheme.Section? section = !isNew ? null : _activeTab switch
+        // « Thème »: the section's light or dark colour set (README.md in Themes\Redesign).
+        _styler.Section = _activeTab switch
         {
             "Recipes" => Themes.RedesignTheme.Section.Recettes,
             "Personal" => Themes.RedesignTheme.Section.Journal,
+            "Notes" => Themes.RedesignTheme.Section.Notes,
+            "Poetry" => Themes.RedesignTheme.Section.Poesie,
+            "Artistic" => Themes.RedesignTheme.Section.ArchiveArt,
+            "References" => Themes.RedesignTheme.Section.References,
             _ => null,
         };
-        if (section != _appliedSection)
-        {
-            StyleRoot.Resources.MergedDictionaries.Clear();
-            if (section is { } s)
-            {
-                if (!_themes.TryGetValue(s, out var dictionary)) _themes[s] = dictionary = Themes.RedesignTheme.Create(s);
-                StyleRoot.Resources.MergedDictionaries.Add(dictionary);
-            }
-            _appliedSection = section;
-        }
+        _styler.Apply();
 
         // Journal: the calendar keeps its own height in Nouveau, so the month's count sits right under it.
         CalendarRow.Height = isNew ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         CalendarFillerRow.Height = isNew ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        RecolorCalendarDayTitles();
+        NotesPane.ApplyStyle(isNew);
+        ArrangePoetry(isNew);
+        SyncArtBoardLook(isNew);
         UpdateRecipeMode();
+    }
+
+    // A right-click menu is a popup and does not see StyleRoot's resources: it gets the open section's dictionary
+    // (its implicit ContextMenu / MenuItem styles, in the current theme) each time it opens; none in Classique.
+    private void FollowSectionTheme(ContextMenu menu) => _styler.Follow(menu);
+
+    // The native calendar paints its weekday initials (L M M J V S D) in a fixed dark grey, unreadable on a dark page:
+    // in Nouveau they take the section's muted ink; in Classique they keep the native colour, as before.
+    private Brush? _nativeDayTitleBrush;
+
+    private void RecolorCalendarDayTitles()
+    {
+        if (FindChildByName(EntryCalendar, "PART_MonthView") is not Grid monthView) return;
+        foreach (var title in monthView.Children.OfType<FrameworkElement>().Where(cell => Grid.GetRow(cell) == 0))
+        {
+            var text = title as TextBlock ?? FindVisualChild<TextBlock>(title);
+            if (text is null) continue;
+            _nativeDayTitleBrush ??= text.Foreground;
+            if (_styler.Applied is not null) text.SetResourceReference(TextBlock.ForegroundProperty, "Rd.InkMuted");
+            else text.Foreground = _nativeDayTitleBrush;
+        }
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T found) return found;
+            if (FindVisualChild<T>(child) is { } deeper) return deeper;
+        }
+        return null;
     }
 
     // Records the exact item the user is viewing so reopening Journaux returns them there,
@@ -682,6 +722,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         _isConnectMode = false;
         _pendingConnectFromId = null;
         DrawArrowButton.Content = "Tracer une flèche";
+        _artBoardLookNew = IsArtBoardNew;
 
         ElementCanvas.Children.Clear();
 
@@ -1030,6 +1071,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         var connectorBrush = (Brush)Application.Current.FindResource("Accent2Brush");
         var line = new Line { Stroke = connectorBrush, StrokeThickness = 2 };
         var arrowHead = new Polygon { Fill = connectorBrush };
+        if (IsArtBoardNew) ApplyArtThread(line, arrowHead);
 
         void DeleteThisConnector()
         {
@@ -1305,6 +1347,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             e.Handled = true;
         };
 
+        if (IsArtBoardNew) ApplyArtLook(element, border);
         return border;
     }
 
@@ -1558,6 +1601,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                     var el = FindChildByName(calendarItem, native) as FrameworkElement;
                     if (el is not null) el.Visibility = Visibility.Collapsed;
                 }
+                RecolorCalendarDayTitles();
             }
             catch (Exception ex)
             {
@@ -1826,6 +1870,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                 upscaleItem.Click += async (_, _) => await UpscaleAction.RequestAsync(image, "JournalPhoto", photo.Id);
                 menu.Items.Add(upscaleItem);
             }
+            FollowSectionTheme(menu);
             image.ContextMenu = menu;
 
             var deleteButton = new Button
@@ -2711,7 +2756,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             var countLabel = count == 0 ? "Vide" : count == 1 ? "1 poème" : $"{count} poèmes";
             var cover = new RecueilCoverItem(
                 r, r.Title, countLabel,
-                isUnclassified ? HatchedPatternBrush : CoverBrushFor(r.Id),
+                isUnclassified ? ShelfHatchBrush : CoverBrushFor(r.Id),
                 IsNewCard: false, isUnclassified);
 
             if (isUnclassified) unclassifiedCover = cover;
@@ -2722,7 +2767,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
         // The "+ Nouveau recueil" card sits last: poe3 draws it with the same hatch as the catch-all
         // cover and no dashed frame — the centred label alone marks it.
-        covers.Add(new RecueilCoverItem(null, "+ Nouveau recueil", "", HatchedPatternBrush, IsNewCard: true, IsUnclassified: false));
+        covers.Add(new RecueilCoverItem(null, "+ Nouveau recueil", "", ShelfHatchBrush, IsNewCard: true, IsUnclassified: false));
 
         // No shelf-wide count label: poe3 lets each cover carry its own state ("Vide", "3 poèmes") and
         // the header stays spare, so there is no count element to write to.
@@ -3155,6 +3200,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         _suppressRecueilPickerEvent = false;
         ApplyPoemFormatting(poem);
         RefreshPoemImage();
+        UpdatePoemMeta(poem);
 
         var isEnabled = poem is not null;
         foreach (var control in new Control[]
