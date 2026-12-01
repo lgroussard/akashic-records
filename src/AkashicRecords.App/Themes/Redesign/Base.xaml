@@ -1,0 +1,39 @@
+<!-- The redesigned look (« Style de l'app » = Nouveau), part 1 of 3: the SHARED BASE VALUES, identical in every
+     redesigned section (cohesion rules of the redesign brief, §3). Each section dictionary (Recettes.xaml,
+     Journal.xaml) merges this file and Styles.xaml, then adds its own colours and display font — its personality.
+     Nothing in the new screens hard-codes a colour or a font: everything goes through a key, so a later edit mode
+     can override any token by putting a resource with the same key in the section's dictionary. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Private.CoreLib">
+
+    <!-- Fonts: bundled OFL files (Fonts\*.ttf, built as Resource), each with a platform fallback. The display
+         family (Rd.Font.Display: Young Serif, Fraunces) is per section, in the section dictionaries. -->
+    <FontFamily x:Key="Rd.Font.Sans">pack://application:,,,/Fonts/#Inter, Segoe UI</FontFamily>
+
+    <!-- Shapes -->
+    <CornerRadius x:Key="Rd.Radius.Card">14</CornerRadius>
+    <CornerRadius x:Key="Rd.Radius.Pill">22</CornerRadius>
+    <CornerRadius x:Key="Rd.Radius.Field">8</CornerRadius>
+    <CornerRadius x:Key="Rd.Radius.Thumb">8</CornerRadius>
+
+    <!-- Sizes (px) -->
+    <sys:Double x:Key="Rd.Button.Height">44</sys:Double>
+    <sys:Double x:Key="Rd.IconButton.Size">32</sys:Double>
+    <sys:Double x:Key="Rd.Field.Height">34</sys:Double>
+    <sys:Double x:Key="Rd.Chip.FontSize">13</sys:Double>
+    <sys:Double x:Key="Rd.Body.FontSize">15</sys:Double>
+    <sys:Double x:Key="Rd.Label.FontSize">12</sys:Double>
+    <sys:Double x:Key="Rd.Tab.FontSize">14</sys:Double>
+    <sys:Double x:Key="Rd.Heading.FontSize">20</sys:Double>
+    <!-- The section title: same size on every redesigned screen. -->
+    <sys:Double x:Key="Rd.Title.FontSize">40</sys:Double>
+
+    <!-- Spacing, on the 8 grid -->
+    <Thickness x:Key="Rd.Space.Chip">12,5,12,5</Thickness>
+    <Thickness x:Key="Rd.Space.Button">20,0,20,0</Thickness>
+    <Thickness x:Key="Rd.Space.Card">24</Thickness>
+    <Thickness x:Key="Rd.Space.Field">10,0,10,0</Thickness>
+    <Thickness x:Key="Rd.Space.Tabs">24,0,24,0</Thickness>
+    <Thickness x:Key="Rd.Space.Tab">0,0,24,0</Thickness>
+</ResourceDictionary>
