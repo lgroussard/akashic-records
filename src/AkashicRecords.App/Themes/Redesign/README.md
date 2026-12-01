@@ -10,6 +10,8 @@ section is only a matter of swapping dictionaries.
 | --- | --- |
 | `Base.xaml` | Shared values, identical everywhere: Inter, radii, sizes, spacing (8 grid). |
 | `Styles.xaml` | Shared styles (buttons, chips, cards, fields, tick box, tabs, menus) built on tokens only. |
+| `Styles.Forms.xaml` | More shared styles (toggle chip, segmented switch, outlined button, overline, combo box) and more classic keys redefined (`DarkComboBoxStyle`, `SubTabStyle`). Merges `Base.xaml` + `Styles.xaml`: a section merges it alone. |
+| `Archives.Layout.xaml` | The Archives frame shared by its two personalities (`Photos`, `Documents`). |
 | `<Section>.xaml` | The section's layout styles and its tokens that do not change with the theme (display font, converters, sizes). Merges `Base.xaml` and `Styles.xaml`. |
 | `<Section>.Light.xaml` | The section's colour tokens in light. |
 | `<Section>.Dark.xaml` | The same keys, in dark. |
@@ -17,6 +19,13 @@ section is only a matter of swapping dictionaries.
 `RedesignTheme.Create(section, dark)` merges `<Section>.xaml` + the light or dark set; the view puts the
 result on its root. The theme comes from the « Thème » setting (`AppConfig.AppTheme`: Système / Clair / Sombre;
 Système follows Windows' app mode and switches live).
+
+## Translucent pages
+
+As the classic look, the redesigned screens let the desktop show through a little: `Base.xaml` holds `Rd.PageOpacity`
+(0.88) and `Rd.SurfaceOpacity` (0.96); `RedesignTheme.Create` applies them to the page brushes (`Rd.Page`, `Rd.PageAlt` and
+the full-area backgrounds listed in `PageKeys`) and to the surfaces (`SurfaceKeys`). A view that paints its own page says
+so with `IStyledSection.OwnsPage`; MainWindow then drops its dark section backdrop.
 
 ## Adding a section
 
@@ -26,9 +35,15 @@ Système follows Windows' app mode and switches live).
    `Rd.InkSoft`, `Rd.InkMuted`, `Rd.InkFaint`, `Rd.Accent`, `Rd.OnAccent`, `Rd.AccentText`, `Rd.ChipSelectedBg`,
    `Rd.Tint`, `Rd.TintStrong`, `Rd.TintInk`, `Rd.Shadow.Card`, `Rd.CardLine`) plus any of the section's own.
 2. Add one member, named like the files, to `RedesignTheme.Section`.
-3. Have the section's view merge `RedesignTheme.Create(section, RedesignTheme.IsDark(config))` into its root
-   when `RedesignTheme.IsNew(config)` (see `JournauxView.ApplyStyleDictionary`), and re-apply it when the
-   style or theme changes.
+3. Give the view an inner style root (a `Border` inside the UserControl: the UserControl's own Resources hold the
+   classic values of the keys and would win over a dictionary merged there) and a `Themes.SectionStyler` on it;
+   implement `Themes.IStyledSection` (`ApplyAppStyle` calls `SectionStyler.Apply()` and rebuilds what code draws;
+   `OwnsPage` returns `IsNew`). MainWindow calls it when « Style de l'app » or « Thème » changes. A screen whose tabs
+   have different personalities switches `SectionStyler.Section` (see `ArchivesView`). `JournauxView.ApplyStyleDictionary`
+   is the older, hand-written form of the same thing.
+4. Elements reach the keys with `DynamicResource`; code-built elements use `SetResourceReference` or
+   `StyleRoot.FindResource` (not the view's own `FindResource`, which starts above the style root). Blocks that move in
+   Nouveau can be placed by style (`Grid.Row` / `Grid.Column` setters, see `BudgetView`), so Classique keeps its order.
 
 ## Dark rule (unless the section's brief says otherwise)
 
