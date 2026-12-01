@@ -5,6 +5,8 @@
 #       base/hub-AAAA-MM-JJ.db, downloads-AAAA-MM-JJ.db   the databases, the last 7 days kept
 #       blobs/                                            every file of the catalogue (music, photos, books…)
 #       fichiers/                                         the user's own folder (~lgroussard/fichiers)
+#       cache/                                            the keyed cache stores, encrypted (see below)
+#       reglages/                                         hub.local.json, mail-state.json (no password)
 #       DERNIERE-SAUVEGARDE.txt                           when and what, readable from any computer
 #
 # The databases are copied with SQLite's online backup (consistent while the hub runs). The catalogue's files follow the
@@ -66,7 +68,7 @@ for db in hub downloads; do
 done
 # Only the last $KEEP days of each database.
 for db in hub downloads; do
-    ls -1 "$DEST/base/$db-"*.db 2>/dev/null | sort | head -n -"$KEEP" | xargs -r rm -f
+    { ls -1 "$DEST/base/$db-"*.db 2>/dev/null || true; } | sort | head -n -"$KEEP" | xargs -r rm -f
 done
 
 # Content-addressed blobs never change once written. The copy follows the hub: a file the hub removed for good
@@ -82,6 +84,44 @@ else
     rsync -rt --size-only --delete --exclude tmp/ "$DATA/blobs/" "$DEST/blobs/"
 fi
 [ -d "$USER_FILES" ] && rsync -rt "$USER_FILES/" "$DEST/fichiers/"
+
+# Keyed cache stores (ComputeCache.cs, DataDir/compute/models/.cache): already encrypted by the devices, the hub cannot
+# read them and neither can the disk. The copy follows the hub exactly (a store or object removed there leaves here
+# the next night), with the same brake as the blobs. Each store's index "i" is a live SQLite file: copied with the
+# online backup, never with rsync.
+CACHE="$DATA/compute/models/.cache"
+if [ -d "$CACHE" ]; then
+    mkdir -p "$DEST/cache"
+    here=$(find "$CACHE" -type f ! -path '*/t/*' | wc -l)
+    there=$(find "$DEST/cache" -type f | wc -l)
+    del=--delete
+    if [ "$there" -gt 20 ] && [ $((here * 2)) -lt "$there" ]; then
+        log "frein : le cache n'a que $here fichiers contre $there dans la copie, rien n'est retire de la copie"
+        del=
+    fi
+    rsync -rt $del --exclude '/*/i' --exclude '/*/i-wal' --exclude '/*/i-shm' --exclude '/*/t/' "$CACHE/" "$DEST/cache/"
+    for store in "$CACHE"/*/; do
+        store=${store%/}
+        [ -f "$store/i" ] || continue
+        id=${store##*/}
+        mkdir -p "$DEST/cache/$id"
+        sqlite3 "$store/i" ".backup '$DEST/cache/$id/i.part'"
+        mv -f "$DEST/cache/$id/i.part" "$DEST/cache/$id/i"
+    done
+    # rsync keeps what it was told to skip: a store gone from the hub still has its "i" here. Remove it too.
+    if [ -n "$del" ]; then
+        for copy in "$DEST/cache"/*/; do
+            copy=${copy%/}
+            [ -d "$CACHE/${copy##*/}" ] || rm -rf "$copy"
+        done
+    fi
+fi
+
+# The hub's own settings needed to rebuild it (GUIDE-REPRISE.md §6). Not mail.json: it holds the mailbox password.
+mkdir -p "$DEST/reglages"
+for f in /opt/akashic-hub/hub.local.json "$DATA/mail-state.json"; do
+    [ -f "$f" ] && cp -f "$f" "$DEST/reglages/"
+done
 
 blobs=$(find "$DEST/blobs" -type f | wc -l)
 size=$(du -sh "$DEST" | cut -f1)
