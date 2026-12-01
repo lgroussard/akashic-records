@@ -19,6 +19,9 @@ public static partial class RecipeReadModel
         RegexOptions.IgnoreCase)]
     private static partial Regex QuantityPattern();
 
+    [GeneratedRegex(@"^pour\s+\d+", RegexOptions.IgnoreCase)]
+    private static partial Regex ServingsPattern();
+
     // « 1. », « 2) », « - », « • » typed in front of a step: the page numbers the steps itself.
     [GeneratedRegex(@"^(?:\d+\s*[.)]|[-•*])\s*")]
     private static partial Regex StepPrefixPattern();
@@ -34,6 +37,8 @@ public static partial class RecipeReadModel
         {
             var line = raw.TrimStart('-', '•', '*', ' ');
             if (line.Length == 0) continue;
+            // « Pour 4 personnes » / « Pour 3 repas » is the portions, not an ingredient (the page shows them itself).
+            if (ServingsPattern().IsMatch(line)) continue;
             if (line.EndsWith(':')) { result.Add(new RecipeIngredientLine(string.Empty, line.TrimEnd(':').Trim(), true)); continue; }
             var match = QuantityPattern().Match(line);
             result.Add(match.Success
