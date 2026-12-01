@@ -17,7 +17,7 @@ public static class RedesignTheme
 {
     /// <summary>The redesigned sections. Each name is the stem of its three files: adding a section = its files + one
     /// member here.</summary>
-    public enum Section { Recettes, Journal, Calendrier, Collections, Photos, Documents, Budget }
+    public enum Section { Recettes, Journal, Calendrier, Collections, Photos, Documents, Budget, Musique }
 
     public const string Classic = AppConfig.ClassicAppStyle;
 
@@ -80,7 +80,7 @@ public static class RedesignTheme
     };
 
     // Brushes that fill whole areas of a screen (the page, its second tone, full-width bands) and the surfaces on it.
-    private static readonly string[] PageKeys = { "Rd.Page", "Rd.PageAlt", "Rd.Cal.TodayBg", "Rd.Coll.HeroBg" };
+    private static readonly string[] PageKeys = { "Rd.Page", "Rd.PageAlt", "Rd.Cal.TodayBg", "Rd.Coll.HeroBg", "Rd.Music.Bg", "Rd.Music.PillBg" };
     private static readonly string[] SurfaceKeys = { "Rd.Surface", "Rd.Field", "Rd.RuledPaper" };
 
     private static void Translucent(ResourceDictionary tokens, string[] keys, double opacity)

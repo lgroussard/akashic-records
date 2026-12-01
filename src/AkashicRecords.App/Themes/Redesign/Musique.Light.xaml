@@ -1,0 +1,41 @@
+<!-- MUSIQUE, colour tokens. Designed dark (a night club card: plum to black, pink for what plays): this set serves both
+     « Thème » = Clair and Sombre (Musique.Dark.xaml holds the same values; keep the two files equal). Layout in Musique.xaml. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="Rd.Page" Color="#FF1A0F18"/>
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FF120C12"/>
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FF1E1420"/>
+    <SolidColorBrush x:Key="Rd.Field" Color="#1FFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#33FFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#22FFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFE7C9DA"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FFC9B8CF"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FFA08AA0"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FFF07AB6"/>
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF1A0A14"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FFF58CC2"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#26FFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#1AFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#2EFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Selection" Color="#26FFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Hover" Color="#14FFFFFF"/>
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="0" ShadowDepth="0" Opacity="0" Color="#FF000000"/>
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#22FFFFFF"/>
+
+    <!-- The open window: plum at the top fading to near black; the closed pill: one dark fill. -->
+    <LinearGradientBrush x:Key="Rd.Music.Bg" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF3A1530" Offset="0"/>
+        <GradientStop Color="#FF0C0A0E" Offset="0.6"/>
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="Rd.Music.PillBg" Color="#FF121014"/>
+    <LinearGradientBrush x:Key="Rd.Music.CoverFallback" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#FFF0A35E" Offset="0"/>
+        <GradientStop Color="#FFE04F9A" Offset="0.5"/>
+        <GradientStop Color="#FF4A2A8A" Offset="1"/>
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="Rd.Music.PlayBg" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Music.PlayInk" Color="#FF3A1530"/>
+    <SolidColorBrush x:Key="Rd.Music.Track" Color="#FF4A3A50"/>
+</ResourceDictionary>

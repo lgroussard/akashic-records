@@ -74,12 +74,20 @@ public partial class MusicPlayerWindow : Window
     // Set only via ForceClose() when the app is genuinely exiting; otherwise closing hides the window.
     private bool _isExiting;
 
-    public MusicPlayerWindow()
+    public MusicPlayerWindow() : this(new AkashicRecords.Infrastructure.Configuration.ConfigService().Load())
+    {
+    }
+
+    public MusicPlayerWindow(AkashicRecords.Infrastructure.Configuration.AppConfig config)
     {
         InitializeComponent();
+        _styler = new Themes.SectionStyler(PlayerRoot, Themes.RedesignTheme.Section.Musique, config,
+            ("PlayerTitleInk", "Rd.Ink"), ("PlayerArtistInk", "Rd.InkSoft"), ("PlayerPlaceholderInk", "Rd.InkFaint"));
+        _styler.Apply();
 
         // Sensible starting size; the window is resizeable (grip) so the user controls it.
-        Width = SystemParameters.PrimaryScreenWidth / 5.0;
+        Width = _styler.IsNew ? NouveauWidth : SystemParameters.PrimaryScreenWidth / 5.0;
+        ApplyPlayerLayout();
 
         _scanner = new MusicLibraryScanner(_trackRepository);
         ClearStreamCache();
@@ -755,7 +763,7 @@ public partial class MusicPlayerWindow : Window
     };
 
     // Cover (or, for an artist — iTunes has no artist pictures — a round badge with the initial) + two lines.
-    private static FrameworkElement OnlineHeaderCard(string title, string subtitle, string? artwork, double size)
+    private FrameworkElement OnlineHeaderCard(string title, string subtitle, string? artwork, double size)
     {
         var grid = new Grid { Margin = new Thickness(0, 2, 0, 6) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -782,7 +790,7 @@ public partial class MusicPlayerWindow : Window
     }
 
     // iTunes cover from its URL; WPF downloads it in the background, the slot stays empty until then.
-    private static FrameworkElement OnlineCover(string? url, double size)
+    private FrameworkElement OnlineCover(string? url, double size)
     {
         var slot = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(4), Background = InputBg(), ClipToBounds = true };
         if (url is null) return slot;
@@ -896,7 +904,7 @@ public partial class MusicPlayerWindow : Window
     }
 
     // Search hits carry an iTunes cover (suggestions don't): shown left of the line.
-    private static FrameworkElement WithCover(FrameworkElement line, SimilarTrack similar, double size)
+    private FrameworkElement WithCover(FrameworkElement line, SimilarTrack similar, double size)
     {
         if (similar.Artwork is null) return line;
         var grid = new Grid { Margin = new Thickness(0, 0, 0, 3) };
@@ -1116,12 +1124,14 @@ public partial class MusicPlayerWindow : Window
         var expand = ExpandedPanel.Visibility != Visibility.Visible;
         ExpandedPanel.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
         ExpandButton.Content = expand ? "▴" : "▾";
+        ApplyPlayerLayout();
 
         if (expand)
         {
             // Manual sizing so the resize grip works; give it a reasonable height if collapsed-small.
             SizeToContent = SizeToContent.Manual;
-            if (double.IsNaN(Height) || Height < 320)
+            if (_styler.IsNew) Height = Math.Min(SystemParameters.WorkArea.Height * 0.85, NouveauOpenHeight);
+            else if (double.IsNaN(Height) || Height < 320)
                 Height = Math.Min(SystemParameters.WorkArea.Height * 0.6, 560);
         }
         else
@@ -1526,10 +1536,11 @@ public partial class MusicPlayerWindow : Window
 
     // --- Helpers -------------------------------------------------------------
 
-    private Style SmallButton() => (Style)FindResource("PlayerSmallButton");
-    private Style ChipButton() => (Style)FindResource("PlayerChipButton");
-    private static SolidColorBrush InputBg() => new(Color.FromRgb(0x2A, 0x2A, 0x45));
-    private static SolidColorBrush Accent() => new(Color.FromRgb(0x3B, 0x82, 0xF6));
+    private Style SmallButton() => (Style)PlayerRoot.FindResource("PlayerSmallButton");
+    private Style ChipButton() => (Style)PlayerRoot.FindResource("PlayerChipButton");
+    // The rows' fills: the classic navy and blue, or the Musique tokens in the Nouveau style.
+    private Brush InputBg() => _styler.Brush("Rd.Tint") ?? new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x45));
+    private Brush Accent() => _styler.Brush("Rd.Accent") ?? new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6));
 
     private static string FormatTime(double seconds)
     {

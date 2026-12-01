@@ -81,7 +81,11 @@ public partial class MainWindow : Window
 
         // « Thème » = Comme le système: the open redesigned screen follows Windows switching between light and dark.
         Themes.RedesignTheme.WatchSystemTheme();
-        Themes.RedesignTheme.SystemThemeChanged += () => { if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle(); };
+        Themes.RedesignTheme.SystemThemeChanged += () =>
+        {
+            if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle();
+            _musicPlayer?.ApplyAppStyle();
+        };
         Themes.RedesignTheme.PageOwnershipChanged += UpdateSectionBackdrop;
     }
 
@@ -877,7 +881,7 @@ public partial class MainWindow : Window
     // Positioned bottom-right of the primary screen once it has measured itself.
     private MusicPlayerWindow CreateMusicPlayer()
     {
-        var player = new MusicPlayerWindow();
+        var player = new MusicPlayerWindow(_config);
         player.Loaded += (_, _) =>
         {
             player.Left = SystemParameters.PrimaryScreenWidth - player.ActualWidth - 24;
@@ -940,6 +944,7 @@ public partial class MainWindow : Window
             _settingsView.AppStyleChanged += () =>
             {
                 if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle();
+                _musicPlayer?.ApplyAppStyle();
                 UpdateSectionBackdrop();
             };
             _settingsView.ProfileSlotRequested += RestartInto;

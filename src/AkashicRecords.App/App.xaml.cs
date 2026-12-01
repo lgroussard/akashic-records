@@ -195,11 +195,13 @@ public partial class App : Application
                 Top = 0
             };
             player.Show();
-            // Open the expand panel so the library rows (and the ∞ chain buttons) are visible.
-            player.ExpandedPanel.Visibility = Visibility.Visible;
-            player.ExpandButton.Content = "▴";
-            player.SizeToContent = SizeToContent.Manual;
-            player.Height = 560;
+            // Open the expand panel so the library rows (and the ∞ chain buttons) are visible; « Musique:Pill » keeps it
+            // closed (the compact bar, a pill in the Nouveau style).
+            if (subTab != "Pill")
+            {
+                player.ExpandForCapture();
+                if (Themes.RedesignTheme.IsNew(new ConfigService().Load()) is false) player.Height = 560;
+            }
             var playerSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
             playerSettle.Tick += (_, _) =>
             {
