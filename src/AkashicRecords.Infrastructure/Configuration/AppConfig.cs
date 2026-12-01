@@ -8,6 +8,12 @@ public sealed class AppConfig
     // the phone keeps its own list.
     public List<string> DisabledModules { get; set; } = new();
 
+    // « Style de l'app » on THIS computer (never synced): "Nouveau" (the redesigned Recettes and Journal personnel,
+    // the default) or "Classique" (the screens as they were). Only those two sections differ for now.
+    public string AppStyle { get; set; } = "Nouveau";
+
+    public const string ClassicAppStyle = "Classique";
+
     // Journaux sub-tab the user last had open (Personal/Recipes/Poetry/Artistic), so
     // reopening Journaux returns them there instead of defaulting to the personal diary.
     public string? JournauxActiveTab { get; set; }

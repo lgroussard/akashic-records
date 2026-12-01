@@ -41,6 +41,10 @@ public partial class App : Application
         {
             // Skip base.OnStartup so StartupUri (the normal window) is never navigated to.
             Headless = true;
+            // `--style classic|new` forces « Style de l'app » for this capture only (config.json untouched).
+            var styleIdx = Array.IndexOf(e.Args, "--style");
+            if (styleIdx >= 0 && styleIdx + 1 < e.Args.Length)
+                StyleOverride = e.Args[styleIdx + 1].Equals("classic", StringComparison.OrdinalIgnoreCase) ? AppConfig.ClassicAppStyle : "Nouveau";
             RunScreenshot(e.Args[idx + 1], e.Args[idx + 2]);
             return;
         }
@@ -107,6 +111,9 @@ public partial class App : Application
 
     /// <summary>True for a capture run: background work that talks to the outside (the sync) stays off.</summary>
     public static bool Headless { get; private set; }
+
+    /// <summary>A capture's forced « Style de l'app » (--style), or null to follow the config.</summary>
+    public static string? StyleOverride { get; private set; }
 
     private const string SingleInstanceName = @"Local\AkashicRecords.App.SingleInstance";
 
