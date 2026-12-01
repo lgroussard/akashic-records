@@ -94,6 +94,8 @@ public static class PdfStatementReader
             foreach (var kv in yearCounts) if (kv.Value > best) { best = kv.Value; year = kv.Key; }
 
             var rows = BuildRows(cells, 3.0);
+            var check = ReadBankFigures(rows);
+            var cardDetails = CardDetails(rows);
             var parsed = new List<ParsedRow>();
             int skipped = 0;
 
@@ -124,15 +126,23 @@ public static class PdfStatementReader
                 var dm = DateCellRegex.Match(Clean(dateCells[0].T));
                 int d1 = int.Parse(dm.Groups[1].Value, CultureInfo.InvariantCulture);
                 int m1 = int.Parse(dm.Groups[2].Value, CultureInfo.InvariantCulture);
-                var date = BuildDate(d1, m1, year);
+                // The statement period (opening → closing balance dates) pins the year exactly, also for
+                // a December→January statement; the modal-token year is only the fallback.
+                var date = check?.PeriodEnd is { } end ? DateInPeriod(d1, m1, end) : BuildDate(d1, m1, year);
 
                 bool isCredit = creditCells.Count == 1;
                 decimal magnitude = BandMagnitude(r.Cells, isCredit ? 480 : 400, isCredit ? 560 : 470);
 
-                var label = string.Join(" ", r.Cells
-                        .Where(c => c.X >= 60 && c.X < 400 && !IsNotice(c.T))
-                        .Select(c => Clean(c.T)))
-                    .Replace("  ", " ").Trim();
+                var labelCells = r.Cells.Where(c => c.X >= 60 && c.X < 400 && !IsNotice(c.T)).ToList();
+                var label = string.Join(" ", labelCells.Select(c => Clean(c.T))).Replace("  ", " ").Trim();
+                // A card payment's header line only says "FACTURE(S) CARTE 4974XXXXXXXX1655"; the shop is
+                // on the line below. Slot it in before the trailing value date (X≈320).
+                if (cardDetails.TryGetValue(r, out var shop))
+                {
+                    var head = string.Join(" ", labelCells.Where(c => c.X < 300).Select(c => Clean(c.T)));
+                    var tail = string.Join(" ", labelCells.Where(c => c.X >= 300).Select(c => Clean(c.T)));
+                    label = (head + " " + shop + " " + tail).Replace("  ", " ").Trim();
+                }
 
                 // A label of only digits/separators is the footer or a mis-grouped row, not a movement.
                 if (label.Length < 3 || System.Text.RegularExpressions.Regex.IsMatch(label, @"^[\d.,\ ]+$"))
@@ -147,7 +157,7 @@ public static class PdfStatementReader
 
             parsed.Sort((a, b) => a.Date.CompareTo(b.Date));
             return new StatementParseResult(true, null, parsed, "pdf",
-                "date (dd.MM)", "libelle", "montant (debit X400-470 | credit X480-560)", null, null, false, skipped);
+                "date (dd.MM)", "libelle", "montant (debit X400-470 | credit X480-560)", null, null, false, skipped, check);
         }
         catch (Exception ex)
         {
@@ -157,6 +167,118 @@ public static class PdfStatementReader
 
     private static StatementParseResult Fail(string err, string sourceName)
         => new(false, err, [], "pdf", null, null, null, null, null, false, 0);
+
+    // ---- the bank's own figures: "SOLDE CREDITEUR AU 15.08.2026" (opening/closing) + "TOTAL DES OPERATIONS"
+
+    private static readonly System.Text.RegularExpressions.Regex BalanceRow =
+        new(@"SOLDE (CREDITEUR|DEBITEUR) AU (\d{2})\.(\d{2})\.(\d{4})", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex TotalRow =
+        new(@"TOTAL DES OPERATIONS", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    // Reads what the bank itself printed, so the import can be proven complete instead of trusted.
+    // Figures sit in the same Débit/Crédit bands as the movements. Anything unreadable stays null and
+    // the check then reports "not verifiable" rather than a false pass.
+    private static StatementBankFigures? ReadBankFigures(List<Row> rows)
+    {
+        var balances = new List<(DateTime Date, decimal Value)>();
+        decimal? totalDebit = null, totalCredit = null;
+        foreach (var r in rows)
+        {
+            var joined = string.Join(" ", r.Cells.Select(c => Clean(c.T)));
+            var bm = BalanceRow.Match(joined);
+            if (bm.Success)
+            {
+                int d = int.Parse(bm.Groups[2].Value, CultureInfo.InvariantCulture);
+                int m = int.Parse(bm.Groups[3].Value, CultureInfo.InvariantCulture);
+                int y = int.Parse(bm.Groups[4].Value, CultureInfo.InvariantCulture);
+                if (m is < 1 or > 12 || d < 1 || d > DateTime.DaysInMonth(y, m)) continue;
+                var credit = BandMagnitude(r.Cells, 480, 560);
+                var debit = BandMagnitude(r.Cells, 400, 470);
+                var value = bm.Groups[1].Value == "DEBITEUR" ? -(debit != 0 ? debit : credit) : (credit != 0 ? credit : debit);
+                balances.Add((new DateTime(y, m, d), value));
+                continue;
+            }
+            if (TotalRow.IsMatch(joined))
+            {
+                totalDebit = BandMagnitude(r.Cells, 400, 470);
+                totalCredit = BandMagnitude(r.Cells, 480, 560);
+            }
+        }
+        if (balances.Count == 0 && totalDebit is null) return null;
+        balances.Sort((a, b) => a.Date.CompareTo(b.Date));
+        var hasPeriod = balances.Count >= 2 && balances[0].Date < balances[^1].Date;
+        return new StatementBankFigures(
+            totalDebit, totalCredit,
+            hasPeriod ? balances[0].Date : null, hasPeriod ? balances[0].Value : null,
+            hasPeriod ? balances[^1].Date : null, hasPeriod ? balances[^1].Value : null);
+    }
+
+    // dd.MM inside a statement that closes on `end`: the year of `end`, or the year before for the
+    // December rows of a statement closing in January. A few days of slack covers value dates.
+    private static DateTime DateInPeriod(int d, int m, DateTime end)
+    {
+        var date = BuildDate(d, m, end.Year);
+        return date > end.AddDays(7) ? BuildDate(d, m, end.Year - 1) : date;
+    }
+
+    // ---- card payments: the shop name lives on the line under "FACTURE(S) CARTE 4974XXXXXXXX1655"
+
+    private static readonly System.Text.RegularExpressions.Regex ShopLine =
+        new(@"^DU \d{6} \S", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    // A movement and its detail lines are drawn in ONE text run, one line (~10.6pt) under the other;
+    // rows of other runs can sit at the very same Y, so the run — not the Y — says what belongs to
+    // what. For each card-payment header, take the "DU ddmmyy SHOP" line right under it, plus a short
+    // wrapped tail ("…NANTERRE C" + "EDE", "…VITRY SUR" + "SEI"). Country/amount lines ("FRA 2,50EUR")
+    // and anything after a gap are left out.
+    private static Dictionary<Row, string> CardDetails(List<Row> rows)
+    {
+        var result = new Dictionary<Row, string>();
+        foreach (var run in rows.GroupBy(r => r.Run))
+        {
+            Row? anchor = null;
+            StringBuilder? shop = null;
+            double lastY = 0;
+            foreach (var r in run.OrderByDescending(r => r.Y))
+            {
+                var text = string.Join(" ", r.Cells.Where(c => c.X >= 60 && c.X < 400).Select(c => Clean(c.T))).Trim();
+                var dated = r.Cells.Any(c => c.X < 60 && DateCellRegex.IsMatch(Clean(c.T)));
+                if (dated)
+                {
+                    Keep(anchor, shop, result);
+                    anchor = text.StartsWith("FACTURE(S) CARTE", StringComparison.Ordinal) ? r : null;
+                    shop = null;
+                    lastY = r.Y;
+                    continue;
+                }
+                if (anchor is null) continue;
+                var gap = lastY - r.Y;
+                lastY = r.Y;
+                var stop = gap <= 0 || gap > 12.5;
+                if (!stop && shop is null && ShopLine.IsMatch(text)) { shop = new StringBuilder(text); continue; }
+                if (!stop && shop is not null && text.Length is > 0 and <= 12 && !text.Contains(' ')
+                    && text.All(ch => ch is >= 'A' and <= 'Z' || ch == '-') && text != "NOTPROVIDED")
+                {
+                    // The detail line holds 36 characters: a full line was cut mid-word ("NANTERRE C" +
+                    // "EDE"), a shorter one wrapped at a space ("VITRY SUR" + "SEI").
+                    if (shop.Length < 36) shop.Append(' ');
+                    shop.Append(text);
+                    continue;
+                }
+                Keep(anchor, shop, result);
+                anchor = null;
+                shop = null;
+            }
+            Keep(anchor, shop, result);
+        }
+        return result;
+
+        static void Keep(Row? anchor, StringBuilder? shop, Dictionary<Row, string> into)
+        {
+            if (anchor is not null && shop is not null) into[anchor] = shop.ToString();
+        }
+    }
 
     // Reconstructs one column's figure from the (possibly split) cells inside its X band. A large
     // amount is emitted as separate fragments — "2" then "150,78" for 2 150,78 — so every pure-number

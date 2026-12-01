@@ -133,6 +133,96 @@ public sealed class BudgetTransactionRepository
         return assignments.Count;
     }
 
+    // The same decision as CategorizeAll, for one label, without touching the database: what category
+    // the rules WOULD give it. The re-import uses it to tell an automatic category from a manual one.
+    public static Func<string, decimal, int?> Classifier(
+        IReadOnlyList<(string Keyword, int CategoryId, bool? Gate)> userRules,
+        IReadOnlyList<(string Keyword, int CategoryId, bool? Gate)> systemRules)
+    {
+        var user = Prepare(userRules);
+        var system = Prepare(systemRules);
+        return (label, amount) =>
+        {
+            var fold = LabelMatcher.Fold(label);
+            return BestMatch(fold, amount, user) ?? BestMatch(fold, amount, system);
+        };
+    }
+
+    // Imported (non-manual) rows dated inside a statement period (start exclusive, end inclusive) — the
+    // rows a verified re-import of that statement owns. Typed-by-hand rows are never in this set.
+    public IReadOnlyList<ExistingStatementRow> GetImportedInPeriod(DateTime startExclusive, DateTime endInclusive)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT Id, Date, Label, Amount, CategoryId, ExternalId FROM BudgetTransaction " +
+            "WHERE Source <> 'manuel' AND Date > $start AND Date <= $end ORDER BY Date, Id;";
+        command.Parameters.AddWithValue("$start", startExclusive.ToString("yyyy-MM-dd"));
+        command.Parameters.AddWithValue("$end", endInclusive.ToString("yyyy-MM-dd"));
+        var results = new List<ExistingStatementRow>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            results.Add(new ExistingStatementRow(
+                reader.GetInt32(0), DateTime.Parse(reader.GetString(1)), reader.GetString(2),
+                MoneyText.Parse(reader.GetString(3)), reader.IsDBNull(4) ? null : reader.GetInt32(4),
+                reader.IsDBNull(5) ? null : reader.GetString(5)));
+        return results;
+    }
+
+    // Applies a re-import plan atomically: either the period ends up equal to the statement, or nothing
+    // changed (a crash mid-way can never leave half a statement).
+    public void ApplyReimport(StatementReimportPlan plan, string source, DateTime importedAt)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var transaction = connection.BeginTransaction();
+
+        using (var update = connection.CreateCommand())
+        {
+            update.Transaction = transaction;
+            update.CommandText = "UPDATE BudgetTransaction SET Label = $label, ExternalId = $ext, CategoryId = $cat, Source = $source WHERE Id = $id;";
+            var label = update.Parameters.AddWithValue("$label", "");
+            var ext = update.Parameters.AddWithValue("$ext", "");
+            var cat = update.Parameters.AddWithValue("$cat", DBNull.Value);
+            update.Parameters.AddWithValue("$source", source);
+            var id = update.Parameters.AddWithValue("$id", 0);
+            foreach (var u in plan.Updates)
+            {
+                label.Value = u.Label; ext.Value = u.ExternalId; cat.Value = (object?)u.CategoryId ?? DBNull.Value; id.Value = u.Id;
+                update.ExecuteNonQuery();
+            }
+        }
+
+        using (var insert = connection.CreateCommand())
+        {
+            insert.Transaction = transaction;
+            insert.CommandText =
+                "INSERT INTO BudgetTransaction (Date, Label, Amount, CategoryId, Source, ExternalId, ImportedAt) " +
+                "VALUES ($date, $label, $amount, NULL, $source, $ext, $imported);";
+            var date = insert.Parameters.AddWithValue("$date", "");
+            var label = insert.Parameters.AddWithValue("$label", "");
+            var amount = insert.Parameters.AddWithValue("$amount", "");
+            insert.Parameters.AddWithValue("$source", source);
+            var ext = insert.Parameters.AddWithValue("$ext", "");
+            insert.Parameters.AddWithValue("$imported", importedAt.ToString("O"));
+            foreach (var n in plan.Inserts)
+            {
+                date.Value = n.Row.Date.ToString("yyyy-MM-dd"); label.Value = n.Row.Label;
+                amount.Value = MoneyText.Format(n.Row.Amount); ext.Value = n.ExternalId;
+                insert.ExecuteNonQuery();
+            }
+        }
+
+        using (var delete = connection.CreateCommand())
+        {
+            delete.Transaction = transaction;
+            delete.CommandText = "DELETE FROM BudgetTransaction WHERE Id = $id AND Source <> 'manuel';";
+            var id = delete.Parameters.AddWithValue("$id", 0);
+            foreach (var d in plan.Deletes) { id.Value = d; delete.ExecuteNonQuery(); }
+        }
+
+        transaction.Commit();
+    }
+
     // Drops empty-folded keywords and pre-folds the survivors once (matching runs per row).
     private static List<(string Fold, int CategoryId, bool? Gate)> Prepare(
         IReadOnlyList<(string Keyword, int CategoryId, bool? Gate)> rules)

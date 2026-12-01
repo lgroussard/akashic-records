@@ -294,6 +294,13 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     // so a manual choice or a user-defined rule always wins. Returns how many rows newly got a category.
     private int ApplyDefaultClassification()
     {
+        var (user, system) = BuildClassificationRules();
+        return _txnRepo.CategorizeAll(user, system);
+    }
+
+    // The two rule tiers the classifier runs on (creating any seed category on first use).
+    private (List<(string, int, bool?)> User, List<(string, int, bool?)> System) BuildClassificationRules()
+    {
         var cats = _catRepo.GetAll().ToList();
         var nextSort = cats.Count == 0 ? 0 : cats.Max(c => c.SortOrder) + 1;
         var system = new List<(string, int, bool?)>();
@@ -316,7 +323,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var user = new List<(string, int, bool?)>();
         foreach (var rule in _ruleRepo.GetAll())
             user.Add((rule.Keyword, rule.CategoryId, null));
-        return _txnRepo.CategorizeAll(user, system);
+        return (user, system);
     }
 
     private void AutoClassifyButton_OnClick(object sender, RoutedEventArgs e)
@@ -475,22 +482,36 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         }
 
         var source = Path.GetFileName(dialog.FileName);
-        int added = 0, dupes = 0;
-        // Two real operations can share date, label and amount (two tickets the same day): within one
-        // statement the 2nd, 3rd… get a rank in their identity, so only a re-import counts as a duplicate.
-        var seen = new Dictionary<string, int>();
-        foreach (var row in parse.Rows)
+        var check = StatementCheck.Of(parse);
+        var incoming = StatementReimport.WithIds(parse.Rows);
+        string outcome;
+        if (check.Status == StatementCheckStatus.Verified
+            && parse.BankFigures is { PeriodStart: { } start, PeriodEnd: { } end })
         {
-            var ext = StatementImporter.ExternalIdOf(row);
-            var rank = seen[ext] = seen.GetValueOrDefault(ext) + 1;
-            if (rank > 1) ext += "|#" + rank.ToString(CultureInfo.InvariantCulture);
-            if (_txnRepo.ExistsByExternalId(ext)) { dupes++; continue; }
-            _txnRepo.Add(new BudgetTransaction
+            // Proven complete against the bank's own totals: the statement becomes the truth for its
+            // period — leftovers of an older, worse read are relabelled or removed, not kept beside it.
+            var (user, system) = BuildClassificationRules();
+            var plan = StatementReimport.Plan(incoming, _txnRepo.GetImportedInPeriod(start, end),
+                BudgetTransactionRepository.Classifier(user, system));
+            _txnRepo.ApplyReimport(plan, source, DateTime.Now);
+            outcome = $"{plan.Inserts.Count} opération(s) ajoutée(s), {plan.Updates.Count} corrigée(s), "
+                    + $"{plan.Deletes.Count} en trop retirée(s), {plan.Unchanged} déjà à jour";
+        }
+        else
+        {
+            // Not provable (CSV, or a read that disagrees with the bank): only ever add, never remove.
+            int added = 0, dupes = 0;
+            foreach (var n in incoming)
             {
-                Date = row.Date, Label = row.Label, Amount = row.Amount,
-                Source = source, ExternalId = ext, ImportedAt = DateTime.Now
-            });
-            added++;
+                if (_txnRepo.ExistsByExternalId(n.ExternalId)) { dupes++; continue; }
+                _txnRepo.Add(new BudgetTransaction
+                {
+                    Date = n.Row.Date, Label = n.Row.Label, Amount = n.Row.Amount,
+                    Source = source, ExternalId = n.ExternalId, ImportedAt = DateTime.Now
+                });
+                added++;
+            }
+            outcome = $"{added} opération(s) importée(s), {dupes} doublon(s) ignoré(s)";
         }
 
         // Classify the fresh rows in one managed pass: the user's own rules first (higher tier), then the
@@ -508,7 +529,13 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
                 parse.AmountIsInCents ? "montants en centimes (÷100)" : null
             }.Where(s => s is not null));
 
-        ShowImportStatus($"{added} opération(s) importée(s), {dupes} doublon(s) ignoré(s) — {cols}", isError: false);
+        var verdict = check.Status switch
+        {
+            StatementCheckStatus.Verified => "✓ " + check.Summary,
+            StatementCheckStatus.Mismatch => "⚠ " + check.Summary,
+            _ => check.Summary,
+        };
+        ShowImportStatus($"{outcome} — {verdict} — {cols}", isError: check.Status == StatementCheckStatus.Mismatch);
         RefreshAll();
     }
 
