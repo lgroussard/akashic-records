@@ -116,5 +116,8 @@ public static class AkashicCatalog
         new("CrosswordGame", "CrosswordGame") { MatchColumns = ["CreatedAt"] },
         new("ShoppingItem", "ShoppingItem") { MatchColumns = ["CreatedAt"] },
         new("QuickNote", "QuickNote") { MatchColumns = ["CreatedAt"] },
+
+        // ---- Profile slot only (empty elsewhere): the styles of the Qwen image engine; their files are media\styles\...
+        new("Style", "Style") { MatchColumns = ["CreatedAt"] },
     ];
 }

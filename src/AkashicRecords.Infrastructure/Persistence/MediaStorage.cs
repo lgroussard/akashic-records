@@ -57,6 +57,9 @@ public sealed class MediaStorage
     // Photo archive images, per the spec's proposed media/archive folder layout.
     public string ImportArchivePhoto(string sourceFilePath) => Import(sourceFilePath, "archive");
 
+    // Style files (profile slot): streamed in encrypted, large files included.
+    public string ImportStyleFile(string sourceFilePath) => Import(sourceFilePath, "styles");
+
     // Per-track cover images for the music library (mp3 metadata isn't read, so covers are user-set).
     public string ImportMusicCover(string sourceFilePath) => Import(sourceFilePath, "musiccovers");
 
