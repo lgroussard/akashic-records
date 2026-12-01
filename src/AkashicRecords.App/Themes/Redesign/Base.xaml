@@ -19,6 +19,10 @@
     <!-- Cards have no border (shadow at most); a dark colour set turns this to 1 and draws Rd.CardLine instead. -->
     <Thickness x:Key="Rd.Card.BorderThickness">0</Thickness>
 
+    <!-- The page lets the desktop show through a little, as the classic look did (Akashic as an overlay): page and
+         full-area backgrounds take this opacity; cards and fields stay nearly opaque (0.96) so text stays readable. -->
+    <sys:Double x:Key="Rd.PageOpacity">0.88</sys:Double>
+
     <!-- Sizes (px) -->
     <sys:Double x:Key="Rd.Button.Height">44</sys:Double>
     <sys:Double x:Key="Rd.IconButton.Size">32</sys:Double>

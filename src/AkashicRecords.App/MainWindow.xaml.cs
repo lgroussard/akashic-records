@@ -81,7 +81,7 @@ public partial class MainWindow : Window
 
         // « Thème » = Comme le système: the open redesigned screen follows Windows switching between light and dark.
         Themes.RedesignTheme.WatchSystemTheme();
-        Themes.RedesignTheme.SystemThemeChanged += () => { if (SectionContent.Content is JournauxView journaux) journaux.ApplyAppStyle(); };
+        Themes.RedesignTheme.SystemThemeChanged += () => { if (SectionContent.Content is Themes.IRedesignedView view) view.ApplyAppStyle(); };
     }
 
     // Screenshot-mode ctor: opens the window headless (no tray/hotkey integration), so the
@@ -936,7 +936,7 @@ public partial class MainWindow : Window
             _settingsView = new Views.SettingsView(_config, _configService);
             _settingsView.MusicSaveWidgetToggled += _ => UpdateSaveWidget();
             _settingsView.ModulesChanged += OnModulesChanged;
-            _settingsView.AppStyleChanged += () => { if (SectionContent.Content is JournauxView journaux) journaux.ApplyAppStyle(); };
+            _settingsView.AppStyleChanged += () => { if (SectionContent.Content is Themes.IRedesignedView view) view.ApplyAppStyle(); };
             _settingsView.ProfileSlotRequested += RestartInto;
             _settingsView.Show();
             return;

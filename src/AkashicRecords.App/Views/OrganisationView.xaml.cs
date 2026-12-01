@@ -10,8 +10,11 @@ using AkashicRecords.Infrastructure.Persistence;
 
 namespace AkashicRecords.App.Views;
 
-public partial class OrganisationView : UserControl, ISearchNavigable, IRemembersViewState
+public partial class OrganisationView : UserControl, ISearchNavigable, IRemembersViewState, Themes.IRedesignedView
 {
+    /// <summary>A step drawn as a stop on the road Depuis → Vers (Nouveau): 2 done, 1 the current one, 0 ahead.</summary>
+    private sealed record StepStop(string Text, int State);
+
     // Display-only wrappers so list items carry their db Id plus pre-computed progress/status text.
     private sealed record ProjectListItem(int Id, string Title, string StatusLabel, string SubText, double ProgressPercent);
     private sealed record TransitionListItem(int Id, string Title, int ProgressPercent, string ProgressText, bool ShowOnDesktop)
@@ -59,10 +62,103 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     {
         InitializeComponent();
         _config = config;
+        _classicTransitionBlocks = TransitionDetailStack.Children.Cast<UIElement>().ToList();
+        ApplyStyleDictionary();
         // RestoreActiveItem already refreshes the active sub-tab; the inactive one is refreshed
         // lazily on first switch (SubTab_OnClick) so it never auto-selects and clobbers the config.
         Loaded += (_, _) => RestoreActiveItem();
         Loaded += (_, _) => ApplyPendingSearchResult();
+    }
+
+    // --- « Style de l'app » (Nouveau / Classique) ---
+    // The screen resolves its styles and brushes with DynamicResource. In the Nouveau style Organisation's dictionary
+    // (RedesignTheme) is merged into StyleRoot and its keys win; in Classique StyleRoot holds nothing and the classic
+    // values of UserControl.Resources / the app apply, as before.
+
+    private readonly List<UIElement> _classicTransitionBlocks;
+    private bool? _appliedDark;
+
+    /// <summary>« Style de l'app » or « Thème » changed: restyles the open screen at once.</summary>
+    public void ApplyAppStyle()
+    {
+        ApplyStyleDictionary();
+        if (_selectedTransition is not null) RefreshSteps();
+        UpdateProjectDeadlineLabel();
+    }
+
+    private void ApplyStyleDictionary()
+    {
+        var isNew = Themes.RedesignTheme.IsNew(_config);
+        bool? dark = isNew ? Themes.RedesignTheme.IsDark(_config) : null;
+        if (dark != _appliedDark)
+        {
+            StyleRoot.Resources.MergedDictionaries.Clear();
+            if (dark is { } d) StyleRoot.Resources.MergedDictionaries.Add(Themes.RedesignTheme.Create(Themes.RedesignTheme.Section.Organisation, d));
+            _appliedDark = dark;
+        }
+
+        // Shapes the styles cannot reach: column widths, and the transition's lower half in two columns.
+        ProjectListColumn.Width = TransitionListColumn.Width = new GridLength(isNew ? 260 : 320);
+        // Nouveau: the open item stretches up to a comfortable reading width, from the list.
+        ProjetsRoot.ColumnDefinitions[1].MaxWidth = TransitionsRoot.ColumnDefinitions[1].MaxWidth = isNew ? 1240 : double.PositiveInfinity;
+        ProjectTitleColumn.Width = isNew ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        FromColumn.Width = ToColumn.Width = isNew ? new GridLength(170) : new GridLength(1, GridUnitType.Star);
+        RoadColumn.Width = isNew ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        FromToGrid.Margin = isNew ? new Thickness(0) : new Thickness(0, 0, 0, 18);
+        ArrangeTransitionDetail(isNew);
+    }
+
+    // Nouveau: steps on the left; resources, notes and the desktop reminder on the right (the mockup's two columns).
+    // Classique: every block back in TransitionDetailStack, in its original order.
+    private void ArrangeTransitionDetail(bool isNew)
+    {
+        UIElement[] left = { TransitionStepsHead, StepList, AddStepRow };
+        UIElement[] right = { TransitionResourcesLabel, TransitionResourcesInput, TransitionNotesLabel, TransitionNotesInput, ReminderCard };
+        var inColumns = TransitionColumns.Visibility == Visibility.Visible;
+        if (isNew == inColumns) return;
+
+        foreach (var block in left.Concat(right)) Detach(block);
+        if (isNew)
+        {
+            foreach (var block in left) TransitionLeftColumn.Children.Add(block);
+            foreach (var block in right) TransitionRightColumn.Children.Add(block);
+            TransitionColumns.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            TransitionColumns.Visibility = Visibility.Collapsed;
+            TransitionDetailStack.Children.Clear();
+            foreach (var block in _classicTransitionBlocks) TransitionDetailStack.Children.Add(block);
+        }
+
+        static void Detach(UIElement element)
+        {
+            if (VisualTreeHelper.GetParent(element) is Panel parent) parent.Children.Remove(element);
+        }
+    }
+
+    // The sub-tabs heading the list in Nouveau act as the classic segmented ones.
+    private void SideProjetsTab_OnClick(object sender, RoutedEventArgs e)
+    {
+        // Each list keeps its own tab ticked: undo the toggle the click made.
+        if (sender is ToggleButton own) own.IsChecked = !own.IsChecked;
+        SubTab_OnClick(ProjetsTab, e);
+    }
+
+    private void SideTransitionsTab_OnClick(object sender, RoutedEventArgs e)
+    {
+        // Each list keeps its own tab ticked: undo the toggle the click made.
+        if (sender is ToggleButton own) own.IsChecked = !own.IsChecked;
+        SubTab_OnClick(TransitionsTab, e);
+    }
+
+    // « échéance 1er mars » after the project's title (Nouveau).
+    private void UpdateProjectDeadlineLabel()
+    {
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
+        ProjectDeadlineLabel.Text = ProjectDeadlineInput.SelectedDate is { } d
+            ? "échéance " + (d.Day == 1 ? "1er" : d.Day.ToString()) + " " + d.ToString("MMMM", culture) + (d.Year != DateTime.Today.Year ? " " + d.Year : "")
+            : "";
     }
 
     // --- Global search deep-link (ISearchNavigable) ---
@@ -405,11 +501,9 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
 
     // The free "Echeance a definir" watermark element was dropped: the DatePicker carries its own
     // "Selectionner une date" placeholder, so keeping a second label produced an overprinted jumble. With the
-    // control gone this is a no-op, retained at its call sites (load, date-change, clear) so those paths stay
-    // intact; nothing else reads the removed element.
-    private void UpdateDeadlineWatermark()
-    {
-    }
+    // control gone it only refreshes the Nouveau « échéance … » after the title, at its call sites (load,
+    // date-change, clear).
+    private void UpdateDeadlineWatermark() => UpdateProjectDeadlineLabel();
 
     private void DeleteProjectButton_OnClick(object sender, RoutedEventArgs e)
     {
@@ -636,6 +730,16 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         var done = steps.Count(s => s.IsDone);
         TransitionProgressBar.Value = steps.Count == 0 ? 0 : 100.0 * done / steps.Count;
         TransitionProgressText.Text = steps.Count == 0 ? "Aucune étape" : $"{done}/{steps.Count} étapes";
+
+        // Nouveau: the steps as stops on the road, filled up to the current one (the first not done).
+        var current = steps.ToList().FindIndex(s => !s.IsDone);
+        StepStops.ItemsSource = steps.Select((s, i) => new StepStop(s.Text, s.IsDone ? 2 : i == current ? 1 : 0)).ToList();
+        var reached = steps.Count == 0 ? 0 : current < 0 ? 1.0 : (current + 0.5) / steps.Count;
+        RoadDoneColumn.Width = new GridLength(reached, GridUnitType.Star);
+        RoadLeftColumn.Width = new GridLength(1 - reached, GridUnitType.Star);
+        CurrentStepHeader.Text = steps.Count == 0 ? "ÉTAPES"
+            : current < 0 ? "ÉTAPES · TOUTES FAITES"
+            : "ÉTAPE EN COURS · " + steps[current].Text.ToUpper(System.Globalization.CultureInfo.GetCultureInfo("fr-FR"));
     }
 
     private void AddStepButton_OnClick(object sender, RoutedEventArgs e)
