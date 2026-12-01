@@ -348,6 +348,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         ApplyStyleDictionary();
         // The few parts built in code with a style-dependent shape.
         if (_activeTab == "Recipes") RefreshRecipesList();
+        if (_activeTab == "Poetry") RefreshBookshelf();
         RenderEntryTags();
         RefreshEntryPhotos();
         RefreshCalendarChips();
@@ -361,6 +362,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             "Recipes" => Themes.RedesignTheme.Section.Recettes,
             "Personal" => Themes.RedesignTheme.Section.Journal,
             "Notes" => Themes.RedesignTheme.Section.Notes,
+            "Poetry" => Themes.RedesignTheme.Section.Poesie,
             _ => null,
         };
         // « Thème »: the section's light or dark colour set (README.md in Themes\Redesign).
@@ -383,6 +385,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         CalendarFillerRow.Height = isNew ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
         RecolorCalendarDayTitles();
         NotesPane.ApplyStyle(isNew);
+        ArrangePoetry(isNew);
         UpdateRecipeMode();
     }
 
@@ -2758,7 +2761,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             var countLabel = count == 0 ? "Vide" : count == 1 ? "1 poème" : $"{count} poèmes";
             var cover = new RecueilCoverItem(
                 r, r.Title, countLabel,
-                isUnclassified ? HatchedPatternBrush : CoverBrushFor(r.Id),
+                isUnclassified ? ShelfHatchBrush : CoverBrushFor(r.Id),
                 IsNewCard: false, isUnclassified);
 
             if (isUnclassified) unclassifiedCover = cover;
@@ -2769,7 +2772,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
         // The "+ Nouveau recueil" card sits last: poe3 draws it with the same hatch as the catch-all
         // cover and no dashed frame — the centred label alone marks it.
-        covers.Add(new RecueilCoverItem(null, "+ Nouveau recueil", "", HatchedPatternBrush, IsNewCard: true, IsUnclassified: false));
+        covers.Add(new RecueilCoverItem(null, "+ Nouveau recueil", "", ShelfHatchBrush, IsNewCard: true, IsUnclassified: false));
 
         // No shelf-wide count label: poe3 lets each cover carry its own state ("Vide", "3 poèmes") and
         // the header stays spare, so there is no count element to write to.
@@ -3202,6 +3205,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         _suppressRecueilPickerEvent = false;
         ApplyPoemFormatting(poem);
         RefreshPoemImage();
+        UpdatePoemMeta(poem);
 
         var isEnabled = poem is not null;
         foreach (var control in new Control[]
