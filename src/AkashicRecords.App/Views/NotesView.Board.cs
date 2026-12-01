@@ -208,7 +208,8 @@ public sealed partial class NotesView
             var done = t.StartsWith("[x]", StringComparison.OrdinalIgnoreCase);
             var box = new CheckBox { IsChecked = done, Content = Clean(line), ToolTip = done ? "Décocher" : "Cocher" };
             box.SetResourceReference(StyleProperty, "Rd.Notes.PaperCheck");
-            var lineIndex = lines.IndexOf(line);
+            // By position, not by text: two identical items each tick their own line.
+            var lineIndex = index + lines.Count - body.Count;
             box.Click += (_, e) =>
             {
                 e.Handled = true;
