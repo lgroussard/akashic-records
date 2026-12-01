@@ -37,8 +37,14 @@ import kotlinx.coroutines.withContext
 /** In place of a recipe id: open the shopping list (the « Courses » widget). */
 internal const val OPEN_SHOPPING = Int.MAX_VALUE // positive: Launch keeps only ids > 0
 
+// « Style de l'app »: Nouveau = RecipesNew.kt, Classique = the screens below, unchanged.
 @Composable
 internal fun RecipesJournal(db: AkashicDatabase, initialOpen: Int? = null) {
+    if (com.akashicrecords.style.isNewLook()) RecipesJournalNew(db, initialOpen) else RecipesJournalClassic(db, initialOpen)
+}
+
+@Composable
+private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     val scope = rememberCoroutineScope()
     var recipes by remember { mutableStateOf<List<Recipe>>(emptyList()) }
     var search by remember { mutableStateOf("") }

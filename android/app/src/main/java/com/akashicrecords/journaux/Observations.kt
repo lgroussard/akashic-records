@@ -63,13 +63,20 @@ internal suspend fun ownerOf(db: AkashicDatabase, o: Observation): ObservationOw
     }
 }
 
-// The observations of one item, subject + text, nothing editable. Takes no room when the item has none.
+// The observations of one item, read once (also drawn by the redesigned screens, in their own look).
 @Composable
-internal fun ObservationsBlock(db: AkashicDatabase, kind: String, ownerId: Int, modifier: Modifier = Modifier) {
+internal fun rememberObservations(db: AkashicDatabase, kind: String, ownerId: Int): List<Observation> {
     var observations by remember(kind, ownerId) { mutableStateOf<List<Observation>>(emptyList()) }
     LaunchedEffect(kind, ownerId) {
         observations = withContext(Dispatchers.IO) { db.observationDao().forOwner(kind, ownerId) }
     }
+    return observations
+}
+
+// The observations of one item, subject + text, nothing editable. Takes no room when the item has none.
+@Composable
+internal fun ObservationsBlock(db: AkashicDatabase, kind: String, ownerId: Int, modifier: Modifier = Modifier) {
+    val observations = rememberObservations(db, kind, ownerId)
     if (observations.isEmpty()) return
     Column(modifier.fillMaxWidth()) {
         Text("OBSERVATIONS", fontSize = 11.sp, color = Palette.TextFaint, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
