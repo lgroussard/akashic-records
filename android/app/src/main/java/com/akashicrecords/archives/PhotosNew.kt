@@ -1,0 +1,210 @@
+package com.akashicrecords.archives
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import com.akashicrecords.data.AkashicDatabase
+import com.akashicrecords.data.Photo
+import com.akashicrecords.data.PhotoAlbum
+import com.akashicrecords.journaux.datePart
+import com.akashicrecords.media.MediaFiles
+import com.akashicrecords.media.Videos
+import com.akashicrecords.music.rememberOnline
+import com.akashicrecords.style.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+// Archives › Photos in the new look (« Style de l'app » = Nouveau; Classique = PhotosTabClassic in PhotosScreen.kt):
+// a darkroom. The title with « + Ajouter », the albums as chips (Toutes, ★ Favoris, each album, « Importer… » in a
+// profile slot), the status line (keep the album offline, free the phone, why photos are hidden), « Il y a un an »
+// when a photo was taken around this day last year, then the grid edge to edge. Opening a photo shows the same
+// viewer as Classique (swipe, zoom/pan, keep, ×4, edit, ★, delete). Same data and the same writes.
+
+@Composable
+internal fun PhotosTabNew(db: AkashicDatabase) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var photos by remember { mutableStateOf<List<Photo>>(emptyList()) }
+    var albums by remember { mutableStateOf<List<PhotoAlbum>>(emptyList()) }
+    var filter by remember { mutableStateOf(ALL) }
+    var viewing by remember { mutableStateOf<Pair<List<Photo>, Int>?>(null) }
+    var version by remember { mutableStateOf(0) }
+    var state by remember { mutableStateOf(HubPhotos.State(emptyMap(), emptySet(), emptySet())) }
+    var here by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var releasing by remember { mutableStateOf<List<Photo>?>(null) }
+    var intake by remember { mutableStateOf(false) }
+    val online = rememberOnline()
+
+    LaunchedEffect(version) {
+        withContext(Dispatchers.IO) {
+            photos = db.photoDao().getAll().sortedByDescending { it.TakenDate ?: it.ImportedAt }
+            albums = db.photoAlbumDao().getAll()
+            state = HubPhotos.load(db)
+            here = photos.filter { HubPhotos.isHere(context, it) }.map { it.Id }.toSet()
+        }
+    }
+    val visible = if (online || com.akashicrecords.slot.ProfileSlot.active) photos else photos.filter { it.Id in here }
+    val shown = when (filter) {
+        ALL -> visible
+        FAVORITES -> visible.filter { it.IsFavorite }
+        else -> visible.filter { it.AlbumId == filter }
+    }
+    val albumNames = albums.associate { it.Id to it.Name }
+    val currentAlbum = albums.firstOrNull { it.Id == filter }
+    // « Il y a un an »: the photos taken within three days of this day, last year.
+    val yearAgo = remember(visible) {
+        val target = LocalDate.now().minusYears(1)
+        visible.filter { p -> p.TakenDate?.let(::datePart)?.let { kotlin.math.abs(ChronoUnit.DAYS.between(target, it)) <= 3 } == true }
+    }
+    val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            withContext(Dispatchers.IO) { uris.forEach { uri -> importArchivePhoto(context, db, uri, filter.takeIf { it >= 0 }) } }
+            version++
+        }
+    }
+
+    viewing?.let { (list, start) ->
+        Viewer(db, list, start, state, albumNames, onChanged = { version++ }, onClose = { viewing = null })
+        return
+    }
+    if (intake) {
+        com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Photos) { moved -> intake = false; if (moved > 0) version++ }
+        return
+    }
+    releasing?.let { list ->
+        val bytes = remember(list) { list.sumOf { MediaFiles.resolve(context, it.ImagePath)?.length() ?: 0L } }
+        val mb = if (bytes >= 1024L * 1024 * 1024) "%.1f Go".format(bytes / (1024.0 * 1024 * 1024)) else "%.1f Mo".format(bytes / (1024.0 * 1024))
+        AlertDialog(
+            onDismissRequest = { releasing = null },
+            title = { Text("Libérer l'espace") },
+            text = { Text("${list.size} photo(s) non gardées sont stockées sur ce téléphone (environ $mb). Elles seront retirées du téléphone mais restent sur le serveur : tu les verras toujours en ligne.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    releasing = null
+                    scope.launch { withContext(Dispatchers.IO) { HubPhotos.release(context, list) }; version++ }
+                }) { Text("Retirer du téléphone") }
+            },
+            dismissButton = { TextButton(onClick = { releasing = null }) { Text("Annuler") } },
+        )
+    }
+
+    ProvideSectionStyle(PhotosStyles) {
+        val s = LocalSectionStyle.current
+        val g = s.base.grid
+        val small = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted)
+        val releasable = remember(photos, here, state, albums) { HubPhotos.releasable(context, photos.filter { it.Id in here }, albumNames, state) }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(110.dp),
+            contentPadding = PaddingValues(start = 3.dp, end = 3.dp, bottom = g * 3),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.fillMaxSize().background(s.page),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = s.pageInsetStart - 3.dp, end = s.pageInsetStart - g - 3.dp, top = s.base.titleTop),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SectionTitle("Photos", Modifier.weight(1f))
+                        TextAction("+ Ajouter", { add.launch(arrayOf("image/*", "video/*")) }, size = s.base.chipText)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(start = s.pageInsetStart - 3.dp, end = s.pageInsetStart - 3.dp, top = g, bottom = g),
+                        horizontalArrangement = Arrangement.spacedBy(g),
+                    ) {
+                        PillChip("Toutes · ${visible.size}", selected = filter == ALL, onClick = { filter = ALL })
+                        PillChip("★ Favoris", selected = filter == FAVORITES, onClick = { filter = FAVORITES })
+                        albums.forEach { a -> PillChip(a.Name, selected = filter == a.Id, onClick = { filter = a.Id }) }
+                        if (com.akashicrecords.slot.ProfileSlot.active) PillChip("Importer…", onClick = { intake = true })
+                    }
+                    // One line under the chips: keeping the open album, freeing the phone, or why some photos are hidden.
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = s.pageInsetStart - 3.dp, end = s.pageInsetStart - g - 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        when {
+                            currentAlbum != null -> {
+                                val kept = currentAlbum.Name in state.keptAlbums
+                                Text(if (kept) "Album gardé hors ligne" else "Album visible en ligne", style = small, modifier = Modifier.weight(1f))
+                                TextAction(if (kept) "Ne plus garder" else "⤓ Garder l'album", {
+                                    scope.launch { withContext(Dispatchers.IO) { HubPhotos.setAlbumKept(context, db, currentAlbum.Name, !kept) }; version++ }
+                                }, size = s.base.chipText)
+                            }
+                            !online && photos.size > visible.size ->
+                                Text("Hors ligne : seules les photos gardées s'affichent (${photos.size - visible.size} sur le serveur).", style = small, modifier = Modifier.padding(vertical = g))
+                            releasable.isNotEmpty() -> {
+                                Text("${releasable.size} photo(s) non gardées sur le téléphone", style = small, modifier = Modifier.weight(1f))
+                                TextAction("Libérer l'espace", { releasing = releasable }, size = s.base.chipText)
+                            }
+                        }
+                    }
+                    if (filter == ALL && yearAgo.isNotEmpty()) {
+                        YearAgo(yearAgo.first(), state, here) { viewing = yearAgo to 0 }
+                    }
+                    if (shown.isEmpty()) {
+                        Text(
+                            if (photos.isEmpty()) "Aucune photo. Touche « + Ajouter » pour en ajouter depuis le téléphone, ou importe celles du PC (Plus → Réglages)."
+                            else if (!online && visible.isEmpty()) "Hors ligne, et aucune photo gardée sur ce téléphone. Ouvre une photo en ligne et touche ⤓ pour la garder."
+                            else "Rien ici.",
+                            style = s.bodyText(s.inkMuted),
+                            modifier = Modifier.padding(horizontal = s.pageInsetStart - 3.dp, vertical = g * 2),
+                        )
+                    }
+                    Spacer(Modifier.height(g / 2))
+                }
+            }
+            items(shown.size, key = { shown[it].Id }) { i ->
+                val p = shown[i]
+                Box(Modifier.aspectRatio(1f).background(s.card).clickable { viewing = shown to i }) {
+                    val isHere = p.Id in here
+                    Thumb(p, state.hashes[HubPhotos.key(p)], isHere, Modifier.fillMaxSize())
+                    val mark = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.onPhoto.copy(alpha = 0.9f))
+                    if (Videos.isVideo(p.ImagePath)) Text("▶", style = mark.copy(fontSize = s.base.headingSize), modifier = Modifier.align(Alignment.Center))
+                    if (p.IsFavorite) Text("★", style = mark.copy(color = s.mark), modifier = Modifier.align(Alignment.TopEnd).padding(g / 2))
+                    if (!isHere) Text("☁", style = mark.copy(fontSize = s.base.smallSize), modifier = Modifier.align(Alignment.BottomStart).padding(g / 2))
+                }
+            }
+        }
+    }
+}
+
+/** The banner « Il y a un an »: a photo of this day last year, its date-line in italics over the darkened foot. */
+@Composable
+private fun YearAgo(p: Photo, state: HubPhotos.State, here: Set<Int>, onOpen: () -> Unit) {
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    Box(
+        Modifier.padding(horizontal = s.pageInsetStart - 3.dp, vertical = g).fillMaxWidth().height(g * 15)
+            .clip(s.cardShape).background(s.card).clickable(onClick = onOpen),
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        Thumb(p, state.hashes[HubPhotos.key(p)], p.Id in here, Modifier.fillMaxSize())
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to s.page.copy(alpha = 0.75f))))
+        Text("Il y a un an", style = s.displayText(s.base.headingSize * 1.1f, italic = true, color = s.onPhoto), modifier = Modifier.padding(start = g * 1.75f, bottom = g * 1.5f))
+    }
+}
