@@ -1,0 +1,25 @@
+<!-- PHOTOS, colour tokens in LIGHT (« Thème » = Clair): the darkroom by day — warm paper, brown ink, the amber deepened to read on it (AA). Same keys as Photos.Dark.xaml. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="Rd.Page" Color="#FFF8F3EC"/>
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FFF1EADF"/>
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FFFFFCF8"/>
+    <SolidColorBrush x:Key="Rd.Field" Color="#FFEFE6DA"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FFE0D4C3"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#FFE6DCCE"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FF2B2118"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FF5E4D3C"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF7F6E5A"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF9C8B77"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FFB05E17"/>
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FFA65812"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FF2B2118"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#FFEFE6D9"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FFE6DACA"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FF4A3B2C"/>
+    <SolidColorBrush x:Key="Rd.Selection" Color="#FFEDE2D3"/>
+    <SolidColorBrush x:Key="Rd.Hover" Color="#FFF3ECE2"/>
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="18" ShadowDepth="2" Direction="270" Opacity="0.08" Color="#FF5A3824"/>
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#00000000"/>
+</ResourceDictionary>

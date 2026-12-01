@@ -15,7 +15,7 @@ using Microsoft.Win32;
 
 namespace AkashicRecords.App.Views;
 
-public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersViewState
+public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersViewState, Themes.IStyledSection
 {
     private const double ThumbnailSize = 150;
     private const int ThumbnailDecodeWidth = 200;
@@ -82,6 +82,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     {
         InitializeComponent();
         _config = config;
+        _styler = new Themes.SectionStyler(StyleRoot, Themes.RedesignTheme.Section.Photos, config, ("ArchTitleInk", "Rd.Ink"));
         if (AppPaths.InSlot) IntakePhotosButton.Visibility = Visibility.Visible;
 
         _slideshowTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -91,6 +92,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         Loaded += (_, _) =>
         {
             RestoreActiveItem();
+            ApplySectionStyle();
             BuildAlbumList();
             RefreshGrid();
         };
@@ -152,6 +154,8 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         PhotosTab.IsChecked = clicked == PhotosTab;
         FamilialeTab.IsChecked = clicked == FamilialeTab;
         DocumentsTab.IsChecked = clicked == DocumentsTab;
+        // The tab's colours first (Nouveau): Documents builds its screen as soon as it is shown.
+        ApplySectionStyle();
 
         PhotosRoot.Visibility = tab == "Photos" ? Visibility.Visible : Visibility.Collapsed;
         FamilialeRoot.Visibility = tab == "Familiale" ? Visibility.Visible : Visibility.Collapsed;
@@ -274,9 +278,13 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         _selected.IntersectWith(_filteredPhotos.Select(p => p.Id));
 
         ThumbnailPanel.Children.Clear();
-        foreach (var photo in _filteredPhotos)
+        if (_styler.IsNew) RenderPhotoGroups();
+        else
         {
-            ThumbnailPanel.Children.Add(CreateThumbnail(photo));
+            foreach (var photo in _filteredPhotos)
+            {
+                ThumbnailPanel.Children.Add(CreateThumbnail(photo));
+            }
         }
 
         // A blank white slab reads as a broken view; name the reason instead (empty album, no favorites,
@@ -289,9 +297,9 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
                 : "Importez vos souvenirs pour les retrouver ici.";
     }
 
-    private Button CreateThumbnail(Photo photo)
+    private Button CreateThumbnail(Photo photo, double size = ThumbnailSize)
     {
-        var content = new Grid { Width = ThumbnailSize, Height = ThumbnailSize };
+        var content = new Grid { Width = size, Height = size };
         var image = new Image { Stretch = Stretch.UniformToFill };
         content.Children.Add(image);
         var fullPath = MediaStorage.ResolveFullPath(photo.ImagePath);
@@ -350,6 +358,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             Cursor = Cursors.Hand,
             ToolTip = "Clic : ouvrir · Ctrl+clic : sélectionner · glisser sur un album pour l'y ranger",
         };
+        if (_styler.IsNew) StyleTile(button);
         ShowSelected(button, photo.Id);
 
         // Ctrl+click picks; a drag (of the picked ones, or of this one) goes onto an album of the sidebar.
@@ -384,6 +393,14 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     private void ShowSelected(Button button, int id)
     {
         var on = _selected.Contains(id);
+        if (_styler.IsNew)
+        {
+            // Nouveau: tiles touch, no frame; a picked one takes the accent.
+            if (on) button.SetResourceReference(BorderBrushProperty, "Rd.Accent");
+            else button.BorderBrush = Brushes.Transparent;
+            button.BorderThickness = new Thickness(on ? 3 : 0);
+            return;
+        }
         button.BorderBrush = on ? (Brush)FindResource("AccentBrush") : BorderStrong;
         button.BorderThickness = new Thickness(on ? 3 : 1);
     }
@@ -407,7 +424,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             if (at >= 0)
             {
                 content.Children.RemoveAt(at);
-                content.Children.Insert(at, Placeholder(photo, ThumbnailSize));
+                content.Children.Insert(at, Placeholder(photo, content.Width));
             }
             return;
         }
@@ -540,6 +557,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
 
     private ToggleButton BuildAlbumRow(string title, int count, int? albumId)
     {
+        if (_styler.IsNew) return BuildFolderRow(title, count, albumId);
         var swatch = new Border
         {
             Width = 26,

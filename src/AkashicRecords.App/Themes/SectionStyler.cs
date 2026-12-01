@@ -25,9 +25,10 @@ public interface IStyledSection
 public sealed class SectionStyler
 {
     private readonly FrameworkElement _root;
-    private readonly RedesignTheme.Section _section;
+    private RedesignTheme.Section _section;
+    private bool _stale;
     private readonly AppConfig _config;
-    private readonly Dictionary<bool, ResourceDictionary> _built = new();
+    private readonly Dictionary<(RedesignTheme.Section, bool), ResourceDictionary> _built = new();
     private readonly (string Key, string Token)[] _aliases;
     private bool? _appliedDark;
 
@@ -41,6 +42,19 @@ public sealed class SectionStyler
         _aliases = aliases;
     }
 
+    /// <summary>The section whose dictionary goes on the root (a screen with tabs of different personalities switches it,
+    /// then calls <see cref="Apply"/>).</summary>
+    public RedesignTheme.Section Section
+    {
+        get => _section;
+        set
+        {
+            if (value == _section) return;
+            _section = value;
+            _stale = true;
+        }
+    }
+
     /// <summary>True in the Nouveau style.</summary>
     public bool IsNew => RedesignTheme.IsNew(_config);
 
@@ -51,14 +65,15 @@ public sealed class SectionStyler
     public bool Apply()
     {
         bool? want = IsNew ? RedesignTheme.IsDark(_config) : null;
-        if (want == _appliedDark) return false;
+        if (want == _appliedDark && !(_stale && want is not null)) return false;
+        _stale = false;
         _root.Resources.MergedDictionaries.Clear();
         Applied = null;
         if (want is { } dark)
         {
-            if (!_built.TryGetValue(dark, out var dictionary))
+            if (!_built.TryGetValue((_section, dark), out var dictionary))
             {
-                _built[dark] = dictionary = RedesignTheme.Create(_section, dark);
+                _built[(_section, dark)] = dictionary = RedesignTheme.Create(_section, dark);
                 foreach (var (key, token) in _aliases) dictionary[key] = dictionary[token];
             }
             _root.Resources.MergedDictionaries.Add(dictionary);
