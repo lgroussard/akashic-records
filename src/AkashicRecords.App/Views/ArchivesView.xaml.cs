@@ -547,6 +547,13 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             var count = allPhotos.Count(p => p.AlbumId == album.Id);
             var row = BuildAlbumRow(album.Name, count, album.Id);
             row.IsChecked = _albumFilterId == album.Id && !_favoritesOnly;
+            if (AppPaths.InSlot)
+            {
+                var albumId = album.Id;
+                var item = new MenuItem { Header = "Importer un dossier…" };
+                item.Click += (_, _) => ImportFolderIntoAlbum(albumId);
+                row.ContextMenu = new ContextMenu { Items = { item } };
+            }
             AlbumList.Children.Add(row);
         }
     }
