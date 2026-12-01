@@ -1,0 +1,194 @@
+package com.akashicrecords.collections
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.akashicrecords.data.AkashicDatabase
+import com.akashicrecords.data.Artwork
+import com.akashicrecords.data.WatchlistItem
+import com.akashicrecords.journaux.nowIso
+import com.akashicrecords.media.LocalImage
+import com.akashicrecords.media.MediaFiles
+import com.akashicrecords.style.*
+import com.akashicrecords.widgets.pickOfDay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val TIER_NAMES = listOf("S", "A", "B", "C", "D")
+
+// Collections in the new look (« Style de l'app » = Nouveau; Classique = CollectionGrid in CollectionsScreen.kt and
+// the chips in MainActivity): a cinema at night. The categories as chips, then — for films and animated films,
+// when « À voir » has something — « Ce soir »: the pick of the day from that list as a large poster (« Autre chose »
+// moves to the next pick, as the widget's ↻), and the following picks under « À voir ensuite ». Then the works as
+// shelves, one per tier, scrolling sideways. A tap on a work opens its fiche (the same page as Classique); « + »
+// next to the title adds a work (in the layout, never over the covers).
+
+@Composable
+fun CollectionsNew(
+    db: AkashicDatabase,
+    categories: List<Pair<String, Int>>,
+    category: Int,
+    onCategory: (Int) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf<Int?>(null) }
+    var works by remember { mutableStateOf<List<Artwork>>(emptyList()) }
+    var watch by remember { mutableStateOf<List<WatchlistItem>>(emptyList()) }
+    var shift by remember { mutableStateOf(0) }
+    var version by remember { mutableStateOf(0) }
+    LaunchedEffect(version, open, category) {
+        if (open == null) withContext(Dispatchers.IO) {
+            works = db.artworkDao().getAll().filter { it.Category == category }
+            // « À voir » holds films (0) and animated films (1), the same ordinals as these two categories.
+            watch = if (category <= 1) runCatching { db.watchlistItemDao().getAll() }.getOrDefault(emptyList()).filter { it.Category == category } else emptyList()
+        }
+    }
+
+    open?.let { id -> ArtworkPage(db, id, onBack = { open = null; version++ }); return }
+
+    fun add() {
+        scope.launch {
+            open = withContext(Dispatchers.IO) {
+                db.artworkDao().add(Artwork(Title = "Nouvelle œuvre", Category = category, Tier = 2, CreatedAt = nowIso(), CoverImagePath = null, WatchPriority = 0)).toInt()
+            }
+        }
+    }
+
+    ProvideSectionStyle(CollectionsStyles) {
+        val s = LocalSectionStyle.current
+        val g = s.base.grid
+        val tonight = pickOfDay(watch, shift) { it.Priority + 1 }
+        LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
+            item(key = "chips") {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = g * 2, vertical = g),
+                    horizontalArrangement = Arrangement.spacedBy(g),
+                ) {
+                    categories.forEach { (label, ord) -> PillChip(label, selected = ord == category, onClick = { onCategory(ord) }) }
+                }
+            }
+            item(key = "title") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = s.base.gutter - g, top = s.base.titleTop, bottom = g),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SectionTitle(if (tonight != null) "Ce soir" else categories.firstOrNull { it.second == category }?.first ?: "Collections", Modifier.weight(1f))
+                    PillButton("+ Œuvre", ::add, primary = false)
+                }
+            }
+            if (tonight != null) {
+                item(key = "tonight") { Tonight(tonight, onOther = if (watch.size > 1) ({ shift++ }) else null) }
+                val next = (1..3).mapNotNull { pickOfDay(watch, shift + it) { w -> w.Priority + 1 } }.distinct().filter { it != tonight }
+                if (next.isNotEmpty()) {
+                    item(key = "next") {
+                        Kicker("À voir ensuite", Modifier.padding(start = s.pageInsetStart, top = g * 2.5f, bottom = g), color = s.inkFaint)
+                        Row(Modifier.padding(horizontal = s.pageInsetStart), horizontalArrangement = Arrangement.spacedBy(g * 1.25f)) {
+                            next.forEach { w -> Poster(w.CoverImagePath, w.Title, Modifier.width(90.dp)) }
+                        }
+                    }
+                }
+            }
+            if (works.isEmpty()) {
+                item(key = "empty") {
+                    Text(
+                        "Rien dans cette catégorie. Touche « + Œuvre » pour en ajouter une.",
+                        style = s.bodyText(s.inkMuted),
+                        modifier = Modifier.padding(horizontal = s.pageInsetStart, vertical = g * 2),
+                    )
+                }
+            }
+            TIER_NAMES.forEachIndexed { tier, name ->
+                val inTier = works.filter { it.Tier == tier }.sortedBy { it.Title.lowercase() }
+                if (inTier.isEmpty()) return@forEachIndexed
+                item(key = "tier$tier") {
+                    Row(Modifier.padding(start = s.pageInsetStart, top = g * 3, bottom = g), verticalAlignment = Alignment.Bottom) {
+                        Text("Tier $name", style = s.displayText(s.base.headingSize * 1.2f, color = CollectionsTierColors.getOrElse(tier) { s.accent }))
+                        Spacer(Modifier.width(g * 1.25f))
+                        Text(
+                            if (inTier.size == 1) "1 œuvre" else "${inTier.size} œuvres",
+                            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkFaint),
+                            modifier = Modifier.padding(bottom = 3.dp),
+                        )
+                    }
+                    LazyRow(contentPadding = PaddingValues(horizontal = s.pageInsetStart), horizontalArrangement = Arrangement.spacedBy(g * 1.5f)) {
+                        items(inTier, key = { it.Id }) { w ->
+                            Column(Modifier.width(104.dp).clickable { open = w.Id }) {
+                                Poster(w.CoverImagePath, w.Title, Modifier.fillMaxWidth())
+                                Text(
+                                    w.Title,
+                                    style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkSoft),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = g * 0.75f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A cover at 2:3, or the title on a card when there is none (or its file is not on this phone). */
+@Composable
+private fun Poster(path: String?, title: String, modifier: Modifier) {
+    val s = LocalSectionStyle.current
+    val context = LocalContext.current
+    val hasCover = remember(path) { MediaFiles.resolve(context, path)?.let { com.akashicrecords.slot.DataFiles.exists(it) } == true }
+    Box(modifier.aspectRatio(2f / 3f).clip(s.photoShape).background(s.card), contentAlignment = Alignment.Center) {
+        if (hasCover) LocalImage(path, Modifier.fillMaxSize(), maxSide = 400)
+        else Text(
+            title,
+            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted, textAlign = TextAlign.Center),
+            maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(s.base.grid),
+        )
+    }
+}
+
+/** « Ce soir »: the pick as a large poster, its title over the darkened foot; « Autre chose » under it. */
+@Composable
+private fun Tonight(item: WatchlistItem, onOther: (() -> Unit)?) {
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    val context = LocalContext.current
+    val hasCover = remember(item.CoverImagePath) { MediaFiles.resolve(context, item.CoverImagePath)?.let { com.akashicrecords.slot.DataFiles.exists(it) } == true }
+    Column(Modifier.padding(horizontal = s.pageInsetStart)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(if (hasCover) 2f / 3f else 16f / 9f).clip(s.cardShape).background(s.card),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            if (hasCover) LocalImage(item.CoverImagePath, Modifier.fillMaxSize(), maxSide = 1200)
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to CollectionsScrim)))
+            Column(Modifier.padding(g * 2.25f)) {
+                Text(item.Title, style = s.displayText(s.base.titleSize * 1.2f, color = s.onPhoto), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "Dans ta liste « À voir »",
+                    style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.onPhoto.copy(alpha = 0.8f)),
+                    modifier = Modifier.padding(top = g * 0.75f),
+                )
+            }
+        }
+        if (onOther != null) {
+            Spacer(Modifier.height(g * 2))
+            PillButton("Autre chose", onOther, Modifier.fillMaxWidth(), primary = false)
+        }
+    }
+}

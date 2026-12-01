@@ -609,6 +609,15 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
         val saved = restored?.toIntOrNull()?.let { Modules.COLLECTION_KEYS.getOrNull(it) }
         mutableStateOf(Modules.COLLECTION_KEYS.indexOf(Modules.pickTab(disabled, "Collections", saved, "Film")).coerceAtLeast(0))
     }
+    // « Style de l'app »: Nouveau = collections/CollectionsNew.kt (its own chips), Classique = the chips and grid below.
+    if (com.akashicrecords.style.isNewLook()) {
+        com.akashicrecords.collections.CollectionsNew(
+            db,
+            COLLECTION_CATEGORIES.filter { (_, ord) -> Modules.isEnabled(disabled, "Collections", Modules.COLLECTION_KEYS[ord]) },
+            cat,
+        ) { cat = it; config.saveCollectionsCategory(it.toString()) }
+        return
+    }
     Row(
         Modifier.fillMaxWidth()
             .horizontalScroll(rememberScrollState())
