@@ -151,7 +151,7 @@ private fun GroupHeader(text: String, trailing: @Composable () -> Unit = {}) {
     ) {
         Text(
             text.uppercase(),
-            style = TextStyle(fontFamily = s.base.body, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.12.em, color = s.inkMuted),
+            style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.12.em, color = s.inkMuted),
             modifier = Modifier.weight(1f),
         )
         trailing()
@@ -372,7 +372,7 @@ internal fun RecipePickerNew(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (
                             }
                             if (chosen && servings != null) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(start = g)) {
-                                    Text("Repas", style = TextStyle(fontFamily = s.base.body, fontSize = 10.sp, color = s.inkFaint))
+                                    Text("Repas", style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, color = s.inkFaint))
                                     RoundStepper(meals[r.Id] ?: 1, min = 1) { meals = meals + (r.Id to it) }
                                 }
                             }

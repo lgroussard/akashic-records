@@ -168,7 +168,7 @@ public partial class CollectionsView
         if (observationCounts.TryGetValue(film.Id, out var obsCount) && obsCount > 0) badges.Add($"{obsCount} obs.");
         if (badges.Count > 0)
         {
-            var meta = new TextBlock { Text = string.Join("  ·  ", badges), FontSize = 11, Margin = new Thickness(2, 2, 2, 0) };
+            var meta = new TextBlock { Text = string.Join("  ·  ", badges), FontSize = 12, Margin = new Thickness(2, 2, 2, 0) };
             meta.SetResourceReference(TextBlock.ForegroundProperty, "Rd.InkFaint");
             stack.Children.Add(meta);
         }

@@ -11,11 +11,11 @@
     <SolidColorBrush x:Key="Rd.Line" Color="#FFEDE3C8"/>
     <SolidColorBrush x:Key="Rd.Ink" Color="#FF3A3220"/>
     <SolidColorBrush x:Key="Rd.InkSoft" Color="#FF4A4028"/>
-    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF9A8E70"/>
-    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FFB5A880"/>
-    <SolidColorBrush x:Key="Rd.Accent" Color="#FF8A7A50"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF665E48"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF675D3C"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FF84744C"/>
     <SolidColorBrush x:Key="Rd.OnAccent" Color="#FFFFFFFF"/>
-    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF7A6A3E"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF6B5D36"/>
     <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FF7A6A3E"/>
     <SolidColorBrush x:Key="Rd.Tint" Color="#FFF3EBD3"/>
     <SolidColorBrush x:Key="Rd.TintStrong" Color="#FFEADFC0"/>
@@ -31,7 +31,7 @@
     <SolidColorBrush x:Key="Rd.Notes.Paper5" Color="#FFE4E8FF"/>
     <SolidColorBrush x:Key="Rd.Notes.PaperInk" Color="#FF3A3220"/>
     <SolidColorBrush x:Key="Rd.Notes.PaperInkSoft" Color="#FF4A4028"/>
-    <SolidColorBrush x:Key="Rd.Notes.PaperDone" Color="#FFA89A70"/>
+    <SolidColorBrush x:Key="Rd.Notes.PaperDone" Color="#FF706544"/>
     <SolidColorBrush x:Key="Rd.Notes.Box" Color="#FF8A7A50"/>
     <SolidColorBrush x:Key="Rd.Notes.ActionBg" Color="#14503C0A"/>
     <SolidColorBrush x:Key="Rd.Notes.ActionHover" Color="#26503C0A"/>

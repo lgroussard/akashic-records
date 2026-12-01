@@ -122,7 +122,7 @@ class TicketWidget : AkashicWidget<NextTicket.State>() {
             Column(GlanceModifier.fillMaxWidth().background(W.accent).clickable(actionStartActivity(openHero)).padding(horizontal = 14.dp, vertical = 9.dp)) {
                 Text(
                     listOfNotNull("BILLET", ticketDay(day), hero.ticket.timeText.takeIf { it.isNotEmpty() }).joinToString(" · ").uppercase(),
-                    style = TextStyle(color = fixed(0xD9FFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Medium), maxLines = 1,
+                    style = TextStyle(color = fixed(0xD9FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1,
                 )
                 Text(hero.ticket.Title.uppercase(), style = TextStyle(color = fixed(0xFFFFFFFF), fontSize = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
             }
@@ -130,13 +130,13 @@ class TicketWidget : AkashicWidget<NextTicket.State>() {
                 Row(GlanceModifier.fillMaxWidth().clickable(actionStartActivity(openHero)).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (hero.ticket.timeText.isNotEmpty()) {
                         Column {
-                            Text("DÉPART", style = TextStyle(color = W.faint, fontSize = 10.sp))
+                            Text("DÉPART", style = TextStyle(color = W.faint, fontSize = 12.sp))
                             Text(hero.ticket.timeText, style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold))
                         }
                         Spacer(GlanceModifier.width(16.dp))
                     }
                     if (hero.ticket.EventTitle.isNotBlank()) Column(GlanceModifier.defaultWeight()) {
-                        Text("ÉVÉNEMENT", style = TextStyle(color = W.faint, fontSize = 10.sp))
+                        Text("ÉVÉNEMENT", style = TextStyle(color = W.faint, fontSize = 12.sp))
                         Text(hero.ticket.EventTitle, style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                     }
                 }
@@ -162,7 +162,7 @@ class TicketWidget : AkashicWidget<NextTicket.State>() {
                     }
                 }
                 Text(
-                    "🎫 ${data.rows.size}", style = TextStyle(color = dn(0xFFD9542B, 0xFFEE7A52), fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                    "🎫 ${data.rows.size}", style = TextStyle(color = dn(0xFFCB4C24, 0xFFEE7A52), fontSize = 12.sp, fontWeight = FontWeight.Medium),
                     modifier = GlanceModifier.padding(start = 8.dp, top = 2.dp).clickable(actionStartActivity(W.open(context, Launch.TICKETS))),
                 )
             }

@@ -12,7 +12,7 @@
     <SolidColorBrush x:Key="Rd.Ink" Color="#FFF2EEE4"/>
     <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFC9C3B4"/>
     <SolidColorBrush x:Key="Rd.InkMuted" Color="#FFA9A497"/>
-    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF7A766C"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FFA4A198"/>
     <SolidColorBrush x:Key="Rd.Accent" Color="#FFE8C547"/>
     <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF1C1B19"/>
     <SolidColorBrush x:Key="Rd.AccentText" Color="#FFE8C547"/>
@@ -27,12 +27,12 @@
 
     <!-- The board's own -->
     <SolidColorBrush x:Key="Rd.Art.Ink" Color="#FFC9C3B4"/>
-    <SolidColorBrush x:Key="Rd.Art.InkFaint" Color="#FF7A766C"/>
+    <SolidColorBrush x:Key="Rd.Art.InkFaint" Color="#FFA4A198"/>
     <SolidColorBrush x:Key="Rd.Art.Handle" Color="#FF4A463E"/>
     <SolidColorBrush x:Key="Rd.Art.OnPrint" Color="#CCFFFFFF"/>
     <SolidColorBrush x:Key="Rd.Art.Paper" Color="#FFF2EEE4"/>
     <SolidColorBrush x:Key="Rd.Art.PaperInk" Color="#FF2A2522"/>
-    <SolidColorBrush x:Key="Rd.Art.PaperInkFaint" Color="#FF9A9080"/>
+    <SolidColorBrush x:Key="Rd.Art.PaperInkFaint" Color="#FF72695B"/>
     <SolidColorBrush x:Key="Rd.Art.Dash" Color="#FF4A463E"/>
     <SolidColorBrush x:Key="Rd.Art.IdeaFill" Color="#06FFFFFF"/>
     <SolidColorBrush x:Key="Rd.Art.Thread" Color="#FFE8C547"/>

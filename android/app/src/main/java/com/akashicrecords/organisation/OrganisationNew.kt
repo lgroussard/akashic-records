@@ -63,7 +63,7 @@ private fun MonoLabel(text: String, color: Color, modifier: Modifier = Modifier)
     val s = LocalSectionStyle.current
     Text(
         text.uppercase(),
-        style = TextStyle(fontFamily = ExtraFonts.mono, fontSize = s.base.smallSize * 0.92f, letterSpacing = 0.08.em, color = color),
+        style = TextStyle(fontFamily = ExtraFonts.mono, fontSize = s.base.smallSize, letterSpacing = 0.08.em, color = color),
         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier,
     )
 }

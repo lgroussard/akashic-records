@@ -13,7 +13,7 @@
     <SolidColorBrush x:Key="Rd.Ink" Color="#FFE8EDF8"/>
     <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFBAC4DB"/>
     <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF939FBA"/>
-    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF717D99"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF8F98AE"/>
     <SolidColorBrush x:Key="Rd.Accent" Color="#FF7FA2FF"/>
     <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF0E1320"/>
     <SolidColorBrush x:Key="Rd.AccentText" Color="#FF8FB0FF"/>

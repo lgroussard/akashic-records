@@ -114,7 +114,7 @@ public sealed partial class DocumentsView
             Padding = new Thickness(0, 0, 0, 4),
             Child = new TextBlock
             {
-                Text = d.IsPdf ? "PDF" : "IMG", FontFamily = mono, FontSize = 10, Foreground = Brush("Rd.InkMuted"),
+                Text = d.IsPdf ? "PDF" : "IMG", FontFamily = mono, FontSize = 12, Foreground = Brush("Rd.InkMuted"),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
             },
         };

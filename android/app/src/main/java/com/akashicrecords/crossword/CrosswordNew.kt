@@ -180,7 +180,7 @@ internal fun GameListNew(db: AkashicDatabase, onOpen: (Int) -> Unit, onExit: () 
             item {
                 Text(
                     "Définitions : Akashic et Wiktionnaire (contributeurs du Wiktionnaire, licence CC BY-SA).",
-                    style = TextStyle(fontFamily = s.base.body, fontSize = 10.sp, color = s.inkFaint),
+                    style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, color = s.inkFaint),
                     modifier = Modifier.padding(vertical = g * 2),
                 )
             }
@@ -342,7 +342,7 @@ internal fun PlayingNew(db: AkashicDatabase, game: CrosswordGame, puzzle: Puzzle
                                     .clickable(enabled = !black) { select(r, c) },
                             ) {
                                 puzzle.numbers[r to c]?.let { n ->
-                                    Text("$n", style = TextStyle(fontFamily = s.base.body, fontSize = 8.sp, color = s.inkMuted), modifier = Modifier.padding(start = 2.dp))
+                                    Text("$n", style = TextStyle(fontFamily = s.base.body, fontSize = 10.sp, color = s.inkMuted), modifier = Modifier.padding(start = 2.dp))
                                 }
                                 val ch = letters[index]
                                 if (!black && ch != '.') {

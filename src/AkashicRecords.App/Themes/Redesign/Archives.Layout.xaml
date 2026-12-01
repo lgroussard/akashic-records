@@ -64,7 +64,7 @@
     <Style x:Key="ArchFamilialeCardStyle" TargetType="Border" BasedOn="{StaticResource Rd.Card}"/>
     <Style x:Key="PanelSectionHeaderStyle" TargetType="TextBlock" BasedOn="{StaticResource Rd.Overline}">
         <Setter Property="Foreground" Value="{DynamicResource Rd.InkFaint}"/>
-        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontSize" Value="12"/>
     </Style>
     <!-- A quiet text action in the section's accent (« Enregistrer une copie »). -->
     <Style x:Key="Doc.LinkButton" TargetType="Button" BasedOn="{StaticResource Rd.GhostButton}">

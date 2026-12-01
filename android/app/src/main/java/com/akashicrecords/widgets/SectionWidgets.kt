@@ -278,7 +278,7 @@ class WatchlistWidget : AkashicWidget<WatchData>() {
             }
             Spacer(GlanceModifier.width(10.dp))
             Column(GlanceModifier.defaultWeight()) {
-                Text(label.uppercase(), style = TextStyle(color = W.faint, fontSize = 10.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                Text(label.uppercase(), style = TextStyle(color = W.faint, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                 Text(p?.item?.Title ?: "—", style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 3)
             }
         }
@@ -413,7 +413,7 @@ class PhotoWidget : AkashicWidget<PhotoData>() {
                 Column(GlanceModifier.defaultWeight()) {
                     val caption = data.title?.takeIf { it.isNotBlank() }
                     if (caption != null) DisplayTitle(context, caption, Face.FRAUNCES_ITALIC, 17f, W.text, maxWidthDp = 220)
-                    Text("Souvenir du jour", style = TextStyle(color = W.muted, fontSize = 11.sp), maxLines = 1)
+                    Text("Souvenir du jour", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1)
                 }
                 if (data.any) ShuffleButton("photo", W.accent)
             }
