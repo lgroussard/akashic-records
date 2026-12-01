@@ -69,6 +69,7 @@ fun SettingsDialog(
     val toggleDebounce = remember { ModuleToggleDebounce() }
     var keyEntry by remember { mutableStateOf(false) }
     var showSpace by remember { mutableStateOf(false) }
+    var showStyles by remember { mutableStateOf(false) }
     var hasBackup by remember { mutableStateOf(DesktopImport.lastBackup(context) != null) }
 
     // The phone data as a .zip, written where the user says (Drive, Download…): read only, nothing changes here.
@@ -143,6 +144,12 @@ fun SettingsDialog(
                     Text("Ce qui est gardé, sur le hub et sur ce téléphone ; suppressions, cache.", fontSize = 12.sp, color = Palette.TextMuted)
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = { showSpace = true }) { Text("Espace…") }
+                    HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                    Text("Styles", fontSize = 15.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Les styles du profil pour Qwen (appelés par leur nom dans la demande) ; ils se gèrent sur le PC.", fontSize = 12.sp, color = Palette.TextMuted)
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { showStyles = true }) { Text("Styles…") }
                 }
                 // A profile slot keeps to itself: no launcher icons, widgets, pairing, import or export from there.
                 if (!ProfileSlot.active) {
@@ -196,6 +203,7 @@ fun SettingsDialog(
 
     // Over the settings (drawn after them): « Espace », in a profile slot only.
     if (showSpace) com.akashicrecords.slot.SlotSpaceScreen(onClose = { showSpace = false })
+    if (showStyles) com.akashicrecords.slot.SlotStylesScreen(onClose = { showStyles = false })
 
     picked?.let { uri ->
         AlertDialog(

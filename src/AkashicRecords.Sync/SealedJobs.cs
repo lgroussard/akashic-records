@@ -94,4 +94,5 @@ public sealed record SealedJob(
     string? Hide = null,
     string? AddedAt = null,
     string? Device = null,
-    string? Error = null);
+    string? Error = null,
+    string[]? Styles = null); // the slot's styles a Qwen prompt calls (phone): done by a PC opened on the profile, never the box
