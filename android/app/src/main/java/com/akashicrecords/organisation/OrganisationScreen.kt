@@ -49,12 +49,23 @@ import java.time.LocalDate
 // steps are ticked and added, and everything is edited. (Same tables as the PC: a PC import replaces them, until the
 // server syncs both ways.)
 
-private val STATUSES = listOf("Actif", "Terminé", "Archivé")
+internal val STATUSES = listOf("Actif", "Terminé", "Archivé")
+
+// « Style de l'app »: Nouveau = OrganisationNew.kt, Classique = the lists and pages below.
+@Composable
+fun ProjectsTab(db: AkashicDatabase) {
+    if (com.akashicrecords.style.isNewLook()) ProjectsTabNew(db) else ProjectsTabClassic(db)
+}
+
+@Composable
+fun TransitionsTab(db: AkashicDatabase) {
+    if (com.akashicrecords.style.isNewLook()) TransitionsTabNew(db) else TransitionsTabClassic(db)
+}
 
 // ---- Projects ----
 
 @Composable
-fun ProjectsTab(db: AkashicDatabase) {
+private fun ProjectsTabClassic(db: AkashicDatabase) {
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf<Int?>(null) }
     var projects by remember { mutableStateOf<List<PersonalProject>>(emptyList()) }
@@ -177,7 +188,7 @@ private fun ProjectPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
 // ---- Transitions ----
 
 @Composable
-fun TransitionsTab(db: AkashicDatabase) {
+private fun TransitionsTabClassic(db: AkashicDatabase) {
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf<Int?>(null) }
     var transitions by remember { mutableStateOf<List<Transition>>(emptyList()) }
