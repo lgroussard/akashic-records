@@ -1,0 +1,41 @@
+<!-- CALENDRIER, colour tokens in DARK (« Thème » = Sombre). Same keys as Calendrier.Light.xaml; layout in Calendrier.xaml.
+     The planner at night: its navy at ~10 % lightness, cards a few % lighter, cool off-white text, the blue lifted to
+     read on the dark (AA); event colours lifted the same way, lines toned down, cards bordered instead of shadowed. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Private.CoreLib">
+    <SolidColorBrush x:Key="Rd.Page" Color="#FF0E1320"/>
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FF121828"/>
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FF151C2D"/>
+    <SolidColorBrush x:Key="Rd.Field" Color="#FF19223A"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FF2B3652"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#FF222B40"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FFE8EDF8"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFBAC4DB"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF939FBA"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF717D99"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FF7FA2FF"/>
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF0E1320"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF8FB0FF"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FFE8EDF8"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#FF1B2438"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FF253049"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FFC9D3EC"/>
+    <SolidColorBrush x:Key="Rd.Selection" Color="#FF1A2440"/>
+    <SolidColorBrush x:Key="Rd.Hover" Color="#FF141B2B"/>
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="0" ShadowDepth="0" Opacity="0" Color="#FF000000"/>
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#FF242E45"/>
+    <Thickness x:Key="Rd.Card.BorderThickness">1</Thickness>
+
+    <SolidColorBrush x:Key="Rd.Cal.GridLine" Color="#FF1A2234"/>
+    <SolidColorBrush x:Key="Rd.Cal.TodayBg" Color="#FF121A2C"/>
+    <SolidColorBrush x:Key="Rd.Cal.TodayInk" Color="#FF8FB0FF"/>
+    <SolidColorBrush x:Key="Rd.Cal.Birthday" Color="#FFF27BB8"/>
+    <SolidColorBrush x:Key="Rd.Cal.Sortie" Color="#FFF29A66"/>
+    <SolidColorBrush x:Key="Rd.Cal.Plan" Color="#FF52C891"/>
+    <SolidColorBrush x:Key="Rd.Cal.Voyage" Color="#FF35D3BF"/>
+    <SolidColorBrush x:Key="Rd.Cal.Rendezvous" Color="#FF85A8FF"/>
+    <SolidColorBrush x:Key="Rd.Cal.Autre" Color="#FFAD98FA"/>
+    <SolidColorBrush x:Key="Rd.Cal.Deadline" Color="#FFF2C14E"/>
+    <sys:Double x:Key="Rd.Cal.EventTint">0.2</sys:Double>
+</ResourceDictionary>

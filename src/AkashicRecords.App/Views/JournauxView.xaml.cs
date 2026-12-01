@@ -19,7 +19,7 @@ using Microsoft.Win32;
 
 namespace AkashicRecords.App.Views;
 
-public partial class JournauxView : UserControl, ISearchNavigable, IRemembersViewState
+public partial class JournauxView : UserControl, ISearchNavigable, IRemembersViewState, Themes.IStyledSection
 {
     private interface ICanvasCommand
     {

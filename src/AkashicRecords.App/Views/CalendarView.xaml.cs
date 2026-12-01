@@ -16,7 +16,7 @@ namespace AkashicRecords.App.Views;
 // stays in Organisation), birthdays of loved ones (new) and outings/plans (new), over a month
 // grid with per-source colored dots. Lead-time notifications are configured here but fired by
 // MainWindow (the view owns presentation, not scheduling).
-public partial class CalendarView : UserControl
+public partial class CalendarView : UserControl, Themes.IStyledSection
 {
     private readonly BirthdayRepository _birthdayRepo = new(new SqliteConnectionFactory());
     private readonly CalendarEventRepository _eventRepo = new(new SqliteConnectionFactory());
@@ -55,6 +55,15 @@ public partial class CalendarView : UserControl
         InitializeComponent();
         _config = config;
         _notifySettingsChanged = notifySettingsChanged;
+        _styler = new Themes.SectionStyler(StyleRoot, Themes.RedesignTheme.Section.Calendrier, config,
+            ("BirthdayBrush", "Rd.Cal.Birthday"), ("SortieBrush", "Rd.Cal.Sortie"), ("PlanBrush", "Rd.Cal.Plan"),
+            ("VoyageBrush", "Rd.Cal.Voyage"), ("RendezvousBrush", "Rd.Cal.Rendezvous"), ("AutreBrush", "Rd.Cal.Autre"),
+            ("DeadlineBrush", "Rd.Cal.Deadline"),
+            ("CalPickerInk", "Rd.Ink"), ("CalPickerSectionInk", "Rd.AccentText"), ("CalPickerSnippetInk", "Rd.InkMuted"));
+        _styler.Apply();
+        ApplyLayout();
+        FormRoot.IsVisibleChanged += (_, _) => UpdateSideWidth();
+        SettingsRoot.IsVisibleChanged += (_, _) => UpdateSideWidth();
 
         EventKindPicker.ItemsSource = new List<KindOption>
         {
@@ -80,7 +89,8 @@ public partial class CalendarView : UserControl
             if (_pendingScreenshotPane is { } pane)
             {
                 _pendingScreenshotPane = null;
-                if (pane == "Settings") OpenSettingsPane();
+                if (pane is "Month" or "Day") { _viewMode = pane == "Month" ? CalViewMode.Month : CalViewMode.Day; UpdateModeButtons(); RefreshAll(); }
+                else if (pane == "Settings") OpenSettingsPane();
                 else if (pane == "Edit") ShowEditFormForScreenshot();
                 else if (pane == "Picker") ShowPickerForScreenshot();
                 else if (pane == "Hover") ShowHoverForScreenshot();
@@ -136,10 +146,12 @@ public partial class CalendarView : UserControl
 
         MonthGrid.Children.Clear();
         var leading = ((int)firstOfMonth.DayOfWeek + 6) % 7; // Monday=0 … Sunday=6
+        // Nouveau: the six weeks around the month, so the days shown from the months before and after carry their events too.
+        if (_styler.IsNew) _monthItems = GetVisibleRange(firstOfMonth.AddDays(-leading), firstOfMonth.AddDays(41 - leading));
         for (var slot = 0; slot < 42; slot++)
         {
             var date = firstOfMonth.AddDays(slot - leading);
-            MonthGrid.Children.Add(BuildDayCell(date));
+            MonthGrid.Children.Add(_styler.IsNew ? BuildPlannerDayCell(date, slot) : BuildDayCell(date));
         }
     }
 
@@ -251,7 +263,12 @@ public partial class CalendarView : UserControl
     private void RefreshAll()
     {
         UpdateMonthHeader();
-        BuildMonthGrid();
+        var timeGrid = _styler.IsNew && _viewMode != CalViewMode.Month;
+        MonthHost.Visibility = timeGrid ? Visibility.Collapsed : Visibility.Visible;
+        TimeGridHost.Visibility = timeGrid ? Visibility.Visible : Visibility.Collapsed;
+        if (timeGrid) BuildTimeGrid();
+        else BuildMonthGrid();
+        if (_styler.IsNew) UpdateRangeHeader();
         RenderSelectedDay();
         RenderUpcoming();
     }
@@ -324,7 +341,7 @@ public partial class CalendarView : UserControl
         UpcomingEmptyText.Visibility = shown > 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private static FrameworkElement BuildUpcomingHeader(DateTime day, DateTime today)
+    private FrameworkElement BuildUpcomingHeader(DateTime day, DateTime today)
     {
         var label = day == today
             ? "Aujourd'hui"
@@ -337,15 +354,10 @@ public partial class CalendarView : UserControl
             Text = label,
             FontSize = 10.5,
             FontWeight = FontWeights.Bold,
-            Foreground = (Brush)FindStaticAccent(),
+            Foreground = (Brush)StyleRoot.FindResource(_styler.IsNew ? "Rd.AccentText" : "AccentBrush"),
             Margin = new Thickness(2, 10, 0, 4),
         };
     }
-
-    // FindResource is an instance method; the static header builder needs the brush without an
-    // instance, so resolve it off the app resources here.
-    private static Brush FindStaticAccent() =>
-        (Brush)Application.Current.Resources["AccentBrush"];
 
     // Compact link chips for an agenda row: thumbnail + section badge + title, clickable straight
     // to the target, hover opens a preview card of the linked item (see AttachPreviewHover).
@@ -368,8 +380,8 @@ public partial class CalendarView : UserControl
 
             var chip = new Border
             {
-                Background = (Brush)FindResource("Surface3Brush"),
-                BorderBrush = (Brush)FindResource("AppBorderBrush"),
+                Background = (Brush)StyleRoot.FindResource("Surface3Brush"),
+                BorderBrush = (Brush)StyleRoot.FindResource("AppBorderBrush"),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(5),
                 Padding = new Thickness(6, 2, 6, 2),
@@ -391,7 +403,7 @@ public partial class CalendarView : UserControl
                 Text = SectionBadge(link.Section),
                 FontSize = 8.5,
                 FontWeight = FontWeights.Bold,
-                Foreground = (Brush)FindResource("AccentBrush"),
+                Foreground = (Brush)StyleRoot.FindResource("AccentBrush"),
                 Margin = new Thickness(0, 0, 5, 0),
                 VerticalAlignment = VerticalAlignment.Center,
             });
@@ -401,7 +413,7 @@ public partial class CalendarView : UserControl
                 FontSize = 10.5,
                 MaxWidth = 200,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Foreground = preview is null ? (Brush)FindResource("TextFaintBrush") : (Brush)FindResource("TextMutedBrush"),
+                Foreground = preview is null ? (Brush)StyleRoot.FindResource("TextFaintBrush") : (Brush)StyleRoot.FindResource("TextMutedBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
                 Cursor = preview is null ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.Hand,
                 ToolTip = preview is null ? "L'élément lié a été supprimé." : null,
@@ -417,7 +429,7 @@ public partial class CalendarView : UserControl
             {
                 Text = $"+{links.Count - 4}",
                 FontSize = 10,
-                Foreground = (Brush)FindResource("TextFaintBrush"),
+                Foreground = (Brush)StyleRoot.FindResource("TextFaintBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
             });
         return strip;
@@ -443,7 +455,7 @@ public partial class CalendarView : UserControl
             Height = 8,
             Margin = new Thickness(0, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Fill = new SolidColorBrush(ColorFor(item)),
+            Fill = CategoryBrush(item),
         };
         Grid.SetColumn(dot, 0);
         grid.Children.Add(dot);
@@ -453,7 +465,7 @@ public partial class CalendarView : UserControl
             Text = item.TimeText.Length > 0 ? item.TimeText : "—",
             FontSize = 11.5,
             FontWeight = FontWeights.SemiBold,
-            Foreground = (Brush)FindResource("AccentBrush"),
+            Foreground = (Brush)StyleRoot.FindResource("AccentBrush"),
             MinWidth = 38,
             Margin = new Thickness(0, 0, 10, 0),
             VerticalAlignment = VerticalAlignment.Center,
@@ -467,7 +479,7 @@ public partial class CalendarView : UserControl
             Text = item.Title,
             FontSize = 13,
             FontWeight = FontWeights.SemiBold,
-            Foreground = (Brush)FindResource("TextBrush"),
+            Foreground = (Brush)StyleRoot.FindResource("TextBrush"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
         var subtitle = item.Subtitle;
@@ -482,7 +494,7 @@ public partial class CalendarView : UserControl
             {
                 Text = subtitle,
                 FontSize = 11,
-                Foreground = (Brush)FindResource("TextMutedBrush"),
+                Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
         }
@@ -492,7 +504,7 @@ public partial class CalendarView : UserControl
             {
                 Text = SourceLabel(item),
                 FontSize = 11,
-                Foreground = (Brush)FindResource("TextMutedBrush"),
+                Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush"),
             });
         }
         Grid.SetColumn(titleStack, 2);
@@ -507,7 +519,7 @@ public partial class CalendarView : UserControl
             var edit = new Button
             {
                 Content = "Modifier",
-                Style = (Style)FindResource("MiniButtonStyle"),
+                Style = (Style)StyleRoot.FindResource("MiniButtonStyle"),
                 Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -520,7 +532,7 @@ public partial class CalendarView : UserControl
         return new Border
         {
             Child = grid,
-            Background = (Brush)FindResource("Surface2Brush"),
+            Background = (Brush)StyleRoot.FindResource("Surface2Brush"),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12, 8, 12, 8),
         };
@@ -911,8 +923,8 @@ public partial class CalendarView : UserControl
                 : null;
             var chip = new Border
             {
-                Background = (Brush)FindResource("Surface2Brush"),
-                BorderBrush = (Brush)FindResource("AppBorderBrush"),
+                Background = (Brush)StyleRoot.FindResource("Surface2Brush"),
+                BorderBrush = (Brush)StyleRoot.FindResource("AppBorderBrush"),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(8, 3, 6, 3),
@@ -933,7 +945,7 @@ public partial class CalendarView : UserControl
                     CornerRadius = new CornerRadius(4),
                     Margin = new Thickness(0, 1, 7, 1),
                     ClipToBounds = true,
-                    Background = (Brush)FindResource("Surface3Brush"),
+                    Background = (Brush)StyleRoot.FindResource("Surface3Brush"),
                     Child = new Image { Source = thumb, Stretch = Stretch.Uniform },
                 };
                 image.MouseLeftButtonUp += (_, _) => { ClosePreviewPopups(); NavigateToLink(link); };
@@ -945,7 +957,7 @@ public partial class CalendarView : UserControl
                 Text = SectionBadge(link.Section),
                 FontSize = 9.5,
                 FontWeight = FontWeights.Bold,
-                Foreground = (Brush)FindResource("AccentBrush"),
+                Foreground = (Brush)StyleRoot.FindResource("AccentBrush"),
                 Margin = new Thickness(0, 0, 6, 0),
                 VerticalAlignment = VerticalAlignment.Center,
             });
@@ -955,7 +967,7 @@ public partial class CalendarView : UserControl
                 FontSize = 11.5,
                 MaxWidth = 260,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                Foreground = live is null ? (Brush)FindResource("TextFaintBrush") : (Brush)FindResource("TextBrush"),
+                Foreground = live is null ? (Brush)StyleRoot.FindResource("TextFaintBrush") : (Brush)StyleRoot.FindResource("TextBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
                 Cursor = live is null ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.Hand,
                 ToolTip = live is null ? "L'élément lié a été supprimé." : null,
@@ -973,7 +985,7 @@ public partial class CalendarView : UserControl
                 Padding = new Thickness(0),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
-                Foreground = (Brush)FindResource("TextFaintBrush"),
+                Foreground = (Brush)StyleRoot.FindResource("TextFaintBrush"),
                 Cursor = System.Windows.Input.Cursors.Hand,
                 ToolTip = "Retirer le lien",
             };
