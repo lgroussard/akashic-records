@@ -52,61 +52,88 @@ import com.akashicrecords.journaux.ShoppingParser
 class ShoppingWidget : AkashicWidget<List<ShoppingItem>>() {
     override suspend fun load(context: Context, shift: Int): List<ShoppingItem> =
         runCatching { AkashicDatabase.default(context).shoppingItemDao().getAll() }.getOrDefault(emptyList())
-    // A till receipt: typewriter ink on white, square corners, « COURSES » centred over a dashed rule, one line per
-    // item with its amount (ticked ones greyed), the count to buy at the bottom, a torn zigzag edge.
+    // Courses « Marché »: a white card (deep green-black at night) under a slate band where « Courses » is set in Young
+    // Serif (drawn with the bundled font) beside the count to buy; one line per item, a round box to tick, the amount in
+    // tomato then the product in the system sans; ticked lines struck through, « Retirer les cochés » at the bottom.
     @Composable
     override fun Content(context: Context, data: List<ShoppingItem>) {
         val todo = data.filter { !it.IsDone }
         val done = data.filter { it.IsDone }
         val open = W.open(context, "Journaux", "Recipes").apply { putExtra(Launch.EXTRA_ITEM, OPEN_SHOPPING) }
-        val mono = FontFamily.Monospace
-        // Drawn here rather than in WidgetCard: the paper colour stops above the torn edge, so its teeth show against
-        // the wallpaper (under a full-size background they were paper on paper).
-        InMaterial(Material.RECEIPT) { InsetBox(Material.RECEIPT) { Column(GlanceModifier.fillMaxSize()) {
-            Column(GlanceModifier.fillMaxWidth().defaultWeight().background(W.bg).padding(horizontal = 10.dp, vertical = 10.dp)) {
-                Text(
-                    "COURSES", style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = mono, textAlign = TextAlign.Center),
-                    modifier = GlanceModifier.fillMaxWidth().clickable(actionStartActivity(open)),
+        WidgetCard(Material.SHOPPING, padded = false, dark = Material.SHOPPING_DARK) {
+            Row(
+                GlanceModifier.fillMaxWidth().background(dn(SLATE, SLATE_DARK)).padding(horizontal = 14.dp, vertical = 10.dp).clickable(actionStartActivity(open)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DisplayTitle(context, "Courses", Face.YOUNG_SERIF, 20f, fixed(BAND_INK), maxWidthDp = 120)
+                Spacer(GlanceModifier.width(8.dp))
+                if (data.isNotEmpty()) Text(
+                    "${todo.size} à prendre", style = TextStyle(color = dn(0xFFBFC8BE, 0xFFAEB8AE), fontSize = 12.sp),
+                    maxLines = 1, modifier = GlanceModifier.defaultWeight(),
                 )
-                Text("- - - - - - - - - - - - - - - - - -", style = TextStyle(color = W.faint, fontSize = 11.sp, fontFamily = mono, textAlign = TextAlign.Center), maxLines = 1, modifier = GlanceModifier.fillMaxWidth())
-                if (data.isEmpty()) {
-                    Spacer(GlanceModifier.height(8.dp))
-                    Text("Liste vide. Ajoute des recettes depuis Recettes.", style = TextStyle(color = W.muted, fontSize = 13.sp, fontFamily = mono), modifier = GlanceModifier.clickable(actionStartActivity(open)))
-                } else {
-                    LazyColumn(GlanceModifier.defaultWeight()) {
-                        items(todo + done, itemId = { it.Id.toLong() }) { item -> Line(item) }
-                    }
-                    Row(GlanceModifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${todo.size} À PRENDRE", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = mono), modifier = GlanceModifier.defaultWeight())
-                        if (done.isNotEmpty()) Text(
-                            "retirer cochés", style = TextStyle(color = W.muted, fontSize = 12.sp, fontFamily = mono),
-                            modifier = GlanceModifier.clickable(actionRunCallback<ClearDoneShoppingAction>()),
-                        )
-                    }
-                }
             }
-            Image(ImageProvider(TornEdge.bitmap), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = GlanceModifier.fillMaxWidth().height(8.dp))
-        } } }
+            if (data.isEmpty()) {
+                Text(
+                    "Liste vide. Ajoute des recettes depuis Recettes.", style = TextStyle(color = W.muted, fontSize = 13.sp),
+                    modifier = GlanceModifier.padding(14.dp).clickable(actionStartActivity(open)),
+                )
+                return@WidgetCard
+            }
+            LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight().padding(horizontal = 14.dp)) {
+                items(todo + done, itemId = { it.Id.toLong() }) { item -> Line(item) }
+            }
+            if (done.isNotEmpty()) Text(
+                "Retirer les cochés", style = TextStyle(color = W.accent, fontSize = 12.sp, textAlign = TextAlign.End),
+                modifier = GlanceModifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp)
+                    .clickable(actionRunCallback<ClearDoneShoppingAction>()),
+            )
+        }
     }
 
     @Composable
     private fun Line(item: ShoppingItem) {
-        val mono = FontFamily.Monospace
-        val ink = if (item.IsDone) W.faint else W.text
-        Row(
-            GlanceModifier.fillMaxWidth().padding(vertical = 3.dp)
-                .clickable(actionRunCallback<ToggleShoppingAction>(actionParametersOf(SHOPPING_ITEM to item.Id))),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // A two-character box (was « [ ] », four): the item gets the width; long ones wrap onto up to three lines
-            // instead of being cut after a dozen characters.
-            Text(if (item.IsDone) "☑ " else "☐ ", style = TextStyle(color = ink, fontSize = 14.sp))
-            Text(
-                ShoppingParser.display(item.Name.trim(), item.Quantity, item.Unit),
-                style = TextStyle(color = ink, fontSize = 13.sp, fontFamily = mono, textDecoration = if (item.IsDone) TextDecoration.LineThrough else TextDecoration.None),
-                maxLines = 3, modifier = GlanceModifier.defaultWeight(),
-            )
+        val name = item.Name.trim()
+        val full = ShoppingParser.display(name, item.Quantity, item.Unit)
+        // The amount alone (« 400 g de » → « 400 g »), set apart in tomato; the product after it.
+        val amount = if (item.Quantity != null && full.endsWith(name) && full.length > name.length)
+            full.removeSuffix(name).trim().removeSuffix(" de").removeSuffix(" d'").removeSuffix("d'").trim() else ""
+        Column(GlanceModifier.fillMaxWidth().clickable(actionRunCallback<ToggleShoppingAction>(actionParametersOf(SHOPPING_ITEM to item.Id)))) {
+            Box(GlanceModifier.fillMaxWidth().height(1.dp).background(W.tile)) {}
+            Row(GlanceModifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (item.IsDone) {
+                    Box(GlanceModifier.size(20.dp).cornerRadius(10.dp).background(dn(TICK, TICK_DARK)), contentAlignment = Alignment.Center) {
+                        Text("✓", style = TextStyle(color = dn(0xFFFFFFFF, 0xFF101716), fontSize = 12.sp, fontWeight = FontWeight.Bold))
+                    }
+                } else {
+                    // A ring: the rule colour, a disc of the card inside.
+                    Box(GlanceModifier.size(20.dp).cornerRadius(10.dp).background(W.faint).padding(2.dp)) {
+                        Box(GlanceModifier.fillMaxSize().cornerRadius(8.dp).background(W.bg)) {}
+                    }
+                }
+                Spacer(GlanceModifier.width(10.dp))
+                if (amount.isNotEmpty() && !item.IsDone) {
+                    Text(amount, style = TextStyle(color = W.accent, fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+                    Spacer(GlanceModifier.width(4.dp))
+                }
+                Text(
+                    if (item.IsDone || amount.isEmpty()) full else name,
+                    style = TextStyle(
+                        color = if (item.IsDone) W.faint else W.text, fontSize = 14.sp,
+                        textDecoration = if (item.IsDone) TextDecoration.LineThrough else TextDecoration.None,
+                    ),
+                    maxLines = 2, modifier = GlanceModifier.defaultWeight(),
+                )
+            }
         }
+    }
+
+    private companion object {
+        // Courses « Marché » tokens (copies until style/CoursesStyles.kt exists).
+        const val SLATE = 0xFF26302B
+        const val SLATE_DARK = 0xFF1E2926
+        const val BAND_INK = 0xFFF4F1E8
+        const val TICK = 0xFF4C8A3A
+        const val TICK_DARK = 0xFF8BC37A
     }
 
     // « Classique »: the dark card, the count in the title, « Retirer les cochés », a ☐ / ☑ list.
@@ -163,24 +190,6 @@ class ShoppingWidget : AkashicWidget<List<ShoppingItem>>() {
                 )
                 if (item.Source.isNotBlank() && !item.IsDone) Text(item.Source, style = TextStyle(color = W.faint, fontSize = 10.sp), maxLines = 1)
             }
-        }
-    }
-}
-
-/** The receipt's torn bottom edge: paper teeth on transparent, drawn once. */
-private object TornEdge {
-    val bitmap: android.graphics.Bitmap by lazy {
-        val w = 480
-        val h = 16
-        android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
-            val canvas = android.graphics.Canvas(b)
-            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFCFCF8.toInt() }
-            val path = android.graphics.Path()
-            path.moveTo(0f, 0f)
-            var x = 0f
-            while (x < w) { path.lineTo(x + 8f, h.toFloat()); path.lineTo(x + 16f, 0f); x += 16f }
-            path.close()
-            canvas.drawPath(path, paint)
         }
     }
 }

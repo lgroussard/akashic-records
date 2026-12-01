@@ -43,32 +43,27 @@ class JournalWidget : AkashicWidget<JournalData>() {
         return JournalData(today, entry)
     }
 
-    // A cream paper page: blue rules across it and a red margin line, the date as an italic serif heading in ink, the
-    // day's text in serif; an empty day shows the invitation.
+    // The personal journal's page: cream paper (deep ink-blue at night) ruled in blue, the date as a Fraunces italic
+    // heading (drawn with the bundled font), the day's text in the system serif; an empty day shows the invitation.
     @Composable
     override fun Content(context: Context, data: JournalData) {
         val entry = data.entry
-        WidgetCard(Material.PAPER, GlanceModifier.clickable(actionStartActivity(W.open(context, "Journaux", "Personal"))), padded = false) {
+        WidgetCard(Material.JOURNAL, GlanceModifier.clickable(actionStartActivity(W.open(context, "Journaux", "Personal"))), padded = false, dark = Material.JOURNAL_DARK) {
             Box(GlanceModifier.fillMaxSize()) {
-                // The paper: rules every 22dp under the heading, the margin line.
+                // The paper: rules every 24dp under the heading.
                 Column(GlanceModifier.fillMaxSize().padding(top = 50.dp)) {
                     repeat(12) {
-                        Box(GlanceModifier.fillMaxWidth().height(1.dp).padding(horizontal = 10.dp).background(W.tile)) {}
-                        Spacer(GlanceModifier.height(21.dp))
+                        Box(GlanceModifier.fillMaxWidth().height(1.dp).background(W.tile)) {}
+                        Spacer(GlanceModifier.height(23.dp))
                     }
                 }
-                Row(GlanceModifier.fillMaxSize()) {
-                    Spacer(GlanceModifier.width(30.dp))
-                    Box(GlanceModifier.width(1.dp).fillMaxHeight().background(W.accent)) {}
-                }
                 // The writing.
-                Column(GlanceModifier.fillMaxSize().padding(start = 40.dp, end = 12.dp, top = 12.dp)) {
-                    Text(
-                        data.today.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)).replaceFirstChar { it.uppercase() },
-                        style = TextStyle(color = W.text, fontSize = 18.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic),
-                        maxLines = 1,
+                Column(GlanceModifier.fillMaxSize().padding(start = 30.dp, end = 16.dp, top = 14.dp)) {
+                    DisplayTitle(
+                        context, data.today.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)).replaceFirstChar { it.uppercase() },
+                        Face.FRAUNCES_ITALIC, 20f, W.text, maxWidthDp = 240,
                     )
-                    Spacer(GlanceModifier.height(12.dp))
+                    Spacer(GlanceModifier.height(8.dp))
                     if (entry == null || (entry.Title.isBlank() && entry.Text.isBlank())) {
                         Text("Écrire la journée…", style = TextStyle(color = W.faint, fontSize = 15.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic))
                     } else {
