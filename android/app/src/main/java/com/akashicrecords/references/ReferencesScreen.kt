@@ -58,13 +58,18 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val ALL = -1
-private const val UNSORTED = -2
+internal const val ALL = -1
+internal const val UNSORTED = -2
 
 // Journaux → Références: image boards in place of Pinterest. Images come from the search (Wikimedia Commons,
 // Cleveland Museum of Art) or from any app's Share → Akashic. Not filed yet = « À trier ».
 @Composable
 fun ReferencesJournal(db: AkashicDatabase) {
+    if (com.akashicrecords.style.isNewLook()) ReferencesJournalNew(db) else ReferencesJournalClassic(db)
+}
+
+@Composable
+private fun ReferencesJournalClassic(db: AkashicDatabase) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var boards by remember { mutableStateOf<List<RefBoard>>(emptyList()) }
@@ -211,13 +216,12 @@ fun ReferencesJournal(db: AkashicDatabase) {
     }
 }
 
-private fun ratio(w: Int, h: Int) = if (w > 0 && h > 0) (w.toFloat() / h).coerceIn(0.4f, 2.5f) else 1f
+internal fun ratio(w: Int, h: Int) = if (w > 0 && h > 0) (w.toFloat() / h).coerceIn(0.4f, 2.5f) else 1f
 
 // ---- Online search ----
 
 @Composable
 private fun SearchResults(db: AkashicDatabase, query: String, key: Int, boards: List<RefBoard>, onChanged: () -> Unit) {
-    val context = LocalContext.current
     var enabled by remember { mutableStateOf(ImageSearch.SOURCES.toSet()) }
     var hits by remember(key, enabled) { mutableStateOf<List<ImageHit>>(emptyList()) }
     var page by remember(key, enabled) { mutableStateOf(1) }
@@ -294,11 +298,20 @@ private fun SearchResults(db: AkashicDatabase, query: String, key: Int, boards: 
     }
 
     preview?.let { hit ->
+        HitPreview(db, hit, boards, onSaved = { saved = saved + hit.fullUrl; preview = null; onChanged() }, onDismiss = { preview = null }, onChanged = onChanged)
+    }
+}
+
+// The preview of a search result: zoomable, its board, « Enregistrer ».
+@Composable
+internal fun HitPreview(db: AkashicDatabase, hit: ImageHit, boards: List<RefBoard>, onSaved: () -> Unit, onDismiss: () -> Unit, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    run {
         var board by remember(hit) { mutableStateOf<Int?>(null) }
         var naming by remember(hit) { mutableStateOf(false) }
         var saving by remember(hit) { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
-        Dialog(onDismissRequest = { preview = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(Modifier.fillMaxWidth(0.94f).clip(RoundedCornerShape(12.dp)).background(Palette.Surface1).padding(12.dp)) {
                 ZoomableWebImage(hit.thumbUrl, ratio(hit.width, hit.height), Modifier.heightIn(max = 420.dp).clip(RoundedCornerShape(8.dp)))
                 Spacer(Modifier.height(8.dp))
@@ -308,13 +321,13 @@ private fun SearchResults(db: AkashicDatabase, query: String, key: Int, boards: 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     hit.pageUrl?.let { url -> TextButton(onClick = { open(context, url) }) { Text("Source ↗") } }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { preview = null }) { Text("Fermer") }
+                    TextButton(onClick = onDismiss) { Text("Fermer") }
                     Button(enabled = !saving, onClick = {
                         saving = true
                         scope.launch {
                             val ok = runCatching { ReferenceStore.saveHit(context, db, hit, board) }
                             saving = false
-                            ok.onSuccess { saved = saved + hit.fullUrl; preview = null; onChanged() }
+                            ok.onSuccess { onSaved() }
                                 .onFailure { Toast.makeText(context, "Échec : ${it.message}", Toast.LENGTH_LONG).show() }
                         }
                     }) { Text(if (saving) "…" else "Enregistrer") }
@@ -328,7 +341,7 @@ private fun SearchResults(db: AkashicDatabase, query: String, key: Int, boards: 
 // ---- Viewer of a saved image ----
 
 @Composable
-private fun ImageViewer(
+internal fun ImageViewer(
     db: AkashicDatabase, img: RefImage, boards: List<RefBoard>, onMove: (Int?) -> Unit, onNewBoard: () -> Unit, onDelete: () -> Unit,
     onEdited: () -> Unit, onClose: () -> Unit,
 ) {
@@ -489,7 +502,7 @@ private fun SharedPreview(uri: Uri) {
 
 // A web image whose tile takes the picture's own shape once loaded when the source gave no size.
 @Composable
-private fun WebImage(url: String, knownRatio: Float, modifier: Modifier, fit: Boolean = false) {
+internal fun WebImage(url: String, knownRatio: Float, modifier: Modifier, fit: Boolean = false) {
     val bitmap by produceState(RemoteImages.cached(url), url) { if (value == null) value = RemoteImages.load(url) }
     val b = bitmap
     val r = if (b != null && b.height > 0) (b.width.toFloat() / b.height).coerceIn(0.4f, 2.5f) else knownRatio
@@ -502,7 +515,7 @@ private fun WebImage(url: String, knownRatio: Float, modifier: Modifier, fit: Bo
 
 // The search preview, zoomable inside its frame (pinch / double tap, media/Zoomable.kt).
 @Composable
-private fun ZoomableWebImage(url: String, knownRatio: Float, modifier: Modifier) {
+internal fun ZoomableWebImage(url: String, knownRatio: Float, modifier: Modifier) {
     val bitmap by produceState(RemoteImages.cached(url), url) { if (value == null) value = RemoteImages.load(url) }
     val b = bitmap
     val r = if (b != null && b.height > 0) (b.width.toFloat() / b.height).coerceIn(0.4f, 2.5f) else knownRatio
@@ -514,7 +527,7 @@ private fun ZoomableWebImage(url: String, knownRatio: Float, modifier: Modifier)
 }
 
 @Composable
-private fun BoardMenu(boards: List<RefBoard>, current: Int?, onPick: (Int?) -> Unit, onNewBoard: () -> Unit) {
+internal fun BoardMenu(boards: List<RefBoard>, current: Int?, onPick: (Int?) -> Unit, onNewBoard: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }) {
@@ -529,7 +542,7 @@ private fun BoardMenu(boards: List<RefBoard>, current: Int?, onPick: (Int?) -> U
 }
 
 @Composable
-private fun NewBoardDialog(db: AkashicDatabase, onDismiss: () -> Unit, onCreated: (Int) -> Unit) {
+internal fun NewBoardDialog(db: AkashicDatabase, onDismiss: () -> Unit, onCreated: (Int) -> Unit) {
     val scope = rememberCoroutineScope()
     NameDialog("Nouveau tableau", "", onDismiss) { title ->
         scope.launch {
@@ -540,7 +553,7 @@ private fun NewBoardDialog(db: AkashicDatabase, onDismiss: () -> Unit, onCreated
 }
 
 @Composable
-private fun NameDialog(heading: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun NameDialog(heading: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -552,6 +565,6 @@ private fun NameDialog(heading: String, initial: String, onDismiss: () -> Unit, 
     )
 }
 
-private fun open(context: android.content.Context, url: String) {
+internal fun open(context: android.content.Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }

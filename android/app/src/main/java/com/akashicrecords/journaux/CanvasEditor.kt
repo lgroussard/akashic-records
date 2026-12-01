@@ -27,7 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -87,6 +91,28 @@ private const val NOTE = 0
 private const val IMAGE = 1
 private const val OBSERVATION = 2
 
+/**
+ * The colours the canvas is drawn with. The defaults are the classic screen's (Classique); the new look passes
+ * its section tokens (CanvasViewerNew). Unspecified = the surrounding content colour, as before.
+ */
+internal data class CanvasLook(
+    val canvas: Color = Palette.AppBg,
+    val element: Color = Palette.Surface1,
+    val note: Color = Palette.Surface1,
+    val noteInk: Color = Color.Unspecified,
+    val noteFont: FontFamily? = null,
+    val noteStyle: FontStyle? = null,
+    val noteSize: TextUnit = 13.sp,
+    val elementInk: Color = Color.Unspecified,
+    val border: Color = Palette.BorderStrong,
+    val accent: Color = Palette.Accent,
+    val accent2: Color = Palette.Accent2,
+    val muted: Color = Palette.TextMuted,
+    val handleInk: Color = Palette.Text,
+    val tool: Color = Color.Unspecified,
+    val toolDisabled: Color = Color.Unspecified,
+)
+
 // The PC's sizes for an element whose size was never set (JournauxView), also the sizes of new elements.
 internal fun canvasSizeOf(e: CanvasElement): Pair<Float, Float> {
     val (w, h) = when (e.Type) {
@@ -139,7 +165,7 @@ private fun copyRefImage(context: android.content.Context, img: RefImage): Strin
 }
 
 @Composable
-internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenItem: (String, Int, Int?) -> Unit) {
+internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenItem: (String, Int, Int?) -> Unit, look: CanvasLook = CanvasLook()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -321,13 +347,13 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
         ) {
             @Composable
             fun Tool(label: String, enabled: Boolean = true, onClick: () -> Unit) =
-                TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(label, fontSize = 13.sp) }
+                TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(label, fontSize = 13.sp, color = if (enabled) look.tool else look.toolDisabled) }
 
             when {
                 arrowMode -> {
                     Text(
                         if (arrowFrom == null) "Flèche : touchez le départ" else "Flèche : touchez l'arrivée",
-                        fontSize = 13.sp, color = Palette.Accent2, modifier = Modifier.padding(horizontal = 8.dp),
+                        fontSize = 13.sp, color = look.accent2, modifier = Modifier.padding(horizontal = 8.dp),
                     )
                     Tool("Annuler la flèche") { arrowMode = false; arrowFrom = null }
                 }
@@ -380,11 +406,11 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
                 }
             }
         }
-        message?.let { Text(it, fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 16.dp)) }
+        message?.let { Text(it, fontSize = 12.sp, color = look.muted, modifier = Modifier.padding(horizontal = 16.dp)) }
 
         // ---- The canvas ----
         Box(
-            Modifier.fillMaxSize().clipToBounds().background(Palette.AppBg).onSizeChanged { viewport = it }
+            Modifier.fillMaxSize().clipToBounds().background(look.canvas).onSizeChanged { viewport = it }
                 .pointerInput(Unit) {
                     detectTransformGestures { centroid, pan, zoom, _ ->
                         val old = scale ?: 1f
@@ -398,7 +424,7 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
         ) {
             if (!loaded) return@Box
             if (elements.isEmpty()) {
-                Text("Toile vide : ajoutez une note, une image ou une référence.", color = Palette.TextMuted, modifier = Modifier.padding(16.dp))
+                Text("Toile vide : ajoutez une note, une image ou une référence.", color = look.muted, modifier = Modifier.padding(16.dp))
             }
             val s = scale ?: return@Box
             val boxes = elements.associate { e ->
@@ -427,7 +453,7 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
                         val start = edgePoint(a, b.cx, b.cy)
                         val end = edgePoint(b, a.cx, a.cy)
                         val chosen = selectedArrow?.Id == c.Id
-                        val color = if (chosen) Palette.Accent2 else Palette.Accent.copy(alpha = 0.75f)
+                        val color = if (chosen) look.accent2 else look.accent.copy(alpha = 0.75f)
                         val p0 = Offset(start.x.dp.toPx(), start.y.dp.toPx())
                         val p1 = Offset(end.x.dp.toPx(), end.y.dp.toPx())
                         drawLine(color, p0, p1, strokeWidth = (if (chosen) 3.5f else 2f).dp.toPx())
@@ -451,11 +477,11 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
                     val shape = RoundedCornerShape(8.dp)
                     Box(
                         Modifier.offset { IntOffset((b.x * dens).roundToInt(), (b.y * dens).roundToInt()) }
-                            .size(b.w.dp, b.h.dp).clip(shape).background(Palette.Surface1)
+                            .size(b.w.dp, b.h.dp).clip(shape).background(if (e.Type == NOTE) look.note else look.element)
                             .border(if (isSelected || isStart) 2.dp else 1.dp, when {
-                                isStart -> Palette.Accent2
-                                isSelected -> Palette.Accent
-                                else -> Palette.BorderStrong
+                                isStart -> look.accent2
+                                isSelected -> look.accent
+                                else -> look.border
                             }, shape)
                             .pointerInput(e.Id) { detectTapGestures(onTap = { tapElement(e) }) }
                             .then(
@@ -487,20 +513,20 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
                             OBSERVATION -> {
                                 val o = e.ObservationId?.let { observations[it] }
                                 Column(Modifier.padding(8.dp)) {
-                                    Text(o?.let { owners[it.Id]?.title } ?: "Observation", fontSize = 9.sp, color = Palette.Accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(o?.let { owners[it.Id]?.title } ?: "Observation", fontSize = 9.sp, color = look.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (o != null) {
-                                        if (o.Subject.isNotBlank()) Text(o.Subject, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Text(o.Content, fontSize = 11.sp, color = Palette.TextMuted, overflow = TextOverflow.Ellipsis)
-                                    } else Text(e.TextContent.orEmpty(), fontSize = 11.sp, color = Palette.TextMuted)
+                                        if (o.Subject.isNotBlank()) Text(o.Subject, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = look.elementInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(o.Content, fontSize = 11.sp, color = look.muted, overflow = TextOverflow.Ellipsis)
+                                    } else Text(e.TextContent.orEmpty(), fontSize = 11.sp, color = look.muted)
                                 }
                             }
-                            else -> Text(e.TextContent.orEmpty(), fontSize = 13.sp, modifier = Modifier.padding(8.dp), overflow = TextOverflow.Ellipsis)
+                            else -> Text(e.TextContent.orEmpty(), fontSize = look.noteSize, color = look.noteInk, fontFamily = look.noteFont, fontStyle = look.noteStyle, modifier = Modifier.padding(8.dp), overflow = TextOverflow.Ellipsis)
                         }
                         if (isSelected && !arrowMode) {
                             // The corner handle: drag to resize.
                             Box(
                                 Modifier.align(Alignment.BottomEnd).size(26.dp)
-                                    .background(Palette.Accent, RoundedCornerShape(topStart = 10.dp))
+                                    .background(look.accent, RoundedCornerShape(topStart = 10.dp))
                                     .pointerInput(e, "resize") {
                                         detectDragGestures(
                                             onDragEnd = {
@@ -524,7 +550,7 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
                                         }
                                     },
                                 contentAlignment = Alignment.Center,
-                            ) { Text("⤡", fontSize = 14.sp, color = Palette.Text) }
+                            ) { Text("⤡", fontSize = 14.sp, color = look.handleInk) }
                         }
                     }
                 }

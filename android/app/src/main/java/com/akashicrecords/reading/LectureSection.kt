@@ -68,14 +68,19 @@ fun LectureSection(db: AkashicDatabase, config: ConfigStore) {
         val tabs = listOf("Ma bibliothèque" to "Shelf", "Trouver des livres" to "Find")
         var tab by rememberSaveable { mutableStateOf("Shelf") }
         Column(Modifier.fillMaxSize()) {
-            SubTabs(tabs, tab) { tab = it }
+            // New look: on the library, the tabs sit on its paper (« Trouver des livres » keeps the classic look for now).
+            if (com.akashicrecords.style.isNewLook() && tab == "Shelf") com.akashicrecords.style.ProvideSectionStyle(com.akashicrecords.style.LectureStyles) {
+                com.akashicrecords.style.StyleTabs(tabs, tab) { tab = it }
+            } else SubTabs(tabs, tab) { tab = it }
             SwipePages(
                 count = tabs.size,
                 page = tabs.indexOfFirst { it.second == tab }.coerceAtLeast(0),
                 onPageChange = { tab = tabs[it].second },
                 modifier = Modifier.fillMaxWidth().weight(1f),
             ) { page ->
-                if (tabs[page].second == "Shelf") key(tab) { Shelf(db, openBook) } else FindBooks(db, config, openBook)
+                if (tabs[page].second == "Shelf") key(tab) {
+                    if (com.akashicrecords.style.isNewLook()) ShelfNew(db, openBook) else Shelf(db, openBook)
+                } else FindBooks(db, config, openBook)
             }
         }
     }
@@ -163,7 +168,7 @@ private fun BookCover(b: Book, modifier: Modifier) {
 // Long press on a book: its Collections fiche (create, link to another, tier) and deletion.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BookSheet(db: AkashicDatabase, initial: Book, onDismiss: () -> Unit) {
+internal fun BookSheet(db: AkashicDatabase, initial: Book, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var book by remember { mutableStateOf(initial) }
@@ -365,20 +370,45 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
             }
         }
 
-        AndroidView(
-            factory = { ctx ->
-                ReaderWeb(ctx, e, events).also { w ->
-                    web = w
-                    w.linkHandler = { ch -> show(ch, 0.0) }
-                    w.applyLook(look)
-                    w.showChapter(chapter, ReadingStore.parseLocator(b.Locator).second, marksOf(chapter))
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+        val pageView: @Composable (Modifier) -> Unit = { m ->
+            AndroidView(
+                factory = { ctx ->
+                    ReaderWeb(ctx, e, events).also { w ->
+                        web = w
+                        w.linkHandler = { ch -> show(ch, 0.0) }
+                        w.applyLook(look)
+                        w.showChapter(chapter, ReadingStore.parseLocator(b.Locator).second, marksOf(chapter))
+                    }
+                },
+                modifier = m,
+            )
+        }
         DisposableEffect(Unit) { onDispose { web?.release(); web = null } }
 
         val chapterTitle = e.toc.lastOrNull { it.chapter <= chapter }?.title ?: "Chapitre ${chapter + 1}"
+        if (com.akashicrecords.style.isNewLook()) {
+            // New look: the bars sit in the layout above and below the page (never over the text); the page keeps
+            // the reader's own colours. A tap still shows / hides them (the page re-flows and keeps its place).
+            val overall = e.overall(chapter, if (pages > 1) page.toDouble() / (pages - 1) else 0.0).toFloat()
+            ReaderBarsNew(
+                look = look,
+                title = b.Title,
+                subtitle = chapterTitle,
+                progress = overall,
+                status = "${(overall * 100).toInt()} % · chapitre ${chapter + 1}/${e.chapters.size}",
+                showBars = chrome,
+                onBack = onClose,
+                actions = {
+                    ReaderBarAction("☰") { sheet = "toc" }
+                    ReaderBarAction("Aa") { sheet = "look" }
+                },
+                bottomStart = {
+                    ReaderPassagesChip(highlights.size) { sheet = "marks" }
+                },
+            ) { pageView(Modifier.fillMaxSize()) }
+            return@Box
+        }
+        pageView(Modifier.fillMaxSize())
         if (chrome) {
             Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Palette.Surface1.copy(alpha = 0.96f))) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

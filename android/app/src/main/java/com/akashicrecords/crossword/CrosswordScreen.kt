@@ -40,8 +40,10 @@ import kotlinx.coroutines.withContext
 fun CrosswordSection(db: AkashicDatabase, onExit: () -> Unit = {}, initialOpen: Int? = null) {
     var openId by remember(initialOpen) { mutableStateOf(initialOpen) }
     val id = openId
-    if (id == null) GameList(db, onOpen = { openId = it }, onExit = onExit)
-    else GameScreen(db, id, onBack = { openId = null })
+    val newLook = com.akashicrecords.style.isNewLook()
+    if (id == null) {
+        if (newLook) GameListNew(db, onOpen = { openId = it }, onExit = onExit) else GameList(db, onOpen = { openId = it }, onExit = onExit)
+    } else GameScreen(db, id, onBack = { openId = null })
 }
 
 // ---- List of grids ----
@@ -203,7 +205,7 @@ private fun GameScreen(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val g = game ?: return
     val puzzle = remember(g.Id) { Puzzle.fromJson(g.PuzzleJson) }
-    Playing(db, g, puzzle, onBack)
+    if (com.akashicrecords.style.isNewLook()) PlayingNew(db, g, puzzle, onBack) else Playing(db, g, puzzle, onBack)
 }
 
 @Composable
