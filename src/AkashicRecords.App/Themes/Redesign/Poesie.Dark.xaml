@@ -1,31 +1,44 @@
-<!-- POÉSIE, colour tokens in DARK (« Thème » = Sombre). Same keys as Poesie.Light.xaml; layout in Poesie.xaml.
-     The ivory page's warm hue at ~8 % lightness, ink in the light page's ivory, the oxblood lifted to a readable rose. -->
+<!-- POÉSIE « Encre de nuit », colour tokens in DARK (« Thème » = Sombre) — the set it was designed in: a night
+     manuscript, blue-black desk and paper, moon-white verse, gold ink, notes in a pale blue hand. Same keys as
+     Poesie.Light.xaml (the pale « vélin »); layout in Poesie.xaml. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- Page: Rd.PageOpacity (Base.xaml, 0.88), the desktop shows through a little; cards and fields 0.96. -->
-    <SolidColorBrush x:Key="Rd.Page" Color="#FF16130F"/>
-    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FF16130F"/>
-    <SolidColorBrush x:Key="Rd.Surface" Color="#FF1F1B16"/>
-    <SolidColorBrush x:Key="Rd.Field" Color="#FF1F1B16"/>
-    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FF3A332B"/>
-    <SolidColorBrush x:Key="Rd.Line" Color="#FF2C2620"/>
-    <SolidColorBrush x:Key="Rd.Ink" Color="#FFF5F0E6"/>
-    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFE3DBCE"/>
-    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FFA59C8E"/>
-    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF7F776B"/>
-    <SolidColorBrush x:Key="Rd.Accent" Color="#FFD98C7B"/>
-    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF1A120F"/>
-    <SolidColorBrush x:Key="Rd.AccentText" Color="#FFE29A89"/>
-    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FFD98C7B"/>
-    <SolidColorBrush x:Key="Rd.Tint" Color="#FF29231D"/>
-    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FF352D25"/>
-    <SolidColorBrush x:Key="Rd.TintInk" Color="#FFE8DFD2"/>
-    <SolidColorBrush x:Key="Rd.Selection" Color="#FF1F1B16"/>
+    <SolidColorBrush x:Key="Rd.Page" Color="#FF0A0E18"/>        <!-- the desk -->
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FF111829"/>     <!-- paper -->
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FF161F34"/>     <!-- the open sheet -->
+    <SolidColorBrush x:Key="Rd.Field" Color="#FF1D2740"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FF253049"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#FF253049"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FFEDE7D7"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFDCD5C4"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF9C998F"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF5E6479"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FFDDB86E"/>      <!-- gold ink -->
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF15100A"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FFDDB86E"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FFDDB86E"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#FF1D2740"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FF253049"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FFDCD5C4"/>
+    <SolidColorBrush x:Key="Rd.Selection" Color="#FF161F34"/>
     <SolidColorBrush x:Key="Rd.Hover" Color="#10FFFFFF"/>
-    <SolidColorBrush x:Key="AppBgBrush" Color="#FF1F1B16"/>
-    <SolidColorBrush x:Key="Rd.Poesie.PlainCover" Color="#FF3B332C"/>
+    <!-- The recueil fly-out (classic key, painted from the section here). -->
+    <SolidColorBrush x:Key="AppBgBrush" Color="#FF161F34"/>
 
-    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="0" ShadowDepth="0" Opacity="0" Color="#FF000000"/>
-    <SolidColorBrush x:Key="Rd.CardLine" Color="#FF2C2620"/>
-    <Thickness x:Key="Rd.Card.BorderThickness">1</Thickness>
+    <!-- Section's own -->
+    <SolidColorBrush x:Key="Rd.Poesie.Hand" Color="#FF9DBBEE"/>      <!-- the observations' hand -->
+    <SolidColorBrush x:Key="Rd.Poesie.SelectionBg" Color="#55DDB86E"/>
+    <!-- The taped photo: a print on cream with a strip of gold tape. -->
+    <SolidColorBrush x:Key="Rd.Poesie.Print" Color="#FFF3EFE4"/>
+    <SolidColorBrush x:Key="Rd.Poesie.Tape" Color="#73DDB86E"/>
+    <DropShadowEffect x:Key="Rd.Poesie.PrintShadow" BlurRadius="14" ShadowDepth="5" Direction="270" Opacity="0.35" Color="#FF000000"/>
+    <!-- The shelf: bound notebooks (their cloth colours are in Poesie.xaml, the same in both themes). -->
+    <SolidColorBrush x:Key="Rd.Poesie.PlainCover" Color="#FF3A3A44"/>
+    <SolidColorBrush x:Key="Rd.Poesie.NewCardLine" Color="#FF5E6479"/>
+    <DropShadowEffect x:Key="Rd.Poesie.CoverShadow" BlurRadius="26" ShadowDepth="12" Direction="270" Opacity="0.40" Color="#FF000000"/>
+
+    <!-- The sheet keeps its soft shadow in the dark: the board was drawn that way. -->
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="30" ShadowDepth="10" Direction="270" Opacity="0.45" Color="#FF000000"/>
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#00000000"/>
 </ResourceDictionary>

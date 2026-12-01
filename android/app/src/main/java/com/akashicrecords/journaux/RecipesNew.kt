@@ -71,7 +71,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     val filtered = recipes.filter { inCategory(it, category) }
     val closePage = { openId = null; scope.launch { reload() }; Unit }
 
-    // The shopping list keeps its own (classic) look for now: only Recettes itself is redesigned.
+    // The shopping list has its own personality (« Marché », ShoppingNew.kt), picked inside ShoppingList.
     if (shopping) {
         ShoppingList(db, recipes, onBack = { shopping = false })
         return

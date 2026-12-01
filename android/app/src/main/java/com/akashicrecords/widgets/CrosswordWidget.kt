@@ -18,7 +18,9 @@ import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.padding
 import androidx.glance.layout.height
 import androidx.glance.layout.size
 import androidx.glance.layout.width
@@ -43,22 +45,25 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
         val games = runCatching { AkashicDatabase.default(context).crosswordGameDao().getAll() }.getOrDefault(emptyList())
         val finished = games.count { it.CompletedAt != null }
         val g = games.firstOrNull { it.CompletedAt == null } ?: return CrosswordData(null, "", 0f, null, finished)
-        // « Classique »: the app's own thumbnail, as it first was; otherwise the newspaper grid.
+        // « Classique »: the app's own thumbnail, as it first was; otherwise the newspaper grid, in the current theme's
+        // inks (a bitmap in several colours cannot be a day / night pair: drawn for the theme of the moment).
         val thumb = runCatching {
             val puzzle = Puzzle.fromJson(g.PuzzleJson)
-            if (classicLook(context)) Thumbnail.render(puzzle, g.Progress, 270) else newsprint(puzzle, g.Progress, 300)
+            if (classicLook(context)) Thumbnail.render(puzzle, g.Progress, 270) else newsprint(puzzle, g.Progress, 300, widgetIsDark(context))
         }.getOrNull()
         return CrosswordData(g.Id, g.Title, Thumbnail.filled(g.Progress), thumb, finished)
     }
 
+    // Mots croisés' newspaper: white card (near black at night), the grid as printed, then « MOTS CROISÉS », the
+    // share filled large and the grid's name in italic — both in Fraunces, drawn with the bundled font.
     @Composable
     override fun Content(context: Context, data: CrosswordData) {
         val open = W.open(context, "Jeux", "Crosswords").apply { data.id?.let { putExtra(Launch.EXTRA_ITEM, it) } }
-        WidgetCard(Material.NEWSPRINT, GlanceModifier.clickable(actionStartActivity(open))) {
-            WidgetHeader("Mots croisés")
-            Spacer(GlanceModifier.height(6.dp))
+        WidgetCard(Material.CROSSWORD, GlanceModifier.clickable(actionStartActivity(open)), dark = Material.CROSSWORD_DARK) {
             if (data.id == null) {
-                Text("Pas de grille en cours", style = TextStyle(color = W.text, fontSize = 15.sp))
+                WidgetHeader("Mots croisés", color = W.muted)
+                Spacer(GlanceModifier.height(6.dp))
+                DisplayTitle(context, "Pas de grille en cours", Face.FRAUNCES, 18f, W.text, maxWidthDp = 240)
                 Text(
                     if (data.finishedCount > 0) "${data.finishedCount} grille(s) terminée(s) · touche pour en commencer une"
                     else "Touche pour commencer une grille",
@@ -66,17 +71,16 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
                 )
                 return@WidgetCard
             }
-            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 data.thumb?.let {
-                    Image(ImageProvider(it), contentDescription = null, contentScale = ContentScale.Fit, modifier = GlanceModifier.size(104.dp).cornerRadius(6.dp))
-                    Spacer(GlanceModifier.width(12.dp))
+                    Image(ImageProvider(it), contentDescription = null, contentScale = ContentScale.Fit, modifier = GlanceModifier.size(116.dp))
+                    Spacer(GlanceModifier.width(14.dp))
                 }
                 Column(GlanceModifier.defaultWeight()) {
-                    Text("${(data.share * 100).toInt()} %", style = TextStyle(color = W.text, fontSize = 32.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif))
-                    Text(data.title, style = TextStyle(color = W.muted, fontSize = 13.sp, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic), maxLines = 1)
-                    Text("touche pour reprendre", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1)
-                    Spacer(GlanceModifier.height(6.dp))
-                    LinearProgressIndicator(progress = data.share, modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = W.accent, backgroundColor = W.tile)
+                    WidgetHeader("Mots croisés", color = W.muted)
+                    DisplayTitle(context, "${(data.share * 100).toInt()} %", Face.FRAUNCES, 36f, W.text, maxWidthDp = 140)
+                    if (data.title.isNotBlank()) DisplayTitle(context, data.title, Face.FRAUNCES_ITALIC, 14f, W.muted, maxWidthDp = 170)
+                    Text("toucher pour reprendre", style = TextStyle(color = W.faint, fontSize = 12.sp), maxLines = 1, modifier = GlanceModifier.padding(top = 6.dp))
                 }
             }
         }
@@ -118,24 +122,27 @@ class CrosswordWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = CrosswordWidget()
 }
 
-/** The grid as printed in a newspaper: black lines and squares, white squares, the letters already found in ink. */
-private fun newsprint(puzzle: Puzzle, progress: String, sizePx: Int): Bitmap {
+/** The grid as printed in a newspaper: black lines and squares, white squares, the letters already found in blue ink;
+ *  [dark]: grey lines, near-black squares, charcoal squares to fill, the letters in a lighter blue. */
+private fun newsprint(puzzle: Puzzle, progress: String, sizePx: Int, dark: Boolean): Bitmap {
     val cell = sizePx / maxOf(puzzle.rows, puzzle.cols)
     val bitmap = Bitmap.createBitmap(cell * puzzle.cols + 2, cell * puzzle.rows + 2, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bitmap)
     val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     val letter = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF22224A.toInt(); textAlign = android.graphics.Paint.Align.CENTER; textSize = cell * 0.7f
-        typeface = android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD)
+        color = (if (dark) 0xFF8FB0FF else 0xFF1E4FB0).toInt(); textAlign = android.graphics.Paint.Align.CENTER; textSize = cell * 0.62f
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
     }
     val lines = progress.split('\n')
-    canvas.drawColor(0xFF1A1A1A.toInt())
+    canvas.drawColor((if (dark) 0xFF8A8F96 else 0xFF111111).toInt())
     for (r in 0 until puzzle.rows) for (c in 0 until puzzle.cols) {
-        if (puzzle.isBlack(r, c)) continue
-        fill.color = 0xFFFFFFFF.toInt()
+        val black = puzzle.isBlack(r, c)
+        if (black && !dark) continue
+        fill.color = (if (black) 0xFF07080A else if (dark) 0xFF23262B else 0xFFFFFFFF).toInt()
         val left = c * cell + 2f
         val top = r * cell + 2f
         canvas.drawRect(left, top, left + cell - 2f, top + cell - 2f, fill)
+        if (black) continue
         val ch = lines.getOrNull(r)?.getOrNull(c) ?: '.'
         if (ch in 'A'..'Z') canvas.drawText(ch.toString(), left + (cell - 2f) / 2, top + cell * 0.75f, letter)
     }

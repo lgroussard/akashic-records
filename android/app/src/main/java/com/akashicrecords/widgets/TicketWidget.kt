@@ -107,11 +107,66 @@ class TicketWidget : AkashicWidget<NextTicket.State>() {
 
     @Composable
     override fun Content(context: Context, data: NextTicket.State) {
-        if (data.day == null || data.rows.isEmpty()) {
+        val day = data.day
+        if (day == null || data.rows.isEmpty()) {
             EmptyStub(context)
             return
         }
-        Day(context, data, Material.DARK)
+        // Billets' look: a cream ticket (dark kraft at night) with a coloured head. The ticket leaving soonest (or the
+        // first of the day) is the hero: its day and time small in the head, its name large in capitals; its event
+        // below; a dashed perforation; then the day's other tickets, each opening itself, and the count opening them all.
+        val hero = data.rows.firstOrNull { it.soon } ?: data.rows.first()
+        val others = data.rows.filter { it !== hero }
+        val openHero = W.open(context, Launch.TICKETS).putExtra(Launch.EXTRA_ITEM, hero.ticket.Id)
+        WidgetCard(Material.TICKET, padded = false, dark = Material.TICKET_DARK) {
+            Column(GlanceModifier.fillMaxWidth().background(W.accent).clickable(actionStartActivity(openHero)).padding(horizontal = 14.dp, vertical = 9.dp)) {
+                Text(
+                    listOfNotNull("BILLET", ticketDay(day), hero.ticket.timeText.takeIf { it.isNotEmpty() }).joinToString(" · ").uppercase(),
+                    style = TextStyle(color = fixed(0xD9FFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Medium), maxLines = 1,
+                )
+                Text(hero.ticket.Title.uppercase(), style = TextStyle(color = fixed(0xFFFFFFFF), fontSize = 18.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+            }
+            if (hero.ticket.EventTitle.isNotBlank() || hero.ticket.timeText.isNotEmpty()) {
+                Row(GlanceModifier.fillMaxWidth().clickable(actionStartActivity(openHero)).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (hero.ticket.timeText.isNotEmpty()) {
+                        Column {
+                            Text("DÉPART", style = TextStyle(color = W.faint, fontSize = 10.sp))
+                            Text(hero.ticket.timeText, style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold))
+                        }
+                        Spacer(GlanceModifier.width(16.dp))
+                    }
+                    if (hero.ticket.EventTitle.isNotBlank()) Column(GlanceModifier.defaultWeight()) {
+                        Text("ÉVÉNEMENT", style = TextStyle(color = W.faint, fontSize = 10.sp))
+                        Text(hero.ticket.EventTitle, style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    }
+                }
+            }
+            // The perforation.
+            Row(GlanceModifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                repeat(28) {
+                    Box(GlanceModifier.width(5.dp).height(2.dp).background(W.tile)) {}
+                    Spacer(GlanceModifier.width(4.dp))
+                }
+            }
+            Row(GlanceModifier.fillMaxWidth().defaultWeight().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 6.dp)) {
+                LazyColumn(GlanceModifier.defaultWeight()) {
+                    items(others, itemId = { it.ticket.Id.toLong() }) { row ->
+                        val t = row.ticket
+                        Text(
+                            listOfNotNull(t.Title, t.timeText.takeIf { it.isNotEmpty() }).joinToString(" · "),
+                            style = TextStyle(color = if (row.soon) W.text else W.muted, fontSize = 12.sp, fontWeight = if (row.soon) FontWeight.Bold else FontWeight.Normal),
+                            maxLines = 1,
+                            modifier = GlanceModifier.fillMaxWidth().padding(vertical = 2.dp)
+                                .clickable(actionStartActivity(W.open(context, Launch.TICKETS).putExtra(Launch.EXTRA_ITEM, t.Id))),
+                        )
+                    }
+                }
+                Text(
+                    "🎫 ${data.rows.size}", style = TextStyle(color = dn(0xFFD9542B, 0xFFEE7A52), fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                    modifier = GlanceModifier.padding(start = 8.dp, top = 2.dp).clickable(actionStartActivity(W.open(context, Launch.TICKETS))),
+                )
+            }
+        }
     }
 
     // « Classique »: the same rows on the original card; no ticket ahead, the original barely-there frame (a faint 🎫,
@@ -150,10 +205,10 @@ class TicketWidget : AkashicWidget<NextTicket.State>() {
     // a dashed perforation, the stub with its 🎫; a tap opens the tickets.
     @Composable
     private fun EmptyStub(context: Context) {
-        WidgetCard(Material.DARK, GlanceModifier.clickable(actionStartActivity(W.open(context, Launch.TICKETS))), padded = false) {
+        WidgetCard(Material.TICKET, GlanceModifier.clickable(actionStartActivity(W.open(context, Launch.TICKETS))), padded = false, dark = Material.TICKET_DARK) {
             Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 Column(GlanceModifier.defaultWeight().padding(start = 16.dp, end = 10.dp)) {
-                    Text("BILLETS", style = TextStyle(color = ColorProvider(TicketColor), fontSize = 12.sp, fontWeight = FontWeight.Bold))
+                    Text("BILLETS", style = TextStyle(color = dn(0xFF0E8A7D, 0xFF3FC2B2), fontSize = 12.sp, fontWeight = FontWeight.Bold))
                     Text("Aucun billet à venir", style = TextStyle(color = W.text, fontSize = 17.sp, fontWeight = FontWeight.Bold), maxLines = 2)
                     Text("Les billets reçus par mail arrivent ici", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1)
                 }

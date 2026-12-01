@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import com.akashicrecords.R
 import androidx.compose.ui.unit.Dp
@@ -84,7 +85,7 @@ fun isDarkStyle(): Boolean = when (AppTheme.current(LocalContext.current)) {
 
 /**
  * The fonts, in one place: bundled static TTFs in res/font (SIL OFL 1.1, licences in assets/licenses). No
- * italic file is bundled: Fraunces italic is synthesized by the platform from the upright.
+ * italic file is bundled for Fraunces (synthesized by the platform); Cormorant Garamond ships its own italics.
  */
 object StyleFonts {
     val inter: FontFamily = FontFamily(
@@ -97,6 +98,18 @@ object StyleFonts {
     val fraunces: FontFamily = FontFamily(
         Font(R.font.fraunces_regular, FontWeight.Normal),
         Font(R.font.fraunces_semibold, FontWeight.SemiBold),
+    )
+    /** Poésie « Encre de nuit »: the verse and titles (true italics bundled). */
+    val cormorant: FontFamily = FontFamily(
+        Font(R.font.cormorant_garamond_regular, FontWeight.Normal),
+        Font(R.font.cormorant_garamond_italic, FontWeight.Normal, FontStyle.Italic),
+        Font(R.font.cormorant_garamond_semibold, FontWeight.SemiBold),
+        Font(R.font.cormorant_garamond_semibold_italic, FontWeight.SemiBold, FontStyle.Italic),
+    )
+    /** Poésie « Encre de nuit »: everything « written by hand in the margin » (dates, notes, tags). */
+    val caveat: FontFamily = FontFamily(
+        Font(R.font.caveat_regular, FontWeight.Normal),
+        Font(R.font.caveat_semibold, FontWeight.SemiBold),
     )
 }
 
@@ -195,6 +208,12 @@ data class SectionStyle(
      * Notes, picked by note); empty = not used.
      */
     val swatches: List<Color> = emptyList(),
+    /**
+     * What a section « writes by hand » (Poésie's margin: dates, notes, tags) — null = not used, the body font then.
+     * [handInk] is the colour of the notes written in that hand.
+     */
+    val hand: FontFamily? = null,
+    val handInk: Color = Color.Unspecified,
 )
 
 /** A section's light and dark sets: « Thème » picks one (see [rememberSectionStyle]). */

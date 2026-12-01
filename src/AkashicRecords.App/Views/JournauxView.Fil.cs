@@ -38,6 +38,7 @@ public partial class JournauxView
         PoemObservationsButton.Content = ObservationsDialog.ButtonLabel(Observation.PoemOwner, _selectedPoem?.Id ?? 0);
         RecipeObservationsButton.IsEnabled = _selectedRecipe is not null;
         PoemObservationsButton.IsEnabled = _selectedPoem is not null;
+        UpdatePoemMargin(); // Nouveau: the poem's observations written in its margin
     }
 
     private void EntryObservationsButton_OnClick(object sender, RoutedEventArgs e)

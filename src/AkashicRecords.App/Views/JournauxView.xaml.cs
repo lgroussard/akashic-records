@@ -2460,11 +2460,17 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     // View-model for a cover on the bookshelf. IsNewCard marks the "+ Nouveau recueil" card (routes the
     // click to the inline create panel); it is otherwise drawn exactly like a hatched cover, as poe3 does.
     // IsUnclassified italicises the title on the "Sans classement" catch-all cover, like the mockup's "Sans recueil".
-    private sealed record RecueilCoverItem(Recueil? Recueil, string Title, string PoemCountText, Brush CoverBrush, bool IsNewCard, bool IsUnclassified)
+    // NouveauLook: the « Encre de nuit » notebook (Poesie.xaml) — darker hinge, elastic band and gold rule, every title in
+    // italic, and the action card as a dashed empty place without a hinge.
+    private sealed record RecueilCoverItem(Recueil? Recueil, string Title, string PoemCountText, Brush CoverBrush, bool IsNewCard, bool IsUnclassified,
+        bool NouveauLook = false)
     {
         // Every card carries the flush spine strip, including the hatch cards — poe3 draws them all alike.
-        public System.Windows.Visibility SpineVisibility => Visibility.Visible;
-        public System.Windows.FontStyle TitleFontStyle => IsUnclassified ? FontStyles.Italic : FontStyles.Normal;
+        public System.Windows.Visibility SpineVisibility => NouveauLook && IsNewCard ? Visibility.Collapsed : Visibility.Visible;
+        public Brush SpineBrush => NouveauLook ? SpineFor(CoverBrush) : ClassicSpineBrush;
+        public System.Windows.FontStyle TitleFontStyle => IsUnclassified || NouveauLook ? FontStyles.Italic : FontStyles.Normal;
+        public System.Windows.Visibility NotebookVisibility => NouveauLook && !IsNewCard ? Visibility.Visible : Visibility.Collapsed;
+        public System.Windows.Visibility NewCardDashVisibility => NouveauLook && IsNewCard ? Visibility.Visible : Visibility.Collapsed;
 
         // Both per-cover chips (rename, delete) share one container and the same guard: the catch-all
         // must always be there to receive unassigned poems, and the "+ Nouveau recueil" card is an action, not a row.
@@ -2480,6 +2486,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private sealed class PoemCardItem : INotifyPropertyChanged
     {
         private string _title;
+        private bool _isSelected;
 
         public PoemCardItem(Poem poem, string title, string recueilName, string preview)
         {
@@ -2487,6 +2494,21 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             _title = title;
             RecueilName = recueilName;
             Preview = preview;
+        }
+
+        /// <summary>Nouveau: « 28 nov. · Loire », written by hand under the title.</summary>
+        public string HandMeta => PoemHandMeta(Poem, RecueilName);
+
+        /// <summary>The poem open on the page (Nouveau: the row's gold rule).</summary>
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set
+            {
+                if (_isSelected == value) return;
+                _isSelected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+            }
         }
 
         public Poem Poem { get; }
@@ -2633,6 +2655,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         PoetryBook.Visibility = pane == PoetryPane.Bookshelf ? Visibility.Collapsed : Visibility.Visible;
         PoemEditor.Visibility = pane == PoetryPane.Editor ? Visibility.Visible : Visibility.Collapsed;
         ClosePoetryMenu();
+        SyncPoetryList();
     }
 
     // The ⋯ button on the book header folds the recueil-management fly-out open or shut. This dialect ships
@@ -2748,6 +2771,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         // pulled out of that order and pinned at the head of the row: the overflow shelf reads first, then
         // the user's own books, then the create card.
         RecueilCoverItem? unclassifiedCover = null;
+        var nouveau = _styler.Applied is not null;
         var covers = new List<RecueilCoverItem>();
         foreach (var r in recueils)
         {
@@ -2756,8 +2780,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             var countLabel = count == 0 ? "Vide" : count == 1 ? "1 poème" : $"{count} poèmes";
             var cover = new RecueilCoverItem(
                 r, r.Title, countLabel,
-                isUnclassified ? ShelfHatchBrush : CoverBrushFor(r.Id),
-                IsNewCard: false, isUnclassified);
+                isUnclassified ? ShelfHatchBrush : ShelfCoverBrushFor(r.Id),
+                IsNewCard: false, isUnclassified, nouveau);
 
             if (isUnclassified) unclassifiedCover = cover;
             else covers.Add(cover);
@@ -2767,7 +2791,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
         // The "+ Nouveau recueil" card sits last: poe3 draws it with the same hatch as the catch-all
         // cover and no dashed frame — the centred label alone marks it.
-        covers.Add(new RecueilCoverItem(null, "+ Nouveau recueil", "", ShelfHatchBrush, IsNewCard: true, IsUnclassified: false));
+        covers.Add(nouveau
+            ? new RecueilCoverItem(null, "+ nouveau carnet", "", Brushes.Transparent, IsNewCard: true, IsUnclassified: false, NouveauLook: true)
+            : new RecueilCoverItem(null, "+ Nouveau recueil", "", ShelfHatchBrush, IsNewCard: true, IsUnclassified: false));
 
         // No shelf-wide count label: poe3 lets each cover carry its own state ("Vide", "3 poèmes") and
         // the header stays spare, so there is no count element to write to.
@@ -3201,6 +3227,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         ApplyPoemFormatting(poem);
         RefreshPoemImage();
         UpdatePoemMeta(poem);
+        UpdatePoemPaging();
+        UpdatePoemMargin();
+        SyncPoetryList();
 
         var isEnabled = poem is not null;
         foreach (var control in new Control[]
@@ -3233,6 +3262,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         PoemTextInput.Width = Math.Clamp(poem.EditorWidth, 220, 1400);
         PoemWidthText.Text = $"{poem.EditorWidth:F0}";
         doc.FontSize = poem.FontSize;
+        // Nouveau: the verse breathes as on the board (line ≈ 1.45 × the size); Classique keeps the font's own spacing.
+        if (_poetryArrangedNew == true) doc.LineHeight = Math.Round(poem.FontSize * 1.45);
+        else doc.ClearValue(FlowDocument.LineHeightProperty);
         doc.FontFamily = new FontFamily(poem.FontFamily);
         doc.FontStyle = poem.Italic ? FontStyles.Italic : FontStyles.Normal;
         doc.FontWeight = poem.Bold ? FontWeights.Bold : FontWeights.Normal;
@@ -3271,6 +3303,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         doc.ClearValue(FlowDocument.FontStyleProperty);
         doc.ClearValue(FlowDocument.FontWeightProperty);
         doc.ClearValue(FlowDocument.TextAlignmentProperty);
+        doc.ClearValue(FlowDocument.LineHeightProperty); // Nouveau's verse spacing is a look, not part of the poem
         PoemTextInput.Document = doc;
     }
 
@@ -3623,12 +3656,17 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         if (_selectedPoem?.ImagePath is { } path)
         {
             PoemImage.Source = LoadImage(MediaStorage.ResolveFullPath(path));
-            PoemImage.Visibility = Visibility.Visible;
+            // Nouveau: the image is taped in the margin instead (it opens large the same way).
+            PoemImage.Visibility = _poetryArrangedNew == true ? Visibility.Collapsed : Visibility.Visible;
+            PoemPhoto.Source = PoemImage.Source;
+            PoemPhotoFrame.Visibility = PoemImage.Source is not null ? Visibility.Visible : Visibility.Collapsed;
             RemovePoemImageButton.Visibility = Visibility.Visible;
         }
         else
         {
             PoemImage.Visibility = Visibility.Collapsed;
+            PoemPhoto.Source = null;
+            PoemPhotoFrame.Visibility = Visibility.Collapsed;
             RemovePoemImageButton.Visibility = Visibility.Collapsed;
         }
     }

@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.akashicrecords.Palette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -121,15 +120,15 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
             Button(onClick = { add() }, enabled = input.isNotBlank() && b?.enabled != false) { Text("Ajouter") }
         }
         Row(
-            Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).background(Palette.Surface2)
+            Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).background(MusicInk.surface2)
                 .clickable { picking = { d -> scope.launch { choose(resolve(d)) } } }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Ranger dans", fontSize = 12.sp, color = Palette.TextMuted)
+            Text("Ranger dans", fontSize = 12.sp, color = MusicInk.textMuted)
             Spacer(Modifier.width(10.dp))
             Text("📁 " + (target?.name ?: "Musique (sans dossier)"), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("Changer ▾", fontSize = 12.sp, color = Palette.Accent)
+            Text("Changer ▾", fontSize = 12.sp, color = MusicInk.accent)
         }
 
         // ---- What the hub is doing.
@@ -142,7 +141,7 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
             b.busy -> "En attente sur le serveur…"
             else -> "Le serveur télécharge pour tous tes appareils ; le titre arrive au catalogue, à écouter ou à garder."
         }
-        Text(status, fontSize = 12.sp, color = if (error != null || b?.toolProblem != null) Palette.Accent else Palette.TextMuted, modifier = Modifier.padding(vertical = 8.dp))
+        Text(status, fontSize = 12.sp, color = if (error != null || b?.toolProblem != null) MusicInk.accent else MusicInk.textMuted, modifier = Modifier.padding(vertical = 8.dp))
         if (b == null) return@Column
 
         val pending = b.items.filter { !it.done }
@@ -155,7 +154,7 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
 
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             if (groups.isEmpty()) item {
-                Text("Rien en cours. Ajoute un titre ci-dessus, ou avec ⤓ depuis le lecteur.", color = Palette.TextMuted, modifier = Modifier.padding(vertical = 12.dp))
+                Text("Rien en cours. Ajoute un titre ci-dessus, ou avec ⤓ depuis le lecteur.", color = MusicInk.textMuted, modifier = Modifier.padding(vertical = 12.dp))
             }
             groups.forEach { (zone, list) ->
                 item(key = "z:${zone?.id ?: "root"}") {
@@ -167,7 +166,7 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
                     )
                 }
                 if (list.isEmpty()) item(key = "e:${zone?.id}") {
-                    Text("Vide : choisis cette zone en haut, puis ajoute.", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.padding(start = 26.dp, bottom = 6.dp))
+                    Text("Vide : choisis cette zone en haut, puis ajoute.", fontSize = 12.sp, color = MusicInk.textFaint, modifier = Modifier.padding(start = 26.dp, bottom = 6.dp))
                 }
                 items(list, key = { it.id }) { job ->
                     JobRow(
@@ -180,7 +179,7 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
             }
             if (done.isNotEmpty()) {
                 item(key = "done") {
-                    HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(top = 8.dp))
+                    HorizontalDivider(color = MusicInk.border, modifier = Modifier.padding(top = 8.dp))
                     Row(Modifier.fillMaxWidth().clickable { showDone = !showDone }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text((if (showDone) "▾ " else "▸ ") + "Terminés (${done.size})", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         if (showDone) TextButton(onClick = { scope.launch { HubDownloads.clearDone(context) } }) { Text("Vider") }
@@ -189,12 +188,12 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
                 if (showDone) items(done, key = { "d:" + it.id }) { job ->
                     Column(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 8.dp)) {
                         Text("✓ " + job.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("dans " + (job.folder?.takeIf { it.isNotEmpty() }?.let { "Musique / $it" } ?: "Musique"), fontSize = 11.sp, color = Palette.TextFaint)
+                        Text("dans " + (job.folder?.takeIf { it.isNotEmpty() }?.let { "Musique / $it" } ?: "Musique"), fontSize = 11.sp, color = MusicInk.textFaint)
                     }
                 }
             }
         }
-        b.toolVersion?.let { Text("yt-dlp $it sur le serveur", fontSize = 10.sp, color = Palette.TextFaint, modifier = Modifier.padding(vertical = 4.dp)) }
+        b.toolVersion?.let { Text("yt-dlp $it sur le serveur", fontSize = 10.sp, color = MusicInk.textFaint, modifier = Modifier.padding(vertical = 4.dp)) }
     }
 
     picking?.let { onPick ->
@@ -218,7 +217,7 @@ private fun ZoneHeader(zone: HubDownloads.Zone?, count: Int, onPick: () -> Unit,
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).clickable(onClick = onPick)) {
             Text("📁 " + (zone?.name ?: "Musique (sans dossier)") + if (count > 0) "  ·  $count" else "", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Musique / " + (zone?.folder?.ifEmpty { null } ?: "…") .let { if (zone == null) "(racine)" else it }, fontSize = 11.sp, color = Palette.TextFaint, maxLines = 1)
+            Text("Musique / " + (zone?.folder?.ifEmpty { null } ?: "…") .let { if (zone == null) "(racine)" else it }, fontSize = 11.sp, color = MusicInk.textFaint, maxLines = 1)
         }
         if (onRename != null || onRemove != null) Box {
             TextButton(onClick = { menu = true }) { Text("⋮", fontSize = 18.sp) }
@@ -243,7 +242,7 @@ private fun JobRow(job: HubDownloads.Item, onMove: () -> Unit, onRetry: () -> Un
                     job.failed -> "échec : " + (job.error ?: "inconnu")
                     else -> "en attente"
                 },
-                fontSize = 11.sp, color = if (job.failed) Palette.Accent else Palette.TextFaint, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                fontSize = 11.sp, color = if (job.failed) MusicInk.accent else MusicInk.textFaint, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
         }
         if (job.failed) TextButton(onClick = onRetry) { Text("↻") }
@@ -287,7 +286,7 @@ private fun DestinationDialog(board: HubDownloads.Board?, onDismiss: () -> Unit,
                     OutlinedTextField(search, { search = it }, placeholder = { Text("Chercher un dossier") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 items(folders, key = { "f$it" }) { f -> Choice("📂 $f") { onPick(Destination.Folder(f)) } }
-                if (folders.isEmpty()) item { Text("Aucun dossier.", fontSize = 12.sp, color = Palette.TextFaint) }
+                if (folders.isEmpty()) item { Text("Aucun dossier.", fontSize = 12.sp, color = MusicInk.textFaint) }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Fermer") } },
@@ -296,12 +295,12 @@ private fun DestinationDialog(board: HubDownloads.Board?, onDismiss: () -> Unit,
 
 @Composable
 private fun Section(title: String) =
-    Text(title.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Palette.TextFaint, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+    Text(title.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MusicInk.textFaint, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
 
 @Composable
 private fun Choice(label: String, sub: String? = null, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 9.dp)) {
         Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        sub?.let { Text(it, fontSize = 11.sp, color = Palette.TextFaint) }
+        sub?.let { Text(it, fontSize = 11.sp, color = MusicInk.textFaint) }
     }
 }

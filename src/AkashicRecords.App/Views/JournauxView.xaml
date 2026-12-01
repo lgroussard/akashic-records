@@ -198,6 +198,67 @@
             <Setter Property="Padding" Value="14,12"/>
             <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
         </Style>
+        <!-- Poésie « Encre de nuit »: the parts that exist only in Nouveau are collapsed here (Poesie.xaml shows them),
+             and the shelf cover's classic look moved from inline attributes into these styles, value for value. -->
+        <Style x:Key="PoetryNouveauOnly" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+        <Style x:Key="PoemListHandMetaStyle" TargetType="TextBlock">
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+        <Style x:Key="PoemDateStyle" TargetType="TextBlock">
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+        <Style x:Key="PoemSquiggleStyle" TargetType="Path">
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+        <Style x:Key="PoemToolSeparatorStyle" TargetType="Rectangle">
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+        <Style x:Key="PoemAlignToggleStyle" TargetType="ToggleButton" BasedOn="{StaticResource NavButtonStyle}"/>
+        <Style x:Key="RecueilChipStyle" TargetType="Button" BasedOn="{StaticResource MiniButtonStyle}"/>
+        <Style x:Key="PoemRowStyle" TargetType="Border">
+            <Setter Property="Padding" Value="0,0,0,16"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style x:Key="ShelfSubtitleStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="RecueilCoverStyle" TargetType="Border">
+            <Setter Property="Width" Value="190"/>
+            <Setter Property="Height" Value="210"/>
+            <Setter Property="Margin" Value="0,0,22,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style x:Key="RecueilSpineStyle" TargetType="Border">
+            <Setter Property="Background" Value="#3F000000"/>
+            <Setter Property="CornerRadius" Value="8,0,0,8"/>
+        </Style>
+        <Style x:Key="RecueilFaceStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="0,8,8,0"/>
+            <Setter Property="BorderBrush" Value="#33FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="16,14"/>
+        </Style>
+        <Style x:Key="RecueilCoverTitleStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontFamily" Value="Georgia"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="RecueilCoverCountStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#CCFFFFFF"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+        </Style>
 
         <!-- Archive artistique (classic values; ArchiveArt.xaml has the Nouveau ones) -->
         <Style x:Key="ArtToolbarStyle" TargetType="Border"/>
@@ -733,8 +794,8 @@
                         <StackPanel Grid.Row="0">
                         <DockPanel Margin="0,0,0,14" LastChildFill="False">
                             <TextBlock DockPanel.Dock="Left" x:Name="BookshelfTitle" Text="Bibliothèque" Style="{DynamicResource BookshelfTitleStyle}"/>
-                            <TextBlock DockPanel.Dock="Left" Text="Choisissez un recueil pour l'ouvrir" FontSize="13"
-                                       Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                            <TextBlock DockPanel.Dock="Left" x:Name="BookshelfSubtitle" Text="Choisissez un recueil pour l'ouvrir"
+                                       Style="{DynamicResource ShelfSubtitleStyle}"/>
                             <!-- Creating a recueil belongs on the shelf itself, not behind the fly-out: the new cover
                                  appears the moment it is committed, so the action is visible where its result lives.
                                  Same shape as the create rows in the other journals (input + one button). -->
@@ -788,28 +849,36 @@
                                         <!-- A cover, as poe3 draws every book: a flush dark spine strip pinned down
                                              the whole left edge, then the cover face carrying the title and the poem
                                              count centred together. Height pinned so the row of books stands alike. -->
-                                        <Border Width="190" Height="210" Margin="0,0,22,0" VerticalAlignment="Center" Cursor="Hand" MouseLeftButtonUp="RecueilCover_OnClick">
+                                        <!-- Nouveau (Poesie.xaml): a bound notebook — cloth cover, darker hinge, an
+                                             elastic band near the right edge, the title in gold italic at the foot. -->
+                                        <Border Style="{DynamicResource RecueilCoverStyle}" MouseLeftButtonUp="RecueilCover_OnClick">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="9"/>
                                                     <ColumnDefinition Width="*"/>
                                                 </Grid.ColumnDefinitions>
-                                                <Border Grid.Column="0" Background="#3F000000" CornerRadius="8,0,0,8"
+                                                <Border Grid.Column="0" Style="{DynamicResource RecueilSpineStyle}" Background="{Binding SpineBrush}"
                                                         Visibility="{Binding SpineVisibility}"/>
-                                                <Border Grid.Column="1" Background="{Binding CoverBrush}" CornerRadius="0,8,8,0"
-                                                        BorderBrush="#33FFFFFF" BorderThickness="1" Padding="16,14">
+                                                <Border Grid.Column="1" Background="{Binding CoverBrush}" Style="{DynamicResource RecueilFaceStyle}">
                                                     <Grid>
                                                         <Grid.RowDefinitions>
                                                             <RowDefinition Height="*"/>
                                                             <RowDefinition Height="Auto"/>
                                                         </Grid.RowDefinitions>
-                                                        <TextBlock Grid.Row="0" Text="{Binding Title}" Foreground="White"
-                                                                   FontFamily="Georgia" FontSize="16" FontWeight="Bold"
-                                                                   FontStyle="{Binding TitleFontStyle}"
-                                                                   TextWrapping="Wrap" TextAlignment="Center"
-                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                        <TextBlock Grid.Row="1" Text="{Binding PoemCountText}"
-                                                                   Foreground="#CCFFFFFF" FontSize="11" HorizontalAlignment="Center"/>
+                                                        <!-- Nouveau: the elastic band of the notebook (none on the action card). -->
+                                                        <Rectangle Grid.RowSpan="2" Width="7" HorizontalAlignment="Right" Margin="0,-26,0,-20"
+                                                                   Fill="{DynamicResource Rd.Poesie.CoverBand}" Visibility="{Binding NotebookVisibility}"/>
+                                                        <!-- Nouveau: the dashed outline of « + nouveau carnet ». -->
+                                                        <Rectangle Grid.RowSpan="2" Margin="-34,-26,-26,-20" RadiusX="12" RadiusY="12"
+                                                                   Stroke="{DynamicResource Rd.Poesie.NewCardLine}" StrokeThickness="1.5"
+                                                                   StrokeDashArray="4 3" Visibility="{Binding NewCardDashVisibility}"/>
+                                                        <TextBlock Grid.Row="0" Text="{Binding Title}" Style="{DynamicResource RecueilCoverTitleStyle}"
+                                                                   FontStyle="{Binding TitleFontStyle}"/>
+                                                        <StackPanel Grid.Row="1">
+                                                            <Rectangle Width="40" Height="1" HorizontalAlignment="Left" Margin="0,12,0,12"
+                                                                       Fill="{DynamicResource Rd.Poesie.CoverRule}" Visibility="{Binding NotebookVisibility}"/>
+                                                            <TextBlock Text="{Binding PoemCountText}" Style="{DynamicResource RecueilCoverCountStyle}"/>
+                                                        </StackPanel>
                                                     </Grid>
                                                 </Border>
                                                 <!-- Per-cover management, floating on the cover face's top-right corner.
@@ -822,12 +891,12 @@
                                                           HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,7,0"
                                                           Visibility="{Binding ManageButtonVisibility}">
                                                     <Button Content="✎" Width="24" Height="24"
-                                                            Style="{DynamicResource MiniButtonStyle}"
+                                                            Style="{DynamicResource RecueilChipStyle}"
                                                             Foreground="{DynamicResource TextMutedBrush}"
                                                             Click="RenameRecueilCover_OnClick"
                                                             ToolTip="Renommer ce recueil"/>
                                                     <Button Content="✕" Width="24" Height="24" Margin="4,0,0,0"
-                                                            Style="{DynamicResource MiniButtonStyle}"
+                                                            Style="{DynamicResource RecueilChipStyle}"
                                                             Foreground="{DynamicResource TextMutedBrush}"
                                                             Click="DeleteRecueilCover_OnClick"
                                                             ToolTip="Supprimer ce recueil"/>
@@ -858,7 +927,7 @@
                              title in large serif, and at the far right a single ⋯ button that unfolds the
                              recueil's own management (rename, summary, delete) — kept out of the way so the
                              header stays as spare as the mockup's. -->
-                        <DockPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,0,0,14" LastChildFill="False">
+                        <DockPanel x:Name="PoetryBookHeader" Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Margin="0,0,0,14" LastChildFill="False">
                             <Button DockPanel.Dock="Left" Content="← Bibliothèque" x:Name="BookshelfBackButton" Style="{DynamicResource SecondaryButtonStyle}"
                                     Click="BookshelfBackButton_OnClick" Margin="0,0,16,0"
                                     ToolTip="Retour à l'étagère"/>
@@ -878,6 +947,15 @@
                         <Border Grid.Row="1" Grid.Column="0" Style="{DynamicResource PoetryListCardStyle}"
                                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
                             <DockPanel LastChildFill="True">
+                                <!-- Nouveau: « Poésie • 8 poèmes », the column's heading (the book header is hidden). -->
+                                <DockPanel DockPanel.Dock="Top" Style="{DynamicResource PoetryNouveauOnly}" Margin="0,0,0,10">
+                                    <TextBlock DockPanel.Dock="Right" x:Name="PoetryListCountText" Style="{DynamicResource PoetryHandMutedStyle}"
+                                               VerticalAlignment="Bottom" Margin="0,0,0,8"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Poésie" Style="{DynamicResource PoetryListTitleStyle}"/>
+                                        <Ellipse Width="7" Height="7" Fill="{DynamicResource Rd.Accent}" VerticalAlignment="Bottom" Margin="8,0,0,14"/>
+                                    </StackPanel>
+                                </DockPanel>
                                 <!-- Search, with the in-box placeholder shown only while empty (the dialect's
                                      TextBox has no PlaceholderText property). -->
                                 <Grid DockPanel.Dock="Top" Margin="0,0,0,14">
@@ -898,6 +976,37 @@
                                         </TextBlock.Style>
                                     </TextBlock>
                                 </Grid>
+
+                                <!-- Nouveau: the recueils as handwritten tabs (Tous, then each one), the open one
+                                     underlined with a gold stroke — the fly-out's filter, out in the open. -->
+                                <ItemsControl DockPanel.Dock="Top" x:Name="RecueilTabStrip" Style="{DynamicResource PoetryNouveauOnly}"
+                                              Margin="0,0,0,10">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,16,4" Cursor="Hand" Background="Transparent" MouseLeftButtonUp="RecueilTab_OnClick">
+                                                <TextBlock x:Name="TabText" Text="{Binding Title}" Style="{DynamicResource PoetryTabTextStyle}"/>
+                                                <Path Data="M3,9 C12,2 26,13 45,5" Stretch="Fill" Height="8" VerticalAlignment="Bottom"
+                                                      Width="{Binding ActualWidth, ElementName=TabText}" HorizontalAlignment="Left"
+                                                      Margin="-2,0,-2,-5" Stroke="{DynamicResource Rd.Accent}" StrokeThickness="2.2"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.9"
+                                                      Visibility="{Binding UnderlineVisibility}"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <!-- Nouveau: under the create pill, back to the shelf and the recueil's management. -->
+                                <DockPanel DockPanel.Dock="Bottom" Style="{DynamicResource PoetryNouveauOnly}" Margin="0,10,0,0" LastChildFill="False">
+                                    <Button DockPanel.Dock="Left" Content="Bibliothèque" Style="{DynamicResource MiniButtonStyle}"
+                                            Click="BookshelfBackButton_OnClick" ToolTip="Retour à l'étagère"/>
+                                    <Button DockPanel.Dock="Right" Content="Gérer le recueil ⋯" Style="{DynamicResource MiniButtonStyle}"
+                                            Click="PoetryManageButton_OnClick" ToolTip="Gérer ce recueil"/>
+                                </DockPanel>
 
                                 <!-- The create row, hidden by default: a poem is only ever created from inside an
                                      open recueil, which is where this button lives. -->
@@ -923,11 +1032,13 @@
                                             <DataTemplate>
                                                 <!-- One row of the list, exactly as poe8 draws it: the title in bold
                                                      serif with the anthology named underneath in muted text. -->
-                                                <Border Padding="0,0,0,16" Cursor="Hand" Background="Transparent"
+                                                <Border Style="{DynamicResource PoemRowStyle}"
                                                         MouseLeftButtonUp="PoemCard_OnClick">
                                                     <StackPanel>
                                                         <TextBlock Text="{Binding Title}" Style="{DynamicResource PoemListTitleStyle}"/>
                                                         <TextBlock Text="{Binding RecueilLabel}" Style="{DynamicResource PoemListMetaStyle}"/>
+                                                        <!-- Nouveau: « 28 nov. · Loire », by hand. -->
+                                                        <TextBlock Text="{Binding HandMeta}" Style="{DynamicResource PoemListHandMetaStyle}"/>
                                                     </StackPanel>
                                                 </Border>
                                             </DataTemplate>
@@ -944,6 +1055,15 @@
                          Only the verse itself is bounded and centred below, for legibility: the complaint was the text
                          column running too wide, not the card. -->
                     <Grid x:Name="PoemEditor" Visibility="Collapsed" Grid.Row="1" Grid.Column="2">
+                        <!-- Row 1 is the Nouveau « plumier » under the sheet (empty, so zero high, in Classique). -->
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="1" x:Name="PoemPlumier" Style="{DynamicResource PoetryNouveauOnly}" Height="60">
+                            <StackPanel DockPanel.Dock="Right" x:Name="PlumierRecueilHost" Orientation="Horizontal" VerticalAlignment="Center"/>
+                            <Border x:Name="PlumierToolsHost" VerticalAlignment="Center"/>
+                        </DockPanel>
                         <!-- The whole card is the typing surface, not just the glyphs already written:
                              the verse box only stretches over its own bounds, so the empty page below the
                              text used to swallow clicks. The card takes the click and drops the caret in
@@ -969,18 +1089,20 @@
 
                                 <!-- Paging: jump to the previous/next poem in the current recueil. -->
                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
-                                    <Button DockPanel.Dock="Left" Content="◀ Préc." Click="PreviousPoemButton_OnClick" Style="{DynamicResource PoemPagingButtonStyle}"/>
-                                    <Button DockPanel.Dock="Right" Content="Suiv. ▶" Click="NextPoemButton_OnClick" Style="{DynamicResource PoemPagingButtonStyle}"/>
+                                    <Button DockPanel.Dock="Left" x:Name="PoemPrevButton" Content="◀ Préc." Click="PreviousPoemButton_OnClick" Style="{DynamicResource PoemPagingButtonStyle}"/>
+                                    <Button DockPanel.Dock="Right" x:Name="PoemNextButton" Content="Suiv. ▶" Click="NextPoemButton_OnClick" Style="{DynamicResource PoemPagingButtonStyle}"/>
                                     <TextBlock HorizontalAlignment="Center"/>
                                 </DockPanel>
 
-                                <!-- Title, as a heading. -->
+                                <!-- Title, as a heading. Nouveau: the date « le 28 novembre 2026 » written in gold
+                                     above it (the title style leaves it the room). -->
+                                <TextBlock Grid.Row="1" x:Name="PoemDateText" Style="{DynamicResource PoemDateStyle}" VerticalAlignment="Top"/>
                                 <TextBox Grid.Row="1" x:Name="PoemTitleInput" LostFocus="PoemField_OnLostFocus"
                                          TextChanged="PoemTitleInput_OnTextChanged" Style="{DynamicResource PoemTitleInputStyle}"/>
 
                                 <StackPanel Grid.Row="2">
-                                    <!-- Nouveau: « LOIRE · 28 NOVEMBRE 2026 » under the title. -->
-                                    <TextBlock x:Name="PoemMetaText" Style="{DynamicResource PoemMetaStyle}"/>
+                                    <!-- Nouveau: the gold pen stroke under the title. -->
+                                    <Path Data="M3,9 C65,2 143,13 257,5" Stroke="{DynamicResource Rd.Accent}" Style="{DynamicResource PoemSquiggleStyle}"/>
                                     <Image x:Name="PoemImage" MaxHeight="180" Margin="0,4,0,12"
                                            Stretch="Uniform" HorizontalAlignment="Center" Visibility="Collapsed"
                                            Cursor="Hand" ToolTip="Ouvrir en grand" MouseLeftButtonUp="PoemImage_OnMouseLeftButtonUp"/>
@@ -990,27 +1112,30 @@
                                      verse for a formatting tool" (keep the selection) from any other move. -->
                                 <StackPanel Grid.Row="3" x:Name="PoemFormattingToolbar" Orientation="Horizontal" Margin="0,0,0,8">
                                     <ToggleButton x:Name="PoemAlignLeftButton" Content="⯇≡" Tag="Left" Click="PoemAlignButton_OnClick"
-                                                  Style="{DynamicResource NavButtonStyle}" Padding="6,2" Margin="0,0,2,0"/>
+                                                  Style="{DynamicResource PoemAlignToggleStyle}" Padding="6,2" Margin="0,0,2,0"/>
                                     <ToggleButton x:Name="PoemAlignCenterButton" Content="≡" Tag="Center" Click="PoemAlignButton_OnClick"
-                                                  Style="{DynamicResource NavButtonStyle}" Padding="6,2" Margin="0,0,2,0"/>
+                                                  Style="{DynamicResource PoemAlignToggleStyle}" Padding="6,2" Margin="0,0,2,0"/>
                                     <ToggleButton x:Name="PoemAlignRightButton" Content="≡⯈" Tag="Right" Click="PoemAlignButton_OnClick"
-                                                  Style="{DynamicResource NavButtonStyle}" Padding="6,2" Margin="0,0,2,0"/>
+                                                  Style="{DynamicResource PoemAlignToggleStyle}" Padding="6,2" Margin="0,0,2,0"/>
                                     <ToggleButton x:Name="PoemAlignJustifyButton" Content="☰" Tag="Justify" Click="PoemAlignButton_OnClick"
-                                                  Style="{DynamicResource NavButtonStyle}" Padding="6,2" Margin="0,0,16,0"/>
+                                                  Style="{DynamicResource PoemAlignToggleStyle}" Padding="6,2" Margin="0,0,16,0"/>
                                     <!-- Two independent layout axes: the window WIDTH (the column the typing box
                                          occupies, base 300, ±40) and the inner page MARGIN below. One control could
                                          not carry both, which is what made the old single margin feel broken. -->
-                                    <TextBlock Text="Largeur" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Rectangle Style="{DynamicResource PoemToolSeparatorStyle}"/>
+                                    <TextBlock x:Name="PoemWidthLabel" Text="Largeur" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                     <Button Content="−" ToolTip="Rétrécir la fenetre" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthDecreaseButton_OnClick" Padding="8,2" Margin="0,0,2,0"/>
                                     <TextBlock x:Name="PoemWidthText" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,2,0"/>
                                     <Button Content="+" ToolTip="Élargir la fenetre" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthIncreaseButton_OnClick" Padding="8,2" Margin="0,0,4,0"/>
-                                    <Button Content="0" ToolTip="Revenir à 900" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthResetButton_OnClick" Padding="8,2" Margin="0,0,12,0"/>
+                                    <Button x:Name="PoemWidthResetButton" Content="0" ToolTip="Revenir à 900" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthResetButton_OnClick" Padding="8,2" Margin="0,0,12,0"/>
+                                    <Rectangle Style="{DynamicResource PoemToolSeparatorStyle}"/>
                                     <TextBlock Text="Marges" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                     <Button Content="−" Style="{DynamicResource MiniButtonStyle}" Click="PoemMarginDecreaseButton_OnClick" Padding="8,2" Margin="0,0,2,0"/>
                                     <Button Content="+" Style="{DynamicResource MiniButtonStyle}" Click="PoemMarginIncreaseButton_OnClick" Padding="8,2" Margin="0,0,4,0"/>
                                     <TextBlock x:Name="PoemMarginText" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,12,0"/>
-                                    <Button Content="0" Style="{DynamicResource MiniButtonStyle}" Click="PoemMarginResetButton_OnClick" Padding="8,2" Margin="0,0,12,0"/>
-                                    <TextBlock Text="Police" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <Button x:Name="PoemMarginResetButton" Content="0" Style="{DynamicResource MiniButtonStyle}" Click="PoemMarginResetButton_OnClick" Padding="8,2" Margin="0,0,12,0"/>
+                                    <Rectangle Style="{DynamicResource PoemToolSeparatorStyle}"/>
+                                    <TextBlock x:Name="PoemFontLabel" Text="Police" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                     <Button Content="A−" x:Name="PoemFontSizeDecreaseButton" Style="{DynamicResource MiniButtonStyle}" Click="PoemFontSizeDecreaseButton_OnClick" Margin="0,0,2,0"/>
                                     <Button Content="A+" x:Name="PoemFontSizeIncreaseButton" Style="{DynamicResource MiniButtonStyle}" Click="PoemFontSizeIncreaseButton_OnClick" Margin="0,0,12,0"/>
                                     <ToggleButton Content="B" x:Name="PoemBoldButton" FontWeight="Bold" Click="PoemBoldButton_OnClick" Style="{DynamicResource MiniToggleButtonStyle}" Margin="0,0,2,0"/>
@@ -1046,7 +1171,7 @@
 
                                 <!-- Organizational row. -->
                                 <StackPanel Grid.Row="5" x:Name="PoemOrganisationRow" Orientation="Horizontal" Margin="0,12,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="Recueil" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <TextBlock x:Name="PoemRecueilLabel" Text="Recueil" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                     <!-- An explicit item template, not DisplayMemberPath: the closed box of a
                                          DarkComboBoxStyle combo is templated off SelectionBoxItemTemplate, which a
                                          DisplayMemberPath does not propagate, so the selection fell back to the
@@ -1062,13 +1187,73 @@
                                     </ComboBox>
                                     <TextBlock Text="Tags" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                     <TextBox x:Name="PoemTagsInput" Style="{DynamicResource DarkTextBoxStyle}" Width="160" FontSize="11" LostFocus="PoemField_OnLostFocus" Margin="0,0,12,0"/>
-                                    <Button Content="Image…" Style="{DynamicResource MiniButtonStyle}" Click="SetPoemImageButton_OnClick" FontSize="11" Margin="0,0,4,0"/>
+                                    <Button x:Name="PoemSetImageButton" Content="Image…" Style="{DynamicResource MiniButtonStyle}" Click="SetPoemImageButton_OnClick" FontSize="11" Margin="0,0,4,0"/>
                                     <Button x:Name="RemovePoemImageButton" Content="✕" Style="{DynamicResource MiniButtonStyle}" Click="RemovePoemImageButton_OnClick"
                                             FontSize="11" Visibility="Collapsed" Margin="0,0,12,0"/>
                                     <Button x:Name="PoemObservationsButton" Content="✎ Observations" Style="{DynamicResource MiniButtonStyle}"
                                             Click="PoemObservationsButton_OnClick" FontSize="11" Margin="0,0,12,0"/>
                                     <Button x:Name="DeletePoemButton" Content="Supprimer le poème" Style="{DynamicResource MiniButtonStyle}" Click="DeletePoemButton_OnClick" FontSize="11"/>
                                 </StackPanel>
+
+                                <!-- Nouveau: « En marge », the sheet's handwritten margin — the poem's observations
+                                     (each opens the observations panel to edit), its image taped on like a photo
+                                     (opens large, with zoom), its tags, then « Image… · Supprimer le poème ». The
+                                     tags box and the buttons are moved in here from the row above (ArrangePoetry). -->
+                                <Grid Grid.Column="1" Grid.RowSpan="6" x:Name="PoemMarginPanel" Style="{DynamicResource PoetryNouveauOnly}"
+                                      Margin="0,-22,0,-18">
+                                    <Line X1="0" Y1="0" X2="0" Y2="1" Stretch="Fill" HorizontalAlignment="Left" StrokeThickness="1"
+                                          StrokeDashArray="4 3" Stroke="{DynamicResource Rd.Line}"/>
+                                    <DockPanel Margin="24,24,22,20">
+                                        <DockPanel DockPanel.Dock="Top">
+                                            <Button DockPanel.Dock="Right" Content="✎ noter" Style="{DynamicResource MiniButtonStyle}"
+                                                    Click="PoemObservationsButton_OnClick" ToolTip="Ajouter ou modifier les observations"/>
+                                            <TextBlock Text="En marge" Style="{DynamicResource PoetryMarginTitleStyle}"/>
+                                        </DockPanel>
+                                        <WrapPanel DockPanel.Dock="Bottom" x:Name="PoemMarginActions" Margin="0,8,0,0"/>
+                                        <Grid DockPanel.Dock="Bottom" x:Name="PoemMarginTagsHost" Margin="0,14,0,0">
+                                            <TextBlock x:Name="PoemTagsDisplay" Style="{DynamicResource PoetryMarginTagsStyle}" Cursor="IBeam"
+                                                       ToolTip="Modifier les tags (séparés par des virgules)" MouseLeftButtonUp="PoemTagsDisplay_OnClick"/>
+                                        </Grid>
+                                        <!-- The taped photo. -->
+                                        <Grid DockPanel.Dock="Bottom" x:Name="PoemPhotoFrame" Visibility="Collapsed" Width="170"
+                                              HorizontalAlignment="Left" Margin="12,18,0,0" Cursor="Hand" ToolTip="Ouvrir en grand"
+                                              MouseLeftButtonUp="PoemImage_OnMouseLeftButtonUp">
+                                            <Grid.RenderTransform>
+                                                <RotateTransform Angle="-2.5" CenterX="85" CenterY="70"/>
+                                            </Grid.RenderTransform>
+                                            <Border Background="{DynamicResource Rd.Poesie.Print}" Padding="8,8,8,22"
+                                                    Effect="{DynamicResource Rd.Poesie.PrintShadow}">
+                                                <Image x:Name="PoemPhoto" Stretch="UniformToFill" Height="110"/>
+                                            </Border>
+                                            <Rectangle Width="56" Height="18" VerticalAlignment="Top" HorizontalAlignment="Left"
+                                                       Margin="58,-9,0,0" Fill="{DynamicResource Rd.Poesie.Tape}">
+                                                <Rectangle.RenderTransform>
+                                                    <RotateTransform Angle="4"/>
+                                                </Rectangle.RenderTransform>
+                                            </Rectangle>
+                                        </Grid>
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,18,0,0">
+                                            <ScrollViewer.Resources>
+                                                <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinVerticalScrollBarStyle}"/>
+                                            </ScrollViewer.Resources>
+                                            <ItemsControl x:Name="PoemMarginNotes">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Margin="0,0,0,22" Cursor="Hand" Background="Transparent"
+                                                                    ToolTip="Modifier les observations" MouseLeftButtonUp="PoemMarginNote_OnClick">
+                                                            <TextBlock Text="{Binding Text}" Style="{DynamicResource PoetryMarginNoteStyle}">
+                                                                <TextBlock.RenderTransform>
+                                                                    <RotateTransform Angle="{Binding Tilt}"/>
+                                                                </TextBlock.RenderTransform>
+                                                            </TextBlock>
+                                                            <TextBlock Text="{Binding Date}" Style="{DynamicResource PoetryMarginNoteDateStyle}"/>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </DockPanel>
+                                </Grid>
                             </Grid>
                         </Border>
 

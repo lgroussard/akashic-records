@@ -51,3 +51,16 @@ val MusicStyles = SectionStyles(light = MusicSet, dark = MusicSet)
 
 /** The square standing in for the cover (no cover is known for a playing track): amber → pink → violet. */
 val MusicArtGradient = listOf(Color(0xFFF0A35E), Color(0xFFE04F9A), Color(0xFF4A2A8A))
+
+/**
+ * The squares standing in for album covers in the library (Musique-Bibliotheque.dc.html): one per album, picked by
+ * its name, so an album keeps its colours from one visit to the next.
+ */
+val MusicAlbumGradients = listOf(
+    listOf(Color(0xFFF07A5E), Color(0xFFE04F9A), Color(0xFF8A3FC8)),
+    listOf(Color(0xFFF0C05E), Color(0xFFF07A5E), Color(0xFFE04F9A)),
+    listOf(Color(0xFFC08AF0), Color(0xFF8A3FC8), Color(0xFF4A2A8A)),
+    listOf(Color(0xFF5EA8F0), Color(0xFF4A6AE0), Color(0xFF6A3FC8)),
+    listOf(Color(0xFF5EF0C0), Color(0xFF3FB89A), Color(0xFF2A7A8A)),
+    MusicArtGradient,
+)

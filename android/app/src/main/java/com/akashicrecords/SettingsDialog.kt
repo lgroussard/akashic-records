@@ -330,8 +330,9 @@ private fun WidgetSwitches() {
     WidgetStyleChoice()
 }
 
-// The look of every widget on this phone (never synced): « Objets » (each one drawn as a thing of its own) or
-// « Classique » (the original dark cards). Placed widgets are redrawn at once.
+// The look of every widget on this phone (never synced): « Nouveau » (each one in its own section's look, light or
+// dark after « Thème »; stored as WIDGET_STYLE_OBJECTS) or « Classique » (the original dark cards). Placed widgets
+// are redrawn at once.
 @Composable
 private fun WidgetStyleChoice() {
     val context = LocalContext.current
@@ -340,7 +341,7 @@ private fun WidgetStyleChoice() {
     Spacer(Modifier.height(8.dp))
     Text("Style des widgets", fontSize = 14.sp)
     listOf(
-        ConfigStore.WIDGET_STYLE_OBJECTS to "Objets",
+        ConfigStore.WIDGET_STYLE_OBJECTS to "Nouveau",
         ConfigStore.WIDGET_STYLE_CLASSIC to "Classique",
     ).forEach { (key, label) ->
         Row(
@@ -391,10 +392,12 @@ private fun AppStyleChoice() {
 }
 
 // « Thème » of this phone (never synced): « Comme le système » (default), « Clair » or « Sombre ». It colours the
-// redesigned sections (the Nouveau style); the open screens follow at once (AppTheme).
+// redesigned sections (the Nouveau style) and the « Nouveau » widgets; the open screens follow at once (AppTheme),
+// placed widgets are redrawn.
 @Composable
 private fun AppThemeChoice() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val theme = com.akashicrecords.style.AppTheme.current(context)
     Text("Thème", fontSize = 15.sp)
     Text(
@@ -409,7 +412,10 @@ private fun AppThemeChoice() {
     ).forEach { (key, label) ->
         Row(
             Modifier.fillMaxWidth().clickable {
-                if (theme != key) com.akashicrecords.style.AppTheme.save(context, key)
+                if (theme != key) {
+                    com.akashicrecords.style.AppTheme.save(context, key)
+                    scope.launch(NonCancellable) { com.akashicrecords.widgets.Widgets.restyleAll(context.applicationContext) }
+                }
             }.padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

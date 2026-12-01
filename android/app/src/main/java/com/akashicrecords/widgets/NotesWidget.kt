@@ -26,6 +26,7 @@ import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -50,12 +51,13 @@ class NotesWidget : AkashicWidget<List<QuickNote>>() {
         data = Uri.parse("akashic://notes/" + (item ?: 0))
     }
 
-    // Yellow sticky notes straight on the wallpaper (the first four, pinned first), each with its darker glue strip at
-    // the top, and a round translucent ＋ for a new note (☑ for a list).
+    // Notes' look: sticky papers straight on the wallpaper (the first three, pinned first) in the section's swatches
+    // (yellow, white, sage; deep versions at night), each with its glue strip at the top, a serif title (several small
+    // titles: the system serif, not bitmaps) and a sans body; the last cell holds « ＋ Note » and « ☑ Liste ».
     @Composable
     override fun Content(context: Context, data: List<QuickNote>) {
-        WidgetCard(Material.STICKY, padded = false) {
-            val notes = data.take(4)
+        WidgetCard(Material.NOTES, padded = false, dark = Material.NOTES_DARK) {
+            val notes = data.take(3)
             val cells: List<QuickNote?> = notes + listOf(null) // the last cell holds the buttons
             cells.chunked(2).forEach { pair ->
                 Row(GlanceModifier.fillMaxWidth().defaultWeight().padding(bottom = 6.dp)) {
@@ -70,30 +72,40 @@ class NotesWidget : AkashicWidget<List<QuickNote>>() {
     @Composable
     private fun Cell(context: Context, note: QuickNote?, modifier: GlanceModifier) {
         if (note == null) {
-            Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
-                RoundButton("＋", actionStartActivity(open(context, NEW_NOTE)))
-                Spacer(GlanceModifier.width(10.dp))
-                RoundButton("☑", actionStartActivity(open(context, NEW_LIST)))
+            Column(modifier, verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
+                PillButton("＋ Note", actionStartActivity(open(context, NEW_NOTE)))
+                Spacer(GlanceModifier.height(8.dp))
+                PillButton("☑ Liste", actionStartActivity(open(context, NEW_LIST)))
             }
             return
         }
         val (title, rest) = note.preview()
-        Column(modifier.cornerRadius(2.dp).background(W.tile).clickable(actionStartActivity(open(context, note.Id)))) {
-            Box(GlanceModifier.fillMaxWidth().height(10.dp).background(W.accent)) {}
-            Column(GlanceModifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Text(title, style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 2)
-                if (rest.isNotEmpty()) Text(rest, style = TextStyle(color = W.muted, fontSize = 13.sp), maxLines = 3)
+        // The swatch follows the note (its id), so a note keeps its colour from one redraw to the next.
+        val (day, night) = SWATCHES[Math.floorMod(note.Id, SWATCHES.size)]
+        Column(modifier.cornerRadius(6.dp).background(dn(day, night)).clickable(actionStartActivity(open(context, note.Id)))) {
+            Box(GlanceModifier.fillMaxWidth().height(8.dp).background(W.accent)) {}
+            Column(GlanceModifier.padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp)) {
+                Text(
+                    (if (note.IsPinned) "📌 " else "") + title,
+                    style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif), maxLines = 2,
+                )
+                if (rest.isNotEmpty()) Text(rest, style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 3, modifier = GlanceModifier.padding(top = 4.dp))
             }
         }
     }
 
+    // Dark glass, white label: readable on any wallpaper.
     @Composable
-    private fun RoundButton(label: String, action: androidx.glance.action.Action) {
+    private fun PillButton(label: String, action: androidx.glance.action.Action) {
         Box(
-            // Dark glass, white sign: readable on a light wallpaper too (white on translucent white was not).
-            GlanceModifier.size(48.dp).cornerRadius(24.dp).background(ColorProvider(Color(0xB3000000))).clickable(action),
+            GlanceModifier.height(40.dp).cornerRadius(20.dp).background(dn(0x8C1E190A, 0x8C000000)).clickable(action).padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
-        ) { Text(label, style = TextStyle(color = ColorProvider(Color.White), fontSize = 20.sp, fontWeight = FontWeight.Bold)) }
+        ) { Text(label, style = TextStyle(color = ColorProvider(Color.White), fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1) }
+    }
+
+    private companion object {
+        /** Notes' swatches: yellow, white, sage (day / night). */
+        val SWATCHES = listOf(0xFFFFF1A8 to 0xFF3A3318, 0xFFFFFFFF to 0xFF2A261E, 0xFFDDEFD8 to 0xFF1F2E1D)
     }
 
     // « Classique »: the dark card, « ＋ Note » / « ＋ Liste » beside the title, then the notes as a scrolling list.

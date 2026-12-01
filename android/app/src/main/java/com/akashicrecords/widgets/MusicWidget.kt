@@ -75,14 +75,13 @@ class MusicWidget : AkashicWidget<NowPlaying.State?>() {
     @Composable
     override fun Content(context: Context, data: NowPlaying.State?) = Body(context, data)
 
-    // A black pill: a round disc on the left, title and artist, the controls with play/pause in a white circle.
+    // Musique's plum night (designed dark, the same in both themes): a pill fading from plum to black (a drawable), a
+    // round amber-to-violet disc, title and artist, ⤓ on a suggestion, ⏮, play/pause in a white circle, ⏭.
     @Composable
-    private fun Body(context: Context, data: NowPlaying.State?) = InMaterial(Material.PILL) {
-        Box(GlanceModifier.fillMaxSize().background(W.bg).cornerRadius(999.dp)) {
-            Row(GlanceModifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(GlanceModifier.size(44.dp).cornerRadius(22.dp).background(W.tile), contentAlignment = Alignment.Center) {
-                    Text("♪", style = TextStyle(color = W.muted, fontSize = 18.sp))
-                }
+    private fun Body(context: Context, data: NowPlaying.State?) = InMaterial(Material.MUSIC) {
+        Box(GlanceModifier.fillMaxSize().background(ImageProvider(R.drawable.widget_music_pill)).cornerRadius(32.dp)) {
+            Row(GlanceModifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(GlanceModifier.size(46.dp).background(ImageProvider(R.drawable.widget_music_disc)).cornerRadius(23.dp)) {}
                 Spacer(GlanceModifier.width(10.dp))
                 Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(W.open(context, "Musique")))) {
                     Text(data?.title ?: "Rien en lecture", style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1)
@@ -92,20 +91,20 @@ class MusicWidget : AkashicWidget<NowPlaying.State?>() {
                         maxLines = 1,
                     )
                 }
-                Button(R.drawable.ic_prev, "Précédent", actionRunCallback<PrevAction>())
+                if (data?.suggestion == true) {
+                    Button(if (data.saved) R.drawable.ic_downloaded else R.drawable.ic_download, "Télécharger", actionRunCallback<DownloadAction>(), W.muted, 40.dp)
+                }
+                Button(R.drawable.ic_prev, "Précédent", actionRunCallback<PrevAction>(), W.text, 40.dp)
                 Box(
                     GlanceModifier.size(44.dp).cornerRadius(22.dp).background(ColorProvider(Color.White)).clickable(actionRunCallback<PlayPauseAction>()),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
                         ImageProvider(if (data?.playing == true) R.drawable.ic_pause else R.drawable.ic_play), contentDescription = "Lecture",
-                        modifier = GlanceModifier.size(24.dp), colorFilter = ColorFilter.tint(ColorProvider(Color.Black)),
+                        modifier = GlanceModifier.size(24.dp), colorFilter = ColorFilter.tint(W.tile),
                     )
                 }
-                Button(R.drawable.ic_next, "Suivant", actionRunCallback<NextAction>())
-                if (data?.suggestion == true) {
-                    Button(if (data.saved) R.drawable.ic_downloaded else R.drawable.ic_download, "Télécharger", actionRunCallback<DownloadAction>())
-                }
+                Button(R.drawable.ic_next, "Suivant", actionRunCallback<NextAction>(), W.text, 40.dp)
             }
         }
     }
@@ -134,8 +133,11 @@ class MusicWidget : AkashicWidget<NowPlaying.State?>() {
     }
 
     @Composable
-    private fun Button(icon: Int, label: String, action: androidx.glance.action.Action) {
-        Image(ImageProvider(icon), contentDescription = label, modifier = GlanceModifier.size(44.dp).padding(10.dp).clickable(action))
+    private fun Button(icon: Int, label: String, action: androidx.glance.action.Action, tint: ColorProvider? = null, side: androidx.compose.ui.unit.Dp = 44.dp) {
+        Image(
+            ImageProvider(icon), contentDescription = label, colorFilter = tint?.let { ColorFilter.tint(it) },
+            modifier = GlanceModifier.size(side).padding(10.dp).clickable(action),
+        )
     }
 }
 
