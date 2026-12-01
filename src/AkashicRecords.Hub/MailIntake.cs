@@ -109,25 +109,7 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
     /// <summary>The bookings of one mail into the calendar (and its PDF tickets). Returns how many were added.</summary>
     private async Task<int> AddAsync(MimeMessage message, State state, CancellationToken ct)
     {
-        var calendars = new List<string>();
-        var pdfs = new List<(string Name, byte[] Bytes)>();
-        foreach (var part in message.BodyParts.OfType<MimePart>())
-        {
-            if (part.ContentType.IsMimeType("text", "calendar") || (part.FileName ?? "").EndsWith(".ics", StringComparison.OrdinalIgnoreCase))
-            {
-                using var ms = new MemoryStream();
-                await part.Content.DecodeToAsync(ms, ct);
-                calendars.Add(System.Text.Encoding.UTF8.GetString(ms.ToArray()));
-            }
-            else if (part.ContentType.IsMimeType("application", "pdf") && part.IsAttachment)
-            {
-                using var ms = new MemoryStream();
-                await part.Content.DecodeToAsync(ms, ct);
-                if (ms.Length is > 0 and < 30_000_000) pdfs.Add((Path.GetFileNameWithoutExtension(part.FileName ?? "Billet"), ms.ToArray()));
-            }
-        }
-        var received = message.Date == DateTimeOffset.MinValue ? DateTime.Now : message.Date.LocalDateTime;
-        var bookings = Bookings.Read(message.HtmlBody, calendars, message.Subject ?? "", received);
+        var (bookings, pdfs) = await ReadAsync(message, ct);
         var count = 0;
         foreach (var b in bookings)
         {
@@ -147,6 +129,89 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
             count++;
         }
         return count;
+    }
+
+    /// <summary>What one mail holds: its bookings (<see cref="Bookings"/>) and its PDF attachments (the tickets).</summary>
+    public static async Task<(List<Booking> Bookings, List<(string Name, byte[] Bytes)> Pdfs)> ReadAsync(MimeMessage message, CancellationToken ct)
+    {
+        var calendars = new List<string>();
+        var pdfs = new List<(string Name, byte[] Bytes)>();
+        foreach (var part in message.BodyParts.OfType<MimePart>())
+        {
+            if (part.ContentType.IsMimeType("text", "calendar") || (part.FileName ?? "").EndsWith(".ics", StringComparison.OrdinalIgnoreCase))
+            {
+                using var ms = new MemoryStream();
+                await part.Content.DecodeToAsync(ms, ct);
+                calendars.Add(System.Text.Encoding.UTF8.GetString(ms.ToArray()));
+            }
+            else if (part.ContentType.IsMimeType("application", "pdf") && part.IsAttachment)
+            {
+                using var ms = new MemoryStream();
+                await part.Content.DecodeToAsync(ms, ct);
+                if (ms.Length is > 0 and < 30_000_000) pdfs.Add((Path.GetFileNameWithoutExtension(part.FileName ?? "Billet"), ms.ToArray()));
+            }
+        }
+        var received = message.Date == DateTimeOffset.MinValue ? DateTime.Now : message.Date.LocalDateTime;
+        return (Bookings.Read(message.HtmlBody, calendars, message.Subject ?? "", received), pdfs);
+    }
+
+    /// <summary>
+    /// `AkashicRecords.Hub mail-test [folder] [deposer]`: the test mails (test-mails/ next to the hub by default).
+    /// Without "deposer", nothing leaves this machine: each .eml is read with the worker's own code and what it would
+    /// add to the calendar is printed. With "deposer", the mails are also put into the mailbox of mail.json (IMAP
+    /// APPEND: nothing is sent to anyone), so the hub's next pass reads them like real ones.
+    /// </summary>
+    public static async Task<int> TestAsync(HubOptions options, string? dir, bool deposit, string? sendTo = null)
+    {
+        dir ??= Path.Combine(AppContext.BaseDirectory, "test-mails");
+        var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.eml").OrderBy(f => f, StringComparer.Ordinal).ToArray() : [];
+        if (files.Length == 0) { Console.Error.WriteLine($"Aucun fichier .eml dans {dir}"); return 2; }
+
+        var seen = new HashSet<string>();
+        var messages = new List<MimeMessage>();
+        int total = 0, tickets = 0;
+        foreach (var file in files)
+        {
+            var message = await MimeMessage.LoadAsync(file);
+            messages.Add(message);
+            var (bookings, pdfs) = await ReadAsync(message, CancellationToken.None);
+            Console.WriteLine($"{Path.GetFileName(file)}  — {message.Subject}");
+            if (bookings.Count == 0) Console.WriteLine("    (rien : aucune réservation lisible)");
+            var first = true;
+            foreach (var b in bookings)
+            {
+                var when = b.Date.ToString("yyyy-MM-dd") + (b.Hour is { } h ? $" {h:00}:{b.Minute ?? 0:00}" : " (journée)")
+                    + (b.EndDate is { } e ? $" → {e:yyyy-MM-dd}" : "");
+                var kind = b.Kind switch { Bookings.Sortie => "Sortie", Bookings.Voyage => "Voyage", Bookings.Rendezvous => "Rendez-vous", _ => "Autre" };
+                var again = !seen.Add(b.Key);
+                var withTickets = first && !again && pdfs.Count > 0;
+                Console.WriteLine($"    {(again ? "= déjà vue, ignorée : " : "+ ")}{b.Title}");
+                Console.WriteLine($"        {when}  [{kind}]  {b.Location}");
+                if (withTickets) Console.WriteLine($"        billet(s) : {string.Join(", ", pdfs.Select(p => $"{p.Name}.pdf ({p.Bytes.Length / 1024.0:0.#} Ko)"))}");
+                if (!again) { total++; if (withTickets) tickets += pdfs.Count; first = false; }
+            }
+        }
+        Console.WriteLine();
+        Console.WriteLine($"{files.Length} mail(s) → {total} événement(s) de calendrier, {tickets} billet(s).");
+        if (sendTo is not null) return await SendAsync(messages, sendTo);
+        if (!deposit) return 0;
+
+        var path = SettingsPath(options);
+        if (!File.Exists(path)) { Console.Error.WriteLine($"Pas de boite configurée ({path}) : lancer d'abord la commande mail."); return 1; }
+        var settings = JsonSerializer.Deserialize<MailSettings>(File.ReadAllText(path))!;
+        using var imap = new ImapClient();
+        await imap.ConnectAsync(settings.Host, settings.Port, MailKit.Security.SecureSocketOptions.SslOnConnect);
+        await imap.AuthenticateAsync(settings.User, settings.Password);
+        var folder = await imap.GetFolderAsync(string.IsNullOrEmpty(settings.Folder) ? "INBOX" : settings.Folder);
+        foreach (var m in messages)
+        {
+            m.Date = DateTimeOffset.Now; // read as just received
+            m.MessageId = MimeKit.Utils.MimeUtils.GenerateMessageId("akashic.test");
+            await folder.AppendAsync(m, MessageFlags.None);
+        }
+        await imap.DisconnectAsync(true);
+        Console.WriteLine($"{messages.Count} mail(s) déposé(s) dans {settings.User} / {folder.FullName}. Le hub les lira à son prochain passage (10 min au plus).");
+        return 0;
     }
 
     /// <summary>
@@ -178,6 +243,56 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
             mutations.Add(new Mutation(Guid.NewGuid().ToString(), "Ticket", Guid.NewGuid().ToString(), 0, JsonSerializer.SerializeToElement(ticket), false));
         }
         return mutations;
+    }
+
+    /// <summary>
+    /// `mail-test envoyer &lt;adresse&gt;`: really sends the test mails, from that address to itself, through Infomaniak's
+    /// SMTP (the password is typed here, never shown nor kept). From/To are rewritten to the address (the server refuses
+    /// another sender); the rest of each mail, booking data and PDF included, goes as written.
+    /// </summary>
+    private static async Task<int> SendAsync(List<MimeMessage> messages, string address)
+    {
+        var password = ReadPassword($"Mot de passe de {address} (rien ne s'affiche) : ");
+        using var smtp = new MailKit.Net.Smtp.SmtpClient();
+        try
+        {
+            await smtp.ConnectAsync("mail.infomaniak.com", 465, MailKit.Security.SecureSocketOptions.SslOnConnect);
+            await smtp.AuthenticateAsync(address, password);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("Connexion SMTP refusée : " + ex.Message);
+            return 1;
+        }
+        var sent = 0;
+        foreach (var m in messages)
+        {
+            var name = m.From.Mailboxes.FirstOrDefault()?.Name ?? "Test";
+            m.From.Clear(); m.From.Add(new MailboxAddress(name, address));
+            m.To.Clear(); m.To.Add(MailboxAddress.Parse(address));
+            m.Date = DateTimeOffset.Now;
+            m.MessageId = MimeKit.Utils.MimeUtils.GenerateMessageId("akashic.test");
+            try { await smtp.SendAsync(m); sent++; Console.WriteLine($"  envoyé : {m.Subject}"); }
+            catch (Exception ex) { Console.Error.WriteLine($"  ÉCHEC  : {m.Subject} — {ex.Message}"); }
+        }
+        await smtp.DisconnectAsync(true);
+        Console.WriteLine($"{sent}/{messages.Count} mail(s) envoyé(s) à {address}.");
+        return sent == messages.Count ? 0 : 1;
+    }
+
+    private static string ReadPassword(string prompt)
+    {
+        Console.Write(prompt);
+        var password = new System.Text.StringBuilder();
+        while (true)
+        {
+            var k = Console.ReadKey(intercept: true);
+            if (k.Key == ConsoleKey.Enter) break;
+            if (k.Key == ConsoleKey.Backspace) { if (password.Length > 0) password.Length--; continue; }
+            password.Append(k.KeyChar);
+        }
+        Console.WriteLine();
+        return password.ToString();
     }
 
     /// <summary>`AkashicRecords.Hub mail`: asks for the mailbox (the password is typed here, never shown), checks it, keeps it.</summary>

@@ -1,0 +1,14 @@
+From: Reservations Test <reservations@example.com>
+To: reservations-akashic@example.org
+Subject: [TEST] Votre sejour du 10 au 17 janvier
+Date: Tue, 01 Dec 2026 09:00:00 +0100
+Message-ID: <05-hotel@akashic.test>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><head><script type="application/ld+json">
+{"@context":"http://schema.org","@type":"LodgingReservation","reservationNumber":"TEST-HTL-001",
+ "reservationFor":{"@type":"LodgingBusiness","name":"Hôtel Test Hamra","address":{"@type":"PostalAddress","streetAddress":"1 rue de Test","postalCode":"1103","addressLocality":"Beyrouth"}},
+ "checkinDate":"2027-01-10","checkoutDate":"2027-01-17"}
+</script></head><body><p>Mail de test pour le hub Akashic : pas une vraie reservation.</p></body></html>

@@ -7,6 +7,8 @@ using AkashicRecords.Hub;
 //   AkashicRecords.Hub revoke <id>     revoke a device's token
 //   AkashicRecords.Hub config          print the effective settings
 //   AkashicRecords.Hub mail            set the bookings mailbox (asks for it, password included; see MailIntake.cs)
+//   AkashicRecords.Hub mail-test [folder] [deposer]   read the test mails offline; "deposer" also puts them in the mailbox
+//   AkashicRecords.Hub mail-test envoyer <address>    really send them, from that Infomaniak address to itself (SMTP)
 //   AkashicRecords.Hub index-disk <root> <out.json>   measure a disk folder by folder (run as root, see DiskIndex.cs)
 // Settings: see HubOptions (hub.json, hub.local.json, AKASHIC_HUB_* variables, --Hub:Key=value).
 
@@ -30,6 +32,20 @@ try
     var options = HubOptions.Load(rest.Where(a => a.StartsWith("--")).ToArray());
 
     if (command == "mail") return await MailWorker.SetupAsync(options);
+    if (command == "mail-test")
+    {
+        var words = rest.Where(a => !a.StartsWith("--")).ToList();
+        var deposit = words.Remove("deposer");
+        string? sendTo = null;
+        var at = words.IndexOf("envoyer");
+        if (at >= 0)
+        {
+            if (at + 1 >= words.Count) { Console.Error.WriteLine("Usage : AkashicRecords.Hub mail-test envoyer <adresse> [dossier]"); return 2; }
+            sendTo = words[at + 1];
+            words.RemoveRange(at, 2);
+        }
+        return await MailWorker.TestAsync(options, words.FirstOrDefault(), deposit, sendTo);
+    }
 
     if (command == "config")
     {
@@ -66,7 +82,7 @@ try
             return done ? 0 : 1;
 
         default:
-            Console.Error.WriteLine($"Commande inconnue : {command}. Commandes : pair, devices, revoke <id>, config, mail.");
+            Console.Error.WriteLine($"Commande inconnue : {command}. Commandes : pair, devices, revoke <id>, config, mail, mail-test.");
             return 2;
     }
 }

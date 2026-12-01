@@ -30,6 +30,8 @@
     <!-- Install scripts travel with the published folder (see build-hub.ps1), not with the build. -->
     <Content Remove="deploy\**" />
     <None Include="deploy\**" />
+    <!-- Test booking mails for `mail-test` (MailIntake.cs), published next to the hub. -->
+    <None Include="test-mails\*.eml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

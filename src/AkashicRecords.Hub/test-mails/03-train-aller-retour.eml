@@ -1,0 +1,41 @@
+From: Reservations Test <reservations@example.com>
+To: reservations-akashic@example.org
+Subject: [TEST] Aller-retour Paris - Lyon
+Date: Tue, 01 Dec 2026 09:00:00 +0100
+Message-ID: <03-train-aller-retour@akashic.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="==akashic-test-boundary=="
+
+--==akashic-test-boundary==
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><head><script type="application/ld+json">
+{"@context":"http://schema.org","@graph":[
+ {"@type":"TrainReservation","reservationNumber":"TEST-TRN-002","reservationFor":{"@type":"TrainTrip","trainNumber":"6603",
+  "departureStation":{"name":"Paris Gare de Lyon"},"departureTime":"2027-01-03T09:00:00+01:00",
+  "arrivalStation":{"name":"Lyon Part-Dieu"},"arrivalTime":"2027-01-03T11:00:00+01:00"}},
+ {"@type":"TrainReservation","reservationNumber":"TEST-TRN-002","reservationFor":{"@type":"TrainTrip","trainNumber":"6650",
+  "departureStation":{"name":"Lyon Part-Dieu"},"departureTime":"2027-01-05T18:04:00+01:00",
+  "arrivalStation":{"name":"Paris Gare de Lyon"},"arrivalTime":"2027-01-05T20:00:00+01:00"}}]}
+</script></head><body><p>Mail de test pour le hub Akashic : pas une vraie reservation.</p></body></html>
+
+--==akashic-test-boundary==
+Content-Type: application/pdf; name="Billets-TEST-TRN-002.pdf"
+Content-Disposition: attachment; filename="Billets-TEST-TRN-002.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2Jq
+CjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2Jq
+CjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA0MjAg
+MjAwXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4g
+Pj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAxODYgPj4Kc3RyZWFtCkJUIC9GMSAxOCBU
+ZiAzMCAxNDAgVGQgKEJJTExFVCBERSBURVNUIC0gQWthc2hpYykgVGogMCAtMzAgVGQgL0YxIDEy
+IFRmIChOYW50ZXMgLT4gUGFyaXMgTW9udHBhcm5hc3NlLCAxOC8xMi8yMDI2IDA4OjEyKSBUaiAw
+IC0yMCBUZCAoUmVzZXJ2YXRpb24gVEVTVC1UUk4tMDAxIC0gcGFzIHVuIHZyYWkgYmlsbGV0KSBU
+aiBFVAplbmRzdHJlYW0KZW5kb2JqCjUgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5
+cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1
+NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1
+IDAwMDAwIG4gCjAwMDAwMDAyNDEgMDAwMDAgbiAKMDAwMDAwMDQ3OCAwMDAwMCBuIAp0cmFpbGVy
+Cjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjU0OAolJUVPRgo=
+--==akashic-test-boundary==--

@@ -1,0 +1,9 @@
+From: Newsletter Test <news@example.com>
+To: reservations-akashic@example.org
+Subject: [TEST] Nos offres de la semaine
+Date: Tue, 01 Dec 2026 10:00:00 +0100
+Message-ID: <12-newsletter-sans-reservation@akashic.test>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Train Nantes - Paris le 18/12 a 08:12 : texte libre seulement, aucune donnee structuree.</p></body></html>

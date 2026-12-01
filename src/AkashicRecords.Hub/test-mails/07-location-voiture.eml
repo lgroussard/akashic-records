@@ -1,0 +1,15 @@
+From: Reservations Test <reservations@example.com>
+To: reservations-akashic@example.org
+Subject: [TEST] Votre location de voiture
+Date: Tue, 01 Dec 2026 09:00:00 +0100
+Message-ID: <07-location-voiture@akashic.test>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><head><script type="application/ld+json">
+{"@context":"http://schema.org","@type":"RentalCarReservation","reservationNumber":"TEST-CAR-001",
+ "provider":{"@type":"Organization","name":"Location Test"},
+ "pickupLocation":{"@type":"Place","name":"Aéroport de Beyrouth"},"pickupTime":"2027-01-11T09:00:00+02:00",
+ "dropoffLocation":{"@type":"Place","name":"Aéroport de Beyrouth"},"dropoffTime":"2027-01-14T18:00:00+02:00"}
+</script></head><body><p>Mail de test pour le hub Akashic : pas une vraie reservation.</p></body></html>

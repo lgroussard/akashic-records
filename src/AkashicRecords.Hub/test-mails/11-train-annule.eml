@@ -1,0 +1,14 @@
+From: Reservations Test <reservations@example.com>
+To: reservations-akashic@example.org
+Subject: [TEST] Annulation de votre train
+Date: Tue, 01 Dec 2026 09:00:00 +0100
+Message-ID: <11-train-annule@akashic.test>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<html><head><script type="application/ld+json">
+{"@context":"http://schema.org","@type":"TrainReservation","reservationNumber":"TEST-TRN-009",
+ "reservationStatus":"http://schema.org/ReservationCancelled",
+ "reservationFor":{"@type":"TrainTrip","departureStation":{"name":"Nantes"},"departureTime":"2026-12-22T07:00:00+01:00","arrivalStation":{"name":"Rennes"}}}
+</script></head><body><p>Mail de test pour le hub Akashic : pas une vraie reservation.</p></body></html>
