@@ -354,6 +354,8 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
                             val snapshot = r
                             scope.launch {
                                 withContext(Dispatchers.IO) { addRecipeToList(db, snapshot, factor) }
+                                // The « Courses » widget follows the list (default data root only), as ShoppingList does.
+                                if (!com.akashicrecords.slot.ProfileSlot.active) runCatching { com.akashicrecords.widgets.Widgets.refreshShopping(context.applicationContext) }
                                 status = "Ajouté à la liste de courses" + if (base != null) " ($people pers.)." else "."
                             }
                         },
@@ -391,16 +393,9 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
     }
 
     if (viewing) r.CoverImagePath?.let { path ->
-        PhotoViewer(
-            listOf(path), 0, onDismiss = { viewing = false }, table = "Recipe", ids = listOf(r.Id),
-            onChanged = {
-                scope.launch {
-                    val fresh = withContext(Dispatchers.IO) { db.recipeDao().getById(r.Id) }
-                    if (fresh != null) r = r.copy(CoverImagePath = fresh.CoverImagePath)
-                    onSaved()
-                }
-            },
-        )
+        // View and zoom only: ImageEdits and the hub's upscaler don't handle the Recipe table (an edit would fail
+        // after writing its file). The photo is changed with « Changer la photo ».
+        PhotoViewer(listOf(path), 0, onDismiss = { viewing = false })
     }
 
     if (confirm) {
