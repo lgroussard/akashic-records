@@ -95,7 +95,7 @@ public static class PdfStatementReader
 
             var rows = BuildRows(cells, 3.0);
             var check = ReadBankFigures(rows);
-            var cardDetails = CardDetails(rows);
+            var details = DetailLines(rows);
             var parsed = new List<ParsedRow>();
             int skipped = 0;
 
@@ -135,13 +135,15 @@ public static class PdfStatementReader
 
                 var labelCells = r.Cells.Where(c => c.X >= 60 && c.X < 400 && !IsNotice(c.T)).ToList();
                 var label = string.Join(" ", labelCells.Select(c => Clean(c.T))).Replace("  ", " ").Trim();
-                // A card payment's header line only says "FACTURE(S) CARTE 4974XXXXXXXX1655"; the shop is
-                // on the line below. Slot it in before the trailing value date (X≈320).
-                if (cardDetails.TryGetValue(r, out var shop))
+                // Some header lines say too little on their own: a card payment's only says "FACTURE(S)
+                // CARTE 4974XXXXXXXX1655" (the shop is on the line below), an incoming transfer's leaves its
+                // reason (/MOTIF) below. Slot that detail in before the trailing value date (X≈320).
+                var head = string.Join(" ", labelCells.Where(c => c.X < 300).Select(c => Clean(c.T)));
+                var lines = details.TryGetValue(r, out var found) ? found : [];
+                if ((CardShop(head, lines) ?? TransferMotif(head, lines)) is { } extra)
                 {
-                    var head = string.Join(" ", labelCells.Where(c => c.X < 300).Select(c => Clean(c.T)));
                     var tail = string.Join(" ", labelCells.Where(c => c.X >= 300).Select(c => Clean(c.T)));
-                    label = (head + " " + shop + " " + tail).Replace("  ", " ").Trim();
+                    label = (head + " " + extra + " " + tail).Replace("  ", " ").Trim();
                 }
 
                 // A label of only digits/separators is the footer or a mis-grouped row, not a movement.
@@ -222,62 +224,80 @@ public static class PdfStatementReader
         return date > end.AddDays(7) ? BuildDate(d, m, end.Year - 1) : date;
     }
 
-    // ---- card payments: the shop name lives on the line under "FACTURE(S) CARTE 4974XXXXXXXX1655"
+    // ---- detail lines: what the bank prints UNDER a movement's header line
+
+    // A movement and its detail lines are drawn in ONE text run, one line (~10.6pt) under the other;
+    // rows of other runs can sit at the very same Y, so the run — not the Y — says what belongs to
+    // what. Returns, per dated header row, the label text of the lines right under it (stopping at
+    // the next dated row or at a vertical gap).
+    private static Dictionary<Row, List<string>> DetailLines(List<Row> rows)
+    {
+        var result = new Dictionary<Row, List<string>>();
+        foreach (var run in rows.GroupBy(r => r.Run))
+        {
+            List<string>? lines = null;
+            double lastY = 0;
+            foreach (var r in run.OrderByDescending(r => r.Y))
+            {
+                var dated = r.Cells.Any(c => c.X < 60 && DateCellRegex.IsMatch(Clean(c.T)));
+                if (dated)
+                {
+                    lines = result[r] = [];
+                    lastY = r.Y;
+                    continue;
+                }
+                if (lines is null) continue;
+                var gap = lastY - r.Y;
+                lastY = r.Y;
+                if (gap <= 0 || gap > 12.5) { lines = null; continue; }
+                var text = string.Join(" ", r.Cells.Where(c => c.X >= 60 && c.X < 400).Select(c => Clean(c.T))).Trim();
+                if (text.Length > 0) lines.Add(text);
+            }
+        }
+        return result;
+    }
 
     private static readonly System.Text.RegularExpressions.Regex ShopLine =
         new(@"^DU \d{6} \S", System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    // A movement and its detail lines are drawn in ONE text run, one line (~10.6pt) under the other;
-    // rows of other runs can sit at the very same Y, so the run — not the Y — says what belongs to
-    // what. For each card-payment header, take the "DU ddmmyy SHOP" line right under it, plus a short
-    // wrapped tail ("…NANTERRE C" + "EDE", "…VITRY SUR" + "SEI"). Country/amount lines ("FRA 2,50EUR")
-    // and anything after a gap are left out.
-    private static Dictionary<Row, string> CardDetails(List<Row> rows)
+    // Card payment ("FACTURE(S) CARTE 4974XXXXXXXX1655"): the shop is the "DU ddmmyy SHOP" line right
+    // under it, plus a short wrapped tail. The bank wraps at a fixed width, so a line ending in a lone
+    // letter was cut mid-word ("NANTERRE C" + "EDE", "80807 M" + "UENCH"); otherwise the wrap fell on a
+    // space ("VITRY SUR" + "SEI"). Country/amount lines ("FRA 2,50EUR") are left out.
+    private static string? CardShop(string header, List<string> lines)
     {
-        var result = new Dictionary<Row, string>();
-        foreach (var run in rows.GroupBy(r => r.Run))
+        if (!header.StartsWith("FACTURE(S) CARTE", StringComparison.Ordinal)) return null;
+        if (lines.Count == 0 || !ShopLine.IsMatch(lines[0])) return null;
+        var shop = new StringBuilder(lines[0]);
+        if (lines.Count > 1)
         {
-            Row? anchor = null;
-            StringBuilder? shop = null;
-            double lastY = 0;
-            foreach (var r in run.OrderByDescending(r => r.Y))
+            var wrap = lines[1];
+            if (wrap.Length is > 0 and <= 12 && !wrap.Contains(' ')
+                && wrap.All(ch => ch is >= 'A' and <= 'Z' || ch == '-') && wrap != "NOTPROVIDED")
             {
-                var text = string.Join(" ", r.Cells.Where(c => c.X >= 60 && c.X < 400).Select(c => Clean(c.T))).Trim();
-                var dated = r.Cells.Any(c => c.X < 60 && DateCellRegex.IsMatch(Clean(c.T)));
-                if (dated)
-                {
-                    Keep(anchor, shop, result);
-                    anchor = text.StartsWith("FACTURE(S) CARTE", StringComparison.Ordinal) ? r : null;
-                    shop = null;
-                    lastY = r.Y;
-                    continue;
-                }
-                if (anchor is null) continue;
-                var gap = lastY - r.Y;
-                lastY = r.Y;
-                var stop = gap <= 0 || gap > 12.5;
-                if (!stop && shop is null && ShopLine.IsMatch(text)) { shop = new StringBuilder(text); continue; }
-                if (!stop && shop is not null && text.Length is > 0 and <= 12 && !text.Contains(' ')
-                    && text.All(ch => ch is >= 'A' and <= 'Z' || ch == '-') && text != "NOTPROVIDED")
-                {
-                    // The detail line holds 36 characters: a full line was cut mid-word ("NANTERRE C" +
-                    // "EDE"), a shorter one wrapped at a space ("VITRY SUR" + "SEI").
-                    if (shop.Length < 36) shop.Append(' ');
-                    shop.Append(text);
-                    continue;
-                }
-                Keep(anchor, shop, result);
-                anchor = null;
-                shop = null;
+                var lastSpace = lines[0].LastIndexOf(' ');
+                var cutMidWord = lastSpace >= 0 && lines[0].Length - lastSpace - 1 == 1;
+                if (!cutMidWord) shop.Append(' ');
+                shop.Append(wrap);
             }
-            Keep(anchor, shop, result);
         }
-        return result;
+        return shop.ToString();
+    }
 
-        static void Keep(Row? anchor, StringBuilder? shop, Dictionary<Row, string> into)
-        {
-            if (anchor is not null && shop is not null) into[anchor] = shop.ToString();
-        }
+    private static readonly System.Text.RegularExpressions.Regex MotifField =
+        new(@"/MOTIF\s+(.+?)(?=\s+/[A-Z]{2,}\b|$)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    // Incoming transfer ("VIR SEPA [INSTANT] RECU /DE …"): the sender's reason (/MOTIF) sits in the
+    // lines under it — "REMBOURSEMENT VACANCES 2026" is what tells a refund from income. Header and
+    // lines are joined, and the text after "/MOTIF" up to the next "/REF", "/BEN"… field is kept.
+    private static string? TransferMotif(string header, List<string> lines)
+    {
+        if (!header.StartsWith("VIR SEPA", StringComparison.Ordinal) || !header.Contains(" RECU ", StringComparison.Ordinal))
+            return null;
+        if (header.Contains("/MOTIF", StringComparison.Ordinal) || lines.Count == 0) return null;
+        var m = MotifField.Match(header + " " + string.Join(" ", lines));
+        var motif = m.Success ? m.Groups[1].Value.Trim() : "";
+        return motif.Length == 0 ? null : "/MOTIF " + motif;
     }
 
     // Reconstructs one column's figure from the (possibly split) cells inside its X band. A large
