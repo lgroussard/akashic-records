@@ -190,6 +190,11 @@ data class SectionStyle(
     val deepTrack: Color,
     val immersiveSize: TextUnit,
     val immersiveLineHeight: TextUnit,
+    /**
+     * A small palette a section paints its items with when they have no colour of their own (the sticky notes of
+     * Notes, picked by note); empty = not used.
+     */
+    val swatches: List<Color> = emptyList(),
 )
 
 /** A section's light and dark sets: « Thème » picks one (see [rememberSectionStyle]). */

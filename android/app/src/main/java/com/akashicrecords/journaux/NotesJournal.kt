@@ -50,6 +50,11 @@ internal const val NEW_LIST = Int.MAX_VALUE - 2
  */
 @Composable
 internal fun NotesJournal(db: AkashicDatabase, initialOpen: Int? = null) {
+    if (com.akashicrecords.style.isNewLook()) NotesJournalNew(db, initialOpen) else NotesJournalClassic(db, initialOpen)
+}
+
+@Composable
+private fun NotesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var notes by remember { mutableStateOf<List<QuickNote>>(emptyList()) }
