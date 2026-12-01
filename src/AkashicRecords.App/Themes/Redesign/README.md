@@ -46,6 +46,15 @@ so with `IStyledSection.OwnsPage`; MainWindow then drops its dark section backdr
    `StyleRoot.FindResource` (not the view's own `FindResource`, which starts above the style root). Blocks that move in
    Nouveau can be placed by style (`Grid.Row` / `Grid.Column` setters, see `BudgetView`), so Classique keeps its order.
 
+## Poésie « Encre de nuit »
+
+Designed dark first (`Poesie.Dark.xaml`); the light set is the pale « vélin » of the board. Fonts: `Rd.Font.Verse`
+(Cormorant Garamond, `Fonts/cormorant_garamond_{regular,italic,semibold,semibold_italic}.ttf`) for verse and titles,
+`Rd.Font.Hand` (Caveat, `Fonts/caveat_{regular,semibold}.ttf`) for everything written in the margin; Georgia and
+Segoe Print stand in if a file is missing. The layout moves done in code (book header folded, plumier under the sheet,
+tags and Image… / Supprimer in the margin, observations written there) are in `Views/JournauxView.Poesie.cs`.
+Captures: `--screenshot Art:Poetry` (shelf), `Art:Poetry:Editor` (poem open), `Art:Poetry:Menu` (recueil fly-out).
+
 ## Dark rule (unless the section's brief says otherwise)
 
 - Background: the section's own hue at about 8–12 % lightness, slightly saturated; never pure black, never

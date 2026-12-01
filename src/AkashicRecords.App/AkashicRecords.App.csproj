@@ -20,7 +20,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Bundled OFL fonts of the redesigned look (« Style de l'app » = Nouveau): Inter, Young Serif, Fraunces.
+    <!-- Bundled OFL fonts of the redesigned look (« Style de l'app » = Nouveau): Inter, Young Serif, Fraunces,
+         Cormorant Garamond and Caveat (Poésie).
          Reached through the font tokens in Themes\Redesign\Base.xaml; the licences sit beside them. -->
     <Resource Include="Fonts\*.ttf" />
     <None Include="Fonts\OFL-*.txt">

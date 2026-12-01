@@ -1,7 +1,11 @@
-<!-- The redesigned look, part 3: the POÉSIE personality — a page and nothing else: an ivory sheet, the poems listed
-     in italic serif on the left, the open poem centred in a book face, its side notes (recueil, tags, image,
-     observations) quietly on the right. Merged into JournauxView's root while the poetry tab is open in the Nouveau
-     style (see RedesignTheme). Colours: Poesie.Light.xaml / Poesie.Dark.xaml, picked by « Thème » (see README.md). -->
+<!-- The redesigned look, part 3: the POÉSIE personality, « Encre de nuit » — a night manuscript. The recueil's poems
+     listed by hand on the desk at the left; the open poem on a sheet in Cormorant Garamond italic, its date written in
+     gold above the title and a gold pen stroke under it; at the sheet's right a handwritten margin (« En marge »: the
+     observations, the image taped on like a photo, the tags, then Image… / Supprimer); under the sheet the « plumier »
+     (alignment, width, margins, A−/A+, B, I, font, and the recueil at the right). The shelf holds bound notebooks.
+     Merged into JournauxView's root while the poetry tab is open in the Nouveau style (see RedesignTheme); the parts
+     the styles cannot move are placed by JournauxView.Redesign.cs (ArrangePoetry). Designed dark first: colours in
+     Poesie.Dark.xaml, and Poesie.Light.xaml for the pale « vélin ». -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ResourceDictionary.MergedDictionaries>
@@ -10,8 +14,28 @@
     </ResourceDictionary.MergedDictionaries>
 
     <!-- ===== Tokens that do not change with the theme ===== -->
-    <!-- The mockup's Cormorant Garamond is not bundled: the platform's Palatino (true italics) stands in. -->
-    <FontFamily x:Key="Rd.Font.Display">Palatino Linotype, Book Antiqua, Georgia</FontFamily>
+    <!-- Bundled OFL files (Fonts\CormorantGaramond: cormorant_garamond_*.ttf, Fonts\Caveat: caveat_*.ttf), each with a
+         platform fallback. Verse and titles: Cormorant Garamond (true italics). Everything « written in the margin »
+         (dates, notes, tags, the recueil tabs): Caveat. Tools stay in Inter (Rd.Font.Sans). -->
+    <FontFamily x:Key="Rd.Font.Verse">pack://application:,,,/Fonts/#Cormorant Garamond, Georgia</FontFamily>
+    <FontFamily x:Key="Rd.Font.Hand">pack://application:,,,/Fonts/#Caveat, Segoe Print</FontFamily>
+    <FontFamily x:Key="Rd.Font.Display">pack://application:,,,/Fonts/#Cormorant Garamond, Georgia</FontFamily>
+
+    <!-- The notebooks' cloths (navy, burgundy, green, plum, ochre, teal, slate, rust), picked by recueil id, and what is
+         printed on them: the same in both themes, they are objects on the desk. -->
+    <Color x:Key="Rd.Poesie.Cloth0">#FF1E2C4C</Color>
+    <Color x:Key="Rd.Poesie.Cloth1">#FF4A1F25</Color>
+    <Color x:Key="Rd.Poesie.Cloth2">#FF1F3A33</Color>
+    <Color x:Key="Rd.Poesie.Cloth3">#FF3A2448</Color>
+    <Color x:Key="Rd.Poesie.Cloth4">#FF4A3A1E</Color>
+    <Color x:Key="Rd.Poesie.Cloth5">#FF1E3E44</Color>
+    <Color x:Key="Rd.Poesie.Cloth6">#FF2B3450</Color>
+    <Color x:Key="Rd.Poesie.Cloth7">#FF4E2A1C</Color>
+    <SolidColorBrush x:Key="Rd.Poesie.CoverTitle" Color="#FFE6C47F"/>
+    <SolidColorBrush x:Key="Rd.Poesie.CoverRule" Color="#99E6C47F"/>
+    <SolidColorBrush x:Key="Rd.Poesie.CoverCount" Color="#BFEDE7D7"/>
+    <SolidColorBrush x:Key="Rd.Poesie.CoverBand" Color="#59000000"/>
+    <SolidColorBrush x:Key="Rd.Poesie.CoverChip" Color="#80FFFFFF"/>
 
     <!-- ===== Layout of the section ===== -->
     <Style x:Key="JournauxRootStyle" TargetType="Border">
@@ -22,72 +46,205 @@
     <Style x:Key="JournalTabStripStyle" TargetType="Border">
         <Setter Property="Height" Value="42"/>
         <Setter Property="Padding" Value="28,0,28,0"/>
-        <Setter Property="Margin" Value="0,0,0,10"/>
+        <Setter Property="Margin" Value="0,0,0,8"/>
         <Setter Property="HorizontalAlignment" Value="Stretch"/>
     </Style>
 
-    <!-- Shelf -->
+    <!-- What exists only in Nouveau (collapsed by the view's classic styles). -->
+    <Style x:Key="PoetryNouveauOnly" TargetType="FrameworkElement">
+        <Setter Property="Visibility" Value="Visible"/>
+    </Style>
+
+    <!-- Hand-written text -->
+    <Style x:Key="PoetryHandMutedStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Hand}"/>
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
+    </Style>
+
+    <!-- ===== The shelf: bound notebooks ===== -->
     <Style x:Key="BookshelfTitleStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Display}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Verse}"/>
+        <Setter Property="FontSize" Value="44"/>
+        <Setter Property="FontStyle" Value="Italic"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="0,0,16,0"/>
+    </Style>
+    <Style x:Key="ShelfSubtitleStyle" TargetType="TextBlock" BasedOn="{StaticResource PoetryHandMutedStyle}">
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="0,10,0,0"/>
+    </Style>
+    <Style x:Key="RecueilCoverStyle" TargetType="Border">
+        <Setter Property="Width" Value="200"/>
+        <Setter Property="Height" Value="280"/>
+        <Setter Property="Margin" Value="0,0,26,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Effect" Value="{DynamicResource Rd.Poesie.CoverShadow}"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsNewCard}" Value="True">
+                <Setter Property="Effect" Value="{x:Null}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="RecueilSpineStyle" TargetType="Border">
+        <Setter Property="CornerRadius" Value="6,0,0,6"/>
+    </Style>
+    <Style x:Key="RecueilFaceStyle" TargetType="Border">
+        <Setter Property="CornerRadius" Value="0,12,12,0"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="24,26,26,20"/>
+    </Style>
+    <Style x:Key="RecueilCoverTitleStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Verse}"/>
         <Setter Property="FontSize" Value="30"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
-        <Setter Property="VerticalAlignment" Value="Center"/>
-        <Setter Property="Margin" Value="0,0,14,0"/>
+        <Setter Property="LineHeight" Value="31"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Poesie.CoverTitle}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="TextAlignment" Value="Left"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="VerticalAlignment" Value="Bottom"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsUnclassified}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource Rd.Poesie.CoverCount}"/>
+            </DataTrigger>
+            <!-- « + nouveau carnet »: a dashed empty place, by hand. -->
+            <DataTrigger Binding="{Binding IsNewCard}" Value="True">
+                <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Hand}"/>
+                <Setter Property="FontWeight" Value="Normal"/>
+                <Setter Property="FontSize" Value="22"/>
+                <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="TextAlignment" Value="Center"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="RecueilCoverCountStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Hand}"/>
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Poesie.CoverCount}"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
     </Style>
 
-    <!-- The open book: back link, the recueil's name in the book face. -->
+    <!-- ✎ ✕ on a notebook: small and quiet. -->
+    <Style x:Key="RecueilChipStyle" TargetType="Button" BasedOn="{StaticResource Rd.GhostButton}">
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Margin" Value="0"/>
+        <Setter Property="FontSize" Value="12"/>
+    </Style>
+
+    <!-- The open book's header is folded away in Nouveau (ArrangePoetry); its title style stays for the fly-out paths. -->
     <Style x:Key="PoetryBookTitleStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Display}"/>
-        <Setter Property="FontSize" Value="22"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Verse}"/>
+        <Setter Property="FontSize" Value="24"/>
         <Setter Property="FontStyle" Value="Italic"/>
         <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
 
-    <!-- The poems, listed on the left, in italic serif with their date. -->
+    <!-- ===== The column at the left: heading, search, recueil tabs, the poems by hand ===== -->
     <Style x:Key="PoetryListCardStyle" TargetType="Border">
-        <Setter Property="Padding" Value="0,4,12,0"/>
+        <Setter Property="Padding" Value="20,6,8,4"/>
+    </Style>
+    <Style x:Key="PoetryListTitleStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Verse}"/>
+        <Setter Property="FontSize" Value="42"/>
+        <Setter Property="FontStyle" Value="Italic"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+    </Style>
+    <Style x:Key="PoetryTabTextStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Hand}"/>
+        <Setter Property="FontSize" Value="21"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <!-- One poem: the open one gets a gold rule at its left. -->
+    <Style x:Key="PoemRowStyle" TargetType="Border">
+        <Setter Property="Padding" Value="14,9,0,9"/>
+        <Setter Property="Margin" Value="-17,0,0,0"/>
+        <Setter Property="BorderThickness" Value="3,0,0,0"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Rd.Accent}"/>
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
     <Style x:Key="PoemListTitleStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Display}"/>
-        <Setter Property="FontSize" Value="19"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Verse}"/>
+        <Setter Property="FontSize" Value="21"/>
         <Setter Property="FontStyle" Value="Italic"/>
-        <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.InkSoft}"/>
+        <Setter Property="Opacity" Value="0.8"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Opacity" Value="1"/>
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
     <Style x:Key="PoemListMetaStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
-        <Setter Property="FontSize" Value="12"/>
-        <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
-        <Setter Property="Margin" Value="0,2,0,0"/>
+        <Setter Property="Visibility" Value="Collapsed"/>
+    </Style>
+    <Style x:Key="PoemListHandMetaStyle" TargetType="TextBlock" BasedOn="{StaticResource PoetryHandMutedStyle}">
+        <Setter Property="FontSize" Value="17"/>
     </Style>
 
-    <!-- The poem page: no card, the verse straight on the paper. -->
+    <!-- ===== The sheet ===== -->
     <Style x:Key="PoemEditorCardStyle" TargetType="Border">
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Padding" Value="20,4,28,0"/>
+        <Setter Property="Background" Value="{DynamicResource Rd.Surface}"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource Rd.Radius.Card}"/>
+        <Setter Property="Effect" Value="{DynamicResource Rd.Shadow.Card}"/>
+        <Setter Property="Padding" Value="56,22,0,18"/>
     </Style>
-    <Style x:Key="PoemPagingButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.GhostButton}"/>
+    <!-- « ‹ Ce que disait le train » / « Marée basse › », by hand. -->
+    <Style x:Key="PoemPagingButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.GhostButton}">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Hand}"/>
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="Padding" Value="8,0"/>
+    </Style>
+    <Style x:Key="PoemDateStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Hand}"/>
+        <Setter Property="FontSize" Value="24"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Accent}"/>
+        <Setter Property="Margin" Value="14,6,0,0"/>
+    </Style>
     <Style x:Key="PoemTitleInputStyle" TargetType="TextBox">
-        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Display}"/>
-        <Setter Property="FontSize" Value="40"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Verse}"/>
+        <Setter Property="FontSize" Value="44"/>
+        <Setter Property="FontStyle" Value="Italic"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="TextAlignment" Value="Center"/>
+        <Setter Property="TextAlignment" Value="Left"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
         <Setter Property="CaretBrush" Value="{DynamicResource Rd.Accent}"/>
         <Setter Property="SelectionBrush" Value="{DynamicResource Rd.Accent}"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
-        <Setter Property="Margin" Value="0,10,0,2"/>
+        <Setter Property="Margin" Value="10,40,40,0"/>
     </Style>
-    <Style x:Key="PoemMetaStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
-        <Setter Property="FontSize" Value="12"/>
-        <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
-        <Setter Property="HorizontalAlignment" Value="Center"/>
-        <Setter Property="Margin" Value="0,0,0,14"/>
+    <Style x:Key="PoemSquiggleStyle" TargetType="Path">
+        <Setter Property="StrokeThickness" Value="2.6"/>
+        <Setter Property="StrokeStartLineCap" Value="Round"/>
+        <Setter Property="StrokeEndLineCap" Value="Round"/>
+        <Setter Property="Opacity" Value="0.9"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+        <Setter Property="Margin" Value="14,4,0,10"/>
     </Style>
     <Style x:Key="PoemTextInputStyle" TargetType="RichTextBox">
         <Setter Property="Background" Value="Transparent"/>
@@ -98,49 +255,83 @@
         <Setter Property="Foreground" Value="{DynamicResource Rd.InkSoft}"/>
     </Style>
 
-    <!-- The formatting tools: small, quiet, in the page's ink. -->
-    <!-- The page asks for quiet actions: secondary ones are plain links, the primary one a tinted pill. -->
-    <Style x:Key="SecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.GhostButton}">
-        <Setter Property="FontSize" Value="13.5"/>
+    <!-- « En marge » -->
+    <Style x:Key="PoetryMarginTitleStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Hand}"/>
+        <Setter Property="FontSize" Value="24"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Accent}"/>
     </Style>
-    <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.SecondaryButton}"/>
+    <Style x:Key="PoetryMarginNoteStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Hand}"/>
+        <Setter Property="FontSize" Value="19"/>
+        <Setter Property="LineHeight" Value="23"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Poesie.Hand}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="PoetryMarginNoteDateStyle" TargetType="TextBlock" BasedOn="{StaticResource PoetryHandMutedStyle}">
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Margin" Value="0,2,0,0"/>
+    </Style>
+    <Style x:Key="PoetryMarginTagsStyle" TargetType="TextBlock" BasedOn="{StaticResource PoetryHandMutedStyle}">
+        <Setter Property="FontSize" Value="19"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+
+    <!-- ===== The plumier (formatting tools under the sheet) ===== -->
+    <Style x:Key="PoemToolSeparatorStyle" TargetType="Rectangle">
+        <Setter Property="Width" Value="1"/>
+        <Setter Property="Height" Value="22"/>
+        <Setter Property="Fill" Value="{DynamicResource Rd.Line}"/>
+        <Setter Property="Margin" Value="4,0,10,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
     <Style x:Key="MiniToggleButtonStyle" TargetType="ToggleButton">
-        <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.InkSoft}"/>
         <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
-        <Setter Property="Padding" Value="8,3"/>
+        <Setter Property="MinWidth" Value="32"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Padding" Value="8,0"/>
         <Setter Property="Margin" Value="0,0,2,0"/>
         <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontSize" Value="13"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Bg" Background="Transparent" CornerRadius="{DynamicResource Rd.Radius.Pill}" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Bg" Background="Transparent" CornerRadius="16" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Rd.Tint}"/>
-                            <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Rd.Hover}"/>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Rd.TintStrong}"/>
-                            <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Rd.Tint}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Rd.Accent}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bg" Property="Opacity" Value="0.45"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
+    <Style x:Key="PoemAlignToggleStyle" TargetType="ToggleButton" BasedOn="{StaticResource MiniToggleButtonStyle}"/>
     <Style x:Key="MiniButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.GhostButton}">
         <Setter Property="FontSize" Value="12.5"/>
     </Style>
+    <!-- The page asks for quiet actions: secondary ones tinted pills, the primary one (« + Nouveau poème ») in gold. -->
+    <Style x:Key="SecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.SecondaryButton}">
+        <Setter Property="FontSize" Value="13.5"/>
+    </Style>
+    <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.PrimaryButton}"/>
     <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
     </Style>
     <Style x:Key="DarkComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource Rd.ComboBox}">
-        <Setter Property="Height" Value="36"/>
+        <Setter Property="Height" Value="34"/>
         <Setter Property="Background" Value="Transparent"/>
     </Style>
 </ResourceDictionary>
