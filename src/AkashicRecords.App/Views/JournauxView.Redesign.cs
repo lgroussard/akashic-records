@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using AkashicRecords.Domain;
 
 namespace AkashicRecords.App.Views;
@@ -80,7 +81,12 @@ public partial class JournauxView
     private void SyncArtBoardLook(bool isNew)
     {
         CanvasModeToggle.Content = isNew ? "Tableau" : "Canvas";
-        if (_currentProject is { } project && _artBoardLookNew != isNew) OpenProject(project);
+        if (_currentProject is not { } project || _artBoardLookNew == isNew) return;
+        // A note being typed on the board (the switch comes from Settings, another window) saves on LostFocus: commit
+        // it before the board is rebuilt from the database.
+        if (Window.GetWindow(this) is { } window && FocusManager.GetFocusedElement(window) is TextBox box && box.IsDescendantOf(ElementCanvas))
+            FocusManager.SetFocusedElement(window, null);
+        OpenProject(project);
     }
 
     // One element of the board in the Nouveau look: pictures as prints with a deep shadow, slightly askew; a quote
