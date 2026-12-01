@@ -33,6 +33,11 @@ import kotlinx.coroutines.withContext
 // item a card is about.
 @Composable
 internal fun ArtisticJournal(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit = { _, _, _ -> }) {
+    if (com.akashicrecords.style.isNewLook()) ArtisticJournalNew(db, onOpenItem) else ArtisticJournalClassic(db, onOpenItem)
+}
+
+@Composable
+private fun ArtisticJournalClassic(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit) {
     var projects by remember { mutableStateOf<List<ArtisticProject>>(emptyList()) }
     var counts by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     var filCounts by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }

@@ -98,7 +98,7 @@ internal fun PersonalJournalNew(db: AkashicDatabase) {
         month = YearMonth.from(d)
     }
 
-    ProvideSectionStyle(JournalStyle) {
+    ProvideSectionStyle(JournalStyles) {
         val s = LocalSectionStyle.current
         val g = s.base.grid
         Column(Modifier.fillMaxSize().background(s.page)) {
@@ -213,7 +213,7 @@ private fun EntryPageNew(
                             ) {
                                 LocalImage(p.ImagePath, Modifier.fillMaxSize(), maxSide = 400)
                                 if (com.akashicrecords.media.Videos.isVideo(p.ImagePath))
-                                    Text("▶", style = s.displayText(s.base.headingSize, color = s.page), modifier = Modifier.align(Alignment.Center))
+                                    Text("▶", style = s.displayText(s.base.headingSize, color = s.onPhoto), modifier = Modifier.align(Alignment.Center))
                             }
                             TextAction("Retirer", { confirmPhoto = p }, color = s.inkFaint, size = s.base.smallSize)
                         }

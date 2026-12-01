@@ -378,10 +378,17 @@ private fun TicketPages(t: Ticket, onZoomed: (Boolean) -> Unit) {
     }
 }
 
+// « Style de l'app »: Nouveau = TicketsNew.kt, Classique = the list below.
+@Composable
+fun TicketsHub(db: AkashicDatabase, onClose: () -> Unit, openCurrent: Boolean = false, openId: Int? = null) {
+    if (com.akashicrecords.style.isNewLook()) TicketsHubNew(db, onClose, openCurrent, openId)
+    else TicketsHubClassic(db, onClose, openCurrent, openId)
+}
+
 // ---- The Billets list (shortcut, calendar header): coming up first, then past ones ----
 
 @Composable
-fun TicketsHub(db: AkashicDatabase, onClose: () -> Unit, openCurrent: Boolean = false, openId: Int? = null) {
+private fun TicketsHubClassic(db: AkashicDatabase, onClose: () -> Unit, openCurrent: Boolean = false, openId: Int? = null) {
     val scope = rememberCoroutineScope()
     var version by remember { mutableStateOf(0) }
     var coming by remember { mutableStateOf<List<Ticket>>(emptyList()) }

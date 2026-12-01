@@ -1,7 +1,12 @@
 package com.akashicrecords.style
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,10 +41,26 @@ import androidx.compose.ui.unit.em
 // The building blocks of the new look, all drawn from LocalSectionStyle. Colours are always passed explicitly
 // (never through LocalContentColor), so dialogs opened from a redesigned screen keep the app's own colours.
 
-/** Hands [style] down to the redesigned screen in [content]. The screen paints its own paper ([SectionStyle.page]). */
+/**
+ * Hands the set of [styles] for the current « Thème » (light or dark) down to the redesigned screen in [content];
+ * switching the theme recomposes it with the other set. The screen paints its own paper ([SectionStyle.page]).
+ */
+@Composable
+fun ProvideSectionStyle(styles: SectionStyles, content: @Composable () -> Unit) =
+    ProvideSectionStyle(rememberSectionStyle(styles), content)
+
+/** Hands one resolved [style] down to [content] (text selection in its accent as well). */
 @Composable
 fun ProvideSectionStyle(style: SectionStyle, content: @Composable () -> Unit) =
-    CompositionLocalProvider(LocalSectionStyle provides style, content = content)
+    CompositionLocalProvider(
+        LocalSectionStyle provides style,
+        LocalTextSelectionColors provides TextSelectionColors(handleColor = style.accentInk, backgroundColor = style.accentInk.copy(alpha = 0.3f)),
+        content = content,
+    )
+
+/** The faint border that stands in for a shadow in the dark sets (nothing when [SectionStyle.outline] is transparent). */
+fun Modifier.styleOutline(s: SectionStyle, shape: Shape): Modifier =
+    if (s.outline.alpha > 0f) border(s.base.outlineWidth, s.outline, shape) else this
 
 val SectionStyle.cardShape: Shape get() = RoundedCornerShape(base.cardRadius)
 val SectionStyle.photoShape: Shape get() = RoundedCornerShape(base.photoRadius)
@@ -145,7 +166,7 @@ fun TextAction(
     )
 }
 
-/** Card: radius 14, no border, soft shadow. */
+/** Card: radius 14, no border, soft shadow (in the dark: no shadow, a faint outline). */
 @Composable
 fun StyleCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val s = LocalSectionStyle.current
@@ -153,6 +174,7 @@ fun StyleCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
         modifier
             .fillMaxWidth()
             .shadow(s.base.cardShadow, s.cardShape, clip = false)
+            .styleOutline(s, s.cardShape)
             .clip(s.cardShape)
             .background(s.card)
             .padding(s.base.grid * 2),
@@ -242,5 +264,21 @@ fun TokenTextField(
                 }
             },
         )
+    }
+}
+
+/**
+ * Sub-tabs of a section in the new look: pills of the current tokens on the page's own paper, so no strip of the
+ * app's background sits between them and the page below.
+ */
+@Composable
+fun StyleTabs(options: List<Pair<String, String>>, active: String, onSelect: (String) -> Unit) {
+    val s = LocalSectionStyle.current
+    Row(
+        Modifier.fillMaxWidth().background(s.page).horizontalScroll(rememberScrollState())
+            .padding(horizontal = s.base.grid * 2, vertical = s.base.grid),
+        horizontalArrangement = Arrangement.spacedBy(s.base.grid * 0.75f),
+    ) {
+        options.forEach { (label, tag) -> PillChip(label, selected = tag == active, onClick = { onSelect(tag) }) }
     }
 }

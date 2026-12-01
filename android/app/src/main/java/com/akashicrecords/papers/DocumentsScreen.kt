@@ -47,12 +47,18 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 
+// « Style de l'app »: Nouveau = DocumentsNew.kt, Classique = the screens below.
+@Composable
+fun DocumentsScreen() {
+    if (com.akashicrecords.style.isNewLook()) DocumentsScreenNew() else DocumentsScreenClassic()
+}
+
 /**
  * Archives › Documents on the phone: official papers, sealed here and on the hub, opened with a fingerprint, face or
  * the phone's code (or the documents' phrase). Locked again when the app goes to the background or the tab is left.
  */
 @Composable
-fun DocumentsScreen() {
+private fun DocumentsScreenClassic() {
     val context = LocalContext.current
     var version by remember { mutableIntStateOf(0) }
     // Locked whenever the app is put away, and when the screen goes.
@@ -142,7 +148,7 @@ private fun Locked(activity: Activity, onOpen: () -> Unit) {
 }
 
 /** "expire le 2 mai 2031" with its colour (red once expired, orange within 3 months), or "" without a date. */
-private fun expiry(d: PaperDoc): Pair<String, Color?> {
+internal fun expiry(d: PaperDoc): Pair<String, Color?> {
     val date = d.expires?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return "" to null
     val days = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), date)
     val text = (if (days < 0) "expiré le " else "expire le ") + date.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH))
@@ -317,7 +323,7 @@ private fun DocumentPage(store: PapersStore, doc: PaperDoc, onBack: () -> Unit, 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EditDialog(
+internal fun EditDialog(
     title0: String, category0: String, expires0: String?, note0: String, onDismiss: () -> Unit,
     onSave: (String, String, String?, String) -> Unit,
 ) {
@@ -356,7 +362,7 @@ private fun EditDialog(
  * The pages of a PDF through Android's renderer, which needs a file: the plain copy lives in the app's private
  * no-backup folder only while the page is open, and is deleted on close.
  */
-private class PdfPages(dir: File, bytes: ByteArray) {
+internal class PdfPages(dir: File, bytes: ByteArray) {
     private val file = File(dir, "papers-view-${System.nanoTime()}.pdf").apply { writeBytes(bytes) }
     private val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     private val renderer = PdfRenderer(fd)

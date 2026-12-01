@@ -77,7 +77,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
         return
     }
 
-    ProvideSectionStyle(RecipesStyle) {
+    ProvideSectionStyle(RecipesStyles) {
         val s = LocalSectionStyle.current
         val c = cooking
         val open = openId

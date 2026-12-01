@@ -109,7 +109,7 @@ private fun CoverTile(w: Artwork, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ArtworkPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
+internal fun ArtworkPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

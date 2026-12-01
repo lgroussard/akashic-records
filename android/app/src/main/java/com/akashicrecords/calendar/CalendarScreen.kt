@@ -59,16 +59,28 @@ private val SHORT_DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRENCH)
 // "décembre 2026": the format form. TextStyle.FULL_STANDALONE gave an empty name for December.
 internal val MONTH_TITLE: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH)
 
-private sealed interface Editing {
-    data class Event(val event: CalendarEvent?, val day: LocalDate) : Editing
+internal sealed interface Editing {
+    data class Event(val event: CalendarEvent?, val day: LocalDate, val title: String = "") : Editing
     data class Bday(val birthday: Birthday?, val day: LocalDate) : Editing
+}
+
+// « Style de l'app »: Nouveau = CalendarNew.kt, Classique = the screen below.
+@Composable
+fun CalendarSection(
+    db: AkashicDatabase,
+    openDate: LocalDate? = null,
+    onOpenLink: (CalendarEventLink) -> Unit = {},
+    onOpenTickets: () -> Unit = {},
+) {
+    if (com.akashicrecords.style.isNewLook()) CalendarSectionNew(db, openDate, onOpenLink, onOpenTickets)
+    else CalendarSectionClassic(db, openDate, onOpenLink, onOpenTickets)
 }
 
 // Desktop CalendarView, phone layout: compact month grid with colored dots, the selected day's
 // items under it, then "Prochainement" (next 30 days). + adds an event or a birthday; tapping an
 // item edits it. Project deadlines are shown (edited in Organisation on the PC).
 @Composable
-fun CalendarSection(
+private fun CalendarSectionClassic(
     db: AkashicDatabase,
     openDate: LocalDate? = null,
     onOpenLink: (CalendarEventLink) -> Unit = {},
@@ -322,7 +334,7 @@ private fun AgendaRow(
     }
 }
 
-private fun relativeDay(d: LocalDate): String {
+internal fun relativeDay(d: LocalDate): String {
     val today = LocalDate.now()
     return when (d) {
         today -> "Aujourd'hui"
@@ -343,10 +355,10 @@ private fun pickDate(initial: LocalDate, onPicked: (LocalDate) -> Unit): () -> U
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EventEditor(db: AkashicDatabase, existing: CalendarEvent?, day: LocalDate, onDone: () -> Unit) {
+internal fun EventEditor(db: AkashicDatabase, existing: CalendarEvent?, day: LocalDate, onDone: () -> Unit, initialTitle: String = "") {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf(existing?.Title ?: "") }
+    var title by remember { mutableStateOf(existing?.Title ?: initialTitle) }
     var kind by remember { mutableStateOf(existing?.let { EventKind.of(it.Kind) } ?: EventKind.Sortie) }
     var date by remember { mutableStateOf(existing?.let { Agenda.day(it.Date) } ?: day) }
     var endDate by remember { mutableStateOf(existing?.let { Agenda.day(it.EndDate) }) }
@@ -452,7 +464,7 @@ private fun EventEditor(db: AkashicDatabase, existing: CalendarEvent?, day: Loca
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BirthdayEditor(db: AkashicDatabase, existing: Birthday?, day: LocalDate, onDone: () -> Unit) {
+internal fun BirthdayEditor(db: AkashicDatabase, existing: Birthday?, day: LocalDate, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(existing?.Name ?: "") }
     var monthDay by remember { mutableStateOf(existing?.let { Agenda.safeDate(2024, it.Month, it.Day) } ?: day.withYear(2024)) }

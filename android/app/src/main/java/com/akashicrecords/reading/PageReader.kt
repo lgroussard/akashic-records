@@ -100,7 +100,7 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
         offset = if (s <= 1f) Offset.Zero else clamp(offset + pan * s, s)
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0E0E12)).onSizeChanged { size = it }) {
+    val pagesView: @Composable () -> Unit = {
         when {
             error != null -> Column(Modifier.padding(16.dp)) {
                 Text("Impossible d'ouvrir ce livre : $error", color = Palette.TextMuted)
@@ -142,6 +142,26 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (com.akashicrecords.style.isNewLook()) {
+        // New look: the bars in the layout above and below the page (never over it), on the dark backdrop of scans.
+        val overall = if (d != null && d.pageCount > 1) page.toFloat() / (d.pageCount - 1) else 1f
+        ScanReaderBarsNew(
+            title = book.Title,
+            progress = overall,
+            status = d?.let { "Page ${page + 1}/${it.pageCount} · ${(overall * 100).toInt()} %" } ?: "",
+            hint = "double tap ou deux doigts pour zoomer",
+            showBars = chrome && d != null,
+            onBack = onClose,
+        ) { backdrop ->
+            Box(Modifier.fillMaxSize().background(backdrop).onSizeChanged { size = it }) { pagesView() }
+        }
+        return
+    }
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF0E0E12)).onSizeChanged { size = it }) {
+        pagesView()
 
         if (chrome && d != null) {
             Row(

@@ -53,8 +53,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val ALL = -1
-private const val FAVORITES = -2
+internal const val ALL = -1
+internal const val FAVORITES = -2
 
 /**
  * Copies a picture or video of the phone ([uri], any content:// the resolver can open) into the Archives as a new
@@ -70,11 +70,17 @@ internal suspend fun importArchivePhoto(context: android.content.Context, db: Ak
     return true
 }
 
+// « Style de l'app »: Nouveau = PhotosNew.kt, Classique = the gallery below.
+@Composable
+fun PhotosTab(db: AkashicDatabase) {
+    if (com.akashicrecords.style.isNewLook()) PhotosTabNew(db) else PhotosTabClassic(db)
+}
+
 // Archives → Photos on the phone: a gallery (album chips, square thumbnails), a full-screen viewer to swipe through,
 // ★ favourite, and + to add pictures from the phone. (Same tables as the PC: a PC import replaces them, until the
 // server syncs both ways.)
 @Composable
-fun PhotosTab(db: AkashicDatabase) {
+private fun PhotosTabClassic(db: AkashicDatabase) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var photos by remember { mutableStateOf<List<Photo>>(emptyList()) }
@@ -212,7 +218,7 @@ fun PhotosTab(db: AkashicDatabase) {
 
 // The picture in the grid: its file when stored here, else the hub's preview. Its title when neither is there.
 @Composable
-private fun Thumb(p: Photo, hash: String?, isHere: Boolean, modifier: Modifier) {
+internal fun Thumb(p: Photo, hash: String?, isHere: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     when {
         isHere -> LocalImage(p.ImagePath, modifier, maxSide = 360, crop = true)
@@ -254,7 +260,7 @@ private fun NotOnServer(p: Photo, modifier: Modifier) {
 }
 
 @Composable
-private fun Viewer(
+internal fun Viewer(
     db: AkashicDatabase, photos: List<Photo>, start: Int, state: HubPhotos.State, albumNames: Map<Int, String>,
     onChanged: () -> Unit, onClose: () -> Unit,
 ) {

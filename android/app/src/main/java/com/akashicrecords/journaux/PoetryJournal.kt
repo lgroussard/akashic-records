@@ -39,6 +39,11 @@ import kotlinx.coroutines.withContext
 // bold or italic on a few letters is shared both ways.
 @Composable
 internal fun PoetryJournal(db: AkashicDatabase, initialOpen: Int? = null) {
+    if (com.akashicrecords.style.isNewLook()) PoetryJournalNew(db, initialOpen) else PoetryJournalClassic(db, initialOpen)
+}
+
+@Composable
+private fun PoetryJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     val scope = rememberCoroutineScope()
     var poems by remember { mutableStateOf<List<Poem>>(emptyList()) }
     var recueils by remember { mutableStateOf<List<Recueil>>(emptyList()) }
