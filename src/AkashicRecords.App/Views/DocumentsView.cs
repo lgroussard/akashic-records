@@ -443,7 +443,7 @@ public sealed partial class DocumentsView : UserControl
         var window = new Window
         {
             Title = "Document", Width = 440, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = Window.GetWindow(this), Background = Brush("AppBgBrush"),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = Window.GetWindow(this), Background = AppBrush("AppBgBrush"),
         };
         var titleBox = new TextBox { Text = title, Style = Application.Current.TryFindResource("DarkTextBoxStyle") as Style };
         var categoryBox = new ComboBox { Style = Application.Current.TryFindResource("DarkComboBoxStyle") as Style };
@@ -461,6 +461,7 @@ public sealed partial class DocumentsView : UserControl
         stack.Children.Add(Label("Note (facultatif)"));
         stack.Children.Add(noteBox);
         var ok = Pill("Enregistrer", "PrimaryPillButtonStyle", () => window.DialogResult = true);
+        ok.Style = Application.Current.TryFindResource("PrimaryPillButtonStyle") as Style;
         ok.IsDefault = true;
         ok.Margin = new Thickness(0, 14, 0, 0);
         ok.HorizontalAlignment = HorizontalAlignment.Right;
@@ -474,9 +475,12 @@ public sealed partial class DocumentsView : UserControl
 
     private static string Safe(string name) => string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
 
+    // The add / edit dialog is its own window: it cannot see the section's tokens (Nouveau), so it keeps the app's look.
+    private static Brush AppBrush(string key) => Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
+
     private TextBlock Label(string text) => new()
     {
-        Text = text, Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 10, 0, 4),
+        Text = text, Foreground = AppBrush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 10, 0, 4),
     };
 
     private TextBlock Muted(string text, double size = 13, Thickness? margin = null) => new()
