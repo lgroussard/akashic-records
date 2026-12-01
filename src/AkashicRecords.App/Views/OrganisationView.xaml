@@ -446,8 +446,10 @@
                 <DockPanel>
                     <!-- Nouveau: the sub-tabs head the list, « ＋ Nouveau projet » closes it. -->
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Style="{DynamicResource NouveauOnly}" Margin="8,0,0,10">
-                        <ToggleButton Content="PROJETS" IsChecked="True" Style="{DynamicResource OrgSideTabStyle}" Click="SideProjetsTab_OnClick"/>
-                        <ToggleButton Content="TRANSITIONS" IsChecked="False" Style="{DynamicResource OrgSideTabStyle}" Click="SideTransitionsTab_OnClick"/>
+                        <ToggleButton Content="PROJETS" IsChecked="True" Style="{DynamicResource OrgSideTabStyle}" Click="SideProjetsTab_OnClick"
+                                      Visibility="{Binding Visibility, ElementName=ProjetsTab}"/>
+                        <ToggleButton Content="TRANSITIONS" IsChecked="False" Style="{DynamicResource OrgSideTabStyle}" Click="SideTransitionsTab_OnClick"
+                                      Visibility="{Binding Visibility, ElementName=TransitionsTab}"/>
                     </StackPanel>
                     <Button DockPanel.Dock="Bottom" Content="＋  Nouveau projet" Style="{DynamicResource OrgNewLinkStyle}"
                             Click="NewItemButton_OnClick"/>
@@ -580,8 +582,10 @@
             <Border Grid.Column="0" Style="{DynamicResource OrgListPanelStyle}">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Style="{DynamicResource NouveauOnly}" Margin="8,0,0,10">
-                        <ToggleButton Content="PROJETS" IsChecked="False" Style="{DynamicResource OrgSideTabStyle}" Click="SideProjetsTab_OnClick"/>
-                        <ToggleButton Content="TRANSITIONS" IsChecked="True" Style="{DynamicResource OrgSideTabStyle}" Click="SideTransitionsTab_OnClick"/>
+                        <ToggleButton Content="PROJETS" IsChecked="False" Style="{DynamicResource OrgSideTabStyle}" Click="SideProjetsTab_OnClick"
+                                      Visibility="{Binding Visibility, ElementName=ProjetsTab}"/>
+                        <ToggleButton Content="TRANSITIONS" IsChecked="True" Style="{DynamicResource OrgSideTabStyle}" Click="SideTransitionsTab_OnClick"
+                                      Visibility="{Binding Visibility, ElementName=TransitionsTab}"/>
                     </StackPanel>
                     <Button DockPanel.Dock="Bottom" Content="＋  Nouvelle transition" Style="{DynamicResource OrgNewLinkStyle}"
                             Click="NewItemButton_OnClick"/>
