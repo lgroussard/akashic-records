@@ -19,11 +19,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+// « Style de l'app »: Nouveau = FullPlayerNew.kt, Classique = the sheet below.
+@Composable
+fun FullPlayer(db: AkashicDatabase, player: PlayerConnection, startOnSimilar: Boolean = false, onClose: () -> Unit) {
+    if (com.akashicrecords.style.isNewLook()) FullPlayerNew(db, player, startOnSimilar, onClose)
+    else FullPlayerClassic(db, player, startOnSimilar, onClose)
+}
+
 // The full player, opened from the mini-player anywhere in the app: the song, big controls, the position, then
 // « À suivre » (the queue) and « Similaires » — what used to be two tabs of the music section.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FullPlayer(db: AkashicDatabase, player: PlayerConnection, startOnSimilar: Boolean = false, onClose: () -> Unit) {
+private fun FullPlayerClassic(db: AkashicDatabase, player: PlayerConnection, startOnSimilar: Boolean = false, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val ui = player.ui
