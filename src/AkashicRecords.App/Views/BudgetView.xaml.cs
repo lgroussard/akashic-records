@@ -294,16 +294,18 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     // so a manual choice or a user-defined rule always wins. Returns how many rows newly got a category.
     private int ApplyDefaultClassification()
     {
-        var (user, system) = BuildClassificationRules();
-        return _txnRepo.CategorizeAll(user, system);
+        var (user, system, buckets) = BuildClassificationRules();
+        return _txnRepo.CategorizeAll(user, system, buckets);
     }
 
-    // The two rule tiers the classifier runs on (creating any seed category on first use).
-    private (List<(string, int, bool?)> User, List<(string, int, bool?)> System) BuildClassificationRules()
+    // The three rule tiers the classifier runs on — user rules, merchant seeds, operation-type buckets —
+    // creating any seed category on first use.
+    private (List<(string, int, bool?)> User, List<(string, int, bool?)> System, List<(string, int, bool?)> Buckets) BuildClassificationRules()
     {
         var cats = _catRepo.GetAll().ToList();
         var nextSort = cats.Count == 0 ? 0 : cats.Max(c => c.SortOrder) + 1;
         var system = new List<(string, int, bool?)>();
+        var buckets = new List<(string, int, bool?)>();
         foreach (var seed in BudgetDefaults.Classification)
         {
             var cat = cats.FirstOrDefault(c => c.Name.Equals(seed.Category, StringComparison.OrdinalIgnoreCase));
@@ -315,7 +317,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
             }
             // Expense seeds may only tag money-out rows, income seeds only money-in — a merchant can
             // never sweep a salary line into its bucket, and vice versa.
-            system.Add((seed.Keyword, cat.Id, seed.Income ? true : false));
+            (seed.TypeBucket ? buckets : system).Add((seed.Keyword, cat.Id, seed.Income ? true : false));
         }
         // User rules are the higher tier (gate = null: they match either sign, the user picked a
         // sign-appropriate category themselves). The whole set goes in one CategorizeAll pass so
@@ -323,7 +325,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var user = new List<(string, int, bool?)>();
         foreach (var rule in _ruleRepo.GetAll())
             user.Add((rule.Keyword, rule.CategoryId, null));
-        return (user, system);
+        return (user, system, buckets);
     }
 
     private void AutoClassifyButton_OnClick(object sender, RoutedEventArgs e)
@@ -490,9 +492,9 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         {
             // Proven complete against the bank's own totals: the statement becomes the truth for its
             // period — leftovers of an older, worse read are relabelled or removed, not kept beside it.
-            var (user, system) = BuildClassificationRules();
+            var (user, system, buckets) = BuildClassificationRules();
             var plan = StatementReimport.Plan(incoming, _txnRepo.GetImportedInPeriod(start, end),
-                BudgetTransactionRepository.Classifier(user, system));
+                BudgetTransactionRepository.Classifier(user, system, buckets));
             _txnRepo.ApplyReimport(plan, source, DateTime.Now);
             outcome = $"{plan.Inserts.Count} opération(s) ajoutée(s), {plan.Updates.Count} corrigée(s), "
                     + $"{plan.Deletes.Count} en trop retirée(s), {plan.Unchanged} déjà à jour";

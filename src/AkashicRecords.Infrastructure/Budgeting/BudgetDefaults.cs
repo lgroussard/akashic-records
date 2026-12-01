@@ -6,7 +6,9 @@ namespace AkashicRecords.Infrastructure.Budgeting;
 // statement verbs (EMIS, PRLV, CARTE) exist only as last-resort TYPE buckets — the classifier keeps
 // the LONGEST matching keyword, so a type bucket can never steal a row a merchant keyword also matched.
 // Income seeds carry Income = true so they only ever touch money-in rows (Amount > 0), and vice versa.
-public sealed record BudgetDefaultRule(string Keyword, string Category, string Color, decimal? Cap, bool Income = false);
+// TypeBucket = the keyword names the KIND of operation (PRLV, CARTE, EMIS, RECU…), not who it was with:
+// it only ever applies when no merchant keyword matched, however short the merchant keyword is.
+public sealed record BudgetDefaultRule(string Keyword, string Category, string Color, decimal? Cap, bool Income = false, bool TypeBucket = false);
 
 // Built-in "class this merchant as X" seeds, applied on import (and on demand) so an imported month
 // reads up immediately instead of sitting 100% "Non classé". It never overwrites a manual choice:
@@ -36,6 +38,7 @@ public static class BudgetDefaults
         new("SNCF", "Transports", "#5B8CFF", null),
         new("VOYAGEURS", "Transports", "#5B8CFF", null),
         new("UBER", "Transports", "#5B8CFF", null),
+        new("UBER EATS", "Restaurants", "#E0823C", null), // food delivery, not a ride (longer keyword wins over UBER)
         new("RATP", "Transports", "#5B8CFF", null),
 
         // Screens, games, subscriptions to entertainment
@@ -74,26 +77,29 @@ public static class BudgetDefaults
         new("AMNESTY", "Donations", "#C084FC", null),
         new("SECOURS", "Donations", "#C084FC", null),
         new("SOUTIEN", "Donations", "#C084FC", null),
+        new("FONDATION", "Donations", "#C084FC", null),
+        new("DGFIP", "Impôts", "#A3A3C2", null),
 
         // Type buckets: when no merchant matched, classify by the NATURE of the operation instead of
         // leaving the row in "Non classé". These keywords are the shortest of the set, so the longest-
-        // keyword ladder hands them only the leftovers ("LOYER" still beats "EMIS" on a rent transfer).
-        new("CHEQUE", "Chèques", "#A78BFA", null),
-        new("PRLV", "Prélèvements", "#FB7185", null),
-        new("EMIS", "Virements émis", "#8B9DC3", null),
-        new("CARTE", "Carte bancaire", "#7C8BA6", null),
+        // keyword ladder hands them only the leftovers — and TypeBucket makes that explicit: a short
+        // merchant (SFR) beats a longer bucket (PRLV) too ("LOYER" still beats "EMIS" on a rent transfer).
+        new("CHEQUE", "Chèques", "#A78BFA", null, TypeBucket: true),
+        new("PRLV", "Prélèvements", "#FB7185", null, TypeBucket: true),
+        new("EMIS", "Virements émis", "#8B9DC3", null, TypeBucket: true),
+        new("CARTE", "Carte bancaire", "#7C8BA6", null, TypeBucket: true),
 
         // Income seeds (Income = true): they only ever touch money-in rows, so a salary/refund line can
         // never be swept into an expense bucket and vice versa. This is what makes the budget readable —
         // money coming in is categorised too, not left to the single undifferentiated "Revenus" total.
         new("SALAIRE", "Revenus", "#4ADE80", null, true),
         new("SOLDE DE", "Revenus", "#4ADE80", null, true),
-        new("VIR REC", "Revenus", "#4ADE80", null, true),
-        new("VIREMENT REC", "Revenus", "#4ADE80", null, true),
-        new("VIR RECU", "Revenus", "#4ADE80", null, true),
+        new("VIR REC", "Revenus", "#4ADE80", null, true, TypeBucket: true),
+        new("VIREMENT REC", "Revenus", "#4ADE80", null, true, TypeBucket: true),
+        new("VIR RECU", "Revenus", "#4ADE80", null, true, TypeBucket: true),
         // HelloBank writes "VIR SEPA [INSTANT] RECU /DE …" — the word sits after "SEPA", so only a
         // standalone RECU token matches. The income gate (money-in rows only) keeps it safe.
-        new("RECU", "Revenus", "#4ADE80", null, true),
+        new("RECU", "Revenus", "#4ADE80", null, true, TypeBucket: true),
         new("REMUNERATION", "Revenus", "#4ADE80", null, true),
         new("CDE PAIE", "Revenus", "#4ADE80", null, true),
         new("REMBOURSEMENT", "Remboursements", "#3FC5B0", null, true),

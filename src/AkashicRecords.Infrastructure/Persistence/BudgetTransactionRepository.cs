@@ -115,20 +115,18 @@ public sealed class BudgetTransactionRepository
     // longer, more precise keyword beats a shorter one), not by call order. User rules form a higher
     // tier: any user match is taken before any system seed is even considered, so a curated map can
     // never silently override an explicit rule. Returns how many rows got a category.
+    // The third tier, typeBuckets, holds the seeds that name the KIND of operation (PRLV, CARTE, EMIS,
+    // RECU…): they only apply when no merchant matched, so "PRLV SEPA SFR" is Téléphonie, not a generic
+    // direct debit, even though "prlv" is longer than "sfr".
     public int CategorizeAll(
         IReadOnlyList<(string Keyword, int CategoryId, bool? Gate)> userRules,
-        IReadOnlyList<(string Keyword, int CategoryId, bool? Gate)> systemRules)
+        IReadOnlyList<(string Keyword, int CategoryId, bool? Gate)> systemRules,
+        IReadOnlyList<(string Keyword, int CategoryId, bool? Gate)>? typeBuckets = null)
     {
-        var user = Prepare(userRules);
-        var system = Prepare(systemRules);
-        if (user.Count == 0 && system.Count == 0) return 0;
+        var classify = Classifier(userRules, systemRules, typeBuckets);
         var assignments = new Dictionary<int, int>();
         foreach (var (id, label, amount) in GetUncategorizedForClassification())
-        {
-            var fold = LabelMatcher.Fold(label);
-            var pick = BestMatch(fold, amount, user) ?? BestMatch(fold, amount, system);
-            if (pick is { } cat) assignments[id] = cat;
-        }
+            if (classify(label, amount) is { } cat) assignments[id] = cat;
         ApplyAssignments(assignments);
         return assignments.Count;
     }
@@ -137,14 +135,16 @@ public sealed class BudgetTransactionRepository
     // the rules WOULD give it. The re-import uses it to tell an automatic category from a manual one.
     public static Func<string, decimal, int?> Classifier(
         IReadOnlyList<(string Keyword, int CategoryId, bool? Gate)> userRules,
-        IReadOnlyList<(string Keyword, int CategoryId, bool? Gate)> systemRules)
+        IReadOnlyList<(string Keyword, int CategoryId, bool? Gate)> systemRules,
+        IReadOnlyList<(string Keyword, int CategoryId, bool? Gate)>? typeBuckets = null)
     {
         var user = Prepare(userRules);
         var system = Prepare(systemRules);
+        var buckets = Prepare(typeBuckets ?? []);
         return (label, amount) =>
         {
             var fold = LabelMatcher.Fold(label);
-            return BestMatch(fold, amount, user) ?? BestMatch(fold, amount, system);
+            return BestMatch(fold, amount, user) ?? BestMatch(fold, amount, system) ?? BestMatch(fold, amount, buckets);
         };
     }
 
