@@ -124,6 +124,8 @@ fun SettingsDialog(
                 BarChoice(bar, disabledModules, onBarChanged)
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
                 AppStyleChoice()
+                Spacer(Modifier.height(10.dp))
+                AppThemeChoice()
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
                 ModuleSwitches(disabledModules) { key, on ->
                     onModulesChanged(config.setModuleEnabled(key, on))
@@ -382,6 +384,36 @@ private fun AppStyleChoice() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.material3.RadioButton(selected = style == key, onClick = null)
+            Spacer(Modifier.width(6.dp))
+            Text(label)
+        }
+    }
+}
+
+// « Thème » of this phone (never synced): « Comme le système » (default), « Clair » or « Sombre ». It colours the
+// redesigned sections (the Nouveau style); the open screens follow at once (AppTheme).
+@Composable
+private fun AppThemeChoice() {
+    val context = LocalContext.current
+    val theme = com.akashicrecords.style.AppTheme.current(context)
+    Text("Thème", fontSize = 15.sp)
+    Text(
+        "Clair ou sombre pour les sections redessinées (style Nouveau). Propre à ce téléphone.",
+        fontSize = 12.sp,
+        color = Palette.TextMuted,
+    )
+    listOf(
+        ConfigStore.APP_THEME_SYSTEM to "Comme le système",
+        ConfigStore.APP_THEME_LIGHT to "Clair",
+        ConfigStore.APP_THEME_DARK to "Sombre",
+    ).forEach { (key, label) ->
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                if (theme != key) com.akashicrecords.style.AppTheme.save(context, key)
+            }.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.RadioButton(selected = theme == key, onClick = null)
             Spacer(Modifier.width(6.dp))
             Text(label)
         }

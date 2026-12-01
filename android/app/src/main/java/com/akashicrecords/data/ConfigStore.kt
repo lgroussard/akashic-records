@@ -133,6 +133,15 @@ class ConfigStore(context: Context) {
         const val APP_STYLE_CLASSIC = "Classic"
         fun appStyle(context: Context): String = devicePrefs(context).getString(APP_STYLE, null) ?: APP_STYLE_NEW
         fun saveAppStyle(context: Context, style: String) = devicePrefs(context).edit().putString(APP_STYLE, style).apply()
+
+        // Phone only: « Thème » of the Nouveau style, « Comme le système » (default), « Clair » or « Sombre ». Never
+        // synced; in the phone's own settings, as the app style. Read through style.AppTheme (observable state).
+        const val APP_THEME = "AppTheme"
+        const val APP_THEME_SYSTEM = "System"
+        const val APP_THEME_LIGHT = "Light"
+        const val APP_THEME_DARK = "Dark"
+        fun appTheme(context: Context): String = devicePrefs(context).getString(APP_THEME, null) ?: APP_THEME_SYSTEM
+        fun saveAppTheme(context: Context, theme: String) = devicePrefs(context).edit().putString(APP_THEME, theme).apply()
     }
 
     private fun putString(key: String, value: String?) {
