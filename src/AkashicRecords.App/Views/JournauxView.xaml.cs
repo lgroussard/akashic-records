@@ -140,6 +140,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             };
             if (tab is not null) SwitchJournalTab(tab, _activeTab);
         }
+        ApplyStyleDictionary();
 
         Loaded += (_, _) =>
         {
@@ -327,6 +328,53 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         _activeTab = type;
         _config.JournauxActiveTab = type;
         if (IsArtTab(type)) _config.ArtActiveTab = type; else _config.QuotidienActiveTab = type;
+        ApplyStyleDictionary();
+    }
+
+    // --- « Style de l'app » (Nouveau / Classique) ---
+    // The Recettes and Journal personnel screens resolve their styles and brushes with DynamicResource. In the Nouveau
+    // style the open section's dictionary (RedesignTheme) is merged into StyleRoot and its keys win; in Classique, or
+    // on any other tab, StyleRoot holds nothing and the app's classic resources apply, as before.
+
+    private bool IsNewStyle => Themes.RedesignTheme.IsNew(_config);
+    private Themes.RedesignTheme.Section? _appliedSection;
+    private readonly Dictionary<Themes.RedesignTheme.Section, ResourceDictionary> _themes = new();
+
+    /// <summary>The setting changed (Settings): restyles the open screen at once, nothing to reopen.</summary>
+    public void ApplyAppStyle()
+    {
+        ApplyStyleDictionary();
+        // The few parts built in code with a style-dependent shape.
+        if (_activeTab == "Recipes") RefreshRecipesList();
+        RenderEntryTags();
+        RefreshEntryPhotos();
+        RefreshCalendarChips();
+    }
+
+    private void ApplyStyleDictionary()
+    {
+        var isNew = IsNewStyle;
+        Themes.RedesignTheme.Section? section = !isNew ? null : _activeTab switch
+        {
+            "Recipes" => Themes.RedesignTheme.Section.Recettes,
+            "Personal" => Themes.RedesignTheme.Section.Journal,
+            _ => null,
+        };
+        if (section != _appliedSection)
+        {
+            StyleRoot.Resources.MergedDictionaries.Clear();
+            if (section is { } s)
+            {
+                if (!_themes.TryGetValue(s, out var dictionary)) _themes[s] = dictionary = Themes.RedesignTheme.Create(s);
+                StyleRoot.Resources.MergedDictionaries.Add(dictionary);
+            }
+            _appliedSection = section;
+        }
+
+        // Journal: the calendar keeps its own height in Nouveau, so the month's count sits right under it.
+        CalendarRow.Height = isNew ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        CalendarFillerRow.Height = isNew ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        UpdateRecipeMode();
     }
 
     // Records the exact item the user is viewing so reopening Journaux returns them there,
@@ -1384,10 +1432,49 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             .ToHashSet();
 
         // WPF doesn't re-run the day-button Background binding on its own when the underlying set
-        // changes - reassigning the style forces every day cell to rebuild and re-evaluate it.
-        var style = EntryCalendar.CalendarDayButtonStyle;
+        // changes - reassigning the style forces every day cell to rebuild and re-evaluate it. Re-attached as a
+        // resource reference, so the « Style de l'app » dictionaries keep driving it.
         EntryCalendar.CalendarDayButtonStyle = null;
-        EntryCalendar.CalendarDayButtonStyle = style;
+        EntryCalendar.SetResourceReference(System.Windows.Controls.Calendar.CalendarDayButtonStyleProperty, "EntryDayButtonStyle");
+        UpdateMonthStats();
+    }
+
+    // Nouveau: « 18 pages écrites ce mois · série de 6 jours » under the calendar (hidden in Classique).
+    private void UpdateMonthStats()
+    {
+        var shown = EntryCalendar.DisplayDate;
+        var dates = EntryDateBackgroundConverter.DatesWithEntries;
+        var pages = dates.Count(d => d.Year == shown.Year && d.Month == shown.Month);
+        var day = DateTime.Today;
+        if (!dates.Contains(day)) day = day.AddDays(-1);
+        var streak = 0;
+        while (dates.Contains(day)) { streak++; day = day.AddDays(-1); }
+
+        var text = pages == 0 ? "Aucune page ce mois-ci" : $"{pages} page{(pages > 1 ? "s" : "")} écrite{(pages > 1 ? "s" : "")} ce mois";
+        if (streak >= 2) text += $" · série de {streak} jours";
+        JournalMonthStats.Text = text;
+    }
+
+    // Nouveau: the page written on this day a year earlier, if any, at the foot of the left page.
+    private DateTime? _memoryDate;
+
+    private void UpdateJournalMemory(IEnumerable<JournalEntry> entries)
+    {
+        var yearAgo = _currentPageDate.AddYears(-1);
+        var memory = entries.Where(entry => entry.EntryDate.Date == yearAgo && entry.Text.Trim().Length > 0)
+            .OrderByDescending(entry => entry.Text.Length)
+            .FirstOrDefault();
+        _memoryDate = memory?.EntryDate.Date;
+        JournalMemoryBox.Visibility = memory is null ? Visibility.Collapsed : Visibility.Visible;
+        if (memory is null) return;
+        var excerpt = memory.Text.Trim().Replace('\n', ' ');
+        if (excerpt.Length > 140) excerpt = excerpt[..140].TrimEnd() + "…";
+        JournalMemoryText.Text = $"Il y a un an : « {excerpt} »";
+    }
+
+    private void JournalMemoryBox_OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_memoryDate is { } date) NavigateToDate(date);
     }
 
     private void NavigateToDate(DateTime date)
@@ -1395,7 +1482,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         _currentPageDate = date.Date;
         // The phone can hold several entries for one day (an empty one left beside the written one): the page shows
         // the one with the most text, the latest on a tie, so an empty row never hides the day's writing.
-        _selectedEntry = _journalEntryRepository.GetAll()
+        var entries = _journalEntryRepository.GetAll();
+        _selectedEntry = entries
             .Where(entry => entry.EntryDate.Date == _currentPageDate)
             .OrderByDescending(entry => entry.Text.Length)
             .ThenByDescending(entry => entry.Id)
@@ -1403,6 +1491,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         SaveActiveItem();
 
         PageDateText.Text = _currentPageDate.ToString("dddd d MMMM yyyy", CultureInfo.CurrentCulture);
+        var heroDate = _currentPageDate.ToString(_currentPageDate.Year == DateTime.Today.Year ? "dddd d MMMM" : "dddd d MMMM yyyy", CultureInfo.CurrentCulture);
+        PageDateHero.Text = char.ToUpperInvariant(heroDate[0]) + heroDate[1..];
+        UpdateJournalMemory(entries);
         EntryTitleInput.Text = _selectedEntry?.Title ?? string.Empty;
         EntryTextInput.Text = _selectedEntry?.Text ?? string.Empty;
         EntryTagsInput.Text = _selectedEntry?.Tags ?? string.Empty;
@@ -1422,6 +1513,10 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     {
         var month = EntryCalendar.DisplayDate.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
         MonthHeader.Text = char.ToUpperInvariant(month[0]) + month.Substring(1);
+        var monthName = EntryCalendar.DisplayDate.ToString("MMMM", CultureInfo.CurrentCulture);
+        MonthHeaderNewMonth.Text = char.ToUpperInvariant(monthName[0]) + monthName[1..];
+        MonthHeaderNewYear.Text = EntryCalendar.DisplayDate.Year.ToString(CultureInfo.InvariantCulture);
+        UpdateMonthStats();
     }
 
     // The default Calendar template renders its own month/year header + prev/next arrows, and
@@ -1525,24 +1620,31 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private void RenderEntryTags()
     {
         EntryTagsPanel.Children.Clear();
+        EntryHeaderTagsPanel.Children.Clear();
 
         var tags = string.IsNullOrWhiteSpace(_selectedEntry?.Tags)
             ? Array.Empty<string>()
             : _selectedEntry!.Tags.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-        foreach (var tag in tags)
+        // Two sets of the same chips: under the text (Classique) and beside the date (Nouveau); the style shows one.
+        // Resource references, so they take the colours of whichever style is on.
+        foreach (var panel in new Panel[] { EntryTagsPanel, EntryHeaderTagsPanel })
         {
-            var chip = new Button
+            foreach (var tag in tags)
             {
-                Content = tag,
-                Style = (Style)Application.Current.FindResource("ChipButtonStyle"),
-                Background = (Brush)Application.Current.FindResource("Surface3Brush"),
-                Foreground = (Brush)Application.Current.FindResource("TextBrush"),
-                Cursor = Cursors.Hand,
-                Margin = new Thickness(0, 0, 6, 6)
-            };
-            chip.Click += (_, _) => RemoveTag(tag);
-            EntryTagsPanel.Children.Add(chip);
+                var chip = new Button
+                {
+                    Content = tag,
+                    Cursor = Cursors.Hand,
+                    Margin = panel == EntryTagsPanel ? new Thickness(0, 0, 6, 6) : new Thickness(8, 0, 0, 0),
+                    ToolTip = panel == EntryTagsPanel ? null : "Retirer ce tag"
+                };
+                chip.SetResourceReference(StyleProperty, "ChipButtonStyle");
+                chip.SetResourceReference(BackgroundProperty, "Surface3Brush");
+                chip.SetResourceReference(ForegroundProperty, "TextBrush");
+                chip.Click += (_, _) => RemoveTag(tag);
+                panel.Children.Add(chip);
+            }
         }
 
         UpdateEntryTagsInputPlaceholder();
@@ -1672,9 +1774,11 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private void RefreshEntryPhotos()
     {
         EntryPhotosPanel.Children.Clear();
+        EntryPhotosSummary.Text = string.Empty;
         if (_selectedEntry is null) return;
 
         var photos = _journalPhotoRepository.GetByEntry(_selectedEntry.Id);
+        EntryPhotosSummary.Text = photos.Count switch { 0 => string.Empty, 1 => "1 photo", var n => $"{n} photos" };
         foreach (var photo in photos)
         {
             var image = new Image
@@ -1755,7 +1859,10 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                 grid.Children.Add(badge);
             }
             grid.Children.Add(deleteButton);
-            EntryPhotosPanel.Children.Add(grid);
+            // A frame with no look in Classique; a print laid on the page, tilted one way or the other, in Nouveau.
+            var frame = new Border { Child = grid };
+            frame.SetResourceReference(StyleProperty, EntryPhotosPanel.Children.Count % 2 == 0 ? "JournalPhotoFrameStyleA" : "JournalPhotoFrameStyleB");
+            EntryPhotosPanel.Children.Add(frame);
         }
     }
 
@@ -1824,14 +1931,11 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
         RecipeCategoryFilterPanel.Children.Clear();
 
-        // "Toutes" chip (always first, always selected by default) - matches the mockup.
-        var allChip = new Button
-        {
-            Content = "Toutes",
-            Style = (Style)FindResource("ChipButtonStyle"),
-            Background = (Brush)Application.Current.FindResource("AccentSoftBrush"),
-            Foreground = (Brush)Application.Current.FindResource("TextBrush")
-        };
+        // "Toutes" chip (always first, always selected by default) - matches the mockup. In the Nouveau style it is
+        // lit only while no category is chosen, like the others.
+        var allChip = new Button { Content = "Toutes" };
+        allChip.SetResourceReference(StyleProperty,
+            !IsNewStyle || _selectedRecipeCategoryFilter is null ? "RecipeFilterChipSelectedStyle" : "RecipeFilterChipStyle");
         allChip.Click += (_, _) =>
         {
             _selectedRecipeCategoryFilter = null;
@@ -1841,12 +1945,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
         foreach (var category in categories)
         {
-            var chip = new Button
-            {
-                Content = category,
-                Style = (Style)FindResource("ChipButtonStyle"),
-                Background = category == _selectedRecipeCategoryFilter ? (Brush)Application.Current.FindResource("AccentSoftBrush") : null
-            };
+            var chip = new Button { Content = category };
+            chip.SetResourceReference(StyleProperty,
+                category == _selectedRecipeCategoryFilter ? "RecipeFilterChipSelectedStyle" : "RecipeFilterChipStyle");
             chip.Click += (_, _) =>
             {
                 _selectedRecipeCategoryFilter = _selectedRecipeCategoryFilter == category ? null : category;
@@ -1954,6 +2055,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         // current page via OpenRecipePage.
         _selectedRecipe = recipe;
         RefreshRecipesList();
+        _recipeEditing = true; // Nouveau: a new recipe opens on its form, not on an empty cookbook page
+        UpdateRecipeMode();
 
         // Land the caret in the title, pre-selected, so typing replaces the "Nouvelle recette" seed.
         RecipeTitleInput.Focus();
@@ -1962,6 +2065,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
     private void OpenRecipePage(Recipe? recipe)
     {
+        // Another recipe opens on its page; the same one (the list reloads it after every field edit) keeps its form.
+        if (recipe?.Id != _selectedRecipe?.Id) _recipeEditing = false;
         _selectedRecipe = recipe;
         SaveActiveItem();
 
@@ -1985,6 +2090,83 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         {
             input.IsEnabled = isEnabled;
         }
+
+        RenderRecipeReadPage(recipe);
+        UpdateRecipeMode();
+    }
+
+    // --- Recettes, Nouveau style: the cookbook page in front of the form ---
+
+    // True while the form is open behind « Modifier » (Nouveau only; Classique always shows the form).
+    private bool _recipeEditing;
+
+    private void UpdateRecipeMode()
+    {
+        var reading = IsNewStyle && !_recipeEditing;
+        RecipeReadPage.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
+        RecipePageCard.Visibility = reading ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>Headless capture (App --screenshot Journaux:Recipes:Edit): the form, as « Modifier » opens it.</summary>
+    public void ShowRecipeFormForScreenshot()
+    {
+        _recipeEditing = true;
+        UpdateRecipeMode();
+    }
+
+    private void RecipeEditButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedRecipe is null) return;
+        _recipeEditing = true;
+        UpdateRecipeMode();
+        RecipeTitleInput.Focus();
+    }
+
+    private void RecipeDoneButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedRecipe is not null) SaveRecipeFields();
+        _recipeEditing = false;
+        RefreshRecipesList(); // reopens the page from the database, read page included
+        UpdateRecipeMode();
+    }
+
+    private void RenderRecipeReadPage(Recipe? recipe)
+    {
+        RecipeHeroTitle.Text = recipe is null ? "Aucune recette" : recipe.Title.Length > 0 ? recipe.Title : "Sans titre";
+        var kicker = new List<string>();
+        if (recipe is not null) kicker.Add(recipe.Category.Length > 0 ? recipe.Category : "Sans catégorie");
+        if (recipe is { Servings: > 0 }) kicker.Add($"{recipe.Servings} portion{(recipe.Servings > 1 ? "s" : "")}");
+        RecipeHeroKicker.Text = string.Join("  ·  ", kicker).ToUpper(CultureInfo.CurrentCulture);
+
+        RecipeServingsPill.Visibility = recipe is { Servings: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        RecipeServingsText.Text = recipe is { Servings: > 0 } ? $"{recipe.Servings} pers." : string.Empty;
+
+        var ingredients = RecipeReadModel.Ingredients(recipe?.Ingredients);
+        RecipeIngredientList.ItemsSource = ingredients;
+        RecipeIngredientsEmpty.Visibility = recipe is not null && ingredients.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var steps = RecipeReadModel.Steps(recipe?.Instructions);
+        RecipeStepList.ItemsSource = steps;
+        RecipeStepsEmpty.Visibility = recipe is not null && steps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var notes = recipe?.Notes.Trim() ?? string.Empty;
+        RecipeReadNotesPanel.Visibility = notes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RecipeReadNotesText.Text = notes;
+
+        RecipeReadTagsPanel.Children.Clear();
+        foreach (var tag in (recipe?.Tags ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var label = new TextBlock { Text = tag };
+            label.SetResourceReference(TextBlock.FontFamilyProperty, "Rd.Font.Sans");
+            label.SetResourceReference(TextBlock.FontSizeProperty, "Rd.Chip.FontSize");
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Rd.TintInk");
+            var pill = new Border { Child = label, Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 6) };
+            pill.SetResourceReference(Border.BackgroundProperty, "Rd.Tint");
+            pill.SetResourceReference(Border.CornerRadiusProperty, "Rd.Radius.Pill");
+            RecipeReadTagsPanel.Children.Add(pill);
+        }
+
+        RecipeEditButton.IsEnabled = recipe is not null;
     }
 
     private void RecipeCategoryInput_OnClick(object sender, RoutedEventArgs e)
@@ -2112,9 +2294,13 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             RecipeCoverImage.Source = LoadImage(MediaStorage.ResolveFullPath(path));
             RecipeCoverImage.Visibility = Visibility.Visible;
             RemoveRecipeCoverButton.Visibility = Visibility.Visible;
+            RecipeHeroImage.Source = RecipeCoverImage.Source; // Nouveau: the same photo, large
+            RecipeHeroImage.Visibility = Visibility.Visible;
         }
         else
         {
+            RecipeHeroImage.Source = null;
+            RecipeHeroImage.Visibility = Visibility.Collapsed;
             RecipeCoverImage.Visibility = Visibility.Collapsed;
             RemoveRecipeCoverButton.Visibility = Visibility.Collapsed;
         }
