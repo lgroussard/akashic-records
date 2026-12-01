@@ -247,7 +247,8 @@ private fun OpenedNew(store: PapersStore, onLocked: () -> Unit) {
             }
             SmallText(status ?: "Ouverts", s.inkFaint, Modifier.padding(start = s.pageInsetStart, end = s.pageInsetStart, top = g / 2))
             val present = PapersStore.CATEGORIES.filter { c -> docs.any { it.category == c } }
-            if (present.size > 1) {
+            // A chosen category can empty out (its last paper moved or deleted): the chips stay, so « Tout » is reachable.
+            if (present.size > 1 || category != null) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = s.pageInsetStart - g / 2, vertical = g * 1.5f),
                     horizontalArrangement = Arrangement.spacedBy(g),
