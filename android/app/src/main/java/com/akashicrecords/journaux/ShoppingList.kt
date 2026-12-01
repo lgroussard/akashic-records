@@ -33,7 +33,7 @@ internal fun servingsOf(r: Recipe): Int? = r.Servings.takeIf { it > 0 } ?: Shopp
 
 // Adds a recipe's ingredients, scaled by [factor], to the list. A product already waiting on the list (not
 // ticked, same name and unit) grows instead of appearing twice.
-private suspend fun addRecipeToList(db: AkashicDatabase, recipe: Recipe, factor: Double) {
+internal suspend fun addRecipeToList(db: AkashicDatabase, recipe: Recipe, factor: Double) {
     val dao = db.shoppingItemDao()
     val waiting = dao.getAll().filter { !it.IsDone }.associateBy { ShoppingParser.key(it.Name, it.Unit) }.toMutableMap()
     for (line in ShoppingParser.parse(recipe.Ingredients)) {

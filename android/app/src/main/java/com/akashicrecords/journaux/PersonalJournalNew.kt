@@ -1,0 +1,374 @@
+package com.akashicrecords.journaux
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.akashicrecords.calendar.MONTH_TITLE
+import com.akashicrecords.data.AkashicDatabase
+import com.akashicrecords.data.JournalEntry
+import com.akashicrecords.data.JournalPhoto
+import com.akashicrecords.media.LocalImage
+import com.akashicrecords.style.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+// The personal journal in the new look (« Style de l'app » = Nouveau; Classique = PersonalJournal.kt): a cream,
+// ruled page with the day's text as the hero. Same features as the classic page: opens on today, ‹ › step
+// through the days that have an entry, the date opens the month (days written are marked), title, text, tags,
+// photos (opened large with zoom), observations, delete, « Importer… » in a profile slot. The actions are in a
+// bar at the foot of the screen, below the page (never over it). Same writes, through EntryEditor.
+
+private val SHORT_DAY = DateTimeFormatter.ofPattern("EEE d", Locale.FRENCH)
+private val SHORT_DAY_MONTH = DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRENCH)
+private val DAY_TITLE = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
+
+private fun dayTitle(d: LocalDate): String =
+    d.format(DAY_TITLE).replaceFirstChar { it.uppercase() } + if (d.year != LocalDate.now().year) " ${d.year}" else ""
+
+private fun shortDay(d: LocalDate, from: LocalDate): String =
+    (if (YearMonth.from(d) == YearMonth.from(from)) d.format(SHORT_DAY) else d.format(SHORT_DAY_MONTH)) +
+        if (d.year != from.year) " ${d.year}" else ""
+
+@Composable
+internal fun PersonalJournalNew(db: AkashicDatabase) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
+    var date by remember { mutableStateOf(LocalDate.now()) }
+    var month by remember { mutableStateOf(YearMonth.now()) }
+    var showCalendar by remember { mutableStateOf(false) }
+    var intake by remember { mutableStateOf(false) }
+    var intakeDone by remember { mutableStateOf(0) }
+
+    suspend fun reload() {
+        entries = withContext(Dispatchers.IO) { db.journalEntryDao().getAll() }
+    }
+    // As the classic page: read again on every date change, after a sync that received something, after an intake.
+    var loadedFor by remember { mutableStateOf<LocalDate?>(null) }
+    val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
+    LaunchedEffect(date, synced, intakeDone) {
+        awaitPendingWrites()
+        reload()
+        loadedFor = date
+    }
+    if (intake) {
+        com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Entries) { moved -> intake = false; if (moved > 0) intakeDone++ }
+        return
+    }
+
+    val byDate = entries.mapNotNull { e -> datePart(e.EntryDate)?.let { it to e } }.toMap()
+    val datesWithEntries = byDate.keys.sorted()
+    val prev = datesWithEntries.lastOrNull { it < date }
+    val next = datesWithEntries.firstOrNull { it > date }
+    fun go(d: LocalDate) {
+        date = d
+        month = YearMonth.from(d)
+    }
+
+    ProvideSectionStyle(JournalStyle) {
+        val s = LocalSectionStyle.current
+        val g = s.base.grid
+        Column(Modifier.fillMaxSize().background(s.page)) {
+            SectionTitle(
+                dayTitle(date),
+                Modifier.padding(start = s.pageInsetStart, end = s.base.gutter, top = s.base.titleTop),
+                onClick = { showCalendar = !showCalendar },
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(start = s.pageInsetStart - g, end = s.base.gutter - g),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextAction(prev?.let { "‹ " + shortDay(it, date) } ?: "‹", { prev?.let(::go) }, enabled = prev != null, color = s.inkMuted, size = s.base.chipText)
+                Spacer(Modifier.weight(1f))
+                if (date != LocalDate.now()) TextAction("Aujourd'hui", { go(LocalDate.now()) }, size = s.base.chipText)
+                Spacer(Modifier.weight(1f))
+                TextAction(next?.let { shortDay(it, date) + " ›" } ?: "›", { next?.let(::go) }, enabled = next != null, color = s.inkMuted, size = s.base.chipText)
+            }
+            if (showCalendar) {
+                JournalCalendar(month, date, byDate.keys, onMonth = { month = it }) { go(it); showCalendar = false }
+            }
+            Box(Modifier.weight(1f)) {
+                if (loadedFor == date) key(date, synced, intakeDone) {
+                    EntryPageNew(
+                        db, date, byDate[date],
+                        yearAgo = byDate[date.minusYears(1)],
+                        onGo = ::go,
+                        calendarOpen = showCalendar,
+                        onToggleCalendar = { showCalendar = !showCalendar },
+                        onImport = if (com.akashicrecords.slot.ProfileSlot.active) ({ intake = true }) else null,
+                        onChanged = { scope.launch { reload() } },
+                        context = context,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryPageNew(
+    db: AkashicDatabase,
+    date: LocalDate,
+    existing: JournalEntry?,
+    yearAgo: JournalEntry?,
+    onGo: (LocalDate) -> Unit,
+    calendarOpen: Boolean,
+    onToggleCalendar: () -> Unit,
+    onImport: (() -> Unit)?,
+    onChanged: () -> Unit,
+    context: android.content.Context,
+) {
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    val scope = rememberCoroutineScope()
+    val ed = rememberEntryEditor(db, date, existing, onChanged, context)
+    var editingTags by remember { mutableStateOf(false) }
+    var confirmPhoto by remember { mutableStateOf<JournalPhoto?>(null) }
+    var confirmEntry by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<Int?>(null) } // index of the photo opened large
+
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { ed.addPhoto(uri) }
+    }
+    val small = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.inkFaint)
+
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState())
+                .padding(start = s.pageInsetStart, end = s.base.gutter),
+        ) {
+            val tags = ed.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            if (tags.isNotEmpty() && !editingTags) {
+                Row(
+                    Modifier.padding(top = g / 2).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(g),
+                ) { tags.forEach { PillChip(it, onClick = { editingTags = true }) } }
+            }
+            if (editingTags) {
+                TokenTextField(
+                    ed.tags, { ed.tags = it },
+                    Modifier.padding(top = g / 2),
+                    label = "Tags (séparés par des virgules)",
+                    placeholder = "paisible, pluie…",
+                    singleLine = true,
+                )
+            }
+            Spacer(Modifier.height(g * 1.5f))
+            TokenTextField(
+                ed.title, { ed.title = it },
+                placeholder = "Un titre pour la journée (facultatif)",
+                textStyle = s.displayText(s.base.headingSize),
+                singleLine = true,
+                filled = false,
+            )
+            Spacer(Modifier.height(g))
+            RuledWriting(ed.text) { ed.text = it }
+
+            if (ed.photos.isNotEmpty()) {
+                Spacer(Modifier.height(g * 2))
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = g), horizontalArrangement = Arrangement.spacedBy(g * 1.5f)) {
+                    ed.photos.forEachIndexed { i, p ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val shape = RoundedCornerShape(g / 2)
+                            Box(
+                                Modifier.rotate(if (i % 2 == 0) -2f else 1.5f)
+                                    .size(width = g * 15, height = g * 11.25f)
+                                    .shadow(s.base.cardShadow * 2, shape)
+                                    .clip(shape)
+                                    .background(s.pageAlt)
+                                    .clickable { viewing = i },
+                            ) {
+                                LocalImage(p.ImagePath, Modifier.fillMaxSize(), maxSide = 400)
+                                if (com.akashicrecords.media.Videos.isVideo(p.ImagePath))
+                                    Text("▶", style = s.displayText(s.base.headingSize, color = s.page), modifier = Modifier.align(Alignment.Center))
+                            }
+                            TextAction("Retirer", { confirmPhoto = p }, color = s.inkFaint, size = s.base.smallSize)
+                        }
+                    }
+                }
+                Text(if (ed.photos.size == 1) "1 photo" else "${ed.photos.size} photos", style = small)
+            }
+            ed.entryId?.let { StyledObservations(rememberObservations(db, "JournalEntry", it)) }
+            yearAgo?.takeIf { it.Text.isNotBlank() || it.Title.isNotBlank() }?.let { old ->
+                Spacer(Modifier.height(g * 3))
+                StyleCard(Modifier.clickable { onGo(date.minusYears(1)) }) {
+                    Text(
+                        "Il y a un an : « ${old.Text.ifBlank { old.Title }.trim().take(160)}${if (old.Text.length > 160) "…" else ""} »",
+                        style = s.displayText(s.base.bodySize, italic = true, color = s.inkMuted).copy(lineHeight = s.base.bodyLineHeight),
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (ed.entryId != null) {
+                Spacer(Modifier.height(g * 2))
+                TextAction("Supprimer cette entrée", { confirmEntry = true }, Modifier.offset(x = -g), color = s.inkFaint, size = s.base.smallSize)
+            }
+            Spacer(Modifier.height(g * 2))
+        }
+        ActionBar {
+            BarItem("Photo", { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) })
+            BarItem("Tags", { editingTags = !editingTags }, active = editingTags)
+            BarItem("Calendrier", onToggleCalendar, active = calendarOpen)
+            if (onImport != null) BarItem("Importer…", onImport)
+        }
+    }
+
+    viewing?.let { i -> PhotoViewer(
+        ed.photos.map { it.ImagePath }, i, onDismiss = { viewing = null }, table = "JournalPhoto", ids = ed.photos.map { it.Id },
+        onChanged = { scope.launch { ed.reloadPhotos() } },
+    ) }
+    confirmPhoto?.let { p ->
+        ConfirmDelete("cette photo", onConfirm = { scope.launch { ed.deletePhoto(p) } }, onDismiss = { confirmPhoto = null })
+    }
+    if (confirmEntry) {
+        ConfirmDelete("l'entrée du ${frenchDate(date)}", onConfirm = {
+            if (ed.entryId != null) scope.launch { ed.deleteEntry() }
+        }, onDismiss = { confirmEntry = false })
+    }
+}
+
+/** The day's text on ruled lines: one rule under every line of text, and on down the empty page. */
+@Composable
+private fun RuledWriting(value: String, onChange: (String) -> Unit) {
+    val s = LocalSectionStyle.current
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val style = s.displayText(s.writingSize, color = s.inkSoft).copy(lineHeight = s.writingLineHeight)
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        textStyle = style,
+        minLines = 12,
+        cursorBrush = SolidColor(s.accentInk),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        onTextLayout = { layout = it },
+        modifier = Modifier.fillMaxWidth().drawBehind {
+            val l = layout ?: return@drawBehind
+            val step = s.writingLineHeight.toPx()
+            val stroke = 1.dp.toPx()
+            var y = 0f
+            for (i in 0 until l.lineCount) {
+                y = l.getLineBottom(i)
+                drawLine(s.rule, Offset(0f, y), Offset(size.width, y), stroke)
+            }
+            y += step
+            while (y <= size.height) {
+                drawLine(s.rule, Offset(0f, y), Offset(size.width, y), stroke)
+                y += step
+            }
+        },
+        decorationBox = { inner ->
+            Box {
+                if (value.isEmpty()) Text("Écrire la journée…", style = style.copy(color = s.inkFaint))
+                inner()
+            }
+        },
+    )
+}
+
+@Composable
+private fun JournalCalendar(
+    month: YearMonth,
+    selected: LocalDate,
+    marked: Set<LocalDate>,
+    onMonth: (YearMonth) -> Unit,
+    onPick: (LocalDate) -> Unit,
+) {
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    val today = LocalDate.now()
+    StyleCard(Modifier.padding(start = s.base.gutter, end = s.base.gutter, bottom = g)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextAction("‹", { onMonth(month.minusMonths(1)) }, color = s.inkMuted)
+            Text(
+                month.format(MONTH_TITLE).replaceFirstChar { it.uppercase() },
+                style = s.displayText(s.base.headingSize).copy(textAlign = TextAlign.Center),
+                modifier = Modifier.weight(1f),
+            )
+            TextAction("›", { onMonth(month.plusMonths(1)) }, color = s.inkMuted)
+        }
+        Row(Modifier.padding(top = g / 2)) {
+            listOf("L", "M", "M", "J", "V", "S", "D").forEach {
+                Text(it, Modifier.weight(1f), style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkFaint, textAlign = TextAlign.Center))
+            }
+        }
+        // Monday-first grid; days of adjacent months are left blank (as on the desktop).
+        val offset = month.atDay(1).dayOfWeek.value - 1
+        val cells = offset + month.lengthOfMonth()
+        for (week in 0 until (cells + 6) / 7) {
+            Row {
+                for (dow in 0 until 7) {
+                    val dayNum = week * 7 + dow - offset + 1
+                    Box(Modifier.weight(1f).height(g * 5).padding(g / 4), contentAlignment = Alignment.Center) {
+                        if (dayNum in 1..month.lengthOfMonth()) {
+                            val d = month.atDay(dayNum)
+                            val isSel = d == selected
+                            Column(
+                                Modifier.fillMaxSize().clip(RoundedCornerShape(g * 0.75f))
+                                    .background(if (isSel) s.accent else s.card)
+                                    .clickable { onPick(d) },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Text(
+                                    "$dayNum",
+                                    style = TextStyle(
+                                        fontFamily = s.base.body, fontSize = s.base.chipText,
+                                        fontWeight = if (d == today) FontWeight.Bold else FontWeight.Normal,
+                                        color = when { isSel -> s.onAccent; d == today -> s.accentInk; else -> s.ink },
+                                    ),
+                                )
+                                Box(
+                                    Modifier.padding(top = g / 4).size(g * 0.6f).clip(CircleShape)
+                                        .background(if (d in marked) s.mark else s.card.copy(alpha = 0f)),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val written = marked.count { YearMonth.from(it) == month }
+        var streak = 0
+        var day = if (today in marked) today else today.minusDays(1)
+        while (day in marked) { streak++; day = day.minusDays(1) }
+        val summary = listOfNotNull(
+            if (written == 1) "1 page écrite ce mois" else "$written pages écrites ce mois",
+            streak.takeIf { it >= 2 }?.let { "série de $it jours" },
+        ).joinToString(" · ")
+        Text(summary, style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.inkMuted), modifier = Modifier.padding(top = g))
+    }
+}

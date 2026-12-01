@@ -1,0 +1,630 @@
+package com.akashicrecords.journaux
+
+import android.media.AudioManager
+import android.media.ToneGenerator
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.em
+import com.akashicrecords.SwipePages
+import com.akashicrecords.data.AkashicDatabase
+import com.akashicrecords.data.Observation
+import com.akashicrecords.data.Recipe
+import com.akashicrecords.media.LocalImage
+import com.akashicrecords.media.MediaFiles
+import com.akashicrecords.style.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// Recettes in the new look (« Style de l'app » = Nouveau; Classique = RecipesJournal.kt). Same features as the
+// classic screens: search, category chips (and swipe between them), new recipe, shopping list, one page per
+// recipe swiped through the filtered list, auto-saved fields, cover photo, observations, delete. The page reads
+// as a recipe (photo, ingredients ticked off and scaled to the portions, numbered steps) and « Modifier » opens
+// its fields; « Passer en cuisine » shows one step at a time, large, with the screen kept on.
+
+@Composable
+internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
+    val scope = rememberCoroutineScope()
+    var recipes by remember { mutableStateOf<List<Recipe>>(emptyList()) }
+    var search by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf<String?>(null) }
+    var openId by remember { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING }) }
+    var shopping by remember { mutableStateOf(initialOpen == OPEN_SHOPPING) }
+    var cooking by remember { mutableStateOf<CookingSession?>(null) }
+
+    suspend fun reload() {
+        recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }
+    }
+    LaunchedEffect(Unit) { reload() }
+    val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
+    LaunchedEffect(synced) { if (synced > 0) reload() }
+
+    val categories = recipes.map { it.Category.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+    fun inCategory(r: Recipe, c: String?) =
+        (c == null || r.Category.trim() == c) &&
+            (search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients).any { it.contains(search, true) })
+    val filtered = recipes.filter { inCategory(it, category) }
+    val closePage = { openId = null; scope.launch { reload() }; Unit }
+
+    // The shopping list keeps its own (classic) look for now: only Recettes itself is redesigned.
+    if (shopping) {
+        ShoppingList(db, recipes, onBack = { shopping = false })
+        return
+    }
+
+    ProvideSectionStyle(RecipesStyle) {
+        val s = LocalSectionStyle.current
+        val c = cooking
+        val open = openId
+        when {
+            c != null -> {
+                BackHandler { cooking = null }
+                CookingMode(c, onExit = { cooking = null })
+            }
+            open != null -> Column(Modifier.fillMaxSize().background(s.page)) {
+                BackHandler(onBack = closePage)
+                val index = filtered.indexOfFirst { it.Id == open }
+                RecipeNavBar(
+                    onBack = closePage,
+                    onPrev = filtered.getOrNull(index - 1)?.let { p -> { openId = p.Id } },
+                    onNext = filtered.getOrNull(index + 1)?.takeIf { index >= 0 }?.let { n -> { openId = n.Id } },
+                )
+                val page: @Composable (Int) -> Unit = { id ->
+                    RecipeLoaderNew(db, id, onDeleted = closePage, onSaved = { scope.launch { reload() } }, onCook = { cooking = it })
+                }
+                if (index < 0) {
+                    key(open) { page(open) }
+                } else {
+                    SwipePages(
+                        count = filtered.size,
+                        page = index,
+                        onPageChange = { openId = filtered[it].Id },
+                        key = { filtered[it].Id },
+                        modifier = Modifier.fillMaxSize(),
+                    ) { p -> page(filtered[p].Id) }
+                }
+            }
+            else -> RecipeList(
+                recipes = recipes,
+                categories = categories,
+                search = search,
+                onSearch = { search = it },
+                category = category,
+                onCategory = { category = it },
+                inCategory = ::inCategory,
+                onOpen = { openId = it },
+                onShopping = { shopping = true },
+                onNew = {
+                    scope.launch {
+                        val id = withContext(Dispatchers.IO) {
+                            db.recipeDao().add(
+                                Recipe(
+                                    Title = "Nouvelle recette", Category = category ?: "", Ingredients = "", Instructions = "",
+                                    Notes = "", Tags = "", CoverImagePath = null, CreatedAt = nowIso(),
+                                ),
+                            ).toInt()
+                        }
+                        reload()
+                        search = ""
+                        openId = id
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecipeList(
+    recipes: List<Recipe>,
+    categories: List<String>,
+    search: String,
+    onSearch: (String) -> Unit,
+    category: String?,
+    onCategory: (String?) -> Unit,
+    inCategory: (Recipe, String?) -> Boolean,
+    onOpen: (Int) -> Unit,
+    onShopping: () -> Unit,
+    onNew: () -> Unit,
+) {
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    // List pages: "Toutes" then one per category — the chips and a swipe move between them.
+    val pagesByCategory: List<String?> = listOf<String?>(null) + categories
+    Column(Modifier.fillMaxSize().background(s.page)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = s.base.gutter, top = s.base.titleTop),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            SectionTitle("Recettes", Modifier.weight(1f))
+            Text(
+                if (recipes.size == 1) "1 recette" else "${recipes.size} recettes",
+                style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted),
+                modifier = Modifier.padding(bottom = g),
+            )
+        }
+        Spacer(Modifier.height(g * 2))
+        TokenTextField(
+            search, onSearch,
+            placeholder = "Chercher un plat, un ingrédient…",
+            singleLine = true,
+            modifier = Modifier.padding(horizontal = s.base.gutter),
+        )
+        Spacer(Modifier.height(g * 1.5f))
+        Row(Modifier.padding(horizontal = s.base.gutter), horizontalArrangement = Arrangement.spacedBy(g)) {
+            PillButton("+ Nouvelle recette", onNew)
+            PillButton("Liste de courses", onShopping, primary = false)
+        }
+        if (categories.isNotEmpty()) {
+            Spacer(Modifier.height(g * 1.5f))
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = s.base.gutter),
+                horizontalArrangement = Arrangement.spacedBy(g * 0.75f),
+            ) {
+                PillChip("Toutes", selected = category == null, onClick = { onCategory(null) })
+                categories.forEach { c -> PillChip(c, selected = category == c, onClick = { onCategory(if (category == c) null else c) }) }
+            }
+        }
+        Spacer(Modifier.height(g))
+        SwipePages(
+            count = pagesByCategory.size,
+            page = pagesByCategory.indexOf(category).coerceAtLeast(0),
+            onPageChange = { onCategory(pagesByCategory[it]) },
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        ) { page ->
+            val shown = recipes.filter { inCategory(it, pagesByCategory[page]) }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = s.base.gutter - g, vertical = g)) {
+                if (shown.isEmpty()) item {
+                    Text(
+                        if (recipes.isEmpty()) "Aucune recette. « + Nouvelle recette » pour en créer une." else "Aucun résultat.",
+                        style = s.bodyText(s.inkMuted),
+                        modifier = Modifier.padding(g),
+                    )
+                }
+                items(shown, key = { it.Id }) { r -> RecipeRow(r) { onOpen(r.Id) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecipeRow(r: Recipe, onClick: () -> Unit) {
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    Row(
+        Modifier.fillMaxWidth().clip(s.cardShape).clickable(onClick = onClick).padding(g),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(g * 9).clip(s.photoShape).background(s.pageAlt)) {
+            LocalImage(r.CoverImagePath, Modifier.fillMaxSize(), maxSide = 300)
+        }
+        Spacer(Modifier.width(g * 1.5f))
+        Column(Modifier.weight(1f)) {
+            Text(r.Title, style = s.displayText(s.base.bodySize * 1.15f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val meta = listOfNotNull(
+                r.Category.trim().takeIf { it.isNotEmpty() },
+                servingsOf(r)?.let { "$it pers." },
+            ).joinToString(" · ")
+            if (meta.isNotEmpty()) Text(meta, style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted))
+        }
+    }
+}
+
+/** ← Recettes, and the neighbours in the list the page was opened from. */
+@Composable
+private fun RecipeNavBar(onBack: () -> Unit, onPrev: (() -> Unit)?, onNext: (() -> Unit)?) {
+    val s = LocalSectionStyle.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = s.base.gutter - s.base.grid),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextAction("‹ Recettes", onBack)
+        Spacer(Modifier.weight(1f))
+        TextAction("Préc.", { onPrev?.invoke() }, enabled = onPrev != null, color = s.inkMuted)
+        TextAction("Suiv.", { onNext?.invoke() }, enabled = onNext != null, color = s.inkMuted)
+    }
+}
+
+// Always reads the row fresh from the DB (as the classic page), and again after a sync that received something.
+@Composable
+private fun RecipeLoaderNew(db: AkashicDatabase, id: Int, onDeleted: () -> Unit, onSaved: () -> Unit, onCook: (CookingSession) -> Unit) {
+    var recipe by remember { mutableStateOf<Recipe?>(null) }
+    val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
+    LaunchedEffect(id, synced) { awaitPendingWrites(); recipe = withContext(Dispatchers.IO) { db.recipeDao().getById(id) } }
+    recipe?.let { key(it) { RecipePageNew(db, it, onDeleted, onSaved, onCook) } }
+}
+
+@Composable
+private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> Unit, onSaved: () -> Unit, onCook: (CookingSession) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    var r by remember { mutableStateOf(recipe) }
+    var confirm by remember { mutableStateOf(false) }
+    // A recipe with nothing in it yet (just created) opens on its fields.
+    var editing by remember { mutableStateOf(recipe.Ingredients.isBlank() && recipe.Instructions.isBlank()) }
+    var viewing by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    AutoSave(r) { v -> withContext(Dispatchers.IO) { db.recipeDao().update(v) } }
+
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            val old = r.CoverImagePath
+            val rel = withContext(Dispatchers.IO) { MediaFiles.import(context, uri, "recipes") }
+            r = r.copy(CoverImagePath = rel)
+            withContext(Dispatchers.IO) {
+                db.recipeDao().update(r)
+                MediaFiles.delete(context, old) // only after the DB points at the new file
+            }
+            onSaved()
+        }
+    }
+    val pickPhoto = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+
+    val base = servingsOf(r)
+    var people by remember(base) { mutableStateOf(base ?: 0) }
+    val factor = if (base != null && people > 0) people.toDouble() / base else 1.0
+    val ingredients = RecipeText.ingredients(r.Ingredients, factor)
+    val steps = RecipeText.steps(r.Instructions)
+    var ticked by remember { mutableStateOf(emptySet<Int>()) }
+    fun cook(start: Int) = onCook(CookingSession(r.Title, steps, ingredients, start))
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // The photo, large. Touching it opens it full screen (zoom, pan, edits); no photo: touch to add one.
+        Box(
+            Modifier.padding(horizontal = s.base.gutter).fillMaxWidth().height(g * 30).clip(s.cardShape).background(s.pageAlt)
+                .clickable { if (r.CoverImagePath != null) viewing = true else pickPhoto() },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (r.CoverImagePath != null) LocalImage(r.CoverImagePath, Modifier.fillMaxSize(), maxSide = 1600)
+            else Text("Ajouter une photo", style = s.bodyText(s.accentInk))
+        }
+        Column(Modifier.padding(horizontal = s.base.gutter)) {
+            Spacer(Modifier.height(g * 2))
+            val kicker = listOfNotNull(r.Category.trim().takeIf { it.isNotEmpty() }, base?.let { "$it pers." }).joinToString(" · ")
+            if (kicker.isNotEmpty()) Kicker(kicker)
+            SectionTitle(r.Title.ifBlank { "Sans titre" }, Modifier.padding(top = g / 2))
+            Spacer(Modifier.height(g * 2))
+            Row(horizontalArrangement = Arrangement.spacedBy(g), verticalAlignment = Alignment.CenterVertically) {
+                if (steps.isNotEmpty() && !editing) PillButton("Passer en cuisine", { cook(0) })
+                PillButton(if (editing) "Terminé" else "Modifier", { editing = !editing }, primary = false)
+            }
+            Row(Modifier.padding(top = g / 2), verticalAlignment = Alignment.CenterVertically) {
+                TextAction(if (r.CoverImagePath == null) "Ajouter une photo" else "Changer la photo", pickPhoto, Modifier.offset(x = -g), size = s.base.smallSize)
+            }
+
+            if (editing) {
+                Spacer(Modifier.height(g))
+                val gap = Modifier.padding(vertical = g)
+                TokenTextField(r.Title, { r = r.copy(Title = it) }, gap, label = "Titre", singleLine = true)
+                TokenTextField(r.Category, { r = r.copy(Category = it) }, gap, label = "Catégorie", singleLine = true)
+                // Empty = not said; the shopping list then falls back on a "Pour 4 personnes" line in the ingredients.
+                TokenTextField(
+                    if (r.Servings > 0) r.Servings.toString() else "",
+                    { r = r.copy(Servings = it.filter(Char::isDigit).take(3).toIntOrNull() ?: 0) },
+                    gap, label = "Portions que donne la recette", singleLine = true,
+                )
+                TokenTextField(r.Ingredients, { r = r.copy(Ingredients = it) }, gap, label = "Ingrédients (un par ligne)", minLines = 4)
+                TokenTextField(r.Instructions, { r = r.copy(Instructions = it) }, gap, label = "Préparation (une étape par ligne)", minLines = 6)
+                TokenTextField(r.Notes, { r = r.copy(Notes = it) }, gap, label = "Notes personnelles", minLines = 2)
+                TokenTextField(r.Tags, { r = r.copy(Tags = it) }, gap, label = "Tags", singleLine = true)
+            } else {
+                if (ingredients.isEmpty() && steps.isEmpty()) {
+                    Spacer(Modifier.height(g * 2))
+                    Text("Rien d'écrit encore : « Modifier » pour remplir la recette.", style = s.bodyText(s.inkMuted))
+                }
+                if (ingredients.isNotEmpty()) {
+                    Spacer(Modifier.height(g * 3))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SectionHeading("Ingrédients", Modifier.weight(1f))
+                        if (base != null) ServingsStepper(people) { people = it }
+                    }
+                    Spacer(Modifier.height(g))
+                    ingredients.forEachIndexed { i, ing -> IngredientRow(ing, i in ticked) { ticked = if (i in ticked) ticked - i else ticked + i } }
+                    TextAction(
+                        "Ajouter à la liste de courses →",
+                        {
+                            val snapshot = r
+                            scope.launch {
+                                withContext(Dispatchers.IO) { addRecipeToList(db, snapshot, factor) }
+                                status = "Ajouté à la liste de courses" + if (base != null) " ($people pers.)." else "."
+                            }
+                        },
+                        Modifier.offset(x = -g).padding(top = g),
+                    )
+                    status?.let { Text(it, style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted)) }
+                }
+                if (steps.isNotEmpty()) {
+                    Spacer(Modifier.height(g * 3))
+                    SectionHeading("Préparation")
+                    Spacer(Modifier.height(g * 1.5f))
+                    steps.forEachIndexed { i, step -> StepRow(i + 1, step) { cook(i) } }
+                }
+                if (r.Notes.isNotBlank()) {
+                    Spacer(Modifier.height(g * 2))
+                    StyleCard {
+                        Text("Notes", style = s.displayText(s.base.bodySize * 1.1f))
+                        Spacer(Modifier.height(g / 2))
+                        Text(r.Notes, style = s.bodyText(s.inkSoft))
+                    }
+                }
+                val tags = r.Tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                if (tags.isNotEmpty()) {
+                    Spacer(Modifier.height(g * 2))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(g * 0.75f)) {
+                        tags.forEach { PillChip(it) }
+                    }
+                }
+            }
+            StyledObservations(rememberObservations(db, "Recipe", r.Id))
+            Spacer(Modifier.height(g * 2))
+            TextAction("Supprimer la recette", { confirm = true }, Modifier.offset(x = -g), color = s.inkMuted, size = s.base.smallSize)
+            Spacer(Modifier.height(g * 3))
+        }
+    }
+
+    if (viewing) r.CoverImagePath?.let { path ->
+        PhotoViewer(
+            listOf(path), 0, onDismiss = { viewing = false }, table = "Recipe", ids = listOf(r.Id),
+            onChanged = {
+                scope.launch {
+                    val fresh = withContext(Dispatchers.IO) { db.recipeDao().getById(r.Id) }
+                    if (fresh != null) r = r.copy(CoverImagePath = fresh.CoverImagePath)
+                    onSaved()
+                }
+            },
+        )
+    }
+
+    if (confirm) {
+        ConfirmDelete("« ${r.Title} »", onConfirm = {
+            AppScope.launch {
+                MediaFiles.delete(context, r.CoverImagePath)
+                db.recipeDao().deleteById(r.Id)
+                withContext(Dispatchers.Main) { onDeleted() }
+            }
+        }, onDismiss = { confirm = false })
+    }
+}
+
+/** − 4 pers. + : the ingredients (and what « Ajouter à la liste de courses » adds) follow. */
+@Composable
+private fun ServingsStepper(value: Int, onChange: (Int) -> Unit) {
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    Row(
+        Modifier.clip(s.pillShape).background(s.pageAlt).padding(horizontal = g * 0.75f, vertical = g / 2),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(g),
+    ) {
+        StepperButton("−", enabled = value > 1) { onChange(value - 1) }
+        Text("$value pers.", style = TextStyle(fontFamily = s.base.body, fontSize = s.base.buttonText, fontWeight = FontWeight.SemiBold, color = s.ink))
+        StepperButton("+", enabled = value < 99) { onChange(value + 1) }
+    }
+}
+
+@Composable
+private fun StepperButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+    val s = LocalSectionStyle.current
+    Box(
+        Modifier.size(s.base.grid * 4).clip(CircleShape).background(s.card).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = TextStyle(fontFamily = s.base.body, fontSize = s.base.headingSize * 0.8f, color = if (enabled) s.chipInk else s.inkFaint))
+    }
+}
+
+@Composable
+private fun IngredientRow(ing: RecipeText.Ingredient, checked: Boolean, onToggle: () -> Unit) {
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    if (ing.heading) {
+        Kicker(ing.name, Modifier.padding(top = g * 1.5f, bottom = g / 2), color = s.inkMuted)
+        return
+    }
+    val ink = if (checked) s.inkFaint else s.ink
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = g / 4),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = checked, onCheckedChange = null,
+            colors = CheckboxDefaults.colors(checkedColor = s.accentInk, uncheckedColor = s.inkFaint, checkmarkColor = s.onAccent),
+            modifier = Modifier.size(g * 4),
+        )
+        Spacer(Modifier.width(g))
+        if (ing.amount.isNotEmpty()) {
+            Text(
+                ing.amount,
+                style = s.bodyText(if (checked) s.inkFaint else s.accentInk).copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.widthIn(min = g * 9).padding(end = g),
+            )
+        }
+        Text(ing.name, style = s.bodyText(ink), modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StepRow(n: Int, text: String, onCook: () -> Unit) {
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    Row(Modifier.fillMaxWidth().padding(bottom = g * 2), verticalAlignment = Alignment.Top) {
+        Box(Modifier.size(g * 4).clip(CircleShape).background(s.pageAlt), contentAlignment = Alignment.Center) {
+            Text("$n", style = s.displayText(s.base.bodySize * 1.1f, color = s.accentInk))
+        }
+        Spacer(Modifier.width(g * 2))
+        Column(Modifier.weight(1f)) {
+            Text(text, style = s.bodyText())
+            // A duration in the step: its timer, started from the cooking mode at this step.
+            RecipeText.timerMinutes(text)?.let { m ->
+                Box(
+                    Modifier.padding(top = g * 0.75f).clip(s.pillShape).background(s.accentSoft).clickable(onClick = onCook)
+                        .padding(horizontal = g * 1.25f, vertical = g / 2),
+                ) {
+                    Text(
+                        "Minuteur ${RecipeText.formatMinutes(m)}",
+                        style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, fontWeight = FontWeight.SemiBold, color = s.accentInk),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Observations of an item in the section's look (subject + text, read only). Nothing when there is none. */
+@Composable
+internal fun StyledObservations(observations: List<Observation>) {
+    if (observations.isEmpty()) return
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    Spacer(Modifier.height(g * 3))
+    SectionHeading("Observations")
+    observations.forEach { o ->
+        Spacer(Modifier.height(g))
+        StyleCard {
+            if (o.Subject.isNotBlank()) Text(o.Subject, style = s.bodyText().copy(fontWeight = FontWeight.SemiBold))
+            Text(o.Content, style = s.bodyText(s.inkSoft))
+        }
+    }
+}
+
+internal data class CookingSession(val title: String, val steps: List<String>, val ingredients: List<RecipeText.Ingredient>, val start: Int)
+
+// Cooking mode: one step at a time in large type, the ingredients it uses, its timer, big Précédente / Suivante.
+// The screen stays on while it is shown. The timer keeps running from one step to the next.
+@Composable
+private fun CookingMode(c: CookingSession, onExit: () -> Unit) {
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val was = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = was }
+    }
+    var step by remember { mutableStateOf(c.start.coerceIn(0, (c.steps.size - 1).coerceAtLeast(0))) }
+    // Timer: total seconds and seconds left; null = none running. done = it rang and waits for « OK ».
+    var timerTotal by remember { mutableStateOf<Int?>(null) }
+    var left by remember { mutableStateOf(0) }
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(timerTotal) {
+        val total = timerTotal ?: return@LaunchedEffect
+        left = total
+        while (left > 0) { delay(1000); left-- }
+        done = true
+        runCatching {
+            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 90)
+            repeat(3) { tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400); delay(700) }
+            tone.release()
+        }
+    }
+    val text = c.steps.getOrNull(step) ?: ""
+    val minutes = RecipeText.timerMinutes(text)
+    val small = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.deepMuted)
+
+    Column(Modifier.fillMaxSize().background(s.deep).padding(horizontal = s.base.gutter)) {
+        Row(Modifier.fillMaxWidth().padding(top = g), verticalAlignment = Alignment.CenterVertically) {
+            TextAction("‹ Quitter", onExit, Modifier.offset(x = -g), color = s.deepMuted, size = s.base.chipText)
+            Text(c.title, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("Écran allumé", style = small)
+        }
+        Row(Modifier.fillMaxWidth().padding(top = g * 1.5f), horizontalArrangement = Arrangement.spacedBy(g * 0.75f)) {
+            c.steps.indices.forEach { i ->
+                Box(Modifier.weight(1f).height(g / 2).clip(s.pillShape).background(if (i <= step) s.accent else s.deepTrack))
+            }
+        }
+        Text(
+            "Étape ${step + 1} sur ${c.steps.size}".uppercase(),
+            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.buttonText, letterSpacing = 0.1.em, color = s.deepMuted),
+            modifier = Modifier.padding(top = g * 3),
+        )
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Text(
+                text,
+                style = s.displayText(s.immersiveSize, color = s.deepInk).copy(lineHeight = s.immersiveLineHeight),
+                modifier = Modifier.padding(top = g * 1.5f),
+            )
+            val used = RecipeText.mentionedIn(text, c.ingredients)
+            if (used.isNotEmpty()) {
+                Spacer(Modifier.height(g * 2.5f))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(g)) {
+                    used.forEach { ing ->
+                        Text(
+                            ing.label,
+                            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.buttonText, color = s.deepRaisedInk),
+                            modifier = Modifier.clip(s.pillShape).background(s.deepRaised).padding(horizontal = g * 1.5f, vertical = g * 0.75f),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(g * 2))
+        }
+        val running = timerTotal != null
+        if (running || minutes != null) {
+            val label = when {
+                done -> "Minuteur terminé · OK"
+                running -> "%d:%02d · Arrêter".format(left / 60, left % 60)
+                else -> "Lancer ${RecipeText.formatMinutes(minutes!!)}"
+            }
+            Box(
+                Modifier.fillMaxWidth().height(s.base.heroButtonHeight).clip(RoundedCornerShape(s.base.heroButtonRadius)).background(s.accent)
+                    .clickable {
+                        if (running) { timerTotal = null; done = false } else minutes?.let { timerTotal = it * 60 }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = TextStyle(fontFamily = s.base.body, fontSize = s.base.heroButtonText, fontWeight = FontWeight.SemiBold, color = s.onAccent))
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = g * 1.75f, bottom = g * 2.5f), horizontalArrangement = Arrangement.spacedBy(g * 1.5f)) {
+            StepButton("Précédente", s.deepRaised, s.deepRaisedInk, enabled = step > 0, bold = false) { step-- }
+            val last = step >= c.steps.size - 1
+            StepButton(if (last) "Terminer" else "Suivante", s.deepLight, s.deep, enabled = true, bold = true) { if (last) onExit() else step++ }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.StepButton(text: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color, enabled: Boolean, bold: Boolean, onClick: () -> Unit) {
+    val s = LocalSectionStyle.current
+    Box(
+        Modifier.weight(1f).height(s.base.stepButtonHeight).clip(RoundedCornerShape(s.base.stepButtonRadius))
+            .background(if (enabled) bg else bg.copy(alpha = 0.4f)).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = TextStyle(
+                fontFamily = s.base.body, fontSize = s.base.stepButtonText,
+                fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, color = if (enabled) fg else fg.copy(alpha = 0.5f),
+            ),
+        )
+    }
+}

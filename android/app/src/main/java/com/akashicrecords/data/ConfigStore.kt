@@ -124,6 +124,15 @@ class ConfigStore(context: Context) {
         private fun devicePrefs(context: Context) = context.applicationContext.getSharedPreferences("akashic_config", Context.MODE_PRIVATE)
         fun widgetStyle(context: Context): String = devicePrefs(context).getString(WIDGET_STYLE, null) ?: WIDGET_STYLE_OBJECTS
         fun saveWidgetStyle(context: Context, style: String) = devicePrefs(context).edit().putString(WIDGET_STYLE, style).apply()
+
+        // Phone only: « Style de l'app », « Nouveau » (default: the redesigned sections) or « Classique » (the
+        // screens as they were). Never synced; in the phone's own settings, as the widget style. Read through
+        // style.AppStyle, which keeps it as observable state.
+        const val APP_STYLE = "AppStyle"
+        const val APP_STYLE_NEW = "New"
+        const val APP_STYLE_CLASSIC = "Classic"
+        fun appStyle(context: Context): String = devicePrefs(context).getString(APP_STYLE, null) ?: APP_STYLE_NEW
+        fun saveAppStyle(context: Context, style: String) = devicePrefs(context).edit().putString(APP_STYLE, style).apply()
     }
 
     private fun putString(key: String, value: String?) {

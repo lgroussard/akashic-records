@@ -1,0 +1,246 @@
+package com.akashicrecords.style
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+
+// The building blocks of the new look, all drawn from LocalSectionStyle. Colours are always passed explicitly
+// (never through LocalContentColor), so dialogs opened from a redesigned screen keep the app's own colours.
+
+/** Hands [style] down to the redesigned screen in [content]. The screen paints its own paper ([SectionStyle.page]). */
+@Composable
+fun ProvideSectionStyle(style: SectionStyle, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalSectionStyle provides style, content = content)
+
+val SectionStyle.cardShape: Shape get() = RoundedCornerShape(base.cardRadius)
+val SectionStyle.photoShape: Shape get() = RoundedCornerShape(base.photoRadius)
+val SectionStyle.pillShape: Shape get() = RoundedCornerShape(percent = 50)
+
+fun SectionStyle.bodyText(color: androidx.compose.ui.graphics.Color = ink) =
+    TextStyle(fontFamily = base.body, fontSize = base.bodySize, lineHeight = base.bodyLineHeight, color = color)
+
+fun SectionStyle.displayText(size: TextUnit, italic: Boolean = false, color: androidx.compose.ui.graphics.Color = ink) =
+    TextStyle(fontFamily = display, fontSize = size, fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal, color = color)
+
+/** The section title: same place, size and font role on every redesigned screen. */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val s = LocalSectionStyle.current
+    Text(
+        text,
+        style = s.displayText(s.base.titleSize, italic = s.displayItalic),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+    )
+}
+
+@Composable
+fun SectionHeading(text: String, modifier: Modifier = Modifier) {
+    val s = LocalSectionStyle.current
+    Text(text, style = s.displayText(s.base.headingSize), modifier = modifier)
+}
+
+/** Small uppercase line above a title (« Libanais · Entrée »). */
+@Composable
+fun Kicker(text: String, modifier: Modifier = Modifier, color: androidx.compose.ui.graphics.Color = LocalSectionStyle.current.accentInk) {
+    val s = LocalSectionStyle.current
+    Text(
+        text.uppercase(),
+        style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, letterSpacing = 0.12.em, color = color),
+        modifier = modifier,
+    )
+}
+
+/** Pill button, 44 high: primary = filled with the section accent, secondary = tinted. */
+@Composable
+fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true) {
+    val s = LocalSectionStyle.current
+    val bg = if (primary) s.accent else s.accentSoft
+    val fg = if (primary) s.onAccent else s.accentInk
+    Box(
+        modifier
+            .height(s.base.buttonHeight)
+            .clip(s.pillShape)
+            .background(if (enabled) bg else s.chip)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = s.base.grid * 2.5f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.buttonText, fontWeight = FontWeight.SemiBold, color = if (enabled) fg else s.inkFaint),
+            maxLines = 1,
+        )
+    }
+}
+
+/** Filter chip / tag: pill, 13 sp. */
+@Composable
+fun PillChip(text: String, selected: Boolean = false, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val s = LocalSectionStyle.current
+    Box(
+        modifier
+            .clip(s.pillShape)
+            .background(if (selected) s.accent else s.chip)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = s.base.grid * 1.5f, vertical = s.base.grid * 0.75f),
+    ) {
+        Text(
+            text,
+            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = if (selected) s.onAccent else s.chipInk),
+            maxLines = 1,
+        )
+    }
+}
+
+/** A quiet link-like action in text (« Changer la photo », « Supprimer… »). */
+@Composable
+fun TextAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    color: androidx.compose.ui.graphics.Color = LocalSectionStyle.current.accentInk,
+    size: TextUnit = LocalSectionStyle.current.base.buttonText,
+) {
+    val s = LocalSectionStyle.current
+    Text(
+        text,
+        style = TextStyle(fontFamily = s.base.body, fontSize = size, fontWeight = FontWeight.SemiBold, color = if (enabled) color else s.inkFaint.copy(alpha = 0.5f)),
+        maxLines = 1,
+        modifier = modifier
+            .clip(s.pillShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = s.base.grid, vertical = s.base.grid),
+    )
+}
+
+/** Card: radius 14, no border, soft shadow. */
+@Composable
+fun StyleCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val s = LocalSectionStyle.current
+    Column(
+        modifier
+            .fillMaxWidth()
+            .shadow(s.base.cardShadow, s.cardShape, clip = false)
+            .clip(s.cardShape)
+            .background(s.card)
+            .padding(s.base.grid * 2),
+        content = content,
+    )
+}
+
+/** The action bar at the foot of a screen (in the layout, below the content: never over it). */
+@Composable
+fun ActionBar(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val s = LocalSectionStyle.current
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = s.base.grid * 2, vertical = s.base.grid)
+            .height(s.base.barHeight)
+            .clip(RoundedCornerShape(s.base.barRadius))
+            .background(s.bar),
+        horizontalArrangement = Arrangement.SpaceAround,
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+fun RowScope.BarItem(text: String, onClick: () -> Unit, active: Boolean = false) {
+    val s = LocalSectionStyle.current
+    Box(
+        Modifier.weight(1f).height(s.base.barHeight).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = TextStyle(
+                fontFamily = s.base.body, fontSize = s.base.buttonText,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (active) s.ink else s.inkMuted,
+            ),
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * A text field of the new look: no outline, a tinted rounded box ([filled]) or bare on the paper. [label] sits
+ * above, small.
+ */
+@Composable
+fun TokenTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String = "",
+    textStyle: TextStyle = LocalSectionStyle.current.bodyText(),
+    singleLine: Boolean = false,
+    minLines: Int = 1,
+    filled: Boolean = true,
+) {
+    val s = LocalSectionStyle.current
+    Column(modifier.fillMaxWidth()) {
+        if (label != null) {
+            Text(
+                label,
+                style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, fontWeight = FontWeight.SemiBold, color = s.inkMuted),
+                modifier = Modifier.padding(bottom = s.base.grid / 2),
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            textStyle = textStyle,
+            singleLine = singleLine,
+            minLines = minLines,
+            cursorBrush = SolidColor(s.accentInk),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier.fillMaxWidth(),
+            decorationBox = { inner ->
+                Box(
+                    (if (filled) Modifier.clip(s.cardShape).background(s.card).padding(horizontal = s.base.grid * 1.5f, vertical = s.base.grid * 1.25f) else Modifier)
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = if (filled && singleLine) s.base.buttonHeight - s.base.grid * 2.5f else 0.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.isEmpty()) Text(placeholder, style = textStyle.copy(color = s.inkFaint), maxLines = if (singleLine) 1 else Int.MAX_VALUE)
+                    inner()
+                }
+            },
+        )
+    }
+}

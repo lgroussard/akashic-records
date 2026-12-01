@@ -44,8 +44,14 @@ import java.util.Locale
 // Desktop "Journal personnel": calendar + one entry page. Opens on today; no row is created
 // until something is typed (EnsureSelectedEntryExists); Préc./Suiv. step through the entries
 // that actually exist; the calendar tints the days that have one.
+// « Style de l'app »: Nouveau = PersonalJournalNew.kt, Classique = the screens below.
 @Composable
 internal fun PersonalJournal(db: AkashicDatabase) {
+    if (com.akashicrecords.style.isNewLook()) PersonalJournalNew(db) else PersonalJournalClassic(db)
+}
+
+@Composable
+private fun PersonalJournalClassic(db: AkashicDatabase) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
@@ -117,70 +123,30 @@ private fun EntryPage(
     context: android.content.Context,
 ) {
     val scope = rememberCoroutineScope()
-    var entryId by remember { mutableStateOf(existing?.Id) }
-    var title by remember { mutableStateOf(existing?.Title ?: "") }
-    var text by remember { mutableStateOf(existing?.Text ?: "") }
-    var tags by remember { mutableStateOf(existing?.Tags ?: "") }
-    var photos by remember { mutableStateOf<List<JournalPhoto>>(emptyList()) }
+    val ed = rememberEntryEditor(db, date, existing, onChanged, context)
     var confirmPhoto by remember { mutableStateOf<JournalPhoto?>(null) }
     var confirmEntry by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<Int?>(null) } // index of the photo opened large
-    val lock = remember { Mutex() }
-
-    LaunchedEffect(entryId) {
-        entryId?.let { id -> photos = withContext(Dispatchers.IO) { db.journalPhotoDao().forEntry(id) } }
-    }
-
-    // Creates the row on first need (typing or adding a photo), never just by browsing.
-    // One row per day. Not cancellable: the auto-save calling this is cancelled by the next keystroke, and a
-    // cancellation landing during the insert used to leave the row written but its Id unknown here, so the next
-    // save inserted a second row for the same day (seen: an entry holding only the title beside the real one).
-    // The day's row is also looked up first, so a row this page does not know about is reused, never doubled.
-    suspend fun ensureEntry(t: String, x: String, g: String): Int = lock.withLock {
-        entryId ?: withContext(NonCancellable + Dispatchers.IO) {
-            val dao = db.journalEntryDao()
-            dao.getAll().lastOrNull { datePart(it.EntryDate) == date }?.Id
-                ?: dao.add(JournalEntry(Title = t, Text = x, EntryDate = dateIso(date), Tags = g)).toInt()
-        }.also { entryId = it; onChanged() }
-    }
-
-    AutoSave(Triple(title, text, tags)) { (t, x, g) ->
-        val id = entryId
-        if (id == null) {
-            if (t.isNotBlank() || x.isNotBlank() || g.isNotBlank()) ensureEntry(t, x, g)
-        } else {
-            withContext(Dispatchers.IO) {
-                db.journalEntryDao().update(JournalEntry(Id = id, Title = t, Text = x, EntryDate = existing?.EntryDate ?: dateIso(date), Tags = g))
-            }
-        }
-    }
 
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
-            val id = ensureEntry(title, text, tags)
-            withContext(Dispatchers.IO) {
-                val rel = MediaFiles.import(context, uri, "photos")
-                db.journalPhotoDao().add(JournalPhoto(EntryId = id, ImagePath = rel))
-            }
-            photos = withContext(Dispatchers.IO) { db.journalPhotoDao().forEntry(id) }
-        }
+        if (uri != null) scope.launch { ed.addPhoto(uri) }
     }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
     ) {
-        Field("Titre", title, { title = it })
+        Field("Titre", ed.title, { ed.title = it })
         OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
+            value = ed.text,
+            onValueChange = { ed.text = it },
             placeholder = { Text("Écrire la journée…") },
             minLines = 10,
             modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         )
-        Field("Tags (séparés par des virgules)", tags, { tags = it })
+        Field("Tags (séparés par des virgules)", ed.tags, { ed.tags = it })
 
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
-            photos.forEachIndexed { i, p ->
+            ed.photos.forEachIndexed { i, p ->
                 Box(Modifier.padding(end = 6.dp)) {
                     LocalImage(p.ImagePath, Modifier.size(110.dp).clip(RoundedCornerShape(8.dp)).clickable { viewing = i }, maxSide = 400)
                     if (com.akashicrecords.media.Videos.isVideo(p.ImagePath))
@@ -200,46 +166,115 @@ private fun EntryPage(
                 shape = RoundedCornerShape(8.dp),
             ) { Text("+ Photo") }
         }
-        entryId?.let { ObservationsBlock(db, "JournalEntry", it) }
-        if (entryId != null) {
+        ed.entryId?.let { ObservationsBlock(db, "JournalEntry", it) }
+        if (ed.entryId != null) {
             TextButton(onClick = { confirmEntry = true }) { Text("Supprimer cette entrée", color = Palette.TextMuted) }
         }
         Spacer(Modifier.height(24.dp))
     }
 
     viewing?.let { i -> PhotoViewer(
-        photos.map { it.ImagePath }, i, onDismiss = { viewing = null }, table = "JournalPhoto", ids = photos.map { it.Id },
-        onChanged = { entryId?.let { id -> scope.launch { photos = withContext(Dispatchers.IO) { db.journalPhotoDao().forEntry(id) } } } },
+        ed.photos.map { it.ImagePath }, i, onDismiss = { viewing = null }, table = "JournalPhoto", ids = ed.photos.map { it.Id },
+        onChanged = { scope.launch { ed.reloadPhotos() } },
     ) }
 
     confirmPhoto?.let { p ->
-        ConfirmDelete("cette photo", onConfirm = {
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    MediaFiles.delete(context, p.ImagePath)
-                    db.journalPhotoDao().deleteById(p.Id)
-                }
-                photos = photos - p
-            }
-        }, onDismiss = { confirmPhoto = null })
+        ConfirmDelete("cette photo", onConfirm = { scope.launch { ed.deletePhoto(p) } }, onDismiss = { confirmPhoto = null })
     }
     if (confirmEntry) {
         ConfirmDelete("l'entrée du ${frenchDate(date)}", onConfirm = {
-            val id = entryId ?: return@ConfirmDelete
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    db.journalPhotoDao().forEntry(id).forEach {
-                        MediaFiles.delete(context, it.ImagePath)
-                        db.journalPhotoDao().deleteById(it.Id)
-                    }
-                    db.journalEntryDao().deleteById(id)
-                }
-                entryId = null
-                title = ""; text = ""; tags = ""; photos = emptyList()
-                onChanged()
-            }
+            if (ed.entryId != null) scope.launch { ed.deleteEntry() }
         }, onDismiss = { confirmEntry = false })
     }
+}
+
+/**
+ * The day's entry being edited, shared by the classic and the redesigned page: its fields, its photos, and the
+ * writes (auto-save, first-need creation of the row, photos added or removed, deletion).
+ */
+internal class EntryEditor(
+    private val db: AkashicDatabase,
+    private val date: LocalDate,
+    private val existing: JournalEntry?,
+    private val onChanged: () -> Unit,
+    private val context: android.content.Context,
+) {
+    var entryId by mutableStateOf(existing?.Id)
+    var title by mutableStateOf(existing?.Title ?: "")
+    var text by mutableStateOf(existing?.Text ?: "")
+    var tags by mutableStateOf(existing?.Tags ?: "")
+    var photos by mutableStateOf<List<JournalPhoto>>(emptyList())
+    private val lock = Mutex()
+
+    // Creates the row on first need (typing or adding a photo), never just by browsing.
+    // One row per day. Not cancellable: the auto-save calling this is cancelled by the next keystroke, and a
+    // cancellation landing during the insert used to leave the row written but its Id unknown here, so the next
+    // save inserted a second row for the same day (seen: an entry holding only the title beside the real one).
+    // The day's row is also looked up first, so a row this page does not know about is reused, never doubled.
+    suspend fun ensureEntry(t: String, x: String, g: String): Int = lock.withLock {
+        entryId ?: withContext(NonCancellable + Dispatchers.IO) {
+            val dao = db.journalEntryDao()
+            dao.getAll().lastOrNull { datePart(it.EntryDate) == date }?.Id
+                ?: dao.add(JournalEntry(Title = t, Text = x, EntryDate = dateIso(date), Tags = g)).toInt()
+        }.also { entryId = it; onChanged() }
+    }
+
+    suspend fun save(t: String, x: String, g: String) {
+        val id = entryId
+        if (id == null) {
+            if (t.isNotBlank() || x.isNotBlank() || g.isNotBlank()) ensureEntry(t, x, g)
+        } else {
+            withContext(Dispatchers.IO) {
+                db.journalEntryDao().update(JournalEntry(Id = id, Title = t, Text = x, EntryDate = existing?.EntryDate ?: dateIso(date), Tags = g))
+            }
+        }
+    }
+
+    suspend fun reloadPhotos() {
+        entryId?.let { id -> photos = withContext(Dispatchers.IO) { db.journalPhotoDao().forEntry(id) } }
+    }
+
+    suspend fun addPhoto(uri: android.net.Uri) {
+        val id = ensureEntry(title, text, tags)
+        withContext(Dispatchers.IO) {
+            val rel = MediaFiles.import(context, uri, "photos")
+            db.journalPhotoDao().add(JournalPhoto(EntryId = id, ImagePath = rel))
+        }
+        photos = withContext(Dispatchers.IO) { db.journalPhotoDao().forEntry(id) }
+    }
+
+    suspend fun deletePhoto(p: JournalPhoto) {
+        withContext(Dispatchers.IO) {
+            MediaFiles.delete(context, p.ImagePath)
+            db.journalPhotoDao().deleteById(p.Id)
+        }
+        photos = photos - p
+    }
+
+    suspend fun deleteEntry() {
+        val id = entryId ?: return
+        withContext(Dispatchers.IO) {
+            db.journalPhotoDao().forEntry(id).forEach {
+                MediaFiles.delete(context, it.ImagePath)
+                db.journalPhotoDao().deleteById(it.Id)
+            }
+            db.journalEntryDao().deleteById(id)
+        }
+        entryId = null
+        title = ""; text = ""; tags = ""; photos = emptyList()
+        onChanged()
+    }
+}
+
+@Composable
+internal fun rememberEntryEditor(
+    db: AkashicDatabase, date: LocalDate, existing: JournalEntry?, onChanged: () -> Unit, context: android.content.Context,
+): EntryEditor {
+    val latestOnChanged by rememberUpdatedState(onChanged)
+    val ed = remember { EntryEditor(db, date, existing, { latestOnChanged() }, context) }
+    LaunchedEffect(ed.entryId) { ed.reloadPhotos() }
+    AutoSave(Triple(ed.title, ed.text, ed.tags)) { (t, x, g) -> ed.save(t, x, g) }
+    return ed
 }
 
 @Composable
