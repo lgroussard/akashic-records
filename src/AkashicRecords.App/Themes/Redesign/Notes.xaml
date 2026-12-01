@@ -1,0 +1,222 @@
+<!-- The redesigned look, part 3: the NOTES personality — a board of sticky notes on cream paper, titles in a
+     hand-written face, a quick bar to throw an idea on the board. Merged into JournauxView's root while Notes is open in
+     the Nouveau style (see RedesignTheme); NotesView builds the board (NotesView.Board.cs) from these keys.
+     Colours: Notes.Light.xaml / Notes.Dark.xaml, picked by « Thème » (see README.md). -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Base.xaml"/>
+        <ResourceDictionary Source="Styles.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- ===== Tokens that do not change with the theme ===== -->
+    <!-- The mockup's Kalam (hand-written) is not bundled: the platform's hand-written face stands in. -->
+    <FontFamily x:Key="Rd.Font.Display">Segoe Print, Ink Free, Comic Sans MS</FontFamily>
+    <FontFamily x:Key="Rd.Font.Hand">Segoe Print, Ink Free, Comic Sans MS</FontFamily>
+
+    <!-- ===== Layout of the section ===== -->
+    <Style x:Key="JournauxRootStyle" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Rd.Page}"/>
+        <Setter Property="Margin" Value="-16"/>
+    </Style>
+    <Style x:Key="JournalTabStripStyle" TargetType="Border">
+        <Setter Property="Height" Value="42"/>
+        <Setter Property="Padding" Value="28,0,28,0"/>
+        <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    </Style>
+
+    <!-- Quick bar: « Une idée, vite… » -->
+    <Style x:Key="Rd.Notes.QuickCard" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Rd.Surface}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Rd.Line}"/>
+        <Setter Property="BorderThickness" Value="1,1,1,3"/>
+        <Setter Property="CornerRadius" Value="12"/>
+        <Setter Property="Height" Value="56"/>
+        <Setter Property="Padding" Value="18,0"/>
+        <Setter Property="Margin" Value="28,10,28,18"/>
+    </Style>
+    <Style x:Key="Rd.Notes.QuickBox" TargetType="TextBox">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource Rd.Ink}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource Rd.Accent}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Hand}"/>
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Rd.Notes.QuickHint" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Hand}"/>
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.InkFaint}"/>
+        <Setter Property="Margin" Value="2,0,0,0"/>
+    </Style>
+    <Style x:Key="Rd.Notes.QuickMode" TargetType="ToggleButton">
+        <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Margin" Value="6,0,0,0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Bg" Background="Transparent" CornerRadius="{DynamicResource Rd.Radius.Pill}" Padding="10,5">
+                        <ContentPresenter VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Rd.Tint}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Rd.TintInk}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Rd.Notes.SearchBox" TargetType="TextBox">
+        <Setter Property="Background" Value="{DynamicResource Rd.Tint}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource Rd.Ink}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Padding" Value="12,0"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border Background="{TemplateBinding Background}" CornerRadius="16" Padding="{TemplateBinding Padding}">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Rd.Notes.SearchHint" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
+        <Setter Property="Margin" Value="14,0,0,1"/>
+    </Style>
+    <Style x:Key="Rd.Notes.Empty" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
+        <Setter Property="Margin" Value="0,24,0,0"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+
+    <!-- A sticky note on the board. -->
+    <Style x:Key="Rd.Notes.Paper" TargetType="Border">
+        <Setter Property="Padding" Value="18,16,18,12"/>
+        <Setter Property="Margin" Value="0,0,0,18"/>
+        <Setter Property="CornerRadius" Value="4"/>
+        <Setter Property="Effect" Value="{DynamicResource Rd.Notes.PaperShadow}"/>
+    </Style>
+    <Style x:Key="Rd.Notes.PaperOpen" TargetType="Border" BasedOn="{StaticResource Rd.Notes.Paper}">
+        <Setter Property="BorderBrush" Value="{DynamicResource Rd.Notes.Box}"/>
+        <Setter Property="BorderThickness" Value="1.5"/>
+    </Style>
+    <Style x:Key="Rd.Notes.PaperTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Hand}"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Notes.PaperInk}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="Margin" Value="0,0,0,6"/>
+    </Style>
+    <Style x:Key="Rd.Notes.PaperLine" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Notes.PaperInkSoft}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="Margin" Value="0,0,0,4"/>
+    </Style>
+    <Style x:Key="Rd.Notes.PaperWhen" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Notes.PaperDone}"/>
+        <Setter Property="Margin" Value="0,6,0,0"/>
+    </Style>
+    <!-- A tick on a note: a small pencil box; done items struck through. -->
+    <Style x:Key="Rd.Notes.PaperCheck" TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Notes.PaperInkSoft}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="Margin" Value="0,1,0,4"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Grid Background="Transparent">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="Box" Width="14" Height="14" CornerRadius="3" BorderThickness="1.5" Margin="0,3,8,0"
+                                VerticalAlignment="Top" BorderBrush="{DynamicResource Rd.Notes.Box}" Background="Transparent">
+                            <TextBlock x:Name="Tick" Text="✓" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Rd.Notes.Paper2}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0" Visibility="Collapsed"/>
+                        </Border>
+                        <TextBlock x:Name="Label" Grid.Column="1" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" TextWrapping="Wrap"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource Rd.Notes.Box}"/>
+                            <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="Label" Property="TextDecorations" Value="Strikethrough"/>
+                            <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource Rd.Notes.PaperDone}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Rd.Notes.EditorCheck" TargetType="CheckBox" BasedOn="{StaticResource Rd.Notes.PaperCheck}">
+        <Setter Property="Margin" Value="0,0,4,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- The open note, beside the board: a larger paper with its actions. -->
+    <Style x:Key="Rd.Notes.EditorCard" TargetType="Border">
+        <Setter Property="Padding" Value="22,18"/>
+        <Setter Property="CornerRadius" Value="6"/>
+        <Setter Property="Effect" Value="{DynamicResource Rd.Notes.PaperShadow}"/>
+    </Style>
+    <Style x:Key="Rd.Notes.EditorAction" TargetType="Button">
+        <Setter Property="Background" Value="{DynamicResource Rd.Notes.ActionBg}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Notes.PaperInk}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Padding" Value="12,6"/>
+        <Setter Property="Margin" Value="0,0,6,6"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource Rd.Radius.Pill}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Rd.Notes.ActionHover}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <!-- The checklist editor's own buttons (« ＋ Élément », « Retirer les éléments faits »). -->
+    <Style x:Key="PrimaryPillButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.Notes.EditorAction}"/>
+    <Style x:Key="SecondaryPillButtonStyle" TargetType="Button" BasedOn="{StaticResource Rd.Notes.EditorAction}"/>
+</ResourceDictionary>

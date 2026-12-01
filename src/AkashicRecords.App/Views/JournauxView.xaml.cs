@@ -360,6 +360,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         {
             "Recipes" => Themes.RedesignTheme.Section.Recettes,
             "Personal" => Themes.RedesignTheme.Section.Journal,
+            "Notes" => Themes.RedesignTheme.Section.Notes,
             _ => null,
         };
         // « Thème »: the section's light or dark colour set (README.md in Themes\Redesign).
@@ -381,6 +382,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         CalendarRow.Height = isNew ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         CalendarFillerRow.Height = isNew ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
         RecolorCalendarDayTitles();
+        NotesPane.ApplyStyle(isNew);
         UpdateRecipeMode();
     }
 

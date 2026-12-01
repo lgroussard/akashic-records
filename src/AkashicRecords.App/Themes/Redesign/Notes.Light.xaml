@@ -1,0 +1,43 @@
+<!-- NOTES, colour tokens in LIGHT (« Thème » = Clair). Same keys as Notes.Dark.xaml; layout in Notes.xaml.
+     A cork-less board on cream paper: sticky notes in yellow, white, sage, peach and lavender, brown pencil ink. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Page: Rd.PageOpacity (Base.xaml, 0.88), the desktop shows through a little; cards and fields 0.96. -->
+    <SolidColorBrush x:Key="Rd.Page" Color="#FFFBF7EC" Opacity="0.88"/>
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FFFBF7EC" Opacity="0.88"/>
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FFFFFFFF" Opacity="0.96"/>
+    <SolidColorBrush x:Key="Rd.Field" Color="#FFFFFFFF" Opacity="0.96"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FFEDE3C8"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#FFEDE3C8"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FF3A3220"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FF4A4028"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF9A8E70"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FFB5A880"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FF8A7A50"/>
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF7A6A3E"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FF7A6A3E"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#FFF3EBD3"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FFEADFC0"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FF5A4E2E"/>
+    <SolidColorBrush x:Key="Rd.Selection" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Hover" Color="#80FFFFFF"/>
+
+    <!-- The papers, and what is written on them. -->
+    <SolidColorBrush x:Key="Rd.Notes.Paper1" Color="#FFFFF1A8"/>
+    <SolidColorBrush x:Key="Rd.Notes.Paper2" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Notes.Paper3" Color="#FFDDEFD8"/>
+    <SolidColorBrush x:Key="Rd.Notes.Paper4" Color="#FFFFE1D2"/>
+    <SolidColorBrush x:Key="Rd.Notes.Paper5" Color="#FFE4E8FF"/>
+    <SolidColorBrush x:Key="Rd.Notes.PaperInk" Color="#FF3A3220"/>
+    <SolidColorBrush x:Key="Rd.Notes.PaperInkSoft" Color="#FF4A4028"/>
+    <SolidColorBrush x:Key="Rd.Notes.PaperDone" Color="#FFA89A70"/>
+    <SolidColorBrush x:Key="Rd.Notes.Box" Color="#FF8A7A50"/>
+    <SolidColorBrush x:Key="Rd.Notes.ActionBg" Color="#14503C0A"/>
+    <SolidColorBrush x:Key="Rd.Notes.ActionHover" Color="#26503C0A"/>
+    <DropShadowEffect x:Key="Rd.Notes.PaperShadow" BlurRadius="16" ShadowDepth="5" Direction="270" Opacity="0.12" Color="#FF503C0A"/>
+
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="0" ShadowDepth="0" Opacity="0" Color="#FF000000"/>
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#FFEDE3C8"/>
+    <Thickness x:Key="Rd.Card.BorderThickness">1</Thickness>
+</ResourceDictionary>
