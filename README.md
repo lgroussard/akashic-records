@@ -2,6 +2,8 @@
 
 Personal desktop "digital memory" app for Windows (C#/.NET 8, WPF). Full vision doc: `d:\workspace\akashic records.md`. Build notes / architecture: [HANDOFF.md](HANDOFF.md).
 
+**Setting everything up again (new PC, new phone, the server kept), accounts and keys, what can break and how to fix it: [GUIDE-REPRISE.md](GUIDE-REPRISE.md).**
+
 ## Requirements
 - Windows
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
@@ -64,7 +66,7 @@ src/
 See [HANDOFF.md](HANDOFF.md) for full architecture notes, what's implemented, and known gotchas.
 
 ## Privacy Policy
-Akashic Records stores everything locally in the folder next to the executable (`data\akashic.db`, `config\config.json`, `media\`, `music\`). No account, no cloud sync.
+Akashic Records stores everything in the folder next to the executable (`data\akashic.db`, `config\config.json`, `media\`, `music\`). When paired, it also synchronises with the owner's own sync hub (a mini-PC at home, reached on the local network or through Tailscale; see `src/AkashicRecords.Hub/README.md`). No third-party cloud, no account.
 
 Network calls are minimal and stateless, made only when a key is configured:
 - **The Movie Database (TMDB)** — fetch film/series metadata and cover images by title.

@@ -1,0 +1,454 @@
+# Guide de reprise : tout réinstaller autour du serveur
+
+**Pour qui** : toi, si un jour tu changes de maison, d'ordinateur et de téléphone, et que **seul le serveur** (le
+mini-PC) a survécu. Tu n'as pas écrit le code : ce guide ne suppose rien, il dit quoi faire, dans quel ordre, et quoi
+faire quand ça casse.
+
+**État décrit** : 1er décembre 2026 (branche `dev`). Les autres documents (`README.md`, `HANDOFF.md`,
+`MOBILITE-SYNC.md`, `src/AkashicRecords.Hub/README.md`) entrent dans le détail ; celui-ci est la carte.
+
+**Les valeurs entre chevrons** (`<IP-TAILSCALE>`, `<ADRESSE-IK.ME>`, `<MAC-WIFI>`) sont personnelles et volontairement
+absentes du dépôt. Les vraies sont dans ta fiche privée (`D:\workspace\guide-reprise-valeurs.md`, hors de git) : recopie-la
+dans ton gestionnaire de mots de passe, c'est là qu'elle survivra à la perte du PC.
+
+---
+
+## 0. À faire MAINTENANT, avant toute catastrophe
+
+Ces points-là, aucune réparation ne les rattrape après coup. Coche-les tant que tout marche.
+
+| ✔ | Quoi | Pourquoi |
+|---|---|---|
+| ☐ | **Écrire la phrase des Documents sur papier**, rangée chez toi (ou dans un gestionnaire de mots de passe). | Les papiers scellés (Archives › Documents) ne s'ouvrent qu'avec elle. Phrase oubliée = documents perdus pour toujours, sur tous les appareils. Le doigt ou Windows Hello ne font que la retenir *sur un appareil donné*. |
+| ☐ | **Avoir une 3ᵉ copie de la clé de signature du téléphone** (`debug.keystore`). Elle est sur ce PC (`C:\Users\<toi>\.android\debug.keystore`) et sur Drive (`Mon Drive\Akashic\cle-signature\`). Ajoute une copie sur le disque STOCKAGE ou une clé USB. | Sans elle, une nouvelle version de l'appli ne peut pas s'installer par-dessus l'ancienne : il faut désinstaller, ce qui efface les données du téléphone qui ne sont pas encore sur le serveur. |
+| ☐ | **Noter tes identifiants** de : GitHub (`lgroussard`), Tailscale, Infomaniak (et le mot de passe d'appareil « Akashic hub »), Google Drive, la box internet, le mini-PC (utilisateur `lgroussard` + son mot de passe). | Voir §2. Ce sont les clés de toute la chaîne. |
+| ☐ | **Noter la clé TMDB** (dans `config\config.json` du PC, champ `TmdbApiKey`), ou savoir la recréer sur themoviedb.org. | Les réglages du PC ne passent pas par le serveur (§3.3). |
+| ☐ | **Pousser le travail non envoyé sur GitHub** (§7, risque 5). | Du code qui n'existe que sur ce PC disparaît avec lui. |
+| ☐ | **Installer la sauvegarde corrigée sur le serveur** (§7, risque 1 : le correctif est écrit et testé). | Avant lui, la copie de nuit oubliait les Documents scellés. |
+| ☐ | **Choisir des phrases longues** (plusieurs mots sans lien) pour les Documents et pour tout ce qui est scellé. | Quelqu'un qui volerait le disque de sauvegarde peut essayer des phrases sur son propre ordinateur aussi longtemps qu'il veut : une phrase longue reste hors de portée, un mot court non. |
+
+---
+
+## 1. Comment c'est organisé
+
+```
+                 ┌──────────────── Internet ────────────────┐
+                 │  GitHub (le code)   Google Drive (APK)    │
+                 │  Infomaniak (boite des réservations)      │
+                 │  Tailscale (le tunnel privé)              │
+                 └───────────────────────────────────────────┘
+                                   │
+   ┌────────────┐   synchro    ┌───┴──────────────────┐   synchro    ┌──────────────┐
+   │  PC        │◀────────────▶│  SERVEUR (mini-PC)   │◀────────────▶│  Téléphone   │
+   │  appli     │  toutes les  │  « le hub »          │  15 min +    │  appli       │
+   │  Windows   │    30 s      │  la copie de         │  à chaque    │  Android     │
+   └────────────┘              │  référence de tout   │  ouverture   └──────────────┘
+                               └───┬──────────────────┘
+                                   │ chaque nuit 03:30 (UTC)
+                               ┌───┴──────────────────┐
+                               │ disque USB STOCKAGE  │
+                               │ (la sauvegarde)      │
+                               └──────────────────────┘
+```
+
+- **Le serveur est la vérité.** Le PC et le téléphone gardent chacun une copie pour marcher hors ligne, mais tout part
+  au serveur et revient de lui. Un appareil neuf, une fois relié, récupère tout tout seul.
+- **Le PC** garde tout (y compris toute la musique, ~18 Go). **Le téléphone** garde ce que tu choisis (musique et
+  albums photo « gardés »), le reste est lu en ligne depuis le serveur.
+- **Rien ne se trouve automatiquement** : chaque appareil connaît l'adresse du serveur parce qu'on la lui a tapée une
+  fois (« appairage »), avec un code donné par le serveur.
+
+---
+
+## 2. Comptes, secrets et clés : l'inventaire
+
+| Élément | Où il vit | Sert à | Si tu le perds |
+|---|---|---|---|
+| **Phrase des Documents** | Ta tête / ton papier. Rien ne la stocke en clair. | Ouvrir les papiers scellés sur un nouvel appareil. | **Irrécupérable.** Les documents restent scellés pour toujours. |
+| **Clé de signature APK** (`debug.keystore`) | PC + Drive `Akashic\cle-signature\` | Signer l'appli téléphone pour pouvoir la mettre à jour. | Nouvelle clé = désinstaller/réinstaller l'appli (données du téléphone non synchronisées perdues ; le reste revient du serveur). Sans téléphone à mettre à jour, aucune importance. |
+| **Mot de passe du mini-PC** (utilisateur `lgroussard`) | Ta tête | SSH et `sudo` sur le serveur. | Il faut un écran + clavier sur le mini-PC et le mode de récupération d'Ubuntu. Pénible mais faisable, rien n'est perdu. |
+| **Compte GitHub** `lgroussard` | En ligne | Le code source : `github.com/lgroussard/akashic-records` | Récupération par e-mail chez GitHub. Sans le code, les applis installées continuent de marcher, mais plus de nouvelles versions. |
+| **Compte Tailscale** | En ligne | Joindre le serveur hors de la maison, à l'adresse fixe `<IP-TAILSCALE>`. | Recréer un compte, réinstaller Tailscale sur le serveur (`sudo tailscale up`) et sur les appareils. |
+| **Infomaniak** `<ADRESSE-IK.ME>` + mot de passe d'appareil « Akashic hub » | En ligne ; copie sur le serveur dans `/var/lib/akashic-hub/mail.json` | Les réservations reçues par mail deviennent des événements du calendrier. | Créer un nouveau mot de passe d'appareil chez Infomaniak, puis `mail` sur le serveur (§4.9). |
+| **Google Drive** | En ligne | Passer l'APK du PC au téléphone ; une copie de la clé de signature. | Utile, pas vital : l'APK peut passer par câble USB. |
+| **Clé TMDB** | `config\config.json` du PC, réglages du téléphone | Affiches de films et séries. | Nouvelle clé gratuite sur themoviedb.org. |
+| **Jeton d'appairage** de chaque appareil | `config\sync.json` (PC), réglages internes (téléphone) | Prouver au serveur que l'appareil est à toi. | Rien : on appaire à nouveau (§3.2). Les jetons des appareils morts se révoquent (§3.2). |
+| **Box internet** | Étiquette de la box | Wi-Fi, bail fixe du serveur. | Celle de la nouvelle maison remplace l'ancienne. |
+
+---
+
+## 3. Le scénario : nouvelle maison, nouveau PC, nouveau téléphone
+
+Ordre conseillé : **serveur d'abord** (tout dépend de lui), puis PC, puis téléphone.
+
+### 3.1 Remettre le serveur sur le réseau
+
+Le mini-PC n'a pas d'écran. Il faut d'abord qu'il rejoigne le réseau de la nouvelle maison.
+
+**Le plus simple : un câble Ethernet** entre le mini-PC et la box. Il prend une adresse tout seul, sans réglage.
+(C'est aussi ce que recommande `MOBILITE-SYNC.md` : un serveur est plus fiable en câble qu'en Wi-Fi.)
+
+**Si tu veux rester en Wi-Fi** : le mini-PC connaît seulement le Wi-Fi de l'ancienne maison. Pour lui donner le
+nouveau, il faut une première connexion (câble Ethernet, ou un écran HDMI + clavier branchés dessus), puis :
+
+1. Se connecter (voir plus bas pour trouver son adresse) : `ssh lgroussard@<adresse>`
+2. Trouver le fichier du réseau : `ls /etc/netplan/`
+3. L'ouvrir : `sudo nano /etc/netplan/<le-fichier>.yaml` ; dans la partie `wifis:`, remplacer le nom de l'ancien
+   Wi-Fi et son mot de passe par ceux de la nouvelle box. Enregistrer (Ctrl+O, Entrée, Ctrl+X).
+4. Appliquer : `sudo netplan apply`
+
+**Trouver l'adresse du serveur** sur le nouveau réseau :
+- dans l'interface de la box, liste des appareils connectés : il s'appelle `akashic-hub` ;
+- ou, plus simple, **par Tailscale** : dès que le serveur a internet, il rejoint le tunnel tout seul et répond à
+  `<IP-TAILSCALE>`, quelle que soit la maison. Sur le nouveau PC, installe Tailscale (§3.3) et connecte-toi : tu
+  atteins le serveur sans connaître son adresse locale.
+
+**Fixer son adresse locale** (facultatif si tu passes par Tailscale) : dans la box, « bail statique » / « baux DHCP »,
+associer l'appareil `akashic-hub` à une adresse fixe. Attention : la carte Wi-Fi et la prise Ethernet ont deux
+identifiants (MAC) différents ; celle de la carte Wi-Fi est `<MAC-WIFI>`.
+
+**Vérifier** : dans un navigateur, `http://<IP-TAILSCALE>:5199/health` (ou l'adresse locale) doit répondre
+`{"status":"ok",…}`. Le serveur redémarre tout seul à chaque allumage, rien à lancer.
+
+**Le disque de sauvegarde STOCKAGE** : rebranche-le sur le mini-PC. Il est monté tout seul au démarrage. (Si tu l'as
+branché sur un PC Windows entre-temps, éjecte-le proprement avant : sinon Linux ne peut plus écrire dessus.)
+
+### 3.2 Faire le ménage des anciens appareils, appairer les nouveaux
+
+Sur le serveur (en SSH) :
+
+```
+sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub devices        # liste les appareils connus
+sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub revoke <id>    # pour l'ancien PC, puis l'ancien téléphone
+sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub pair           # un code à 8 chiffres, 10 minutes, un appareil
+```
+
+Révoquer les anciens appareils les coupe du serveur (utile si un ancien téléphone traîne quelque part). Pour chaque
+nouvel appareil, un nouveau code `pair`.
+
+**Quelle adresse taper dans les applis ?** Préfère l'adresse **Tailscale** `http://<IP-TAILSCALE>:5199` : elle marche
+à la maison comme dehors et ne change pas au prochain déménagement. L'adresse locale (`http://192.168.x.x:5199`) ne
+marche qu'à la maison et change avec la box.
+
+### 3.3 Le nouveau PC
+
+**a. Installer les outils** (une fois)
+
+| Outil | Pour | Où |
+|---|---|---|
+| **Git** | récupérer le code | git-scm.com |
+| **.NET 8 SDK** | construire l'appli PC et le serveur | dotnet.microsoft.com (version 8.0) |
+| **Tailscale** | joindre le serveur partout | tailscale.com, se connecter avec ton compte |
+| **Google Drive pour ordinateur** | passer l'APK au téléphone (facultatif) | google.com/drive/download |
+| **Android Studio** (+ JDK 17) | seulement pour reconstruire l'appli téléphone | developer.android.com/studio |
+
+**b. Récupérer le code**
+
+```powershell
+git clone https://github.com/lgroussard/akashic-records.git D:\workspace\akashic-records
+cd D:\workspace\akashic-records
+git switch dev
+```
+
+(GitHub demande de se connecter la première fois : une fenêtre de navigateur s'ouvre.)
+
+**c. Construire et lancer l'appli**
+
+```powershell
+& "C:\Program Files\dotnet\dotnet.exe" build AkashicRecords.sln
+& "C:\Program Files\dotnet\dotnet.exe" run --project src\AkashicRecords.App\AkashicRecords.App.csproj
+```
+
+L'appli s'installe « à côté d'elle-même » : ses données vont dans
+`src\AkashicRecords.App\bin\Debug\net8.0-windows\` (`data\`, `media\`, `music\`, `config\`…). Elle démarre vide.
+
+**d. La relier au serveur**
+
+Réglages → bloc **Synchronisation** : adresse du serveur (§3.2) + code `pair` → **Appairer**. Tout revient tout seul :
+journaux, recettes, photos, livres, musique (~18 Go : compter une bonne heure en Wi-Fi), calendrier, budget… Laisse
+l'appli ouverte pendant ce temps.
+
+**e. Ce qui ne revient PAS du serveur, à refaire à la main**
+
+- **Réglages** (`config\config.json`) : clé TMDB, modules activés, widgets et leurs positions, notifications du
+  calendrier, style. À refaire dans l'appli.
+- **« Démarrer avec Windows »** : clic droit sur l'icône près de l'horloge → cocher.
+- **Documents** : Archives › Documents → taper **la phrase**. Les papiers reviennent du serveur ; Windows Hello la
+  retient ensuite pour ce PC.
+- **Téléchargeur de musique local** (si non relié au serveur) : `setup-tools.ps1` dans le dossier de l'appli. Relié au
+  serveur, ce n'est pas nécessaire : c'est le serveur qui télécharge.
+- **Retouches d'images par IA** (facultatif) : ComfyUI portable + ses modèles (des dizaines de Go, une carte NVIDIA
+  puissante). Voir `HANDOFF.md` §11. Sans lui, tout le reste marche ; l'agrandissement d'images, lui, marche sans
+  ComfyUI (le serveur le fait, plus lentement).
+- **Versions mises de côté** après un conflit de synchro (liste dans Réglages → Synchronisation) : elles restent sur
+  l'ancien PC.
+
+### 3.4 Le nouveau téléphone
+
+**a. Installer l'appli** : l'APK est sur Drive (`Mon Drive\Akashic\akashic-records.apk`). Sur le téléphone : appli
+Drive → ouvrir le fichier → autoriser « installer des applis inconnues » pour Drive → Installer. (Sinon : câble USB,
+copier l'APK dans « Téléchargements ».)
+
+Si l'APK n'existe plus nulle part, il faut le reconstruire sur le PC (§3.5).
+
+**b. Autorisations** : notifications (demandées au démarrage) ; musique (écran Musique) ; photos/vidéos (Plus →
+Corbeille du téléphone). Pour les Documents, il faut une empreinte ou un verrouillage d'écran configuré.
+
+**c. Relier au serveur** : Plus → Réglages → **Synchronisation** : adresse (de préférence Tailscale, §3.2) + code
+`pair` → **Appairer**. Installer aussi **Tailscale** depuis le Play Store et s'y connecter, sinon l'adresse
+`100.x` ne répond pas.
+
+**d. Après** :
+- **Documents** : ouvrir, taper la phrase une fois ; l'empreinte prend le relais.
+- **Musique / albums hors ligne** : rechoisir ce que tu veux garder sur le téléphone (onglet « Hors ligne »). Ces
+  choix sont propres à chaque appareil et ne reviennent pas.
+- **Clé TMDB** dans les réglages, si tu l'utilises.
+- **Samsung** : Réglages Android → Applis → Akashic → Batterie → « Sans restriction », sinon la synchro en arrière-plan
+  peut être retardée.
+
+**⚠ Ne pas utiliser** l'ancien « import des données du PC » (`akashic-data-latest.zip`) sur un téléphone relié au
+serveur : il remplace les données du téléphone. Avec le serveur, il ne sert plus à rien.
+
+### 3.5 (Facultatif) Reconstruire l'appli téléphone sur le nouveau PC
+
+Seulement si tu veux une nouvelle version, ou si l'APK est introuvable.
+
+1. Installer Android Studio, l'ouvrir une fois sur le dossier `android\` (il installe le SDK Android 34 et crée
+   `android\local.properties`).
+2. **Remettre la clé de signature AVANT le premier build** : copier `Mon Drive\Akashic\cle-signature\debug.keystore`
+   vers `C:\Users\<toi>\.android\debug.keystore`. Sinon Android Studio en crée une nouvelle sans prévenir (§2).
+3. À la racine du dépôt : `.\build-mobile.cmd` (ou `.\build-mobile.ps1 -SkipData` si l'appli PC n'a pas encore de
+   données). L'APK arrive dans `D:\workspace\akashic-mobile\` et sur Drive.
+
+Le script refuse de construire si ta branche `dev` n'est pas à jour avec GitHub : c'est voulu (une version construite
+sur un code incomplet effacerait des fonctions du téléphone).
+
+### 3.6 Vérifier que tout est revenu
+
+- PC et téléphone : Réglages → Synchronisation affiche une synchro récente, sans erreur.
+- Ouvrir quelques recettes, un journal, une photo, une musique, le calendrier.
+- PC ou téléphone : écran **Serveur** (PC : « Outils ▾ » → Serveur ; téléphone : Plus → Serveur) : disque,
+  dernière sauvegarde, appareils.
+- Sur le serveur : `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub devices` montre les deux nouveaux appareils.
+
+---
+
+## 4. Les outils extérieurs, un par un
+
+Pour chacun : à quoi il sert, où il est, ce qui le menace, et comment réparer.
+
+### 4.1 Le serveur lui-même (mini-PC GMKtec G3 Ultra, Ubuntu Server 24.04)
+- **Où** : programme `/opt/akashic-hub`, données `/var/lib/akashic-hub`, service `akashic-hub`, port 5199,
+  utilisateur système `akashic`. Réglages de la machine : `/opt/akashic-hub/hub.local.json` (contient
+  `"EntityTypes": ["*"]` : accepter tous les types de données. **Indispensable**).
+- **Tâches automatiques** : sauvegarde 03:30 UTC (`akashic-backup.timer`), mesure du disque 04:15
+  (`akashic-disk-index.timer`), ménage des fichiers inutilisés (une fois par jour, effacés 30 jours après).
+- **Menaces** : panne du SSD (voir §6), coupure de courant (redémarre seul), Wi-Fi instable (préférer le câble).
+- **Mise à jour du serveur** : sur le PC `.\build-hub.ps1`, puis copier le dossier `linux-x64` sur le serveur **dans un
+  dossier neuf** (`scp -r D:\workspace\akashic-hub\linux-x64 lgroussard@<serveur>:~/hub-AAAA-MM-JJ`) et lancer
+  `sudo bash install.sh` dedans. Les données et réglages sont gardés.
+  (L'ancien dossier `~/linux-x64` du serveur n'est pas modifiable par ton utilisateur : d'où le dossier neuf.)
+
+### 4.2 Le disque de sauvegarde STOCKAGE
+- **Quoi** : disque USB Toshiba ~930 Go (NTFS), monté sur `/mnt/akashic-sauvegarde`. Chaque nuit : copie des bases
+  (7 jours gardés), de tous les fichiers du catalogue, des coffres chiffrés (`cache/`), des réglages du serveur
+  (`reglages/`, sans le mot de passe de la boite mail) et de `~/fichiers`. Résumé lisible depuis n'importe quel
+  ordinateur : `akashic-sauvegarde/DERNIERE-SAUVEGARDE.txt`.
+- **Menaces** : débranché (la sauvegarde ne se fait pas, sans casser), branché sur Windows puis arraché (devient en
+  lecture seule pour Linux : le rebrancher sur Windows, l'éjecter proprement), plein, **même lieu que le serveur**
+  (incendie, vol, surtension : les deux disparaissent ensemble ; §7 risque 3).
+- **Vérifier** : écran Serveur des applis, ou `systemctl status akashic-backup.service`.
+
+### 4.3 Tailscale (le tunnel privé)
+- **Quoi** : un réseau privé chiffré entre tes appareils. Le serveur y a l'adresse fixe `<IP-TAILSCALE>` ; l'expiration
+  de sa clé est désactivée (il ne se déconnecte jamais tout seul).
+- **Menaces** : compte perdu ; changement des conditions de l'offre gratuite.
+- **Réparer** : sur le serveur `sudo tailscale up` (affiche un lien à ouvrir pour le reconnecter) ; `tailscale status`
+  liste les appareils. Si l'adresse `100.x` change, il faut retaper la nouvelle dans les deux applis (réappairer).
+- **Sans Tailscale** : tout marche quand même à la maison, avec l'adresse locale.
+
+### 4.4 GitHub (le code)
+- **Quoi** : `github.com/lgroussard/akashic-records`, branche principale `dev`. Le code n'existe ailleurs que sur ton PC.
+- **Menaces** : travail jamais envoyé (§7 risque 5) ; compte perdu.
+- **À vérifier une fois** : que le dépôt est bien **privé** (page du dépôt → Settings).
+
+### 4.5 Google Drive
+- **Quoi** : `Mon Drive\Akashic\` reçoit l'APK, une copie de la clé de signature, et d'anciens exports. Utilisé seulement
+  par `build-mobile.ps1` ; l'appli elle-même ne parle pas à Google.
+- **Sans lui** : passer l'APK par câble USB ; garder la clé de signature ailleurs.
+
+### 4.6 yt-dlp et ffmpeg (téléchargement de musique)
+- **Quoi** : yt-dlp télécharge, ffmpeg convertit en mp3. Sur le **serveur** : yt-dlp se télécharge et se met à jour
+  tout seul chaque jour depuis GitHub ; ffmpeg vient d'Ubuntu (`apt`). Sur le **téléphone** : inclus dans l'appli, mis
+  à jour tout seul. Sur le **PC** : copie locale via `setup-tools.ps1`, **jamais mise à jour seule**.
+- **Menaces** : les sites changent souvent, et un yt-dlp trop vieux ne marche plus. C'est la panne la plus fréquente.
+- **Réparer** : serveur `sudo -u akashic /var/lib/akashic-hub/bin/yt-dlp -U` ; PC relancer `setup-tools.ps1` ;
+  ffmpeg `sudo apt install --reinstall ffmpeg`.
+
+### 4.7 Les aperçus de photos et vidéos (serveur)
+- `vipsthumbnail` (paquet `libvips-tools`) et `libheif-plugin-libde265` pour les photos iPhone (HEIC) ; ffmpeg pour
+  les vidéos et les copies lisibles par le téléphone. Installés par `install.sh`.
+- **Réparer** : `sudo apt install libvips-tools libheif-plugin-libde265 ffmpeg`, puis `sudo systemctl restart
+  akashic-hub` (le serveur se souvient des aperçus ratés jusqu'au redémarrage).
+
+### 4.8 L'agrandissement d'images (modèle NomosWebPhoto)
+- **Quoi** : un seul modèle, `nomos-webphoto-4x.onnx`, gardé par le serveur dans
+  `/var/lib/akashic-hub/compute/models/`. Le PC l'utilise sur sa carte graphique (~15 s par photo), le serveur seul
+  sur son processeur (~2 min), le téléphone demande et regarde.
+- **Le remettre** : sur le PC `.\build-compute-seed.ps1` (le retélécharge depuis GitHub), copier `compute-seed` sur le
+  serveur, `sudo bash ~/compute-seed/setup-compute.sh ~/compute-seed`.
+
+### 4.9 Infomaniak (réservations par mail → calendrier)
+- **Quoi** : la boite `<ADRESSE-IK.ME>`. Le serveur la lit toutes les 10 minutes (sans rien y effacer) ; un mail de
+  réservation (train, avion, hôtel, restaurant, concert, location, invitation .ics) devient un événement du calendrier,
+  un billet PDF joint devient un billet. **Pas d'IA** : seules les données cachées standard des sites de réservation
+  et les invitations .ics sont lues ; un mail en texte libre ne donne rien.
+- **Où** : `/var/lib/akashic-hub/mail.json` (identifiants), `mail-state.json` (dernier passage, dernier problème,
+  réservations déjà ajoutées).
+- **Menaces** : mot de passe changé ou mot de passe d'appareil révoqué chez Infomaniak. Infomaniak **refuse le mot de
+  passe normal** pour les programmes (erreur « Invalid login or password ») : il faut un **mot de passe d'appareil**
+  (Manager Infomaniak → Mail → configurer un appareil → Mes e-mails → nouvel appareil → « Afficher le mot de passe »).
+- **Réparer** : `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub mail` (redemande adresse et mot de passe ;
+  Entrée garde les valeurs proposées). Doit répondre « Connexion réussie ».
+- **Tester** : `test-mails/` contient 12 faux mails de réservation et la commande `mail-test` les lit sans rien
+  envoyer (`mail-test`), les dépose dans la boite (`mail-test deposer`) ou les envoie vraiment (`mail-test envoyer
+  <adresse>`). Résultat attendu : 10 événements, 2 billets. *(Ces commandes sont sur la branche `feat/mail-calendar`.)*
+
+### 4.10 Les services web gratuits utilisés par les applis
+TMDB (affiches de films, clé gratuite), iTunes Search et MusicBrainz (suggestions musicales, extraits), OpenLibrary,
+MangaDex, Steam (couvertures), Wikimedia Commons et le Cleveland Museum of Art (images de référence), Gutenberg,
+Wikisource et archive.org (livres du téléphone). **Si l'un ferme**, seule la fonction de recherche concernée s'arrête ;
+rien de ce qui est déjà enregistré n'est perdu.
+
+### 4.11 La banque (budget)
+Le relevé PDF est exporté à la main depuis le site de la banque et lu par l'appli. **Le lecteur est réglé sur la mise
+en page actuelle des relevés** : si la banque la change, l'import peut se tromper ou échouer. L'appli vérifie ses
+totaux contre ceux du relevé et le signale.
+
+### 4.12 ComfyUI (retouches par IA, PC seulement, facultatif)
+Programme portable dans `D:\workspace\tools\ComfyUI_windows_portable`, avec des modèles de plusieurs dizaines de Go
+(FLUX Kontext, Qwen, LaMa, SAM…). Pas sauvegardé, pas sur le serveur : à retélécharger sur un nouveau PC. La liste
+exacte des fichiers attendus est dans `src/AkashicRecords.App/Sync/ComfyUi.cs` ; l'appli dit lesquels manquent.
+
+---
+
+## 5. Quand ça ne marche pas
+
+| Symptôme | Cause probable | Quoi faire |
+|---|---|---|
+| Une appli dit qu'elle ne joint pas le serveur | Serveur éteint, mauvais réseau, Tailscale déconnecté | Navigateur : `http://<serveur>:5199/health`. Rien ? Le mini-PC est-il allumé, sur le réseau ? Tailscale connecté sur l'appareil ? |
+| Les changements n'arrivent pas d'un appareil à l'autre | Une erreur précise est affichée | **Lire la ligne dans Réglages → Synchronisation** : elle donne la vraie cause (frein anti-suppression, fichier illisible…). Ne pas deviner. |
+| « …ont disparu… rien envoyé au serveur » | Frein de sécurité : la synchro refuse d'effacer presque tout d'un coup | Voulu ? (ex. tout effacer d'une liste.) Sinon c'est qu'il protège tes données : ne rien forcer, regarder ce qui a disparu. |
+| Rien n'arrive dans le calendrier depuis les mails | Boite pas configurée ou mot de passe refusé | Serveur : `sudo cat /var/lib/akashic-hub/mail-state.json` → `LastProblem`. Mot de passe : §4.9. |
+| Les téléchargements de musique échouent | yt-dlp trop vieux | §4.6. |
+| Pas d'aperçu pour les photos iPhone | Paquet HEIC manquant | §4.7. |
+| La sauvegarde de nuit ne se fait plus | Disque débranché, plein ou en lecture seule | Écran Serveur ; `systemctl status akashic-backup.service` ; §4.2. |
+| La mise à jour de l'appli téléphone refuse de s'installer | APK signé avec une autre clé | Retrouver la bonne clé (§2). Sinon désinstaller puis installer (les données synchronisées reviennent). |
+| `dotnet build` : erreur MSB3027 (fichier verrouillé) | L'appli PC tourne | La quitter (icône près de l'horloge → Quitter), relancer le build. |
+| Build Android : « Unable to establish loopback connection » | Bizarrerie Java/Windows | Toujours passer par `build-mobile.ps1`, qui contourne. |
+| Commande du serveur : « Impossible d'ouvrir les données » | Lancée sans `sudo -u akashic` | Toujours préfixer `sudo -u akashic`. |
+| `sudo` refusé sur le PC Windows | Les commandes `sudo …` sont pour le serveur | Les taper **dans une session SSH sur le mini-PC**. |
+
+**Où regarder sur le serveur** :
+
+```
+journalctl -u akashic-hub -f                       # le journal du service, en direct
+sudo ls /var/lib/akashic-hub/logs/                 # une ligne par requête, 30 jours (heures UTC)
+systemctl list-timers 'akashic-*'                  # les tâches automatiques et leur prochain passage
+sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub config     # les réglages réellement pris en compte
+```
+
+---
+
+## 6. Si le serveur lui-même meurt : repartir du disque de sauvegarde
+
+Aujourd'hui c'est la seule autre copie. Le dépôt ne documentait pas encore cette restauration ; voici les étapes,
+déduites des fichiers de sauvegarde. **À tester une fois à blanc** avant d'en avoir besoin (§7, risque 2).
+
+1. Nouvelle machine sous **Ubuntu Server 24.04**, connectée au réseau, SSH activé.
+2. Sur le PC : `.\build-hub.ps1`, copier `linux-x64` sur la machine, `sudo bash install.sh`.
+3. Arrêter le service : `sudo systemctl stop akashic-hub`
+4. Brancher STOCKAGE et le monter : `sudo mkdir -p /mnt/s && sudo mount -t ntfs3 LABEL=STOCKAGE /mnt/s`
+5. Remettre la base la plus récente (sans ses fichiers temporaires) :
+   ```
+   sudo rm -f /var/lib/akashic-hub/hub.db-wal /var/lib/akashic-hub/hub.db-shm
+   sudo cp /mnt/s/akashic-sauvegarde/base/hub-<dernière date>.db /var/lib/akashic-hub/hub.db
+   sudo cp /mnt/s/akashic-sauvegarde/base/downloads-<dernière date>.db /var/lib/akashic-hub/downloads.db
+   ```
+6. Remettre les fichiers, les coffres chiffrés (Documents…) et l'état de la boite mail :
+   ```
+   sudo rsync -rt /mnt/s/akashic-sauvegarde/blobs/ /var/lib/akashic-hub/blobs/
+   sudo mkdir -p /var/lib/akashic-hub/compute/models
+   sudo rsync -rt /mnt/s/akashic-sauvegarde/cache/ /var/lib/akashic-hub/compute/models/.cache/
+   sudo cp /mnt/s/akashic-sauvegarde/reglages/mail-state.json /var/lib/akashic-hub/
+   ```
+7. Rendre le tout au service : `sudo chown -R akashic:akashic /var/lib/akashic-hub`
+8. Remettre les réglages du serveur : `sudo cp /mnt/s/akashic-sauvegarde/reglages/hub.local.json /opt/akashic-hub/`
+   (il doit contenir `"EntityTypes": ["*"]`, **sinon le serveur refuse la plupart des données**).
+9. `sudo systemctl start akashic-hub`, puis vérifier `/health` (le `head_seq` doit être grand, pas 0).
+10. Refaire : modèle d'agrandissement (§4.8), boite mail (§4.9 : le mot de passe n'est volontairement pas sur le
+    disque), sauvegarde (`sudo bash setup-backup.sh` dans le dossier d'installation), Tailscale (`sudo tailscale up`),
+    puis réappairer les appareils.
+11. `~/fichiers` (tes fichiers personnels) : `rsync -rt /mnt/s/akashic-sauvegarde/fichiers/ ~/fichiers/`
+
+**Ce que la sauvegarde ne contient pas** (volontairement) :
+- `mail.json` : il contient le mot de passe de la boite en clair ; on le refait avec `mail` (étape 10) ;
+- les aperçus, journaux, copies vidéo (se refabriquent seuls), le modèle d'agrandissement (se retélécharge, §4.8).
+
+**Ce que contient le disque, et qui peut le lire** : les coffres (dossier `cache/`) sont chiffrés par les appareils ;
+quelqu'un qui volerait le disque n'en tirerait rien sans la phrase. Les bases (`base/`) et les fichiers (`blobs/`),
+eux, ne sont pas chiffrés : ce sont tes journaux, photos, musique… en clair. Garde le disque chez toi.
+
+Si le PC est encore vivant, lui aussi a presque tout (toutes les données et tous les fichiers) : un serveur neuf et
+vide, une fois le PC réappairé, se remplit depuis le PC. Le disque de sauvegarde sert quand les deux sont perdus.
+
+---
+
+## 7. Les points à risque, classés
+
+À discuter ensemble ; aucun n'est corrigé dans ce document.
+
+| # | Risque | Gravité | Proposition |
+|---|---|---|---|
+| 1 | ~~La sauvegarde de nuit oublie les Documents scellés~~ **Corrigé le 1er décembre 2026** (branche `feat/backup-sealed`) : la copie de nuit prend aussi les coffres chiffrés, `hub.local.json` et `mail-state.json` (pas `mail.json`). Actif sur le serveur après la prochaine installation du hub. | — | Vérifier après installation : le disque doit contenir `akashic-sauvegarde/cache/` et `reglages/`. |
+| 2 | **La restauration n'a jamais été essayée.** Une sauvegarde jamais restaurée est une hypothèse. | Haute | Une répétition sur une copie (PC, machine virtuelle), en suivant §6, et corriger le guide. |
+| 3 | **Aucune copie hors de la maison.** Serveur et disque au même endroit : incendie, vol, surtension. L'archive vers Drive prévue au départ n'existe pas. | Haute | Une copie chiffrée hors site (Drive, ou un disque chez quelqu'un), au moins des bases et des Documents. |
+| 4 | **Phrase des Documents** : un seul point de défaillance, par conception. | Haute (si oubli) | La noter (§0). |
+| 5 | **Du code n'existe que sur ce PC** : 2 commits de `dev` non envoyés, ~17 sur des branches d'essai de refonte, des changements non enregistrés dans 6 dossiers de travail ; et hors de tout dépôt : `D:\workspace\akashic records.md` (le document de vision), `projets.txt`, `poemes\`. | Moyenne | Pousser `dev` ; décider pour chaque branche d'essai (garder → pousser, abandonner → supprimer) ; mettre le document de vision dans le dépôt ou sur Drive. |
+| 6 | **Clé de signature APK** : deux copies (PC + Drive). | Moyenne | Une 3ᵉ copie (§0). |
+| 7 | **.NET 8 n'est plus maintenu depuis le 10 novembre 2026.** Tout marche, mais plus de correctifs de sécurité. | Moyenne | Passer à .NET 10 (version longue durée) : un changement de numéro + vérifier que tout se construit. |
+| 8 | **MailKit 4.8.0** (lecture de la boite mail) a une faille connue, gravité moyenne. | Moyenne | Monter de version et reconstruire le serveur. |
+| 9 | **Le jeton des appareils circule en clair** sur le Wi-Fi de la maison (pas de HTTPS). Par Tailscale, c'est chiffré. | Faible | Utiliser l'adresse Tailscale partout (§3.2). |
+| 10 | **Les réglages du PC et du téléphone ne sont sauvegardés nulle part** (modules, widgets, clés). | Faible | Les noter ; ou les faire passer par le serveur plus tard. |
+| 11 | **La liste des colonnes de fichiers** du ménage du serveur (`HubStore.Cleanup.cs`) doit rester alignée à la main avec les applis, sinon des fichiers utilisés seraient effacés 30 jours plus tard. | Faible (si on code) | Règle connue des sessions de code ; un test qui compare les deux listes serait plus sûr. |
+| 12 | **Bibliothèques Android vieillissantes** (Kotlin 1.9, cible Android 14). Pas de souci en installation manuelle, mais un futur Android pourrait râler. | Faible | Mise à niveau groupée un jour, pas urgent. |
+| 13 | **`uninstall.sh` laisse la sauvegarde de nuit pointer vers un script effacé.** | Faible | Petit correctif du script. |
+| 14 | **Les relevés de banque** dépendent de leur mise en page. | Faible | Rien à faire avant que ça casse ; l'appli prévient. |
+
+---
+
+## 8. Mémo des commandes
+
+**Sur le serveur** (après `ssh lgroussard@<IP-TAILSCALE>`, ou l'adresse locale) :
+
+| Pour | Commande |
+|---|---|
+| Le serveur va bien ? | `curl http://127.0.0.1:5199/health` |
+| Redémarrer le serveur | `sudo systemctl restart akashic-hub` |
+| Appareils connus / en couper un | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub devices` / `… revoke <id>` |
+| Code d'appairage | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub pair` |
+| Boite des réservations | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub mail` |
+| Dernière sauvegarde | `systemctl status akashic-backup.service` |
+| Lancer une sauvegarde tout de suite | `sudo systemctl start akashic-backup.service` |
+| Tailscale | `tailscale status` / `sudo tailscale up` |
+| Mettre à jour Ubuntu | `sudo apt update && sudo apt upgrade` |
+
+**Sur le PC** (dans `D:\workspace\akashic-records`) :
+
+| Pour | Commande |
+|---|---|
+| Construire l'appli PC | `& "C:\Program Files\dotnet\dotnet.exe" build AkashicRecords.sln` |
+| Construire l'appli téléphone | `.\build-mobile.cmd` |
+| Construire le serveur | `.\build-hub.ps1` |
+| Préparer le modèle d'agrandissement | `.\build-compute-seed.ps1` |
+| Récupérer le dernier code | `git pull` |
