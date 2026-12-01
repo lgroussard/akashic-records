@@ -932,6 +932,7 @@ public partial class MainWindow : Window
             _settingsView = new Views.SettingsView(_config, _configService);
             _settingsView.MusicSaveWidgetToggled += _ => UpdateSaveWidget();
             _settingsView.ModulesChanged += OnModulesChanged;
+            _settingsView.AppStyleChanged += () => { if (SectionContent.Content is JournauxView journaux) journaux.ApplyAppStyle(); };
             _settingsView.ProfileSlotRequested += RestartInto;
             _settingsView.Show();
             return;
@@ -1357,6 +1358,11 @@ public partial class MainWindow : Window
                     break;
                 case CalendarView cal when tab is "Event" or "Settings" or "Edit" or "Picker" or "Hover":
                     cal.ShowPaneForScreenshot(tab);
+                    break;
+                case JournauxView jour when tab == "Recipes:Edit":
+                    // The recipe form behind « Modifier » (Nouveau style; Classique always shows it).
+                    jour.ShowTabForScreenshot("Recipes");
+                    jour.ShowRecipeFormForScreenshot();
                     break;
                 case JournauxView jour when tab.StartsWith("Poetry:"):
                     // Reaches the two poetry sub-panes the plain "Poetry" capture cannot: the opened

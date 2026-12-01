@@ -25,6 +25,17 @@
                            Text="Décochez ce que vous n'utilisez pas ici : la barre du haut, les onglets et la recherche s'adaptent. Rien n'est supprimé, et le téléphone garde ses propres réglages."/>
                 <StackPanel x:Name="ModulesPanel" Margin="0,0,0,16"/>
 
+                <TextBlock Text="Style de l'app" FontSize="14" FontWeight="SemiBold"
+                           Foreground="#7FB0FF" Margin="0,8,0,4"/>
+                <TextBlock TextWrapping="Wrap" Foreground="#AAAAAA" FontSize="12" Margin="0,0,0,8"
+                           Text="Nouveau : les Recettes et le Journal personnel redessinés. Classique : les écrans d'avant. Propre à cet ordinateur ; les autres sections ne changent pas."/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                    <RadioButton x:Name="AppStyleNewInput" Content="Nouveau" GroupName="AppStyle" Foreground="White" FontSize="13"
+                                 Margin="0,0,24,0" Checked="AppStyleInput_OnChecked"/>
+                    <RadioButton x:Name="AppStyleClassicInput" Content="Classique" GroupName="AppStyle" Foreground="White" FontSize="13"
+                                 Checked="AppStyleInput_OnChecked"/>
+                </StackPanel>
+
                 <StackPanel x:Name="SyncBlock">
                 <TextBlock Text="Synchronisation" FontSize="14" FontWeight="SemiBold"
                            Foreground="#7FB0FF" Margin="0,8,0,4"/>

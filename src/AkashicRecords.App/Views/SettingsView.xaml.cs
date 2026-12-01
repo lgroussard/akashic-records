@@ -117,6 +117,8 @@ public partial class SettingsView : Window
         TmdbKeyInput.Text = _config.TmdbApiKey ?? string.Empty;
         PinterestKeyInput.Text = _config.PinterestToken ?? string.Empty;
         MusicSaveWidgetInput.IsChecked = _config.ShowMusicSaveWidget;
+        if (_config.AppStyle == AppConfig.ClassicAppStyle) AppStyleClassicInput.IsChecked = true;
+        else AppStyleNewInput.IsChecked = true;
         _toggleDebounce.Burst += OnModuleToggleBurst;
         IsVisibleChanged += (_, _) => { if (!IsVisible) CloseKeyEntry(); };
         BuildModulesPanel();
@@ -285,6 +287,19 @@ public partial class SettingsView : Window
         box.Unchecked += changed;
         if (module.Key == "Jeux.Crosswords") box.Click += (_, _) => _toggleDebounce.Flip();
         return box;
+    }
+
+    /// <summary>« Style de l'app » changed: the open section restyles itself at once (see JournauxView.ApplyAppStyle).</summary>
+    public event Action? AppStyleChanged;
+
+    private void AppStyleInput_OnChecked(object sender, RoutedEventArgs e)
+    {
+        if (_config is null) return; // during InitializeComponent
+        var style = AppStyleClassicInput.IsChecked == true ? AppConfig.ClassicAppStyle : "Nouveau";
+        if (_config.AppStyle == style) return;
+        _config.AppStyle = style;
+        _configService.Save(_config);
+        AppStyleChanged?.Invoke();
     }
 
     private void MusicSaveWidgetInput_OnChanged(object sender, RoutedEventArgs e)

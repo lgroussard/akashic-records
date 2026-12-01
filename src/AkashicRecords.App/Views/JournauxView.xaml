@@ -7,6 +7,142 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:System="clr-namespace:System;assembly=System.Private.CoreLib"
              mc:Ignorable="d">
+    <UserControl.Resources>
+        <!-- « Style de l'app »: the CLASSIC values of the keys the redesigned look redefines. The Recettes and Journal
+             personnel screens reach them with DynamicResource; in the Nouveau style, RedesignTheme merges the section's
+             dictionary (Themes\Redesign\*.xaml) into StyleRoot, whose keys then win. Each style below holds exactly
+             the values these elements carried inline before, so Classique renders as it always did. -->
+        <Style x:Key="NouveauOnly" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+        <Style x:Key="ClassiqueOnly" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Visible"/>
+        </Style>
+        <Style x:Key="JournauxRootStyle" TargetType="Border"/>
+        <Style x:Key="JournalTabStripStyle" TargetType="Border">
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Margin" Value="0,0,0,16"/>
+            <Setter Property="Background" Value="{StaticResource Surface1Brush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="4"/>
+        </Style>
+
+        <!-- Journal de recettes -->
+        <Style x:Key="RecipeSidebarCardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+            <Setter Property="Padding" Value="16"/>
+            <Setter Property="Margin" Value="0,0,20,0"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+        </Style>
+        <Style x:Key="RecipeSearchBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="10,8,8,8"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="RecipeListItemContainerStyle" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="ItemBg" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBg" Property="Background" Value="#2A3458"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ItemBg" Property="Background" Value="#1FFFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <DataTemplate x:Key="RecipeListItemTemplate">
+            <Border Padding="10,8" Margin="0,0,0,6" Cursor="Hand"
+                    Background="Transparent" BorderThickness="0" CornerRadius="8">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="{Binding Title}" Foreground="{StaticResource TextBrush}"
+                               FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock Grid.Row="1" Margin="0,2,0,0" Foreground="{StaticResource TextMutedBrush}">
+                        <TextBlock.Text>
+                            <MultiBinding Converter="{StaticResource RecipeSubtitleConverter}">
+                                <Binding Path="Category"/>
+                                <Binding Path="Ingredients"/>
+                            </MultiBinding>
+                        </TextBlock.Text>
+                    </TextBlock>
+                </Grid>
+            </Border>
+        </DataTemplate>
+        <Style x:Key="RecipePageCardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+            <Setter Property="Padding" Value="24"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+        </Style>
+        <Style x:Key="NewRecipeButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+            <Setter Property="Height" Value="40"/>
+        </Style>
+        <Style x:Key="RecipeFilterChipStyle" TargetType="Button" BasedOn="{StaticResource ChipButtonStyle}"/>
+        <Style x:Key="RecipeFilterChipSelectedStyle" TargetType="Button" BasedOn="{StaticResource ChipButtonStyle}">
+            <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+        </Style>
+
+        <!-- Journal personnel -->
+        <Style x:Key="JournalCalendarCardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+            <Setter Property="Width" Value="300"/>
+            <Setter Property="Padding" Value="16"/>
+            <Setter Property="Margin" Value="0,0,20,0"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+        </Style>
+        <Style x:Key="JournalPageCardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}">
+            <Setter Property="Padding" Value="28"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Width" Value="920"/>
+            <Setter Property="MaxHeight" Value="780"/>
+        </Style>
+        <Style x:Key="JournalTitleBoxStyle" TargetType="TextBox">
+            <Setter Property="FontSize" Value="20"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="BorderBrush" Value="{StaticResource AppBorderBrush}"/>
+            <Setter Property="Padding" Value="0,6"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="JournalBodyBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="{StaticResource Surface2Brush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="FontSize" Value="14.5"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="VerticalContentAlignment" Value="Top"/>
+            <Setter Property="Padding" Value="12,10"/>
+            <Setter Property="Margin" Value="0,0,0,14"/>
+            <Setter Property="MinHeight" Value="380"/>
+        </Style>
+        <Style x:Key="JournalPhotoFrameStyleA" TargetType="Border"/>
+        <Style x:Key="JournalPhotoFrameStyleB" TargetType="Border"/>
+    </UserControl.Resources>
+
+    <!-- StyleRoot carries the redesigned section's dictionary in the Nouveau style (see ApplyAppStyle). -->
+    <Border x:Name="StyleRoot" Style="{DynamicResource JournauxRootStyle}">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -14,27 +150,28 @@
         </Grid.RowDefinitions>
 
         <!-- Each journal type has its own philosophy/UI per the spec - this switches between them -->
-        <Border Grid.Row="0" HorizontalAlignment="Left" Margin="0,0,0,16" Background="{StaticResource Surface1Brush}"
-                BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1" CornerRadius="12" Padding="4">
+        <Border Grid.Row="0" Style="{DynamicResource JournalTabStripStyle}">
             <StackPanel Orientation="Horizontal">
                 <ToggleButton x:Name="PersonalJournalTab" Content="Journal personnel" Tag="Personal" IsChecked="True"
-                              Style="{StaticResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
+                              Style="{DynamicResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
                 <ToggleButton x:Name="RecipesJournalTab" Content="Journal de recettes" Tag="Recipes"
-                              Style="{StaticResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
+                              Style="{DynamicResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
                 <ToggleButton x:Name="NotesJournalTab" Content="Notes" Tag="Notes"
-                              Style="{StaticResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
+                              Style="{DynamicResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
                 <ToggleButton x:Name="PoetryJournalTab" Content="Recueil de poésie" Tag="Poetry"
-                              Style="{StaticResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
+                              Style="{DynamicResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
                 <ToggleButton x:Name="ArtisticJournalTab" Content="Archive artistique" Tag="Artistic"
-                              Style="{StaticResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
+                              Style="{DynamicResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
                 <ToggleButton x:Name="ReferencesJournalTab" Content="Références" Tag="References"
-                              Style="{StaticResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
+                              Style="{DynamicResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
             </StackPanel>
         </Border>
 
         <Grid Grid.Row="1">
             <!-- Journal personnel: a calendar (chips mark days with an entry) + a book you page through,
-                 one page per entry, in chronological order - opens on today so you can write immediately -->
+                 one page per entry, in chronological order - opens on today so you can write immediately.
+                 Nouveau: the same controls laid out as an open notebook (month on the left page, the day on ruled
+                 paper on the right), plus the month's count and « il y a un an ». -->
             <Grid x:Name="PersonalJournalRoot">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -42,33 +179,62 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Calendar card: month header + prev/next + a compact 7-day grid, "＋ Aujourd'hui" pinned bottom -->
-                <Border Grid.Column="0" Width="300" Style="{StaticResource CardBorderStyle}" Padding="16" Margin="0,0,20,0" VerticalAlignment="Stretch">
+                <Border Grid.Column="0" Style="{DynamicResource JournalCalendarCardStyle}">
                     <DockPanel LastChildFill="True">
                         <!-- Month header + prev/next (top) -->
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-                            <TextBlock x:Name="MonthHeader" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextBrush}"
-                                       VerticalAlignment="Center"/>
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button Content="‹" Style="{StaticResource SecondaryButtonStyle}" Width="26" Height="26" Padding="0"
+                            <TextBlock x:Name="MonthHeader" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"
+                                       VerticalAlignment="Center" Style="{DynamicResource ClassiqueOnly}"/>
+                            <TextBlock x:Name="MonthHeaderNew" Style="{DynamicResource NouveauOnly}" VerticalAlignment="Center"
+                                       FontFamily="{DynamicResource Rd.Font.Display}" FontSize="26" Foreground="{DynamicResource Rd.Ink}">
+                                <Run x:Name="MonthHeaderNewMonth"/><Run Text=" "/><Run x:Name="MonthHeaderNewYear" Foreground="{DynamicResource Rd.InkFaint}"/>
+                            </TextBlock>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="‹" Style="{DynamicResource SecondaryButtonStyle}" Width="26" Height="26" Padding="0"
                                         Click="PreviousMonthButton_OnClick" Margin="0,0,4,0"/>
-                                <Button Content="›" Style="{StaticResource SecondaryButtonStyle}" Width="26" Height="26" Padding="0"
+                                <Button Content="›" Style="{DynamicResource SecondaryButtonStyle}" Width="26" Height="26" Padding="0"
                                         Click="NextMonthButton_OnClick"/>
                             </StackPanel>
                         </DockPanel>
 
                         <!-- Calendar fills the remaining space. The WPF Calendar already paints its own
-                             weekday header (L M M J V S D), so a manual one here was a duplicate row. -->
-                        <Calendar x:Name="EntryCalendar" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                                  SelectedDatesChanged="EntryCalendar_OnSelectedDatesChanged"
-                                  CalendarDayButtonStyle="{StaticResource EntryDayButtonStyle}"
-                                  Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextBrush}"/>
+                             weekday header (L M M J V S D), so a manual one here was a duplicate row.
+                             Classique: only row 0 has height. Nouveau (rows set in ApplyAppStyle): the calendar
+                             at its own height, the month's count under it, « il y a un an » at the page's foot. -->
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition x:Name="CalendarRow" Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition x:Name="CalendarFillerRow" Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Calendar Grid.Row="0" x:Name="EntryCalendar" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                      SelectedDatesChanged="EntryCalendar_OnSelectedDatesChanged"
+                                      CalendarDayButtonStyle="{DynamicResource EntryDayButtonStyle}"
+                                      Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}"/>
+                            <TextBlock Grid.Row="1" x:Name="JournalMonthStats" Style="{DynamicResource NouveauOnly}" Margin="0,14,0,0"
+                                       FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="13" Foreground="{DynamicResource Rd.InkMuted}"
+                                       TextWrapping="Wrap" LineHeight="20"/>
+                            <Grid Grid.Row="3" Style="{DynamicResource NouveauOnly}">
+                                <Border x:Name="JournalMemoryBox" Visibility="Collapsed" Margin="0,16,0,0" Padding="14" CornerRadius="8"
+                                        Background="{DynamicResource Rd.Tint}" Cursor="Hand" ToolTip="Ouvrir cette page"
+                                        MouseLeftButtonUp="JournalMemoryBox_OnMouseLeftButtonUp">
+                                    <TextBlock x:Name="JournalMemoryText" FontFamily="{DynamicResource Rd.Font.Display}" FontStyle="Italic"
+                                               FontSize="15" LineHeight="22" Foreground="{DynamicResource Rd.TintInk}" TextWrapping="Wrap"/>
+                                </Border>
+                            </Grid>
+                        </Grid>
                     </DockPanel>
                 </Border>
+                <!-- Nouveau: the fold between the two pages. -->
+                <Rectangle Grid.Column="0" Style="{DynamicResource NouveauOnly}" Width="18" HorizontalAlignment="Right"
+                           Fill="{DynamicResource Rd.PageFold}" IsHitTestVisible="False"/>
 
                 <!-- Entry page: title (underline) · date · body · tags (chips) · photos -->
-                <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="28" HorizontalAlignment="Left" VerticalAlignment="Top" Width="920" MaxHeight="780">
+                <Border Grid.Column="1" Style="{DynamicResource JournalPageCardStyle}">
                     <Grid>
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
@@ -76,58 +242,76 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <DockPanel Grid.Row="0">
+                        <!-- Nouveau: the notebook's red margin line, down the whole page. -->
+                        <Rectangle Grid.RowSpan="6" Style="{DynamicResource NouveauOnly}" Width="1" HorizontalAlignment="Left"
+                                   Margin="-22,-30,0,-30" Fill="{DynamicResource Rd.MarginLine}" IsHitTestVisible="False"/>
+
+                        <!-- Nouveau: the date as the page's title, the day's tags as chips beside it. -->
+                        <DockPanel Grid.Row="0" Style="{DynamicResource NouveauOnly}" Margin="0,0,0,8">
+                            <WrapPanel x:Name="EntryHeaderTagsPanel" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                            <TextBlock x:Name="PageDateHero" FontFamily="{DynamicResource Rd.Font.Display}" FontStyle="Italic"
+                                       FontSize="{DynamicResource Rd.Title.FontSize}" Foreground="{DynamicResource Rd.Ink}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+
+                        <DockPanel Grid.Row="1">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Content="‹" Click="PreviousEntryButton_OnClick" Width="30" Height="30"
-                                        Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextMutedBrush}" Cursor="Hand" FontSize="18"/>
-                                <Button Content="›" Click="NextEntryButton_OnClick" Width="30" Height="30"
-                                        Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextMutedBrush}" Cursor="Hand" FontSize="18"/>
-                                <Button x:Name="EntryObservationsButton" Content="✎ Observations" Style="{StaticResource MiniButtonStyle}"
+                                <Button Content="‹" Click="PreviousEntryButton_OnClick" Width="30" Height="30" ToolTip="Page précédente"
+                                        Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMutedBrush}" Cursor="Hand" FontSize="18"/>
+                                <Button Content="›" Click="NextEntryButton_OnClick" Width="30" Height="30" ToolTip="Page suivante"
+                                        Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMutedBrush}" Cursor="Hand" FontSize="18"/>
+                                <Button x:Name="EntryObservationsButton" Content="✎ Observations" Style="{DynamicResource MiniButtonStyle}"
                                         Click="EntryObservationsButton_OnClick" Margin="14,0,0,0" VerticalAlignment="Center"
                                         ToolTip="Ce que ce jour a représenté — et le lier à un projet artistique"/>
-                                <Button x:Name="DeleteEntryButton" Content="Supprimer cette entrée" Style="{StaticResource MiniButtonStyle}"
+                                <Button x:Name="DeleteEntryButton" Content="Supprimer cette entrée" Style="{DynamicResource MiniButtonStyle}"
                                         Click="DeleteEntryButton_OnClick" Margin="14,0,0,0" VerticalAlignment="Center"/>
-                                <Button x:Name="IntakeEntriesButton" Content="Importer…" Style="{StaticResource MiniButtonStyle}"
+                                <Button x:Name="IntakeEntriesButton" Content="Importer…" Style="{DynamicResource MiniButtonStyle}"
                                         Click="IntakeEntriesButton_OnClick" Margin="14,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </StackPanel>
                             <TextBox x:Name="EntryTitleInput" LostFocus="EntryTitleInput_OnLostFocus"
-                                     FontSize="20" FontWeight="Bold" Foreground="{StaticResource TextBrush}"
-                                     Background="Transparent" BorderThickness="0,0,0,1" BorderBrush="{StaticResource AppBorderBrush}"
-                                     Padding="0,6" VerticalAlignment="Center"/>
+                                     Style="{DynamicResource JournalTitleBoxStyle}"/>
                         </DockPanel>
 
-                        <TextBlock Grid.Row="1" x:Name="PageDateText" Foreground="{StaticResource TextMutedBrush}" FontSize="12" Margin="0,6,0,12"/>
+                        <TextBlock Grid.Row="2" x:Name="PageDateText" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,6,0,12"
+                                   Style="{DynamicResource ClassiqueOnly}"/>
 
-                        <TextBox Grid.Row="2" x:Name="EntryTextInput" TextWrapping="Wrap" AcceptsReturn="True"
-                                 Background="{StaticResource Surface2Brush}" BorderThickness="0" Foreground="{StaticResource TextBrush}" FontSize="14.5"
-                                 VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Padding="12,10" Margin="0,0,0,14" MinHeight="380" LostFocus="EntryTextInput_OnLostFocus"/>
+                        <TextBox Grid.Row="3" x:Name="EntryTextInput" TextWrapping="Wrap" AcceptsReturn="True"
+                                 Style="{DynamicResource JournalBodyBoxStyle}" LostFocus="EntryTextInput_OnLostFocus"/>
 
-                        <StackPanel Grid.Row="3" Margin="0,0,0,12">
-                            <TextBlock Text="Tags" Style="{StaticResource PanelSectionHeaderStyle}" Margin="0,0,0,8"/>
-                            <StackPanel x:Name="EntryTagsPanel"/>
+                        <StackPanel Grid.Row="4" Margin="0,0,0,12">
+                            <TextBlock Text="Tags" Style="{DynamicResource PanelSectionHeaderStyle}" Margin="0,0,0,8"/>
+                            <StackPanel x:Name="EntryTagsPanel" Style="{DynamicResource ClassiqueOnly}"/>
                             <Grid>
                                 <TextBox x:Name="EntryTagsInput" LostFocus="EntryTagsInput_OnLostFocus"
-                                         Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextBrush}"
+                                         Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}"
+                                         CaretBrush="{DynamicResource TextBrush}"
                                          FontSize="12.5" Padding="2,4" TextChanged="EntryTagsInput_OnTextChanged"/>
-                                <TextBlock x:Name="EntryTagsPlaceholder" Text="+ tag" Foreground="{StaticResource TextFaintBrush}"
+                                <TextBlock x:Name="EntryTagsPlaceholder" Text="+ tag" Foreground="{DynamicResource TextFaintBrush}"
                                            IsHitTestVisible="False" VerticalAlignment="Center" Margin="4,4,0,0"
                                            Visibility="Collapsed"/>
                             </Grid>
                         </StackPanel>
 
-                        <StackPanel Grid.Row="4">
-                            <TextBlock Text="PHOTOS" Style="{StaticResource PanelSectionHeaderStyle}" Margin="0,0,0,8"/>
+                        <StackPanel Grid.Row="5">
+                            <TextBlock Text="PHOTOS" Style="{DynamicResource PanelSectionHeaderStyle}" Margin="0,0,0,8"/>
                             <WrapPanel x:Name="EntryPhotosPanel" Margin="0,0,0,12"/>
-                            <Button x:Name="AddEntryPhotoButton" Content="+" Style="{StaticResource SecondaryButtonStyle}"
-                                    Click="AddEntryPhotoButton_OnClick" Width="48" Height="48" FontSize="24"
-                                    Padding="0" HorizontalAlignment="Left"/>
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="AddEntryPhotoButton" Content="+" Style="{DynamicResource SecondaryButtonStyle}"
+                                        Click="AddEntryPhotoButton_OnClick" Width="48" Height="48" FontSize="24"
+                                        Padding="0" HorizontalAlignment="Left" ToolTip="Ajouter une photo ou une vidéo"/>
+                                <TextBlock x:Name="EntryPhotosSummary" Style="{DynamicResource NouveauOnly}" Margin="14,0,0,0"
+                                           VerticalAlignment="Center" FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="13"
+                                           Foreground="{DynamicResource Rd.InkFaint}"/>
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
                 </Border>
             </Grid>
 
             <!-- Journal de recettes: a personal recipe book (sidebar list + one recipe "page" at a time),
-                 not a food-management system - filter by category chip, search, or ingredient text -->
+                 not a food-management system - filter by category chip, search, or ingredient text.
+                 Nouveau: the page reads as a cookbook (photo, ingredients to tick, numbered steps); the same form
+                 as in Classique opens behind « Modifier ». -->
             <Grid x:Name="RecipesRoot" Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="260"/>
@@ -135,16 +319,14 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Sidebar: search, category filter chips, recipe list, "new recipe" CTA pinned bottom -->
-                <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="16" Margin="0,0,20,0" VerticalAlignment="Stretch">
+                <Border Grid.Column="0" Style="{DynamicResource RecipeSidebarCardStyle}">
                     <DockPanel LastChildFill="False">
                         <!-- Search bar: input with overlaid in-box placeholder (visible only while empty) -->
                         <Grid DockPanel.Dock="Top">
-                            <TextBox x:Name="RecipeSearchInput" Background="{StaticResource Surface2Brush}"
-                                     Foreground="{StaticResource TextBrush}" FontSize="13" Padding="10,8,8,8" Height="36"
-                                     BorderThickness="0"
-                                     TextChanged="RecipeSearchInput_OnTextChanged" VerticalContentAlignment="Center"/>
+                            <TextBox x:Name="RecipeSearchInput" Style="{DynamicResource RecipeSearchBoxStyle}"
+                                     TextChanged="RecipeSearchInput_OnTextChanged"/>
                             <TextBlock x:Name="RecipeSearchPlaceholder" Text="Titre, ingrédient…" IsHitTestVisible="False"
-                                       Foreground="{StaticResource TextFaintBrush}" FontSize="13" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFaintBrush}" FontSize="13" VerticalAlignment="Center"
                                        Margin="11,0,0,0">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
@@ -164,67 +346,22 @@
 
                         <!-- Recipe list -->
                         <ListBox DockPanel.Dock="Top" x:Name="RecipeTitleList" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                 Background="Transparent" Foreground="{StaticResource TextBrush}" BorderThickness="0"
-                                 SelectionChanged="RecipeTitleList_OnSelectionChanged">
-                            <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem">
-                                    <Setter Property="Padding" Value="0"/>
-                                    <Setter Property="Margin" Value="0,0,0,6"/>
-                                    <Setter Property="BorderThickness" Value="0"/>
-                                    <Setter Property="HorizontalAlignment" Value="Stretch"/>
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="ListBoxItem">
-                                                <Border x:Name="ItemBg" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
-                                                    <ContentPresenter/>
-                                                </Border>
-                                                <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsSelected" Value="True">
-                                                        <Setter TargetName="ItemBg" Property="Background" Value="#2A3458"/>
-                                                    </Trigger>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="ItemBg" Property="Background" Value="#1FFFFFFF"/>
-                                                    </Trigger>
-                                                </ControlTemplate.Triggers>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
-                                </Style>
-                            </ListBox.ItemContainerStyle>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Padding="10,8" Margin="0,0,0,6" Cursor="Hand"
-                                            Background="Transparent" BorderThickness="0" CornerRadius="8">
-                                        <Grid>
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto"/>
-                                                <RowDefinition Height="Auto"/>
-                                            </Grid.RowDefinitions>
-                                            <TextBlock Grid.Row="0" Text="{Binding Title}" Foreground="{StaticResource TextBrush}"
-                                                       FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                            <TextBlock Grid.Row="1" Margin="0,2,0,0" Foreground="{StaticResource TextMutedBrush}">
-                                                <TextBlock.Text>
-                                                    <MultiBinding Converter="{StaticResource RecipeSubtitleConverter}">
-                                                        <Binding Path="Category"/>
-                                                        <Binding Path="Ingredients"/>
-                                                    </MultiBinding>
-                                                </TextBlock.Text>
-                                            </TextBlock>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                                 Background="Transparent" Foreground="{DynamicResource TextBrush}" BorderThickness="0"
+                                 ItemContainerStyle="{DynamicResource RecipeListItemContainerStyle}"
+                                 ItemTemplate="{DynamicResource RecipeListItemTemplate}"
+                                 SelectionChanged="RecipeTitleList_OnSelectionChanged"/>
 
                         <!-- "＋ Nouvelle recette" CTA pinned to the bottom -->
                         <Button DockPanel.Dock="Bottom" x:Name="NewRecipeButton" Content="＋ Nouvelle recette"
-                                Style="{StaticResource PrimaryButtonStyle}" Height="40" HorizontalAlignment="Stretch"
+                                Style="{DynamicResource NewRecipeButtonStyle}" HorizontalAlignment="Stretch"
                                 Margin="0,12,0,0" Click="NewRecipeButton_OnClick"/>
+
                     </DockPanel>
                 </Border>
 
+                <Grid Grid.Column="1">
                 <!-- Recipe page: cover, title, category chip, ingredients, preparation -->
-                <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="24" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                <Border x:Name="RecipePageCard" Style="{DynamicResource RecipePageCardStyle}">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -244,11 +381,11 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="◀ Précédent" Style="{StaticResource SecondaryButtonStyle}" Click="PreviousRecipeButton_OnClick" HorizontalAlignment="Left"/>
+                            <Button Grid.Column="0" Content="◀ Précédent" Style="{DynamicResource SecondaryButtonStyle}" Click="PreviousRecipeButton_OnClick" HorizontalAlignment="Left"/>
                             <emoji:TextBlock Grid.Column="1" x:Name="RecipePageTitleText" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       Foreground="{StaticResource TextBrush}" FontWeight="Bold" FontSize="17" TextWrapping="Wrap" TextAlignment="Center"
+                                       Foreground="{DynamicResource TextBrush}" FontWeight="Bold" FontSize="17" TextWrapping="Wrap" TextAlignment="Center"
                                        Margin="16,0"/>
-                            <Button Grid.Column="2" Content="Suivant ▶" Style="{StaticResource SecondaryButtonStyle}" Click="NextRecipeButton_OnClick" HorizontalAlignment="Right"/>
+                            <Button Grid.Column="2" Content="Suivant ▶" Style="{DynamicResource SecondaryButtonStyle}" Click="NextRecipeButton_OnClick" HorizontalAlignment="Right"/>
                         </Grid>
 
                         <!-- Cover photo + choose/remove button -->
@@ -257,8 +394,8 @@
                                    Stretch="Uniform" HorizontalAlignment="Left" Visibility="Collapsed"
                                    Cursor="Hand" ToolTip="Ouvrir en grand" MouseLeftButtonUp="RecipeCoverImage_OnMouseLeftButtonUp"/>
                             <StackPanel Orientation="Horizontal">
-                                <Button Content="Choisir une photo…" Style="{StaticResource SecondaryButtonStyle}" Click="SetRecipeCoverButton_OnClick"/>
-                                <Button x:Name="RemoveRecipeCoverButton" Content="Retirer la photo" Style="{StaticResource MiniButtonStyle}" Click="RemoveRecipeCoverButton_OnClick"
+                                <Button Content="Choisir une photo…" Style="{DynamicResource SecondaryButtonStyle}" Click="SetRecipeCoverButton_OnClick"/>
+                                <Button x:Name="RemoveRecipeCoverButton" Content="Retirer la photo" Style="{DynamicResource MiniButtonStyle}" Click="RemoveRecipeCoverButton_OnClick"
                                         Margin="12,0,0,0" Visibility="Collapsed"/>
                             </StackPanel>
                         </StackPanel>
@@ -271,28 +408,28 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Titre" Style="{StaticResource FieldLabelStyle}"/>
+                                <TextBlock Text="Titre" Style="{DynamicResource FieldLabelStyle}"/>
                                 <TextBox x:Name="RecipeTitleInput" LostFocus="RecipeField_OnLostFocus"
-                                         FontSize="14" Foreground="{StaticResource TextBrush}"
-                                         Background="{StaticResource Surface2Brush}"
-                                         BorderThickness="1" BorderBrush="{StaticResource AppBorderBrush}"
+                                         FontSize="14" Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}"
+                                         Background="{DynamicResource Surface2Brush}"
+                                         BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}"
                                          Padding="8,6"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Margin="37,0,0,0">
-                                <TextBlock Text="Catégorie" Style="{StaticResource FieldLabelStyle}"/>
+                                <TextBlock Text="Catégorie" Style="{DynamicResource FieldLabelStyle}"/>
                                 <TextBox x:Name="RecipeCategoryInput" LostFocus="RecipeField_OnLostFocus"
-                                         Foreground="{StaticResource TextBrush}"
-                                         Background="{StaticResource Surface2Brush}"
-                                         BorderThickness="1" BorderBrush="{StaticResource AppBorderBrush}"
+                                         Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}"
+                                         Background="{DynamicResource Surface2Brush}"
+                                         BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}"
                                          Padding="8,6"/>
                             </StackPanel>
                             <!-- Portions the recipe gives as written: the phone's shopping list scales from it. -->
                             <StackPanel Grid.Column="2" Margin="37,0,0,0" HorizontalAlignment="Left" Width="90">
-                                <TextBlock Text="Portions" Style="{StaticResource FieldLabelStyle}"/>
+                                <TextBlock Text="Portions" Style="{DynamicResource FieldLabelStyle}"/>
                                 <TextBox x:Name="RecipeServingsInput" LostFocus="RecipeField_OnLostFocus"
-                                         Foreground="{StaticResource TextBrush}"
-                                         Background="{StaticResource Surface2Brush}"
-                                         BorderThickness="1" BorderBrush="{StaticResource AppBorderBrush}"
+                                         Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}"
+                                         Background="{DynamicResource Surface2Brush}"
+                                         BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}"
                                          Padding="8,6"
                                          ToolTip="Nombre de portions que donne la recette (une personne, un repas)"/>
                             </StackPanel>
@@ -300,42 +437,176 @@
 
                         <!-- Ingrédients: tall field, stretches to fill the card (mockup proportion) -->
                         <DockPanel Grid.Row="3" Margin="0,0,0,14" LastChildFill="True">
-                            <TextBlock DockPanel.Dock="Top" Text="Ingrédients" Style="{StaticResource FieldLabelStyle}"/>
-                            <TextBox x:Name="RecipeIngredientsInput" Style="{StaticResource DarkTextBoxStyle}" TextWrapping="Wrap" AcceptsReturn="True"
+                            <TextBlock DockPanel.Dock="Top" Text="Ingrédients" Style="{DynamicResource FieldLabelStyle}"/>
+                            <TextBox x:Name="RecipeIngredientsInput" Style="{DynamicResource DarkTextBoxStyle}" TextWrapping="Wrap" AcceptsReturn="True"
                                      VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MinHeight="80"
                                      LostFocus="RecipeField_OnLostFocus"/>
                         </DockPanel>
 
                         <!-- Préparation: tall field, stretches to fill the card -->
                         <DockPanel Grid.Row="4" Margin="0,0,0,14" LastChildFill="True">
-                            <TextBlock DockPanel.Dock="Top" Text="Préparation" Style="{StaticResource FieldLabelStyle}"/>
-                            <TextBox x:Name="RecipeInstructionsInput" Style="{StaticResource DarkTextBoxStyle}" TextWrapping="Wrap" AcceptsReturn="True"
+                            <TextBlock DockPanel.Dock="Top" Text="Préparation" Style="{DynamicResource FieldLabelStyle}"/>
+                            <TextBox x:Name="RecipeInstructionsInput" Style="{DynamicResource DarkTextBoxStyle}" TextWrapping="Wrap" AcceptsReturn="True"
                                      VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" MinHeight="100"
                                      LostFocus="RecipeField_OnLostFocus"/>
                         </DockPanel>
 
                         <!-- Notes personnelles -->
                         <StackPanel Grid.Row="5" Margin="0,0,0,14">
-                            <TextBlock Text="Notes personnelles" Style="{StaticResource FieldLabelStyle}"/>
-                            <TextBox x:Name="RecipeNotesInput" Style="{StaticResource DarkTextBoxStyle}" Height="60" TextWrapping="Wrap" AcceptsReturn="True"
+                            <TextBlock Text="Notes personnelles" Style="{DynamicResource FieldLabelStyle}"/>
+                            <TextBox x:Name="RecipeNotesInput" Style="{DynamicResource DarkTextBoxStyle}" Height="60" TextWrapping="Wrap" AcceptsReturn="True"
                                      VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
                                      LostFocus="RecipeField_OnLostFocus"/>
                         </StackPanel>
 
                         <!-- Tags -->
                         <StackPanel Grid.Row="6" Margin="0,0,0,14">
-                            <TextBlock Text="Tags (séparés par des virgules)" Style="{StaticResource FieldLabelStyle}"/>
-                            <TextBox x:Name="RecipeTagsInput" Style="{StaticResource DarkTextBoxStyle}" LostFocus="RecipeField_OnLostFocus"/>
+                            <TextBlock Text="Tags (séparés par des virgules)" Style="{DynamicResource FieldLabelStyle}"/>
+                            <TextBox x:Name="RecipeTagsInput" Style="{DynamicResource DarkTextBoxStyle}" LostFocus="RecipeField_OnLostFocus"/>
                         </StackPanel>
 
-                        <!-- Delete -->
+                        <!-- Delete (Nouveau: « Terminé » first, back to the cookbook page) -->
                         <StackPanel Grid.Row="7" Orientation="Horizontal" HorizontalAlignment="Left">
-                            <Button x:Name="RecipeObservationsButton" Content="✎ Observations" Style="{StaticResource MiniButtonStyle}"
+                            <Border Style="{DynamicResource NouveauOnly}" Margin="0,0,16,0">
+                                <Button x:Name="RecipeDoneButton" Content="✓ Terminé" Style="{DynamicResource PrimaryButtonStyle}"
+                                        Click="RecipeDoneButton_OnClick" ToolTip="Enregistrer et revenir à la page de la recette"/>
+                            </Border>
+                            <Button x:Name="RecipeObservationsButton" Content="✎ Observations" Style="{DynamicResource MiniButtonStyle}"
                                     Click="RecipeObservationsButton_OnClick" Margin="0,0,8,0"/>
-                            <Button x:Name="DeleteRecipeButton" Content="Supprimer la recette" Style="{StaticResource MiniButtonStyle}" Click="DeleteRecipeButton_OnClick"/>
+                            <Button x:Name="DeleteRecipeButton" Content="Supprimer la recette" Style="{DynamicResource MiniButtonStyle}" Click="DeleteRecipeButton_OnClick"/>
                         </StackPanel>
                     </Grid>
                 </Border>
+
+                <!-- Nouveau only: the recipe as a cookbook page. The photo large with the title on it, then the
+                     ingredients (to tick while cooking, not saved) beside the numbered steps. Shown instead of the
+                     form above until « Modifier » (see UpdateRecipeMode); filled by RenderRecipeReadPage. -->
+                <Grid x:Name="RecipeReadPage" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="230"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" ClipToBounds="True">
+                        <Border Background="{DynamicResource Rd.Hero}"/>
+                        <Image x:Name="RecipeHeroImage" Stretch="UniformToFill" Cursor="Hand" ToolTip="Ouvrir en grand"
+                               MouseLeftButtonUp="RecipeCoverImage_OnMouseLeftButtonUp"/>
+                        <Border Background="{DynamicResource Rd.HeroOverlay}" IsHitTestVisible="False"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,20,24,0">
+                            <Button Content="‹" Style="{DynamicResource Rd.HeroIconButton}" Click="PreviousRecipeButton_OnClick"
+                                    ToolTip="Recette précédente" Margin="0,0,8,0"/>
+                            <Button Content="›" Style="{DynamicResource Rd.HeroIconButton}" Click="NextRecipeButton_OnClick"
+                                    ToolTip="Recette suivante" Margin="0,0,16,0"/>
+                            <Button Content="{Binding Content, ElementName=RecipeObservationsButton}"
+                                    IsEnabled="{Binding IsEnabled, ElementName=RecipeObservationsButton}"
+                                    Style="{DynamicResource Rd.HeroButton}" Click="RecipeObservationsButton_OnClick"/>
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Bottom" Margin="40,0,40,24" IsHitTestVisible="False">
+                            <TextBlock x:Name="RecipeHeroKicker" FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="13"
+                                       Foreground="{DynamicResource Rd.HeroKickerInk}" Margin="0,0,0,6"/>
+                            <emoji:TextBlock x:Name="RecipeHeroTitle" FontFamily="{DynamicResource Rd.Font.Display}"
+                                             FontSize="{DynamicResource Rd.Title.FontSize}" Foreground="{DynamicResource Rd.HeroInk}"
+                                             TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <Grid Margin="40,26,40,26">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="300"/>
+                                <ColumnDefinition Width="40"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <DockPanel Margin="0,0,0,10" MinHeight="34">
+                                    <Border x:Name="RecipeServingsPill" DockPanel.Dock="Right" Background="{DynamicResource Rd.Tint}"
+                                            CornerRadius="{DynamicResource Rd.Radius.Pill}" Padding="12,5" VerticalAlignment="Center"
+                                            ToolTip="Portions que donne la recette">
+                                        <TextBlock x:Name="RecipeServingsText" FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="14"
+                                                   FontWeight="SemiBold" Foreground="{DynamicResource Rd.Ink}"/>
+                                    </Border>
+                                    <TextBlock Text="Ingrédients" Style="{DynamicResource Rd.Heading}"/>
+                                </DockPanel>
+                                <ItemsControl x:Name="RecipeIngredientList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type views:RecipeIngredientLine}">
+                                            <Grid x:Name="Row">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="30"/>
+                                                    <ColumnDefinition Width="Auto" MinWidth="74"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox x:Name="Check" Grid.Column="0" Style="{DynamicResource Rd.CheckBox}" VerticalAlignment="Center"
+                                                          ToolTip="Cocher pendant la préparation (non enregistré)"/>
+                                                <TextBlock x:Name="Qty" Grid.Column="1" Text="{Binding Quantity}" Margin="0,7,10,7"
+                                                           FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="{DynamicResource Rd.Body.FontSize}"
+                                                           FontWeight="SemiBold" Foreground="{DynamicResource Rd.AccentText}"/>
+                                                <TextBlock x:Name="Name" Grid.Column="2" Text="{Binding Name}" Margin="0,7,0,7" Style="{DynamicResource Rd.Body}"/>
+                                                <Rectangle Grid.ColumnSpan="3" Height="1" VerticalAlignment="Bottom" Stroke="{DynamicResource Rd.LineDashed}"
+                                                           StrokeThickness="1" StrokeDashArray="4 3" SnapsToDevicePixels="True"/>
+                                            </Grid>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                                                    <Setter TargetName="Check" Property="Visibility" Value="Hidden"/>
+                                                    <Setter TargetName="Qty" Property="Visibility" Value="Collapsed"/>
+                                                    <Setter TargetName="Name" Property="Grid.Column" Value="0"/>
+                                                    <Setter TargetName="Name" Property="Grid.ColumnSpan" Value="3"/>
+                                                    <Setter TargetName="Name" Property="FontWeight" Value="SemiBold"/>
+                                                    <Setter TargetName="Name" Property="Margin" Value="0,14,0,4"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsChecked, ElementName=Check}" Value="True">
+                                                    <Setter TargetName="Qty" Property="Opacity" Value="0.45"/>
+                                                    <Setter TargetName="Name" Property="Opacity" Value="0.45"/>
+                                                    <Setter TargetName="Name" Property="TextDecorations" Value="Strikethrough"/>
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="RecipeIngredientsEmpty" Text="Pas encore d'ingrédients." Style="{DynamicResource Rd.Meta}"
+                                           Margin="0,6,0,0" Visibility="Collapsed"/>
+
+                                <StackPanel x:Name="RecipeReadNotesPanel" Margin="0,24,0,0" Visibility="Collapsed">
+                                    <TextBlock Text="Notes" Style="{DynamicResource Rd.Heading}" FontSize="17" Margin="0,0,0,8"/>
+                                    <TextBlock x:Name="RecipeReadNotesText" Style="{DynamicResource Rd.Body}" FontStyle="Italic" LineHeight="23"
+                                               Foreground="{DynamicResource Rd.InkSoft}"/>
+                                </StackPanel>
+                                <WrapPanel x:Name="RecipeReadTagsPanel" Margin="0,18,0,0"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <DockPanel Margin="0,0,0,16" MinHeight="34">
+                                    <Button x:Name="RecipeEditButton" DockPanel.Dock="Right" Content="Modifier la recette"
+                                            Style="{DynamicResource Rd.PrimaryButton}" Click="RecipeEditButton_OnClick"
+                                            ToolTip="Titre, photo, catégorie, portions, ingrédients, préparation, notes, tags — ou la supprimer"/>
+                                    <TextBlock Text="Préparation" Style="{DynamicResource Rd.Heading}"/>
+                                </DockPanel>
+                                <ItemsControl x:Name="RecipeStepList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type views:RecipeStepLine}">
+                                            <Grid Margin="0,0,0,16">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="30"/>
+                                                    <ColumnDefinition Width="16"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="30" Height="30" CornerRadius="15" Background="{DynamicResource Rd.Tint}" VerticalAlignment="Top">
+                                                    <TextBlock Text="{Binding Number}" FontFamily="{DynamicResource Rd.Font.Display}" FontSize="16"
+                                                               Foreground="{DynamicResource Rd.AccentText}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <TextBlock Grid.Column="2" Text="{Binding Text}" Style="{DynamicResource Rd.Body}" LineHeight="23" Margin="0,3,0,0"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="RecipeStepsEmpty" Text="Pas encore de préparation." Style="{DynamicResource Rd.Meta}"
+                                           Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Grid>
+                    </ScrollViewer>
+                </Grid>
+                </Grid>
             </Grid>
 
             <!-- Recueil de poésie: a notebook, not a canvas - poems optionally grouped into recueils -->
@@ -880,4 +1151,5 @@
             </Border>
         </Grid>
     </Grid>
+    </Border>
 </UserControl>
