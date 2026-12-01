@@ -29,6 +29,21 @@ public sealed class MediaStorage
         return Path.Combine("media", "covers", fileName);
     }
 
+    // Photo archive bytes prepared in memory (folder import): stored like ImportArchivePhoto, nothing else on disk.
+    public string ImportArchiveFromBytes(byte[] data, string extension)
+    {
+        var relative = Path.Combine("media", "archive", $"{Guid.NewGuid():N}{extension}");
+        if (AppPaths.InSlot)
+        {
+            WriteBytes(relative, data);
+            return relative;
+        }
+        var full = Path.Combine(AppContext.BaseDirectory, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllBytes(full, data);
+        return relative;
+    }
+
     // Canvas images live in their own media subfolder per the spec's proposed folder layout.
     public string ImportArtwork(string sourceFilePath) => Import(sourceFilePath, "artwork");
 
