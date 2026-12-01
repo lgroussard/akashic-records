@@ -87,18 +87,18 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    // « Style de l'app » = Nouveau: the « Marché » look (ShoppingNew.kt), same state and actions.
+    val newLook = com.akashicrecords.style.isNewLook()
     if (picking) {
-        RecipePicker(
-            recipes,
-            onBack = { picking = false },
-            onAdd = { chosen ->
-                scope.launch {
-                    withContext(Dispatchers.IO) { chosen.forEach { (recipe, factor) -> addRecipeToList(db, recipe, factor) } }
-                    reload()
-                    picking = false
-                }
-            },
-        )
+        val onAddChosen: (List<Pair<Recipe, Double>>) -> Unit = { chosen ->
+            scope.launch {
+                withContext(Dispatchers.IO) { chosen.forEach { (recipe, factor) -> addRecipeToList(db, recipe, factor) } }
+                reload()
+                picking = false
+            }
+        }
+        if (newLook) RecipePickerNew(recipes, onBack = { picking = false }, onAdd = onAddChosen)
+        else RecipePicker(recipes, onBack = { picking = false }, onAdd = onAddChosen)
         return
     }
 
@@ -125,7 +125,25 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    fun removeDone() {
+        scope.launch {
+            withContext(Dispatchers.IO) { db.shoppingItemDao().deleteDone() }
+            reload()
+        }
+    }
+
+    if (newLook) ShoppingListNew(
+        todo = todo,
+        done = done,
+        manual = manual,
+        onManual = { manual = it },
+        onAddManual = ::addManual,
+        onToggle = ::toggle,
+        onPick = { picking = true },
+        onBack = onBack,
+        onRemoveDone = ::removeDone,
+        onClear = { confirmClear = true },
+    ) else Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Recettes") }
             Spacer(Modifier.weight(1f))
@@ -270,7 +288,7 @@ private fun RecipePicker(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (List
     }
 }
 
-private fun factorText(f: Double): String {
+internal fun factorText(f: Double): String {
     val r = (f * 100).roundToInt() / 100.0
     return if (r == r.toInt().toDouble()) r.toInt().toString() else r.toString().replace('.', ',')
 }

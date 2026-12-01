@@ -142,6 +142,14 @@ class ConfigStore(context: Context) {
         const val APP_THEME_DARK = "Dark"
         fun appTheme(context: Context): String = devicePrefs(context).getString(APP_THEME, null) ?: APP_THEME_SYSTEM
         fun saveAppTheme(context: Context, theme: String) = devicePrefs(context).edit().putString(APP_THEME, theme).apply()
+
+        // Phone only: the calendar (Nouveau) left on « Semaine » (default) or « Mois », reopened as it was left. Never
+        // synced; in the phone's own settings, as the app style.
+        const val CALENDAR_VIEW = "CalendarView"
+        const val CALENDAR_VIEW_WEEK = "Week"
+        const val CALENDAR_VIEW_MONTH = "Month"
+        fun calendarView(context: Context): String = devicePrefs(context).getString(CALENDAR_VIEW, null) ?: CALENDAR_VIEW_WEEK
+        fun saveCalendarView(context: Context, view: String) = devicePrefs(context).edit().putString(CALENDAR_VIEW, view).apply()
     }
 
     private fun putString(key: String, value: String?) {

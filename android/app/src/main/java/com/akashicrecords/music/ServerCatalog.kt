@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.akashicrecords.Palette
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.MusicTrack
 import com.akashicrecords.sync.FileSync
@@ -209,7 +208,7 @@ internal fun ServerCatalogPanel(db: AkashicDatabase, folder: String) {
                 else -> "${items.count { it.onPhone }} titre(s) gardé(s) sur ce téléphone, ${items.size} au catalogue. Les autres se lisent depuis le serveur."
             },
             fontSize = 12.sp,
-            color = Palette.TextMuted,
+            color = MusicInk.textMuted,
         )
         OutlinedTextField(search, { search = it }, placeholder = { Text("Titre, artiste, album") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -219,7 +218,7 @@ internal fun ServerCatalogPanel(db: AkashicDatabase, folder: String) {
         }
         if (moods.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                Text("Ambiances gardées :", fontSize = 11.sp, color = Palette.TextMuted)
+                Text("Ambiances gardées :", fontSize = 11.sp, color = MusicInk.textMuted)
                 moods.forEach { m ->
                     Spacer(Modifier.width(6.dp))
                     val kept = m.id in keptMoods
@@ -254,13 +253,13 @@ internal fun ServerCatalogPanel(db: AkashicDatabase, folder: String) {
                             Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(t.track.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (t.track.Artist.isNotBlank()) Text(t.track.Artist, fontSize = 11.sp, color = Palette.TextMuted, maxLines = 1)
+                                    if (t.track.Artist.isNotBlank()) Text(t.track.Artist, fontSize = 11.sp, color = MusicInk.textMuted, maxLines = 1)
                                 }
                                 when {
                                     t.onPhone -> TextButton(onClick = { forget(listOf(t)) }) { Text("Retirer") }
                                     t.wanted -> TextButton(onClick = { forget(listOf(t)) }) { Text("En attente ✕") }
                                     t.onServer -> TextButton(onClick = { keep(listOf(t)) }) { Text("Garder") }
-                                    else -> Text("pas encore sur le serveur", fontSize = 11.sp, color = Palette.TextFaint)
+                                    else -> Text("pas encore sur le serveur", fontSize = 11.sp, color = MusicInk.textFaint)
                                 }
                             }
                         }

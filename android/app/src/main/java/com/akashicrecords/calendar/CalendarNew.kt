@@ -29,6 +29,7 @@ import com.akashicrecords.SwipeInList
 import com.akashicrecords.SwipePages
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.CalendarEventLink
+import com.akashicrecords.data.ConfigStore
 import com.akashicrecords.data.Ticket
 import com.akashicrecords.style.*
 import com.akashicrecords.tickets.AttachTicketsSheet
@@ -47,8 +48,9 @@ import java.util.Locale
 
 // The calendar in the new look (« Style de l'app » = Nouveau; Classique = CalendarScreen.kt): the selected day as
 // the title, a strip of the week's days (swipe for the next/previous week), the day as a timeline of tinted cards,
-// then « Prochainement ». Same features as the classic screen: the month grid (tap the title or the month line;
-// swipe through months; dots per day), « Aujourd'hui », the Billets list, a day's own tickets, links made on the
+// then « Prochainement ». « Semaine | Mois » under the title (kept per phone) swaps the strip for the full month
+// grid; the arrows move by a week or a month. Same features as the classic screen: the month grid (swipe through
+// months; dots per day), « Aujourd'hui », the Billets list, a day's own tickets, links made on the
 // PC, an item's tickets, tapping an item edits it, add an event / a birthday / a ticket. The add field and its
 // menu sit in a bar at the foot of the screen, below the list (never over it); what is typed there becomes the
 // new event's title.
@@ -71,7 +73,12 @@ internal fun CalendarSectionNew(
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(openDate ?: LocalDate.now()) }
     var month by remember { mutableStateOf(YearMonth.from(selected)) }
-    var showMonth by remember { mutableStateOf(false) }
+    // « Semaine | Mois », kept per phone: the calendar reopens as it was left.
+    var showMonth by remember { mutableStateOf(ConfigStore.calendarView(context) == ConfigStore.CALENDAR_VIEW_MONTH) }
+    fun setMonthView(on: Boolean) {
+        showMonth = on
+        ConfigStore.saveCalendarView(context, if (on) ConfigStore.CALENDAR_VIEW_MONTH else ConfigStore.CALENDAR_VIEW_WEEK)
+    }
     var dayItems by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
     var upcoming by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
     var version by remember { mutableStateOf(0) }
@@ -130,6 +137,11 @@ internal fun CalendarSectionNew(
         selected = d
         month = YearMonth.from(d)
     }
+    /** The month before/after: the selection follows, on the same day of the month where it exists. */
+    fun moveMonth(by: Long) {
+        val m = month.plusMonths(by)
+        select(m.atDay(selected.dayOfMonth.coerceAtMost(m.lengthOfMonth())))
+    }
     fun addEvent() {
         editing = Editing.Event(null, selected, draft.trim())
         draft = ""
@@ -149,26 +161,38 @@ internal fun CalendarSectionNew(
                         SectionTitle(
                             selected.format(DAY_TITLE).replaceFirstChar { it.uppercase() },
                             Modifier.weight(1f),
-                            onClick = { showMonth = !showMonth },
                         )
                         // All the tickets, coming up and past.
                         TextAction("Billets", onOpenTickets, size = s.base.chipText)
                     }
+                    // « Semaine | Mois », always in sight; the arrows move by a week or a month, the text says which.
                     Row(
-                        Modifier.fillMaxWidth().padding(start = s.base.gutter - g, end = s.base.gutter - g, bottom = g),
+                        Modifier.fillMaxWidth().padding(start = s.base.gutter, end = s.base.gutter - g, top = g / 2, bottom = g / 2),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextAction(
-                            selected.format(MONTH_TITLE).replaceFirstChar { it.uppercase() } + if (showMonth) "  ▴" else "  ▾",
-                            { showMonth = !showMonth }, color = s.inkSoft, size = s.base.chipText,
-                        )
+                        ViewSwitch(showMonth) { setMonthView(it) }
                         Spacer(Modifier.weight(1f))
-                        if (selected != LocalDate.now()) TextAction("Aujourd'hui", { select(LocalDate.now()) }, size = s.base.chipText)
-                        TextAction("‹", { select(selected.minusWeeks(1)) }, color = s.inkSoft)
-                        TextAction("›", { select(selected.plusWeeks(1)) }, color = s.inkSoft)
+                        Text(
+                            if (showMonth) month.format(MONTH_TITLE).replaceFirstChar { it.uppercase() } else weekRange(selected),
+                            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, fontWeight = FontWeight.SemiBold, color = s.inkSoft),
+                            maxLines = 1,
+                        )
+                        TextAction("‹", { if (showMonth) moveMonth(-1) else select(selected.minusWeeks(1)) }, color = s.inkSoft)
+                        TextAction("›", { if (showMonth) moveMonth(1) else select(selected.plusWeeks(1)) }, color = s.inkSoft)
+                    }
+                    // « ↩ Aujourd'hui » only away from today.
+                    val today = LocalDate.now()
+                    if (selected != today || month != YearMonth.from(today)) {
+                        Row(Modifier.fillMaxWidth().padding(end = s.base.gutter - g), horizontalArrangement = Arrangement.End) {
+                            TextAction("↩ Aujourd'hui", { select(today) }, size = s.base.chipText)
+                        }
+                    } else {
+                        Spacer(Modifier.height(g))
                     }
                     if (showMonth) {
-                        MonthPanel(db, month, selected, version, onMonth = { month = it }) { select(it); showMonth = false }
+                        MonthPanel(db, month, selected, version, onMonth = { m ->
+                            if (m != month) select(m.atDay(selected.dayOfMonth.coerceAtMost(m.lengthOfMonth())))
+                        }) { select(it) }
                     } else {
                         WeekStrip(db, selected, version) { select(it) }
                     }
@@ -309,7 +333,38 @@ private fun WeekStrip(db: AkashicDatabase, selected: LocalDate, version: Int, on
     }
 }
 
-/** The month grid (opened from the title): swipe for the neighbouring months, dots per day. */
+/** « Semaine | Mois »: a pill with two segments, the chosen one filled. */
+@Composable
+private fun ViewSwitch(month: Boolean, onMonth: (Boolean) -> Unit) {
+    val s = LocalSectionStyle.current
+    val g = s.base.grid
+    Row(Modifier.clip(s.pillShape).background(s.chip).padding(g / 2)) {
+        listOf("Semaine" to false, "Mois" to true).forEach { (label, isMonth) ->
+            val on = isMonth == month
+            Text(
+                label,
+                style = TextStyle(
+                    fontFamily = s.base.body, fontSize = s.base.chipText,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (on) s.onAccent else s.inkSoft,
+                ),
+                modifier = Modifier.clip(s.pillShape).background(if (on) s.accent else s.chip)
+                    .clickable { onMonth(isMonth) }
+                    .padding(horizontal = g * 1.5f, vertical = g * 0.75f),
+            )
+        }
+    }
+}
+
+private val SHORT_DAY = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
+
+/** « 30 nov. – 6 déc. »: the week of [d], Monday to Sunday. */
+private fun weekRange(d: LocalDate): String {
+    val start = mondayOf(d)
+    return start.format(SHORT_DAY) + " – " + start.plusDays(6).format(SHORT_DAY)
+}
+
+/** The full month grid (« Mois »): swipe for the neighbouring months, up to 3 dots per day, today circled. */
 @Composable
 private fun MonthPanel(
     db: AkashicDatabase,
@@ -323,15 +378,6 @@ private fun MonthPanel(
     val g = s.base.grid
     val origin = remember { YearMonth.now() }
     Column(Modifier.padding(horizontal = g * 2)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                month.format(MONTH_TITLE).replaceFirstChar { it.uppercase() },
-                style = TextStyle(fontFamily = s.base.body, fontSize = s.base.bodySize, fontWeight = FontWeight.SemiBold, color = s.ink),
-                modifier = Modifier.weight(1f).padding(start = g),
-            )
-            TextAction("‹", { onMonth(month.minusMonths(1)) }, color = s.inkSoft)
-            TextAction("›", { onMonth(month.plusMonths(1)) }, color = s.inkSoft)
-        }
         SwipePages(
             count = MONTH_PAGES_NEW,
             page = MONTH_PAGES_NEW / 2 + ChronoUnit.MONTHS.between(origin, month).toInt(),
@@ -356,7 +402,7 @@ private fun MonthPanel(
                     Row {
                         for (dow in 0 until 7) {
                             val n = week * 7 + dow - offset + 1
-                            Box(Modifier.weight(1f).height(g * 5.5f).padding(2.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.weight(1f).height(g * 6).padding(g * 0.375f), contentAlignment = Alignment.Center) {
                                 if (n in 1..shown.lengthOfMonth()) {
                                     val d = shown.atDay(n)
                                     val on = d == selected
@@ -364,7 +410,7 @@ private fun MonthPanel(
                                     Column(
                                         Modifier.fillMaxSize().clip(shape)
                                             .background(if (on) s.accent else s.chip)
-                                            .then(if (d == today && !on) Modifier.border(s.base.outlineWidth, s.accentInk, shape) else Modifier)
+                                            .then(if (d == today) Modifier.border(s.base.outlineWidth * 1.5f, s.accentInk, shape) else Modifier)
                                             .clickable { onPick(d) },
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center,
@@ -390,7 +436,12 @@ private fun MonthPanel(
                 }
             }
         }
-        Spacer(Modifier.height(g))
+        Text(
+            "‹ glisser pour changer de mois ›",
+            Modifier.fillMaxWidth().padding(top = g / 2, bottom = g),
+            textAlign = TextAlign.Center,
+            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkFaint),
+        )
     }
 }
 
