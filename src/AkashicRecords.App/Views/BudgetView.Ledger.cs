@@ -106,11 +106,10 @@ public partial class BudgetView
         {
             var link = new TextBlock
             {
-                Text = $"{todo} à classer", FontSize = 13, FontWeight = FontWeights.SemiBold, Cursor = Cursors.Hand,
-                ToolTip = "Ouvrir les opérations pour les classer",
+                Text = $"{todo} à classer", FontSize = 13, FontWeight = FontWeights.SemiBold,
             };
             link.SetResourceReference(TextBlock.ForegroundProperty, "Rd.AccentText");
-            link.MouseLeftButtonUp += (_, _) => SubTab_OnClick(TransactionsTab, new RoutedEventArgs());
+            LinkToTransactions(link, "Ouvrir les opérations pour les classer");
             DockPanel.SetDock(link, Dock.Right);
             head.Children.Add(link);
         }
@@ -171,12 +170,20 @@ public partial class BudgetView
         {
             var more = Text($"Voir les {scoped.Count} opérations", 13, "Rd.AccentText");
             more.Margin = new Thickness(0, 12, 0, 0);
-            more.Cursor = Cursors.Hand;
-            more.MouseLeftButtonUp += (_, _) => SubTab_OnClick(TransactionsTab, new RoutedEventArgs());
+            LinkToTransactions(more, null);
             panel.Children.Add(more);
         }
         if (scoped.Count == 0) panel.Children.Add(Text("Aucune opération pour cette période.", 13, "Rd.InkFaint"));
         LedgerEntriesHost.Child = panel;
+
+        // Opens Transactions, unless that sub-tab is switched off on this device (the text then stays plain).
+        void LinkToTransactions(TextBlock text, string? tip)
+        {
+            if (TransactionsTab.Visibility != Visibility.Visible) return;
+            text.Cursor = Cursors.Hand;
+            if (tip is not null) text.ToolTip = tip;
+            text.MouseLeftButtonUp += (_, _) => SubTab_OnClick(TransactionsTab, new RoutedEventArgs());
+        }
     }
 
     // ------------------------------------------------------------------ envelopes
