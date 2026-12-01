@@ -78,6 +78,10 @@ public partial class MainWindow : Window
         _searchDebounce.Tick += SearchDebounce_OnTick;
 
         Loaded += (_, _) => SetupWindowsIntegration();
+
+        // « Thème » = Comme le système: the open redesigned screen follows Windows switching between light and dark.
+        Themes.RedesignTheme.WatchSystemTheme();
+        Themes.RedesignTheme.SystemThemeChanged += () => { if (SectionContent.Content is JournauxView journaux) journaux.ApplyAppStyle(); };
     }
 
     // Screenshot-mode ctor: opens the window headless (no tray/hotkey integration), so the

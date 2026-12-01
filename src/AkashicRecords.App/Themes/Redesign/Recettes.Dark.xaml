@@ -1,0 +1,50 @@
+<!-- RECETTES, colour tokens in DARK (« Thème » = Sombre). Same keys as Recettes.Light.xaml; layout in Recettes.xaml.
+     A kitchen at night: the paper's warm brown hue at ~9 % lightness, cards a few % lighter, text in the light paper's
+     off-white, the terracotta lifted until it reads on the dark (AA). Photos unchanged; lines and shadows toned down,
+     cards drawn with a faint border instead of a shadow. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="Rd.Page" Color="#FF1E1712"/>
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FF241C16"/>
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FF2C231C"/>
+    <SolidColorBrush x:Key="Rd.Field" Color="#FF2A211A"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FF4A3B2F"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#FF372B22"/>
+    <SolidColorBrush x:Key="Rd.LineDashed" Color="#FF44362B"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FFF6EDE1"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFE6D8C6"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FFAE9D8B"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF8E7D6C"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FFE8875A"/>
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF1E1410"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FFF29A6B"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FFE8875A"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#FF3A2C22"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FF47372A"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FFEBD7C2"/>
+    <SolidColorBrush x:Key="Rd.Selection" Color="#FF33281F"/>
+    <SolidColorBrush x:Key="Rd.Hover" Color="#12FFFFFF"/>
+    <SolidColorBrush x:Key="Rd.HeroInk" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.HeroKickerInk" Color="#D9FFFFFF"/>
+    <SolidColorBrush x:Key="Rd.HeroButtonBg" Color="#40FFFFFF"/>
+    <!-- Behind the hero when the recipe has no photo, and behind list thumbnails: the same terracotta, deeper. -->
+    <LinearGradientBrush x:Key="Rd.Hero" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#FFA86A42" Offset="0"/>
+        <GradientStop Color="#FF8A4428" Offset="0.45"/>
+        <GradientStop Color="#FF3E1E10" Offset="1"/>
+    </LinearGradientBrush>
+    <!-- Darkens the bottom of the photo so the white title stays readable on any picture. -->
+    <LinearGradientBrush x:Key="Rd.HeroOverlay" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#26000000" Offset="0"/>
+        <GradientStop Color="#00000000" Offset="0.35"/>
+        <GradientStop Color="#A6000000" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="Rd.ThumbFallback" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#FF3E3025" Offset="0"/>
+        <GradientStop Color="#FF54402F" Offset="1"/>
+    </LinearGradientBrush>
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="0" ShadowDepth="0" Opacity="0" Color="#FF000000"/>
+    <!-- Cards: a faint border instead of the shadow. -->
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#FF3A2E24"/>
+    <Thickness x:Key="Rd.Card.BorderThickness">1</Thickness>
+</ResourceDictionary>

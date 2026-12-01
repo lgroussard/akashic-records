@@ -168,7 +168,8 @@
     <!-- ===== Cards: radius 14, no border, soft shadow at most ===== -->
     <Style x:Key="Rd.Card" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource Rd.Surface}"/>
-        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Rd.CardLine}"/>
+        <Setter Property="BorderThickness" Value="{DynamicResource Rd.Card.BorderThickness}"/>
         <Setter Property="CornerRadius" Value="{DynamicResource Rd.Radius.Card}"/>
         <Setter Property="Effect" Value="{DynamicResource Rd.Shadow.Card}"/>
     </Style>
@@ -271,6 +272,49 @@
         <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
         <Setter Property="FontSize" Value="{DynamicResource Rd.Label.FontSize}"/>
         <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
+    </Style>
+
+    <!-- ===== Popups in the section's colours (light or dark) =====
+         Implicit styles: they reach a right-click menu once the section's dictionary is merged into the menu's own
+         resources (JournauxView does it when the menu opens; a popup does not see the screen's resources). -->
+    <Style TargetType="ContextMenu">
+        <Setter Property="Background" Value="{DynamicResource Rd.Surface}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Rd.Line}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="HasDropShadow" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                            CornerRadius="10" Padding="4" Margin="0,0,6,6" Effect="{DynamicResource Rd.Shadow.Card}">
+                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="Bg" Background="Transparent" CornerRadius="6" Padding="12,7,20,7">
+                        <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Rd.Tint}"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- ===== The app's classic keys, redefined for the redesigned sections ===== -->

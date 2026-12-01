@@ -337,10 +337,12 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     // on any other tab, StyleRoot holds nothing and the app's classic resources apply, as before.
 
     private bool IsNewStyle => Themes.RedesignTheme.IsNew(_config);
-    private Themes.RedesignTheme.Section? _appliedSection;
-    private readonly Dictionary<Themes.RedesignTheme.Section, ResourceDictionary> _themes = new();
+    private (Themes.RedesignTheme.Section Section, bool Dark)? _appliedTheme;
+    private ResourceDictionary? _appliedDictionary;
+    private readonly Dictionary<(Themes.RedesignTheme.Section, bool), ResourceDictionary> _themes = new();
 
-    /// <summary>The setting changed (Settings): restyles the open screen at once, nothing to reopen.</summary>
+    /// <summary>« Style de l'app » or « Thème » changed (Settings, or Windows' light/dark with « Comme le système »):
+    /// restyles the open screen at once, nothing to reopen.</summary>
     public void ApplyAppStyle()
     {
         ApplyStyleDictionary();
@@ -360,21 +362,62 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             "Personal" => Themes.RedesignTheme.Section.Journal,
             _ => null,
         };
-        if (section != _appliedSection)
+        // « Thème »: the section's light or dark colour set (README.md in Themes\Redesign).
+        (Themes.RedesignTheme.Section, bool)? theme = section is { } open ? (open, Themes.RedesignTheme.IsDark(_config)) : null;
+        if (theme != _appliedTheme)
         {
             StyleRoot.Resources.MergedDictionaries.Clear();
-            if (section is { } s)
+            _appliedDictionary = null;
+            if (theme is { } t)
             {
-                if (!_themes.TryGetValue(s, out var dictionary)) _themes[s] = dictionary = Themes.RedesignTheme.Create(s);
+                if (!_themes.TryGetValue(t, out var dictionary)) _themes[t] = dictionary = Themes.RedesignTheme.Create(t.Item1, t.Item2);
                 StyleRoot.Resources.MergedDictionaries.Add(dictionary);
+                _appliedDictionary = dictionary;
             }
-            _appliedSection = section;
+            _appliedTheme = theme;
         }
 
         // Journal: the calendar keeps its own height in Nouveau, so the month's count sits right under it.
         CalendarRow.Height = isNew ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         CalendarFillerRow.Height = isNew ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        RecolorCalendarDayTitles();
         UpdateRecipeMode();
+    }
+
+    // A right-click menu is a popup and does not see StyleRoot's resources: it gets the open section's dictionary
+    // (its implicit ContextMenu / MenuItem styles, in the current theme) each time it opens; none in Classique.
+    private void FollowSectionTheme(ContextMenu menu) => menu.Opened += (_, _) =>
+    {
+        menu.Resources.MergedDictionaries.Clear();
+        if (_appliedDictionary is not null) menu.Resources.MergedDictionaries.Add(_appliedDictionary);
+    };
+
+    // The native calendar paints its weekday initials (L M M J V S D) in a fixed dark grey, unreadable on a dark page:
+    // in Nouveau they take the section's muted ink; in Classique they keep the native colour, as before.
+    private Brush? _nativeDayTitleBrush;
+
+    private void RecolorCalendarDayTitles()
+    {
+        if (FindChildByName(EntryCalendar, "PART_MonthView") is not Grid monthView) return;
+        foreach (var title in monthView.Children.OfType<FrameworkElement>().Where(cell => Grid.GetRow(cell) == 0))
+        {
+            var text = title as TextBlock ?? FindVisualChild<TextBlock>(title);
+            if (text is null) continue;
+            _nativeDayTitleBrush ??= text.Foreground;
+            if (_appliedDictionary is not null) text.SetResourceReference(TextBlock.ForegroundProperty, "Rd.InkMuted");
+            else text.Foreground = _nativeDayTitleBrush;
+        }
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T found) return found;
+            if (FindVisualChild<T>(child) is { } deeper) return deeper;
+        }
+        return null;
     }
 
     // Records the exact item the user is viewing so reopening Journaux returns them there,
@@ -1558,6 +1601,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                     var el = FindChildByName(calendarItem, native) as FrameworkElement;
                     if (el is not null) el.Visibility = Visibility.Collapsed;
                 }
+                RecolorCalendarDayTitles();
             }
             catch (Exception ex)
             {
@@ -1826,6 +1870,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                 upscaleItem.Click += async (_, _) => await UpscaleAction.RequestAsync(image, "JournalPhoto", photo.Id);
                 menu.Items.Add(upscaleItem);
             }
+            FollowSectionTheme(menu);
             image.ContextMenu = menu;
 
             var deleteButton = new Button

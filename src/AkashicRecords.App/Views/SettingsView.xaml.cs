@@ -119,6 +119,12 @@ public partial class SettingsView : Window
         MusicSaveWidgetInput.IsChecked = _config.ShowMusicSaveWidget;
         if (_config.AppStyle == AppConfig.ClassicAppStyle) AppStyleClassicInput.IsChecked = true;
         else AppStyleNewInput.IsChecked = true;
+        (_config.AppTheme switch
+        {
+            AppConfig.LightAppTheme => AppThemeLightInput,
+            AppConfig.DarkAppTheme => AppThemeDarkInput,
+            _ => AppThemeSystemInput,
+        }).IsChecked = true;
         _toggleDebounce.Burst += OnModuleToggleBurst;
         IsVisibleChanged += (_, _) => { if (!IsVisible) CloseKeyEntry(); };
         BuildModulesPanel();
@@ -298,6 +304,19 @@ public partial class SettingsView : Window
         var style = AppStyleClassicInput.IsChecked == true ? AppConfig.ClassicAppStyle : "Nouveau";
         if (_config.AppStyle == style) return;
         _config.AppStyle = style;
+        _configService.Save(_config);
+        AppStyleChanged?.Invoke();
+    }
+
+    /// <summary>« Thème » changed: same live restyle as the style (the event is shared).</summary>
+    private void AppThemeInput_OnChecked(object sender, RoutedEventArgs e)
+    {
+        if (_config is null) return; // during InitializeComponent
+        var theme = AppThemeLightInput.IsChecked == true ? AppConfig.LightAppTheme
+            : AppThemeDarkInput.IsChecked == true ? AppConfig.DarkAppTheme
+            : AppConfig.SystemAppTheme;
+        if (_config.AppTheme == theme) return;
+        _config.AppTheme = theme;
         _configService.Save(_config);
         AppStyleChanged?.Invoke();
     }

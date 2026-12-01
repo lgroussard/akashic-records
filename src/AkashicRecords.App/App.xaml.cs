@@ -45,6 +45,10 @@ public partial class App : Application
             var styleIdx = Array.IndexOf(e.Args, "--style");
             if (styleIdx >= 0 && styleIdx + 1 < e.Args.Length)
                 StyleOverride = e.Args[styleIdx + 1].Equals("classic", StringComparison.OrdinalIgnoreCase) ? AppConfig.ClassicAppStyle : "Nouveau";
+            // `--theme light|dark` forces « Thème » the same way.
+            var themeIdx = Array.IndexOf(e.Args, "--theme");
+            if (themeIdx >= 0 && themeIdx + 1 < e.Args.Length)
+                ThemeOverride = e.Args[themeIdx + 1].Equals("dark", StringComparison.OrdinalIgnoreCase) ? AppConfig.DarkAppTheme : AppConfig.LightAppTheme;
             RunScreenshot(e.Args[idx + 1], e.Args[idx + 2]);
             return;
         }
@@ -114,6 +118,9 @@ public partial class App : Application
 
     /// <summary>A capture's forced « Style de l'app » (--style), or null to follow the config.</summary>
     public static string? StyleOverride { get; private set; }
+
+    /// <summary>A capture's forced « Thème » (--theme), or null to follow the config.</summary>
+    public static string? ThemeOverride { get; private set; }
 
     private const string SingleInstanceName = @"Local\AkashicRecords.App.SingleInstance";
 
