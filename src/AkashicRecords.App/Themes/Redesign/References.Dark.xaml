@@ -1,0 +1,31 @@
+<!-- RÉFÉRENCES, colour tokens in DARK (« Thème » = Sombre). Same keys as References.Light.xaml; layout in
+     References.xaml. The stone wall's cool grey at ~8 % lightness (a touch of blue, so it is not every section's
+     grey), pills a few % lighter, the chosen one inverted to the light page's off-white. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Page: Rd.PageOpacity (Base.xaml, 0.88), the desktop shows through a little; cards and fields 0.96. -->
+    <SolidColorBrush x:Key="Rd.Page" Color="#FF121316"/>
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FF121316"/>
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FF1C1D21"/>
+    <SolidColorBrush x:Key="Rd.Field" Color="#FF1C1D21"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FF2E3035"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#FF2A2B30"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FFF3F3F1"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFD6D6D3"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF9A9A97"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF75767A"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FFF3F3F1"/>
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF121316"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FFF3F3F1"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FFF3F3F1"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#FF25262B"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FF303137"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FFE6E6E3"/>
+    <SolidColorBrush x:Key="Rd.Selection" Color="#FF1C1D21"/>
+    <SolidColorBrush x:Key="Rd.Hover" Color="#10FFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Ref.Placeholder" Color="#FF202125"/>
+
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="0" ShadowDepth="0" Opacity="0" Color="#FF000000"/>
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#FF2A2B30"/>
+    <Thickness x:Key="Rd.Card.BorderThickness">1</Thickness>
+</ResourceDictionary>

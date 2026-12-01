@@ -17,7 +17,11 @@ public static class RedesignTheme
 {
     /// <summary>The redesigned sections. Each name is the stem of its three files: adding a section = its files + one
     /// member here.</summary>
-    public enum Section { Recettes, Journal, Calendrier, Collections, Photos, Documents, Budget, Musique }
+    public enum Section
+    {
+        Recettes, Journal, Calendrier, Collections, Photos, Documents, Budget, Musique,
+        Organisation, Notes, Poesie, ArchiveArt, References,
+    }
 
     public const string Classic = AppConfig.ClassicAppStyle;
 

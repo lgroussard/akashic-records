@@ -9,8 +9,8 @@ section is only a matter of swapping dictionaries.
 | File | Holds |
 | --- | --- |
 | `Base.xaml` | Shared values, identical everywhere: Inter, radii, sizes, spacing (8 grid). |
-| `Styles.xaml` | Shared styles (buttons, chips, cards, fields, tick box, tabs, menus) built on tokens only. |
-| `Styles.Forms.xaml` | More shared styles (toggle chip, segmented switch, outlined button, overline, combo box) and more classic keys redefined (`DarkComboBoxStyle`, `SubTabStyle`). Merges `Base.xaml` + `Styles.xaml`: a section merges it alone. |
+| `Styles.xaml` | Shared styles (buttons, chips, cards, fields, tick box, tabs, menus, combo box, date picker) and the app's classic keys they replace (`DarkComboBoxStyle`, `DarkDatePickerStyle`, card and button styles), built on tokens only. |
+| `Styles.Forms.xaml` | More shared styles (toggle chip, segmented switch, outlined button, overline) and one more classic key redefined (`SubTabStyle`). Merges `Base.xaml` + `Styles.xaml`: a section merges it alone. |
 | `Archives.Layout.xaml` | The Archives frame shared by its two personalities (`Photos`, `Documents`). |
 | `<Section>.xaml` | The section's layout styles and its tokens that do not change with the theme (display font, converters, sizes). Merges `Base.xaml` and `Styles.xaml`. |
 | `<Section>.Light.xaml` | The section's colour tokens in light. |
@@ -39,8 +39,9 @@ so with `IStyledSection.OwnsPage`; MainWindow then drops its dark section backdr
    classic values of the keys and would win over a dictionary merged there) and a `Themes.SectionStyler` on it;
    implement `Themes.IStyledSection` (`ApplyAppStyle` calls `SectionStyler.Apply()` and rebuilds what code draws;
    `OwnsPage` returns `IsNew`). MainWindow calls it when « Style de l'app » or « Thème » changes. A screen whose tabs
-   have different personalities switches `SectionStyler.Section` (see `ArchivesView`). `JournauxView.ApplyStyleDictionary`
-   is the older, hand-written form of the same thing.
+   have different personalities switches `SectionStyler.Section` (see `ArchivesView`; `JournauxView` sets it to null on a
+   tab without a redesign). This is the only mechanism: every redesigned screen (Recettes, Journal, Notes, Poésie, Archive
+   artistique, Références, Organisation, Calendrier, Collections, Archives, Budget) and the music player go through it.
 4. Elements reach the keys with `DynamicResource`; code-built elements use `SetResourceReference` or
    `StyleRoot.FindResource` (not the view's own `FindResource`, which starts above the style root). Blocks that move in
    Nouveau can be placed by style (`Grid.Row` / `Grid.Column` setters, see `BudgetView`), so Classique keeps its order.

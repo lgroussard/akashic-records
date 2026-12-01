@@ -26,7 +26,7 @@
     <SolidColorBrush x:Key="Rd.CardLine" Color="#FF262626"/>
     <Thickness x:Key="Rd.Card.BorderThickness">1</Thickness>
 
-    <!-- Tiers, as the shelves name them: Indispensables, Très bons, Bons, Moyens, Nostalgie. -->
+    <!-- Tiers S, A, B, C, D (Nostalgie): the colour of each shelf's letter. -->
     <SolidColorBrush x:Key="Rd.Coll.TierS" Color="#FFE5484D"/>
     <SolidColorBrush x:Key="Rd.Coll.TierA" Color="#FFF0A35E"/>
     <SolidColorBrush x:Key="Rd.Coll.TierB" Color="#FFD9C27A"/>

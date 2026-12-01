@@ -22,16 +22,6 @@ public partial class CollectionsView
 
     private const double PosterWidth = 120, PosterHeight = 176;
 
-    // The tiers as the shelves name them (the letters stay the tiers' identity in the fiche and the add dialog).
-    private static readonly Dictionary<Tier, string> ShelfNames = new()
-    {
-        [Tier.S] = "Indispensables",
-        [Tier.A] = "Très bons",
-        [Tier.B] = "Bons",
-        [Tier.C] = "Moyens",
-        [Tier.D] = "Nostalgie",
-    };
-
     /// <summary>« Style de l'app » or « Thème » changed: restyles the open screen at once.</summary>
     public void ApplyAppStyle()
     {
@@ -63,19 +53,33 @@ public partial class CollectionsView
             var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
             var name = new TextBlock
             {
-                Text = ShelfNames[tier].ToUpper(CultureInfo.CurrentCulture),
-                FontSize = 26,
+                Text = tier.ToString(),
+                FontSize = 30,
                 VerticalAlignment = VerticalAlignment.Bottom,
             };
             name.SetResourceReference(TextBlock.FontFamilyProperty, "Rd.Font.Display");
             name.SetResourceReference(TextBlock.FontStretchProperty, "Rd.Font.DisplayStretch");
             name.SetResourceReference(TextBlock.ForegroundProperty, $"Rd.Coll.Tier{tier}");
             header.Children.Add(name);
+            if (tier == Tier.D)
+            {
+                // As in Classique, D keeps its name beside the letter: « Nostalgie ».
+                var nostalgia = new TextBlock
+                {
+                    Text = "Nostalgie",
+                    FontSize = 13,
+                    FontWeight = FontWeights.SemiBold,
+                    Margin = new Thickness(10, 0, 0, 6),
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                };
+                nostalgia.SetResourceReference(TextBlock.ForegroundProperty, $"Rd.Coll.Tier{tier}");
+                header.Children.Add(nostalgia);
+            }
             var count = new TextBlock
             {
-                Text = $"{tier} · {works.Count} {CategoryNoun(_selectedCategory, works.Count)}",
+                Text = $"{works.Count} {CategoryNoun(_selectedCategory, works.Count)}",
                 FontSize = 12,
-                Margin = new Thickness(12, 0, 0, 5),
+                Margin = new Thickness(12, 0, 0, 7),
                 VerticalAlignment = VerticalAlignment.Bottom,
             };
             count.SetResourceReference(TextBlock.ForegroundProperty, "Rd.InkFaint");

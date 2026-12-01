@@ -1379,6 +1379,16 @@ public partial class MainWindow : Window
                 case CalendarView cal when tab is "Event" or "Settings" or "Edit" or "Picker" or "Hover" or "Month" or "Day":
                     cal.ShowPaneForScreenshot(tab);
                     break;
+                case JournauxView jour when tab == "Artistic:Fil":
+                    // The project's Fil, the other face of the board.
+                    jour.ShowTabForScreenshot("Artistic");
+                    jour.ShowFilForScreenshot();
+                    break;
+                case JournauxView jour when tab == "Notes:Open":
+                    // The open note beside the board (Nouveau) / in the editor (Classique).
+                    jour.ShowTabForScreenshot("Notes");
+                    jour.NotesPane.OpenFirstForScreenshot();
+                    break;
                 case JournauxView jour when tab == "Recipes:Edit":
                     // The recipe form behind « Modifier » (Nouveau style; Classique always shows it).
                     jour.ShowTabForScreenshot("Recipes");

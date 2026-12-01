@@ -1,4 +1,4 @@
-<!-- The redesigned look: more SHARED STYLES (toggle chips, segmented switch, outlined buttons, combo box, list rows),
+<!-- The redesigned look: more SHARED STYLES (toggle chips, segmented switch, outlined buttons, list rows),
      added with Calendrier / Collections / Archives / Budget / Musique. Same rule as Styles.xaml: tokens only. A section
      dictionary merges this file alone: it brings Base.xaml and Styles.xaml with it. The last block redefines more of the app's classic keys for the redesigned
      sections only. -->
@@ -110,76 +110,6 @@
         <Setter Property="Foreground" Value="{DynamicResource Rd.InkMuted}"/>
     </Style>
 
-    <!-- A combo box on the section's field colours; its list in a card. -->
-    <Style x:Key="Rd.ComboBox" TargetType="ComboBox">
-        <Setter Property="Background" Value="{DynamicResource Rd.Field}"/>
-        <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource Rd.FieldLine}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Padding" Value="10,7"/>
-        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
-        <Setter Property="FontSize" Value="13.5"/>
-        <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="ItemContainerStyle">
-            <Setter.Value>
-                <Style TargetType="ComboBoxItem">
-                    <Setter Property="Padding" Value="10,7"/>
-                    <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="ComboBoxItem">
-                                <Border x:Name="Bg" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
-                                    <ContentPresenter/>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsHighlighted" Value="True">
-                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Rd.Tint}"/>
-                                    </Trigger>
-                                    <Trigger Property="IsSelected" Value="True">
-                                        <Setter Property="FontWeight" Value="SemiBold"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-            </Setter.Value>
-        </Setter>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ComboBox">
-                    <Grid>
-                        <ToggleButton x:Name="Toggle" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                      BorderThickness="{TemplateBinding BorderThickness}" Focusable="False" ClickMode="Press"
-                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
-                            <ToggleButton.Template>
-                                <ControlTemplate TargetType="ToggleButton">
-                                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{DynamicResource Rd.Radius.Field}"/>
-                                </ControlTemplate>
-                            </ToggleButton.Template>
-                        </ToggleButton>
-                        <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}"
-                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="{TemplateBinding Padding}"
-                                          VerticalAlignment="Center" HorizontalAlignment="Left"/>
-                        <TextBlock Text="▾" Foreground="{DynamicResource Rd.InkMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                   Margin="0,0,10,0" IsHitTestVisible="False"/>
-                        <Popup Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False"
-                               PopupAnimation="Fade">
-                            <Border Background="{DynamicResource Rd.Surface}" BorderBrush="{DynamicResource Rd.Line}" BorderThickness="1"
-                                    CornerRadius="10" Padding="4" Margin="0,4,6,6" MinWidth="{Binding ActualWidth, ElementName=Toggle}">
-                                <ScrollViewer MaxHeight="260">
-                                    <ItemsPresenter/>
-                                </ScrollViewer>
-                            </Border>
-                        </Popup>
-                    </Grid>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
     <!-- ===== More of the app's classic keys, redefined for the redesigned sections ===== -->
-    <Style x:Key="DarkComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource Rd.ComboBox}"/>
     <Style x:Key="SubTabStyle" TargetType="ToggleButton" BasedOn="{StaticResource Rd.TabButton}"/>
 </ResourceDictionary>
