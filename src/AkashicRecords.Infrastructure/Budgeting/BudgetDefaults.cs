@@ -16,6 +16,13 @@ public sealed record BudgetDefaultRule(string Keyword, string Category, string C
 // these stay system seeds, so the user's own rule rail stays clean.
 public static class BudgetDefaults
 {
+    // Money moved to or back from the user's own savings account. Not a spend, not an income: the budget
+    // overview leaves this category out of every total (the rows stay visible in Transactions).
+    public const string SavingsCategory = "Épargne";
+
+    public static bool IsSavings(string categoryName) =>
+        LabelMatcher.Fold(categoryName) == LabelMatcher.Fold(SavingsCategory);
+
     // Colour palette kept in step with the app's dark theme accents.
     public static IReadOnlyList<BudgetDefaultRule> Classification { get; } =
     [
@@ -40,6 +47,13 @@ public static class BudgetDefaults
         new("UBER", "Transports", "#5B8CFF", null),
         new("UBER EATS", "Restaurants", "#E0823C", null), // food delivery, not a ride (longer keyword wins over UBER)
         new("RATP", "Transports", "#5B8CFF", null),
+        new("NAVIGO", "Transports", "#5B8CFF", null),
+        new("STIB", "Transports", "#5B8CFF", null),     // Brussels transport: "STIB-MIVB APP"
+        new("STIBMIVB", "Transports", "#5B8CFF", null), // … and its glued form "STIBMIVB GO5351"
+
+        // Own savings ("VIR CPTE A CPTE EMIS /MOTIF EPARGNE"), both ways: out of the overview's totals.
+        new("EPARGNE", SavingsCategory, "#7DD3C0", null),
+        new("EPARGNE", SavingsCategory, "#7DD3C0", null, true),
 
         // Screens, games, subscriptions to entertainment
         new("STEAM", "Divertissement", "#B06BD6", null),

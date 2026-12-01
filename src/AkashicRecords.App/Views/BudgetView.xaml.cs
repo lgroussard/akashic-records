@@ -156,13 +156,21 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
     private void RefreshOverviewButton_OnClick(object sender, RoutedEventArgs e) => BuildOverview();
 
+    private HashSet<int> SavingsCategoryIds() =>
+        _catRepo.GetAll().Where(c => BudgetDefaults.IsSavings(c.Name)).Select(c => c.Id).ToHashSet();
+
     private void BuildOverview()
     {
         var month = MonthPicker.SelectedItem as string;
         var txs = _txnRepo.GetAll();
-        var scoped = month is null
+        // Money moved to (or back from) the user's own savings is neither spent nor earned: the "Épargne"
+        // category stays listed in Transactions but is left out of every total, bar and trend.
+        var cats = _catRepo.GetAll().Where(c => !BudgetDefaults.IsSavings(c.Name)).ToList();
+        var savingsIds = SavingsCategoryIds();
+        var scoped = (month is null
             ? txs
-            : txs.Where(t => t.Date.ToString("yyyy-MM", CultureInfo.InvariantCulture) == month).ToList();
+            : txs.Where(t => t.Date.ToString("yyyy-MM", CultureInfo.InvariantCulture) == month))
+            .Where(t => t.CategoryId is not { } cid || !savingsIds.Contains(cid)).ToList();
 
         decimal income = scoped.Where(t => t.Amount > 0).Sum(t => t.Amount);
         decimal expense = scoped.Where(t => t.Amount < 0).Sum(t => -t.Amount);
@@ -173,7 +181,6 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         FillSummaryCell(SummaryCell2, "SOLDE", Money(net), Color.FromRgb(0x5B, 0x8C, 0xFF), 16);
 
         CategoryBarsPanel.Children.Clear();
-        var cats = _catRepo.GetAll();
 
         // When a plan is chosen for the overview, its envelopes become the reference caps so each bar reads
         // planned-vs-actual (and tips red on an over-spend), overriding the category's own standing cap.
@@ -388,7 +395,8 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         }
         var recent = months.Take(6).ToList();
         recent.Reverse(); // oldest first so the timeline reads left → right
-        var txs = _txnRepo.GetAll();
+        var savingsIds = SavingsCategoryIds(); // savings transfers are neither spend nor income (see BuildOverview)
+        var txs = _txnRepo.GetAll().Where(t => t.CategoryId is not { } cid || !savingsIds.Contains(cid)).ToList();
         var series = recent.Select(m => (
             month: m,
             expense: txs.Where(t => t.Date.ToString("yyyy-MM", CultureInfo.InvariantCulture) == m && t.Amount < 0).Sum(t => -t.Amount),
