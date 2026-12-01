@@ -68,7 +68,10 @@ fun LectureSection(db: AkashicDatabase, config: ConfigStore) {
         val tabs = listOf("Ma bibliothèque" to "Shelf", "Trouver des livres" to "Find")
         var tab by rememberSaveable { mutableStateOf("Shelf") }
         Column(Modifier.fillMaxSize()) {
-            SubTabs(tabs, tab) { tab = it }
+            // New look: on the library, the tabs sit on its paper (« Trouver des livres » keeps the classic look for now).
+            if (com.akashicrecords.style.isNewLook() && tab == "Shelf") com.akashicrecords.style.ProvideSectionStyle(com.akashicrecords.style.LectureStyles) {
+                com.akashicrecords.style.StyleTabs(tabs, tab) { tab = it }
+            } else SubTabs(tabs, tab) { tab = it }
             SwipePages(
                 count = tabs.size,
                 page = tabs.indexOfFirst { it.second == tab }.coerceAtLeast(0),

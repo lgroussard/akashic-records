@@ -37,8 +37,15 @@ private fun TabbedJournals(
     val own = tabs.map { it.second }
     var tab by remember(restored) { mutableStateOf(Modules.pickTab(disabled, section, restored?.takeIf { it in own }, default)) }
     Column(Modifier.fillMaxSize()) {
-        SubTabs(Modules.visibleTabs(disabled, section, tabs), tab) { tab = it; save(it) }
-        Spacer(Modifier.height(4.dp))
+        val styles = if (com.akashicrecords.style.isNewLook()) newLookOf(tab) else null
+        if (styles != null) {
+            // New look: the tabs sit on the open tab's own paper, as pills of its tokens (no strip of the app's
+            // background between them and the page).
+            com.akashicrecords.style.ProvideSectionStyle(styles) { com.akashicrecords.style.StyleTabs(Modules.visibleTabs(disabled, section, tabs), tab) { tab = it; save(it) } }
+        } else {
+            SubTabs(Modules.visibleTabs(disabled, section, tabs), tab) { tab = it; save(it) }
+            Spacer(Modifier.height(4.dp))
+        }
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize()) {
                 when (tab) {
@@ -53,3 +60,15 @@ private fun TabbedJournals(
         }
     }
 }
+
+/** The token sets of a redesigned tab (null = a tab still in the classic look). */
+private fun newLookOf(tab: String): com.akashicrecords.style.SectionStyles? = when (tab) {
+    "Personal" -> com.akashicrecords.style.JournalStyles
+    "Recipes" -> com.akashicrecords.style.RecipesStyles
+    "Notes" -> com.akashicrecords.style.NotesStyles
+    "Poetry" -> com.akashicrecords.style.PoetryStyles
+    "Artistic" -> com.akashicrecords.style.ArtStyles
+    "References" -> com.akashicrecords.style.ReferencesStyles
+    else -> null
+}
+

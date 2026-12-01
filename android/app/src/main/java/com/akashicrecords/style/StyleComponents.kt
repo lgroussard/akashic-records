@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -262,5 +264,21 @@ fun TokenTextField(
                 }
             },
         )
+    }
+}
+
+/**
+ * Sub-tabs of a section in the new look: pills of the current tokens on the page's own paper, so no strip of the
+ * app's background sits between them and the page below.
+ */
+@Composable
+fun StyleTabs(options: List<Pair<String, String>>, active: String, onSelect: (String) -> Unit) {
+    val s = LocalSectionStyle.current
+    Row(
+        Modifier.fillMaxWidth().background(s.page).horizontalScroll(rememberScrollState())
+            .padding(horizontal = s.base.grid * 2, vertical = s.base.grid),
+        horizontalArrangement = Arrangement.spacedBy(s.base.grid * 0.75f),
+    ) {
+        options.forEach { (label, tag) -> PillChip(label, selected = tag == active, onClick = { onSelect(tag) }) }
     }
 }
