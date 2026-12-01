@@ -226,3 +226,17 @@ Mise en place, une fois (le mot de passe est tapé sur le mini-PC, jamais affich
 
 Au premier passage, les mails des 60 derniers jours sont lus. Réglages : `<données>/mail.json` (lisible par le service
 seulement) ; état : `<données>/mail-state.json` (dernier mail lu, réservations ajoutées, dernier problème).
+
+**Tester avec des mails de test** : le dossier `test-mails/` (livré à côté du hub) contient 12 mails de réservation
+fictifs, tous marqués `[TEST]` (train avec billet PDF, rappel en double, aller-retour, vol, hôtel, restaurant, location
+de voiture, concert, invitations .ics, train annulé, newsletter sans données).
+
+| | Commande sur le mini-PC (Linux) |
+|---|---|
+| Lire les mails ici, sans rien envoyer ni ajouter | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub mail-test` |
+| Les déposer aussi dans la boite (IMAP, rien n'est envoyé à personne) | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub mail-test deposer` |
+
+Attendu : 10 événements, 2 billets. Au passage suivant du hub (10 min au plus) ils apparaissent dans le calendrier de
+tous les appareils ; `mail-state.json` doit montrer `LastProblem: null`. Les événements de test se suppriment ensuite à la
+main dans l'app, et les mails dans la boite. Une réservation déjà ajoutée ne l'est jamais deux fois : redéposer les mêmes
+mails n'ajoute rien.

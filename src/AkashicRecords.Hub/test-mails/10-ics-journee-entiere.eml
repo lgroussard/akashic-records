@@ -1,0 +1,29 @@
+From: Agenda Test <agenda@example.com>
+To: reservations-akashic@example.org
+Subject: [TEST] Invitation : Noel
+Date: Tue, 01 Dec 2026 09:30:00 +0100
+Message-ID: <10-ics-journee-entiere@akashic.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="==akashic-ics-boundary=="
+
+--==akashic-ics-boundary==
+Content-Type: text/plain; charset=utf-8
+
+Invitation de test pour le hub Akashic.
+
+--==akashic-ics-boundary==
+Content-Type: text/calendar; charset=utf-8; method=REQUEST; name="invite.ics"
+Content-Disposition: attachment; filename="invite.ics"
+
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Akashic//Test//FR
+METHOD:REQUEST
+BEGIN:VEVENT
+UID:test-ics-002@akashic.test
+DTSTART;VALUE=DATE:20261224
+DTEND;VALUE=DATE:20261226
+SUMMARY:Noel en famille (test\, deux jours entiers)
+END:VEVENT
+END:VCALENDAR
+--==akashic-ics-boundary==--
