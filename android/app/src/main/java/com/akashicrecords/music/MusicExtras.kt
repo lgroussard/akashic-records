@@ -30,7 +30,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.akashicrecords.Palette
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.DownloadFolder
 import com.akashicrecords.data.DownloadItem
@@ -89,20 +88,20 @@ internal fun SimilarPanel(
 
     val s = seed
     if (s == null) {
-        Text("Lance une piste : les titres similaires apparaissent ici.", color = Palette.TextMuted, modifier = Modifier.padding(12.dp))
+        Text("Lance une piste : les titres similaires apparaissent ici.", color = MusicInk.textMuted, modifier = Modifier.padding(12.dp))
         return
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             // The song as it was searched (a file name brought back to title — artist).
             val shown = remember(s) { Recommendations.seed(s.first, s.second).let { (t, a) -> if (a.isBlank()) t else "$t — $a" } }
-            Text("Autour de « $shown »", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Autour de « $shown »", fontSize = 12.sp, color = MusicInk.textFaint, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             TextButton(onClick = { seed = s.copy() }, enabled = !loading) { Text("⟳") }
         }
         when {
-            loading -> Text("Recherche…", color = Palette.TextMuted, modifier = Modifier.padding(12.dp))
-            limitedFor > 0 -> Text("Trop de demandes à iTunes cette minute : nouvel essai dans $limitedFor s.", color = Palette.TextMuted, modifier = Modifier.padding(12.dp))
-            list.isEmpty() -> Text("Aucune suggestion (pas de réseau, ou titre inconnu des catalogues).", color = Palette.TextMuted, modifier = Modifier.padding(12.dp))
+            loading -> Text("Recherche…", color = MusicInk.textMuted, modifier = Modifier.padding(12.dp))
+            limitedFor > 0 -> Text("Trop de demandes à iTunes cette minute : nouvel essai dans $limitedFor s.", color = MusicInk.textMuted, modifier = Modifier.padding(12.dp))
+            list.isEmpty() -> Text("Aucune suggestion (pas de réseau, ou titre inconnu des catalogues).", color = MusicInk.textMuted, modifier = Modifier.padding(12.dp))
         }
         // Suggestions go into the folder of the album that is playing (they are "around" it).
         RemoteTrackList(db, player, library, list, albumFor = { album }, onPlayLocal = onPlayLocal, modifier = Modifier.weight(1f))
@@ -182,11 +181,11 @@ internal fun SearchPanel(
         if (limitedSeconds > 0) {
             Text(
                 "Trop de recherches d'affilée pour iTunes : reprise automatique dans $limitedSeconds s. Les suggestions restent prioritaires.",
-                fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                fontSize = 12.sp, color = MusicInk.textMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
         }
         Box(Modifier.fillMaxWidth().height(2.dp).padding(horizontal = 12.dp)) {
-            if (loading) LinearProgressIndicator(Modifier.fillMaxSize(), color = Palette.Accent)
+            if (loading) LinearProgressIndicator(Modifier.fillMaxSize(), color = MusicInk.accent)
         }
 
         // --- Artist / album page ---
@@ -206,13 +205,13 @@ internal fun SearchPanel(
                     Text(
                         if (album != null) listOfNotNull(album.artist, album.year).joinToString(" · ")
                         else listOfNotNull("Artiste", artist!!.genre).joinToString(" · "),
-                        fontSize = 12.sp, color = Palette.TextMuted,
+                        fontSize = 12.sp, color = MusicInk.textMuted,
                     )
                 }
             }
             val tracks = detail
-            if (tracks == null) Text("Chargement…", color = Palette.TextMuted, modifier = Modifier.padding(12.dp))
-            else if (tracks.isEmpty()) Text("Aucun titre trouvé.", color = Palette.TextMuted, modifier = Modifier.padding(12.dp))
+            if (tracks == null) Text("Chargement…", color = MusicInk.textMuted, modifier = Modifier.padding(12.dp))
+            else if (tracks.isEmpty()) Text("Aucun titre trouvé.", color = MusicInk.textMuted, modifier = Modifier.padding(12.dp))
             LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                 items(tracks.orEmpty(), key = { it.title + "|" + it.artist + "|" + it.album }) { t ->
                     // An album's songs go to that album's folder; an artist's to each song's own album.
@@ -232,10 +231,10 @@ internal fun SearchPanel(
         when {
             found == null -> Text(
                 "Tape un titre, un artiste ou un album : les résultats arrivent pendant que tu écris. Touche un titre pour l'écouter en entier, ⤓ pour le télécharger dans la bibliothèque.",
-                color = Palette.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(12.dp),
+                color = MusicInk.textMuted, fontSize = 13.sp, modifier = Modifier.padding(12.dp),
             )
             !loading && found.isEmpty() && artists.isEmpty() && albums.isEmpty() ->
-                Text("Aucun résultat (ou pas de réseau).", color = Palette.TextMuted, modifier = Modifier.padding(12.dp))
+                Text("Aucun résultat (ou pas de réseau).", color = MusicInk.textMuted, modifier = Modifier.padding(12.dp))
         }
         if (found == null) return@Column
 
@@ -257,7 +256,7 @@ internal fun SearchPanel(
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text(topArtist.name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                Text(listOfNotNull("Artiste", topArtist.genre).joinToString(" · "), fontSize = 12.sp, color = Palette.TextMuted)
+                                Text(listOfNotNull("Artiste", topArtist.genre).joinToString(" · "), fontSize = 12.sp, color = MusicInk.textMuted)
                             }
                         }
                     } else if (topTrack != null) {
@@ -285,7 +284,7 @@ internal fun SearchPanel(
                                 ArtistBadge(a.name, 72.dp)
                                 Text(a.name, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                                 // Homonyms are common in iTunes (several "Angèle"): the genre tells them apart.
-                                a.genre?.let { Text(it, fontSize = 10.sp, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
+                                a.genre?.let { Text(it, fontSize = 10.sp, color = MusicInk.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
                             }
                         }
                     }
@@ -299,7 +298,7 @@ internal fun SearchPanel(
                             Column(Modifier.width(112.dp).clickable { openAlbum = al }) {
                                 RemoteImage(al.artwork, Modifier.size(112.dp).clip(RoundedCornerShape(6.dp)))
                                 Text(al.title, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(listOfNotNull(al.artist, al.year).joinToString(" · "), fontSize = 10.sp, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOfNotNull(al.artist, al.year).joinToString(" · "), fontSize = 10.sp, color = MusicInk.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -338,15 +337,15 @@ private suspend fun countdownTo(deadline: Long, onWait: (Long) -> Unit) {
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Palette.TextFaint,
+    Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MusicInk.textFaint,
         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
 }
 
 // iTunes has no artist pictures: a round badge with the initial stands in.
 @Composable
 private fun ArtistBadge(name: String, size: Dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(Palette.Surface3), contentAlignment = Alignment.Center) {
-        Text(name.trim().take(1).uppercase(), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold, color = Palette.Accent)
+    Box(Modifier.size(size).clip(CircleShape).background(MusicInk.surface3), contentAlignment = Alignment.Center) {
+        Text(name.trim().take(1).uppercase(), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold, color = MusicInk.accent)
     }
 }
 
@@ -426,7 +425,7 @@ internal fun RemoteTrackRow(
     val loading = actions.fetching == t.title
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).clip(RoundedCornerShape(8.dp))
-            .background(if (loading) Palette.Accent.copy(alpha = 0.12f) else Color.Transparent)
+            .background(if (loading) MusicInk.accent.copy(alpha = 0.12f) else Color.Transparent)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -447,16 +446,16 @@ internal fun RemoteTrackRow(
             val where = listOfNotNull(t.artist, t.album?.takeIf { showAlbum && it.isNotBlank() }).joinToString(" · ")
             Text(
                 if (loading) "Chargement du titre…" else where + if (local != null) " · dans la bibliothèque" else "",
-                fontSize = 11.sp, color = if (loading) Palette.Accent else Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontSize = 11.sp, color = if (loading) MusicInk.accent else MusicInk.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp).height(2.dp), color = Palette.Accent)
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp).height(2.dp), color = MusicInk.accent)
         }
         when {
             // No cover to put it on (Similaires list): the spinner takes the ⤓ slot.
             loading && (coverSize == null || t.artwork == null) ->
-                CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), color = Palette.Accent, strokeWidth = 2.dp)
-            local != null -> Text("✓", color = Palette.TextFaint, modifier = Modifier.padding(12.dp))
-            url in actions.queued -> Text("En file", fontSize = 11.sp, color = Palette.TextFaint, modifier = Modifier.padding(12.dp))
+                CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), color = MusicInk.accent, strokeWidth = 2.dp)
+            local != null -> Text("✓", color = MusicInk.textFaint, modifier = Modifier.padding(12.dp))
+            url in actions.queued -> Text("En file", fontSize = 11.sp, color = MusicInk.textFaint, modifier = Modifier.padding(12.dp))
             else -> TextButton(onClick = { actions.download(t, album) }) { Text("⤓", fontSize = 18.sp) }
         }
     }
@@ -490,7 +489,7 @@ internal fun RemoteImage(url: String?, modifier: Modifier) {
     }
     val b = bitmap
     if (b != null) Image(b.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
-    else Box(modifier.background(Palette.Surface3))
+    else Box(modifier.background(MusicInk.surface3))
 }
 
 internal object RemoteImages {
@@ -588,14 +587,14 @@ internal fun DownloadsPanel(db: AkashicDatabase, musicFolder: String, onLibraryC
             Text(state.current?.let { "En cours : $it" } ?: (state.message ?: "…"), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
         } else {
-            state.message?.let { Text(it, fontSize = 12.sp, color = Palette.TextMuted) }
+            state.message?.let { Text(it, fontSize = 12.sp, color = MusicInk.textMuted) }
         }
-        state.toolVersion?.let { Text("yt-dlp $it", fontSize = 10.sp, color = Palette.TextFaint) }
+        state.toolVersion?.let { Text("yt-dlp $it", fontSize = 10.sp, color = MusicInk.textFaint) }
 
         if (items.isEmpty()) {
             Text(
                 "File vide. Ajoute un titre ici, ou depuis l'onglet Similaires (⤓).",
-                color = Palette.TextMuted,
+                color = MusicInk.textMuted,
                 modifier = Modifier.padding(vertical = 12.dp),
             )
         }
@@ -607,7 +606,7 @@ internal fun DownloadsPanel(db: AkashicDatabase, musicFolder: String, onLibraryC
                 item(key = "h$status") {
                     Text(
                         when (status) { Downloader.QUEUED -> "EN FILE"; Downloader.FAILED -> "ÉCHECS"; else -> "TERMINÉS" },
-                        fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Palette.TextFaint,
+                        fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MusicInk.textFaint,
                         modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
                     )
                 }
@@ -617,7 +616,7 @@ internal fun DownloadsPanel(db: AkashicDatabase, musicFolder: String, onLibraryC
                             Text(d.Title.ifBlank { d.Url }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 "→ " + (d.FolderId?.let { zoneName[it] }?.takeIf { it.isNotBlank() } ?: "racine"),
-                                fontSize = 11.sp, color = Palette.TextFaint,
+                                fontSize = 11.sp, color = MusicInk.textFaint,
                             )
                         }
                         if (d.Status == Downloader.FAILED) {

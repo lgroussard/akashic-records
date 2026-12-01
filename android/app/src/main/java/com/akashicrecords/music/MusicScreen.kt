@@ -57,6 +57,11 @@ private fun audioPermission() =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnection, initialTab: String? = null, onOpenPlayer: (similar: Boolean) -> Unit = {}) {
+    // « Style de l'app » = Nouveau: the library in the Musique personality (MusicNew.kt).
+    if (com.akashicrecords.style.isNewLook()) {
+        MusicSectionNew(db, config, player, initialTab, onOpenPlayer)
+        return
+    }
     val context = LocalContext.current
     val library = remember { MusicLibrary.get(context) }
     val scope = rememberCoroutineScope()
@@ -502,6 +507,7 @@ internal fun QueueList(player: PlayerConnection) {
 fun MiniStrip(player: PlayerConnection, onExpand: () -> Unit) {
     val ui = player.ui
     if (ui.currentIndex < 0) return
+    if (com.akashicrecords.style.isNewLook()) { MiniStripNew(player, onExpand); return }
     Column(Modifier.fillMaxWidth().background(Palette.Surface2)) {
         Row(Modifier.fillMaxWidth().height(26.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -550,6 +556,22 @@ fun MiniPlayer(player: PlayerConnection, db: AkashicDatabase, onCollapse: () -> 
         saved = saveUrl != null && withContext(Dispatchers.IO) { db.downloadItemDao().countByUrl(saveUrl) > 0 }
     }
     var dragging by remember { mutableStateOf<Float?>(null) }
+    fun save() {
+        val url = saveUrl ?: return
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                Downloader.enqueue(db, url, "${ui.suggestionTitle} — ${ui.suggestionArtist}", ui.album)
+            }
+            saved = true
+            // Straight away (a run in progress picks it up as the next item).
+            Downloader.runQueue(context, db, ConfigStore(context).musicFolder())
+        }
+    }
+    // « Style de l'app » = Nouveau: the same bar in the Musique tokens (MusicNew.kt).
+    if (com.akashicrecords.style.isNewLook()) {
+        MiniPlayerNew(player, saveUrl, saved, onSave = ::save, onCollapse = onCollapse, onOpen = onOpen)
+        return
+    }
     Column(
         Modifier.fillMaxWidth()
             .background(Palette.Surface2)
