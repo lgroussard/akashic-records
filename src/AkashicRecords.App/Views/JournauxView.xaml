@@ -199,6 +199,12 @@
             <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
         </Style>
 
+        <!-- Archive artistique (classic values; ArchiveArt.xaml has the Nouveau ones) -->
+        <Style x:Key="ArtToolbarStyle" TargetType="Border"/>
+        <Style x:Key="ArtProjectPickerStyle" TargetType="ComboBox" BasedOn="{StaticResource DarkComboBoxStyle}"/>
+        <Style x:Key="ArtModeToggleStyle" TargetType="ToggleButton" BasedOn="{StaticResource SubTabStyle}"/>
+        <Style x:Key="ArtBoardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}"/>
+
         <Style x:Key="JournalPhotoFrameStyleA" TargetType="Border"/>
         <Style x:Key="JournalPhotoFrameStyleB" TargetType="Border"/>
     </UserControl.Resources>
@@ -1136,8 +1142,9 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <WrapPanel Grid.Row="0" Margin="0,0,0,12">
-                        <ComboBox x:Name="ProjectPicker" Width="190" Style="{StaticResource DarkComboBoxStyle}"
+                    <Border Grid.Row="0" Style="{DynamicResource ArtToolbarStyle}">
+                    <WrapPanel Margin="0,0,0,12">
+                        <ComboBox x:Name="ProjectPicker" Width="190" Style="{DynamicResource ArtProjectPickerStyle}"
                                   SelectionChanged="ProjectPicker_OnSelectionChanged" VerticalAlignment="Center" Margin="0,0,8,4">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
@@ -1146,35 +1153,36 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
-                        <TextBox x:Name="NewProjectTitleInput" Style="{StaticResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
-                        <Button Content="Nouveau projet" Style="{StaticResource SecondaryButtonStyle}" Click="NewProjectButton_OnClick" Margin="0,0,16,4"/>
+                        <TextBox x:Name="NewProjectTitleInput" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
+                        <Button Content="Nouveau projet" Style="{DynamicResource SecondaryButtonStyle}" Click="NewProjectButton_OnClick" Margin="0,0,16,4"/>
                         <!-- Two faces of one project: the free-form board, and the Fil — the list of everything it references. -->
-                        <ToggleButton x:Name="CanvasModeToggle" Content="Canvas" IsChecked="True" Style="{StaticResource SubTabStyle}"
+                        <ToggleButton x:Name="CanvasModeToggle" Content="Canvas" IsChecked="True" Style="{DynamicResource ArtModeToggleStyle}"
                                       Click="ProjectModeToggle_OnClick" Margin="0,0,4,4"/>
-                        <ToggleButton x:Name="FilModeToggle" Content="Fil" Style="{StaticResource SubTabStyle}"
+                        <ToggleButton x:Name="FilModeToggle" Content="Fil" Style="{DynamicResource ArtModeToggleStyle}"
                                       Click="ProjectModeToggle_OnClick" Margin="0,0,16,4"
                                       ToolTip="Tout ce que ce projet référence, par type"/>
                         <StackPanel x:Name="CanvasToolsPanel" Orientation="Horizontal">
-                            <Button Content="Ajouter texte" Style="{StaticResource SecondaryButtonStyle}" Click="AddTextNoteButton_OnClick" Margin="0,0,4,4"/>
-                            <Button Content="Ajouter image" Style="{StaticResource SecondaryButtonStyle}" Click="AddImageButton_OnClick" Margin="0,0,4,4"/>
-                            <Button Content="Ajouter référence" Style="{StaticResource SecondaryButtonStyle}" Click="AddReferenceButton_OnClick" Margin="0,0,4,4"/>
-                            <Button x:Name="DrawArrowButton" Content="Tracer une flèche" Style="{StaticResource SecondaryButtonStyle}" Click="DrawArrowButton_OnClick" Margin="0,0,16,4"/>
-                            <Button Content="Annuler" Style="{StaticResource MiniButtonStyle}" Click="UndoButton_OnClick" Margin="0,0,4,4"/>
-                            <Button Content="Rétablir" Style="{StaticResource MiniButtonStyle}" Click="RedoButton_OnClick" Margin="0,0,4,4"/>
+                            <Button Content="Ajouter texte" Style="{DynamicResource SecondaryButtonStyle}" Click="AddTextNoteButton_OnClick" Margin="0,0,4,4"/>
+                            <Button Content="Ajouter image" Style="{DynamicResource SecondaryButtonStyle}" Click="AddImageButton_OnClick" Margin="0,0,4,4"/>
+                            <Button Content="Ajouter référence" Style="{DynamicResource SecondaryButtonStyle}" Click="AddReferenceButton_OnClick" Margin="0,0,4,4"/>
+                            <Button x:Name="DrawArrowButton" Content="Tracer une flèche" Style="{DynamicResource SecondaryButtonStyle}" Click="DrawArrowButton_OnClick" Margin="0,0,16,4"/>
+                            <Button Content="Annuler" Style="{DynamicResource MiniButtonStyle}" Click="UndoButton_OnClick" Margin="0,0,4,4"/>
+                            <Button Content="Rétablir" Style="{DynamicResource MiniButtonStyle}" Click="RedoButton_OnClick" Margin="0,0,4,4"/>
                         </StackPanel>
-                        <Button x:Name="FilAddButton" Content="＋ Ajouter une observation" Style="{StaticResource SecondaryButtonStyle}"
+                        <Button x:Name="FilAddButton" Content="＋ Ajouter une observation" Style="{DynamicResource SecondaryButtonStyle}"
                                 Click="AddReferenceButton_OnClick" Margin="0,0,4,4" Visibility="Collapsed"/>
                     </WrapPanel>
+                    </Border>
 
-                    <Border x:Name="CanvasBoard" Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="0">
+                    <Border x:Name="CanvasBoard" Grid.Row="1" Style="{DynamicResource ArtBoardStyle}" Padding="0">
                         <ScrollViewer x:Name="CanvasScrollViewer" HorizontalScrollBarVisibility="Hidden"
                                       VerticalScrollBarVisibility="Hidden" PreviewMouseWheel="CanvasScrollViewer_OnPreviewMouseWheel">
-                            <Canvas x:Name="ElementCanvas" Width="3000" Height="3000" Background="{StaticResource CanvasGridBrush}"/>
+                            <Canvas x:Name="ElementCanvas" Width="3000" Height="3000" Background="{DynamicResource CanvasGridBrush}"/>
                         </ScrollViewer>
                     </Border>
 
                     <!-- Fil: every observation the project references, grouped by the kind of item it sits on. -->
-                    <Border x:Name="FilBoard" Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="18,14" Visibility="Collapsed">
+                    <Border x:Name="FilBoard" Grid.Row="1" Style="{DynamicResource CardBorderStyle}" Padding="18,14" Visibility="Collapsed">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <ScrollViewer.Resources>
                                 <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinVerticalScrollBarStyle}"/>
@@ -1189,8 +1197,8 @@
             <Border x:Name="ReferencePickerOverlay" Background="Transparent" Visibility="Collapsed" Focusable="True"
                     PreviewKeyDown="ReferencePickerOverlay_OnPreviewKeyDown">
                 <Grid>
-                    <Border Background="{StaticResource OverlayBrush}"/>
-                    <Border Style="{StaticResource CardBorderStyle}" Background="{StaticResource AppBgBrush}" BorderBrush="{StaticResource BorderStrongBrush}"
+                    <Border Background="{DynamicResource OverlayBrush}"/>
+                    <Border Style="{DynamicResource CardBorderStyle}" Background="{DynamicResource AppBgBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
                             Padding="16" Width="360" MaxHeight="500" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Grid>
                             <Grid.Resources>
@@ -1200,9 +1208,9 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <TextBlock Grid.Row="0" Text="CHOISIR UNE OBSERVATION" Style="{StaticResource PanelSectionHeaderStyle}" Margin="0,0,0,10"/>
+                            <TextBlock Grid.Row="0" Text="CHOISIR UNE OBSERVATION" Style="{DynamicResource PanelSectionHeaderStyle}" Margin="0,0,0,10"/>
                             <ListBox Grid.Row="1" x:Name="ObservationPickerList" DisplayMemberPath="Label"
-                                     Background="Transparent" Foreground="{StaticResource TextBrush}" BorderThickness="0"
+                                     Background="Transparent" Foreground="{DynamicResource TextBrush}" BorderThickness="0"
                                      SelectionChanged="ObservationPickerList_OnSelectionChanged"/>
                         </Grid>
                     </Border>

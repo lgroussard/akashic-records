@@ -94,7 +94,7 @@ public partial class JournauxView
         FilHost.Children.Add(new TextBlock
         {
             Text = _currentProject.Title, FontSize = 20, FontWeight = FontWeights.Bold,
-            Foreground = (Brush)FindResource("TextBrush"), Margin = new Thickness(0, 0, 0, 2),
+            Foreground = (Brush)StyleRoot.FindResource("TextBrush"), Margin = new Thickness(0, 0, 0, 2),
         });
         FilHost.Children.Add(FilNote(observations.Count == 0
             ? "Ce projet ne référence encore rien. Ajoute une observation ici, ou lie-en une depuis la page " +
@@ -108,7 +108,7 @@ public partial class JournauxView
 
             FilHost.Children.Add(new TextBlock
             {
-                Text = $"{label} · {group.Count}", Style = (Style)FindResource("PanelSectionHeaderStyle"),
+                Text = $"{label} · {group.Count}", Style = (Style)StyleRoot.FindResource("PanelSectionHeaderStyle"),
                 Margin = new Thickness(0, 18, 0, 8),
             });
             foreach (var observation in group) FilHost.Children.Add(BuildFilCard(observation));
@@ -118,7 +118,7 @@ public partial class JournauxView
     private TextBlock FilNote(string text) => new()
     {
         Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 12.5,
-        Foreground = (Brush)FindResource("TextMutedBrush"), Margin = new Thickness(0, 0, 0, 4),
+        Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush"), Margin = new Thickness(0, 0, 0, 4),
     };
 
     private Border BuildFilCard(ObservationRepository.ObservationSummary observation)
@@ -130,32 +130,32 @@ public partial class JournauxView
         text.Children.Add(new Emoji.Wpf.TextBlock
         {
             Text = observation.OwnerTitle, FontWeight = FontWeights.SemiBold, FontSize = 14,
-            Foreground = (Brush)FindResource("AccentBrush"), TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)StyleRoot.FindResource("AccentBrush"), TextWrapping = TextWrapping.Wrap,
         });
         if (observation.Subject.Length > 0)
         {
             text.Children.Add(new Emoji.Wpf.TextBlock
             {
                 Text = observation.Subject, FontWeight = FontWeights.SemiBold, FontStyle = FontStyles.Italic,
-                Foreground = (Brush)FindResource("TextBrush"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0),
+                Foreground = (Brush)StyleRoot.FindResource("TextBrush"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0),
             });
         }
         text.Children.Add(new Emoji.Wpf.TextBlock
         {
-            Text = observation.Content, Foreground = (Brush)FindResource("TextBrush"),
+            Text = observation.Content, Foreground = (Brush)StyleRoot.FindResource("TextBrush"),
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0),
         });
         text.Children.Add(new TextBlock
         {
             Text = observation.CreatedAt.ToString("d MMMM yyyy", CultureInfo.CurrentCulture), FontSize = 11,
-            Foreground = (Brush)FindResource("TextFaintBrush"), Margin = new Thickness(0, 6, 0, 0),
+            Foreground = (Brush)StyleRoot.FindResource("TextFaintBrush"), Margin = new Thickness(0, 6, 0, 0),
         });
 
         var unlink = new Button
         {
             Content = "✕", ToolTip = "Retirer du projet (l'observation reste sur son élément)",
             Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
-            Foreground = (Brush)FindResource("TextFaintBrush"), VerticalAlignment = VerticalAlignment.Top,
+            Foreground = (Brush)StyleRoot.FindResource("TextFaintBrush"), VerticalAlignment = VerticalAlignment.Top,
             Padding = new Thickness(6, 0, 0, 0),
         };
         unlink.Click += (_, e) =>
@@ -193,7 +193,7 @@ public partial class JournauxView
 
         var card = new Border
         {
-            Background = (Brush)FindResource("Surface2Brush"), BorderBrush = (Brush)FindResource("AppBorderBrush"),
+            Background = (Brush)StyleRoot.FindResource("Surface2Brush"), BorderBrush = (Brush)StyleRoot.FindResource("AppBorderBrush"),
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 10, 12, 10),
             Margin = new Thickness(0, 0, 0, 8), Cursor = Cursors.Hand, Child = dock,
             ToolTip = "Ouvrir l'élément",

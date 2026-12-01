@@ -1,0 +1,61 @@
+<!-- ARCHIVE ARTISTIQUE, colour tokens. The section is designed dark (the mockup's studio wall at night): this
+     « Clair » set is the designed set itself, identical to ArchiveArt.Dark.xaml (SPEC-2 §1). -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Page: Rd.PageOpacity (Base.xaml, 0.88), the desktop shows through a little; cards and fields 0.96. -->
+    <SolidColorBrush x:Key="Rd.Page" Color="#FF1C1B19" Opacity="0.88"/>
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FF1C1B19" Opacity="0.88"/>
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FF24221F" Opacity="0.96"/>
+    <SolidColorBrush x:Key="Rd.Field" Color="#FF24221F" Opacity="0.96"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FF3A372F"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#FF2C2A26"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FFF2EEE4"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FFC9C3B4"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FFA9A497"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FF7A766C"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FFE8C547"/>
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FF1C1B19"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FFE8C547"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FFE8C547"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#FF2C2A26"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FF37342E"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FFF2EEE4"/>
+    <SolidColorBrush x:Key="Rd.Selection" Color="#FF24221F"/>
+    <SolidColorBrush x:Key="Rd.Hover" Color="#10FFFFFF"/>
+    <!-- Classic key the observation picker paints with. -->
+    <SolidColorBrush x:Key="AppBgBrush" Color="#FF24221F"/>
+
+    <!-- The board's own -->
+    <SolidColorBrush x:Key="Rd.Art.Ink" Color="#FFC9C3B4"/>
+    <SolidColorBrush x:Key="Rd.Art.InkFaint" Color="#FF7A766C"/>
+    <SolidColorBrush x:Key="Rd.Art.Handle" Color="#FF4A463E"/>
+    <SolidColorBrush x:Key="Rd.Art.OnPrint" Color="#CCFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Art.Paper" Color="#FFF2EEE4"/>
+    <SolidColorBrush x:Key="Rd.Art.PaperInk" Color="#FF2A2522"/>
+    <SolidColorBrush x:Key="Rd.Art.PaperInkFaint" Color="#FF9A9080"/>
+    <SolidColorBrush x:Key="Rd.Art.Dash" Color="#FF4A463E"/>
+    <SolidColorBrush x:Key="Rd.Art.IdeaFill" Color="#06FFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Art.Thread" Color="#FFE8C547"/>
+    <DropShadowEffect x:Key="Rd.Art.PrintShadow" BlurRadius="30" ShadowDepth="12" Direction="270" Opacity="0.5" Color="#FF000000"/>
+    <!-- The wall: a dot every 22 px on the page colour (alpha = Rd.PageOpacity). -->
+    <DrawingBrush x:Key="CanvasGridBrush" TileMode="Tile" Viewport="0,0,22,22" ViewportUnits="Absolute" Viewbox="0,0,22,22" ViewboxUnits="Absolute" Stretch="None">
+        <DrawingBrush.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="#E01C1B19">
+                    <GeometryDrawing.Geometry>
+                        <RectangleGeometry Rect="0,0,22,22"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+                <GeometryDrawing Brush="#FF34312B">
+                    <GeometryDrawing.Geometry>
+                        <EllipseGeometry Center="11,11" RadiusX="1" RadiusY="1"/>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingBrush.Drawing>
+    </DrawingBrush>
+
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="0" ShadowDepth="0" Opacity="0" Color="#FF000000"/>
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#FF2C2A26"/>
+    <Thickness x:Key="Rd.Card.BorderThickness">1</Thickness>
+</ResourceDictionary>

@@ -99,7 +99,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     // a reopen that never tripped a section-save would keep replaying the stale poem.
     private readonly ConfigService _configService = new();
 
-    private static readonly SolidColorBrush NormalBorderBrush = new(Color.FromArgb(0x55, 0x3B, 0x82, 0xF6));
+    private static readonly SolidColorBrush ClassicElementBorderBrush = new(Color.FromArgb(0x55, 0x3B, 0x82, 0xF6));
     private static readonly SolidColorBrush PendingConnectBrush = Brushes.Gold;
 
     /// <summary>The tabs of the "Art" section; the others make up "Quotidien".</summary>
@@ -363,6 +363,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             "Personal" => Themes.RedesignTheme.Section.Journal,
             "Notes" => Themes.RedesignTheme.Section.Notes,
             "Poetry" => Themes.RedesignTheme.Section.Poesie,
+            "Artistic" => Themes.RedesignTheme.Section.ArchiveArt,
             _ => null,
         };
         // « Thème »: the section's light or dark colour set (README.md in Themes\Redesign).
@@ -386,6 +387,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         RecolorCalendarDayTitles();
         NotesPane.ApplyStyle(isNew);
         ArrangePoetry(isNew);
+        SyncArtBoardLook(isNew);
         UpdateRecipeMode();
     }
 
@@ -730,6 +732,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         _isConnectMode = false;
         _pendingConnectFromId = null;
         DrawArrowButton.Content = "Tracer une flèche";
+        _artBoardLookNew = IsArtBoardNew;
 
         ElementCanvas.Children.Clear();
 
@@ -1078,6 +1081,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         var connectorBrush = (Brush)Application.Current.FindResource("Accent2Brush");
         var line = new Line { Stroke = connectorBrush, StrokeThickness = 2 };
         var arrowHead = new Polygon { Fill = connectorBrush };
+        if (IsArtBoardNew) ApplyArtThread(line, arrowHead);
 
         void DeleteThisConnector()
         {
@@ -1353,6 +1357,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             e.Handled = true;
         };
 
+        if (IsArtBoardNew) ApplyArtLook(element, border);
         return border;
     }
 
