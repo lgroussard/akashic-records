@@ -19,7 +19,53 @@ public sealed record StatementParseResult(
     string? DebitColumn,
     string? CreditColumn,
     bool AmountIsInCents,
-    int SkippedLines);
+    int SkippedLines,
+    StatementBankFigures? BankFigures = null);
+
+// What the bank printed about its own statement (PDF only): the operation totals and the opening /
+// closing balances with their dates. Null fields were not found on the page.
+public sealed record StatementBankFigures(
+    decimal? TotalDebit,
+    decimal? TotalCredit,
+    DateTime? PeriodStart,
+    decimal? OpeningBalance,
+    DateTime? PeriodEnd,
+    decimal? ClosingBalance);
+
+// Outcome of proving a parse against the bank's figures.
+//   Verified   — read debits AND credits equal the bank's totals, the balances add up, and every row
+//                falls inside the statement period: nothing was missed, nothing invented.
+//   Mismatch   — the bank's figures are there and disagree: the parse is incomplete or wrong.
+//   Unverified — the file carries no such figures (CSV exports): nothing to prove against.
+public enum StatementCheckStatus { Verified, Mismatch, Unverified }
+
+public sealed record StatementCheck(StatementCheckStatus Status, string Summary)
+{
+    public static StatementCheck Of(StatementParseResult parse)
+    {
+        var f = parse.BankFigures;
+        if (!parse.Success || f?.TotalDebit is not { } bankDebit || f.TotalCredit is not { } bankCredit)
+            return new(StatementCheckStatus.Unverified, "pas de totaux de la banque dans ce fichier — rien à comparer");
+
+        var readDebit = parse.Rows.Where(r => r.Amount < 0).Sum(r => -r.Amount);
+        var readCredit = parse.Rows.Where(r => r.Amount > 0).Sum(r => r.Amount);
+        var problems = new List<string>();
+        if (readDebit != bankDebit) problems.Add($"débits lus {Eur(readDebit)} / relevé {Eur(bankDebit)}");
+        if (readCredit != bankCredit) problems.Add($"crédits lus {Eur(readCredit)} / relevé {Eur(bankCredit)}");
+        if (f.OpeningBalance is { } open && f.ClosingBalance is { } close && open - bankDebit + bankCredit != close)
+            problems.Add($"soldes incohérents ({Eur(open)} − {Eur(bankDebit)} + {Eur(bankCredit)} ≠ {Eur(close)})");
+        if (f.PeriodStart is { } start && f.PeriodEnd is { } end)
+        {
+            var outside = parse.Rows.Count(r => r.Date <= start || r.Date > end);
+            if (outside > 0) problems.Add($"{outside} opération(s) hors de la période du {start:dd/MM} au {end:dd/MM}");
+        }
+        return problems.Count == 0
+            ? new(StatementCheckStatus.Verified, $"conforme au relevé (débits {Eur(bankDebit)}, crédits {Eur(bankCredit)})")
+            : new(StatementCheckStatus.Mismatch, "écart avec le relevé : " + string.Join(" · ", problems));
+    }
+
+    private static string Eur(decimal v) => v.ToString("#,##0.00", CultureInfo.GetCultureInfo("fr-FR")) + " €";
+}
 
 // Parses generic bank statement exports (CSV/TSV, FR/BE conventions — HelloBank exports included).
 // Nothing is hardcoded to one bank: the delimiter is sniffed, header aliases map known column
