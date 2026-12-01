@@ -205,6 +205,21 @@
         <Style x:Key="ArtModeToggleStyle" TargetType="ToggleButton" BasedOn="{StaticResource SubTabStyle}"/>
         <Style x:Key="ArtBoardStyle" TargetType="Border" BasedOn="{StaticResource CardBorderStyle}"/>
 
+        <!-- Références (ReferencesView, classic values; References.xaml has the Nouveau ones) -->
+        <Style x:Key="RefPageStyle" TargetType="Grid">
+            <Setter Property="Margin" Value="16,8,16,0"/>
+        </Style>
+        <Style x:Key="RefSearchBoxStyle" TargetType="TextBox" BasedOn="{StaticResource DarkTextBoxStyle}"/>
+        <Style x:Key="RefSearchHintStyle" TargetType="TextBlock">
+            <Setter Property="Margin" Value="10,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="Foreground" Value="{StaticResource TextFaintBrush}"/>
+        </Style>
+        <Style x:Key="RefSearchButtonStyle" TargetType="Button">
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+
         <Style x:Key="JournalPhotoFrameStyleA" TargetType="Border"/>
         <Style x:Key="JournalPhotoFrameStyleB" TargetType="Border"/>
     </UserControl.Resources>

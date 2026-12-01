@@ -349,6 +349,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         // The few parts built in code with a style-dependent shape.
         if (_activeTab == "Recipes") RefreshRecipesList();
         if (_activeTab == "Poetry") RefreshBookshelf();
+        if (_activeTab == "References") ReferencesPane.Refresh();
         RenderEntryTags();
         RefreshEntryPhotos();
         RefreshCalendarChips();
@@ -364,6 +365,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             "Notes" => Themes.RedesignTheme.Section.Notes,
             "Poetry" => Themes.RedesignTheme.Section.Poesie,
             "Artistic" => Themes.RedesignTheme.Section.ArchiveArt,
+            "References" => Themes.RedesignTheme.Section.References,
             _ => null,
         };
         // « Thème »: the section's light or dark colour set (README.md in Themes\Redesign).

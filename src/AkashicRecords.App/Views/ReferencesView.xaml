@@ -7,7 +7,8 @@
     <!-- Journaux → Références: image boards in place of Pinterest. Images come from the search (Wikimedia Commons,
          Cleveland Museum of Art), or are dropped / pasted (Ctrl+V) here: a file, an image, or a link to a page. -->
     <Grid>
-        <Grid Margin="16,8,16,0">
+        <!-- Nouveau (References.xaml): wider page margins, a round search field with a « Chercher » pill. -->
+        <Grid Style="{DynamicResource RefPageStyle}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -18,31 +19,20 @@
             <!-- Search -->
             <DockPanel Grid.Row="0" LastChildFill="True">
                 <Button x:Name="BackToBoardsButton" DockPanel.Dock="Right" Content="← Mes tableaux" Visibility="Collapsed"
-                        Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0" Click="BackToBoardsButton_OnClick"/>
+                        Style="{DynamicResource SecondaryButtonStyle}" Margin="8,0,0,0" Click="BackToBoardsButton_OnClick"/>
                 <StackPanel x:Name="SourcesPanel" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                <Button DockPanel.Dock="Right" Content="Chercher" Style="{DynamicResource RefSearchButtonStyle}" Click="SearchButton_OnClick"
+                        ToolTip="Chercher (Wikimedia Commons, Cleveland Museum of Art)"/>
                 <Grid>
-                    <TextBox x:Name="SearchInput" Style="{StaticResource DarkTextBoxStyle}" KeyDown="SearchInput_OnKeyDown"
+                    <TextBox x:Name="SearchInput" Style="{DynamicResource RefSearchBoxStyle}" KeyDown="SearchInput_OnKeyDown"
                              ToolTip="Entrée pour chercher (Wikimedia Commons, Cleveland Museum of Art)"/>
-                    <TextBlock Text="Chercher des images… (Entrée)" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
-                               Foreground="{StaticResource TextFaintBrush}"
-                               >
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Text, ElementName=SearchInput}" Value="">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
+                    <TextBlock x:Name="SearchHint" Text="Chercher des images… (Entrée)" Style="{DynamicResource RefSearchHintStyle}"/>
                 </Grid>
             </DockPanel>
 
             <!-- Boards (hidden while searching) -->
             <WrapPanel x:Name="BoardsBar" Grid.Row="1" Margin="0,8,0,0" Orientation="Horizontal"/>
-            <TextBlock x:Name="StatusText" Grid.Row="2" Margin="0,6,0,0" Foreground="{StaticResource TextMutedBrush}"
+            <TextBlock x:Name="StatusText" Grid.Row="2" Margin="0,6,0,0" Foreground="{DynamicResource TextMutedBrush}"
                        TextWrapping="Wrap" Visibility="Collapsed"/>
 
             <!-- Masonry grid: columns filled shortest-first (Pinterest-like) -->
@@ -52,14 +42,14 @@
                 <StackPanel>
                     <Grid x:Name="Columns"/>
                     <Button x:Name="MoreButton" Content="Plus de résultats" Visibility="Collapsed" HorizontalAlignment="Center"
-                            Style="{StaticResource SecondaryButtonStyle}" Margin="0,8,0,16" Click="MoreButton_OnClick"/>
+                            Style="{DynamicResource SecondaryButtonStyle}" Margin="0,8,0,16" Click="MoreButton_OnClick"/>
                 </StackPanel>
             </ScrollViewer>
         </Grid>
 
         <!-- Large view of an image (saved one or search hit) -->
-        <Grid x:Name="Viewer" Visibility="Collapsed" Background="{StaticResource OverlayBrush}" MouseLeftButtonDown="Viewer_OnBackgroundClick">
-            <Border Background="{StaticResource Surface1Brush}" CornerRadius="10" Margin="60,30" Padding="16"
+        <Grid x:Name="Viewer" Visibility="Collapsed" Background="{DynamicResource OverlayBrush}" MouseLeftButtonDown="Viewer_OnBackgroundClick">
+            <Border Background="{DynamicResource Surface1Brush}" CornerRadius="10" Margin="60,30" Padding="16"
                     MouseLeftButtonDown="ViewerCard_OnMouseDown">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -69,39 +59,39 @@
                     <!-- Wheel / drag / double-click / + - 0 zoom and pan the image -->
                     <views:ZoomableImage x:Name="ViewerImage"/>
                     <StackPanel Grid.Row="1" Margin="0,12,0,0">
-                        <TextBlock x:Name="ViewerTitle" Foreground="{StaticResource TextBrush}" FontSize="16" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="ViewerMeta" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,0"/>
+                        <TextBlock x:Name="ViewerTitle" Foreground="{DynamicResource TextBrush}" FontSize="16" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="ViewerMeta" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
                         <DockPanel Margin="0,10,0,0" LastChildFill="False">
-                            <TextBlock Text="Tableau :" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <ComboBox x:Name="ViewerBoard" Width="200" Style="{StaticResource DarkComboBoxStyle}"
+                            <TextBlock Text="Tableau :" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <ComboBox x:Name="ViewerBoard" Width="200" Style="{DynamicResource DarkComboBoxStyle}"
                                       SelectionChanged="ViewerBoard_OnSelectionChanged"/>
-                            <Button x:Name="ViewerSourceButton" Content="Source ↗" Style="{StaticResource SecondaryButtonStyle}"
+                            <Button x:Name="ViewerSourceButton" Content="Source ↗" Style="{DynamicResource SecondaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerSource_OnClick"/>
-                            <Button x:Name="ViewerObservationsButton" Content="✎ Observations" Style="{StaticResource SecondaryButtonStyle}"
+                            <Button x:Name="ViewerObservationsButton" Content="✎ Observations" Style="{DynamicResource SecondaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerObservations_OnClick"/>
-                            <Button x:Name="ViewerEditButton" Content="Modifier" Style="{StaticResource SecondaryButtonStyle}"
+                            <Button x:Name="ViewerEditButton" Content="Modifier" Style="{DynamicResource SecondaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerEdit_OnClick"
                                     ToolTip="Tourner, recadrer, régler le contraste et la saturation (l'original est gardé)"/>
-                            <Button x:Name="ViewerUndoButton" Content="Annuler la dernière étape" Style="{StaticResource SecondaryButtonStyle}"
+                            <Button x:Name="ViewerUndoButton" Content="Annuler la dernière étape" Style="{DynamicResource SecondaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerUndo_OnClick" Visibility="Collapsed"
                                     ToolTip="Remet la version d'avant la dernière modification (pas l'original)"/>
-                            <Button x:Name="ViewerRevertButton" Content="Revenir à l'original" Style="{StaticResource SecondaryButtonStyle}"
+                            <Button x:Name="ViewerRevertButton" Content="Revenir à l'original" Style="{DynamicResource SecondaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerRevert_OnClick" Visibility="Collapsed"
                                     ToolTip="Remet l'image d'avant les modifications"/>
-                            <Button x:Name="ViewerFinalButton" Content="Rendre définitif" Style="{StaticResource SecondaryButtonStyle}"
+                            <Button x:Name="ViewerFinalButton" Content="Rendre définitif" Style="{DynamicResource SecondaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerFinal_OnClick" Visibility="Collapsed"
                                     ToolTip="Garde cette version et supprime de cet ordinateur l'original et les versions précédentes"/>
-                            <Button x:Name="ViewerUpscaleButton" Content="Agrandir ×4" Style="{StaticResource SecondaryButtonStyle}"
+                            <Button x:Name="ViewerUpscaleButton" Content="Agrandir ×4" Style="{DynamicResource SecondaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerUpscale_OnClick"
                                     ToolTip="Demande au serveur une version 4 fois plus grande, ajoutée à côté de l'originale"/>
-                            <Button x:Name="ViewerDeleteButton" Content="Supprimer" Style="{StaticResource SecondaryButtonStyle}"
+                            <Button x:Name="ViewerDeleteButton" Content="Supprimer" Style="{DynamicResource SecondaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerDelete_OnClick"/>
-                            <Button DockPanel.Dock="Right" Content="Fermer" Style="{StaticResource SecondaryButtonStyle}"
+                            <Button DockPanel.Dock="Right" Content="Fermer" Style="{DynamicResource SecondaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerClose_OnClick"/>
-                            <Button x:Name="ViewerSaveButton" DockPanel.Dock="Right" Content="Enregistrer" Style="{StaticResource PrimaryButtonStyle}"
+                            <Button x:Name="ViewerSaveButton" DockPanel.Dock="Right" Content="Enregistrer" Style="{DynamicResource PrimaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerSave_OnClick"/>
                         </DockPanel>
-                        <TextBlock x:Name="ViewerStatus" Foreground="{StaticResource TextMutedBrush}" Margin="0,8,0,0"
+                        <TextBlock x:Name="ViewerStatus" Foreground="{DynamicResource TextMutedBrush}" Margin="0,8,0,0"
                                    TextWrapping="Wrap" Visibility="Collapsed"/>
                     </StackPanel>
                 </Grid>

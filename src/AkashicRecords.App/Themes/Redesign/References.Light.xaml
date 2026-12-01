@@ -1,0 +1,30 @@
+<!-- RÉFÉRENCES, colour tokens in LIGHT (« Thème » = Clair). Same keys as References.Dark.xaml; layout in
+     References.xaml. A gallery wall: pale stone, white pills with a hairline, black for what is chosen. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Page: Rd.PageOpacity (Base.xaml, 0.88), the desktop shows through a little; cards and fields 0.96. -->
+    <SolidColorBrush x:Key="Rd.Page" Color="#FFF3F3F1" Opacity="0.88"/>
+    <SolidColorBrush x:Key="Rd.PageAlt" Color="#FFF3F3F1" Opacity="0.88"/>
+    <SolidColorBrush x:Key="Rd.Surface" Color="#FFFFFFFF" Opacity="0.96"/>
+    <SolidColorBrush x:Key="Rd.Field" Color="#FFFFFFFF" Opacity="0.96"/>
+    <SolidColorBrush x:Key="Rd.FieldLine" Color="#FFE2E2DE"/>
+    <SolidColorBrush x:Key="Rd.Line" Color="#FFE2E2DE"/>
+    <SolidColorBrush x:Key="Rd.Ink" Color="#FF111111"/>
+    <SolidColorBrush x:Key="Rd.InkSoft" Color="#FF333333"/>
+    <SolidColorBrush x:Key="Rd.InkMuted" Color="#FF8A8A86"/>
+    <SolidColorBrush x:Key="Rd.InkFaint" Color="#FFA8A8A4"/>
+    <SolidColorBrush x:Key="Rd.Accent" Color="#FF111111"/>
+    <SolidColorBrush x:Key="Rd.OnAccent" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.AccentText" Color="#FF111111"/>
+    <SolidColorBrush x:Key="Rd.ChipSelectedBg" Color="#FF111111"/>
+    <SolidColorBrush x:Key="Rd.Tint" Color="#FFE9E9E6"/>
+    <SolidColorBrush x:Key="Rd.TintStrong" Color="#FFDEDEDA"/>
+    <SolidColorBrush x:Key="Rd.TintInk" Color="#FF333333"/>
+    <SolidColorBrush x:Key="Rd.Selection" Color="#FFFFFFFF"/>
+    <SolidColorBrush x:Key="Rd.Hover" Color="#0A000000"/>
+    <!-- Behind a picture still loading. -->
+    <SolidColorBrush x:Key="Rd.Ref.Placeholder" Color="#FFE6E5E1"/>
+
+    <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="24" ShadowDepth="4" Direction="270" Opacity="0.10" Color="#FF000000"/>
+    <SolidColorBrush x:Key="Rd.CardLine" Color="#00000000"/>
+</ResourceDictionary>
