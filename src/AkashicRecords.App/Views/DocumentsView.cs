@@ -215,10 +215,14 @@ public sealed partial class DocumentsView : UserControl
         _root.Children.Add(page);
 
         if (SelectFirstForScreenshot) _selected = PapersSession.Store!.Docs.FirstOrDefault(d => d.IsPdf) ?? PapersSession.Store!.Docs.FirstOrDefault();
+        var store = PapersSession.Store;
         RefreshList();
         await ShowDocAsync();
+        // Locked meanwhile (the tab was left, « Verrouiller »): nothing more to sync or show.
+        if (store is null || PapersSession.Store != store) return;
         _status.Text = "Synchronisation…";
-        var why = await PapersSession.Store!.SyncAsync();
+        var why = await store.SyncAsync();
+        if (PapersSession.Store != store) return;
         _status.Text = why ?? "";
         RefreshList();
         if (_selected is null) await ShowDocAsync();

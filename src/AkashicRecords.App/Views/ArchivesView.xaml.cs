@@ -154,14 +154,17 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         PhotosTab.IsChecked = clicked == PhotosTab;
         FamilialeTab.IsChecked = clicked == FamilialeTab;
         DocumentsTab.IsChecked = clicked == DocumentsTab;
-        // The tab's colours first (Nouveau): Documents builds its screen as soon as it is shown.
-        ApplySectionStyle();
+        // The tab's colours first (Nouveau): Documents builds its screen as soon as it is shown. Leaving Documents, they
+        // come after it is hidden: it locks first, and is not rebuilt open on its way out.
+        var toDocuments = tab == "Documents";
+        if (toDocuments) ApplySectionStyle();
 
         PhotosRoot.Visibility = tab == "Photos" ? Visibility.Visible : Visibility.Collapsed;
         FamilialeRoot.Visibility = tab == "Familiale" ? Visibility.Visible : Visibility.Collapsed;
         DocumentsRoot.Visibility = tab == "Documents" ? Visibility.Visible : Visibility.Collapsed;
         // The photo filters and import belong to the photos.
         PhotoFilters.Visibility = ImportPhotosButton.Visibility = tab == "Documents" ? Visibility.Collapsed : Visibility.Visible;
+        if (!toDocuments) ApplySectionStyle();
 
         // Documents always reopen locked: Archives comes back on Photos rather than on a lock screen.
         _config.ArchivesActiveTab = tab == "Documents" ? "Photos" : tab;
