@@ -123,6 +123,8 @@ fun SettingsDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 BarChoice(bar, disabledModules, onBarChanged)
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                AppStyleChoice()
+                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
                 ModuleSwitches(disabledModules) { key, on ->
                     onModulesChanged(config.setModuleEnabled(key, on))
                     if (key == ModuleToggleDebounce.MODULE && toggleDebounce.flip()) {
@@ -346,6 +348,36 @@ private fun WidgetStyleChoice() {
                     ConfigStore.saveWidgetStyle(context, key)
                     scope.launch(NonCancellable) { com.akashicrecords.widgets.Widgets.restyleAll(context.applicationContext) }
                 }
+            }.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.RadioButton(selected = style == key, onClick = null)
+            Spacer(Modifier.width(6.dp))
+            Text(label)
+        }
+    }
+}
+
+// « Style de l'app » of this phone (never synced): « Nouveau » (the redesigned sections; for now Recettes and the
+// personal journal) or « Classique » (the screens as they were). The open screens follow at once (AppStyle).
+@Composable
+private fun AppStyleChoice() {
+    val context = LocalContext.current
+    val style = com.akashicrecords.style.AppStyle.current(context)
+    Text("Style de l'app", fontSize = 15.sp)
+    Text(
+        "Nouveau : Recettes et Journal personnel redessinés (les autres sections ne changent pas encore). " +
+            "Classique : l'apparence d'avant. Propre à ce téléphone.",
+        fontSize = 12.sp,
+        color = Palette.TextMuted,
+    )
+    listOf(
+        ConfigStore.APP_STYLE_NEW to "Nouveau",
+        ConfigStore.APP_STYLE_CLASSIC to "Classique",
+    ).forEach { (key, label) ->
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                if (style != key) com.akashicrecords.style.AppStyle.save(context, key)
             }.padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
