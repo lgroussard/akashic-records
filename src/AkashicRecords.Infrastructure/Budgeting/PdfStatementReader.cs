@@ -96,6 +96,13 @@ public static class PdfStatementReader
             var rows = BuildRows(cells, 3.0);
             var check = ReadBankFigures(rows);
             var details = DetailLines(rows);
+            // Every word of the statement's movement header lines (dated rows only: wrapped tails such as
+            // "ILL" are undated detail lines and must not count as words) — see CardShop.
+            var knownWords = rows
+                .Where(r => r.Cells.Any(c => c.X < 60 && DateCellRegex.IsMatch(Clean(c.T))))
+                .SelectMany(r => r.Cells.Where(c => c.X >= 60 && c.X < 300))
+                .SelectMany(c => Clean(c.T).Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .ToHashSet();
             var parsed = new List<ParsedRow>();
             int skipped = 0;
 
@@ -140,7 +147,7 @@ public static class PdfStatementReader
                 // reason (/MOTIF) below. Slot that detail in before the trailing value date (X≈320).
                 var head = string.Join(" ", labelCells.Where(c => c.X < 300).Select(c => Clean(c.T)));
                 var lines = details.TryGetValue(r, out var found) ? found : [];
-                if ((CardShop(head, lines) ?? TransferMotif(head, lines)) is { } extra)
+                if ((CardShop(head, lines, knownWords) ?? TransferMotif(head, lines)) is { } extra)
                 {
                     var tail = string.Join(" ", labelCells.Where(c => c.X >= 300).Select(c => Clean(c.T)));
                     label = (head + " " + extra + " " + tail).Replace("  ", " ").Trim();
@@ -261,10 +268,14 @@ public static class PdfStatementReader
         new(@"^DU \d{6} \S", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     // Card payment ("FACTURE(S) CARTE 4974XXXXXXXX1655"): the shop is the "DU ddmmyy SHOP" line right
-    // under it, plus a short wrapped tail. The bank wraps at a fixed width, so a line ending in a lone
-    // letter was cut mid-word ("NANTERRE C" + "EDE", "80807 M" + "UENCH"); otherwise the wrap fell on a
-    // space ("VITRY SUR" + "SEI"). Country/amount lines ("FRA 2,50EUR") are left out.
-    private static string? CardShop(string header, List<string> lines)
+    // under it, plus a short wrapped tail. The bank cuts that line at a fixed width whether or not a
+    // word ends there, so the line itself cannot say if the tail continues a word ("NOYAL CHAT" + "ILL")
+    // or starts a new one ("VITRY SUR" + "SEI"). The statement's own one-line labels decide: the same
+    // shop usually appears unwrapped elsewhere ("MAXICOFFEE OUES NOYAL CHATILL"), so a glued word found
+    // among `knownWords` means mid-word, the tail found as a word of its own means a space. Unknown both
+    // ways: a line ending in a lone letter was cut mid-word ("80807 M" + "UENCH"), otherwise a space.
+    // Country/amount lines ("FRA 2,50EUR") are left out.
+    private static string? CardShop(string header, List<string> lines, HashSet<string> knownWords)
     {
         if (!header.StartsWith("FACTURE(S) CARTE", StringComparison.Ordinal)) return null;
         if (lines.Count == 0 || !ShopLine.IsMatch(lines[0])) return null;
@@ -275,8 +286,10 @@ public static class PdfStatementReader
             if (wrap.Length is > 0 and <= 12 && !wrap.Contains(' ')
                 && wrap.All(ch => ch is >= 'A' and <= 'Z' || ch == '-') && wrap != "NOTPROVIDED")
             {
-                var lastSpace = lines[0].LastIndexOf(' ');
-                var cutMidWord = lastSpace >= 0 && lines[0].Length - lastSpace - 1 == 1;
+                var lastWord = lines[0][(lines[0].LastIndexOf(' ') + 1)..];
+                var cutMidWord = knownWords.Contains(lastWord + wrap) ? true
+                               : knownWords.Contains(wrap) ? false
+                               : lastWord.Length == 1;
                 if (!cutMidWord) shop.Append(' ');
                 shop.Append(wrap);
             }
