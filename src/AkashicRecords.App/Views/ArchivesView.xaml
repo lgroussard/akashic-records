@@ -98,7 +98,7 @@
                 <Button Grid.Column="3" x:Name="IntakePhotosButton" Content="Importer…" Click="IntakePhotosButton_OnClick"
                         Style="{DynamicResource SecondaryPillButtonStyle}" Margin="8,0,0,0" Visibility="Collapsed"/>
                 <!-- Nouveau, Documents: whether the papers are open (they lock when the tab is left). -->
-                <TextBlock Grid.Column="1" Grid.ColumnSpan="3" x:Name="DocumentsLockHint" Style="{DynamicResource Arch.LockHint}"/>
+                <TextBlock Grid.Column="1" Grid.ColumnSpan="3" x:Name="DocumentsLockHint" IsHitTestVisible="False" Style="{DynamicResource Arch.LockHint}"/>
             </Grid>
             </Border>
 
