@@ -16,7 +16,7 @@ using Microsoft.Win32;
 
 namespace AkashicRecords.App.Views;
 
-public partial class CollectionsView : UserControl, ISearchNavigable, IRemembersViewState
+public partial class CollectionsView : UserControl, ISearchNavigable, IRemembersViewState, Themes.IStyledSection
 {
     private static readonly Tier[] TierOrder = { Tier.S, Tier.A, Tier.B, Tier.C, Tier.D };
 
@@ -100,6 +100,11 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         InitializeComponent();
         _config = config;
         _imageSearchService = new ImageSearchService(config.TmdbApiKey, config.PinterestToken);
+        _styler = new Themes.SectionStyler(StyleRoot, Themes.RedesignTheme.Section.Collections, config,
+            ("AppBgBrush", "Rd.Surface"), ("AccentGradientBrush", "Rd.Accent"), ("OverlayBrush", "Rd.Scrim"),
+            ("TierSBrush", "Rd.Coll.TierS"), ("TierABrush", "Rd.Coll.TierA"), ("TierBBrush", "Rd.Coll.TierB"),
+            ("TierCBrush", "Rd.Coll.TierC"), ("TierDBrush", "Rd.Coll.TierD"));
+        _styler.Apply();
         Loaded += (_, _) =>
         {
             RestoreActiveItem();
@@ -362,6 +367,8 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
                 panel.Children.Add(CreateChip(film, ratings, observationCounts));
             }
         }
+        if (_styler.IsNew) RenderShelves(films, ratings, observationCounts);
+        RenderHero();
     }
 
     // A work card: cover on top (or a placeholder), title, then a star rating and observation-count row.
@@ -621,9 +628,9 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     // forwards Button.Background via TemplateBinding, so this is safe/visible - see App.xaml).
     private void ApplyTierPillSelection(Panel panel, Tier selected)
     {
-        var accent = (Brush)FindResource("AccentGradientBrush");
-        var surface2 = (Brush)FindResource("Surface2Brush");
-        var textMuted = (Brush)FindResource("TextMutedBrush");
+        var accent = (Brush)StyleRoot.FindResource("AccentGradientBrush");
+        var surface2 = (Brush)StyleRoot.FindResource("Surface2Brush");
+        var textMuted = (Brush)StyleRoot.FindResource("TextMutedBrush");
 
         foreach (var child in panel.Children)
         {
@@ -884,6 +891,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         {
             WatchlistPanel.Children.Add(BuildWatchlistRow(item));
         }
+        RenderHero();
     }
 
     private FrameworkElement BuildWatchlistRow(WatchlistItem item)
@@ -913,23 +921,23 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             }
             catch
             {
-                cover.Background = (Brush)FindResource("Surface3Brush");
+                cover.Background = (Brush)StyleRoot.FindResource("Surface3Brush");
             }
         }
         else
         {
-            cover.Background = (Brush)FindResource("Surface3Brush");
+            cover.Background = (Brush)StyleRoot.FindResource("Surface3Brush");
         }
         Grid.SetColumn(cover, 0);
         row.Children.Add(cover);
 
         // Info in the middle.
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        info.Children.Add(new Emoji.Wpf.TextBlock { Text = item.Title, Foreground = (Brush)FindResource("TextBrush"), FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        info.Children.Add(new Emoji.Wpf.TextBlock { Text = item.Title, Foreground = (Brush)StyleRoot.FindResource("TextBrush"), FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         info.Children.Add(new Emoji.Wpf.TextBlock
         {
             Text = item.Category == WatchlistCategory.Film ? "Film" : "Film d'animation",
-            Foreground = (Brush)FindResource("TextMutedBrush"),
+            Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush"),
             FontSize = 10
         });
         Grid.SetColumn(info, 1);
@@ -938,7 +946,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         // Actions on the right.
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
-        var priority = new ComboBox { Width = 150, Margin = new Thickness(0, 0, 6, 0), Style = (Style)FindResource("DarkComboBoxStyle") };
+        var priority = new ComboBox { Width = 150, Margin = new Thickness(0, 0, 6, 0), Style = (Style)StyleRoot.FindResource("DarkComboBoxStyle") };
         priority.Items.Add("À voir un jour");
         priority.Items.Add("Envie de voir");
         priority.Items.Add("À voir absolument");
@@ -964,7 +972,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         {
             Content = item.CoverImagePath is null ? "Affiche…" : "Affiche ✓",
             Margin = new Thickness(0, 0, 6, 0),
-            Style = (Style)FindResource("SecondaryButtonStyle")
+            Style = (Style)StyleRoot.FindResource("SecondaryButtonStyle")
         };
         coverButton.Click += (_, _) =>
         {
@@ -980,7 +988,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         };
         actions.Children.Add(coverButton);
 
-        var deleteButton = new Button { Content = "✕", Style = (Style)FindResource("MiniButtonStyle") };
+        var deleteButton = new Button { Content = "✕", Style = (Style)StyleRoot.FindResource("MiniButtonStyle") };
         deleteButton.Click += (_, _) =>
         {
             if (!ConfirmDelete.Ask($"Retirer « {item.Title} » de la liste À voir ?")) return;

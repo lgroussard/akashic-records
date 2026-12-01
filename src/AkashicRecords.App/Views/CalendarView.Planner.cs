@@ -20,6 +20,9 @@ public partial class CalendarView
 
     private CalViewMode _viewMode = CalViewMode.Week;
 
+    /// <summary>The planner paints its own translucent page in Nouveau (MainWindow drops its backdrop).</summary>
+    public bool OwnsPage => _styler.IsNew;
+
     /// <summary>« Style de l'app » or « Thème » changed: restyles the open screen at once.</summary>
     public void ApplyAppStyle()
     {

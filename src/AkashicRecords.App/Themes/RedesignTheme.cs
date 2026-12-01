@@ -17,7 +17,7 @@ public static class RedesignTheme
 {
     /// <summary>The redesigned sections. Each name is the stem of its three files: adding a section = its files + one
     /// member here.</summary>
-    public enum Section { Recettes, Journal, Calendrier }
+    public enum Section { Recettes, Journal, Calendrier, Collections }
 
     public const string Classic = AppConfig.ClassicAppStyle;
 
@@ -79,6 +79,29 @@ public static class RedesignTheme
         ("AccentBrush", "Rd.Accent"), ("AccentSoftBrush", "Rd.Tint"),
     };
 
+    // Brushes that fill whole areas of a screen (the page, its second tone, full-width bands) and the surfaces on it.
+    private static readonly string[] PageKeys = { "Rd.Page", "Rd.PageAlt", "Rd.Cal.TodayBg", "Rd.Coll.HeroBg" };
+    private static readonly string[] SurfaceKeys = { "Rd.Surface", "Rd.Field", "Rd.RuledPaper" };
+
+    private static void Translucent(ResourceDictionary tokens, string[] keys, double opacity)
+    {
+        if (opacity >= 1) return;
+        foreach (var key in keys)
+        {
+            if (!tokens.Contains(key) || tokens[key] is not System.Windows.Media.Brush brush) continue;
+            var clone = brush.CloneCurrentValue();
+            clone.Opacity = brush.Opacity * opacity;
+            clone.Freeze();
+            tokens[key] = clone;
+        }
+    }
+
+    /// <summary>True when the open screen paints its own (translucent) page, so the window's dark backdrop behind the
+    /// section must step aside (MainWindow). Raised by the views when that changes.</summary>
+    public static event Action? PageOwnershipChanged;
+
+    public static void RaisePageOwnershipChanged() => PageOwnershipChanged?.Invoke();
+
     private static ResourceDictionary Load(string file) =>
         new() { Source = new Uri($"/AkashicRecords.App;component/Themes/Redesign/{file}.xaml", UriKind.Relative) };
 
@@ -86,8 +109,12 @@ public static class RedesignTheme
     public static ResourceDictionary Create(Section section, bool dark)
     {
         var tokens = Load($"{section}.{(dark ? "Dark" : "Light")}");
+        var layout = Load(section.ToString());
+        // The desktop shows through the page a little (Base.xaml: Rd.PageOpacity), cards and fields barely (Rd.SurfaceOpacity).
+        Translucent(tokens, PageKeys, layout["Rd.PageOpacity"] as double? ?? 1);
+        Translucent(tokens, SurfaceKeys, layout["Rd.SurfaceOpacity"] as double? ?? 1);
         var dictionary = new ResourceDictionary();
-        dictionary.MergedDictionaries.Add(Load(section.ToString()));
+        dictionary.MergedDictionaries.Add(layout);
         // Last, so a token set may also override a shared base value (Base.xaml) for its section.
         dictionary.MergedDictionaries.Add(tokens);
         foreach (var (classic, token) in BrushAliases) dictionary[classic] = tokens[token];

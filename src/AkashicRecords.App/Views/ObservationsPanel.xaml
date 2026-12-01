@@ -7,8 +7,8 @@
         <DockPanel>
             <Button x:Name="FoldButton" DockPanel.Dock="Right" Content="▾" Click="FoldButton_OnClick"
                     Background="Transparent" BorderThickness="0" Cursor="Hand" Padding="6,0"
-                    Foreground="{StaticResource TextFaintBrush}" ToolTip="Replier / déplier"/>
-            <TextBlock x:Name="HeaderText" Text="OBSERVATIONS" Style="{StaticResource PanelSectionHeaderStyle}"/>
+                    Foreground="{DynamicResource TextFaintBrush}" ToolTip="Replier / déplier"/>
+            <TextBlock x:Name="HeaderText" Text="OBSERVATIONS" Style="{DynamicResource PanelSectionHeaderStyle}"/>
         </DockPanel>
 
         <StackPanel x:Name="Body">
@@ -19,16 +19,16 @@
             </ScrollViewer>
 
             <StackPanel Margin="0,10,0,0">
-                <TextBlock Text="Sujet (facultatif)" Style="{StaticResource FieldLabelStyle}"/>
-                <TextBox x:Name="SubjectInput" Style="{StaticResource DarkTextBoxStyle}" Margin="0,0,0,8"/>
-                <TextBlock Text="Observation" Style="{StaticResource FieldLabelStyle}"/>
+                <TextBlock Text="Sujet (facultatif)" Style="{DynamicResource FieldLabelStyle}"/>
+                <TextBox x:Name="SubjectInput" Style="{DynamicResource DarkTextBoxStyle}" Margin="0,0,0,8"/>
+                <TextBlock Text="Observation" Style="{DynamicResource FieldLabelStyle}"/>
                 <TextBox x:Name="ContentInput" Height="70" TextWrapping="Wrap" AcceptsReturn="True"
-                         VerticalScrollBarVisibility="Auto" Style="{StaticResource DarkTextBoxStyle}"/>
+                         VerticalScrollBarVisibility="Auto" Style="{DynamicResource DarkTextBoxStyle}"/>
                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                     <Button x:Name="SaveButton" Content="＋ Ajouter l'observation" Click="SaveButton_OnClick"
-                            Style="{StaticResource PrimaryButtonStyle}"/>
+                            Style="{DynamicResource PrimaryButtonStyle}"/>
                     <Button x:Name="CancelEditButton" Content="Annuler" Click="CancelEditButton_OnClick"
-                            Margin="8,0,0,0" Visibility="Collapsed" Style="{StaticResource SecondaryButtonStyle}"/>
+                            Margin="8,0,0,0" Visibility="Collapsed" Style="{DynamicResource SecondaryButtonStyle}"/>
                 </StackPanel>
             </StackPanel>
         </StackPanel>

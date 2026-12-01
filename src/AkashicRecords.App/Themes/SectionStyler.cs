@@ -9,6 +9,11 @@ namespace AkashicRecords.App.Themes;
 public interface IStyledSection
 {
     void ApplyAppStyle();
+
+    /// <summary>True while the open screen paints its own translucent page (Nouveau): the window's dark section
+    /// backdrop then steps aside so the desktop shows through, as in the classic look. Raise
+    /// <see cref="RedesignTheme.RaisePageOwnershipChanged"/> when it changes.</summary>
+    bool OwnsPage => false;
 }
 
 /// <summary>
@@ -60,6 +65,7 @@ public sealed class SectionStyler
             Applied = dictionary;
         }
         _appliedDark = want;
+        RedesignTheme.RaisePageOwnershipChanged();
         return true;
     }
 

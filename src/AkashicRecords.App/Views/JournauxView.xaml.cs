@@ -337,6 +337,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     // on any other tab, StyleRoot holds nothing and the app's classic resources apply, as before.
 
     private bool IsNewStyle => Themes.RedesignTheme.IsNew(_config);
+
+    /// <summary>Recettes and Journal personnel paint their own translucent page in Nouveau (MainWindow drops its backdrop).</summary>
+    public bool OwnsPage => _appliedDictionary is not null;
     private (Themes.RedesignTheme.Section Section, bool Dark)? _appliedTheme;
     private ResourceDictionary? _appliedDictionary;
     private readonly Dictionary<(Themes.RedesignTheme.Section, bool), ResourceDictionary> _themes = new();
@@ -375,6 +378,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                 _appliedDictionary = dictionary;
             }
             _appliedTheme = theme;
+            Themes.RedesignTheme.RaisePageOwnershipChanged();
         }
 
         // Journal: the calendar keeps its own height in Nouveau, so the month's count sits right under it.

@@ -82,6 +82,7 @@ public partial class MainWindow : Window
         // « Thème » = Comme le système: the open redesigned screen follows Windows switching between light and dark.
         Themes.RedesignTheme.WatchSystemTheme();
         Themes.RedesignTheme.SystemThemeChanged += () => { if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle(); };
+        Themes.RedesignTheme.PageOwnershipChanged += UpdateSectionBackdrop;
     }
 
     // Screenshot-mode ctor: opens the window headless (no tray/hotkey integration), so the
@@ -936,7 +937,11 @@ public partial class MainWindow : Window
             _settingsView = new Views.SettingsView(_config, _configService);
             _settingsView.MusicSaveWidgetToggled += _ => UpdateSaveWidget();
             _settingsView.ModulesChanged += OnModulesChanged;
-            _settingsView.AppStyleChanged += () => { if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle(); };
+            _settingsView.AppStyleChanged += () =>
+            {
+                if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle();
+                UpdateSectionBackdrop();
+            };
             _settingsView.ProfileSlotRequested += RestartInto;
             _settingsView.Show();
             return;
@@ -1298,15 +1303,21 @@ public partial class MainWindow : Window
             _ => null
         };
 
-        // Only paint/block the backdrop when a section is actually open.
-        SectionBackdrop.Background = _activeSection is null
-            ? System.Windows.Media.Brushes.Transparent
-            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xEE, 0x1A, 0x1A, 0x2E));
+        UpdateSectionBackdrop();
 
         if (_activeSection is not null)
         {
             _config.LastActiveSection = _activeSection;
         }
+    }
+
+    // Only paint/block the backdrop when a section is actually open, and not under a redesigned screen that paints its
+    // own translucent page (« Style de l'app » = Nouveau, see IStyledSection.OwnsPage).
+    private void UpdateSectionBackdrop()
+    {
+        SectionBackdrop.Background = _activeSection is null || SectionContent.Content is Themes.IStyledSection { OwnsPage: true }
+            ? System.Windows.Media.Brushes.Transparent
+            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xEE, 0x1A, 0x1A, 0x2E));
     }
 
     // Headless capture: opens the named section and, if a sub-tab is given, selects it so the

@@ -11,6 +11,12 @@
          family (Rd.Font.Display: Young Serif, Fraunces) is per section, in the section dictionaries. -->
     <FontFamily x:Key="Rd.Font.Sans">pack://application:,,,/Fonts/#Inter, Segoe UI</FontFamily>
 
+    <!-- The page lets the desktop show through a little, as the classic look always did (Akashic sits over the desktop
+         like an overlay); cards and fields stay nearly opaque so text keeps its contrast. Applied by RedesignTheme.Create
+         to every section's page brushes (Rd.Page, Rd.PageAlt, full-area backgrounds) and surfaces. -->
+    <sys:Double x:Key="Rd.PageOpacity">0.88</sys:Double>
+    <sys:Double x:Key="Rd.SurfaceOpacity">0.96</sys:Double>
+
     <!-- Shapes -->
     <CornerRadius x:Key="Rd.Radius.Card">14</CornerRadius>
     <CornerRadius x:Key="Rd.Radius.Pill">22</CornerRadius>
