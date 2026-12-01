@@ -26,6 +26,8 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import com.akashicrecords.calendar.Agenda
 import com.akashicrecords.calendar.AgendaItem
 import com.akashicrecords.data.AkashicDatabase
@@ -33,7 +35,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.FRENCH)
+private val WEEKDAY_LONG = DateTimeFormatter.ofPattern("EEEE", Locale.FRENCH)
 private val MONTH = DateTimeFormatter.ofPattern("MMMM", Locale.FRENCH)
 private val HEADER = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
 private val SHORT = DateTimeFormatter.ofPattern("EEE d", Locale.FRENCH)
@@ -49,45 +51,53 @@ class AgendaWidget : AkashicWidget<AgendaData>() {
         return AgendaData(today, all.filter { it.date == today }, all.filter { it.date > today }.take(4))
     }
 
-    // Smoked glass over the wallpaper (bare white type was lost on light, busy wallpapers), white type. The weekday small, the day number very large with the month
-    // beside it, then the day's times and titles; the next days dimmer.
+    // Calendrier's look (Inter bold ≈ the system sans in bold): a white card (navy night in the dark). On the left the
+    // weekday in blue capitals, the day number large, the month; on the right the day's times, each event as a pill
+    // tinted with its kind's colour and a bar of it on the left; the next days on one quiet line below.
     @Composable
     override fun Content(context: Context, data: AgendaData) {
-        WidgetCard(Material.WALLPAPER, GlanceModifier.clickable(actionStartActivity(W.open(context, "Calendrier"))), padded = false) {
-            Column(GlanceModifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(data.today.format(WEEKDAY).uppercase(), style = TextStyle(color = W.muted, fontSize = 13.sp, fontWeight = FontWeight.Bold))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(data.today.dayOfMonth.toString(), style = TextStyle(color = W.text, fontSize = 52.sp))
-                    Spacer(GlanceModifier.width(10.dp))
-                    Text(data.today.format(MONTH), style = TextStyle(color = W.muted, fontSize = 20.sp), modifier = GlanceModifier.padding(bottom = 10.dp))
+        WidgetCard(Material.AGENDA, GlanceModifier.clickable(actionStartActivity(W.open(context, "Calendrier"))), padded = false, dark = Material.AGENDA_DARK) {
+            Row(GlanceModifier.fillMaxSize().padding(14.dp)) {
+                Column(GlanceModifier.width(78.dp)) {
+                    Text(data.today.format(WEEKDAY_LONG).uppercase(), style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text(data.today.dayOfMonth.toString(), style = TextStyle(color = W.text, fontSize = 44.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text(data.today.format(MONTH), style = TextStyle(color = W.muted, fontSize = 14.sp), maxLines = 1)
                 }
-                if (data.todays.isEmpty()) {
-                    Text("Journée libre", style = TextStyle(color = W.muted, fontSize = 16.sp))
-                } else {
-                    data.todays.take(3).forEach { Line(it, null, bright = true) }
-                    if (data.todays.size > 3) Text("+ ${data.todays.size - 3}", style = TextStyle(color = W.faint, fontSize = 13.sp))
-                }
-                if (data.next.isNotEmpty()) {
-                    Spacer(GlanceModifier.height(6.dp))
-                    data.next.take(3).forEach { Line(it, it.date.format(SHORT), bright = false) }
+                Spacer(GlanceModifier.width(10.dp))
+                Column(GlanceModifier.defaultWeight()) {
+                    if (data.todays.isEmpty()) {
+                        Text("Journée libre", style = TextStyle(color = W.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium))
+                    } else {
+                        data.todays.take(3).forEach { Line(it) }
+                        if (data.todays.size > 3) Text("+ ${data.todays.size - 3}", style = TextStyle(color = W.faint, fontSize = 12.sp))
+                    }
+                    if (data.next.isNotEmpty()) {
+                        Spacer(GlanceModifier.height(4.dp))
+                        Text(
+                            data.next.take(3).joinToString(" · ") { it.date.format(SHORT) + " · " + it.title },
+                            style = TextStyle(color = W.faint, fontSize = 12.sp), maxLines = 2,
+                        )
+                    }
                 }
             }
         }
     }
 
+    // One event of the day: its time, then a pill tinted with its colour (a light wash by day, a deep one by night).
     @Composable
-    private fun Line(item: AgendaItem, day: String?, bright: Boolean) {
-        Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                day ?: item.timeText.ifEmpty { "—" },
-                style = TextStyle(color = if (bright) W.text else W.muted, fontSize = if (bright) 16.sp else 14.sp, fontWeight = if (bright) FontWeight.Medium else FontWeight.Normal),
-                modifier = GlanceModifier.width(if (bright) 62.dp else 60.dp),
-                maxLines = 1,
-            )
-            Text(
-                item.title, style = TextStyle(color = if (bright) W.text else W.muted, fontSize = if (bright) 16.sp else 14.sp),
-                maxLines = if (bright) 2 else 1, modifier = GlanceModifier.defaultWeight(),
-            )
+    private fun Line(item: AgendaItem) {
+        val c = item.color
+        val wash = dn(lerp(c, Color.White, 0.88f), lerp(c, Color(0xFF0E1422), 0.72f))
+        val bar = dn(c, lerp(c, Color.White, 0.25f))
+        Row(GlanceModifier.fillMaxWidth().padding(bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(item.timeText.ifEmpty { "—" }, style = TextStyle(color = W.faint, fontSize = 12.sp), modifier = GlanceModifier.width(40.dp), maxLines = 1)
+            Row(GlanceModifier.defaultWeight().height(26.dp).cornerRadius(8.dp).background(wash), verticalAlignment = Alignment.CenterVertically) {
+                Box(GlanceModifier.width(3.dp).height(26.dp).background(bar)) {}
+                Text(
+                    item.title, style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    maxLines = 1, modifier = GlanceModifier.defaultWeight().padding(horizontal = 8.dp),
+                )
+            }
         }
     }
 

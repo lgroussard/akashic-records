@@ -30,9 +30,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.glance.layout.Box
-import androidx.glance.layout.Row
-import androidx.glance.layout.fillMaxHeight
-import androidx.glance.layout.width
 import androidx.glance.layout.Column
 import androidx.glance.layout.ColumnScope
 import androidx.glance.layout.fillMaxSize
@@ -51,17 +48,19 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 // Home-screen widgets: put them on the first page of the launcher and a swipe to that page shows
-// Akashic (Android does not let apps take over the left-most "feed" page itself). Same dark
-// palette as the app; each widget opens the matching section.
+// Akashic (Android does not let apps take over the left-most "feed" page itself). « Nouveau » (Réglages → Style des
+// widgets): each widget in its own section's look, light or dark after « Thème »; « Classique »: the original dark
+// cards. Each widget opens the matching section.
 internal object W {
-    /** The current widget's material (see [Material]): its background and inks. */
-    val bg: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.bg ?: Color.Transparent)
+    /** The current widget's material (see [Material]): its background and inks, as a day / night pair when the
+     *  widget follows the system (« Thème » = Comme le système), so the launcher swaps them by itself. */
+    val bg: ColorProvider @Composable get() = pick { it.bg ?: Color.Transparent }
     /** Inner tiles, rules and tracks (a step off the background). */
-    val tile: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.tile)
-    val text: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.text)
-    val muted: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.muted)
-    val faint: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.faint)
-    val accent: ColorProvider @Composable get() = ColorProvider(LocalMaterial.current.accent)
+    val tile: ColorProvider @Composable get() = pick { it.tile }
+    val text: ColorProvider @Composable get() = pick { it.text }
+    val muted: ColorProvider @Composable get() = pick { it.muted }
+    val faint: ColorProvider @Composable get() = pick { it.faint }
+    val accent: ColorProvider @Composable get() = pick { it.accent }
 
     fun open(context: Context, section: String, tab: String? = null) =
         Intent(context, MainActivity::class.java).apply {
@@ -104,8 +103,12 @@ abstract class AkashicWidget<D> : GlanceAppWidget() {
             val data by produceState(initial, tick, shift) {
                 value = withContext(Dispatchers.IO) { load(context, shift) }
             }
-            // Read on every render (a style change bumps TICK, see Widgets.restyleAll), not kept from the first one.
-            if (classicLook(context)) InMaterial(Material.CLASSIC) { Classic(context, data) } else Content(context, data)
+            // Read on every render (a style or theme change bumps TICK, see Widgets.restyleAll), not kept from the first one.
+            if (classicLook(context)) {
+                CompositionLocalProvider(LocalTheme provides WidgetTheme.FIXED_DARK) { InMaterial(Material.CLASSIC) { Classic(context, data) } }
+            } else {
+                CompositionLocalProvider(LocalTheme provides widgetTheme(context)) { Content(context, data) }
+            }
         }
     }
 }
@@ -114,58 +117,130 @@ abstract class AkashicWidget<D> : GlanceAppWidget() {
 internal fun classicLook(context: Context): Boolean = ConfigStore.widgetStyle(context) == ConfigStore.WIDGET_STYLE_CLASSIC
 
 /**
- * What a widget is made of, so each one is an object of its own on the home screen rather than one more dark card:
- * its background ([bg] null: none, the text sits on the wallpaper), its inks and its corners.
+ * How the « Nouveau » widgets pick light or dark, from « Thème » (ConfigStore.APP_THEME): fixed light, fixed dark, or
+ * both at once ([SYSTEM]: every colour is a day / night pair the launcher resolves itself, so the widgets follow the
+ * system dark mode without being redrawn — on Android 12+; below, the pair is resolved at each redraw).
+ */
+internal enum class WidgetTheme { FIXED_LIGHT, FIXED_DARK, SYSTEM }
+
+internal fun widgetTheme(context: Context): WidgetTheme = when (ConfigStore.appTheme(context)) {
+    ConfigStore.APP_THEME_LIGHT -> WidgetTheme.FIXED_LIGHT
+    ConfigStore.APP_THEME_DARK -> WidgetTheme.FIXED_DARK
+    else -> WidgetTheme.SYSTEM
+}
+
+/** Dark right now (for what cannot be a day / night pair: a bitmap drawn in several colours, the crossword grid). */
+internal fun widgetIsDark(context: Context): Boolean = when (widgetTheme(context)) {
+    WidgetTheme.FIXED_LIGHT -> false
+    WidgetTheme.FIXED_DARK -> true
+    WidgetTheme.SYSTEM -> (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+        android.content.res.Configuration.UI_MODE_NIGHT_YES
+}
+
+internal val LocalTheme = compositionLocalOf { WidgetTheme.FIXED_DARK }
+
+/** A colour of the current widget's section, [light] by day and [dark] by night (see [WidgetTheme]). */
+@Composable
+internal fun dn(light: Color, dark: Color): ColorProvider = when (LocalTheme.current) {
+    WidgetTheme.FIXED_LIGHT -> ColorProvider(light)
+    WidgetTheme.FIXED_DARK -> ColorProvider(dark)
+    WidgetTheme.SYSTEM -> if (light == dark) ColorProvider(light) else androidx.glance.color.ColorProvider(day = light, night = dark)
+}
+
+/** Same as [dn], from ARGB longs (the section tokens are written that way). */
+@Composable
+internal fun dn(light: Long, dark: Long): ColorProvider = dn(Color(light), Color(dark))
+
+/** A fixed colour, the same in both themes (sections designed dark: Archives, Collections, Musique). */
+internal fun fixed(argb: Long): ColorProvider = ColorProvider(Color(argb))
+
+@Composable
+private inline fun pick(f: (Material) -> Color): ColorProvider {
+    val day = LocalMaterial.current
+    val night = LocalNightMaterial.current
+    return if (night == null) ColorProvider(f(day)) else dn(f(day), f(night))
+}
+
+/**
+ * What a widget is made of: its background ([bg] null: none, the content sits on the wallpaper), its inks and its
+ * corners. « Nouveau »: one light and one dark set per section, from that section's tokens (the style/…Styles.kt files and the
+ * approved board mockups-2/Widgets); [ProvideMaterial] picks them after « Thème ».
  */
 internal data class Material(
     val bg: Color?, val text: Color, val muted: Color, val faint: Color, val accent: Color, val tile: Color, val radius: Dp,
     /** A transparent margin around the object: the launcher's rounded clip (One UI clips every widget) then falls on
-     *  nothing, and paper keeps its square corners. 9dp clears a ~30dp launcher radius (r × (1 − 1/√2)). */
+     *  nothing. 9dp clears a ~30dp launcher radius (r × (1 − 1/√2)). */
     val inset: Dp = 0.dp,
 ) {
     // Readability: every ink is at least ~4.5:1 on its own background, "faint" included (it carries real text).
     companion object {
-        /** The app's dark card (Billets, and what has no material of its own). */
+        /** The app's dark card (what has no material of its own). */
         val DARK = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF8A8AA6), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
-        /** Agenda: smoked glass over the wallpaper, white type (readable on any wallpaper, light and busy included). */
-        val WALLPAPER = Material(Color(0xA6000000), Color.White, Color(0xF2FFFFFF), Color(0xD9FFFFFF), Color.White, Color(0x33FFFFFF), 24.dp)
-        /** Journal: a cream page, ink-blue serif, blue rules, a red margin. */
-        val PAPER = Material(Color(0xFFF5EEE0), Color(0xFF2B2B3A), Color(0xFF3A3F5A), Color(0xFF6A6A7C), Color(0xFFD96B6B), Color(0x8C9CB8D8), 6.dp, inset = 9.dp)
-        /** Notes: yellow sticky notes on the wallpaper. */
-        val STICKY = Material(null, Color(0xFF3A3310), Color(0xFF4A4218), Color(0xFF6A5E28), Color(0xFFFFD54F), Color(0xFFFFE26E), 2.dp, inset = 9.dp)
-        /** Courses: a till receipt, typewriter ink. */
-        val RECEIPT = Material(Color(0xFFFCFCF8), Color(0xFF1E1E1E), Color(0xFF555555), Color(0xFF8A8A8A), Color(0xFF1E1E1E), Color(0xFFE5E5E0), 0.dp, inset = 9.dp)
-        /** Photo: a polaroid. */
-        val POLAROID = Material(Color(0xFFFAFAF7), Color(0xFF2E2E3C), Color(0xFF5A5A6A), Color(0xFF7A7A88), Color(0xFF3A3A4A), Color(0xFFE8E8E2), 4.dp, inset = 9.dp)
-        /** Mots croisés: newsprint, black ink. */
-        val NEWSPRINT = Material(Color(0xFFF7F5EF), Color(0xFF1A1A1A), Color(0xFF4A4A4A), Color(0xFF6A6A6A), Color(0xFF1A1A1A), Color(0xFFDDDDD5), 2.dp, inset = 9.dp)
-        /** Poème: a black page, white serif. */
-        val INK = Material(Color(0xFF0E0E0E), Color.White, Color(0xFFDDDDDD), Color(0xFFA0A0A0), Color.White, Color(0xFF2A2A2A), 0.dp, inset = 9.dp)
-        /** Musique: a black pill. */
-        val PILL = Material(Color(0xEE121212), Color.White, Color(0xFFBDBDBD), Color(0xFF8A8A8A), Color.White, Color(0xFF2A2A2A), 999.dp)
-        /** À voir: the dark of a cinema, a red marquee. */
-        val CINEMA = Material(Color(0xFF0B0B0B), Color.White, Color(0xFFC8C8C8), Color(0xFF999999), Color(0xFFFF5A5F), Color(0xFF1E1E1E), 8.dp)
-        /** Organisation: a light grey board, slate ink. */
-        val BOARD = Material(Color(0xFFECEFF1), Color(0xFF263238), Color(0xFF455A64), Color(0xFF607D8B), Color(0xFF37474F), Color(0xFFCFD8DC), 16.dp)
-        /** Recette: the dish's photo, framed in near black. */
-        val PLATE = Material(Color(0xFF141414), Color.White, Color(0xFFCCCCCC), Color(0xFF888888), Color.White, Color(0xFF2A2A2A), 14.dp)
         /** « Classique »: the original dark card shared by every widget, its inks as they were. */
         val CLASSIC = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF6F6F8C), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
+
+        private val R = 22.dp
+        /** Calendrier: white card, navy ink, blue weekday; tile = an event's tint. */
+        val AGENDA = Material(Color(0xFFFFFFFF), Color(0xFF14213D), Color(0xFF6A7A9A), Color(0xFF6E7C98), Color(0xFF2F5FD0), Color(0xFFEEF3FF), R)
+        val AGENDA_DARK = Material(Color(0xFF0E1422), Color(0xFFF3F6FF), Color(0xFF98A1B6), Color(0xFF7D879C), Color(0xFF8FB0FF), Color(0xFF1B2846), R)
+        /** Journal: cream page, ink-blue Fraunces, blue rules (tile). */
+        val JOURNAL = Material(Color(0xFFF7F1E4), Color(0xFF2B2B3A), Color(0xFF34344A), Color(0xFF6A6A7C), Color(0xFF2F5FD0), Color(0x5A7896BE), R)
+        val JOURNAL_DARK = Material(Color(0xFF15151F), Color(0xFFF7F1E4), Color(0xFFEDE5D4), Color(0xFFA09AA8), Color(0xFF8FB0FF), Color(0x337896BE), R)
+        /** Poésie « Encre de nuit »: pale vélin by day, blue-black paper by night, moon-white verse, gold ink. */
+        val POETRY = Material(Color(0xFFFCFAF5), Color(0xFF1A2238), Color(0xFF2B3450), Color(0xFF6B6F86), Color(0xFF94641C), Color(0xFFEAE6DB), R)
+        val POETRY_DARK = Material(Color(0xFF111829), Color(0xFFEDE7D7), Color(0xFFDCD5C4), Color(0xFF9C998F), Color(0xFFDDB86E), Color(0xFF1D2740), R)
+        /** Recettes: warm paper, terracotta; tile = the ingredients chip. */
+        val RECIPE = Material(Color(0xFFFBF6EF), Color(0xFF3B2416), Color(0xFF8C7360), Color(0xFF8C7360), Color(0xFFB4532A), Color(0xFFEADCCB), R)
+        val RECIPE_DARK = Material(Color(0xFF1C1510), Color(0xFFFBF6EF), Color(0xFFA6A09A), Color(0xFFA6A09A), Color(0xFFF09868), Color(0xFF33281F), R)
+        /** Courses « Marché »: white card under a slate band, tomato quantities; tile = the rules between lines. */
+        val SHOPPING = Material(Color(0xFFFFFFFF), Color(0xFF1E2B22), Color(0xFF6E766A), Color(0xFF8E968A), Color(0xFFB5381F), Color(0xFFECE6D8), R)
+        val SHOPPING_DARK = Material(Color(0xFF161E1C), Color(0xFFF4F1E8), Color(0xFF9EA39A), Color(0xFF7E837A), Color(0xFFF07A5E), Color(0xFF222C2A), R)
+        /** Notes: swatches straight on the wallpaper (no background of their own); accent = the glue strip. */
+        val NOTES = Material(null, Color(0xFF3A3220), Color(0xFF5A4E30), Color(0xFF5A4E30), Color(0x0F000000), Color(0xFFFFF1A8), 6.dp, inset = 9.dp)
+        val NOTES_DARK = Material(null, Color(0xFFFBF7EC), Color(0xFFEDE5CF), Color(0xFFEDE5CF), Color(0x0FFFFFFF), Color(0xFF3A3318), 6.dp, inset = 9.dp)
+        /** Archives (designed dark, the same in both themes): a dark print, warm caption. */
+        val PHOTO = Material(Color(0xFF151311), Color(0xFFF5E9DA), Color(0xFFA8977F), Color(0xFFA8977F), Color(0xFFF0A35E), Color(0xFF26221E), R)
+        /** Mots croisés: newsprint white / ink black. */
+        val CROSSWORD = Material(Color(0xFFFFFFFF), Color(0xFF111111), Color(0xFF555555), Color(0xFF767676), Color(0xFF1E4FB0), Color(0xFFE5E5E5), R)
+        val CROSSWORD_DARK = Material(Color(0xFF121417), Color(0xFFF2F2F0), Color(0xFFA3A6AA), Color(0xFF8A8E93), Color(0xFF8FB0FF), Color(0xFF23262B), R)
+        /** Collections (designed dark, the same in both themes): cinema black, red marquee. */
+        val CINEMA = Material(Color(0xFF0A0A0A), Color.White, Color(0xFFC8C8C8), Color(0xFFA0A0A0), Color(0xFFF06A6E), Color(0xFF1E1E1E), R)
+        /** Musique (designed dark, the same in both themes): a plum-night pill. */
+        val MUSIC = Material(Color(0xFF1A0F17), Color.White, Color(0xFFE7C9DA), Color(0xFFB79AAB), Color.White, Color(0xFF3A1530), 999.dp)
+        /** Organisation: sage board; tile = the progress track. */
+        val ORGANISATION = Material(Color(0xFFF4F5F2), Color(0xFF1E2A22), Color(0xFF3A463E), Color(0xFF5F6A62), Color(0xFF2F6B4F), Color(0xFFE1E4DE), R)
+        val ORGANISATION_DARK = Material(Color(0xFF111A14), Color(0xFFF4F5F2), Color(0xFFD6DCD5), Color(0xFF9FA8A0), Color(0xFF7FC29E), Color(0xFF1E2A22), R)
+        /** Billets: cream ticket, coloured head (accent); tile = the perforation. */
+        val TICKET = Material(Color(0xFFFFFDF7), Color(0xFF2A241A), Color(0xFF766B56), Color(0xFF8A7E68), Color(0xFF0E8A7D), Color(0xFFD8CDB6), 18.dp)
+        val TICKET_DARK = Material(Color(0xFF25211A), Color(0xFFFFFDF7), Color(0xFFA7A196), Color(0xFF8E887D), Color(0xFF0E8A7D), Color(0xFF3F382C), 18.dp)
     }
 }
 
 internal val LocalMaterial = compositionLocalOf { Material.DARK }
 
+/** The night set of the current widget when its colours are day / night pairs ([WidgetTheme.SYSTEM]); null otherwise. */
+internal val LocalNightMaterial = compositionLocalOf<Material?> { null }
+
+/** Provides [light] / [dark] as the current material, resolved against « Thème » ([LocalTheme]). [dark] null: one set. */
+@Composable
+internal fun ProvideMaterial(light: Material, dark: Material?, content: @Composable () -> Unit) {
+    val theme = LocalTheme.current
+    val day = if (theme == WidgetTheme.FIXED_DARK && dark != null) dark else light
+    val night = if (theme == WidgetTheme.SYSTEM) dark else null
+    CompositionLocalProvider(LocalMaterial provides day, LocalNightMaterial provides night, content = content)
+}
+
 /**
- * The frame of a widget, in its [material]: background and corners (none for a material without background).
- * [padded] false: the content goes edge to edge (a photo).
+ * The frame of a widget, in its [material] ([dark]: its night set): background and corners (none for a material
+ * without background). [padded] false: the content goes edge to edge (a photo).
  */
 @Composable
 internal fun WidgetCard(
     material: Material = Material.DARK, modifier: GlanceModifier = GlanceModifier, padded: Boolean = true,
+    dark: Material? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    CompositionLocalProvider(LocalMaterial provides material) {
+    ProvideMaterial(material, dark) {
         val frame = if (material.bg != null) GlanceModifier.fillMaxSize().background(W.bg).cornerRadius(material.radius) else GlanceModifier.fillMaxSize()
         InsetBox(material) {
             Box(frame.then(modifier)) {
@@ -181,9 +256,9 @@ internal fun InsetBox(material: Material, content: @Composable () -> Unit) {
     if (material.inset > 0.dp) Box(GlanceModifier.fillMaxSize().padding(material.inset)) { content() } else content()
 }
 
-/** Runs [content] in [material] (widgets that draw their own frame). */
+/** Runs [content] in [material] (widgets that draw their own frame); [dark]: its night set. */
 @Composable
-internal fun InMaterial(material: Material, content: @Composable () -> Unit) = CompositionLocalProvider(LocalMaterial provides material, content = content)
+internal fun InMaterial(material: Material, dark: Material? = null, content: @Composable () -> Unit) = ProvideMaterial(material, dark, content)
 
 /** « Classique »: the original card, the same for every widget. */
 @Composable
@@ -196,10 +271,10 @@ internal fun ClassicHeader(text: String, modifier: GlanceModifier = GlanceModifi
     Text(text, style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold), modifier = modifier)
 }
 
-/** A small, quiet label (what the widget is), not a coloured title. */
+/** A small label in capitals (what the widget is), in the section's accent (or [color]). */
 @Composable
-internal fun WidgetHeader(text: String, modifier: GlanceModifier = GlanceModifier) {
-    Text(text.uppercase(), style = TextStyle(color = W.muted, fontSize = 11.sp, fontWeight = FontWeight.Bold), modifier = modifier)
+internal fun WidgetHeader(text: String, modifier: GlanceModifier = GlanceModifier, color: ColorProvider? = null) {
+    Text(text.uppercase(), style = TextStyle(color = color ?: W.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold), modifier = modifier, maxLines = 1)
 }
 
 // Day-stable pick, shifted by the ↻ count; heavier items come up more often.
@@ -236,8 +311,8 @@ object Widgets {
         bump(context, TicketWidget::class.java, TicketWidget())
     }
 
-    // Réglages → Style des widgets changed: every placed widget redrawn now, in the new look (TICK bumped so a widget
-    // whose session is still running renders again, then updateAll on each).
+    // Réglages → Style des widgets or « Thème » changed: every placed widget redrawn now, in the new look (TICK bumped
+    // so a widget whose session is still running renders again, then updateAll on each).
     suspend fun restyleAll(context: Context) {
         val all: List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> = listOf(
             AgendaWidget::class.java to AgendaWidget(), JournalWidget::class.java to JournalWidget(),
