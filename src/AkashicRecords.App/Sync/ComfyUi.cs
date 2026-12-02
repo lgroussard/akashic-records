@@ -889,15 +889,20 @@ public sealed class ComfyUi
     private void StopIfIdle()
     {
         if (_process is null || _process.HasExited || DateTime.UtcNow - _lastUse < StopAfter || _gate.CurrentCount == 0) return;
-        try { _process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+        try { _process.Kill(entireProcessTree: true); _process.WaitForExit(5000); } catch (InvalidOperationException) { }
         _process = null;
+        SweepStyleFiles();
     }
 
     /// <summary>Stops the ComfyUI this app started (when the app closes).</summary>
     public void Stop()
     {
-        try { if (_process is { HasExited: false }) _process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+        try { if (_process is { HasExited: false }) { _process.Kill(entireProcessTree: true); _process.WaitForExit(5000); } } catch (InvalidOperationException) { }
+        SweepStyleFiles(); // ComfyUI may hold a style copy open until it stops: gone now
     }
+
+    /// <summary>At start: style copies a ComfyUI held open when the app last closed (or a cut run) are deleted.</summary>
+    public static void SweepAtStart() { try { Instance.SweepStyleFiles(); } catch (Exception) { } }
 
     private async Task<string> UploadAsync(byte[] png, string name)
     {
