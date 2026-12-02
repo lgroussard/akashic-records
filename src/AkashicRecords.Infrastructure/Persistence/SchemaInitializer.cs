@@ -405,6 +405,18 @@ public sealed class SchemaInitializer
                     CreatedAt TEXT NOT NULL
                 );
 
+                -- Styles (profile slot only, empty elsewhere): add-on files of the Qwen image engine called by a name
+                -- typed in the edit sentence. Layers = one file per line, "path\tstrength\tlabel" (see StyleRepository).
+                CREATE TABLE IF NOT EXISTS Style (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Name TEXT NOT NULL,
+                    Trigger TEXT NOT NULL,
+                    Words TEXT NOT NULL,
+                    Layers TEXT NOT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL
+                );
+
                 -- Notes rapides (Room v10): free text or a checklist ("[ ] item" / "[x] item" lines), pinned first.
                 CREATE TABLE IF NOT EXISTS QuickNote (
                     Id INTEGER PRIMARY KEY AUTOINCREMENT,

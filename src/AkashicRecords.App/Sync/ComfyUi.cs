@@ -4,6 +4,8 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AkashicRecords.App.Views;
+using AkashicRecords.Infrastructure.Configuration;
+using AkashicRecords.Infrastructure.Persistence;
 using AkashicRecords.Sync;
 using SkiaSharp;
 
@@ -128,6 +130,19 @@ public sealed class ComfyUi
                 throw new InvalidOperationException("RealVisXL n'est pas dans ce ComfyUI (" + RealVisXlFile + ").");
             if (engine == "qwen" && QwenFiles.FirstOrDefault(f => !File.Exists(Path.Combine(Dir!, f))) is { } absentQwen)
                 throw new InvalidOperationException("Qwen Image 2.1 n'est pas dans ce ComfyUI (" + absentQwen + ").");
+            // Styles (profile slot, Qwen): the sentence goes with the styles' triggers and words, their files are
+            // copied decrypted into ComfyUI's loras folder for this run only (deleted in finally, swept at each run).
+            SweepStyleFiles();
+            if (leaveNothing && engine == "qwen" && input.Kind == "edit" && AppPaths.InSlot)
+            {
+                var called = StyleMatch.Called(prompt, new StyleRepository(new SqliteConnectionFactory()).GetAll());
+                if (called.Count > 0)
+                {
+                    prompt = StyleMatch.Rewrite(prompt!, called);
+                    foreach (var layer in called.SelectMany(s => s.Layers))
+                        _styleFiles.Add((await PlaceStyleFileAsync(layer.Path), layer.Strength));
+                }
+            }
 
             // The picture upright (orientation applied), with the painted zone as transparency: ComfyUI's LoadImage
             // turns transparency into its mask.
@@ -177,10 +192,173 @@ public sealed class ComfyUi
         finally
         {
             _lastUse = DateTime.UtcNow;
+            _styleFiles.Clear();
+            SweepStyleFiles();
             Cleanup(uploaded, produced);
             if (leaveNothing) await ForgetAsync(prompts);
             _gate.Release();
         }
+    }
+
+    // The style files of the current run (name in ComfyUI's loras folder, strength), chained by Qwen(); runs are one
+    // at a time (_gate), so one list is enough.
+    private static readonly List<(string File, double Strength)> _styleFiles = new();
+    private const string StyleFilePrefix = "~t";
+
+    private string StyleFolder => Path.Combine(Dir!, @"ComfyUI\models\loras");
+
+    // Copies a stored style file, decrypted, into ComfyUI's loras folder under a random name; returns that name.
+    private async Task<string> PlaceStyleFileAsync(string storedPath)
+    {
+        Directory.CreateDirectory(StyleFolder);
+        var name = $"{StyleFilePrefix}{Guid.NewGuid():N}.safetensors";
+        await using var source = MediaStorage.OpenRead(storedPath);
+        await using var target = new FileStream(Path.Combine(StyleFolder, name), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true);
+        await source.CopyToAsync(target, 1 << 20);
+        return name;
+    }
+
+    // Deletes every style copy left in ComfyUI's loras folder (after a run, and before one in case a run was cut).
+    private void SweepStyleFiles()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(Dir) || !Directory.Exists(StyleFolder)) return;
+            foreach (var f in Directory.EnumerateFiles(StyleFolder, StyleFilePrefix + "*.safetensors"))
+                try { File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        catch (IOException) { }
+    }
+
+    /// <summary>
+    /// Style training (profile slot): Qwen3-VL (the text encoder of Qwen Image, already here) answers `question` about
+    /// the picture, and MediaPipe finds the face (white where it is, all black when none). Leaves nothing behind, like
+    /// a slot edit: random upload name deleted after, result over the websocket, prompt taken out of the history.
+    /// </summary>
+    public async Task<(string Answer, byte[] FaceMask)> LookAsync(byte[] png, string question)
+    {
+        await _gate.WaitAsync();
+        var uploaded = new List<string>();
+        var produced = new List<string>();
+        var prompts = new List<string>();
+        try
+        {
+            if (QwenFiles.FirstOrDefault(f => !File.Exists(Path.Combine(Dir!, f))) is { } absent)
+                throw new InvalidOperationException("Qwen Image 2.1 n'est pas dans ce ComfyUI (" + absent + ").");
+            await EnsureRunningAsync(quiet: true);
+            uploaded.Add(await UploadAsync(png, Guid.NewGuid().ToString("N") + ".png"));
+            var output = await QuietOutputAsync();
+            var g = new JsonObject
+            {
+                ["1"] = Node("LoadImage", new { image = uploaded[0] }),
+                ["2"] = Node("CLIPLoader", new { clip_name = "qwen3vl_8b_int8_convrot.safetensors", type = "qwen_image", device = "default" }),
+                ["5"] = Node("LoadMediaPipeFaceLandmarker", new { model_name = "mediapipe_face_fp32.safetensors" }),
+                ["6"] = Node("MediaPipeFaceLandmarker", new { face_detection_model = Out("5", 0), image = Out("1", 0), detector_variant = "both", num_faces = 0, min_confidence = 0.4, missing_frame_fallback = "empty" }),
+                ["7"] = Node("MediaPipeFaceMask", new { face_landmarks = Out("6", 0), regions = "all" }),
+                ["8"] = Node("MaskToImage", new { mask = Out("7", 0) }),
+                ["99"] = Node("SaveImage", new { images = Out("8", 0), filename_prefix = "m" }),
+            };
+            var ask = Node("TextGenerateV2", new { clip = Out("2", 0), prompt = question, max_length = 300, sampling_mode = "off" });
+            ((JsonObject)ask["inputs"]!)["images.image1"] = Out("1", 0);
+            g["3"] = ask;
+            g["4"] = Node("PreviewAny", new { source = Out("3", 0) });
+            var mask = await RunGraphAsync(g, output, produced, prompts);
+            return (await TextOfAsync(prompts[^1], "4"), mask);
+        }
+        finally
+        {
+            _lastUse = DateTime.UtcNow;
+            Cleanup(uploaded, produced);
+            await ForgetAsync(prompts);
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// A picture made from a sentence alone (profile slot): Qwen Image 2.1 Turbo at `width` x `height` (multiples of
+    /// 32, about 1 megapixel), the styles the sentence calls loaded as in an edit. `tries` versions, PNG bytes. Leaves
+    /// nothing behind (no upload, result over the websocket, prompt out of the history, style copies deleted).
+    /// </summary>
+    public async Task<List<byte[]>> GenerateAsync(string prompt, int width, int height, int tries)
+    {
+        await _gate.WaitAsync();
+        var produced = new List<string>();
+        var prompts = new List<string>();
+        try
+        {
+            if (QwenFiles.FirstOrDefault(f => !File.Exists(Path.Combine(Dir!, f))) is { } absent)
+                throw new InvalidOperationException("Qwen Image 2.1 n'est pas dans ce ComfyUI (" + absent + ").");
+            SweepStyleFiles();
+            if (AppPaths.InSlot)
+            {
+                var called = StyleMatch.Called(prompt, new StyleRepository(new SqliteConnectionFactory()).GetAll());
+                if (called.Count > 0)
+                {
+                    prompt = StyleMatch.Rewrite(prompt, called);
+                    foreach (var layer in called.SelectMany(s => s.Layers))
+                        _styleFiles.Add((await PlaceStyleFileAsync(layer.Path), layer.Strength));
+                }
+            }
+            await EnsureRunningAsync(quiet: true);
+            var output = await QuietOutputAsync();
+            var results = new List<byte[]>();
+            for (var t = 0; t < Math.Clamp(tries, 1, 4); t++)
+            {
+                var g = new JsonObject
+                {
+                    ["30"] = Node("UNETLoader", new { unet_name = "qwen_image_2.1_turbo_int8_convrot.safetensors", weight_dtype = "default" }),
+                    ["31"] = Node("CLIPLoader", new { clip_name = "qwen3vl_8b_int8_convrot.safetensors", type = "qwen_image", device = "default" }),
+                    ["32"] = Node("VAELoader", new { vae_name = "qwen_image_2.1_vae_bf16.safetensors" }),
+                };
+                var model = Out("30", 0);
+                for (var i = 0; i < _styleFiles.Count; i++)
+                {
+                    g[$"7{i}"] = Node("LoraLoaderModelOnly", new { model, lora_name = _styleFiles[i].File, strength_model = _styleFiles[i].Strength });
+                    model = Out($"7{i}", 0);
+                }
+                g["33"] = Node("QwenImage21Cache", new { model, device = "auto", dtype = "default" });
+                g["36"] = Node("TextEncodeQwenImage21", new { clip = Out("31", 0), prompt, negative_prompt = "", vae = Out("32", 0), resolution = 1024 });
+                // Its empty latent is square: resized to the format (this latent has a 16th of the pixels per side,
+                // LatentUpscale counts an 8th: half the size in pixels is asked).
+                g["37"] = Node("LatentUpscale", new { samples = Out("36", 2), upscale_method = "nearest-exact", width = width / 2, height = height / 2, crop = "disabled" });
+                g["44"] = Node("ManualSigmas", new { sigmas = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0" });
+                g["45"] = Node("KSamplerSelect", new { sampler_name = "euler" });
+                g["46"] = Node("RandomNoise", new { noise_seed = Seed() });
+                g["47"] = Node("CFGGuider", new { model = Out("33", 0), positive = Out("36", 0), negative = Out("36", 1), cfg = 1.0 });
+                g["40"] = Node("SamplerCustomAdvanced", new { noise = Out("46", 0), guider = Out("47", 0), sampler = Out("45", 0), sigmas = Out("44", 0), latent_image = Out("37", 0) });
+                g["48"] = Node("VAEDecode", new { samples = Out("40", 0), vae = Out("32", 0) });
+                g["41"] = Node("SplitImageWithAlpha", new { image = Out("48", 0) });
+                g["99"] = Node("SaveImage", new { images = Out("41", 0), filename_prefix = "g" });
+                results.Add(await RunGraphAsync(g, output, produced, prompts));
+            }
+            return results;
+        }
+        finally
+        {
+            _lastUse = DateTime.UtcNow;
+            _styleFiles.Clear();
+            SweepStyleFiles();
+            Cleanup(new List<string>(), produced);
+            await ForgetAsync(prompts);
+            _gate.Release();
+        }
+    }
+
+    // The text a node (PreviewAny) showed in a finished prompt.
+    private async Task<string> TextOfAsync(string id, string node)
+    {
+        using var doc = JsonDocument.Parse(await _http.GetStringAsync("/history/" + id));
+        if (doc.RootElement.TryGetProperty(id, out var entry) && entry.TryGetProperty("outputs", out var outputs) && outputs.TryGetProperty(node, out var o)
+            && o.TryGetProperty("text", out var text))
+            return text.ValueKind == JsonValueKind.Array ? string.Join("\n", text.EnumerateArray().Select(t => t.ToString())) : text.ToString();
+        return "";
+    }
+
+    /// <summary>For a training: ComfyUI's memory back now (waits for a run in progress).</summary>
+    public async Task StopForTrainingAsync()
+    {
+        await _gate.WaitAsync();
+        try { Stop(); _process = null; } finally { _gate.Release(); }
     }
 
     private const string RealVisXlFile = @"ComfyUI\models\checkpoints\realvisxl_v5_fp16.safetensors";
@@ -436,7 +614,14 @@ public sealed class ComfyUi
         g["30"] = Node("UNETLoader", new { unet_name = "qwen_image_2.1_turbo_int8_convrot.safetensors", weight_dtype = "default" });
         g["31"] = Node("CLIPLoader", new { clip_name = "qwen3vl_8b_int8_convrot.safetensors", type = "qwen_image", device = "default" });
         g["32"] = Node("VAELoader", new { vae_name = "qwen_image_2.1_vae_bf16.safetensors" });
-        g["33"] = Node("QwenImage21Cache", new { model = Out("30", 0), device = "auto", dtype = "default" });
+        // The run's style files, chained between the model and its cache (node ids 70, 71...).
+        var model = Out("30", 0);
+        for (var i = 0; i < _styleFiles.Count; i++)
+        {
+            g[$"7{i}"] = Node("LoraLoaderModelOnly", new { model, lora_name = _styleFiles[i].File, strength_model = _styleFiles[i].Strength });
+            model = Out($"7{i}", 0);
+        }
+        g["33"] = Node("QwenImage21Cache", new { model, device = "auto", dtype = "default" });
         var encode = Node("TextEncodeQwenImage21", new { clip = Out("31", 0), prompt, negative_prompt = "", vae = Out("32", 0), resolution = 0 });
         ((JsonObject)encode["inputs"]!)["images.image_1"] = pixels;
         g["36"] = encode;

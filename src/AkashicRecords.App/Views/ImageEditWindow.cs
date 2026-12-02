@@ -1,3 +1,4 @@
+using AkashicRecords.Infrastructure.Persistence;
 using AkashicRecords.Infrastructure.Configuration;
 using System.Windows;
 using System.Windows.Controls;
@@ -606,6 +607,7 @@ public sealed class ImageEditWindow : Window
             TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 8),
         });
         panel.Children.Add(_prompt);
+        AddStyleChips(panel);
 
         var brushRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
         _brush.Style = Application.Current.TryFindResource("SecondaryButtonStyle") as Style;
@@ -711,6 +713,35 @@ public sealed class ImageEditWindow : Window
     }
 
     private int Tries() => (_tries.SelectedItem as ComboBoxItem)?.Tag as int? ?? 1;
+
+    // Styles (profile slot): a chip under the sentence for each style its words call, when the engine is Qwen. The
+    // sentence shown stays as typed; ComfyUi.RunAsync puts the style's words in at sending.
+    private void AddStyleChips(StackPanel panel)
+    {
+        if (!AppPaths.InSlot) return;
+        List<AkashicRecords.Domain.ImageStyle> styles;
+        try { styles = new StyleRepository(new SqliteConnectionFactory()).GetAll().ToList(); }
+        catch (Exception) { return; }
+        if (styles.Count == 0) return;
+        var chips = new WrapPanel { Margin = new Thickness(0, -2, 0, 8) };
+        panel.Children.Add(chips);
+        void Refresh()
+        {
+            chips.Children.Clear();
+            if ((_engine.SelectedItem as ComboBoxItem)?.Tag as string != "qwen") return;
+            foreach (var style in StyleMatch.Called(_prompt.Text, styles))
+                chips.Children.Add(new Border
+                {
+                    Background = Brush("AccentSoftBrush"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 0),
+                    Child = new TextBlock { Text = "✓ Style : " + style.Name, Foreground = Brush("AccentBrush"), FontSize = 12 },
+                    ToolTip = "Envoyé avec « " + style.Trigger + " »" + (style.Words.Length > 0 ? " et « " + style.Words + " »" : "") +
+                              $", {style.Layers.Count} fichier(s) chargé(s).",
+                });
+        }
+        _prompt.TextChanged += (_, _) => Refresh();
+        _engine.SelectionChanged += (_, _) => Refresh();
+        Refresh();
+    }
 
     private void ClearStrokes(bool hide)
     {

@@ -148,6 +148,13 @@ public partial class SettingsView : Window
         if (SlotSpaceWindow.Open(this)) ProfileSlotRequested?.Invoke(null);
     }
 
+    // « Styles » (slot only): add-on files of the Qwen engine called by a name in the edit sentence.
+    private void SlotStylesButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (!AppPaths.InSlot) return;
+        StylesWindow.Open(this);
+    }
+
     // --- Synchronisation with the hub (see Sync.SyncService) -----------------------------------
 
     private void RefreshSyncStatus()

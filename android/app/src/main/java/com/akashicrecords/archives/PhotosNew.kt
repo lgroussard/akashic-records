@@ -55,6 +55,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
     var here by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var releasing by remember { mutableStateOf<List<Photo>?>(null) }
     var intake by remember { mutableStateOf(false) }
+    var generating by remember { mutableStateOf<PhotoAlbum?>(null) } // « Générer une image… » (profile slot)
     val online = rememberOnline()
 
     LaunchedEffect(version) {
@@ -94,6 +95,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
         com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Photos) { moved -> intake = false; if (moved > 0) version++ }
         return
     }
+    generating?.let { album -> com.akashicrecords.slot.SlotGenerateScreen(album) { generating = null } }
     releasing?.let { list ->
         val bytes = remember(list) { list.sumOf { MediaFiles.resolve(context, it.ImagePath)?.length() ?: 0L } }
         val mb = if (bytes >= 1024L * 1024 * 1024) "%.1f Go".format(bytes / (1024.0 * 1024 * 1024)) else "%.1f Mo".format(bytes / (1024.0 * 1024))
@@ -151,6 +153,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
                             currentAlbum != null -> {
                                 val kept = currentAlbum.Name in state.keptAlbums
                                 Text(if (kept) "Album gardé hors ligne" else "Album visible en ligne", style = small, modifier = Modifier.weight(1f))
+                                if (com.akashicrecords.slot.ProfileSlot.active) TextAction("Générer une image…", { generating = currentAlbum }, size = s.base.chipText)
                                 TextAction(if (kept) "Ne plus garder" else "⤓ Garder l'album", {
                                     scope.launch { withContext(Dispatchers.IO) { HubPhotos.setAlbumKept(context, db, currentAlbum.Name, !kept) }; version++ }
                                 }, size = s.base.chipText)

@@ -140,6 +140,14 @@ fun ImageEditor(
     val strokes = remember { mutableStateListOf<ZoneStroke>() }
     var tries by remember { mutableIntStateOf(1) }
     var engine by remember { mutableStateOf("kontext") }
+    // The profile's styles (data/Styles.kt), read once; a Qwen prompt that calls one goes to the PC opened on the profile.
+    var styles by remember { mutableStateOf<List<com.akashicrecords.data.Style>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        if (ProfileSlot.active) styles = withContext(Dispatchers.IO) {
+            runCatching { com.akashicrecords.data.AkashicDatabase.get(context).styleDao().getAll() }.getOrDefault(emptyList())
+        }
+    }
+    val calledStyles = if (ProfileSlot.active && engine == "qwen") com.akashicrecords.data.matchingStyles(prompt, styles) else emptyList()
     // The view's zoom (1 = whole picture) and shift: two fingers zoom and move, one finger paints (or moves when not
     // painting). Back to the whole picture for cropping and turning.
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -224,9 +232,12 @@ fun ImageEditor(
                     if (kind == "edit") zoneMask() else null, zoneWords.trim().ifEmpty { null }.takeIf { kind == "edit" }, eraseFirst && kind == "edit",
                     if (kind == "edit") engine else "kontext", if (kind == "edit") zoneMask(hide = true) else null,
                     keepColors = keepColors && kind == "edit",
+                    styles = if (kind == "edit") calledStyles.map { it.Name } else emptyList(),
                 )
                 busy = false
-                message = failure ?: "Envoyée au PC : l'image modifiée arrivera dans quelques minutes, dès qu'Akashic y tourne (Revenir à l'original restera possible)."
+                message = failure ?: if (kind == "edit" && calledStyles.isNotEmpty())
+                    "Envoyée au PC ouvert sur le profil : l'image modifiée arrivera dès qu'Akashic y tourne sur ce profil (Revenir à l'original restera possible)."
+                else "Envoyée au PC : l'image modifiée arrivera dans quelques minutes, dès qu'Akashic y tourne (Revenir à l'original restera possible)."
                 return@launch
             }
             val failure = HubCompute.requestEdit(
@@ -553,6 +564,24 @@ fun ImageEditor(
                     placeholder = { Text("remove the woman with short black hair on the right edge") },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 )
+                // The profile's styles this prompt calls (Qwen only): done by the PC opened on the profile.
+                if (calledStyles.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (s in calledStyles) Text(
+                            "✓ ${s.Name}", fontSize = 13.sp, color = Palette.Accent,
+                            modifier = Modifier.padding(end = 6.dp)
+                                .background(Palette.Accent.copy(alpha = 0.12f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                    Text(
+                        "Envoyé au PC ouvert sur le profil.",
+                        fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
                 OutlinedTextField(
                     zoneWords, { zoneWords = it }, enabled = !busy, singleLine = true,
                     label = { Text("Ou la zone en quelques mots (« blue ball »)") },

@@ -64,16 +64,29 @@ import java.security.SecureRandom
  * label = "wait/" + id (sent to the box) | "jobs/" + id (older requests, done by the PC opened on the slot)
  * bytes = UTF-8 of seal(UTF-8 JSON, aad = "job\n" + name)
  * JSON  = {"id","kind","table","sync_id","path","prompt","mask_text","erase","engine","mask","hide","keep_colors","added_at","device","error",
- *          "box_name","box_key"}   box_name: the job's name in the box; box_key: base64 of its one-time key
+ *          "box_name","box_key","styles"}   box_name: the job's name in the box; box_key: base64 of its one-time key;
+ *          styles: the names of the slot's styles the prompt calls (absent or empty when none)
+ *          kind "generate" (pictures from a sentence, [generate]): table "PhotoAlbum", sync_id the album's, path null,
+ *          engine "qwen", plus "width","height","tries"; always a "jobs/" request for the PC opened on the profile
  * ```
  * Older "jobs/" requests are sent to the box the same way at the next pass, once the PC has announced its key.
+ * A Qwen edit whose prompt calls a style of the slot (data/Styles.kt) never goes to the box: the blind PC cannot read
+ * the styles. It stays a "jobs/" request with "styles" set, done by a PC opened on the profile (SlotCompute.PollAsync),
+ * the prompt unchanged (that PC puts each style's words in place of its name).
  */
 object SlotJobs {
     const val LABEL_PREFIX = "jobs/"
     const val WAIT_PREFIX = "wait/"
 
     /** What the phone is waiting for, as shown in the list. */
-    class Pending(val name: String, val kind: String, val prompt: String?, val addedAt: String, val error: String?)
+    class Pending(val name: String, val kind: String, val prompt: String?, val addedAt: String, val error: String?, val viaProfile: Boolean = false)
+
+    /**
+     * The request waits for a PC opened on the profile, never for the box: it calls styles, or it makes pictures from
+     * a sentence ("generate", always: only that PC can add them to the album).
+     */
+    private fun viaProfile(job: JSONObject): Boolean =
+        job.optString("kind") == "generate" || (job.optJSONArray("styles")?.length() ?: 0) > 0
 
     private val random = SecureRandom()
 
@@ -113,11 +126,14 @@ object SlotJobs {
     /**
      * Sends a request for the picture of [table] row [localId] to the PC: "edit" ([prompt], [mask] — white where the
      * change goes —, [maskText], [erase], [engine], [hide] — white where the picture is hidden from the AI), "restore" or
-     * "upscale". Returns null when it is on its way, else a message for the user.
+     * "upscale". [styles]: the names of the slot's styles a Qwen [prompt] calls; when there is one, the request is left
+     * in the slot's store for a PC opened on the profile instead of the box. Returns null when it is on its way, else a
+     * message for the user.
      */
     suspend fun request(
         context: Context, kind: String, table: String, localId: Long, prompt: String? = null, mask: Bitmap? = null,
         maskText: String? = null, erase: Boolean = false, engine: String = "kontext", hide: Bitmap? = null, keepColors: Boolean = false,
+        styles: List<String> = emptyList(),
     ): String? = withContext(Dispatchers.IO) {
         if (table !in setOf("Photo", "JournalPhoto", "RefImage", "CanvasElement")) return@withContext "Ce type d'image ne peut pas être traité."
         val client = SlotSync.client() ?: return@withContext "Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation)."
@@ -140,10 +156,48 @@ object SlotJobs {
             .put("added_at", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date()))
             .put("device", "Téléphone ${Build.MODEL}").put("error", JSONObject.NULL)
         try {
+            if (kind == "edit" && engine == "qwen" && styles.isNotEmpty()) {
+                // For the PC opened on the profile (SlotCompute.PollAsync): it reads the styles, the box's PC cannot.
+                job.put("styles", org.json.JSONArray(styles))
+                client.put(nameOf(client.keys, id), seal(client.keys, job), LABEL_PREFIX + id)
+                return@withContext null
+            }
             val box = ComputeBox.client(context) ?: return@withContext "Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation)."
             val offer = ComputeBox.readOffer(box)
                 ?: return@withContext "Le PC ne s'est pas encore annoncé : lance Akashic sur le PC (version à jour), puis réessaie."
             send(context, client, box, offer, job, localId)
+        } catch (e: HubException) {
+            e.message ?: "Hub injoignable."
+        }
+    }
+
+    /**
+     * Asks the PC opened on the profile for pictures made from [prompt] alone (Qwen Image 2.1), [width]×[height],
+     * [tries] versions (1..4), added to album [albumId] as new photos. [styles]: the names of the slot's styles the
+     * prompt calls. Always a "jobs/" request in the slot's store (SlotCompute.PollAsync), never the box. Returns null
+     * when it is on its way, else a message for the user.
+     */
+    suspend fun generate(
+        context: Context, albumId: Int, prompt: String, width: Int, height: Int, tries: Int, styles: List<String> = emptyList(),
+    ): String? = withContext(Dispatchers.IO) {
+        if (prompt.isBlank()) return@withContext "Écris ce que l'image doit montrer."
+        val client = SlotSync.client() ?: return@withContext "Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation)."
+        var syncId = syncIdOf(context, "PhotoAlbum", albumId.toLong())
+        if (syncId == null) {
+            SlotSync.runOnce(context) // just added here: the album goes first
+            syncId = syncIdOf(context, "PhotoAlbum", albumId.toLong()) ?: return@withContext "Cet album n'a pas encore pu être envoyé : réessaie dans un moment."
+        }
+        val id = ByteArray(16).also { random.nextBytes(it) }.let { ProfileSlotKey.hex(it, it.size) }
+        val job = JSONObject()
+            .put("id", id).put("kind", "generate").put("table", "PhotoAlbum").put("sync_id", syncId)
+            .put("path", JSONObject.NULL).put("prompt", prompt).put("engine", "qwen")
+            .put("width", width).put("height", height).put("tries", tries.coerceIn(1, 4))
+            .put("added_at", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date()))
+            .put("device", "Téléphone ${Build.MODEL}").put("error", JSONObject.NULL)
+            .put("styles", org.json.JSONArray(styles))
+        try {
+            client.put(nameOf(client.keys, id), seal(client.keys, job), LABEL_PREFIX + id)
+            null
         } catch (e: HubException) {
             e.message ?: "Hub injoignable."
         }
@@ -191,6 +245,7 @@ object SlotJobs {
                 if (!record.isNull("error")) continue
                 val id = record.getString("id")
                 if (o.label!!.startsWith(LABEL_PREFIX)) {
+                    if (viaProfile(record)) continue // waits for the PC opened on the profile, never the box
                     val localId = localIdOf(context, record.getString("table"), record.getString("sync_id")) ?: continue
                     offer = offer ?: ComputeBox.readOffer(box) ?: return@withContext
                     send(context, client, box, offer, record, localId) // same id, same name: the record becomes "wait/"
@@ -295,7 +350,7 @@ object SlotJobs {
         client.list().filter { it.label?.startsWith(LABEL_PREFIX) == true || it.label?.startsWith(WAIT_PREFIX) == true }.mapNotNull { o ->
             val job = client.get(o.name)?.let { open(client.keys, o.name, it) } ?: return@mapNotNull null
             fun JSONObject.str(k: String) = if (isNull(k)) null else optString(k)
-            Pending(o.name, job.optString("kind"), job.str("prompt"), job.optString("added_at"), job.str("error"))
+            Pending(o.name, job.optString("kind"), job.str("prompt"), job.optString("added_at"), job.str("error"), viaProfile(job))
         }.sortedByDescending { it.addedAt }
     }
 
@@ -382,12 +437,17 @@ fun SlotJobsScreen(onClose: () -> Unit) {
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    when (job.kind) { "upscale" -> "Agrandir ×4"; "restore" -> "Restauration"; else -> "« ${job.prompt ?: ""} »" },
+                                    when (job.kind) {
+                                        "upscale" -> "Agrandir ×4"
+                                        "restore" -> "Restauration"
+                                        "generate" -> "Génération : « ${job.prompt ?: ""} »"
+                                        else -> "« ${job.prompt ?: ""} »"
+                                    },
                                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(job.addedAt.replace('T', ' ').take(16), fontSize = 11.sp, color = Palette.TextFaint)
                                 Text(
-                                    job.error?.let { "Échec : $it" } ?: "En attente du PC",
+                                    job.error?.let { "Échec : $it" } ?: if (job.viaProfile) "En attente du PC ouvert sur le profil" else "En attente du PC",
                                     fontSize = 12.sp, color = if (job.error != null) Color(0xFFF87171) else Palette.TextMuted,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 )

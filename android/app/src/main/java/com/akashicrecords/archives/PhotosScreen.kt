@@ -92,6 +92,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
     var here by remember { mutableStateOf<Set<Int>>(emptySet()) } // ids of the photos stored on this phone
     var releasing by remember { mutableStateOf<List<Photo>?>(null) }
     var intake by remember { mutableStateOf(false) }
+    var generating by remember { mutableStateOf<PhotoAlbum?>(null) } // « Générer une image… » (profile slot)
     val online = rememberOnline()
 
     LaunchedEffect(version) {
@@ -130,6 +131,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
         com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Photos) { moved -> intake = false; if (moved > 0) version++ }
         return
     }
+    generating?.let { album -> com.akashicrecords.slot.SlotGenerateScreen(album) { generating = null } }
     releasing?.let { list ->
         val bytes = remember(list) { list.sumOf { MediaFiles.resolve(context, it.ImagePath)?.length() ?: 0L } }
         val mb = if (bytes >= 1024L * 1024 * 1024) "%.1f Go".format(bytes / (1024.0 * 1024 * 1024)) else "%.1f Mo".format(bytes / (1024.0 * 1024))
@@ -168,6 +170,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
                 currentAlbum != null -> {
                     val kept = currentAlbum.Name in state.keptAlbums
                     Text(if (kept) "Album gardé hors ligne" else "Album visible en ligne", fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.weight(1f))
+                    if (com.akashicrecords.slot.ProfileSlot.active) TextButton(onClick = { generating = currentAlbum }) { Text("Générer une image…") }
                     TextButton(onClick = {
                         scope.launch { withContext(Dispatchers.IO) { HubPhotos.setAlbumKept(context, db, currentAlbum.Name, !kept) }; version++ }
                     }) { Text(if (kept) "Ne plus garder" else "⤓ Garder l'album") }

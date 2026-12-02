@@ -106,5 +106,6 @@ object AkashicCatalog {
         t("CrosswordGame", created),
         t("ShoppingItem", created),
         t("QuickNote", created),
+        t("Style", created), // profile slot, managed on the PC
     )
 }
