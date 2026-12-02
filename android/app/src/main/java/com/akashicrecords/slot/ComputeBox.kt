@@ -33,8 +33,12 @@ import javax.crypto.spec.SecretKeySpec
  * result   name = keys.keyed("result\n" + job name), label "result"
  *          "AKR1" | nonce 12 | AES-256-GCM(K, nonce, plain, aad = UTF-8 "akashic-result\n" + job name) | tag 16
  * plain    u32 BE n | UTF-8 JSON, n bytes | data
- *          job JSON    {"kind","prompt","mask_text","erase","engine","mask","hide"}; data = the picture
+ *          job JSON    {"kind","prompt","mask_text","erase","engine","mask","hide","keep_colors","styles"}; data = the picture
+ *                      or {"kind": "generate","prompt","width","height","tries","styles"}; data empty
+ *                      styles: [{"box","key","strength"}] (SlotJobs.StyleCopies), the prompt already rewritten
  *          result JSON {"error": null | message}; data = the result, JPEG
+ *                      (generate: {"error","sizes": [n, ...]}; data = the pictures one after the other)
+ * offer    also "styles": true and "generate": true from a PC that takes those jobs
  * ```
  */
 object ComputeBox {
@@ -62,13 +66,20 @@ object ComputeBox {
     }
 
     /** What the PC announced: its public key and whether it can do AI edits right now. */
-    class Offer(val publicKey: ByteArray, val device: String, val edits: Boolean, val at: String)
+    class Offer(
+        val publicKey: ByteArray, val device: String, val edits: Boolean, val at: String,
+        /** It takes edits carrying styles, and pictures made from a sentence (the PC's StyleCopies; older PCs do not). */
+        val styles: Boolean = false, val generate: Boolean = false,
+    )
 
     fun readOffer(box: CacheClient): Offer? {
         val bytes = box.get(offerName) ?: return null
         return try {
             val o = JSONObject(String(bytes, Charsets.UTF_8))
-            Offer(Base64Text.decode(o.getString("key")), o.optString("device"), o.optBoolean("edits"), o.optString("at"))
+            Offer(
+                Base64Text.decode(o.getString("key")), o.optString("device"), o.optBoolean("edits"), o.optString("at"),
+                o.optBoolean("styles"), o.optBoolean("generate"),
+            )
         } catch (e: Exception) {
             null
         }

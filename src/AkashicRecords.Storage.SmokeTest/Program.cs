@@ -677,6 +677,103 @@ finally
     try { Directory.Delete(hubDir2, true); } catch (IOException) { }
 }
 
+// ---- Style copies for the computer working blind (StyleCopies), with a third throw-away hub ----
+var hubDir3 = Path.Combine(Path.GetTempPath(), "akashic-storage-smoke-hub3-" + Guid.NewGuid().ToString("N"));
+var hubApp3 = AkashicRecords.Hub.HubApp.Build(new[] { "--Logging:LogLevel:Default=Warning" }, new AkashicRecords.Hub.HubOptions
+{
+    DataDir = hubDir3, Url = "http://127.0.0.1:0", EntityTypes = ["Recipe"], ComputeHubModels = "", Downloads = false, Compute = false,
+});
+await hubApp3.StartAsync();
+try
+{
+    var hubUrl3 = hubApp3.Urls.First();
+    var hubStore3 = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<AkashicRecords.Hub.HubStore>(hubApp3.Services);
+    async Task<string> Token3(string name) => (await SyncSettings.PairAsync(new SyncSettings(), hubUrl3, hubStore3.CreatePairCode(10), name)).Token;
+    var master = RandomNumberGenerator.GetBytes(32);
+    var keys3 = CacheKeys.FromMaster(master);
+    using var pcSlot = new CacheClient(hubUrl3, await Token3("pc"), keys3, "pc");
+    using var pcBox = new CacheClient(hubUrl3, await Token3("pc-box"), ComputeBox.Keys, "pc");
+    using var phoneSlot = new CacheClient(hubUrl3, await Token3("phone"), keys3, "phone");
+    using var phoneBox = new CacheClient(hubUrl3, await Token3("phone-box"), ComputeBox.Keys, "phone");
+
+    // The PC opened on the slot: the copy (its own key), then the record (as StyleBoxCopies.CopyAsync).
+    var stylePath = @"media\styles\" + Guid.NewGuid().ToString("N") + ".safetensors";
+    var styleBytes = RandomNumberGenerator.GetBytes(300_000);
+    var copyKey = RandomNumberGenerator.GetBytes(32);
+    var styleCopy = SlotFile.Encrypt(styleBytes, copyKey);
+    var boxName = ComputeBox.NewJobName();
+    using (var content = new MemoryStream(styleCopy, writable: false))
+        await pcBox.PutAsync(boxName, content, styleCopy.Length, CacheClient.Sha256(styleCopy), StyleCopies.BoxLabel);
+    var recordName = StyleCopies.NameOf(keys3, stylePath);
+    var recordBytes = StyleCopies.Seal(keys3, new StyleCopies.Record(stylePath, boxName, copyKey, styleBytes.Length));
+    await pcSlot.PutAsync(recordName, recordBytes, StyleCopies.LabelPrefix);
+    Check(!Contains(styleCopy, styleBytes.AsSpan(0, 64).ToArray()) && !Contains(recordBytes, Encoding.UTF8.GetBytes(boxName)),
+        "style copy: neither the copy nor its record shows the file or the copy's name");
+
+    // The phone: finds the record by the file's path, opens it with the slot's keys.
+    var listedRecord = (await phoneSlot.ListAsync()).SingleOrDefault(o => StyleCopies.IsLabel(o.Label));
+    var record = listedRecord is null ? null : StyleCopies.Open(keys3, listedRecord.Name, (await phoneSlot.GetAsync(listedRecord.Name))!);
+    Check(listedRecord?.Name == recordName && record is not null && record.Box == boxName && record.Key.SequenceEqual(copyKey),
+        "style copy: the record is found by the file's path and opened with the slot's keys");
+    Check(StyleCopies.Open(CacheKeys.FromMaster(RandomNumberGenerator.GetBytes(32)), recordName, recordBytes) is null
+          && StyleCopies.Open(keys3, StyleCopies.NameOf(keys3, "other"), recordBytes) is null,
+        "style copy: the record does not open with other keys, nor under another name");
+
+    // The job locked for the PC carries the copy's name and key; the PC working blind opens the copy with it.
+    using var pcRsa = RSA.Create(3072);
+    var request = new System.Text.Json.Nodes.JsonObject
+    {
+        ["kind"] = "generate", ["prompt"] = "ohwx at the beach", ["width"] = 896, ["height"] = 1152, ["tries"] = 1,
+        ["styles"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
+            { ["box"] = record!.Box, ["key"] = Convert.ToBase64String(record.Key), ["strength"] = 0.8 }),
+    };
+    var jobName = ComputeBox.NewJobName();
+    var (jobBytes, _) = ComputeBox.SealJob(pcRsa.ExportSubjectPublicKeyInfo(), jobName, ComputeBox.Pack(request, ReadOnlySpan<byte>.Empty));
+    await phoneBox.PutAsync(jobName, jobBytes, ComputeBox.JobLabel);
+    var openedJob = ComputeBox.OpenJob(pcRsa, jobName, (await pcBox.GetAsync(jobName))!);
+    var given = (System.Text.Json.Nodes.JsonObject)ComputeBox.Unpack(openedJob!.Value.Plain).Json["styles"]![0]!;
+    var fetched = await pcBox.GetAsync((string)given["box"]!);
+    using (var plain = SlotFile.OpenRead(new MemoryStream(fetched!), Convert.FromBase64String((string)given["key"]!)))
+    {
+        var back = new byte[plain.Length];
+        plain.ReadExactly(back);
+        Check(back.SequenceEqual(styleBytes) && (double)given["strength"]! == 0.8, "style copy: the PC working blind opens the copy with the key the job carries");
+    }
+    Check(Throws<CryptographicException>(() => SlotFile.OpenRead(new MemoryStream(fetched!), RandomNumberGenerator.GetBytes(32)).ReadByte()),
+        "style copy: without that key the copy does not open");
+    Check(!Contains(fetched!, styleBytes.AsSpan(1000, 64).ToArray()), "style copy: what the box holds is encrypted");
+
+    // The prompt as the PC rewrites it (the phone does the same before sending: data/Styles.kt rewriteWithStyles).
+    var style = new AkashicRecords.Domain.ImageStyle { Name = "Élise", Trigger = "ohwx woman", Words = "soft light, film grain" };
+    var cases = new[] { "élise à la plage.", "ELISE, et Élise encore", "Elisette reste là", "un portrait d'elise" };
+    var rewrites = cases.Select(c => StyleMatch.Called(c, [style]).Count == 0 ? c : StyleMatch.Rewrite(c, [style])).ToArray();
+    Check(rewrites[0] == "ohwx woman à la plage, soft light, film grain" && rewrites[2] == cases[2], "style prompt: name replaced by the trigger, words added, other words kept");
+
+    // Vectors for the phone's test (StyleCopiesTest): written when asked.
+    if (Environment.GetEnvironmentVariable("AKASHIC_STYLE_VECTOR") is { Length: > 0 } vectorPath)
+    {
+        var styleVector = new System.Text.Json.Nodes.JsonObject
+        {
+            ["master"] = Convert.ToHexString(master).ToLowerInvariant(),
+            ["path"] = stylePath,
+            ["record_name"] = recordName,
+            ["record"] = Encoding.UTF8.GetString(recordBytes),
+            ["box"] = boxName,
+            ["key"] = Convert.ToBase64String(copyKey),
+            ["style"] = new System.Text.Json.Nodes.JsonObject { ["name"] = style.Name, ["trigger"] = style.Trigger, ["words"] = style.Words },
+            ["prompts"] = new System.Text.Json.Nodes.JsonArray(cases.Select(c => (System.Text.Json.Nodes.JsonNode)c!).ToArray()),
+            ["rewrites"] = new System.Text.Json.Nodes.JsonArray(rewrites.Select(c => (System.Text.Json.Nodes.JsonNode)c!).ToArray()),
+        };
+        File.WriteAllText(vectorPath, styleVector.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        Console.WriteLine($"    style vectors written to {vectorPath}");
+    }
+}
+finally
+{
+    await hubApp3.DisposeAsync();
+    try { Directory.Delete(hubDir3, true); } catch (IOException) { }
+}
+
 // Clean up this program's own test data.
 try { if (Directory.Exists(slotFolder)) Directory.Delete(slotFolder, true); Directory.Delete(scratch, true); File.Delete(defaultDb); } catch (IOException) { }
 

@@ -525,8 +525,8 @@ public static class SlotObjects
     {
         var objects = await client.ListAsync(ct);
         report.Listed = objects.Count;
-        // Previews and requests for work (SealedJobs) are objects of the store too, not files of the catalogue.
-        var main = objects.Where(o => o.Label is { } l && !l.EndsWith(ThumbSuffix, StringComparison.Ordinal) && !SealedJobs.IsJobLabel(l)).ToList();
+        // Previews, requests for work (SealedJobs) and style records (StyleCopies) are objects of the store too, not files of the catalogue.
+        var main = objects.Where(o => o.Label is { } l && !l.EndsWith(ThumbSuffix, StringComparison.Ordinal) && !SealedJobs.IsJobLabel(l) && !StyleCopies.IsLabel(l)).ToList();
         HashSet<string> gone;
         using (var c = OpenDb())
         {

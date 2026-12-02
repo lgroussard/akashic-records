@@ -36,6 +36,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.akashicrecords.Palette
 import com.akashicrecords.data.AkashicDatabase
+import com.akashicrecords.data.layerFiles
 import com.akashicrecords.sync.HubException
 import com.akashicrecords.sync.SyncService
 import com.akashicrecords.media.ImageEdits
@@ -70,9 +71,13 @@ import java.security.SecureRandom
  *          engine "qwen", plus "width","height","tries"; always a "jobs/" request for the PC opened on the profile
  * ```
  * Older "jobs/" requests are sent to the box the same way at the next pass, once the PC has announced its key.
- * A Qwen edit whose prompt calls a style of the slot (data/Styles.kt) never goes to the box: the blind PC cannot read
- * the styles. It stays a "jobs/" request with "styles" set, done by a PC opened on the profile (SlotCompute.PollAsync),
- * the prompt unchanged (that PC puts each style's words in place of its name).
+ * A Qwen edit whose prompt calls a style of the slot (data/Styles.kt), and a picture made from a sentence
+ * ("generate"), go to the box too when the PC's offer takes them and every style file called has its box copy
+ * ([StyleCopies], made by a PC opened on the profile): the phone rewrites the prompt as that PC would (name →
+ * trigger, words added) and puts each copy's name and key in the locked job. Otherwise they stay "jobs/" requests
+ * ("styles" set to the names called), done by a PC opened on the profile (SlotCompute.PollAsync, the prompt
+ * unchanged), and are sent to the box at a later pass once they can be. The pictures of a "generate" done in the box
+ * are added to its album here.
  */
 object SlotJobs {
     const val LABEL_PREFIX = "jobs/"
@@ -81,12 +86,60 @@ object SlotJobs {
     /** What the phone is waiting for, as shown in the list. */
     class Pending(val name: String, val kind: String, val prompt: String?, val addedAt: String, val error: String?, val viaProfile: Boolean = false)
 
-    /**
-     * The request waits for a PC opened on the profile, never for the box: it calls styles, or it makes pictures from
-     * a sentence ("generate", always: only that PC can add them to the album).
-     */
-    private fun viaProfile(job: JSONObject): Boolean =
+    /** What came of a request: [failure] (a message for the user) or sent; [viaProfile] when it waits for the PC
+     *  opened on the profile (not taken by the box yet). */
+    class Outcome(val failure: String?, val viaProfile: Boolean = false)
+
+    /** The request calls styles, or makes pictures from a sentence: the box takes it only from a PC that says so. */
+    private fun needsMore(job: JSONObject): Boolean =
         job.optString("kind") == "generate" || (job.optJSONArray("styles")?.length() ?: 0) > 0
+
+    /**
+     * The box copies of the slot's style files (wire shared with the PC's AkashicRecords.Sync.StyleCopies): for each
+     * file, a record in the slot's store — name keyed("style\n" + path), label "style/", bytes
+     * seal(UTF-8 JSON {"path","box","key","size"}, aad = "style\n" + name) — naming its copy in the box and the
+     * copy's own key. The phone only reads them; the PC opened on the profile makes and removes them.
+     */
+    object StyleCopies {
+        const val LABEL_PREFIX = "style/"
+
+        fun nameOf(keys: CacheKeys, path: String) = keys.keyed("style\n$path")
+
+        /** The box copy (name, base64 key) of the style file stored at [path], or null when it has none yet. */
+        fun find(client: CacheClient, path: String): Pair<String, String>? =
+            client.get(nameOf(client.keys, path))?.let { open(client.keys, path, it) }
+
+        /** The record of [path] (its stored bytes) opened: the copy's name and base64 key, or null. */
+        fun open(keys: CacheKeys, path: String, bytes: ByteArray): Pair<String, String>? {
+            val name = nameOf(keys, path)
+            val plain = try { keys.open(String(bytes, Charsets.UTF_8), "style\n$name") } catch (e: GeneralSecurityException) { return null }
+            return try {
+                val o = JSONObject(String(plain, Charsets.UTF_8))
+                val box = o.optString("box")
+                val key = o.optString("key")
+                if (o.optString("path") != path || box.length != 64 || key.isEmpty()) null else box to key
+            } catch (e: org.json.JSONException) {
+                null
+            } finally {
+                plain.fill(0)
+            }
+        }
+    }
+
+    /**
+     * The prompt rewritten for the box and the styles to hand to the PC ([{"box","key","strength"}]) for the styles
+     * [prompt] calls, or null when a style file has no box copy yet. No style called: the prompt and an empty list.
+     */
+    private suspend fun boxStyles(context: Context, client: CacheClient, prompt: String): Pair<String, org.json.JSONArray>? {
+        val all = runCatching { AkashicDatabase.get(context.applicationContext).styleDao().getAll() }.getOrDefault(emptyList())
+        val called = com.akashicrecords.data.matchingStyles(prompt, all)
+        val given = org.json.JSONArray()
+        for (style in called) for ((path, strength) in style.layerFiles()) {
+            val (box, key) = StyleCopies.find(client, path) ?: return null
+            given.put(JSONObject().put("box", box).put("key", key).put("strength", strength))
+        }
+        return (if (called.isEmpty()) prompt else com.akashicrecords.data.rewriteWithStyles(prompt, called)) to given
+    }
 
     private val random = SecureRandom()
 
@@ -126,21 +179,22 @@ object SlotJobs {
     /**
      * Sends a request for the picture of [table] row [localId] to the PC: "edit" ([prompt], [mask] — white where the
      * change goes —, [maskText], [erase], [engine], [hide] — white where the picture is hidden from the AI), "restore" or
-     * "upscale". [styles]: the names of the slot's styles a Qwen [prompt] calls; when there is one, the request is left
-     * in the slot's store for a PC opened on the profile instead of the box. Returns null when it is on its way, else a
-     * message for the user.
+     * "upscale". [styles]: the names of the slot's styles a Qwen [prompt] calls; with one, the request goes to the box
+     * only when the PC takes styles and their copies are there, else it waits in the slot's store for a PC opened on
+     * the profile.
      */
     suspend fun request(
         context: Context, kind: String, table: String, localId: Long, prompt: String? = null, mask: Bitmap? = null,
         maskText: String? = null, erase: Boolean = false, engine: String = "kontext", hide: Bitmap? = null, keepColors: Boolean = false,
         styles: List<String> = emptyList(),
-    ): String? = withContext(Dispatchers.IO) {
-        if (table !in setOf("Photo", "JournalPhoto", "RefImage", "CanvasElement")) return@withContext "Ce type d'image ne peut pas être traité."
-        val client = SlotSync.client() ?: return@withContext "Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation)."
+    ): Outcome = withContext(Dispatchers.IO) {
+        fun fail(message: String) = Outcome(message)
+        if (table !in setOf("Photo", "JournalPhoto", "RefImage", "CanvasElement")) return@withContext fail("Ce type d'image ne peut pas être traité.")
+        val client = SlotSync.client() ?: return@withContext fail("Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation).")
         var syncId = syncIdOf(context, table, localId)
         if (syncId == null) {
             SlotSync.runOnce(context) // just added here: the row goes first
-            syncId = syncIdOf(context, table, localId) ?: return@withContext "Cette image n'a pas encore pu être envoyée : réessaie dans un moment."
+            syncId = syncIdOf(context, table, localId) ?: return@withContext fail("Cette image n'a pas encore pu être envoyée : réessaie dans un moment.")
         }
         fun png(bitmap: Bitmap?): Any = bitmap?.let {
             val out = ByteArrayOutputStream()
@@ -155,37 +209,42 @@ object SlotJobs {
             .put("engine", engine).put("mask", png(mask)).put("hide", png(hide)).put("keep_colors", keepColors)
             .put("added_at", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date()))
             .put("device", "Téléphone ${Build.MODEL}").put("error", JSONObject.NULL)
+        if (kind == "edit" && engine == "qwen" && styles.isNotEmpty()) job.put("styles", org.json.JSONArray(styles))
         try {
-            if (kind == "edit" && engine == "qwen" && styles.isNotEmpty()) {
-                // For the PC opened on the profile (SlotCompute.PollAsync): it reads the styles, the box's PC cannot.
-                job.put("styles", org.json.JSONArray(styles))
-                client.put(nameOf(client.keys, id), seal(client.keys, job), LABEL_PREFIX + id)
-                return@withContext null
-            }
-            val box = ComputeBox.client(context) ?: return@withContext "Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation)."
+            val box = ComputeBox.client(context) ?: return@withContext fail("Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation).")
             val offer = ComputeBox.readOffer(box)
-                ?: return@withContext "Le PC ne s'est pas encore annoncé : lance Akashic sur le PC (version à jour), puis réessaie."
-            send(context, client, box, offer, job, localId)
+            if (offer == null && needsMore(job)) return@withContext waitForProfile(client, job)
+            offer ?: return@withContext fail("Le PC ne s'est pas encore annoncé : lance Akashic sur le PC (version à jour), puis réessaie.")
+            send(context, client, box, offer, job, localId) ?: waitForProfile(client, job)
         } catch (e: HubException) {
-            e.message ?: "Hub injoignable."
+            fail(e.message ?: "Hub injoignable.")
         }
     }
 
+    /** Leaves [job] in the slot's store for a PC opened on the profile (SlotCompute.PollAsync); [collect] sends it to
+     *  the box later when it can. */
+    private fun waitForProfile(client: CacheClient, job: JSONObject): Outcome {
+        val id = job.getString("id")
+        client.put(nameOf(client.keys, id), seal(client.keys, job), LABEL_PREFIX + id)
+        return Outcome(null, viaProfile = true)
+    }
+
     /**
-     * Asks the PC opened on the profile for pictures made from [prompt] alone (Qwen Image 2.1), [width]×[height],
-     * [tries] versions (1..4), added to album [albumId] as new photos. [styles]: the names of the slot's styles the
-     * prompt calls. Always a "jobs/" request in the slot's store (SlotCompute.PollAsync), never the box. Returns null
-     * when it is on its way, else a message for the user.
+     * Asks the PC for pictures made from [prompt] alone (Qwen Image 2.1), [width]×[height], [tries] versions (1..4),
+     * added to album [albumId] as new photos. [styles]: the names of the slot's styles the prompt calls. Through the
+     * box when the PC takes it (the pictures are added here), else a "jobs/" request for the PC opened on the profile
+     * (SlotCompute.PollAsync, which adds them).
      */
     suspend fun generate(
         context: Context, albumId: Int, prompt: String, width: Int, height: Int, tries: Int, styles: List<String> = emptyList(),
-    ): String? = withContext(Dispatchers.IO) {
-        if (prompt.isBlank()) return@withContext "Écris ce que l'image doit montrer."
-        val client = SlotSync.client() ?: return@withContext "Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation)."
+    ): Outcome = withContext(Dispatchers.IO) {
+        fun fail(message: String) = Outcome(message)
+        if (prompt.isBlank()) return@withContext fail("Écris ce que l'image doit montrer.")
+        val client = SlotSync.client() ?: return@withContext fail("Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation).")
         var syncId = syncIdOf(context, "PhotoAlbum", albumId.toLong())
         if (syncId == null) {
             SlotSync.runOnce(context) // just added here: the album goes first
-            syncId = syncIdOf(context, "PhotoAlbum", albumId.toLong()) ?: return@withContext "Cet album n'a pas encore pu être envoyé : réessaie dans un moment."
+            syncId = syncIdOf(context, "PhotoAlbum", albumId.toLong()) ?: return@withContext fail("Cet album n'a pas encore pu être envoyé : réessaie dans un moment.")
         }
         val id = ByteArray(16).also { random.nextBytes(it) }.let { ProfileSlotKey.hex(it, it.size) }
         val job = JSONObject()
@@ -196,36 +255,50 @@ object SlotJobs {
             .put("device", "Téléphone ${Build.MODEL}").put("error", JSONObject.NULL)
             .put("styles", org.json.JSONArray(styles))
         try {
-            client.put(nameOf(client.keys, id), seal(client.keys, job), LABEL_PREFIX + id)
-            null
+            val box = ComputeBox.client(context) ?: return@withContext fail("Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation).")
+            val offer = ComputeBox.readOffer(box) ?: return@withContext waitForProfile(client, job)
+            send(context, client, box, offer, job, null) ?: waitForProfile(client, job)
         } catch (e: HubException) {
-            e.message ?: "Hub injoignable."
+            fail(e.message ?: "Hub injoignable.")
         }
     }
 
     /**
-     * Locks the picture and [job] for the PC and leaves them in the box, the record (with the one-time key) first in
-     * the slot's store, so a result never arrives that this phone cannot open. Null when sent, else the message.
+     * Locks the picture (none for "generate") and [job] for the PC and leaves them in the box, the record (with the
+     * one-time key) first in the slot's store, so a result never arrives that this phone cannot open. Returns the
+     * outcome, or null when the box cannot take it yet (the PC does not take styles or "generate", or a style file
+     * has no box copy): nothing was sent then.
      */
-    private fun send(context: Context, client: CacheClient, box: CacheClient, offer: ComputeBox.Offer, job: JSONObject, localId: Long): String? {
+    private suspend fun send(context: Context, client: CacheClient, box: CacheClient, offer: ComputeBox.Offer, job: JSONObject, localId: Long?): Outcome? {
         val table = job.getString("table")
         val kind = job.getString("kind")
-        val path = pathOf(context, table, localId) ?: return "Cette image n'existe plus."
-        if (kind == "upscale" && upscaled.containsMatchIn(rootName(path))) return "Cette image est déjà agrandie : l'agrandir encore n'ajouterait presque rien."
-        val file = MediaFiles.resolve(context, path) ?: return "Cette image n'existe plus."
-        val picture = try { DataFiles.readBytes(file) } catch (e: java.io.IOException) { return "L'image n'est pas lisible pour l'instant (serveur injoignable ?)." }
+        if (kind == "generate" && !offer.generate) return null
+        if (needsMore(job) && !offer.styles) return null
         val request = JSONObject().put("kind", kind)
-        for (k in listOf("prompt", "mask_text", "erase", "engine", "mask", "hide", "keep_colors")) request.put(k, job.opt(k) ?: JSONObject.NULL)
+        val styled = if (needsMore(job)) boxStyles(context, client, job.optString("prompt")) ?: return null else null
+        var path: String? = null
+        var picture = ByteArray(0)
+        if (kind == "generate") {
+            for (k in listOf("width", "height", "tries")) request.put(k, job.opt(k) ?: JSONObject.NULL)
+        } else {
+            path = localId?.let { pathOf(context, table, it) } ?: return Outcome("Cette image n'existe plus.")
+            if (kind == "upscale" && upscaled.containsMatchIn(rootName(path))) return Outcome("Cette image est déjà agrandie : l'agrandir encore n'ajouterait presque rien.")
+            val file = MediaFiles.resolve(context, path) ?: return Outcome("Cette image n'existe plus.")
+            picture = try { DataFiles.readBytes(file) } catch (e: java.io.IOException) { return Outcome("L'image n'est pas lisible pour l'instant (serveur injoignable ?).") }
+            for (k in listOf("mask_text", "erase", "engine", "mask", "hide", "keep_colors")) request.put(k, job.opt(k) ?: JSONObject.NULL)
+        }
+        request.put("prompt", styled?.first ?: job.opt("prompt") ?: JSONObject.NULL)
+        request.put("styles", styled?.second ?: org.json.JSONArray())
         val plain = ComputeBox.pack(request, picture)
         picture.fill(0)
         val boxName = ComputeBox.newJobName()
         val (bytes, key) = try { ComputeBox.sealJob(offer.publicKey, boxName, plain) } finally { plain.fill(0) }
         val id = job.getString("id")
-        job.put("path", path).put("box_name", boxName).put("box_key", Base64Text.encode(key)).put("error", JSONObject.NULL)
+        job.put("path", path ?: JSONObject.NULL).put("box_name", boxName).put("box_key", Base64Text.encode(key)).put("error", JSONObject.NULL)
         key.fill(0)
         client.put(nameOf(client.keys, id), seal(client.keys, job), WAIT_PREFIX + id)
         box.put(boxName, bytes, ComputeBox.JOB_LABEL)
-        return null
+        return Outcome(null)
     }
 
     /**
@@ -245,10 +318,13 @@ object SlotJobs {
                 if (!record.isNull("error")) continue
                 val id = record.getString("id")
                 if (o.label!!.startsWith(LABEL_PREFIX)) {
-                    if (viaProfile(record)) continue // waits for the PC opened on the profile, never the box
-                    val localId = localIdOf(context, record.getString("table"), record.getString("sync_id")) ?: continue
+                    val localId = if (record.optString("kind") == "generate") null
+                    else localIdOf(context, record.getString("table"), record.getString("sync_id")) ?: continue
                     offer = offer ?: ComputeBox.readOffer(box) ?: return@withContext
-                    send(context, client, box, offer, record, localId) // same id, same name: the record becomes "wait/"
+                    // Same id, same name: the record becomes "wait/". One the box cannot take yet (styles without
+                    // their copies, an older PC) stays for the PC opened on the profile.
+                    val sent = send(context, client, box, offer, record, localId)
+                    if (sent?.failure != null) client.put(o.name, seal(client.keys, record.put("error", sent.failure)), o.label!!)
                     continue
                 }
                 val boxName = record.optString("box_name")
@@ -262,7 +338,9 @@ object SlotJobs {
                     val (json, data) = try { ComputeBox.unpack(plain) } catch (e: GeneralSecurityException) { JSONObject().put("error", "Résultat illisible.") to ByteArray(0) }
                     plain.fill(0)
                     error = if (json.isNull("error")) null else json.optString("error")
-                    if (error == null) error = runCatching { file(context, record, data) }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+                    if (error == null) error = runCatching {
+                        if (record.optString("kind") == "generate") fileGenerated(context, record, json, data) else file(context, record, data)
+                    }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
                     data.fill(0)
                 }
                 if (error == null) client.delete(o.name)
@@ -274,6 +352,39 @@ object SlotJobs {
         } catch (e: Exception) {
             // never let a result break the slot's sync
         }
+    }
+
+    /**
+     * Files the pictures of a "generate" done in the box: each one a new photo of the record's album (as the PC opened
+     * on the profile does, title « Générée », the sentence as description). [head] gives their sizes in [data].
+     */
+    private suspend fun fileGenerated(context: Context, record: JSONObject, head: JSONObject, data: ByteArray) {
+        val db = AkashicDatabase.get(context.applicationContext)
+        val album = try {
+            db.openHelper.readableDatabase
+                .query("SELECT local_id FROM sync_map WHERE entity_type = 'PhotoAlbum' AND sync_id = ? AND deleted = 0 LIMIT 1", arrayOf<Any>(record.getString("sync_id")))
+                .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getInt(0) else null }
+        } catch (e: android.database.sqlite.SQLiteException) {
+            null
+        } ?: error("L'album a été supprimé entre-temps.")
+        val sizes = head.optJSONArray("sizes") ?: error("Résultat vide.")
+        var at = 0
+        for (i in 0 until sizes.length()) {
+            val n = sizes.getInt(i)
+            if (n <= 0 || at + n > data.size) error("Résultat illisible.")
+            val path = "media\\archive\\" + java.util.UUID.randomUUID().toString().replace("-", "") + ".jpg"
+            MediaFiles.store(context, path) { it.write(data, at, n) }
+            db.photoDao().add(
+                com.akashicrecords.data.Photo(
+                    ImagePath = path, Title = "Générée", Description = record.optString("prompt"), TakenDate = null, Tags = "",
+                    IsFavorite = false, AlbumId = album, ImportedAt = com.akashicrecords.journaux.nowIso(),
+                ),
+            )
+            at += n
+        }
+        if (at == 0) error("Résultat vide.")
+        SyncService.notifyDataChanged()
+        SlotSync.requestSoon(context)
     }
 
     /** Files a result (JPEG) for [record]'s row: its new edit, or an ×4 copy next to it. */
@@ -350,7 +461,8 @@ object SlotJobs {
         client.list().filter { it.label?.startsWith(LABEL_PREFIX) == true || it.label?.startsWith(WAIT_PREFIX) == true }.mapNotNull { o ->
             val job = client.get(o.name)?.let { open(client.keys, o.name, it) } ?: return@mapNotNull null
             fun JSONObject.str(k: String) = if (isNull(k)) null else optString(k)
-            Pending(o.name, job.optString("kind"), job.str("prompt"), job.optString("added_at"), job.str("error"), viaProfile(job))
+            Pending(o.name, job.optString("kind"), job.str("prompt"), job.optString("added_at"), job.str("error"),
+                o.label!!.startsWith(LABEL_PREFIX) && needsMore(job))
         }.sortedByDescending { it.addedAt }
     }
 

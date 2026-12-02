@@ -45,7 +45,7 @@ private val formats = listOf(Triple("Portrait", 896, 1152), Triple("Carré", 102
 
 /**
  * « Générer une image… » on an album, in a profile slot: a sentence, a format, a number of tries, sent to the PC
- * opened on the profile (SlotJobs.generate); the pictures come back into [album] through the slot's sync.
+ * (SlotJobs.generate: through the box, or to the PC opened on the profile); the pictures come into [album].
  */
 @Composable
 fun SlotGenerateScreen(album: PhotoAlbum, onClose: () -> Unit) {
@@ -68,13 +68,15 @@ fun SlotGenerateScreen(album: PhotoAlbum, onClose: () -> Unit) {
         busy = true
         message = null
         scope.launch {
-            val failure = runCatching { SlotJobs.generate(context, album.Id, prompt, w, h, tries, called.map { it.Name }) }
-                .getOrElse { it.message ?: "Échec de l'envoi." }
+            val outcome = runCatching { SlotJobs.generate(context, album.Id, prompt, w, h, tries, called.map { it.Name }) }
+                .getOrElse { SlotJobs.Outcome(it.message ?: "Échec de l'envoi.") }
             busy = false
-            if (failure == null) {
+            if (outcome.failure == null) {
                 sent = true
-                message = "Envoyé au PC ouvert sur le profil : les images arriveront dans l'album dès qu'Akashic y tourne."
-            } else message = failure
+                message = if (outcome.viaProfile)
+                    "Envoyé, en attente : le PC ne fait pas encore cette demande (ouvre une fois le profil sur le PC, ou mets Akashic à jour). Les images arriveront ensuite dans l'album."
+                else "Envoyé au PC : les images arriveront dans l'album dans quelques minutes, dès qu'Akashic y tourne."
+            } else message = outcome.failure
         }
     }
 
@@ -89,7 +91,7 @@ fun SlotGenerateScreen(album: PhotoAlbum, onClose: () -> Unit) {
             }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
                 Text(
-                    "Album « ${album.Name} » · Qwen Image 2.1, à partir de la phrase seule. Le PC ouvert sur le profil fait les images et les ajoute à l'album.",
+                    "Album « ${album.Name} » · Qwen Image 2.1, à partir de la phrase seule. Le PC fait les images, elles arrivent dans l'album.",
                     fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(vertical = 8.dp),
                 )
                 OutlinedTextField(
