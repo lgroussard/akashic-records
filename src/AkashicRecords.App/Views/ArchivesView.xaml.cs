@@ -552,7 +552,10 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
                 var albumId = album.Id;
                 var item = new MenuItem { Header = "Importer un dossier…" };
                 item.Click += (_, _) => ImportFolderIntoAlbum(albumId);
-                row.ContextMenu = new ContextMenu { Items = { item } };
+                var albumName = album.Name;
+                var style = new MenuItem { Header = "Créer un style…" };
+                style.Click += (_, _) => { if (Window.GetWindow(this) is { } owner) CreateStyleWindow.Open(owner, albumId, albumName); };
+                row.ContextMenu = new ContextMenu { Items = { item, style } };
             }
             AlbumList.Children.Add(row);
         }

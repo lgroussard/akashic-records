@@ -102,6 +102,8 @@ public partial class App : Application
 
         // The previous process has let go of the slot's files: its store may be asked about now (see CheckStore).
         ProfileSlotSession.CheckStore();
+        // A style training cut short (app closed, computer stopped) left its work folder: deleted now.
+        _ = Task.Run(AkashicRecords.App.Sync.StyleTrainer.SweepLeftovers);
 
         base.OnStartup(e);
     }

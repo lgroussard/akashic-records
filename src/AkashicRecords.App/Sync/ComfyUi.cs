@@ -230,6 +230,67 @@ public sealed class ComfyUi
         catch (IOException) { }
     }
 
+    /// <summary>
+    /// Style training (profile slot): Qwen3-VL (the text encoder of Qwen Image, already here) answers `question` about
+    /// the picture, and MediaPipe finds the face (white where it is, all black when none). Leaves nothing behind, like
+    /// a slot edit: random upload name deleted after, result over the websocket, prompt taken out of the history.
+    /// </summary>
+    public async Task<(string Answer, byte[] FaceMask)> LookAsync(byte[] png, string question)
+    {
+        await _gate.WaitAsync();
+        var uploaded = new List<string>();
+        var produced = new List<string>();
+        var prompts = new List<string>();
+        try
+        {
+            if (QwenFiles.FirstOrDefault(f => !File.Exists(Path.Combine(Dir!, f))) is { } absent)
+                throw new InvalidOperationException("Qwen Image 2.1 n'est pas dans ce ComfyUI (" + absent + ").");
+            await EnsureRunningAsync(quiet: true);
+            uploaded.Add(await UploadAsync(png, Guid.NewGuid().ToString("N") + ".png"));
+            var output = await QuietOutputAsync();
+            var g = new JsonObject
+            {
+                ["1"] = Node("LoadImage", new { image = uploaded[0] }),
+                ["2"] = Node("CLIPLoader", new { clip_name = "qwen3vl_8b_int8_convrot.safetensors", type = "qwen_image", device = "default" }),
+                ["5"] = Node("LoadMediaPipeFaceLandmarker", new { model_name = "mediapipe_face_fp32.safetensors" }),
+                ["6"] = Node("MediaPipeFaceLandmarker", new { face_detection_model = Out("5", 0), image = Out("1", 0), detector_variant = "both", num_faces = 0, min_confidence = 0.4, missing_frame_fallback = "empty" }),
+                ["7"] = Node("MediaPipeFaceMask", new { face_landmarks = Out("6", 0), regions = "all" }),
+                ["8"] = Node("MaskToImage", new { mask = Out("7", 0) }),
+                ["99"] = Node("SaveImage", new { images = Out("8", 0), filename_prefix = "m" }),
+            };
+            var ask = Node("TextGenerateV2", new { clip = Out("2", 0), prompt = question, max_length = 300, sampling_mode = "off" });
+            ((JsonObject)ask["inputs"]!)["images.image1"] = Out("1", 0);
+            g["3"] = ask;
+            g["4"] = Node("PreviewAny", new { source = Out("3", 0) });
+            var mask = await RunGraphAsync(g, output, produced, prompts);
+            return (await TextOfAsync(prompts[^1], "4"), mask);
+        }
+        finally
+        {
+            _lastUse = DateTime.UtcNow;
+            Cleanup(uploaded, produced);
+            await ForgetAsync(prompts);
+            _gate.Release();
+        }
+    }
+
+    // The text a node (PreviewAny) showed in a finished prompt.
+    private async Task<string> TextOfAsync(string id, string node)
+    {
+        using var doc = JsonDocument.Parse(await _http.GetStringAsync("/history/" + id));
+        if (doc.RootElement.TryGetProperty(id, out var entry) && entry.TryGetProperty("outputs", out var outputs) && outputs.TryGetProperty(node, out var o)
+            && o.TryGetProperty("text", out var text))
+            return text.ValueKind == JsonValueKind.Array ? string.Join("\n", text.EnumerateArray().Select(t => t.ToString())) : text.ToString();
+        return "";
+    }
+
+    /// <summary>For a training: ComfyUI's memory back now (waits for a run in progress).</summary>
+    public async Task StopForTrainingAsync()
+    {
+        await _gate.WaitAsync();
+        try { Stop(); _process = null; } finally { _gate.Release(); }
+    }
+
     private const string RealVisXlFile = @"ComfyUI\models\checkpoints\realvisxl_v5_fp16.safetensors";
 
     // Qwen-Image 2.1 Turbo (on trial next to Kontext, 2026-11-27): the files of ComfyUI's "Turbo image edit" template.
