@@ -10,33 +10,32 @@ using AkashicRecords.Infrastructure.Persistence;
 namespace AkashicRecords.App.Views;
 
 /// <summary>
-/// « Créer un style… » (profile slot, on an album): the goal and the name, then Qwen3-VL looks at each picture
-/// (kept or not, caption, faces left out of the training), the user corrects, and the style is trained on this
-/// computer (StyleTrainer). The pictures stay in memory here; in clear on disk only in the trainer's work folder,
-/// deleted at the end.
+/// « Créer un style… » (profile slot, on an album): a view on the album's StyleDraft — the goal and the name, the
+/// pictures with what Qwen3-VL said, « Analyser », « Entraîner ». Closing it loses nothing: the analysis and the
+/// training go on (corner card, TrainingIndicator), the choices are saved, and opening it again shows them.
+/// One window per album; it does not block the rest of Akashic.
 /// </summary>
 public sealed class CreateStyleWindow : Window
 {
-    private readonly int _albumId;
+    private static readonly Dictionary<int, CreateStyleWindow> OpenWindows = new();
+
+    private readonly StyleDraft _draft;
     private readonly TextBox _name = new() { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 10) };
     private readonly TextBox _goal = new() { Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 10), TextWrapping = TextWrapping.Wrap, MinHeight = 48 };
     private readonly StackPanel _rows = new();
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-    private readonly ProgressBar _bar = new() { Height = 6, Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed, Maximum = 1 };
+    private readonly ProgressBar _bar = new() { Height = 6, Margin = new Thickness(0, 10, 0, 0), Maximum = 1 };
     private readonly Button _analyse;
     private readonly Button _train;
-    private readonly List<StyleTrainer.Item> _items = new();
-    private CancellationTokenSource? _cancel;
-    private bool _busy;
-    private bool _training;
-    private bool _stopAnalysis;
+    private readonly Button _stop;
 
     public static void Open(Window owner, int albumId, string albumName)
     {
         if (!AppPaths.InSlot) return;
-        if (StyleTrainer.Busy)
+        if (OpenWindows.TryGetValue(albumId, out var open))
         {
-            MessageBox.Show(owner, "Un entraînement est déjà en cours sur ce PC : le style arrivera dans Styles quand il sera fini.", "Créer un style");
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
             return;
         }
         if (StyleTrainer.Missing() is { } missing)
@@ -44,38 +43,48 @@ public sealed class CreateStyleWindow : Window
             MessageBox.Show(owner, "Impossible de créer un style sur ce PC : " + missing, "Créer un style");
             return;
         }
-        new CreateStyleWindow(albumId, albumName) { Owner = owner, Topmost = owner.Topmost }.ShowDialog();
+        var window = new CreateStyleWindow(StyleDraft.Get(albumId, albumName)) { Owner = owner };
+        OpenWindows[albumId] = window;
+        window.Show();
     }
 
-    private CreateStyleWindow(int albumId, string albumName)
+    private CreateStyleWindow(StyleDraft draft)
     {
-        _albumId = albumId;
+        _draft = draft;
         Title = "Créer un style";
         Width = 900;
         Height = 760;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        ShowInTaskbar = false;
         Background = Brush("AppBgBrush");
         Foreground = Brush("TextBrush");
         _status.Foreground = Brush("TextMutedBrush");
 
         _analyse = new Button { Content = "Analyser les images", Style = Pill("SecondaryPillButtonStyle"), Margin = new Thickness(0, 0, 8, 0) };
-        _train = new Button { Content = "Entraîner", Style = Pill("PrimaryPillButtonStyle"), IsEnabled = false };
+        _train = new Button { Content = "Entraîner", Style = Pill("PrimaryPillButtonStyle"), Margin = new Thickness(0, 0, 8, 0) };
+        _stop = new Button { Content = "Arrêter…", Style = Pill("SecondaryPillButtonStyle") };
         _analyse.Click += async (_, _) => await AnalyseAsync();
         _train.Click += async (_, _) => await TrainAsync();
+        _stop.Click += (_, _) =>
+        {
+            var what = _draft.Now == StyleDraft.Phase.Training ? "l'entraînement (le style ne sera pas créé)" : "l'analyse";
+            if (MessageBox.Show(this, $"Arrêter {what} ?", "Créer un style", MessageBoxButton.OKCancel) == MessageBoxResult.OK) _draft.Stop();
+        };
+
+        _name.Text = draft.Name;
+        _goal.Text = draft.Goal;
+        _name.TextChanged += (_, _) => _draft.Name = _name.Text.Trim();
+        _goal.TextChanged += (_, _) => _draft.Goal = _goal.Text.Trim();
 
         var top = new StackPanel();
         top.Children.Add(new TextBlock { Text = "Créer un style", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
-        top.Children.Add(Muted($"À partir de l'album « {albumName} ». Tout se fait sur ce PC ; les images en clair sont effacées à la fin."));
+        top.Children.Add(Muted($"À partir de l'album « {draft.AlbumName} ». Tout se fait sur ce PC. Tu peux fermer cette fenêtre à tout moment : " +
+                               "l'analyse et l'entraînement continuent (carte en bas à droite), tes choix sont gardés."));
         top.Children.Add(Label("Nom à taper dans la phrase"));
         top.Children.Add(_name);
         top.Children.Add(Label("Ce que le style doit savoir faire (en anglais de préférence)"));
         top.Children.Add(_goal);
-        var actions = new DockPanel { Margin = new Thickness(0, 0, 0, 10), LastChildFill = true };
-        DockPanel.SetDock(_analyse, Dock.Left);
-        DockPanel.SetDock(_train, Dock.Left);
-        actions.Children.Add(_analyse);
-        actions.Children.Add(_train);
+        var actions = new DockPanel { Margin = new Thickness(0, 0, 0, 0), LastChildFill = true };
+        foreach (var b in new[] { _analyse, _train, _stop }) { DockPanel.SetDock(b, Dock.Left); actions.Children.Add(b); }
         actions.Children.Add(_status);
         top.Children.Add(actions);
         top.Children.Add(_bar);
@@ -83,120 +92,63 @@ public sealed class CreateStyleWindow : Window
         var root = new DockPanel { Margin = new Thickness(20) };
         DockPanel.SetDock(top, Dock.Top);
         root.Children.Add(top);
-        root.Children.Add(new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 8, 0, 0) });
+        root.Children.Add(new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 12, 0, 0) });
         Content = root;
 
-        // Closing while it trains: the training goes on (a message says when the style is ready); while it looks at
-        // the pictures: that stops.
-        Closing += (_, _) => { if (!_training) _stopAnalysis = true; };
-        Closed += (_, _) => { foreach (var i in _items) System.Security.Cryptography.CryptographicOperations.ZeroMemory(i.Png); };
-        Loaded += async (_, _) => await LoadPicturesAsync();
-    }
-
-    private async Task LoadPicturesAsync()
-    {
-        SetBusy(true, "Lecture de l'album…");
-        try
+        void OnChanged(bool rows) => Dispatcher.BeginInvoke(() => { if (rows) ShowRows(); ShowState(); });
+        _draft.Changed += OnChanged;
+        Closed += (_, _) =>
         {
-            var photos = new PhotoRepository(new SqliteConnectionFactory()).GetByAlbum(_albumId);
-            foreach (var photo in photos)
-            {
-                try { _items.Add(new StyleTrainer.Item { Source = photo.ImagePath, Png = await Task.Run(() => StyleTrainer.PrepareSource(photo.ImagePath)) }); }
-                catch (Exception ex) when (ex is IOException or InvalidOperationException or FileNotFoundException) { /* a video or an unreadable file: left out */ }
-            }
-            ShowRows();
-            SetBusy(false, $"{_items.Count} image(s). Écris le but, puis « Analyser les images ».");
-        }
-        catch (Exception ex)
-        {
-            SetBusy(false, "Lecture impossible : " + ex.Message);
-        }
+            _draft.Changed -= OnChanged;
+            OpenWindows.Remove(_draft.AlbumId);
+            _draft.Save();
+        };
+        ShowRows();
+        ShowState();
     }
 
     private async Task AnalyseAsync()
     {
-        if (_busy) return;
-        var goal = _goal.Text.Trim();
-        if (goal.Length < 3) { _status.Text = "Décris d'abord ce que le style doit savoir faire."; return; }
-        SetBusy(true, "");
-        _bar.Visibility = Visibility.Visible;
-        // A new analysis starts from the album's pictures again (the close-ups of a previous one are dropped).
-        _items.RemoveAll(i => i.Detail);
-        var originals = _items.ToList();
-        for (var i = 0; i < originals.Count; i++)
-        {
-            if (_stopAnalysis) return;
-            _status.Text = $"Analyse {i + 1} / {originals.Count} (Qwen3-VL sur ce PC)…";
-            _bar.Value = (double)i / originals.Count;
-            await StyleTrainer.LookAsync(originals[i], goal);
-            // A close-up around where the goal is, right after its picture: the detail gets more pixels in training.
-            if (originals[i].Shows && originals[i].Error is null && await Task.Run(() => StyleTrainer.CloseUp(originals[i])) is { } close)
-                _items.Insert(_items.IndexOf(originals[i]) + 1, close);
-            ShowRows();
-        }
-        _bar.Value = 1;
-        var kept = _items.Count(i => i.Keep);
-        SetBusy(false, $"{kept} image(s) gardée(s) sur {_items.Count}. Vérifie, corrige les légendes, puis « Entraîner ».");
-        _train.IsEnabled = kept >= 5;
+        if (_draft.Goal.Length < 3) { _status.Text = "Décris d'abord ce que le style doit savoir faire."; return; }
+        await _draft.AnalyseAsync();
     }
 
     private async Task TrainAsync()
     {
-        if (_busy) return;
-        var name = _name.Text.Trim();
+        var name = _draft.Name;
         if (name.Length == 0 || !name.Any(char.IsLetterOrDigit)) { _status.Text = "Donne un nom au style."; return; }
         if (new StyleRepository(new SqliteConnectionFactory()).GetAll().Any(s => string.Equals(s.Name.Trim(), name, StringComparison.OrdinalIgnoreCase)))
         { _status.Text = "Un style porte déjà ce nom."; return; }
-        if (_items.Count(i => i.Keep) < 5) { _status.Text = "Il faut au moins 5 images gardées."; return; }
+        if (_draft.Items.Count(i => i.Keep) < 5) { _status.Text = "Il faut au moins 5 images gardées."; return; }
+        if (StyleTrainer.Busy) { _status.Text = "Un autre entraînement est en cours sur ce PC : attends qu'il finisse."; return; }
+        var error = await _draft.TrainAsync();
+        if (error is null && IsLoaded) Close(); // done: the corner card says it
+    }
 
-        _cancel = new CancellationTokenSource();
-        _training = true;
-        SetBusy(true, "Démarrage… Tu peux fermer cette fenêtre : l'entraînement continue, sa progression reste en bas à droite de l'écran et sur l'icône d'Akashic.");
-        _bar.Visibility = Visibility.Visible;
-        _bar.Value = 0;
-        _analyse.Content = "Arrêter";
-        _analyse.IsEnabled = true;
-        RoutedEventHandler stop = (_, _) => _cancel.Cancel();
-        _analyse.Click += stop;
-        var progress = new Progress<StyleTrainer.Progress>(p =>
-        {
-            if (p.Total > 0 && p.Step > 0)
-            {
-                _bar.Value = (double)p.Step / p.Total;
-                _status.Text = $"Étape {p.Step} / {p.Total}" + (p.Remaining.Length > 0 ? $" · reste {p.Remaining}" : "") + " · mémoire surveillée";
-            }
-            else _status.Text = p.Phase + "…";
-        });
-        try
-        {
-            var style = await StyleTrainer.Instance.TrainAsync(name, _items, progress, _cancel.Token);
-            _training = false;
-            var done = $"Style « {style.Name} » créé. Tape « {style.Name} » dans une modification Qwen pour l'utiliser.";
-            if (IsLoaded) { _busy = false; _bar.Value = 1; _status.Text = done; }
-            if (IsLoaded) Close(); // the corner card says it (TrainingIndicator)
-        }
-        catch (Exception ex)
-        {
-            _training = false;
-            if (IsLoaded) _status.Text = ex.Message;
-        }
-        finally
-        {
-            _training = false;
-            _analyse.Click -= stop;
-            _analyse.Content = "Analyser les images";
-            if (IsLoaded) SetBusy(false, _status.Text);
-        }
+    private void ShowState()
+    {
+        var phase = _draft.Now;
+        var idle = phase == StyleDraft.Phase.Idle;
+        _status.Text = _draft.Status;
+        _bar.Visibility = phase == StyleDraft.Phase.Idle ? Visibility.Collapsed : Visibility.Visible;
+        _bar.IsIndeterminate = !idle && _draft.Fraction <= 0;
+        _bar.Value = _draft.Fraction;
+        _analyse.IsEnabled = idle && _draft.Items.Count > 0;
+        _train.IsEnabled = idle && _draft.Items.Count(i => i.Keep) >= 5;
+        _stop.Visibility = phase is StyleDraft.Phase.Analysing or StyleDraft.Phase.Training ? Visibility.Visible : Visibility.Collapsed;
+        _name.IsEnabled = _goal.IsEnabled = idle || phase == StyleDraft.Phase.Loading;
+        _rows.IsEnabled = phase != StyleDraft.Phase.Training;
     }
 
     private void ShowRows()
     {
+        var offset = (_rows.Parent as ScrollViewer)?.VerticalOffset ?? 0;
         _rows.Children.Clear();
-        foreach (var item in _items)
+        foreach (var item in _draft.Items.ToList())
         {
             var keep = new CheckBox { IsChecked = item.Keep, Content = "Garder", Foreground = Brush("TextBrush"), Margin = new Thickness(0, 0, 0, 4) };
-            keep.Checked += (_, _) => { item.Keep = true; UpdateTrain(); };
-            keep.Unchecked += (_, _) => { item.Keep = false; UpdateTrain(); };
+            keep.Checked += (_, _) => { item.Keep = true; ShowState(); };
+            keep.Unchecked += (_, _) => { item.Keep = false; ShowState(); };
             var caption = new TextBox { Text = item.Caption, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(6, 4, 6, 4), FontSize = 12 };
             caption.TextChanged += (_, _) => item.Caption = caption.Text.Trim();
             var info = item.Error is { } err ? "Analyse impossible : " + err
@@ -206,25 +158,14 @@ public sealed class CreateStyleWindow : Window
             text.Children.Add(keep);
             text.Children.Add(new TextBlock { Text = info, FontSize = 12, Foreground = item.Shows && item.Error is null ? Brush("TextMutedBrush") : Brushes.Orange, Margin = new Thickness(0, 0, 0, 4) });
             text.Children.Add(caption);
-            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var row = new DockPanel { Margin = new Thickness(item.Detail ? 40 : 0, 0, 0, 10) };
             var thumb = new Image { Width = 96, Height = 96, Stretch = Stretch.Uniform, Source = Thumb(item.Png) };
             DockPanel.SetDock(thumb, Dock.Left);
             row.Children.Add(thumb);
             row.Children.Add(text);
             _rows.Children.Add(row);
         }
-    }
-
-    private void UpdateTrain() => _train.IsEnabled = !_busy && _items.Count(i => i.Keep) >= 5;
-
-    private void SetBusy(bool busy, string status)
-    {
-        _busy = busy;
-        _analyse.IsEnabled = !busy;
-        _name.IsEnabled = _goal.IsEnabled = !busy;
-        _rows.IsEnabled = !busy;
-        _status.Text = status;
-        if (!busy) UpdateTrain(); else _train.IsEnabled = false;
+        (_rows.Parent as ScrollViewer)?.ScrollToVerticalOffset(offset);
     }
 
     private static BitmapImage Thumb(byte[] png)

@@ -8,9 +8,9 @@ using AkashicRecords.App.Sync;
 namespace AkashicRecords.App.Views;
 
 /// <summary>
-/// Where a style training shows its progress without its window: a small card in the bottom-right corner (hidden
-/// with « Masquer » or ✕, the training goes on) and the progress on Akashic's taskbar icon. Fed by StyleTrainer's
-/// events, whatever started the training (the window, or a training found running when Akashic opened).
+/// Where the making of a style shows itself without its window: a small card in the bottom-right corner (« Masquer »
+/// or ✕ hide it, the work goes on; « Ouvrir » brings the window back) and the progress on Akashic's taskbar icon.
+/// Fed by StyleDraft (the analysis) and StyleTrainer's events (the training, also one found running at start).
 /// </summary>
 public static class TrainingIndicator
 {
@@ -23,38 +23,62 @@ public static class TrainingIndicator
 
     public static void Attach()
     {
-        StyleTrainer.Status += p => Ui(() => Show(p));
-        StyleTrainer.Finished += (name, error) => Ui(() => Done(name, error));
+        StyleTrainer.Status += p => Working("Entraînement d'un style",
+            p.Total > 0 && p.Step > 0 ? $"Étape {p.Step} / {p.Total}" + (p.Remaining.Length > 0 ? $" · reste {p.Remaining}" : "") : p.Phase + "…",
+            p.Total > 0 && p.Step > 0 ? (double)p.Step / p.Total : 0, canStop: true);
+        StyleTrainer.Finished += (name, error) => Done(error is null ? "Style prêt" : "Entraînement arrêté",
+            error is null ? $"« {name} » est dans Styles : tape ce nom dans une modification Qwen." : error, canOpen: error is not null, failed: error is not null);
     }
 
-    private static void Ui(Action a) => Application.Current?.Dispatcher.BeginInvoke(a, DispatcherPriority.Background);
-
-    private static void Show(StyleTrainer.Progress p)
+    /// <summary>Work in progress (any thread): `fraction` 0 = not known yet.</summary>
+    public static void Working(string title, string line, double fraction, bool canStop) => Ui(() =>
     {
-        var fraction = p.Total > 0 && p.Step > 0 ? (double)p.Step / p.Total : 0;
         Taskbar(fraction > 0 ? TaskbarItemProgressState.Normal : TaskbarItemProgressState.Indeterminate, fraction);
         if (_hidden) return;
         Ensure();
-        _title!.Text = "Entraînement d'un style";
-        _line!.Text = fraction > 0 ? $"Étape {p.Step} / {p.Total}" + (p.Remaining.Length > 0 ? $" · reste {p.Remaining}" : "") : p.Phase + "…";
-        _bar!.IsIndeterminate = fraction == 0;
+        _title!.Text = title;
+        _line!.Text = line;
+        _bar!.Visibility = Visibility.Visible;
+        _bar.IsIndeterminate = fraction <= 0;
         _bar.Value = fraction;
-        Buttons(training: true);
+        _buttons!.Children.Clear();
+        _buttons.Children.Add(Button("Ouvrir", OpenWindow));
+        _buttons.Children.Add(Button("Masquer", Hide));
+        if (canStop) _buttons.Children.Add(Button("Arrêter…", AskStop));
         if (!_card!.IsVisible) _card.Show();
-    }
+    });
 
-    private static void Done(string? name, string? error)
+    /// <summary>The work ended (any thread): shown even if the card was hidden.</summary>
+    public static void Done(string title, string line, bool canOpen, bool failed = false) => Ui(() =>
     {
-        Taskbar(error is null ? TaskbarItemProgressState.None : TaskbarItemProgressState.Error, 1);
-        if (Application.Current?.MainWindow is { } main && error is null) main.TaskbarItemInfo!.ProgressState = TaskbarItemProgressState.None;
+        Taskbar(failed ? TaskbarItemProgressState.Error : TaskbarItemProgressState.None, 1);
         _hidden = false;
         Ensure();
-        _title!.Text = error is null ? "Style prêt" : "Entraînement arrêté";
-        _line!.Text = error is null ? $"« {name} » est dans Styles : tape ce nom dans une modification Qwen." : error;
-        _bar!.IsIndeterminate = false;
-        _bar.Value = error is null ? 1 : 0;
-        Buttons(training: false);
+        _title!.Text = title;
+        _line!.Text = line;
+        _bar!.Visibility = Visibility.Collapsed;
+        _buttons!.Children.Clear();
+        if (canOpen) _buttons.Children.Add(Button("Ouvrir", OpenWindow));
+        _buttons.Children.Add(Button("Fermer", () => _card!.Hide()));
         _card!.Show();
+    });
+
+    private static void Ui(Action a) => Application.Current?.Dispatcher.BeginInvoke(a, DispatcherPriority.Background);
+
+    private static void OpenWindow()
+    {
+        if (Application.Current?.MainWindow is not { } main) return;
+        if ((StyleDraft.Active ?? StyleDraft.Last) is { } draft) CreateStyleWindow.Open(main, draft.AlbumId, draft.AlbumName);
+        else MessageBox.Show(main, "Cet entraînement a été lancé avant la dernière fermeture d'Akashic : sa fenêtre n'existe plus, le style arrivera dans Styles.", "Styles");
+    }
+
+    private static void AskStop()
+    {
+        var training = StyleDraft.Active?.Now != StyleDraft.Phase.Analysing;
+        if (MessageBox.Show(_card!, training ? "Arrêter l'entraînement ? Le style ne sera pas créé." : "Arrêter l'analyse des images ?", "Styles",
+                MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+        if (StyleDraft.Active is { } draft) draft.Stop();
+        else StyleTrainer.Instance.Stop();
     }
 
     private static void Taskbar(TaskbarItemProgressState state, double value)
@@ -63,21 +87,6 @@ public static class TrainingIndicator
         main.TaskbarItemInfo ??= new TaskbarItemInfo();
         main.TaskbarItemInfo.ProgressState = state;
         main.TaskbarItemInfo.ProgressValue = value;
-    }
-
-    private static void Buttons(bool training)
-    {
-        _buttons!.Children.Clear();
-        if (training)
-        {
-            _buttons.Children.Add(Button("Masquer", Hide));
-            _buttons.Children.Add(Button("Arrêter…", () =>
-            {
-                if (MessageBox.Show(_card!, "Arrêter l'entraînement ? Le style ne sera pas créé.", "Styles", MessageBoxButton.OKCancel) == MessageBoxResult.OK)
-                    StyleTrainer.Instance.Stop();
-            }));
-        }
-        else _buttons.Children.Add(Button("Fermer", () => _card!.Hide()));
     }
 
     private static void Hide()
@@ -102,7 +111,7 @@ public static class TrainingIndicator
         _bar = new ProgressBar { Height = 6, Maximum = 1, Margin = new Thickness(0, 0, 0, 10) };
         _buttons = new StackPanel { Orientation = Orientation.Horizontal };
         var close = new Button { Content = "✕", Width = 24, Height = 24, Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = B("TextMutedBrush"), Cursor = System.Windows.Input.Cursors.Hand };
-        close.Click += (_, _) => { if (_buttons.Children.Count > 1) Hide(); else _card!.Hide(); };
+        close.Click += (_, _) => { if (_bar.Visibility == Visibility.Visible) Hide(); else _card!.Hide(); };
         var head = new DockPanel();
         DockPanel.SetDock(close, Dock.Right);
         head.Children.Add(close);
@@ -110,7 +119,7 @@ public static class TrainingIndicator
         _card = new Window
         {
             WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true, ShowInTaskbar = false,
-            ShowActivated = false, ResizeMode = ResizeMode.NoResize, Width = 300, SizeToContent = SizeToContent.Height, Title = "Styles",
+            ShowActivated = false, ResizeMode = ResizeMode.NoResize, Width = 320, SizeToContent = SizeToContent.Height, Title = "Styles",
             Content = new Border
             {
                 Background = B("AppBgBrush"), BorderBrush = B("BorderStrongBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
@@ -118,17 +127,14 @@ public static class TrainingIndicator
                 Child = new StackPanel { Children = { head, _line, _bar, _buttons } },
             },
         };
-        _card.Loaded += (_, _) =>
+        void Place()
         {
             var area = SystemParameters.WorkArea;
             _card.Left = area.Right - _card.ActualWidth - 16;
             _card.Top = area.Bottom - _card.ActualHeight - 16;
-        };
-        _card.SizeChanged += (_, _) =>
-        {
-            var area = SystemParameters.WorkArea;
-            _card.Top = area.Bottom - _card.ActualHeight - 16;
-        };
+        }
+        _card.Loaded += (_, _) => Place();
+        _card.SizeChanged += (_, _) => Place();
         if (Application.Current.MainWindow is { } main) main.Closed += (_, _) => _card?.Close();
     }
 }
