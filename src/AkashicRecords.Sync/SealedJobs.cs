@@ -95,4 +95,5 @@ public sealed record SealedJob(
     string? AddedAt = null,
     string? Device = null,
     string? Error = null,
-    string[]? Styles = null); // the slot's styles a Qwen prompt calls (phone): done by a PC opened on the profile, never the box
+    string[]? Styles = null,
+    int Width = 0, int Height = 0, int Tries = 1); // generate: the size and number of pictures (Table = "PhotoAlbum"). Styles: the slot's styles a Qwen prompt calls (phone): done by a PC opened on the profile, never the box

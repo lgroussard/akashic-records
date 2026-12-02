@@ -274,6 +274,76 @@ public sealed class ComfyUi
         }
     }
 
+    /// <summary>
+    /// A picture made from a sentence alone (profile slot): Qwen Image 2.1 Turbo at `width` x `height` (multiples of
+    /// 32, about 1 megapixel), the styles the sentence calls loaded as in an edit. `tries` versions, PNG bytes. Leaves
+    /// nothing behind (no upload, result over the websocket, prompt out of the history, style copies deleted).
+    /// </summary>
+    public async Task<List<byte[]>> GenerateAsync(string prompt, int width, int height, int tries)
+    {
+        await _gate.WaitAsync();
+        var produced = new List<string>();
+        var prompts = new List<string>();
+        try
+        {
+            if (QwenFiles.FirstOrDefault(f => !File.Exists(Path.Combine(Dir!, f))) is { } absent)
+                throw new InvalidOperationException("Qwen Image 2.1 n'est pas dans ce ComfyUI (" + absent + ").");
+            SweepStyleFiles();
+            if (AppPaths.InSlot)
+            {
+                var called = StyleMatch.Called(prompt, new StyleRepository(new SqliteConnectionFactory()).GetAll());
+                if (called.Count > 0)
+                {
+                    prompt = StyleMatch.Rewrite(prompt, called);
+                    foreach (var layer in called.SelectMany(s => s.Layers))
+                        _styleFiles.Add((await PlaceStyleFileAsync(layer.Path), layer.Strength));
+                }
+            }
+            await EnsureRunningAsync(quiet: true);
+            var output = await QuietOutputAsync();
+            var results = new List<byte[]>();
+            for (var t = 0; t < Math.Clamp(tries, 1, 4); t++)
+            {
+                var g = new JsonObject
+                {
+                    ["30"] = Node("UNETLoader", new { unet_name = "qwen_image_2.1_turbo_int8_convrot.safetensors", weight_dtype = "default" }),
+                    ["31"] = Node("CLIPLoader", new { clip_name = "qwen3vl_8b_int8_convrot.safetensors", type = "qwen_image", device = "default" }),
+                    ["32"] = Node("VAELoader", new { vae_name = "qwen_image_2.1_vae_bf16.safetensors" }),
+                };
+                var model = Out("30", 0);
+                for (var i = 0; i < _styleFiles.Count; i++)
+                {
+                    g[$"7{i}"] = Node("LoraLoaderModelOnly", new { model, lora_name = _styleFiles[i].File, strength_model = _styleFiles[i].Strength });
+                    model = Out($"7{i}", 0);
+                }
+                g["33"] = Node("QwenImage21Cache", new { model, device = "auto", dtype = "default" });
+                g["36"] = Node("TextEncodeQwenImage21", new { clip = Out("31", 0), prompt, negative_prompt = "", vae = Out("32", 0), resolution = 1024 });
+                // Its empty latent is square: resized to the format (this latent has a 16th of the pixels per side,
+                // LatentUpscale counts an 8th: half the size in pixels is asked).
+                g["37"] = Node("LatentUpscale", new { samples = Out("36", 2), upscale_method = "nearest-exact", width = width / 2, height = height / 2, crop = "disabled" });
+                g["44"] = Node("ManualSigmas", new { sigmas = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0" });
+                g["45"] = Node("KSamplerSelect", new { sampler_name = "euler" });
+                g["46"] = Node("RandomNoise", new { noise_seed = Seed() });
+                g["47"] = Node("CFGGuider", new { model = Out("33", 0), positive = Out("36", 0), negative = Out("36", 1), cfg = 1.0 });
+                g["40"] = Node("SamplerCustomAdvanced", new { noise = Out("46", 0), guider = Out("47", 0), sampler = Out("45", 0), sigmas = Out("44", 0), latent_image = Out("37", 0) });
+                g["48"] = Node("VAEDecode", new { samples = Out("40", 0), vae = Out("32", 0) });
+                g["41"] = Node("SplitImageWithAlpha", new { image = Out("48", 0) });
+                g["99"] = Node("SaveImage", new { images = Out("41", 0), filename_prefix = "g" });
+                results.Add(await RunGraphAsync(g, output, produced, prompts));
+            }
+            return results;
+        }
+        finally
+        {
+            _lastUse = DateTime.UtcNow;
+            _styleFiles.Clear();
+            SweepStyleFiles();
+            Cleanup(new List<string>(), produced);
+            await ForgetAsync(prompts);
+            _gate.Release();
+        }
+    }
+
     // The text a node (PreviewAny) showed in a finished prompt.
     private async Task<string> TextOfAsync(string id, string node)
     {

@@ -120,7 +120,31 @@ public sealed class SlotCompute
                     continue;
                 }
                 var edit = job.Kind is "edit" or "restore";
-                if (edit && !ComfyUi.Instance.Available) continue; // another computer of the slot may have it
+                if ((edit || job.Kind == "generate") && !ComfyUi.Instance.Available) continue; // another computer of the slot may have it
+                if (job.Kind == "generate")
+                {
+                    // A picture made from a sentence (the phone): its versions go into the album as new photos.
+                    if (AlbumIdOf(job.SyncId) is not { } album) continue; // the album has not come yet
+                    try
+                    {
+                        if (StyleTrainer.Busy) continue; // the graphics card trains a style: later
+                        var w = job.Width is >= 256 and <= 2048 ? job.Width / 32 * 32 : 896;
+                        var h = job.Height is >= 256 and <= 2048 ? job.Height / 32 * 32 : 1152;
+                        var pictures = await Task.Run(() => ComfyUi.Instance.GenerateAsync(job.Prompt ?? "", w, h, Math.Clamp(job.Tries, 1, 4)));
+                        var photos = new PhotoRepository(new SqliteConnectionFactory());
+                        foreach (var png in pictures)
+                        {
+                            var relative = new MediaStorage().ImportArchiveFromBytes(png, ".png");
+                            photos.Add(new AkashicRecords.Domain.Photo { ImagePath = relative, Title = "Générée", Description = job.Prompt ?? "", AlbumId = album, ImportedAt = DateTime.Now });
+                            CryptographicOperations.ZeroMemory(png);
+                        }
+                        SyncService.Instance.NotifyLocalChange();
+                        await hub.DeleteAsync(o.Name);
+                    }
+                    catch (HubException) { throw; }
+                    catch (Exception ex) { await SealedJobs.PutAsync(hub, job with { Error = ex.Message }); }
+                    continue;
+                }
                 if (LocalIdOf(job.Table, job.SyncId) is not { } localId) continue; // the row has not come yet
                 try
                 {
@@ -155,6 +179,16 @@ public sealed class SlotCompute
     }
 
     /// <summary>The row's id here for its id in the slot's sync, or null when it has not arrived.</summary>
+    private static int? AlbumIdOf(string syncId)
+    {
+        using var c = new SqliteConnectionFactory().CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT local_id FROM sync_map WHERE entity_type = 'PhotoAlbum' AND sync_id = $s AND deleted = 0 LIMIT 1";
+        cmd.Parameters.AddWithValue("$s", syncId);
+        try { return cmd.ExecuteScalar() is long id ? (int)id : null; }
+        catch (Microsoft.Data.Sqlite.SqliteException) { return null; }
+    }
+
     private static int? LocalIdOf(string table, string syncId)
     {
         if (!ImageEditing.EditableTables.Contains(table)) return null;
