@@ -136,7 +136,10 @@ public sealed class SyncEngine
         foreach (var t in tables) t.NormalizeDecimalText(db);
         foreach (var t in tables) BackfillAncestors(db, t);
 
+        // A database that has read nothing yet gets every type's rows from the journal itself.
+        if (GetCursor(db) == 0) SetCaughtUp(db, tables);
         await PullAsync(db, tables, report, ct);
+        await CatchUpAsync(db, tables, report, ct);
         for (var round = 0; round < 4 && !PullOnly; round++)
         {
             _scanLinked = _scanDeleted = 0;
@@ -278,6 +281,79 @@ public sealed class SyncEngine
             }
             if (!page.HasMore) break;
         }
+    }
+
+    // ---- Types this database did not synchronise until now.
+    //
+    // The pull skips rows of a type the running version does not list (or whose table is not in this database
+    // yet) and moves its cursor past them: when a later version adds that type, those rows would never arrive
+    // (2026-11-25 MusicTrack, 2026-11-30 QuickNote). `sync_state.caught_up` lists the types this database was
+    // last synchronised with; a type that is not in it gets its existing rows fetched once from the hub's current
+    // state and applied like any incoming row (what this device already has is recognised, not duplicated).
+
+    private const string CaughtUpKey = "caught_up";
+
+    /// <summary>The types recorded as caught up; null = never recorded (a database synchronised by an engine
+    /// older than this list: any of its types may have been skipped).</summary>
+    private static HashSet<string>? GetCaughtUp(SqliteConnection db)
+    {
+        using var cmd = Cmd(db, null, "SELECT value FROM sync_state WHERE key = $k", ("$k", CaughtUpKey));
+        return cmd.ExecuteScalar() is string s ? s.Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal) : null;
+    }
+
+    private static void SetCaughtUp(SqliteConnection db, List<TableInfo> tables) =>
+        Exec(db, null, "INSERT INTO sync_state(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            ("$k", CaughtUpKey), ("$v", string.Join(",", tables.Select(t => t.Def.EntityType).Order(StringComparer.Ordinal))));
+
+    private async Task CatchUpAsync(SqliteConnection db, List<TableInfo> tables, SyncReport report, CancellationToken ct)
+    {
+        var done = GetCaughtUp(db);
+        var missing = tables.Where(t => done is null || !done.Contains(t.Def.EntityType)).ToList();
+        var replay = new List<TableInfo>();
+        foreach (var t in missing)
+        {
+            for (string? after = null; ;)
+            {
+                var page = await _hub.SnapshotAsync(t.Def.EntityType, after, PullPage, ct);
+                if (page is null) { replay.Add(t); break; } // no listing on this transport: the journal, below
+                using (var tx = db.BeginTransaction())
+                {
+                    foreach (var e in page.Entities.Where(e => e.EntityType == t.Def.EntityType))
+                    {
+                        report.Pulled++;
+                        Apply(db, tx, t, new HubLogRow(0, e.EntityType, e.EntityId, e.Rev, e.LastDevice, e.Deleted ? null : e.Payload, e.Deleted), report);
+                    }
+                    RetryDeferred(db, tx, tables, report);
+                    tx.Commit();
+                }
+                if (!page.HasMore || page.NextAfterId is null) break;
+                after = page.NextAfterId;
+            }
+        }
+        if (replay.Count > 0)
+        {
+            // The whole journal again, keeping only those types (what this device already has is skipped by revision).
+            var stop = GetCursor(db);
+            for (long since = 0; since < stop;)
+            {
+                var page = await _hub.PullAsync(since, PullPage, ct);
+                using (var tx = db.BeginTransaction())
+                {
+                    foreach (var row in page.Rows)
+                    {
+                        var t = replay.FirstOrDefault(x => x.Def.EntityType == row.EntityType);
+                        if (t is null) continue;
+                        report.Pulled++;
+                        Apply(db, tx, t, row, report);
+                    }
+                    RetryDeferred(db, tx, tables, report);
+                    tx.Commit();
+                }
+                if (!page.HasMore || page.NextCursor <= since) break;
+                since = page.NextCursor;
+            }
+        }
+        if (done is null || !done.SetEquals(tables.Select(t => t.Def.EntityType))) SetCaughtUp(db, tables);
     }
 
     private static void Apply(SqliteConnection db, SqliteTransaction tx, TableInfo t, HubLogRow row, SyncReport report)

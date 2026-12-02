@@ -443,6 +443,47 @@ await Scenario("14. Un appareil qui avait saute une table renvoie les memes lign
     Check(pc.Dump() == phone.Dump() && (await pc.Sync()).NothingToDo && (await phone.Sync()).NothingToDo, "contenus identiques, plus rien a echanger");
 });
 
+await Scenario("15. Un type ajoute au catalogue apres coup : ses lignes deja sur le hub arrivent", async lab =>
+{
+    // Three devices on a version of the app that does not synchronise the journal yet (as the PC with QuickNote on 30 Nov).
+    var withoutJournal = Lab.Tables.Where(t => t.EntityType != "JournalEntry").ToList();
+    var pc = await lab.Device("pc");            // its database was last synchronised by an engine older than this fix
+    var laptop = await lab.Device("laptop");    // already on this engine
+    var slot = await lab.Device("slot");        // through a store that cannot list the hub's state (journal again)
+    foreach (var d in new[] { pc, laptop, slot }) { d.UseCatalogue(withoutJournal, journalOnly: d == slot); d.Add("Houmous " + d.Name); await d.Sync(); }
+
+    var phone = await lab.Device("phone");      // the newer version: it writes journal entries
+    phone.WriteDay("2026-11-28", "premiere note"); phone.WriteDay("2026-11-29", "deuxieme note"); phone.WriteDay("2026-11-30", "troisieme note");
+    phone.WriteDay("2026-11-27", "note effacee");
+    await phone.Sync();
+    phone.RewriteDay("2026-11-30", "troisieme note, corrigee");
+    phone.DeleteDay("2026-11-27");
+    phone.Add("Taboule");
+    await phone.Sync();
+
+    foreach (var d in new[] { pc, laptop, slot }) await d.Sync();
+    Check(pc.DayCount() == 0 && pc.Get("Taboule") is not null && laptop.DayCount() == 0 && slot.DayCount() == 0,
+        "l'ancienne version passe devant les notes sans les prendre (le curseur avance quand meme)");
+
+    pc.ForgetCaughtUp();
+    var hubRows = lab.HubRows();
+    foreach (var d in new[] { pc, laptop, slot })
+    {
+        d.UseCatalogue(Lab.Tables, journalOnly: d == slot);
+        var r = await d.Sync();
+        Check(d.DayCount() == 3 && d.Day("2026-11-30").SequenceEqual(["troisieme note, corrigee"]) && d.Day("2026-11-27").Count == 0
+              && (r.Inserted == 3 || d == slot) && r.Pushed == 0, // (the journal replays history: the deleted note comes and goes)
+            $"{d.Name} : apres la mise a jour, les 3 notes existantes arrivent (derniere version, pas l'effacee), rien n'est renvoye [{r}]");
+    }
+    Check(lab.HubRows() == hubRows && (await phone.Sync()).NothingToDo, "aucun doublon envoye au hub");
+    Check((await pc.Sync()).NothingToDo && (await laptop.Sync()).NothingToDo && (await slot.Sync()).Pulled == 0,
+        "la synchro suivante ne refait pas le rattrapage");
+
+    pc.RewriteDay("2026-11-29", "deuxieme note, vue sur le PC"); await pc.Sync(); await phone.Sync();
+    Check(phone.Day("2026-11-29").SequenceEqual(["deuxieme note, vue sur le PC"]) && phone.DayCount() == 3,
+        "les notes rattrapees sont bien reliees : une modif sur le PC arrive sur le telephone, sans doublon");
+});
+
 await Scenario("7. Usage melange (30 tirages aleatoires)", async lab =>
 {
     var bad = 0;

@@ -13,6 +13,12 @@ public interface IRowTransport
 {
     Task<HubPushResponse> PushAsync(IReadOnlyList<HubMutation> mutations, CancellationToken ct = default);
     Task<HubPullResponse> PullAsync(long since, int limit, CancellationToken ct = default);
+
+    /// <summary>One page of the current state of one entity type (deleted ones included), for a device that starts
+    /// synchronising a type after its cursor went past that type's rows. Null = this transport cannot list it: the
+    /// engine replays the journal instead.</summary>
+    Task<HubSnapshotPage?> SnapshotAsync(string entityType, string? afterId, int limit, CancellationToken ct = default) =>
+        Task.FromResult<HubSnapshotPage?>(null);
 }
 
 /// <summary>

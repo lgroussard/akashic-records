@@ -1,9 +1,8 @@
 package com.akashicrecords.sync
 
-import android.content.ContentValues
 import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteStatement
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.SortedMap
@@ -101,7 +100,10 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         infos.forEach { it.normalizeDecimalText(db) }
         infos.forEach(::backfillAncestors)
 
+        // A database that has read nothing yet gets every type's rows from the journal itself.
+        if (cursor() == 0L) setCaughtUp(infos)
         pull(infos, report)
+        catchUp(infos, report)
         for (round in 0 until 4) {
             scanLinked = 0
             scanDeleted = 0
@@ -184,6 +186,72 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             }
             if (!page.getBoolean("has_more")) break
         }
+    }
+
+    // ---- Types this database did not synchronise until now (same as the desktop engine).
+    //
+    // The pull skips rows of a type the running version does not list (or whose table is not in this database yet)
+    // and moves its cursor past them: when a later version adds that type, those rows would never arrive.
+    // `sync_state.caught_up` lists the types this database was last synchronised with; a type that is not in it gets
+    // its existing rows fetched once from the hub's current state and applied like any incoming row (what this
+    // device already has is recognised, not duplicated).
+
+    /** The types recorded as caught up; null = never recorded (synchronised by an engine older than this list). */
+    private fun caughtUp(): Set<String>? =
+        db.query("SELECT value FROM sync_state WHERE key = ?", arrayOf<Any?>(CAUGHT_UP_KEY))
+            .use { c -> if (c.moveToFirst()) c.getString(0).split(',').filter { it.isNotEmpty() }.toSet() else null }
+
+    private fun setCaughtUp(infos: List<TableInfo>) =
+        db.execSQL(
+            "INSERT INTO sync_state(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            arrayOf<Any?>(CAUGHT_UP_KEY, infos.map { it.def.entityType }.sorted().joinToString(",")),
+        )
+
+    private fun catchUp(infos: List<TableInfo>, report: SyncReport) {
+        val done = caughtUp()
+        val missing = infos.filter { done == null || it.def.entityType !in done }
+        val replay = mutableListOf<TableInfo>()
+        for (t in missing) {
+            var after: String? = null
+            while (true) {
+                val page = hub.snapshot(t.def.entityType, after, PULL_PAGE)
+                if (page == null) { replay += t; break } // no listing on this transport: the journal, below
+                val entities = page.getJSONArray("entities")
+                transaction {
+                    for (i in 0 until entities.length()) {
+                        val e = entities.getJSONObject(i)
+                        if (e.getString("entity_type") != t.def.entityType) continue
+                        report.pulled++
+                        apply(t, JSONObject(e.toString()).put("device_id", e.optString("last_device", "?")), report)
+                    }
+                    retryDeferred(infos, report)
+                }
+                if (!page.optBoolean("has_more") || page.isNull("next_after_id")) break
+                after = page.getString("next_after_id")
+            }
+        }
+        if (replay.isNotEmpty()) {
+            // The whole journal again, keeping only those types (what this device already has is skipped by revision).
+            val stop = cursor()
+            var since = 0L
+            while (since < stop) {
+                val page = hub.pull(since, PULL_PAGE)
+                val rows = page.getJSONArray("rows")
+                transaction {
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        val t = replay.firstOrNull { it.def.entityType == row.getString("entity_type") } ?: continue
+                        report.pulled++
+                        apply(t, row, report)
+                    }
+                    retryDeferred(infos, report)
+                }
+                val next = page.getLong("next_cursor")
+                if (!page.getBoolean("has_more") || next <= since) break
+                since = next
+            }
+        }
+        if (done != infos.map { it.def.entityType }.toSet()) setCaughtUp(infos)
     }
 
     private fun apply(t: TableInfo, row: JSONObject, report: SyncReport) {
@@ -664,25 +732,36 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                 val nullSent = values.containsKey(col.name) && values[col.name] == null
                 if (missing || nullSent) values[col.name] = if (col.isNumber) 0L else ""
             }
-            return db.insert(def.table, SQLiteDatabase.CONFLICT_ABORT, content(values))
+            val names = values.keys.toList()
+            val sql = if (names.isEmpty()) "INSERT INTO `${def.table}` DEFAULT VALUES"
+            else "INSERT INTO `${def.table}` (${names.joinToString(", ") { "`$it`" }}) VALUES (${names.joinToString(", ") { "?" }})"
+            return db.compileStatement(sql).use { st ->
+                bind(st, names.map { values[it] })
+                st.executeInsert()
+            }
         }
 
         fun update(db: SupportSQLiteDatabase, id: Long, payload: SortedMap<String, Any?>) {
             if (payload.isEmpty()) return
-            db.update(def.table, SQLiteDatabase.CONFLICT_ABORT, content(payload), "`$pk` = ?", arrayOf<Any?>(id))
+            val names = payload.keys.toList()
+            db.compileStatement("UPDATE `${def.table}` SET ${names.joinToString(", ") { "`$it` = ?" }} WHERE `$pk` = ?").use { st ->
+                bind(st, names.map { payload[it] } + id)
+                st.executeUpdateDelete()
+            }
         }
 
         fun delete(db: SupportSQLiteDatabase, id: Long) {
             db.delete(def.table, "`$pk` = ?", arrayOf<Any?>(id))
         }
 
-        private fun content(values: Map<String, Any?>) = ContentValues().apply {
-            for ((k, v) in values) {
+        /** Statements rather than ContentValues: the same SQL, and the engine also runs in plain JVM tests. */
+        private fun bind(st: SupportSQLiteStatement, args: List<Any?>) {
+            args.forEachIndexed { i, v ->
                 when (v) {
-                    null -> putNull(k)
-                    is Long -> put(k, v)
-                    is Double -> put(k, v)
-                    else -> put(k, v.toString())
+                    null -> st.bindNull(i + 1)
+                    is Long -> st.bindLong(i + 1, v)
+                    is Double -> st.bindDouble(i + 1, v)
+                    else -> st.bindString(i + 1, v.toString())
                 }
             }
         }
@@ -711,5 +790,6 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         const val PULL_PAGE = 500
         const val MAP_COLUMNS = "sync_id, local_id, rev, synced_hash, synced_values, deleted"
         const val PUSH_BATCH = 200
+        const val CAUGHT_UP_KEY = "caught_up"
     }
 }

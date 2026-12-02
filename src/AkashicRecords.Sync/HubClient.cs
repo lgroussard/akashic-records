@@ -12,6 +12,8 @@ public sealed record HubMutationResult(string MutationId, string Status, long Re
 public sealed record HubPushResponse(List<HubMutationResult> Results, long HeadSeq);
 public sealed record HubLogRow(long Seq, string EntityType, string EntityId, long Rev, string DeviceId, JsonElement? Payload, bool Deleted);
 public sealed record HubPullResponse(List<HubLogRow> Rows, long NextCursor, bool HasMore, long HeadSeq);
+public sealed record HubSnapshotEntity(string EntityType, string EntityId, long Rev, JsonElement? Payload, bool Deleted, string LastDevice);
+public sealed record HubSnapshotPage(long HeadSeq, List<HubSnapshotEntity> Entities, bool HasMore, string? NextAfterType, string? NextAfterId);
 public sealed record HubPairResponse(string DeviceId, string Token);
 public sealed record HubHealth(string Status, string? Version, long HeadSeq);
 public sealed record HubDownloadZone(string Id, string Name, string Folder);
@@ -99,6 +101,18 @@ public sealed class HubClient : IDisposable, IRowTransport
 
     public async Task<HubPullResponse> PullAsync(long since, int limit, CancellationToken ct = default) =>
         await Read<HubPullResponse>(await Send(() => _http.GetAsync($"sync/pull?since={since}&limit={limit}", ct)), ct);
+
+    /// <summary>The hub's current state of one type, page by page (`afterId` = the previous page's NextAfterId).
+    /// A type the hub does not accept has nothing on it: an empty page. A hub without the route: null.</summary>
+    public async Task<HubSnapshotPage?> SnapshotAsync(string entityType, string? afterId, int limit, CancellationToken ct = default)
+    {
+        var query = $"snapshot?entity_type={Uri.EscapeDataString(entityType)}&limit={limit}";
+        if (afterId is not null) query += $"&after_type={Uri.EscapeDataString(entityType)}&after_id={Uri.EscapeDataString(afterId)}";
+        var resp = await Send(() => _http.GetAsync(query, ct));
+        if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return null; }
+        if (resp.StatusCode == HttpStatusCode.BadRequest && afterId is null) { resp.Dispose(); return new HubSnapshotPage(0, [], false, null, null); }
+        return await Read<HubSnapshotPage>(resp, ct);
+    }
 
     // ---- The download board shared by every device; the hub itself downloads (see the hub's Downloads.cs).
 

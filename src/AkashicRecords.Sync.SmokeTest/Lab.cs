@@ -94,7 +94,7 @@ public sealed class Device : IDisposable
 {
     private readonly string _cs;
     private readonly HubClient _hub;
-    private readonly SyncEngine _engine;
+    private SyncEngine _engine;
     private readonly FlakyHandler _handler = new();
     private readonly bool _hasServings;
 
@@ -156,6 +156,23 @@ public sealed class Device : IDisposable
         await _files.FetchAsync(LastFiles);
         return report;
     }
+
+    /// <summary>Another version of the app: its own list of synchronised types. `journalOnly`: through a
+    /// transport that cannot list the hub's current state (as a profile slot's store).</summary>
+    public void UseCatalogue(IReadOnlyList<SyncTable> tables, bool journalOnly = false) =>
+        _engine = new SyncEngine(DbPath, journalOnly ? new JournalOnly(_hub) : _hub, tables);
+
+    private sealed class JournalOnly(IRowTransport inner) : IRowTransport
+    {
+        public Task<HubPushResponse> PushAsync(IReadOnlyList<HubMutation> mutations, CancellationToken ct = default) => inner.PushAsync(mutations, ct);
+        public Task<HubPullResponse> PullAsync(long since, int limit, CancellationToken ct = default) => inner.PullAsync(since, limit, ct);
+    }
+
+    /// <summary>As an engine older than the list of caught-up types left the database.</summary>
+    public void ForgetCaughtUp() => Exec("DELETE FROM sync_state WHERE key = 'caught_up'");
+
+    public void DeleteDay(string day) => Exec("DELETE FROM JournalEntry WHERE substr(EntryDate, 1, 10) = $d", ("$d", day));
+    public long DayCount() => (long)Scalar("SELECT COUNT(*) FROM JournalEntry")!;
 
     public string BaseDir { get; }
     public FileSyncReport LastFiles { get; private set; } = new();

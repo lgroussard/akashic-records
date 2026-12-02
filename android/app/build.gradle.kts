@@ -87,4 +87,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // The real org.json for JVM tests (the Android jar only has stubs of it).
     testImplementation("org.json:json:20240303")
+    // A real SQLite for JVM tests of the sync engine (SyncEngineCatchUpTest): the same build Room's compiler uses.
+    testImplementation("org.xerial:sqlite-jdbc:3.41.2.2")
 }

@@ -17,6 +17,11 @@ class HubException(message: String, val status: Int? = null) : Exception(message
 interface RowTransport {
     fun push(mutations: JSONArray): JSONObject
     fun pull(since: Long, limit: Int): JSONObject
+
+    /** One page of the current state of one entity type (deleted ones included), for a device that starts
+     * synchronising a type after its cursor went past that type's rows. Null = this transport cannot list it: the
+     * engine replays the journal instead. */
+    fun snapshot(entityType: String, afterId: String?, limit: Int): JSONObject? = null
 }
 
 class HubClient(hubUrl: String, private val token: String? = null) : RowTransport {
@@ -42,6 +47,22 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
     override fun push(mutations: JSONArray): JSONObject = call("POST", "/sync/push", JSONObject().put("mutations", mutations))
 
     override fun pull(since: Long, limit: Int): JSONObject = call("GET", "/sync/pull?since=$since&limit=$limit", null)
+
+    /** A type the hub does not accept has nothing on it: an empty page. A hub without the route: null. */
+    override fun snapshot(entityType: String, afterId: String?, limit: Int): JSONObject? {
+        fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        var path = "/snapshot?entity_type=${enc(entityType)}&limit=$limit"
+        if (afterId != null) path += "&after_type=${enc(entityType)}&after_id=${enc(afterId)}"
+        return try {
+            call("GET", path, null)
+        } catch (e: HubException) {
+            when {
+                e.status == 404 -> null
+                e.status == 400 && afterId == null -> JSONObject().put("entities", org.json.JSONArray()).put("has_more", false)
+                else -> throw e
+            }
+        }
+    }
 
     // ---- The download board shared by every device; the hub itself downloads (see the hub's Downloads.cs).
 
