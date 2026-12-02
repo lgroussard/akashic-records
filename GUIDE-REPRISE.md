@@ -24,7 +24,7 @@ Ces points-là, aucune réparation ne les rattrape après coup. Coche-les tant q
 | ☐ | **Noter tes identifiants** de : GitHub (`lgroussard`), Tailscale, Infomaniak (et le mot de passe d'appareil « Akashic hub »), Google Drive, la box internet, le mini-PC (utilisateur `lgroussard` + son mot de passe). | Voir §2. Ce sont les clés de toute la chaîne. |
 | ☐ | **Noter la clé TMDB** (dans `config\config.json` du PC, champ `TmdbApiKey`), ou savoir la recréer sur themoviedb.org. | Les réglages du PC ne passent pas par le serveur (§3.3). |
 | ☐ | **Pousser le travail non envoyé sur GitHub** (§7, risque 5). | Du code qui n'existe que sur ce PC disparaît avec lui. |
-| ☐ | **Installer la sauvegarde corrigée sur le serveur** (§7, risque 1 : le correctif est écrit et testé). | Avant lui, la copie de nuit oubliait les Documents scellés. |
+| ✔ | **Installer la sauvegarde corrigée sur le serveur** (§7, risque 1). Fait : la copie du 2 décembre 2026 contient `cache/` et `reglages/`. | Avant lui, la copie de nuit oubliait les Documents scellés. |
 | ☐ | **Choisir des phrases longues** (plusieurs mots sans lien) pour les Documents et pour tout ce qui est scellé. | Quelqu'un qui volerait le disque de sauvegarde peut essayer des phrases sur son propre ordinateur aussi longtemps qu'il veut : une phrase longue reste hors de portée, un mot court non. |
 
 ---
@@ -110,7 +110,8 @@ identifiants (MAC) différents ; celle de la carte Wi-Fi est `<MAC-WIFI>`.
 **Vérifier** : dans un navigateur, `http://<IP-TAILSCALE>:5199/health` (ou l'adresse locale) doit répondre
 `{"status":"ok",…}`. Le serveur redémarre tout seul à chaque allumage, rien à lancer.
 
-**Le disque de sauvegarde STOCKAGE** : rebranche-le sur le mini-PC. Il est monté tout seul au démarrage. (Si tu l'as
+**Le disque de sauvegarde STOCKAGE** : rebranche-le sur le mini-PC. Inutile de redémarrer : la sauvegarde de nuit le
+monte elle-même (pour copier tout de suite : `sudo systemctl start akashic-backup.service`). (Si tu l'as
 branché sur un PC Windows entre-temps, éjecte-le proprement avant : sinon Linux ne peut plus écrire dessus.)
 
 ### 3.2 Faire le ménage des anciens appareils, appairer les nouveaux
@@ -254,7 +255,8 @@ Pour chacun : à quoi il sert, où il est, ce qui le menace, et comment réparer
   (7 jours gardés), de tous les fichiers du catalogue, des coffres chiffrés (`cache/`), des réglages du serveur
   (`reglages/`, sans le mot de passe de la boite mail) et de `~/fichiers`. Résumé lisible depuis n'importe quel
   ordinateur : `akashic-sauvegarde/DERNIERE-SAUVEGARDE.txt`.
-- **Menaces** : débranché (la sauvegarde ne se fait pas, sans casser), branché sur Windows puis arraché (devient en
+- **Menaces** : débranché (la sauvegarde ne se fait pas, sans casser ni prévenir : §7, risque 15), usé (un endroit
+  illisible trouvé le 2 décembre 2026 : §7, risque 16), branché sur Windows puis arraché (devient en
   lecture seule pour Linux : le rebrancher sur Windows, l'éjecter proprement), plein, **même lieu que le serveur**
   (incendie, vol, surtension : les deux disparaissent ensemble ; §7 risque 3).
 - **Vérifier** : écran Serveur des applis, ou `systemctl status akashic-backup.service`.
@@ -363,7 +365,8 @@ sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub config     # les réglages r
 ## 6. Si le serveur lui-même meurt : repartir du disque de sauvegarde
 
 Aujourd'hui c'est la seule autre copie. Le dépôt ne documentait pas encore cette restauration ; voici les étapes,
-déduites des fichiers de sauvegarde. **À tester une fois à blanc** avant d'en avoir besoin (§7, risque 2).
+déduites des fichiers de sauvegarde. **Répétées le 2 décembre 2026** sur une copie (voir « La répétition » plus bas) :
+elles marchent, avec les précisions ajoutées ci-dessous.
 
 1. Nouvelle machine sous **Ubuntu Server 24.04**, connectée au réseau, SSH activé.
 2. Sur le PC : `.\build-hub.ps1`, copier `linux-x64` sur la machine, `sudo bash install.sh`.
@@ -375,7 +378,9 @@ déduites des fichiers de sauvegarde. **À tester une fois à blanc** avant d'en
    sudo cp /mnt/s/akashic-sauvegarde/base/hub-<dernière date>.db /var/lib/akashic-hub/hub.db
    sudo cp /mnt/s/akashic-sauvegarde/base/downloads-<dernière date>.db /var/lib/akashic-hub/downloads.db
    ```
-6. Remettre les fichiers, les coffres chiffrés (Documents…) et l'état de la boite mail :
+6. Remettre les fichiers, les coffres chiffrés (Documents…) et l'état de la boite mail. Lance ces lignes **une par une** :
+   si la copie des fichiers (`blobs`) affiche « Input/output error » sur un fichier, les lignes suivantes restent à
+   faire (voir « Si un fichier ne se lit plus » plus bas) :
    ```
    sudo rsync -rt /mnt/s/akashic-sauvegarde/blobs/ /var/lib/akashic-hub/blobs/
    sudo mkdir -p /var/lib/akashic-hub/compute/models
@@ -385,11 +390,23 @@ déduites des fichiers de sauvegarde. **À tester une fois à blanc** avant d'en
 7. Rendre le tout au service : `sudo chown -R akashic:akashic /var/lib/akashic-hub`
 8. Remettre les réglages du serveur : `sudo cp /mnt/s/akashic-sauvegarde/reglages/hub.local.json /opt/akashic-hub/`
    (il doit contenir `"EntityTypes": ["*"]`, **sinon le serveur refuse la plupart des données**).
-9. `sudo systemctl start akashic-hub`, puis vérifier `/health` (le `head_seq` doit être grand, pas 0).
+9. `sudo systemctl start akashic-hub`, puis vérifier `/health` : le `head_seq` doit être grand, pas 0, et égal à
+   celui de la base remise : `sudo sqlite3 /var/lib/akashic-hub/hub.db "select max(seq) from sync_log"`.
 10. Refaire : modèle d'agrandissement (§4.8), boite mail (§4.9 : le mot de passe n'est volontairement pas sur le
     disque), sauvegarde (`sudo bash setup-backup.sh` dans le dossier d'installation), Tailscale (`sudo tailscale up`),
     puis réappairer les appareils.
 11. `~/fichiers` (tes fichiers personnels) : `rsync -rt /mnt/s/akashic-sauvegarde/fichiers/ ~/fichiers/`
+
+**Si un fichier ne se lit plus** sur le disque (« Input/output error » : le disque a un endroit abîmé) : seul ce
+fichier manque, le reste est bon. Le nom du fichier est son empreinte ; pour savoir ce que c'était :
+`sudo sqlite3 /var/lib/akashic-hub/hub.db "select payload from entities where payload like '%<nom du fichier>%'"`.
+Le PC garde tous les fichiers : retrouve-le là-bas, au chemin indiqué.
+
+**Vérifier que tous les fichiers sont revenus intacts** (chaque fichier porte l'empreinte de son contenu ; quelques
+minutes pour 27 Go ; n'affiche que les fichiers abîmés) :
+```
+cd /var/lib/akashic-hub/blobs && sudo find . -type f ! -path './tmp/*' -exec sha256sum {} + | awk '{n=split($2,a,"/"); if ($1 != a[n]) print "ABIME", $2}'
+```
 
 **Ce que la sauvegarde ne contient pas** (volontairement) :
 - `mail.json` : il contient le mot de passe de la boite en clair ; on le refait avec `mail` (étape 10) ;
@@ -402,6 +419,32 @@ eux, ne sont pas chiffrés : ce sont tes journaux, photos, musique… en clair. 
 Si le PC est encore vivant, lui aussi a presque tout (toutes les données et tous les fichiers) : un serveur neuf et
 vide, une fois le PC réappairé, se remplit depuis le PC. Le disque de sauvegarde sert quand les deux sont perdus.
 
+### La répétition du 2 décembre 2026
+
+Faite sur le serveur lui-même, sans toucher au vrai : la sauvegarde remise dans un dossier d'essai (`~/repetition`),
+un second hub lancé dessus sur un autre port, puis le tout effacé. Pour la refaire, aucune commande `sudo` n'est
+nécessaire : `/opt/akashic-hub/AkashicRecords.Hub --Hub:DataDir=$HOME/repetition/data --Hub:Port=5299
+--Hub:Listen=127.0.0.1 --Hub:Downloads=false --Hub:Compute=false`.
+
+**Ce qui est revenu, vérifié** :
+- les deux bases, intactes (contrôle d'intégrité SQLite), au même `head_seq` que le vrai serveur (11490) ;
+- 3175 fichiers sur 3176, chacun avec exactement son contenu (empreinte recalculée) ;
+- les coffres scellés : 305 fichiers sur 305, index intacts et identiques au disque ;
+- les réglages du serveur (`hub.local.json`, identique à celui en service) et l'état de la boite mail ;
+- **un appareil neuf et vide, appairé au hub remis, s'est reconstruit en entier** : 32 sortes de données, les mêmes
+  lignes que sur le PC, à deux écarts près qui ne viennent pas de la sauvegarde (une recette ajoutée au PC après la
+  copie, et 3 notes rapides du téléphone que le PC n'avait jamais reçues).
+
+**Ce qu'elle a trouvé** :
+- le disque était débranché depuis la coupure de courant : une nuit sans sauvegarde, sans alerte (§7, risque 15) ;
+- un endroit illisible sur STOCKAGE : un morceau de musique n'a pas pu être relu (§7, risque 16) ;
+- une commande de copie qui s'arrête au premier fichier illisible saute les étapes suivantes : d'où « une par une »
+  à l'étape 6.
+
+**Pas couvert** (un seul serveur, et il est en service) : l'installation sur une machine vierge (`install.sh`, le
+service, les droits `chown`), l'ouverture des coffres (elle demande ta phrase, sur un appareil), la boite mail,
+Tailscale.
+
 ---
 
 ## 7. Les points à risque, classés
@@ -410,11 +453,11 @@ vide, une fois le PC réappairé, se remplit depuis le PC. Le disque de sauvegar
 
 | # | Risque | Gravité | Proposition |
 |---|---|---|---|
-| 1 | ~~La sauvegarde de nuit oublie les Documents scellés~~ **Corrigé le 1er décembre 2026** (branche `feat/backup-sealed`) : la copie de nuit prend aussi les coffres chiffrés, `hub.local.json` et `mail-state.json` (pas `mail.json`). Actif sur le serveur après la prochaine installation du hub. | — | Vérifier après installation : le disque doit contenir `akashic-sauvegarde/cache/` et `reglages/`. |
-| 2 | **La restauration n'a jamais été essayée.** Une sauvegarde jamais restaurée est une hypothèse. | Haute | Une répétition sur une copie (PC, machine virtuelle), en suivant §6, et corriger le guide. |
+| 1 | ~~La sauvegarde de nuit oublie les Documents scellés~~ **Corrigé le 1er décembre 2026** (branche `feat/backup-sealed`) : la copie de nuit prend aussi les coffres chiffrés, `hub.local.json` et `mail-state.json` (pas `mail.json`). Vérifié le 2 décembre 2026 : le disque contient `cache/` et `reglages/`, et ils se remettent (§6, « La répétition »). | — | — |
+| 2 | ~~La restauration n'a jamais été essayée.~~ **Répétée le 2 décembre 2026** (§6, « La répétition ») : bases, fichiers, coffres et reconstruction d'un appareil neuf vérifiés. | — | La refaire de temps en temps (une fois par an, ou après un gros changement du serveur). |
 | 3 | **Aucune copie hors de la maison.** Serveur et disque au même endroit : incendie, vol, surtension. L'archive vers Drive prévue au départ n'existe pas. | Haute | Une copie chiffrée hors site (Drive, ou un disque chez quelqu'un), au moins des bases et des Documents. |
 | 4 | **Phrase des Documents** : un seul point de défaillance, par conception. | Haute (si oubli) | La noter (§0). |
-| 5 | **Du code n'existe que sur ce PC** : 2 commits de `dev` non envoyés, ~17 sur des branches d'essai de refonte, des changements non enregistrés dans 6 dossiers de travail ; et hors de tout dépôt : `D:\workspace\akashic records.md` (le document de vision), `projets.txt`, `poemes\`. | Moyenne | Pousser `dev` ; décider pour chaque branche d'essai (garder → pousser, abandonner → supprimer) ; mettre le document de vision dans le dépôt ou sur Drive. |
+| 5 | **Mis à jour le 2 décembre 2026 : `dev` est entièrement sur GitHub**, toutes les branches d'essai y sont fusionnées et aucun dossier de travail n'a de changement non enregistré. Restent hors de tout dépôt : `D:\workspace\akashic records.md` (le document de vision), `projets.txt`, `poemes\`. *Avant :* 2 commits de `dev` non envoyés, ~17 sur des branches d'essai de refonte, des changements non enregistrés dans 6 dossiers de travail ; et hors de tout dépôt : `D:\workspace\akashic records.md` (le document de vision), `projets.txt`, `poemes\`. | Moyenne | Pousser `dev` ; décider pour chaque branche d'essai (garder → pousser, abandonner → supprimer) ; mettre le document de vision dans le dépôt ou sur Drive. |
 | 6 | **Clé de signature APK** : deux copies (PC + Drive). | Moyenne | Une 3ᵉ copie (§0). |
 | 7 | **.NET 8 n'est plus maintenu depuis le 10 novembre 2026.** Tout marche, mais plus de correctifs de sécurité. | Moyenne | Passer à .NET 10 (version longue durée) : un changement de numéro + vérifier que tout se construit. |
 | 8 | **MailKit 4.8.0** (lecture de la boite mail) a une faille connue, gravité moyenne. | Moyenne | Monter de version et reconstruire le serveur. |
@@ -424,6 +467,8 @@ vide, une fois le PC réappairé, se remplit depuis le PC. Le disque de sauvegar
 | 12 | **Bibliothèques Android vieillissantes** (Kotlin 1.9, cible Android 14). Pas de souci en installation manuelle, mais un futur Android pourrait râler. | Faible | Mise à niveau groupée un jour, pas urgent. |
 | 13 | **`uninstall.sh` laisse la sauvegarde de nuit pointer vers un script effacé.** | Faible | Petit correctif du script. |
 | 14 | **Les relevés de banque** dépendent de leur mise en page. | Faible | Rien à faire avant que ça casse ; l'appli prévient. |
+| 15 | **Un disque débranché ne prévient personne.** Après la coupure de courant du 1er décembre 2026, STOCKAGE n'était plus branché : la nuit suivante n'a rien copié, et seul l'écran Serveur le montrait. | Moyenne | Une alerte visible sur le PC et le téléphone quand la dernière bonne sauvegarde a plus de 2 jours. |
+| 16 | **STOCKAGE a un endroit illisible** (vu le 2 décembre 2026 : « Medium Error » sur un fichier de musique). La copie de nuit ne relit jamais ce qu'elle a déjà copié, donc un fichier abîmé sur le disque passe inaperçu. Le disque est ancien et porte aussi tes films et fichiers. | Moyenne | Effacer la copie abîmée pour que la nuit suivante la refasse ; lire l'état de santé du disque (`smartctl`) ; une vérification régulière des empreintes (§6) ; envisager un disque neuf. |
 
 ---
 
