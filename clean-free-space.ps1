@@ -19,12 +19,14 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 if (-not $admin) {
     $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Drive', $Drive)
     if ($Log) { $argv += @('-Log', "`"$Log`"") }
+    if ($PSBoundParameters.ContainsKey('Folders')) { $argv += @('-Folders', "`"$($Folders -join '|')`"") }
     Start-Process powershell -Verb RunAs -ArgumentList $argv -Wait
     if ($Log -and (Test-Path $Log)) { Get-Content $Log }
     return
 }
 
 $Drive = $Drive.TrimEnd(':', '\')
+$Folders = @($Folders | ForEach-Object { $_ -split '\|' } | Where-Object { $_ })
 function Say($text) { $line = "$(Get-Date -Format HH:mm:ss)  $text"; Write-Host $line; if ($Log) { Add-Content -Path $Log -Value $line -Encoding UTF8 } }
 function MftSize {
     $l = fsutil fsinfo ntfsinfo "${Drive}:" | Where-Object { $_ -match 'MFT' -and $_ -match 'valid' } | Select-Object -First 1
