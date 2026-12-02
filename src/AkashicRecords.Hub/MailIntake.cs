@@ -138,6 +138,7 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
         var pdfs = new List<(string Name, byte[] Bytes)>();
         foreach (var part in message.BodyParts.OfType<MimePart>())
         {
+            if (part.Content is null) continue; // an empty part: nothing to read
             if (part.ContentType.IsMimeType("text", "calendar") || (part.FileName ?? "").EndsWith(".ics", StringComparison.OrdinalIgnoreCase))
             {
                 using var ms = new MemoryStream();

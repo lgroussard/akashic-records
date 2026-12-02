@@ -13,8 +13,11 @@ if [ "$(id -u)" -ne 0 ]; then echo "A lancer avec sudo : sudo bash uninstall.sh"
 if systemctl list-unit-files akashic-hub.service >/dev/null 2>&1; then
     systemctl disable --now akashic-hub 2>/dev/null || true
 fi
-for u in akashic-disk-index.timer akashic-disk-index.path; do systemctl disable --now $u 2>/dev/null || true; done
-rm -f /etc/systemd/system/akashic-hub.service /etc/systemd/system/akashic-disk-index.{service,timer,path}
+# The nightly backup runs /opt/akashic-hub/backup.sh, which goes away below: stop it too, or it would keep firing at a
+# missing script. The copies already on the backup disk are not touched. After a reinstall: sudo bash setup-backup.sh.
+for u in akashic-disk-index.timer akashic-disk-index.path akashic-backup.timer; do systemctl disable --now $u 2>/dev/null || true; done
+rm -f /etc/systemd/system/akashic-hub.service /etc/systemd/system/akashic-disk-index.{service,timer,path} \
+      /etc/systemd/system/akashic-backup.{service,timer}
 systemctl daemon-reload
 
 # Only remove a folder that really is a hub install.
@@ -24,3 +27,4 @@ if [ -f "$APP/AkashicRecords.Hub" ]; then
     echo "Dossier $APP supprime."
 fi
 echo "Service supprime. Donnees conservees dans /var/lib/akashic-hub"
+echo "Sauvegarde de nuit arretee (les copies sur le disque restent). Apres une reinstallation : sudo bash setup-backup.sh"
