@@ -9,7 +9,7 @@ namespace AkashicRecords.App.Sync;
 /// A style being made from an album (« Créer un style… »): its name, its goal, its pictures with what Qwen3-VL said
 /// and what the user chose. It lives as long as Akashic, whether its window is open or not: the analysis and the
 /// training go on with the window closed (the corner card shows them, « Ouvrir » brings the window back), and it is
-/// saved in the profile (encrypted, this computer only) so it is found again after Akashic was closed. The pictures
+/// saved in the profile (encrypted, on the hub like its pictures) so it is found again after Akashic was closed. The pictures
 /// themselves are not saved: they are read again from the album.
 /// </summary>
 public sealed class StyleDraft
@@ -51,7 +51,8 @@ public sealed class StyleDraft
         return draft;
     }
 
-    private string SavedPath => Path.Combine("drafts", $"style-{AlbumId}.json");
+    // Under media: kept on the hub only, like the profile's pictures (nothing on this computer's disk).
+    private string SavedPath => Path.Combine("media", "drafts", $"style-{AlbumId}.json");
 
     private void Say(string status, double fraction, bool rows = false)
     {

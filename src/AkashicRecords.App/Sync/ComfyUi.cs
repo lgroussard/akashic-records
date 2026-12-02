@@ -822,6 +822,9 @@ public sealed class ComfyUi
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return false; }
     }
 
+    // The ComfyUI this app started writes no log (it was started for profile work).
+    private bool _quietRun;
+
     private static string PidFile => Path.Combine(AppContext.BaseDirectory, "compute", "comfyui.pid");
 
     // `quiet` (a profile slot): a ComfyUI started now writes no log and leaves no process id file.
@@ -830,7 +833,14 @@ public sealed class ComfyUi
         if (await UpAsync())
         {
             Adopt();
-            return;
+            if (!quiet || _quietRun) return;
+            // Profile work needs a ComfyUI that keeps nothing: one this app started with a log is restarted quietly;
+            // one started by hand (its log and records unknown) is not used.
+            if (_process is not { HasExited: false })
+                throw new InvalidOperationException("Un ComfyUI lancé à la main tourne déjà sur ce PC : ferme-le, Akashic en lancera un qui ne garde rien.");
+            Stop();
+            _process = null;
+            for (var i = 0; i < 20 && await UpAsync(); i++) await Task.Delay(500);
         }
         var dir = Dir ?? throw new InvalidOperationException("Dossier ComfyUI non choisi.");
         if (_process is null || _process.HasExited)
@@ -844,9 +854,13 @@ public sealed class ComfyUi
             var psi = new ProcessStartInfo("cmd.exe")
             {
                 WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
-                Arguments = $"/c \"\"{python}\" -s ComfyUI\\main.py --windows-standalone-build --listen 127.0.0.1 --port 8188 --disable-auto-launch > \"{log}\" 2>&1\"",
+                // --disable-assets and an in-memory database: ComfyUI's asset records (each uploaded picture, each model
+                // loaded, with a content hash and a date, in user\comfyui.db) are never written.
+                Arguments = $"/c \"\"{python}\" -s ComfyUI\\main.py --windows-standalone-build --disable-assets --database-url sqlite:///:memory: " +
+                            $"--listen 127.0.0.1 --port 8188 --disable-auto-launch > \"{log}\" 2>&1\"",
             };
             _process = Process.Start(psi) ?? throw new InvalidOperationException("ComfyUI n'a pas pu démarrer.");
+            _quietRun = quiet;
             if (!quiet) try { File.WriteAllText(PidFile, _process.Id.ToString()); } catch (IOException) { }
             WatchIdle();
         }
