@@ -16,7 +16,7 @@ namespace AkashicRecords.App.Sync;
 ///  - each picture is looked at by Qwen3-VL (ComfyUi.LookAsync): does it show the goal, a caption of everything else,
 ///    and where faces are (they get no weight in the training, so no one's face is learnt);
 ///  - the trainer (ai-toolkit, the folder next to ComfyUI's) runs with the recipe tested by hand (Qwen Image 2.1
-///    Turbo int8 + turbo training adapter, rank 32, 512 + 768 px, masks), memory watched;
+///    Turbo int8 + turbo training adapter, rank 32, 512 px, masks), memory watched;
 ///  - the result is stored as a style (encrypted, synced), then the work folder — the pictures in clear, the caches,
 ///    the checkpoints — is deleted. A folder left by a run that was cut is deleted at the next run.
 /// </summary>
@@ -25,7 +25,6 @@ public sealed class StyleTrainer
     public static StyleTrainer Instance { get; } = new();
 
     private const string WorkPrefix = "job-";
-    private Process? _process;
 
     /// <summary>One picture of the set: its PNG (in memory), the face mask, what Qwen3-VL said, what the user kept.</summary>
     public sealed class Item
@@ -39,6 +38,50 @@ public sealed class StyleTrainer
         public string Caption { get; set; } = "";
         public bool Keep { get; set; } = true;
         public string? Error { get; set; }
+        /// <summary>Where the goal is, in thousandths of the width and height (x0, y0, x1, y1), when Qwen3-VL said.</summary>
+        public int[]? Box { get; set; }
+        /// <summary>A close-up cut from another item around its box.</summary>
+        public bool Detail { get; init; }
+    }
+
+    /// <summary>
+    /// The close-up of an item: its box grown by half on each side (Qwen3-VL's boxes are rough), at least 40 % of the
+    /// picture's short side, within the picture; null when that would be most of the picture anyway.
+    /// </summary>
+    public static Item? CloseUp(Item item)
+    {
+        if (item.Box is not { Length: 4 } b) return null;
+        using var source = SKBitmap.Decode(item.Png);
+        if (source is null) return null;
+        int W = source.Width, H = source.Height;
+        double x0 = b[0] * W / 1000.0, y0 = b[1] * H / 1000.0, x1 = b[2] * W / 1000.0, y1 = b[3] * H / 1000.0;
+        if (x1 <= x0 || y1 <= y0) return null;
+        double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        double side = Math.Max(Math.Max(x1 - x0, y1 - y0) * 2.0, Math.Min(W, H) * 0.4);
+        side = Math.Min(side, Math.Min(W, H));
+        if (side * side > 0.6 * W * H) return null;
+        var rect = SKRectI.Create((int)Math.Clamp(cx - side / 2, 0, W - side), (int)Math.Clamp(cy - side / 2, 0, H - side), (int)side, (int)side);
+        byte[]? Crop(byte[]? png)
+        {
+            if (png is null) return null;
+            using var full = SKBitmap.Decode(png);
+            if (full is null) return null;
+            // The face mask may come at another size than the picture.
+            var r = full.Width == W && full.Height == H ? rect
+                : SKRectI.Create(rect.Left * full.Width / W, rect.Top * full.Height / H, Math.Max(1, rect.Width * full.Width / W), Math.Max(1, rect.Height * full.Height / H));
+            using var cut = new SKBitmap(r.Width, r.Height);
+            if (!full.ExtractSubset(cut, r)) return null;
+            using var image = SKImage.FromBitmap(cut);
+            using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+            return data.ToArray();
+        }
+        var png = Crop(item.Png);
+        if (png is null) return null;
+        return new Item
+        {
+            Source = item.Source, Png = png, FaceMask = Crop(item.FaceMask), Detail = true, Shows = true, HasFace = item.HasFace,
+            View = item.View, Caption = "close-up, " + item.Caption, Keep = item.Keep,
+        };
     }
 
     // ------------------------------------------------------------------ the trainer on this computer
@@ -75,8 +118,6 @@ public sealed class StyleTrainer
         return null;
     }
 
-    public bool Running => _process is { HasExited: false };
-
     // ------------------------------------------------------------------ 1. looking at the pictures
 
     public static byte[] PrepareSource(string storedPath)
@@ -98,6 +139,7 @@ public sealed class StyleTrainer
         {"shows_concept": true or false (is the concept itself clearly visible, not just something similar),
          "view": "front" or "back" or "side" or "other",
          "faces": true or false (is a human face visible),
+         "box": [x0, y0, x1, y1] the tight box around where the concept itself is visible, as fractions of the image width and height times 1000 (0 to 1000),
          "caption": "one line describing everything EXCEPT the concept itself: colours and materials, other garments or objects, pose, framing, background, lighting"}
         """;
 
@@ -115,6 +157,9 @@ public sealed class StyleTrainer
             item.HasFace = r.TryGetProperty("faces", out var f) && f.ValueKind == JsonValueKind.True;
             item.View = r.TryGetProperty("view", out var v) ? v.GetString() ?? "" : "";
             item.Caption = r.TryGetProperty("caption", out var c) ? (c.GetString() ?? "").Trim() : "";
+            item.Box = r.TryGetProperty("box", out var box) && box.ValueKind == JsonValueKind.Array && box.GetArrayLength() == 4
+                && box.EnumerateArray().All(e => e.ValueKind == JsonValueKind.Number)
+                ? box.EnumerateArray().Select(e => Math.Clamp((int)Math.Round(e.GetDouble()), 0, 1000)).ToArray() : null;
             item.Keep = item.Shows;
             item.Error = null;
         }
@@ -129,21 +174,28 @@ public sealed class StyleTrainer
 
     public sealed record Progress(int Step, int Total, string Remaining, string Phase);
 
+    // What a work folder says about itself (job.txt): the style's name and trigger, for an import after a restart.
+    private const string JobFile = "job.txt";
+    private static string ResultOf(string work) => Path.Combine(work, "out", "s", "s.safetensors");
+
     /// <summary>
-    /// Trains on the kept items and stores the result as a style called `name`. Throws with a readable message when it
-    /// fails or is stopped. The work folder is deleted in every case.
+    /// Trains on the kept items and stores the result as a style called `name`. The trainer runs as its own process
+    /// (its output in a file of the work folder): the window may close, the training goes on; if Akashic closes, the
+    /// style is imported at the next opening of the profile (<see cref="SweepLeftovers"/>). Throws with a readable
+    /// message when it fails or is stopped.
     /// </summary>
     public async Task<ImageStyle> TrainAsync(string name, IReadOnlyList<Item> items, IProgress<Progress> progress, CancellationToken cancel)
     {
         if (Missing() is { } missing) throw new InvalidOperationException(missing);
         var toolkit = ToolkitDir!;
+        if (RunningJob(toolkit) is not null) throw new InvalidOperationException("Un entraînement est déjà en cours sur ce PC.");
         var kept = items.Where(i => i.Keep).ToList();
         if (kept.Count < 5) throw new InvalidOperationException("Il faut au moins 5 images gardées.");
-        var styles = new StyleRepository(new SqliteConnectionFactory());
-        var trigger = Token(styles.GetAll().Select(s => s.Trigger));
+        var trigger = Token(new StyleRepository(new SqliteConnectionFactory()).GetAll().Select(s => s.Trigger));
 
         Sweep(toolkit);
         var work = Path.Combine(toolkit, ".local", WorkPrefix + Guid.NewGuid().ToString("N")[..12]);
+        var keepFolder = false;
         try
         {
             progress.Report(new Progress(0, 0, "", "Préparation des images"));
@@ -156,35 +208,80 @@ public sealed class StyleTrainer
                 await File.WriteAllTextAsync(Path.Combine(set, stem + ".txt"), $"{trigger}, {kept[i].Caption}".TrimEnd(' ', ','), cancel);
                 await File.WriteAllBytesAsync(Path.Combine(set, "masks", stem + ".png"), TrainingMask(kept[i]), cancel);
             }
+            await File.WriteAllTextAsync(Path.Combine(work, JobFile), name + "\n" + trigger, cancel);
             var steps = Math.Clamp((int)Math.Round(kept.Count * 80 / 50.0) * 50, 800, 1500);
             var config = Path.Combine(work, "s.yaml");
             await File.WriteAllTextAsync(config, Config(toolkit, work, set, trigger, steps), cancel);
 
             progress.Report(new Progress(0, steps, "", "Libération de la carte graphique"));
             await ComfyUi.Instance.StopForTrainingAsync();
-            var file = await RunAsync(toolkit, config, Path.Combine(work, "out", "s", "s.safetensors"), steps, progress, cancel);
+            try { await RunAsync(toolkit, work, config, steps, progress, cancel); }
+            catch (AppClosing) { keepFolder = true; throw; }
 
             progress.Report(new Progress(steps, steps, "", "Chiffrement du style"));
-            var stored = await Task.Run(() => new MediaStorage().ImportStyleFile(file), CancellationToken.None);
-            var now = DateTime.UtcNow;
-            var style = new ImageStyle
-            {
-                Name = name, Trigger = trigger, Words = "", CreatedAt = now, UpdatedAt = now,
-                Layers = [new StyleLayer(stored, 1.0, name + ".safetensors")],
-            };
-            style.Id = styles.Add(style);
-            SyncService.Instance.NotifyLocalChange();
-            return style;
+            return await Task.Run(() => Store(name, trigger, ResultOf(work)), CancellationToken.None);
         }
         finally
         {
-            DeleteFolder(work);
+            if (!keepFolder) DeleteFolder(work);
         }
     }
 
+    private static ImageStyle Store(string name, string trigger, string file)
+    {
+        var styles = new StyleRepository(new SqliteConnectionFactory());
+        var taken = styles.GetAll().Select(s => s.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var final = name;
+        for (var n = 2; taken.Contains(final); n++) final = $"{name} {n}";
+        var stored = new MediaStorage().ImportStyleFile(file);
+        var now = DateTime.UtcNow;
+        var style = new ImageStyle
+        {
+            Name = final, Trigger = trigger, Words = "", CreatedAt = now, UpdatedAt = now,
+            Layers = [new StyleLayer(stored, 1.0, final + ".safetensors")],
+        };
+        style.Id = styles.Add(style);
+        SyncService.Instance.NotifyLocalChange();
+        return style;
+    }
+
+    private sealed class AppClosing : Exception;
+    private volatile bool _closing;
+
+    /// <summary>Akashic closes during a training: the trainer goes on alone, its result is imported next time.</summary>
+    public void Detach() => _closing = true;
+
+    /// <summary>Stops the training in progress (its work folder is then deleted).</summary>
     public void Stop()
     {
-        try { if (_process is { HasExited: false }) _process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+        if (ToolkitDir is { } toolkit && RunningJob(toolkit) is { } job) Kill(job);
+    }
+
+    // The trainer of a work folder is the cmd.exe (and its python) whose id is in pid.txt there.
+    private static Process? TrainerOf(string work)
+    {
+        try
+        {
+            var file = Path.Combine(work, "pid.txt");
+            if (!File.Exists(file)) return null;
+            var p = Process.GetProcessById(int.Parse(File.ReadAllText(file).Trim()));
+            return p.ProcessName.Equals("cmd", StringComparison.OrdinalIgnoreCase) && !p.HasExited ? p : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or IOException or InvalidOperationException) { return null; }
+    }
+
+    private static IEnumerable<string> WorkFolders(string toolkit)
+    {
+        var local = Path.Combine(toolkit, ".local");
+        return Directory.Exists(local) ? Directory.EnumerateDirectories(local, WorkPrefix + "*") : [];
+    }
+
+    private static string? RunningJob(string toolkit) => WorkFolders(toolkit).FirstOrDefault(w => TrainerOf(w) is not null);
+
+    private static void Kill(string work)
+    {
+        try { TrainerOf(work)?.Kill(entireProcessTree: true); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
     }
 
     // A word the model does not know, unused by the other styles: the style's trigger.
@@ -258,7 +355,7 @@ public sealed class StyleTrainer
                       caption_ext: "txt"
                       caption_dropout_rate: 0.05
                       cache_latents_to_disk: true
-                      resolution: [ 512, 768 ]
+                      resolution: [ 512 ]
                   trigger_word: "{{trigger}}"
                   train:
                     batch_size: 1
@@ -309,12 +406,14 @@ public sealed class StyleTrainer
 
     private static readonly Regex StepLine = new(@"(\d+)/(\d+) \[[^<\]]*<([^,\]]+)", RegexOptions.Compiled);
 
-    private async Task<string> RunAsync(string toolkit, string config, string result, int steps, IProgress<Progress> progress, CancellationToken cancel)
+    private async Task RunAsync(string toolkit, string work, string config, int steps, IProgress<Progress> progress, CancellationToken cancel)
     {
-        var psi = new ProcessStartInfo(Python(toolkit), $"run.py \"{config}\"")
+        var log = Path.Combine(work, "log.txt");
+        // Through cmd, the trainer writes into its own file: nothing ties it to this app (it outlives a closed Akashic).
+        var psi = new ProcessStartInfo("cmd.exe")
         {
             WorkingDirectory = toolkit, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            Arguments = $"/c \"\"{Python(toolkit)}\" run.py \"{config}\" > \"{log}\" 2>&1\"",
         };
         psi.Environment["MODELS_PATH"] = Path.Combine(ComputeService.Instance.ComfyUiDir!, @"ComfyUI\models");
         var hf = Path.Combine(toolkit, ".local", "hf");
@@ -330,7 +429,8 @@ public sealed class StyleTrainer
         {
             line = line.Trim();
             if (line.Length == 0) return;
-            lock (tail) { tail.Enqueue(line); while (tail.Count > 40) tail.Dequeue(); }
+            tail.Enqueue(line);
+            while (tail.Count > 40) tail.Dequeue();
             if (line.Contains("Caching latents")) phase = "Préparation des images";
             else if (line.Contains("Caching text")) phase = "Préparation des légendes";
             var m = StepLine.Match(line);
@@ -339,50 +439,51 @@ public sealed class StyleTrainer
             else progress.Report(new Progress(0, steps, "", phase));
         }
 
-        _process = Process.Start(psi) ?? throw new InvalidOperationException("L'outil d'entraînement n'a pas pu démarrer.");
-        var outTask = Pump(_process.StandardOutput, Line);
-        var errTask = Pump(_process.StandardError, Line);
+        _closing = false;
+        using var shell = Process.Start(psi) ?? throw new InvalidOperationException("L'outil d'entraînement n'a pas pu démarrer.");
+        await File.WriteAllTextAsync(Path.Combine(work, "pid.txt"), shell.Id.ToString(), CancellationToken.None);
         string? stoppedFor = null;
-        using var registration = cancel.Register(() => { stoppedFor = "Arrêté."; Stop(); });
-        var guard = Task.Run(async () =>
+        using var registration = cancel.Register(() => { stoppedFor = "Arrêté."; Kill(work); });
+        long read = 0;
+        var pending = new StringBuilder();
+        var low = 0;
+        while (!shell.HasExited)
         {
-            var low = 0;
-            while (_process is { HasExited: false })
-            {
-                await Task.Delay(2000);
-                low = AvailableMegabytes() < 150 ? low + 1 : 0;
-                if (low >= 10) { stoppedFor = "Arrêté : la mémoire de l'ordinateur était pleine (ferme d'autres programmes, puis réessaie)."; Stop(); }
-            }
-        });
-        await _process.WaitForExitAsync(CancellationToken.None);
-        await Task.WhenAll(outTask, errTask, guard);
-        var exit = _process.ExitCode;
-        _process.Dispose();
-        _process = null;
+            await Task.Delay(1000);
+            if (_closing) throw new AppClosing();
+            read = ReadNew(log, read, pending, Line);
+            low = AvailableMegabytes() < 150 ? low + 1 : 0;
+            if (low >= 20) { stoppedFor = "Arrêté : la mémoire de l'ordinateur était pleine (ferme d'autres programmes, puis réessaie)."; Kill(work); }
+        }
+        ReadNew(log, read, pending, Line);
+        if (pending.Length > 0) Line(pending.ToString());
         if (stoppedFor is not null) throw new InvalidOperationException(stoppedFor);
-        if (exit != 0 || !File.Exists(result))
+        if (!File.Exists(ResultOf(work)))
         {
-            string last;
-            lock (tail) last = tail.LastOrDefault(l => l.Contains("Error") || l.Contains("error")) ?? tail.LastOrDefault() ?? "";
+            var last = tail.LastOrDefault(l => l.Contains("Error") || l.Contains("error")) ?? tail.LastOrDefault() ?? "";
             throw new InvalidOperationException("L'entraînement a échoué" + (last.Length > 0 ? " : " + (last.Length > 240 ? last[..240] + "…" : last) : "."));
         }
-        return result;
     }
 
-    // Reads a stream line by line, a carriage return also ending a line (progress bars).
-    private static Task Pump(StreamReader reader, Action<string> line) => Task.Run(async () =>
+    // Reads what was added to the trainer's file since `from`, line by line (a carriage return also ends a line).
+    private static long ReadNew(string path, long from, StringBuilder pending, Action<string> line)
     {
-        var buffer = new char[4096];
-        var current = new StringBuilder();
-        int n;
-        while ((n = await reader.ReadAsync(buffer)) > 0)
-            for (var i = 0; i < n; i++)
+        try
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (f.Length <= from) return from;
+            f.Seek(from, SeekOrigin.Begin);
+            var bytes = new byte[f.Length - from];
+            var n = f.Read(bytes, 0, bytes.Length);
+            foreach (var c in Encoding.UTF8.GetString(bytes, 0, n))
             {
-                if (buffer[i] is '\r' or '\n') { if (current.Length > 0) line(current.ToString()); current.Clear(); }
-                else current.Append(buffer[i]);
+                if (c is '\r' or '\n') { if (pending.Length > 0) line(pending.ToString()); pending.Clear(); }
+                else pending.Append(c);
             }
-        if (current.Length > 0) line(current.ToString());
-    });
+            return from + n;
+        }
+        catch (IOException) { return from; }
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MemoryStatus
@@ -400,14 +501,27 @@ public sealed class StyleTrainer
         return GlobalMemoryStatusEx(ref s) ? (long)(s.AvailPhys / (1024 * 1024)) : long.MaxValue;
     }
 
-    // Work folders left by a run that was cut (the app closed, the computer stopped).
+    // Work folders left behind: one still training is left alone; one finished while Akashic was closed is imported
+    // (in the profile only); any other is deleted.
     private void Sweep(string toolkit)
     {
-        if (Running) return;
-        var local = Path.Combine(toolkit, ".local");
-        if (!Directory.Exists(local)) return;
-        foreach (var d in Directory.EnumerateDirectories(local, WorkPrefix + "*")) DeleteFolder(d);
+        foreach (var d in WorkFolders(toolkit).ToList())
+        {
+            if (TrainerOf(d) is not null) continue;
+            var job = Path.Combine(d, JobFile);
+            if (AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot && File.Exists(ResultOf(d)) && File.Exists(job))
+            {
+                var parts = File.ReadAllText(job).Split('\n');
+                if (parts.Length < 2) { DeleteFolder(d); continue; }
+                try { var style = Store(parts[0].Trim(), parts[1].Trim(), ResultOf(d)); Imported?.Invoke(style.Name); }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException) { continue; }
+            }
+            DeleteFolder(d);
+        }
     }
+
+    /// <summary>A style finished while Akashic was closed was just imported (its name).</summary>
+    public static event Action<string>? Imported;
 
     private static void DeleteFolder(string dir)
     {
@@ -421,6 +535,9 @@ public sealed class StyleTrainer
     /// <summary>At start: deletes what a cut run left (no training can be running yet).</summary>
     public static void SweepLeftovers()
     {
-        try { if (ToolkitDir is { } t) Instance.Sweep(t); } catch (Exception) { }
+        try { if (AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot && ToolkitDir is { } t) Instance.Sweep(t); } catch (Exception) { }
     }
+
+    /// <summary>A training is running on this computer (maybe started before Akashic was last closed).</summary>
+    public static bool Busy => ToolkitDir is { } t && RunningJob(t) is not null;
 }

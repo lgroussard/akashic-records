@@ -28,10 +28,17 @@ public sealed class CreateStyleWindow : Window
     private readonly List<StyleTrainer.Item> _items = new();
     private CancellationTokenSource? _cancel;
     private bool _busy;
+    private bool _training;
+    private bool _stopAnalysis;
 
     public static void Open(Window owner, int albumId, string albumName)
     {
         if (!AppPaths.InSlot) return;
+        if (StyleTrainer.Busy)
+        {
+            MessageBox.Show(owner, "Un entraînement est déjà en cours sur ce PC : le style arrivera dans Styles quand il sera fini.", "Créer un style");
+            return;
+        }
         if (StyleTrainer.Missing() is { } missing)
         {
             MessageBox.Show(owner, "Impossible de créer un style sur ce PC : " + missing, "Créer un style");
@@ -79,12 +86,9 @@ public sealed class CreateStyleWindow : Window
         root.Children.Add(new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 8, 0, 0) });
         Content = root;
 
-        Closing += (_, e) =>
-        {
-            if (!_busy) return;
-            if (MessageBox.Show(this, "Arrêter et abandonner ce style ?", "Créer un style", MessageBoxButton.OKCancel) != MessageBoxResult.OK) { e.Cancel = true; return; }
-            _cancel?.Cancel();
-        };
+        // Closing while it trains: the training goes on (a message says when the style is ready); while it looks at
+        // the pictures: that stops.
+        Closing += (_, _) => { if (!_training) _stopAnalysis = true; };
         Closed += (_, _) => { foreach (var i in _items) System.Security.Cryptography.CryptographicOperations.ZeroMemory(i.Png); };
         Loaded += async (_, _) => await LoadPicturesAsync();
     }
@@ -116,11 +120,18 @@ public sealed class CreateStyleWindow : Window
         if (goal.Length < 3) { _status.Text = "Décris d'abord ce que le style doit savoir faire."; return; }
         SetBusy(true, "");
         _bar.Visibility = Visibility.Visible;
-        for (var i = 0; i < _items.Count; i++)
+        // A new analysis starts from the album's pictures again (the close-ups of a previous one are dropped).
+        _items.RemoveAll(i => i.Detail);
+        var originals = _items.ToList();
+        for (var i = 0; i < originals.Count; i++)
         {
-            _status.Text = $"Analyse {i + 1} / {_items.Count} (Qwen3-VL sur ce PC)…";
-            _bar.Value = (double)i / _items.Count;
-            await StyleTrainer.LookAsync(_items[i], goal);
+            if (_stopAnalysis) return;
+            _status.Text = $"Analyse {i + 1} / {originals.Count} (Qwen3-VL sur ce PC)…";
+            _bar.Value = (double)i / originals.Count;
+            await StyleTrainer.LookAsync(originals[i], goal);
+            // A close-up around where the goal is, right after its picture: the detail gets more pixels in training.
+            if (originals[i].Shows && originals[i].Error is null && await Task.Run(() => StyleTrainer.CloseUp(originals[i])) is { } close)
+                _items.Insert(_items.IndexOf(originals[i]) + 1, close);
             ShowRows();
         }
         _bar.Value = 1;
@@ -139,7 +150,8 @@ public sealed class CreateStyleWindow : Window
         if (_items.Count(i => i.Keep) < 5) { _status.Text = "Il faut au moins 5 images gardées."; return; }
 
         _cancel = new CancellationTokenSource();
-        SetBusy(true, "Démarrage…");
+        _training = true;
+        SetBusy(true, "Démarrage… Tu peux fermer cette fenêtre : l'entraînement continue, un message dira quand le style est prêt.");
         _bar.Visibility = Visibility.Visible;
         _bar.Value = 0;
         _analyse.Content = "Arrêter";
@@ -158,18 +170,21 @@ public sealed class CreateStyleWindow : Window
         try
         {
             var style = await StyleTrainer.Instance.TrainAsync(name, _items, progress, _cancel.Token);
-            _busy = false;
-            _bar.Value = 1;
-            _status.Text = $"Style « {style.Name} » créé. Tape « {style.Name} » dans une modification Qwen pour l'utiliser.";
-            MessageBox.Show(this, _status.Text, "Créer un style");
-            Close();
+            _training = false;
+            var done = $"Style « {style.Name} » créé. Tape « {style.Name} » dans une modification Qwen pour l'utiliser.";
+            if (IsLoaded) { _busy = false; _bar.Value = 1; _status.Text = done; }
+            MessageBox.Show(IsLoaded ? this : Application.Current.MainWindow, done, "Créer un style");
+            if (IsLoaded) Close();
         }
         catch (Exception ex)
         {
-            _status.Text = ex.Message;
+            _training = false;
+            if (IsLoaded) _status.Text = ex.Message;
+            else MessageBox.Show(Application.Current.MainWindow, "Le style n'a pas pu être créé : " + ex.Message, "Créer un style");
         }
         finally
         {
+            _training = false;
             _analyse.Click -= stop;
             _analyse.Content = "Analyser les images";
             if (IsLoaded) SetBusy(false, _status.Text);
@@ -188,7 +203,7 @@ public sealed class CreateStyleWindow : Window
             caption.TextChanged += (_, _) => item.Caption = caption.Text.Trim();
             var info = item.Error is { } err ? "Analyse impossible : " + err
                 : item.Caption.Length == 0 && item.FaceMask is null ? "Pas encore analysée."
-                : string.Join(" · ", new[] { item.Shows ? "montre le but" : "ne montre pas le but", item.View, item.HasFace ? "visage laissé de côté" : "" }.Where(s => s.Length > 0));
+                : string.Join(" · ", new[] { item.Detail ? "gros plan (recadré)" : "", item.Shows ? "montre le but" : "ne montre pas le but", item.View, item.HasFace ? "visage laissé de côté" : "" }.Where(s => s.Length > 0));
             var text = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
             text.Children.Add(keep);
             text.Children.Add(new TextBlock { Text = info, FontSize = 12, Foreground = item.Shows && item.Error is null ? Brush("TextMutedBrush") : Brushes.Orange, Margin = new Thickness(0, 0, 0, 4) });
