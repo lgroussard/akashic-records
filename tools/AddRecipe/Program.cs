@@ -2,19 +2,59 @@
 //   dotnet run --project tools/AddRecipe -- <akashic.db>                 lists the recipes
 //   dotnet run --project tools/AddRecipe -- <akashic.db> dump            prints every recipe's ingredients
 //   dotnet run --project tools/AddRecipe -- <akashic.db> <recipe.json>   adds the recipe
+//   dotnet run --project tools/AddRecipe -- <akashic.db> cover <id> <image>   sets a recipe's cover
 // The JSON holds Title, Category, Ingredients, Instructions, Notes, Tags (same fields as the recipe page).
 // A recipe whose title already exists is left alone.
+// A cover is copied to media\recipes\ next to the db's data\ folder (as the app's "Couverture" button does),
+// replacing the recipe's previous cover file.
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
-if (args.Length is < 1 or > 2 || !File.Exists(args[0]))
+if (args.Length < 1 || !File.Exists(args[0]) || (args.Length > 2 && !(args.Length == 4 && args[1] == "cover")))
 {
-    Console.Error.WriteLine("Usage: AddRecipe <akashic.db> [recipe.json]");
+    Console.Error.WriteLine("Usage: AddRecipe <akashic.db> [recipe.json | dump | cover <id> <image>]");
     return 1;
 }
 
 using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = args[0] }.ToString());
 connection.Open();
+
+if (args.Length == 4)
+{
+    if (!int.TryParse(args[2], out var id) || !File.Exists(args[3]))
+    {
+        Console.Error.WriteLine("cover needs a recipe id and an existing image file.");
+        return 1;
+    }
+    var appFolder = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(args[0])))!;
+
+    using var current = connection.CreateCommand();
+    current.CommandText = "SELECT Title, CoverImagePath FROM Recipe WHERE Id = $id;";
+    current.Parameters.AddWithValue("$id", id);
+    using var row = current.ExecuteReader();
+    if (!row.Read())
+    {
+        Console.Error.WriteLine($"No recipe {id}.");
+        return 1;
+    }
+    var recipeTitle = row.GetString(0);
+    var oldCover = row.IsDBNull(1) ? null : row.GetString(1);
+    row.Close();
+
+    var relative = Path.Combine("media", "recipes", $"{Guid.NewGuid():N}{Path.GetExtension(args[3])}");
+    Directory.CreateDirectory(Path.Combine(appFolder, "media", "recipes"));
+    File.Copy(args[3], Path.Combine(appFolder, relative));
+
+    using var update = connection.CreateCommand();
+    update.CommandText = "UPDATE Recipe SET CoverImagePath = $path WHERE Id = $id;";
+    update.Parameters.AddWithValue("$path", relative);
+    update.Parameters.AddWithValue("$id", id);
+    update.ExecuteNonQuery();
+
+    if (oldCover is not null && File.Exists(Path.Combine(appFolder, oldCover))) File.Delete(Path.Combine(appFolder, oldCover));
+    Console.WriteLine($"Cover set for {id} {recipeTitle}: {relative}");
+    return 0;
+}
 
 if (args.Length == 2 && args[1] == "dump")
 {
