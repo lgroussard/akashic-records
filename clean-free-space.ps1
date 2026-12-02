@@ -3,6 +3,7 @@
 # free block (TRIM). Needs administrator rights; asks for them when started without.
 #   .\clean-free-space.ps1            -> drive D:
 #   .\clean-free-space.ps1 -Drive C
+#   .\clean-free-space.ps1 -Drive C -Folders 'C:\dossier un|C:\dossier deux'   (folders whose listing held deleted names)
 param(
     [string]$Drive = 'D',
     [string[]]$Folders = @(
