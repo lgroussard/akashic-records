@@ -225,7 +225,7 @@ public sealed class ComfyUi
         {
             if (string.IsNullOrWhiteSpace(Dir) || !Directory.Exists(StyleFolder)) return;
             foreach (var f in Directory.EnumerateFiles(StyleFolder, StyleFilePrefix + "*.safetensors"))
-                try { File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                AkashicRecords.Infrastructure.Storage.Wipe.File(f);
         }
         catch (IOException) { }
     }
@@ -1124,7 +1124,6 @@ public sealed class ComfyUi
 
     private static void TryDelete(string path)
     {
-        try { if (File.Exists(path)) File.Delete(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        AkashicRecords.Infrastructure.Storage.Wipe.File(path);
     }
 }

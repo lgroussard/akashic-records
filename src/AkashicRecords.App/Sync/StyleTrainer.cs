@@ -581,8 +581,7 @@ public sealed class StyleTrainer
     {
         for (var attempt = 0; attempt < 5 && Directory.Exists(dir); attempt++)
         {
-            try { Directory.Delete(dir, recursive: true); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Thread.Sleep(1000); }
+            if (!AkashicRecords.Infrastructure.Storage.Wipe.Folder(dir)) Thread.Sleep(1000);
         }
     }
 
