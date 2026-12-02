@@ -105,6 +105,7 @@ public partial class App : Application
         // Style trainings left behind: one finished while Akashic was closed becomes a style (said by the card),
         // one cut short is deleted, one still running is left alone (see StyleTrainer).
         Views.TrainingIndicator.Attach();
+        _ = Task.Run(AkashicRecords.App.Sync.ComfyUi.SweepAtStart);
         _ = Task.Run(AkashicRecords.App.Sync.StyleTrainer.SweepLeftovers);
 
         base.OnStartup(e);
