@@ -320,7 +320,6 @@ public sealed class StyleTrainer
         var hf = Path.Combine(toolkit, ".local", "hf");
         if (Directory.Exists(hf)) psi.Environment["HF_HOME"] = hf;
         psi.Environment["HF_HUB_DISABLE_TELEMETRY"] = "1";
-        psi.Environment["HF_HUB_OFFLINE"] = "1";
         psi.Environment["PYTORCH_ALLOC_CONF"] = "expandable_segments:True";
         psi.Environment["PYTHONUNBUFFERED"] = "1";
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
