@@ -102,10 +102,9 @@ public partial class App : Application
 
         // The previous process has let go of the slot's files: its store may be asked about now (see CheckStore).
         ProfileSlotSession.CheckStore();
-        // Style trainings left behind: one finished while Akashic was closed becomes a style (said in a message),
+        // Style trainings left behind: one finished while Akashic was closed becomes a style (said by the card),
         // one cut short is deleted, one still running is left alone (see StyleTrainer).
-        AkashicRecords.App.Sync.StyleTrainer.Imported += name => Dispatcher.BeginInvoke(() =>
-            MessageBox.Show($"Le style « {name} », fini pendant qu'Akashic était fermé, est maintenant dans Styles.", "Styles"));
+        Views.TrainingIndicator.Attach();
         _ = Task.Run(AkashicRecords.App.Sync.StyleTrainer.SweepLeftovers);
 
         base.OnStartup(e);

@@ -151,7 +151,7 @@ public sealed class CreateStyleWindow : Window
 
         _cancel = new CancellationTokenSource();
         _training = true;
-        SetBusy(true, "Démarrage… Tu peux fermer cette fenêtre : l'entraînement continue, un message dira quand le style est prêt.");
+        SetBusy(true, "Démarrage… Tu peux fermer cette fenêtre : l'entraînement continue, sa progression reste en bas à droite de l'écran et sur l'icône d'Akashic.");
         _bar.Visibility = Visibility.Visible;
         _bar.Value = 0;
         _analyse.Content = "Arrêter";
@@ -173,14 +173,12 @@ public sealed class CreateStyleWindow : Window
             _training = false;
             var done = $"Style « {style.Name} » créé. Tape « {style.Name} » dans une modification Qwen pour l'utiliser.";
             if (IsLoaded) { _busy = false; _bar.Value = 1; _status.Text = done; }
-            MessageBox.Show(IsLoaded ? this : Application.Current.MainWindow, done, "Créer un style");
-            if (IsLoaded) Close();
+            if (IsLoaded) Close(); // the corner card says it (TrainingIndicator)
         }
         catch (Exception ex)
         {
             _training = false;
             if (IsLoaded) _status.Text = ex.Message;
-            else MessageBox.Show(Application.Current.MainWindow, "Le style n'a pas pu être créé : " + ex.Message, "Créer un style");
         }
         finally
         {

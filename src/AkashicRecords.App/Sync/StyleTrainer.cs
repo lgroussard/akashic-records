@@ -56,11 +56,12 @@ public sealed class StyleTrainer
         int W = source.Width, H = source.Height;
         double x0 = b[0] * W / 1000.0, y0 = b[1] * H / 1000.0, x1 = b[2] * W / 1000.0, y1 = b[3] * H / 1000.0;
         if (x1 <= x0 || y1 <= y0) return null;
+        // The box grown by a quarter of its size on each side (Qwen3-VL's boxes are rough), each side at least a third
+        // of the picture's, within the picture; kept when it is clearly closer than the picture (under 70 % of it).
         double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-        double side = Math.Max(Math.Max(x1 - x0, y1 - y0) * 2.0, Math.Min(W, H) * 0.4);
-        side = Math.Min(side, Math.Min(W, H));
-        if (side * side > 0.6 * W * H) return null;
-        var rect = SKRectI.Create((int)Math.Clamp(cx - side / 2, 0, W - side), (int)Math.Clamp(cy - side / 2, 0, H - side), (int)side, (int)side);
+        double w = Math.Clamp((x1 - x0) * 1.5, W / 3.0, W), h = Math.Clamp((y1 - y0) * 1.5, H / 3.0, H);
+        if (w * h > 0.7 * W * H) return null;
+        var rect = SKRectI.Create((int)Math.Clamp(cx - w / 2, 0, W - w), (int)Math.Clamp(cy - h / 2, 0, H - h), (int)w, (int)h);
         byte[]? Crop(byte[]? png)
         {
             if (png is null) return null;
@@ -185,6 +186,62 @@ public sealed class StyleTrainer
     /// message when it fails or is stopped.
     /// </summary>
     public async Task<ImageStyle> TrainAsync(string name, IReadOnlyList<Item> items, IProgress<Progress> progress, CancellationToken cancel)
+    {
+        var window = progress;
+        progress = new Relay(p => { window.Report(p); Status?.Invoke(p); });
+        try
+        {
+            var style = await TrainCoreAsync(name, items, progress, cancel);
+            Finished?.Invoke(style.Name, null);
+            return style;
+        }
+        catch (AppClosing) { throw; }
+        catch (Exception ex)
+        {
+            Finished?.Invoke(null, ex.Message);
+            throw;
+        }
+    }
+
+    /// <summary>Progress of the training in progress, from any thread (TrainingIndicator shows it).</summary>
+    public static event Action<Progress>? Status;
+    /// <summary>The training ended: the style's name, or the reason it did not (from any thread).</summary>
+    public static event Action<string?, string?>? Finished;
+
+    private sealed class Relay(Action<Progress> report) : IProgress<Progress>
+    {
+        public void Report(Progress value) => report(value);
+    }
+
+    /// <summary>
+    /// A training found running when Akashic opens (started before it was closed): its progress is read from its file,
+    /// and once it ends its style is imported (Sweep) — or nothing, when it was cut.
+    /// </summary>
+    private async Task WatchAsync(string toolkit, string work)
+    {
+        long read = 0;
+        var pending = new System.Text.StringBuilder();
+        var steps = 0;
+        void Line(string line)
+        {
+            var m = StepLine.Match(line.Trim());
+            if (!m.Success || !line.TrimStart().StartsWith("s:", StringComparison.Ordinal)) return;
+            steps = int.Parse(m.Groups[2].Value);
+            Status?.Invoke(new Progress(int.Parse(m.Groups[1].Value), steps, m.Groups[3].Value.Trim(), "Entraînement"));
+        }
+        Status?.Invoke(new Progress(0, 0, "", "Entraînement en cours (lancé avant la fermeture d'Akashic)"));
+        while (TrainerOf(work) is not null)
+        {
+            await Task.Delay(2000);
+            read = ReadNew(Path.Combine(work, "log.txt"), read, pending, Line);
+        }
+        var finished = File.Exists(ResultOf(work)) && File.Exists(Path.Combine(work, JobFile));
+        var name = finished ? File.ReadAllText(Path.Combine(work, JobFile)).Split('\n')[0].Trim() : null;
+        Sweep(toolkit); // imports it (and says so) when it finished
+        if (!finished) Finished?.Invoke(null, "L'entraînement s'est arrêté avant la fin.");
+    }
+
+    private async Task<ImageStyle> TrainCoreAsync(string name, IReadOnlyList<Item> items, IProgress<Progress> progress, CancellationToken cancel)
     {
         if (Missing() is { } missing) throw new InvalidOperationException(missing);
         var toolkit = ToolkitDir!;
@@ -513,15 +570,12 @@ public sealed class StyleTrainer
             {
                 var parts = File.ReadAllText(job).Split('\n');
                 if (parts.Length < 2) { DeleteFolder(d); continue; }
-                try { var style = Store(parts[0].Trim(), parts[1].Trim(), ResultOf(d)); Imported?.Invoke(style.Name); }
+                try { var style = Store(parts[0].Trim(), parts[1].Trim(), ResultOf(d)); Finished?.Invoke(style.Name, null); }
                 catch (Exception ex) when (ex is IOException or InvalidOperationException) { continue; }
             }
             DeleteFolder(d);
         }
     }
-
-    /// <summary>A style finished while Akashic was closed was just imported (its name).</summary>
-    public static event Action<string>? Imported;
 
     private static void DeleteFolder(string dir)
     {
@@ -535,7 +589,13 @@ public sealed class StyleTrainer
     /// <summary>At start: deletes what a cut run left (no training can be running yet).</summary>
     public static void SweepLeftovers()
     {
-        try { if (AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot && ToolkitDir is { } t) Instance.Sweep(t); } catch (Exception) { }
+        try
+        {
+            if (!AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot || ToolkitDir is not { } t) return;
+            Instance.Sweep(t);
+            if (RunningJob(t) is { } running) _ = Instance.WatchAsync(t, running);
+        }
+        catch (Exception) { }
     }
 
     /// <summary>A training is running on this computer (maybe started before Akashic was last closed).</summary>
