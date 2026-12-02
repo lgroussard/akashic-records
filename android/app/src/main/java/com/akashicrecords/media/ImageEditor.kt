@@ -227,7 +227,7 @@ fun ImageEditor(
         scope.launch {
             if (ProfileSlot.active) {
                 // Left sealed in the slot's own store for the PC (SlotJobs); the result comes back through the slot's sync.
-                val failure = com.akashicrecords.slot.SlotJobs.request(
+                val sent = com.akashicrecords.slot.SlotJobs.request(
                     context, kind, table, id.toLong(), if (kind == "edit") prompt.trim() else null,
                     if (kind == "edit") zoneMask() else null, zoneWords.trim().ifEmpty { null }.takeIf { kind == "edit" }, eraseFirst && kind == "edit",
                     if (kind == "edit") engine else "kontext", if (kind == "edit") zoneMask(hide = true) else null,
@@ -235,8 +235,8 @@ fun ImageEditor(
                     styles = if (kind == "edit") calledStyles.map { it.Name } else emptyList(),
                 )
                 busy = false
-                message = failure ?: if (kind == "edit" && calledStyles.isNotEmpty())
-                    "Envoyée au PC ouvert sur le profil : l'image modifiée arrivera dès qu'Akashic y tourne sur ce profil (Revenir à l'original restera possible)."
+                message = sent.failure ?: if (sent.viaProfile)
+                    "Envoyée, en attente : le PC n'a pas encore ce style (ouvre une fois le profil sur le PC, ou mets Akashic à jour). L'image modifiée arrivera ensuite d'elle-même (Revenir à l'original restera possible)."
                 else "Envoyée au PC : l'image modifiée arrivera dans quelques minutes, dès qu'Akashic y tourne (Revenir à l'original restera possible)."
                 return@launch
             }
@@ -564,7 +564,7 @@ fun ImageEditor(
                     placeholder = { Text("remove the woman with short black hair on the right edge") },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 )
-                // The profile's styles this prompt calls (Qwen only): done by the PC opened on the profile.
+                // The profile's styles this prompt calls (Qwen only): their files go with the request (SlotJobs.StyleCopies).
                 if (calledStyles.isNotEmpty()) {
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 6.dp),
@@ -577,10 +577,6 @@ fun ImageEditor(
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
-                    Text(
-                        "Envoyé au PC ouvert sur le profil.",
-                        fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
                 }
                 OutlinedTextField(
                     zoneWords, { zoneWords = it }, enabled = !busy, singleLine = true,

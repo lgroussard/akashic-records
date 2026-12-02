@@ -374,7 +374,7 @@ object SlotObjects {
             for (o in objects) {
                 val label = o.label ?: continue
                 // Previews and requests for work (SlotJobs) are objects of the store too, not files of the catalogue.
-                if (label.endsWith(THUMB_SUFFIX) || label.startsWith(SlotJobs.LABEL_PREFIX) || o.name in gone) continue
+                if (label.endsWith(THUMB_SUFFIX) || label.startsWith(SlotJobs.LABEL_PREFIX) || label.startsWith(SlotJobs.StyleCopies.LABEL_PREFIX) || o.name in gone) continue
                 onHub += o.name
                 db.execSQL("INSERT OR REPLACE INTO slot_object(name, path, size, hash) VALUES (?, ?, ?, ?)", arrayOf<Any?>(o.name, label, o.size, o.hash))
                 db.execSQL("INSERT OR IGNORE INTO file_index(key, path) VALUES (?, ?)", arrayOf<Any?>(ProfileSlotKey.normalise(label), label))

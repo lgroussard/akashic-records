@@ -25,9 +25,12 @@ namespace AkashicRecords.Sync;
 /// result     name = keys.Keyed("result\n" + job name), label "result"
 ///            "AKR1" | nonce 12 | AES-256-GCM(K, nonce, plain, aad = UTF-8 "akashic-result\n" + job name) | tag 16
 /// plain      u32 BE n | UTF-8 JSON, n bytes | data
-///            job JSON    {"kind": "edit"|"restore"|"upscale","prompt","mask_text","erase","engine","mask","hide"}
-///                        (mask / hide: base64 PNG, white = on, or null); data = the picture
+///            job JSON    {"kind": "edit"|"restore"|"upscale","prompt","mask_text","erase","engine","mask","hide","keep_colors",
+///                        "styles"} (mask / hide: base64 PNG, white = on, or null; styles: see StyleCopies); data = the picture
+///                        or {"kind": "generate","prompt","width","height","tries","styles"}; data empty
 ///            result JSON {"error": null | message}; data = the result, JPEG
+///                        (generate: {"error","sizes": [n, ...]}; data = the pictures one after the other, JPEG, n bytes each)
+/// offer      also "styles": true and "generate": true from the computers that take those jobs
 /// </code>
 /// The computer writes the result, then deletes the job; a job it cannot open (locked for another computer) stays.
 /// </remarks>
@@ -151,6 +154,10 @@ public static class ComputeBox
         ["key"] = Convert.ToBase64String(spki),
         ["device"] = device,
         ["edits"] = edits,
+        // This computer takes "styles" in an edit job and "generate" jobs (StyleCopies): a device sends those to the
+        // box only when the offer says so, else they wait for a computer opened on its data root.
+        ["styles"] = true,
+        ["generate"] = true,
         ["at"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
     }.ToJsonString());
 }

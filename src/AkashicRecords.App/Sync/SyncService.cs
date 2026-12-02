@@ -229,6 +229,8 @@ public sealed class SyncService
         if (report is not null && report.Inserted + report.Updated + report.Deleted > 0) DataChanged?.Invoke(report);
         // Requests the phone left in the slot's store (AI edits, ×4): done here when this computer can.
         if (report is not null) _ = SlotCompute.Instance.PollAsync(hub);
+        // The styles' box copies, for the requests sent to the computer working blind (StyleBoxCopies).
+        if (report is not null) _ = StyleBoxCopies.EnsureAsync(hub);
         return report;
     }
 

@@ -1,0 +1,25 @@
+{
+  "master": "c15ef5f83a3085978a5acd47cd293d61c73f3c1907cc6fe7e5e0f56ac39ee503",
+  "path": "media\\styles\\ae0947b6c5e741d7996a2f53c4d21a18.safetensors",
+  "record_name": "bd0f12897db6a9fe27f6d494f8ea89a2b5c4b6f70ba2cfb359af97ae3e77fd5e",
+  "record": "Tc1wRet4MdBUGGG3lfdiQDetmZ0uhCz\u002BWT06f/CFYfVOvM2Xa/GAg5Cwb478tbOlgAaTQiN4V4YwgAOFqQFqrxNs9aXN54y01fBtLbH61iJja3hwG\u002B6LHNKrUGfZmfdPMI7QOaPvkBzjJ7NdbtF1ZsXPvU0/wKN\u002BpqcQxssM3wMiyCnwswLFFVb0u6TFKgDpCl0tyhe\u002BNQliQSlQ1PCCGghKWwzR9Jab7KDGSwGvAKKfBsejwc2Xubpy3NI8fvkLw\u002B07mdV9zDwNYthkCZ\u002Bh9dlOLiV/VQ30UBlRbtGrCfAlC\u002BeXi6\u002BFyIQgsVNyEw==",
+  "box": "bbd162fb46d740dfcb63c4189dbefce0453b7e0fa268be453e2fcc7b0363b190",
+  "key": "pDLrCI1Iv5NVkwoxerixr4DGsfAxSv1coP0bopN5z8U=",
+  "style": {
+    "name": "\u00C9lise",
+    "trigger": "ohwx woman",
+    "words": "soft light, film grain"
+  },
+  "prompts": [
+    "\u00E9lise \u00E0 la plage.",
+    "ELISE, et \u00C9lise encore",
+    "Elisette reste l\u00E0",
+    "un portrait d\u0027elise"
+  ],
+  "rewrites": [
+    "ohwx woman \u00E0 la plage, soft light, film grain",
+    "ohwx woman, et ohwx woman encore, soft light, film grain",
+    "Elisette reste l\u00E0",
+    "un portrait d\u0027ohwx woman, soft light, film grain"
+  ]
+}

@@ -81,7 +81,7 @@ public sealed class ComfyUi
     /// <see cref="EditColorFix"/> (the picture's own pixels back where nothing changed, the AI's colour cast removed) unless `KeepColors`.
     /// </summary>
     public sealed record EditInput(string Kind, byte[] Picture, string? Prompt, byte[]? Mask, string? MaskText, bool Erase, int Tries, string Engine, byte[]? Hide,
-        bool KeepColors = false);
+        bool KeepColors = false, IReadOnlyList<GivenStyle>? Styles = null);
 
     /// <summary>Does one job of the hub: returns the paths of its versions (PNG, one per try) in `work`.</summary>
     public async Task<List<string>> RunAsync(HubClient hub, HubComputeJob job, string work)
@@ -132,17 +132,10 @@ public sealed class ComfyUi
                 throw new InvalidOperationException("Qwen Image 2.1 n'est pas dans ce ComfyUI (" + absentQwen + ").");
             // Styles (profile slot, Qwen): the sentence goes with the styles' triggers and words, their files are
             // copied decrypted into ComfyUI's loras folder for this run only (deleted in finally, swept at each run).
+            // Styles handed with a blind job (StyleCopies) come the same way, the prompt already rewritten.
             SweepStyleFiles();
-            if (leaveNothing && engine == "qwen" && input.Kind == "edit" && AppPaths.InSlot)
-            {
-                var called = StyleMatch.Called(prompt, new StyleRepository(new SqliteConnectionFactory()).GetAll());
-                if (called.Count > 0)
-                {
-                    prompt = StyleMatch.Rewrite(prompt!, called);
-                    foreach (var layer in called.SelectMany(s => s.Layers))
-                        _styleFiles.Add((await PlaceStyleFileAsync(layer.Path), layer.Strength));
-                }
-            }
+            if (engine == "qwen" && input.Kind == "edit")
+                prompt = await PlaceStylesAsync(prompt, leaveNothing ? input.Styles : null, leaveNothing && AppPaths.InSlot);
 
             // The picture upright (orientation applied), with the painted zone as transparency: ComfyUI's LoadImage
             // turns transparency into its mask.
@@ -208,14 +201,43 @@ public sealed class ComfyUi
     private string StyleFolder => Path.Combine(Dir!, @"ComfyUI\models\loras");
 
     // Copies a stored style file, decrypted, into ComfyUI's loras folder under a random name; returns that name.
-    private async Task<string> PlaceStyleFileAsync(string storedPath)
+    private Task<string> PlaceStyleFileAsync(string storedPath) => PlaceStyleFileAsync(async target =>
+    {
+        await using var source = MediaStorage.OpenRead(storedPath);
+        await source.CopyToAsync(target, 1 << 20);
+    });
+
+    // The same for a style handed with a job (GivenStyle): `write` puts the file's bytes into the target stream.
+    private async Task<string> PlaceStyleFileAsync(Func<Stream, Task> write)
     {
         Directory.CreateDirectory(StyleFolder);
         var name = $"{StyleFilePrefix}{Guid.NewGuid():N}.safetensors";
-        await using var source = MediaStorage.OpenRead(storedPath);
         await using var target = new FileStream(Path.Combine(StyleFolder, name), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true);
-        await source.CopyToAsync(target, 1 << 20);
+        await write(target);
         return name;
+    }
+
+    /// <summary>
+    /// A style handed with a job instead of read from the open data root (the blind work, StyleCopies): `WriteTo`
+    /// writes the style file's bytes into the stream it is given; the job's prompt already carries the style's words.
+    /// </summary>
+    public sealed record GivenStyle(Func<Stream, Task> WriteTo, double Strength);
+
+    // The run's style files: the ones handed with the job, else (in a profile slot, Qwen) the ones the prompt calls,
+    // the prompt then rewritten. Returns the prompt to use.
+    private async Task<string?> PlaceStylesAsync(string? prompt, IReadOnlyList<GivenStyle>? given, bool fromSlot)
+    {
+        if (given is not null) // a blind job: never the styles of a data root open here
+        {
+            foreach (var s in given) _styleFiles.Add((await PlaceStyleFileAsync(s.WriteTo), s.Strength));
+            return prompt;
+        }
+        if (!fromSlot) return prompt;
+        var called = StyleMatch.Called(prompt, new StyleRepository(new SqliteConnectionFactory()).GetAll());
+        if (called.Count == 0) return prompt;
+        foreach (var layer in called.SelectMany(s => s.Layers))
+            _styleFiles.Add((await PlaceStyleFileAsync(layer.Path), layer.Strength));
+        return StyleMatch.Rewrite(prompt!, called);
     }
 
     // Deletes every style copy left in ComfyUI's loras folder (after a run, and before one in case a run was cut).
@@ -276,10 +298,10 @@ public sealed class ComfyUi
 
     /// <summary>
     /// A picture made from a sentence alone (profile slot): Qwen Image 2.1 Turbo at `width` x `height` (multiples of
-    /// 32, about 1 megapixel), the styles the sentence calls loaded as in an edit. `tries` versions, PNG bytes. Leaves
+    /// 32, about 1 megapixel), the styles the sentence calls loaded as in an edit (or `styles`, handed with a blind job). `tries` versions, PNG bytes. Leaves
     /// nothing behind (no upload, result over the websocket, prompt out of the history, style copies deleted).
     /// </summary>
-    public async Task<List<byte[]>> GenerateAsync(string prompt, int width, int height, int tries)
+    public async Task<List<byte[]>> GenerateAsync(string prompt, int width, int height, int tries, IReadOnlyList<GivenStyle>? styles = null)
     {
         await _gate.WaitAsync();
         var produced = new List<string>();
@@ -289,16 +311,7 @@ public sealed class ComfyUi
             if (QwenFiles.FirstOrDefault(f => !File.Exists(Path.Combine(Dir!, f))) is { } absent)
                 throw new InvalidOperationException("Qwen Image 2.1 n'est pas dans ce ComfyUI (" + absent + ").");
             SweepStyleFiles();
-            if (AppPaths.InSlot)
-            {
-                var called = StyleMatch.Called(prompt, new StyleRepository(new SqliteConnectionFactory()).GetAll());
-                if (called.Count > 0)
-                {
-                    prompt = StyleMatch.Rewrite(prompt, called);
-                    foreach (var layer in called.SelectMany(s => s.Layers))
-                        _styleFiles.Add((await PlaceStyleFileAsync(layer.Path), layer.Strength));
-                }
-            }
+            prompt = await PlaceStylesAsync(prompt, styles, AppPaths.InSlot) ?? prompt;
             await EnsureRunningAsync(quiet: true);
             var output = await QuietOutputAsync();
             var results = new List<byte[]>();

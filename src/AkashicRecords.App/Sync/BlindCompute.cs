@@ -1,5 +1,7 @@
+using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using AkashicRecords.Infrastructure.Storage;
 using AkashicRecords.Sync;
 
 namespace AkashicRecords.App.Sync;
@@ -13,6 +15,9 @@ namespace AkashicRecords.App.Sync;
 ///  - every few seconds it looks in the box for jobs locked with that key, does each one in memory (ComfyUI without
 ///    a job folder, the upscaler from bytes), leaves the result locked with the job's own one-time key, then deletes
 ///    the job. Nothing is written to disk, logged or kept: the picture, the result and the keys are wiped after use.
+/// Also pictures made from a sentence ("generate") and edits that use the data root's styles: a job carries
+/// the name and key of each style's box copy (StyleCopies); the copy is opened into ComfyUI's loras folder for that
+/// run only (deleted afterwards and swept at each run, as in a profile slot).
 /// A job this computer cannot open (locked for another computer) is left alone.
 /// </summary>
 public sealed class BlindCompute
@@ -99,13 +104,14 @@ public sealed class BlindCompute
             {
                 var (json, picture) = ComputeBox.Unpack(plain);
                 var kind = (string?)json["kind"] ?? "";
-                if (kind is "edit" or "restore" && !edits) continue; // waits for ComfyUI (or another computer)
+                if (kind is "edit" or "restore" or "generate" && !edits) continue; // waits for ComfyUI (or another computer)
+                if (kind == "generate" && StyleTrainer.Busy) continue; // the graphics card trains a style: later
                 byte[] result;
                 try
                 {
-                    var jpeg = await DoAsync(kind, json, picture);
-                    result = ComputeBox.Pack(new JsonObject { ["error"] = null }, jpeg);
-                    CryptographicOperations.ZeroMemory(jpeg);
+                    var (head, data) = await DoAsync(kind, json, picture, box);
+                    result = ComputeBox.Pack(head, data);
+                    CryptographicOperations.ZeroMemory(data);
                 }
                 catch (Exception ex) when (ex is not HubException)
                 {
@@ -124,24 +130,81 @@ public sealed class BlindCompute
         }
     }
 
-    /// <summary>The work itself, in memory: the result as a JPEG.</summary>
-    private static async Task<byte[]> DoAsync(string kind, JsonObject json, byte[] picture)
+    /// <summary>The work itself, in memory: the result's head and its bytes (a JPEG, or for "generate" the JPEGs one
+    /// after the other, their sizes in the head).</summary>
+    private static async Task<(JsonObject Head, byte[] Data)> DoAsync(string kind, JsonObject json, byte[] picture, CacheClient box)
     {
         static byte[]? Png(JsonNode? n) => n is null || (string?)n is not { Length: > 0 } s ? null : Convert.FromBase64String(s);
-        if (kind is "edit" or "restore")
+        var keys = new List<byte[]>();
+        try
         {
-            var versions = await ComfyUi.Instance.RunAsync(new ComfyUi.EditInput(
-                kind, picture, (string?)json["prompt"], Png(json["mask"]), (string?)json["mask_text"],
-                (bool?)json["erase"] ?? false, 1, (string?)json["engine"] ?? "kontext", Png(json["hide"]), (bool?)json["keep_colors"] ?? false), null);
-            try { return await Task.Run(() => SlotCompute.Jpeg(versions[0])); }
-            finally { foreach (var v in versions) CryptographicOperations.ZeroMemory(v); }
+            if (kind is "edit" or "restore")
+            {
+                var versions = await ComfyUi.Instance.RunAsync(new ComfyUi.EditInput(
+                    kind, picture, (string?)json["prompt"], Png(json["mask"]), (string?)json["mask_text"],
+                    (bool?)json["erase"] ?? false, 1, (string?)json["engine"] ?? "kontext", Png(json["hide"]), (bool?)json["keep_colors"] ?? false,
+                    Styles(json["styles"], box, keys)), null);
+                try { return (new JsonObject { ["error"] = null }, await Task.Run(() => SlotCompute.Jpeg(versions[0]))); }
+                finally { foreach (var v in versions) CryptographicOperations.ZeroMemory(v); }
+            }
+            if (kind == "generate")
+            {
+                var prompt = (string?)json["prompt"];
+                if (string.IsNullOrWhiteSpace(prompt)) throw new InvalidOperationException("Écris ce que l'image doit montrer.");
+                static int Side(JsonNode? n, int fallback) => (int?)n is int v && v is >= 256 and <= 2048 ? v / 32 * 32 : fallback;
+                var pictures = await ComfyUi.Instance.GenerateAsync(prompt, Side(json["width"], 896), Side(json["height"], 1152),
+                    Math.Clamp((int?)json["tries"] ?? 1, 1, 4), Styles(json["styles"], box, keys));
+                try
+                {
+                    var jpegs = new List<byte[]>();
+                    foreach (var png in pictures) jpegs.Add(await Task.Run(() => SlotCompute.Jpeg(png)));
+                    var data = new byte[jpegs.Sum(j => j.Length)];
+                    var at = 0;
+                    foreach (var j in jpegs)
+                    {
+                        j.CopyTo(data, at);
+                        at += j.Length;
+                        CryptographicOperations.ZeroMemory(j);
+                    }
+                    return (new JsonObject { ["error"] = null, ["sizes"] = new JsonArray(jpegs.Select(j => (JsonNode)j.Length).ToArray()) }, data);
+                }
+                finally { foreach (var p in pictures) CryptographicOperations.ZeroMemory(p); }
+            }
+            if (kind == "upscale")
+            {
+                var png = await ComputeService.Instance.UpscaleInMemoryAsync(picture);
+                try { return (new JsonObject { ["error"] = null }, await Task.Run(() => SlotCompute.Jpeg(png))); }
+                finally { CryptographicOperations.ZeroMemory(png); }
+            }
+            throw new InvalidOperationException("Demande inconnue.");
         }
-        if (kind == "upscale")
+        finally { foreach (var k in keys) CryptographicOperations.ZeroMemory(k); }
+    }
+
+    /// <summary>
+    /// The styles handed with a job (StyleCopies): each one's copy is fetched from the box when ComfyUI needs it and
+    /// opened with the key the job carries. Never null (an empty list: no style, and none read from a data root open
+    /// here). The keys are added to `keys`, wiped by the caller.
+    /// </summary>
+    private static List<ComfyUi.GivenStyle> Styles(JsonNode? node, CacheClient box, List<byte[]> keys)
+    {
+        var styles = new List<ComfyUi.GivenStyle>();
+        if (node is not JsonArray list) return styles;
+        foreach (var item in list.OfType<JsonObject>())
         {
-            var png = await ComputeService.Instance.UpscaleInMemoryAsync(picture);
-            try { return await Task.Run(() => SlotCompute.Jpeg(png)); }
-            finally { CryptographicOperations.ZeroMemory(png); }
+            var name = (string?)item["box"];
+            var key = (string?)item["key"] is { Length: > 0 } k ? Convert.FromBase64String(k) : Array.Empty<byte>();
+            if (!ComputeBox.IsName(name) || key.Length != 32) throw new InvalidOperationException("Style mal décrit dans la demande.");
+            keys.Add(key);
+            var strength = Math.Clamp((double?)item["strength"] ?? 1.0, 0.0, 2.0);
+            styles.Add(new ComfyUi.GivenStyle(async target =>
+            {
+                var bytes = await box.GetAsync(name!)
+                    ?? throw new InvalidOperationException("Un style n'est plus sur le serveur : ouvre le profil sur ce PC pour le remettre.");
+                await using var plain = SlotFile.OpenRead(new MemoryStream(bytes, writable: false), key);
+                await plain.CopyToAsync(target, 1 << 20);
+            }, strength));
         }
-        throw new InvalidOperationException("Demande inconnue.");
+        return styles;
     }
 }

@@ -170,7 +170,7 @@ object HubCompute {
      *  request waits for the PC in the slot's own store (SlotJobs), never in the hub's shared list. */
     suspend fun upscaleNote(context: Context, table: String, localId: Long): String =
         if (com.akashicrecords.slot.ProfileSlot.active)
-            com.akashicrecords.slot.SlotJobs.request(context, "upscale", table, localId) ?: "Envoyée au PC : la version ×4 arrivera à côté de l'original."
+            com.akashicrecords.slot.SlotJobs.request(context, "upscale", table, localId).failure ?: "Envoyée au PC : la version ×4 arrivera à côté de l'original."
         else requestFrom(context, table, localId) ?: "Envoyée : la version ×4 arrivera à côté de l'original."
 
     /** Pictures of the app can be sent to the ×4 and the AI: paired, or in a profile slot whose store is reachable. */
