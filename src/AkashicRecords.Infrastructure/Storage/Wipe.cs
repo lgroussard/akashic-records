@@ -11,26 +11,32 @@ public static class Wipe
 {
     public static bool File(string path)
     {
+        // Overwritten first, renamed only after: a file another program holds open (ComfyUI keeps a style file mapped)
+        // fails before anything moves, so it keeps its own name and the next sweep finds it. Renaming first left such
+        // files behind for good under a random name no sweep knew (2026-12-03: 98 style copies found in clear).
+        string? hidden = null;
         try
         {
             if (!System.IO.File.Exists(path)) return true;
             System.IO.File.SetAttributes(path, FileAttributes.Normal);
-            var hidden = Path.Combine(Path.GetDirectoryName(path)!, RandomName());
-            System.IO.File.Move(path, hidden);
-            using (var s = new FileStream(hidden, FileMode.Open, FileAccess.Write, FileShare.None))
+            using (var s = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None))
             {
                 var zeros = new byte[1 << 20];
                 for (long left = s.Length; left > 0; left -= zeros.Length) s.Write(zeros, 0, (int)Math.Min(left, zeros.Length));
                 s.Flush(flushToDisk: true);
                 s.SetLength(0);
             }
+            hidden = Path.Combine(Path.GetDirectoryName(path)!, RandomName());
+            System.IO.File.Move(path, hidden);
             System.IO.File.Delete(hidden);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            try { System.IO.File.Delete(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            return !System.IO.File.Exists(path);
+            foreach (var p in new[] { hidden, path })
+                if (p is not null)
+                    try { System.IO.File.Delete(p); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return !System.IO.File.Exists(path) && (hidden is null || !System.IO.File.Exists(hidden));
         }
     }
 

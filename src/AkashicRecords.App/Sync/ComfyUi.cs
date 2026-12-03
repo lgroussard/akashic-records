@@ -246,8 +246,14 @@ public sealed class ComfyUi
         try
         {
             if (string.IsNullOrWhiteSpace(Dir) || !Directory.Exists(StyleFolder)) return;
-            foreach (var f in Directory.EnumerateFiles(StyleFolder, StyleFilePrefix + "*.safetensors"))
-                AkashicRecords.Infrastructure.Storage.Wipe.File(f);
+            // Its copies, and what an older wipe left under a random name (16 hex characters, no extension).
+            foreach (var f in Directory.EnumerateFiles(StyleFolder))
+            {
+                var n = Path.GetFileName(f);
+                if ((n.StartsWith(StyleFilePrefix) && n.EndsWith(".safetensors"))
+                    || System.Text.RegularExpressions.Regex.IsMatch(n, "^[0-9a-f]{16}$"))
+                    AkashicRecords.Infrastructure.Storage.Wipe.File(f);
+            }
         }
         catch (IOException) { }
     }
