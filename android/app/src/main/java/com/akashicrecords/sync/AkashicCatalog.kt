@@ -102,6 +102,8 @@ object AkashicCatalog {
                 ),
                 KindRef("SecondaryId", "Kind", mapOf("Observation" to "Observation")),
             ),
+            // A link without its event or birthday is deleted, never sent with an empty owner (same as the PC).
+            required = listOf("OwnerId"),
         ),
         t("Ticket", created, refs = mapOf("EventId" to "CalendarEvent")),
 

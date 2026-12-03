@@ -106,6 +106,9 @@ public static class AkashicCatalog
                 }),
                 new KindRef("SecondaryId", "Kind", new Dictionary<string, string> { ["Observation"] = "Observation" }),
             ],
+            // A link without its event or birthday is deleted, never sent with an empty owner (on a PC migrated from the
+            // EventId shape OwnerId may even be NULL-able, and an older phone refuses a NULL there).
+            RequiredRefs = ["OwnerId"],
             MatchColumns = ["OwnerType", "OwnerId", "Kind", "PrimaryId"],
         },
         new("Ticket", "Ticket") { Refs = R(("EventId", "CalendarEvent")), MatchColumns = ["CreatedAt"] },
