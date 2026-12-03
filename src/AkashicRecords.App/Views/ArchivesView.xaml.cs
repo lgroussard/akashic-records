@@ -195,6 +195,14 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             SubTab_OnClick(DocumentsTab, new RoutedEventArgs());
         };
 
+    /// <summary>Headless capture (App --screenshot Archives:Viewer): the first photo of the grid in the viewer.</summary>
+    public void OpenFirstPhotoForScreenshot() =>
+        Loaded += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (_filteredPhotos.Count > 0) OpenViewer(_filteredPhotos[0]);
+            else ViewerOverlay.Visibility = Visibility.Visible; // no photo: the empty viewer, for its panel
+        },System.Windows.Threading.DispatcherPriority.Background);
+
     // Reopens the exact photo the user last viewed, restoring the sub-tab, filters, and viewer.
     private void RestoreActiveItem()
     {

@@ -151,6 +151,8 @@ public partial class App : Application
             settings.Show();
             // `Settings:Sync` scrolls to the synchronisation block, which is below the fold.
             if (string.Equals(subTab, "Sync", StringComparison.OrdinalIgnoreCase)) settings.ScrollToSyncForScreenshot();
+            // `Settings:Style` shows « Style de l'app » and « Thème ».
+            if (string.Equals(subTab, "Style", StringComparison.OrdinalIgnoreCase)) settings.ScrollToStyleForScreenshot();
             var settingsSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
             settingsSettle.Tick += (_, _) =>
             {
@@ -372,9 +374,23 @@ public partial class App : Application
 
         // Give layout + repository loads time to settle before rendering, then capture and exit.
         var settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        FrameworkElement? searchCard = null;
         settle.Tick += (_, _) =>
         {
+            // `Search:<query>`: the global search's results popup (its own visual tree), one more tick to lay out.
+            if (section == "Search" && searchCard is null)
+            {
+                searchCard = window.SearchPopupForScreenshot(subTab ?? "a");
+                return;
+            }
             settle.Stop();
+            if (searchCard is not null)
+            {
+                try { CaptureElement(searchCard, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { Shutdown(); }
+                return;
+            }
             try
             {
                 // The calendar link picker renders in a detached popup visual (its own PopupRoot),
