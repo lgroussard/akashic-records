@@ -196,7 +196,7 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
     val albums = lists.albums
 
     fun play(list: List<MusicTrack>, index: Int) {
-        player.playQueue(list.mapNotNull { t -> library.uriFor(t)?.let { t to it } }, index)
+        player.playFrom(context, library, list, index)
     }
 
     ProvideMusicLook {
