@@ -126,6 +126,8 @@ public partial class SettingsView : Window
         // Through RedesignTheme so a capture's forced style/theme shows checked (same as the config otherwise).
         if (!Themes.RedesignTheme.IsNew(_config)) AppStyleClassicInput.IsChecked = true;
         else AppStyleNewInput.IsChecked = true;
+        if (Themes.WidgetStyler.IsNewFor(_config)) WidgetStyleNewInput.IsChecked = true;
+        else WidgetStyleClassicInput.IsChecked = true;
         ((App.ThemeOverride ?? _config.AppTheme) switch
         {
             AppConfig.LightAppTheme => AppThemeLightInput,
@@ -350,15 +352,31 @@ public partial class SettingsView : Window
         AppStyleChanged?.Invoke();
     }
 
+    /// <summary>« Style des widgets » changed: the desktop widgets and the calendar card restyle at once (MainWindow).</summary>
+    public event Action? WidgetStyleChanged;
+
+    private void WidgetStyleInput_OnChecked(object sender, RoutedEventArgs e)
+    {
+        if (_config is null || _initialising) return; // during InitializeComponent / the constructor
+        var style = WidgetStyleClassicInput.IsChecked == true ? AppConfig.ClassicAppStyle : "Nouveau";
+        if (_config.WidgetStyle == style) return;
+        _config.WidgetStyle = style;
+        _configService.Save(_config);
+        ApplyAppStyle();
+        WidgetStyleChanged?.Invoke();
+    }
+
     private readonly Themes.SectionStyler _styler;
     private bool _initialising;
 
-    // The panel follows « Style de l'app » and « Thème » like the sections; « Thème » is greyed in Classique.
+    // The panel follows « Style de l'app » and « Thème » like the sections; « Thème » is greyed when neither the app nor
+    // the widgets use Nouveau.
     private void ApplyAppStyle()
     {
         _styler.Apply();
-        ThemeBlock.IsEnabled = _styler.IsNew;
-        ThemeBlock.Opacity = _styler.IsNew ? 1 : 0.5;
+        var themed = _styler.IsNew || Themes.WidgetStyler.IsNewFor(_config);
+        ThemeBlock.IsEnabled = themed;
+        ThemeBlock.Opacity = themed ? 1 : 0.5;
     }
 
     /// <summary>« Thème » changed: same live restyle as the style (the event is shared).</summary>

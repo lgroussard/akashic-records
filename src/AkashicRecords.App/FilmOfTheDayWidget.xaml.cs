@@ -35,11 +35,21 @@ public partial class FilmOfTheDayWidget : Window
     private string? _animCover;
     private bool _showingAnimation;
 
-    public FilmOfTheDayWidget()
+    // « Style des widgets »: Classique = the XAML's W.* values; Nouveau = Collections' screening room (designed dark).
+    private readonly Themes.WidgetStyler _styler;
+
+    public FilmOfTheDayWidget(AkashicRecords.Infrastructure.Configuration.AppConfig config)
     {
         InitializeComponent();
+        _styler = new Themes.WidgetStyler(WidgetCard, Themes.RedesignTheme.Section.Collections, config,
+            Themes.WidgetStyler.NouveauValues(title: 15),
+            [.. Themes.WidgetStyler.CommonAliases, ("W.Hint", "Rd.InkMuted"), ("W.Tile", "Rd.Coll.PosterFallback")]);
+        _styler.Apply();
         LocationChanged += (_, _) => PositionChanged?.Invoke(Left, Top);
     }
+
+    /// <summary>« Style des widgets » or « Thème » changed: restyles the open widget at once.</summary>
+    public void ApplyWidgetStyle() => _styler.Apply();
 
     // Supplies both daily picks (film + animated film). MainWindow resolves the covers.
     // Prefers showing the film pick; clicking the poster flips to the animation pick and back.

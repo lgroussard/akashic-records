@@ -82,7 +82,17 @@
                                  Checked="AppStyleInput_OnChecked"/>
                 </StackPanel>
 
-                <!-- Greyed while « Classique » is chosen: the theme only applies to the Nouveau style. -->
+                <TextBlock Text="Style des widgets" Style="{StaticResource SetSectionTitle}"/>
+                <TextBlock Style="{StaticResource SetHelpText}"
+                           Text="Film du jour, Plats de la semaine, Rappels, le bouton ⤓ de la musique et les cartes du calendrier. Nouveau : chacun aux couleurs de sa section. Classique : les cartes sombres d'avant."/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                    <RadioButton x:Name="WidgetStyleNewInput" Content="Nouveau" GroupName="WidgetStyle" Style="{StaticResource SetChoice}"
+                                 Margin="0,0,24,0" Checked="WidgetStyleInput_OnChecked"/>
+                    <RadioButton x:Name="WidgetStyleClassicInput" Content="Classique" GroupName="WidgetStyle" Style="{StaticResource SetChoice}"
+                                 Checked="WidgetStyleInput_OnChecked"/>
+                </StackPanel>
+
+                <!-- Greyed while both styles are « Classique »: the theme only applies to the Nouveau style. -->
                 <StackPanel x:Name="ThemeBlock">
                 <TextBlock Text="Thème" Style="{StaticResource SetSectionTitle}"/>
                 <TextBlock Style="{StaticResource SetHelpText}"

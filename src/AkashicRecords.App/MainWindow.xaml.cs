@@ -85,6 +85,7 @@ public partial class MainWindow : Window
         {
             if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle();
             _musicPlayer?.ApplyAppStyle();
+            ApplyWidgetStyle();
         };
         Themes.RedesignTheme.PageOwnershipChanged += UpdateSectionBackdrop;
     }
@@ -254,6 +255,16 @@ public partial class MainWindow : Window
         if (e.Mode == Microsoft.Win32.PowerModes.Resume) Dispatcher.InvokeAsync(RefreshForNewDay);
     }
 
+    // « Style des widgets » or « Thème » changed: every desktop widget and the calendar card restyle at once, open or hidden.
+    private void ApplyWidgetStyle()
+    {
+        _filmWidget?.ApplyWidgetStyle();
+        _recipeWidget?.ApplyWidgetStyle();
+        _reminderWidget?.ApplyWidgetStyle();
+        _saveWidget?.ApplyWidgetStyle();
+        _calendarToast?.ApplyWidgetStyle();
+    }
+
     private void OnSystemTimeChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(RefreshForNewDay);
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
@@ -401,7 +412,7 @@ public partial class MainWindow : Window
 
         if (_recipeWidget is null)
         {
-            _recipeWidget = new RecipeOfTheWeekWidget();
+            _recipeWidget = new RecipeOfTheWeekWidget(_config);
             _recipeWidget.HideRequested += OnRecipeWidgetHidden;
             _recipeWidget.RerollRequested += OnRecipeRerollRequested;
             _recipeWidget.RecipeClicked += OpenRecipeFromWidget;
@@ -476,7 +487,7 @@ public partial class MainWindow : Window
 
         if (_filmWidget is null)
         {
-            _filmWidget = new FilmOfTheDayWidget();
+            _filmWidget = new FilmOfTheDayWidget(_config);
             _filmWidget.HideRequested += OnFilmWidgetHidden;
             _filmWidget.PositionChanged += (l, t) => { _config.FilmWidgetLeft = l; _config.FilmWidgetTop = t; };
             _filmWidget.PositionCommitted += (l, t) => { _config.FilmWidgetLeft = l; _config.FilmWidgetTop = t; _configService.Save(_config); };
@@ -540,7 +551,7 @@ public partial class MainWindow : Window
         if (AppPaths.InSlot) return; // nothing from a profile slot on the desktop
         if (_reminderWidget is null)
         {
-            _reminderWidget = new DesktopReminderWidget();
+            _reminderWidget = new DesktopReminderWidget(_config);
             _reminderWidget.HideRequested += OnReminderWidgetHidden;
             _reminderWidget.RefreshRequested += OnReminderRefreshRequested;
             _reminderWidget.PositionChanged += (l, t) => { _config.RemindersWidgetLeft = l; _config.RemindersWidgetTop = t; };
@@ -761,7 +772,7 @@ public partial class MainWindow : Window
 
     private void ShowCalendarToast(string header, IReadOnlyList<AkashicRecords.Domain.AgendaItem> items, int autoCloseSeconds)
     {
-        _calendarToast ??= new CalendarToast();
+        _calendarToast ??= new CalendarToast(_config);
         _calendarToast.ItemClicked -= OnCalendarToastItemClicked;
         _calendarToast.ItemClicked += OnCalendarToastItemClicked;
 
@@ -920,7 +931,7 @@ public partial class MainWindow : Window
 
         if (_saveWidget is null)
         {
-            _saveWidget = new MusicSaveWidget();
+            _saveWidget = new MusicSaveWidget(_config);
             _saveWidget.SaveRequested += () => _musicPlayer?.SaveCurrent();
             _saveWidget.PositionCommitted += (l, t) =>
             {
@@ -961,7 +972,9 @@ public partial class MainWindow : Window
                 if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle();
                 _musicPlayer?.ApplyAppStyle();
                 UpdateSectionBackdrop();
+                ApplyWidgetStyle(); // « Thème » also colours the Nouveau widgets
             };
+            _settingsView.WidgetStyleChanged += ApplyWidgetStyle;
             _settingsView.ProfileSlotRequested += RestartInto;
             _settingsView.Show();
             return;

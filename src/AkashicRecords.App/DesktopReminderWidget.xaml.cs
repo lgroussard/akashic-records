@@ -30,11 +30,20 @@ public partial class DesktopReminderWidget : Window
     // (one write per drag rather than one per LocationChanged).
     public event Action<double, double>? PositionCommitted;
 
-    public DesktopReminderWidget()
+    // « Style des widgets »: Classique = the XAML's W.* values; Nouveau = Calendrier (white / navy, blue accent).
+    private readonly Themes.WidgetStyler _styler;
+
+    public DesktopReminderWidget(AkashicRecords.Infrastructure.Configuration.AppConfig config)
     {
         InitializeComponent();
+        _styler = new Themes.WidgetStyler(WidgetCard, Themes.RedesignTheme.Section.Calendrier, config,
+            Themes.WidgetStyler.NouveauValues(title: 13), Themes.WidgetStyler.CommonAliases);
+        _styler.Apply();
         LocationChanged += (_, _) => PositionChanged?.Invoke(Left, Top);
     }
+
+    /// <summary>« Style des widgets » or « Thème » changed: restyles the open widget at once.</summary>
+    public void ApplyWidgetStyle() => _styler.Apply();
 
     // Replaces the displayed reminders. An empty list shows a graceful empty state rather than
     // an empty card.
@@ -57,26 +66,29 @@ public partial class DesktopReminderWidget : Window
 
     private static FrameworkElement BuildReminder(string title, string text)
     {
+        // Colours and sizes from the W.* keys (Classique: white 12 / #CCCCDD 11 as before).
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-        panel.Children.Add(new Emoji.Wpf.TextBlock
+        var heading = new Emoji.Wpf.TextBlock
         {
             Text = title,
-            Foreground = Brushes.White,
             FontWeight = FontWeights.Bold,
-            FontSize = 12,
             TextWrapping = TextWrapping.Wrap
-        });
+        };
+        heading.SetResourceReference(TextBlock.ForegroundProperty, "W.Ink");
+        heading.SetResourceReference(TextBlock.FontSizeProperty, "W.Size.Title");
+        panel.Children.Add(heading);
 
         if (!string.IsNullOrWhiteSpace(text))
         {
-            panel.Children.Add(new Emoji.Wpf.TextBlock
+            var body = new Emoji.Wpf.TextBlock
             {
                 Text = text,
-                Foreground = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xDD)),
-                FontSize = 11,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 2, 0, 0)
-            });
+            };
+            body.SetResourceReference(TextBlock.ForegroundProperty, "W.Soft");
+            body.SetResourceReference(TextBlock.FontSizeProperty, "W.Size.Body");
+            panel.Children.Add(body);
         }
 
         return panel;

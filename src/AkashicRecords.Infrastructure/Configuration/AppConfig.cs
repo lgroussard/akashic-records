@@ -14,6 +14,11 @@ public sealed class AppConfig
 
     public const string ClassicAppStyle = "Classique";
 
+    // « Style des widgets » on THIS computer (never synced): "Nouveau" (each desktop widget and toast in its section's
+    // colours, light or dark after « Thème », the default) or "Classique" (the dark cards as they were). Independent of
+    // « Style de l'app », like the phone's setting.
+    public string WidgetStyle { get; set; } = "Nouveau";
+
     // « Thème » of the Nouveau style on THIS computer (never synced): "Système" (follows Windows' light/dark setting for
     // apps, the default), "Clair" or "Sombre". Classique is not concerned.
     public string AppTheme { get; set; } = SystemAppTheme;

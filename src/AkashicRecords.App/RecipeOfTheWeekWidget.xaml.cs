@@ -29,11 +29,29 @@ public partial class RecipeOfTheWeekWidget : Window
     public event Action<double, double>? PositionChanged;
     public event Action<double, double>? PositionCommitted;
 
-    public RecipeOfTheWeekWidget()
+    // « Style des widgets »: Classique = the XAML's W.* values; Nouveau = Recettes (warm paper, terracotta, Young Serif).
+    private readonly Themes.WidgetStyler _styler;
+
+    public RecipeOfTheWeekWidget(AkashicRecords.Infrastructure.Configuration.AppConfig config)
     {
         InitializeComponent();
+        _styler = new Themes.WidgetStyler(WidgetCard, Themes.RedesignTheme.Section.Recettes, config,
+            RecipeNouveauValues(),
+            [.. Themes.WidgetStyler.CommonAliases, ("W.Line", "Rd.FieldLine")]);
+        _styler.Apply();
         LocationChanged += (_, _) => PositionChanged?.Invoke(Left, Top);
     }
+
+    // Young Serif has one weight: set regular, not the classic SemiBold (which WPF would fake).
+    private static Dictionary<string, object> RecipeNouveauValues()
+    {
+        var values = Themes.WidgetStyler.NouveauValues(title: 15);
+        values["W.Weight.Title"] = FontWeights.Normal;
+        return values;
+    }
+
+    /// <summary>« Style des widgets » or « Thème » changed: restyles the open widget at once.</summary>
+    public void ApplyWidgetStyle() => _styler.Apply();
 
     // Covers are full paths already resolved by MainWindow (null when the recipe has no photo).
     public void ShowPicks(IReadOnlyList<(Recipe Recipe, string? Cover)> picks)
@@ -64,24 +82,28 @@ public partial class RecipeOfTheWeekWidget : Window
             row.Children.Add(thumb);
         }
 
+        // Colours, faces and sizes from the W.* keys (Classique: white 13 / #AAAAAA 11 as before).
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(new Emoji.Wpf.TextBlock
+        var title = new Emoji.Wpf.TextBlock
         {
             Text = recipe.Title,
-            Foreground = Brushes.White,
-            FontWeight = FontWeights.SemiBold,
-            FontSize = 13,
             TextWrapping = TextWrapping.Wrap,
-        });
+        };
+        title.SetResourceReference(TextBlock.FontWeightProperty, "W.Weight.Title");
+        title.SetResourceReference(TextBlock.ForegroundProperty, "W.Ink");
+        title.SetResourceReference(TextBlock.FontSizeProperty, "W.Size.Title");
+        title.SetResourceReference(TextBlock.FontFamilyProperty, "W.Font.Title");
+        text.Children.Add(title);
         if (!string.IsNullOrWhiteSpace(recipe.Category))
         {
-            text.Children.Add(new TextBlock
+            var category = new TextBlock
             {
                 Text = recipe.Category,
-                Foreground = new SolidColorBrush(Color.FromRgb(0xAA, 0xAA, 0xAA)),
-                FontSize = 11,
                 Margin = new Thickness(0, 2, 0, 0),
-            });
+            };
+            category.SetResourceReference(TextBlock.ForegroundProperty, "W.Muted");
+            category.SetResourceReference(TextBlock.FontSizeProperty, "W.Size.Body");
+            text.Children.Add(category);
         }
         Grid.SetColumn(text, 1);
         row.Children.Add(text);
