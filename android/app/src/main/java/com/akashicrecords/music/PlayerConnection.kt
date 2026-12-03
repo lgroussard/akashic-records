@@ -190,16 +190,17 @@ fun rememberPlayerConnection(): PlayerConnection {
 /** Said when a track is only on the server and the server cannot be reached (no network, away from home). */
 const val NOT_ON_PHONE = "Morceau pas sur ce téléphone (hors ligne)"
 
+/** Said when the server was reached but does not hold the track's file. */
+const val NOT_ON_SERVER = "Morceau ni sur ce téléphone ni sur le serveur"
+
 @Volatile private var lastNotOnPhone = 0L
 
-fun notOnPhone(context: Context) {
+fun notOnPhone(context: Context, text: String = NOT_ON_PHONE) {
     // Once for a run of such tracks (the queue skipping several in a row), not a pile of messages.
     val now = android.os.SystemClock.elapsedRealtime()
     if (now - lastNotOnPhone < 4_000) return
     lastNotOnPhone = now
-    android.os.Handler(android.os.Looper.getMainLooper()).post { showNotOnPhone(context) }
-}
-
-private fun showNotOnPhone(context: Context) {
-    android.widget.Toast.makeText(context.applicationContext, NOT_ON_PHONE, android.widget.Toast.LENGTH_SHORT).show()
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+        android.widget.Toast.makeText(context.applicationContext, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
 }

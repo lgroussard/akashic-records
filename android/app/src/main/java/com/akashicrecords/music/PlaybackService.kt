@@ -154,7 +154,9 @@ class PlaybackService : MediaSessionService() {
                 val item = player.currentMediaItem ?: return
                 if (!HubStream.isStream(item.localConfiguration?.uri)) return
                 android.util.Log.w("Music", "stream from the server failed", error)
-                notOnPhone(this@PlaybackService)
+                // The server answered without the file (it does not hold it): not an offline matter.
+                val missing = generateSequence<Throwable>(error) { it.cause }.any { it is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException }
+                notOnPhone(this@PlaybackService, if (missing) NOT_ON_SERVER else NOT_ON_PHONE)
                 if (player.hasNextMediaItem()) {
                     player.seekToNextMediaItem()
                     player.prepare()
