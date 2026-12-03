@@ -223,10 +223,76 @@ public partial class App : Application
             return;
         }
 
+        // The desktop widgets with fixed sample content, so the looks compare from one capture to the next (--style
+        // classic|new forces « Style des widgets » too): `Widget:Film`, `Widget:Recipes`, `Widget:Reminders`, `Widget:Toast`.
+        // Pictures: the first photos of media\archive, when there are any.
+        if (section.Equals("Widget", StringComparison.OrdinalIgnoreCase))
+        {
+            var config = new ConfigService().Load();
+            var archive = AppPaths.Folder(Path.Combine("media", "archive"));
+            var photos = Directory.Exists(archive) ? Directory.GetFiles(archive, "*.jpg").OrderBy(p => p).ToArray() : [];
+            string? Photo(int i) => photos.Length > i ? photos[i] : null;
+            Window widgetWindow;
+            switch (subTab)
+            {
+                case "Film":
+                    var film = new FilmOfTheDayWidget(config);
+                    film.ShowPicks(new AkashicRecords.Domain.WatchlistItem { Title = "Caramel", Priority = AkashicRecords.Domain.WatchPriority.NeedToWatch }, Photo(0),
+                        new AkashicRecords.Domain.WatchlistItem { Title = "Persepolis", Priority = AkashicRecords.Domain.WatchPriority.WantToWatch }, Photo(1));
+                    widgetWindow = film;
+                    break;
+                case "Recipes":
+                    var recipes = new RecipeOfTheWeekWidget(config);
+                    recipes.ShowPicks(new (AkashicRecords.Domain.Recipe, string?)[]
+                    {
+                        (new AkashicRecords.Domain.Recipe { Id = 1, Title = "Moujaddara", Category = "Libanais" }, Photo(2)),
+                        (new AkashicRecords.Domain.Recipe { Id = 2, Title = "Fattouche aux herbes", Category = "Salades" }, Photo(3)),
+                        (new AkashicRecords.Domain.Recipe { Id = 3, Title = "Houmous au tahini", Category = "Libanais" }, null),
+                    });
+                    widgetWindow = recipes;
+                    break;
+                case "Reminders":
+                    var reminders = new DesktopReminderWidget(config);
+                    reminders.SetReminders(new (string, string)[]
+                    {
+                        ("Relancer la mairie", "Demander où en est le dossier du balcon."),
+                        ("Rendre les livres", "Médiathèque, avant samedi."),
+                        ("Arroser les semis", ""),
+                    });
+                    widgetWindow = reminders;
+                    break;
+                default: // Toast
+                    var toast = new CalendarToast(config);
+                    toast.SetItems("Aujourd'hui", new CalendarToast.ToastLine[]
+                    {
+                        new(System.Windows.Media.Color.FromRgb(0x5B, 0x8C, 0xFF), "09:00", "Banque", "Rendez-vous au guichet", "a"),
+                        new(System.Windows.Media.Color.FromRgb(0xE0, 0x4F, 0x9A), "12:30", "Déjeuner avec Léa", "Chez Tom", "b"),
+                        new(System.Windows.Media.Color.FromRgb(0xE0, 0x7A, 0x47), "19:00", "Cours de cuisine", "Atelier libanais", "c"),
+                        new(System.Windows.Media.Color.FromRgb(0xD9, 0xA2, 0x1B), "", "Anniversaire de Léa", "", "d"),
+                    });
+                    widgetWindow = toast;
+                    break;
+            }
+            widgetWindow.WindowStartupLocation = WindowStartupLocation.Manual;
+            widgetWindow.Left = 0;
+            widgetWindow.Top = 0;
+            widgetWindow.Show();
+            var widgetCaptureSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            widgetCaptureSettle.Tick += (_, _) =>
+            {
+                widgetCaptureSettle.Stop();
+                try { CaptureElement((FrameworkElement)widgetWindow.Content, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { Shutdown(); }
+            };
+            widgetCaptureSettle.Start();
+            return;
+        }
+
         // Floating save pill, standalone window; sub-tab picks the state (None/Saving/Saved).
         if (section.Equals("SaveWidget", StringComparison.OrdinalIgnoreCase))
         {
-            var widget = new MusicSaveWidget { Left = 0, Top = 0 };
+            var widget = new MusicSaveWidget(new ConfigService().Load()) { Left = 0, Top = 0 };
             var state = Enum.TryParse<TrackSaveState>(subTab, true, out var s) ? s : TrackSaveState.None;
             widget.Render(state);
             widget.Show();
@@ -249,7 +315,7 @@ public partial class App : Application
             var service = new AkashicRecords.Infrastructure.Persistence.CalendarService(
                 new AkashicRecords.Infrastructure.Persistence.SqliteConnectionFactory());
             var todays = service.GetRange(DateTime.Today, DateTime.Today);
-            var toast = new CalendarToast
+            var toast = new CalendarToast(new ConfigService().Load())
             {
                 WindowStartupLocation = WindowStartupLocation.Manual,
                 Left = 0,

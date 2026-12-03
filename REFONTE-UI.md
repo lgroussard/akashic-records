@@ -44,7 +44,8 @@ Déjà créé et réutilisable (traduit de `_shared.css`) :
 | **Journaux** | ⚠️ NE CORRESPOND PAS | Restylé (couleurs FR OK, français OK) mais **structure = ancienne, pas la maquette**. Problèmes vus sur capture : cartes invisibles, calendrier WPF natif ≠ maquette, contenu qui s'étale sur tout l'écran 1920 (immense vide), voids. À **reconstruire** sur la maquette. |
 | **Organisation** | ❌ Pas commencé | Encore l'UI d'origine. |
 | **Archives** | ❌ Pas commencé | Encore l'UI d'origine. |
-| **Musique / widgets / MainWindow header** | ❌ Pas commencé | Header partiellement stylé via les styles partagés. |
+| **Musique / MainWindow header** | ❌ Pas commencé | Header partiellement stylé via les styles partagés. |
+| **Widgets du bureau** | ✅ Fait, à valider | Réglages › « Style des widgets » (Nouveau / Classique, propre à ce PC). Nouveau : Film du jour en Collections, Plats de la semaine en Recettes, Rappels et cartes du calendrier en Calendrier, bouton ⤓ en Musique ; clair / sombre selon « Thème ». Classique = les cartes d'avant. Voir `Themes/WidgetStyler.cs`. |
 
 ## 4. Problèmes précis à régler sur Journaux (vus sur captures réelles)
 
