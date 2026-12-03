@@ -130,6 +130,17 @@
                     <Button x:Name="SyncResetButton" Content="Réinitialiser la synchro" Margin="8,0,0,0"
                             Style="{DynamicResource MiniButtonStyle}" Click="SyncResetButton_OnClick"/>
                 </StackPanel>
+                <!-- Shown once paired: the name the other devices give this computer beside what it wrote. -->
+                <StackPanel x:Name="SyncNameRow" Margin="0,0,0,16">
+                    <TextBlock Text="Nom de cet appareil" Style="{StaticResource SetFieldLabel}"/>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox x:Name="SyncNameInput" Width="240" Style="{StaticResource SetField}"/>
+                        <Button x:Name="SyncNameButton" Content="Renommer" Margin="8,0,0,0" VerticalAlignment="Center"
+                                Style="{DynamicResource MiniButtonStyle}" Click="SyncNameButton_OnClick"/>
+                    </StackPanel>
+                    <TextBlock x:Name="SyncNameHelp" Style="{StaticResource SetHelpText}" Margin="0,4,0,0"
+                               Text="Les autres appareils l'affichent à côté de ce que celui-ci a écrit (versions en conflit, éléments gardés)."/>
+                </StackPanel>
                 </StackPanel>
 
                 <!-- Shown in a profile slot only, in place of the synchronisation block (see SlotSpaceWindow). -->
@@ -137,6 +148,10 @@
                     <TextBlock Text="Espace" Style="{StaticResource SetSectionTitle}"/>
                     <TextBlock Style="{StaticResource SetHelpText}"
                                Text="Ce qui est gardé, sur le serveur et sur cet ordinateur ; suppressions, cache."/>
+                    <!-- The slot's own sync: its state, and what it did that should be read (same cards as the synchronisation block). -->
+                    <TextBlock x:Name="SlotSyncText" TextWrapping="Wrap" Foreground="{DynamicResource SetBody}" FontSize="12"
+                               LineHeight="16" Margin="0,0,0,8"/>
+                    <StackPanel x:Name="SlotAsidePanel" Margin="0,0,0,8"/>
                     <Button x:Name="SlotSpaceButton" Content="Espace…" HorizontalAlignment="Left" Margin="0,0,0,16"
                             Style="{DynamicResource ChipButtonStyle}" Padding="16,6" Click="SlotSpaceButton_OnClick"/>
                     <TextBlock Text="Styles" Style="{StaticResource SetSectionTitle}"/>

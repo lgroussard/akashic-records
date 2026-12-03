@@ -49,6 +49,10 @@ public partial class App : Application
             var themeIdx = Array.IndexOf(e.Args, "--theme");
             if (themeIdx >= 0 && themeIdx + 1 < e.Args.Length)
                 ThemeOverride = e.Args[themeIdx + 1].Equals("dark", StringComparison.OrdinalIgnoreCase) ? AppConfig.DarkAppTheme : AppConfig.LightAppTheme;
+            // `--sync-demo ok|offline|stopped|pending|files|held|toread|yesterday` puts the header's sync line in one of its
+            // states for this capture (no hub is contacted).
+            var demoIdx = Array.IndexOf(e.Args, "--sync-demo");
+            if (demoIdx >= 0 && demoIdx + 1 < e.Args.Length) Sync.SyncService.Instance.Demo(e.Args[demoIdx + 1]);
             RunScreenshot(e.Args[idx + 1], e.Args[idx + 2]);
             return;
         }

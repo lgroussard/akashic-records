@@ -83,10 +83,130 @@ public sealed class SyncService
     }
 
     public SyncSettings Settings { get; private set; }
-    public DateTime? LastSuccess { get; private set; }
+
+    /// <summary>The last sync without an error, kept in the database's `sync_state` (so it survives a restart, and a
+    /// profile slot keeps its own inside the slot).</summary>
+    public DateTime? LastSuccess
+    {
+        get { LoadPersisted(); return _lastSuccess; }
+        private set => _lastSuccess = value;
+    }
+    private DateTime? _lastSuccess;
+
     public string? LastError { get; private set; }
     public SyncReport? LastReport { get; private set; }
     public FileSyncReport? LastFiles { get; private set; }
+
+    /// <summary>The last error was « the hub cannot be reached » (away from home, hub off): said « Hors ligne », calmly.</summary>
+    public bool Offline { get; private set; }
+
+    /// <summary>Changes of this computer not sent yet, counted after a run that could not send (0 otherwise).</summary>
+    public int PendingChanges { get; private set; }
+
+    /// <summary>Notices and refused rows to read in the sync settings (counted after each run, each action).</summary>
+    public int ToRead { get; private set; }
+
+    /// <summary>Sending waits for the user's word: this computer had not synchronised for <c>Days</c> days and
+    /// <c>Changes</c> of its changes met changes made elsewhere meanwhile (see <see cref="SendAnyway"/>). Null = no hold.</summary>
+    public (int Days, int Changes)? PushHold
+    {
+        get { LoadPersisted(); return _pushHold; }
+        private set => _pushHold = value;
+    }
+    private (int Days, int Changes)? _pushHold;
+
+    /// <summary>A computer back after this long asks before sending changes that meet changes made elsewhere.</summary>
+    private static readonly TimeSpan LongAway = TimeSpan.FromDays(7);
+    private bool _sendAnyway;
+    private bool _persistedLoaded;
+    private bool _namesFetched;
+
+    private void LoadPersisted()
+    {
+        if (_persistedLoaded || !Settings.IsPaired) return;
+        _persistedLoaded = true;
+        try
+        {
+            _lastSuccess = SyncNotices.LastSuccess(_dbPath);
+            if (SyncNotices.GetState(_dbPath, "push_hold") is { } hold && hold.Split('|') is [var d, var c]
+                && int.TryParse(d, out var days) && int.TryParse(c, out var changes))
+                _pushHold = (days, changes);
+            ToRead = CountToRead();
+        }
+        catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"[sync] état non relu : {ex.Message}"); }
+    }
+
+    private int CountToRead()
+    {
+        try { return SyncNotices.List(_dbPath).Count + SyncNotices.Failures(_dbPath).Count; }
+        catch (Exception) { return 0; }
+    }
+
+    /// <summary>This device as the notices name it: its hub device id, or in a slot the label its store carries.</summary>
+    public string OwnDevice => AppPaths.InSlot ? SlotLabel : Settings.DeviceId;
+    private string SlotLabel => Settings.DeviceName.Length > 0 ? Settings.DeviceName : Environment.MachineName;
+
+    /// <summary>A device id (or a slot's device label) as a name for the reader.</summary>
+    public string NameOf(string device) => SyncNotices.DeviceName(device, OwnDevice, "ce PC", Settings.KnownDevices);
+
+    /// <summary>
+    /// The small line of the header bar, or null when this computer is not paired (nothing shown). `Attention`: something
+    /// waits for the user (a click opens the sync settings).
+    /// </summary>
+    public (string Text, bool Attention, string Tip)? Line
+    {
+        get
+        {
+            if (!Settings.IsPaired) return null;
+            if (AppPaths.InSlot && (_slotHub is null || _slotHubGone)) return null;
+            var last = LastSuccess;
+            var tip = last is { } at ? $"Dernière synchro réussie : {SyncNotices.Relative(at, DateTime.Now)}." : "Pas encore synchronisé.";
+            if (LastError is not null)
+                return Offline
+                    ? ("Hors ligne" + (PendingChanges > 0 ? $" · {Changes(PendingChanges)} à envoyer" : ""), false, tip + " Le serveur ne répond pas ; la synchro reprendra seule.")
+                    : ("Synchro arrêtée — voir", true, tip);
+            if (PushHold is not null) return ("Envoi en attente — voir", true, tip);
+            if (LastFiles is { } f && FilesLine(f) is { } files) return (files, false, tip);
+            if (PendingChanges > 0) return ($"{Changes(PendingChanges)} à envoyer", false, tip);
+            if (last is null) return ("Pas encore synchronisé", false, tip);
+            var text = "Synchro " + SyncNotices.Relative(last.Value, DateTime.Now);
+            return ToRead > 0 ? ($"{text} · {ToRead} à relire", true, tip) : (text, false, tip);
+        }
+    }
+
+    private static string Changes(int n) => n == 1 ? "1 changement" : $"{n} changements";
+
+    /// <summary>« Musique : 12 fichiers à envoyer » while a batch of files is moving (it goes on run after run).</summary>
+    public static string? FilesLine(FileSyncReport f)
+    {
+        static string Files(int n) => n == 1 ? "1 fichier" : $"{n} fichiers";
+        if (f.ToSend > 0) return f.ToSendMusic == f.ToSend ? $"Musique : {Files(f.ToSend)} à envoyer" : $"Fichiers : {f.ToSend} à envoyer";
+        if (f.ToFetch > 0) return f.ToFetchMusic == f.ToFetch ? $"Musique : {Files(f.ToFetch)} à recevoir" : $"Fichiers : {f.ToFetch} à recevoir";
+        return null;
+    }
+
+    /// <summary>Headless captures only (--sync-demo): puts the line in one of its states, without a hub.</summary>
+    public void Demo(string state)
+    {
+        Settings = new SyncSettings
+        {
+            HubUrl = "http://127.0.0.1:5302", Token = "demo", DeviceId = "demo-pc", DeviceName = "PC",
+            KnownDevices = new() { ["demo-pc"] = "PC", ["demo-phone"] = "Téléphone" },
+        };
+        _persistedLoaded = true;
+        LastSuccess = DateTime.Now.AddMinutes(-2);
+        switch (state)
+        {
+            case "offline": LastError = "Hub injoignable : délai dépassé."; Offline = true; PendingChanges = 3; break;
+            case "stopped": LastError = "Le serveur est en retard sur cet appareil."; break;
+            case "pending": PendingChanges = 3; break;
+            case "files": LastFiles = new FileSyncReport { ToSend = 12, ToSendMusic = 12 }; break;
+            case "held": PushHold = (12, 5); break;
+            case "toread": ToRead = 2; break;
+            case "yesterday": LastSuccess = DateTime.Today.AddDays(-1).AddHours(14).AddMinutes(3); break;
+        }
+        StateChanged?.Invoke();
+    }
 
     /// <summary>Pairing, a finished run or an error: the settings pane redraws its status line.</summary>
     public event Action? StateChanged;
@@ -105,7 +225,12 @@ public sealed class SyncService
         {
             if (!Settings.IsPaired) return "Non relié : cet ordinateur ne synchronise rien.";
             var head = $"Relié avec {Settings.HubUrl}.";
-            if (LastError is not null) return $"{head} Dernier essai en échec : {LastError}";
+            var since = LastSuccess is { } ok ? $" Dernière synchro réussie : {SyncNotices.Relative(ok, DateTime.Now)}." : "";
+            if (LastError is not null && Offline) return $"{head} Hors ligne : le serveur ne répond pas, la synchro reprendra seule.{since}" +
+                (PendingChanges > 0 ? $" {Changes(PendingChanges)} attend(ent) d'être envoyé(s)." : "");
+            if (LastError is not null) return $"{head} Dernier essai en échec : {LastError}{since}";
+            if (PushHold is { } hold) return $"{head} Envoi en attente : cet ordinateur n'avait pas synchronisé depuis {hold.Days} jours ; " +
+                $"{hold.Changes} de ses changements touchent des éléments modifiés depuis sur un autre appareil. Ce qui est arrivé est déjà là ; rien n'est parti.";
             if (LastSuccess is null) return $"{head} Pas encore synchronisé.";
             var what = LastReport is null || LastReport.NothingToDo
                 ? "rien à échanger"
@@ -114,9 +239,11 @@ public sealed class SyncService
             // A music library goes up in slices, one per cycle: say how much is left rather than look stuck.
             if (LastFiles is { ToSend: > 0 } or { ToFetch: > 0 })
                 what += $" ; en cours : encore {LastFiles.ToSend} fichier(s) à envoyer, {LastFiles.ToFetch} à recevoir";
-            var aside = SetAside().Count;
-            var note = aside == 0 ? "" : $" {aside} version(s) mise(s) de côté à relire ci-dessous.";
-            return $"{head} Dernière synchro à {LastSuccess:HH:mm:ss} : {what}.{note}";
+            // Rows that point at an item not here yet (sync_deferred): applied as soon as it arrives.
+            if (LastReport is { Waiting: > 0 } w)
+                what += w.Waiting == 1 ? " ; 1 élément attend un autre élément (il suivra avec lui)" : $" ; {w.Waiting} éléments attendent un autre élément (ils suivront avec lui)";
+            var note = ToRead == 0 ? "" : $" {ToRead} point(s) à relire ci-dessous.";
+            return $"{head} Dernière synchro {SyncNotices.Relative(LastSuccess.Value, DateTime.Now)} ({LastSuccess:HH:mm}) : {what}.{note}";
         }
     }
 
@@ -142,6 +269,11 @@ public sealed class SyncService
             try { BeforeSync?.Invoke(); } catch { /* a view that cannot save must not stop the sync */ }
             var settings = Settings;
             var files = new FileSyncReport();
+            var since = LastSuccess;
+            var held = PushHold;
+            var sendAnyway = _sendAnyway;
+            (int, int)? newHold = null;
+            var fetchedNames = false;
             report = await Task.Run(async () =>
             {
                 using var hub = new HubClient(settings.HubUrl, settings.Token);
@@ -149,28 +281,67 @@ public sealed class SyncService
                 FileSync.EnsureSchema(_dbPath);
                 // This computer holds the whole music library: every track of the catalogue is wanted here.
                 var fileSync = new FileSync(_dbPath, AppPaths.Root, hub, AkashicCatalog.FileColumns) { Music = MusicPolicy.All };
-                await fileSync.PublishAsync(files);
-                var rows = await new SyncEngine(_dbPath, hub, Tables).RunAsync();
+                // Sending waits while the user has not answered « Envoyer quand même » (PushHold): rows still arrive.
+                if (held is null || sendAnyway) await fileSync.PublishAsync(files);
+                var engine = new SyncEngine(_dbPath, hub, Tables) { PullOnly = held is not null && !sendAnyway };
+                // Back after a long time: changes of this computer that met changes made elsewhere are not sent before
+                // the user has looked (the merge is done here; only the sending waits).
+                if (!sendAnyway && since is { } last && DateTime.Now - last > LongAway)
+                    engine.ConfirmPush = r =>
+                    {
+                        if (r.Conflicts == 0) return true;
+                        newHold = ((int)(DateTime.Now - last).TotalDays, r.Conflicts);
+                        return false;
+                    };
+                var rows = await engine.RunAsync();
                 await fileSync.FetchAsync(files);
+                if (!rows.PushHeld && !engine.PullOnly)
+                {
+                    // What the engine set aside or kept becomes a notice every device lists; sent at once.
+                    if (SyncNotices.Publish(_dbPath, settings.DeviceId, rows.Revived) > 0) await new SyncEngine(_dbPath, hub, Tables).RunAsync();
+                    SyncNotices.SetLastSuccess(_dbPath, DateTime.Now);
+                    if (held is not null) SyncNotices.SetState(_dbPath, "push_hold", null);
+                }
+                else if (newHold is { } h)
+                {
+                    SyncNotices.Publish(_dbPath, settings.DeviceId, rows.Revived);
+                    SyncNotices.SetState(_dbPath, "push_hold", $"{h.Item1}|{h.Item2}");
+                }
+                if (!_namesFetched)
+                {
+                    try { settings.KnownDevices = await hub.DeviceNamesAsync(); _namesFetched = fetchedNames = true; }
+                    catch (HubException) { /* names are a nicety: « un autre appareil » until next time */ }
+                }
                 return rows;
             });
             LastFiles = files;
             LastReport = report;
-            LastSuccess = DateTime.Now;
             LastError = null;
+            Offline = false;
+            if (newHold is { } nh) PushHold = nh;
+            else if (!report.PushHeld && (held is null || sendAnyway))
+            {
+                PushHold = null;
+                _sendAnyway = false;
+                LastSuccess = DateTime.Now;
+            }
+            if (fetchedNames && !AppPaths.InSlot) settings.Save(_settingsPath);
         }
         catch (Exception ex) when (ex is HubException or SyncSafetyException)
         {
             LastError = ex.Message;
+            Offline = ex is HubException { Status: null } && ex.Message.StartsWith("Hub injoignable", StringComparison.Ordinal);
         }
         catch (Exception ex)
         {
             LastError = $"{ex.GetType().Name} : {ex.Message}";
+            Offline = false;
         }
         finally
         {
             _gate.Release();
         }
+        await RecountAsync(report);
 
         // Download requests made while the hub could not be reached: it can now.
         if (report is not null) _ = HubDownloadQueue.SendQueuedAsync();
@@ -199,25 +370,34 @@ public sealed class SyncService
                 if (files.Error is not null) throw new HubException(files.Error, files.Gone ? System.Net.HttpStatusCode.Gone : null);
                 var rows = await new SyncEngine(_dbPath, hub, AkashicCatalog.Tables).RunAsync();
                 if (rows.Inserted + rows.Updated + rows.Deleted > 0) await SlotObjects.RunPassAsync();
+                // Notices of the slot stay in the slot's own database and store (the device is named by its label there).
+                if (SyncNotices.Publish(_dbPath, SlotLabel, rows.Revived) > 0) await new SyncEngine(_dbPath, hub, AkashicCatalog.Tables).RunAsync();
+                SyncNotices.SetLastSuccess(_dbPath, DateTime.Now);
                 return rows;
             });
             LastReport = report;
             LastSuccess = DateTime.Now;
             LastError = null;
+            Offline = false;
         }
         catch (Exception ex) when (ex is HubException or SyncSafetyException)
         {
             LastError = ex.Message;
+            Offline = ex is HubException { Status: null } && ex.Message.StartsWith("Hub injoignable", StringComparison.Ordinal);
             gone = CacheClient.IsGone(ex);
         }
         catch (Exception ex)
         {
-            LastError = ex.GetType().Name;
+            // Plain words on screen (shown in « Espace » and the sync line); the details go to the trace.
+            System.Diagnostics.Trace.WriteLine($"[sync] passe du profil en échec : {ex}");
+            LastError = "la synchro de ce profil s'est arrêtée sur une erreur inattendue ; elle réessaiera au prochain passage.";
+            Offline = false;
         }
         finally
         {
             _gate.Release();
         }
+        await RecountAsync(report);
         StateChanged?.Invoke();
         if (gone)
         {
@@ -244,6 +424,96 @@ public sealed class SyncService
     {
         try { return File.Exists(_dbPath) ? SyncEngine.Conflicts(_dbPath) : new(); }
         catch (Microsoft.Data.Sqlite.SqliteException) { return new(); }
+    }
+
+    /// <summary>After a run: the changes not sent (when it could not send) and what there is to read.</summary>
+    private async Task RecountAsync(SyncReport? report)
+    {
+        var needPending = report is null || report.PushHeld || PushHold is not null;
+        var tables = AppPaths.InSlot ? AkashicCatalog.Tables : Tables;
+        var (pending, toRead) = await Task.Run(() =>
+        {
+            var p = 0;
+            if (needPending)
+                try { p = File.Exists(_dbPath) ? SyncEngine.PendingCount(_dbPath, tables) : 0; }
+                catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"[sync] changements non comptés : {ex.Message}"); }
+            return (p, CountToRead());
+        });
+        PendingChanges = pending;
+        ToRead = toRead;
+    }
+
+    /// <summary>What the sync did that the user should know (conflicts, items kept), newest first.</summary>
+    public List<SyncNotice> Notices()
+    {
+        try { return SyncNotices.List(_dbPath); }
+        catch (Microsoft.Data.Sqlite.SqliteException) { return new(); }
+    }
+
+    /// <summary>Rows received that this database refused, with their plain-words description.</summary>
+    public List<(SyncFailure Failure, string Text)> Failures()
+    {
+        try { return SyncNotices.Failures(_dbPath).Select(f => (f, SyncNotices.Describe(_dbPath, f))).ToList(); }
+        catch (Microsoft.Data.Sqlite.SqliteException) { return new(); }
+    }
+
+    /// <summary>« Lu, effacer »: gone here, and on the other devices with the next run.</summary>
+    public void DismissNotice(long id)
+    {
+        SyncNotices.Dismiss(_dbPath, id);
+        ToRead = CountToRead();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>« Utiliser celle-ci »: the version set aside goes into the item as an edit made here, sent at the next run.</summary>
+    public bool UseNotice(SyncNotice notice)
+    {
+        var done = SyncNotices.Use(_dbPath, notice, OwnDevice);
+        if (done)
+        {
+            NotifyLocalChange();
+            _ = RunAsync();
+        }
+        StateChanged?.Invoke();
+        return done;
+    }
+
+    /// <summary>« Ne pas appliquer »: a refused change is given up on this computer.</summary>
+    public void DropFailure(long id)
+    {
+        SyncNotices.DropFailure(_dbPath, id);
+        ToRead = CountToRead();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>« Envoyer quand même » (see <see cref="PushHold"/>): the next run sends what waited.</summary>
+    public Task<SyncReport?> SendAnyway()
+    {
+        _sendAnyway = true;
+        return RunAsync();
+    }
+
+    /// <summary>« Nom de cet appareil »: kept here and given to the hub, so the other devices name this one by it.
+    /// Returns a message when the hub could not be told (the name is kept here and sent with the next rename).</summary>
+    public async Task<string?> RenameAsync(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || AppPaths.InSlot || !Settings.IsPaired) return null;
+        Settings.DeviceName = name;
+        Settings.KnownDevices[Settings.DeviceId] = name;
+        Settings.Save(_settingsPath);
+        var settings = Settings;
+        try
+        {
+            var told = await Task.Run(async () =>
+            {
+                using var hub = new HubClient(settings.HubUrl, settings.Token);
+                return await hub.RenameDeviceAsync(name);
+            });
+            return told ? null : "Nom gardé ici ; ce serveur est trop ancien pour le connaître.";
+        }
+        catch (HubException ex) { return "Nom gardé ici ; le serveur n'a pas pu être prévenu : " + ex.Message; }
+        finally { StateChanged?.Invoke(); }
     }
 
     public void Dismiss(long id)
