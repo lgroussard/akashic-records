@@ -1957,7 +1957,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         var search = RecipeSearchInput.Text.Trim();
 
         return recipes.Where(recipe =>
-            (_selectedRecipeCategoryFilter is null || string.Equals(recipe.Category, _selectedRecipeCategoryFilter, StringComparison.OrdinalIgnoreCase)) &&
+            (_selectedRecipeCategoryFilter is null || string.Equals(recipe.Category.Trim(), _selectedRecipeCategoryFilter, StringComparison.OrdinalIgnoreCase)) &&
             (search.Length == 0 ||
              recipe.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
              recipe.Tags.Contains(search, StringComparison.OrdinalIgnoreCase) ||
@@ -1968,11 +1968,13 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     {
         var allRecipes = _recipeRepository.GetAll();
 
+        // Trimmed and grouped without regard to case (the first spelling met is shown), as on the phone.
         var categories = allRecipes
-            .Select(recipe => recipe.Category)
+            .Select(recipe => recipe.Category.Trim())
             .Where(category => category.Length > 0)
-            .Distinct()
-            .OrderBy(category => category);
+            .DistinctBy(category => category, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(category => category, FrenchOrder.Comparer)
+            .ToList();
 
         RecipeCategoryFilterPanel.Children.Clear();
 
@@ -1992,10 +1994,10 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         {
             var chip = new Button { Content = category };
             chip.SetResourceReference(StyleProperty,
-                category == _selectedRecipeCategoryFilter ? "RecipeFilterChipSelectedStyle" : "RecipeFilterChipStyle");
+                string.Equals(category, _selectedRecipeCategoryFilter, StringComparison.OrdinalIgnoreCase) ? "RecipeFilterChipSelectedStyle" : "RecipeFilterChipStyle");
             chip.Click += (_, _) =>
             {
-                _selectedRecipeCategoryFilter = _selectedRecipeCategoryFilter == category ? null : category;
+                _selectedRecipeCategoryFilter = string.Equals(_selectedRecipeCategoryFilter, category, StringComparison.OrdinalIgnoreCase) ? null : category;
                 RefreshRecipesList();
             };
             RecipeCategoryFilterPanel.Children.Add(chip);

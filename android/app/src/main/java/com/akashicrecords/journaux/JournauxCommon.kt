@@ -53,6 +53,16 @@ internal fun datePart(iso: String): LocalDate? = runCatching { LocalDate.parse(i
 internal fun pickDayEntry(entries: Iterable<com.akashicrecords.data.JournalEntry>): com.akashicrecords.data.JournalEntry? =
     entries.maxWithOrNull(compareBy<com.akashicrecords.data.JournalEntry>({ it.Text.length }, { it.Id }))
 
+// The recipe categories for the chips, as the desktop: trimmed, grouped without regard to case (the first spelling met
+// is the one shown), in French alphabetical order.
+internal fun recipeCategories(recipes: List<com.akashicrecords.data.Recipe>): List<String> =
+    recipes.map { it.Category.trim() }.filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase(java.util.Locale.FRENCH) }
+        .sortedWith(com.akashicrecords.frenchOrder)
+
+// Whether a recipe's category is [chip], trimmed and without regard to case.
+internal fun sameCategory(category: String, chip: String): Boolean = category.trim().equals(chip, ignoreCase = true)
+
 // Every day that has entries, mapped to the entry chosen by [pickDayEntry].
 internal fun entriesByDay(entries: List<com.akashicrecords.data.JournalEntry>): Map<LocalDate, com.akashicrecords.data.JournalEntry> =
     entries.mapNotNull { e -> datePart(e.EntryDate)?.let { it to e } }
