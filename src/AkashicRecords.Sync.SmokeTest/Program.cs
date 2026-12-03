@@ -614,6 +614,107 @@ await Scenario("19. Fichiers : le meme chemin ecrit avec une autre casse n'est l
         "une seule entree d'index pour les deux ecritures du chemin");
 });
 
+await Scenario("20. Versions de photos : une version gardee a part, deplacee d'album, l'original supprime", async lab =>
+{
+    // The real catalogue's albums and photos (Photo.VersionOfId points at another photo), the Lab's other tables.
+    var tables = Lab.Tables.Where(t => t.EntityType is "Recipe" or "JournalEntry")
+        .Concat(AkashicCatalog.Tables.Where(t => t.EntityType is "PhotoAlbum" or "Photo"))
+        .Append(FileSync.IndexTable).ToList();
+    const string album = "CREATE TABLE PhotoAlbum (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL);";
+    const string columns = "Id INTEGER PRIMARY KEY AUTOINCREMENT, ImagePath TEXT NOT NULL, Title TEXT NOT NULL DEFAULT '', Description TEXT NOT NULL DEFAULT '', " +
+                           "TakenDate TEXT, Tags TEXT NOT NULL DEFAULT '', IsFavorite INTEGER NOT NULL DEFAULT 0, ";
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    var old = await lab.Device("ancien");
+    // The PC's schema (SchemaInitializer, the column added by ALTER as on an existing database), the phone's (Room v12:
+    // no foreign keys), and an app from before the column.
+    pc.Sql("DROP TABLE Photo;" + album + "CREATE TABLE Photo (" + columns +
+           "AlbumId INTEGER REFERENCES PhotoAlbum(Id) ON DELETE SET NULL, ImportedAt TEXT NOT NULL);" +
+           "ALTER TABLE Photo ADD COLUMN VersionOfId INTEGER REFERENCES Photo(Id) ON DELETE SET NULL;");
+    phone.Sql("DROP TABLE Photo;" + album + "CREATE TABLE Photo (" + columns + "AlbumId INTEGER, ImportedAt TEXT NOT NULL, VersionOfId INTEGER);");
+    old.Sql("DROP TABLE Photo;" + album + "CREATE TABLE Photo (" + columns + "AlbumId INTEGER, ImportedAt TEXT NOT NULL);");
+    foreach (var d in new[] { pc, phone, old }) d.UseCatalogue(tables);
+
+    void File(Device d, string path, byte[] content)
+    {
+        var full = Path.Combine(d.BaseDir, path.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        System.IO.File.WriteAllBytes(full, content);
+    }
+    var original = new byte[30_000]; new Random(5).NextBytes(original);
+    var edited = new byte[28_000]; new Random(6).NextBytes(edited);
+
+    // The phone already has a photo of its own: row ids differ from the PC's.
+    File(phone, "media/archive/tel.jpg", [9, 9, 9]);
+    phone.Sql("INSERT INTO Photo (ImagePath, Title, ImportedAt) VALUES ('media/archive/tel.jpg', 'Telephone', '2026-12-01T09:00:00')");
+
+    // On the PC: a photo, one edit of it (a file of its « Versions »), and that edit kept apart in another album.
+    pc.Sql("INSERT INTO PhotoAlbum (Name, CreatedAt) VALUES ('Vacances', '2026-12-01T10:00:00'), ('Famille', '2026-12-01T10:00:01')");
+    File(pc, @"media\archive\plage.jpg", original);
+    File(pc, @"media\archive\plage.jpg.edit-1a2b3c4d.jpg", edited);
+    pc.Sql(@"INSERT INTO Photo (ImagePath, Title, AlbumId, ImportedAt) VALUES ('media\archive\plage.jpg.edit-1a2b3c4d.jpg', 'Plage', 1, '2026-12-01T11:00:00')");
+    File(pc, @"media\archive\plage-9f8e7d6c.jpg", edited); // the copy PhotoVersions.KeepApart makes
+    pc.Sql(@"INSERT INTO Photo (ImagePath, Title, AlbumId, ImportedAt, VersionOfId) VALUES ('media\archive\plage-9f8e7d6c.jpg', 'Plage', 2, '2026-12-03T12:00:00', 1)");
+
+    await pc.Sync(); await phone.Sync(); await old.Sync(); await pc.Sync();
+    const string apart = @"ImagePath = 'media\archive\plage-9f8e7d6c.jpg'";
+    var phoneOriginal = phone.Long(@"SELECT Id FROM Photo WHERE ImagePath = 'media\archive\plage.jpg.edit-1a2b3c4d.jpg'");
+    Check(phone.Long($"SELECT COUNT(*) FROM Photo WHERE {apart}") == 1 && phoneOriginal != 1
+          && phone.Long($"SELECT VersionOfId FROM Photo WHERE {apart}") == phoneOriginal,
+        $"la version gardee a part arrive sur le telephone, liee a SA ligne de l'original (id {phoneOriginal}, 1 sur le PC)");
+    Check(phone.FileBytes("media/archive/plage-9f8e7d6c.jpg")?.SequenceEqual(edited) == true,
+        "son fichier (une copie sous un nom neuf) arrive aussi, identique");
+    Check(phone.Long($"SELECT COUNT(*) FROM Photo p JOIN PhotoAlbum a ON a.Id = p.AlbumId WHERE {apart.Replace("ImagePath", "p.ImagePath")} AND a.Name = 'Famille'") == 1,
+        "dans l'album choisi (Famille)");
+    Check(old.Long($"SELECT COUNT(*) FROM Photo WHERE {apart}") == 1, "une app d'avant la colonne recoit la photo sans erreur (le lien est ignore)");
+
+    // The older app edits it: the link it does not know stays as it was elsewhere.
+    old.Sql($"UPDATE Photo SET Title = 'Plage (copie)' WHERE {apart}");
+    await old.Sync(); await pc.Sync(); await phone.Sync();
+    Check(pc.Text($"SELECT Title FROM Photo WHERE {apart}") == "Plage (copie)" && pc.Long($"SELECT VersionOfId FROM Photo WHERE {apart}") == 1
+          && phone.Long($"SELECT VersionOfId FROM Photo WHERE {apart}") == phoneOriginal,
+        "modifiee par l'ancienne app : le titre passe, le lien reste sur le PC et le telephone");
+
+    // Moved to another album on the phone: the PC sees it.
+    phone.Sql($"UPDATE Photo SET AlbumId = (SELECT Id FROM PhotoAlbum WHERE Name = 'Vacances') WHERE {apart}");
+    await phone.Sync(); await pc.Sync();
+    Check(pc.Long($"SELECT AlbumId FROM Photo WHERE {apart}") == 1, "deplacee dans Vacances sur le telephone : le PC la voit dans Vacances");
+
+    // Kept apart on the phone, the new row written before the one it points at (the engine must not lose the link).
+    File(phone, "media/archive/port-11111111.jpg", [1, 1]);
+    File(phone, "media/archive/port.jpg", [2, 2]);
+    var next = phone.Long("SELECT MAX(Id) FROM Photo") + 1;
+    phone.Sql($"INSERT INTO Photo (ImagePath, Title, ImportedAt, VersionOfId) VALUES ('media/archive/port-11111111.jpg', 'Port', '2026-12-03T13:00:00', {next + 1})");
+    phone.Sql("INSERT INTO Photo (ImagePath, Title, ImportedAt) VALUES ('media/archive/port.jpg', 'Port', '2026-12-03T12:59:00')");
+    await phone.Sync(); await pc.Sync();
+    Check(pc.Long("SELECT VersionOfId FROM Photo WHERE ImagePath = 'media/archive/port-11111111.jpg'") == pc.Long("SELECT Id FROM Photo WHERE ImagePath = 'media/archive/port.jpg'")
+          && pc.Long("SELECT COUNT(*) FROM Photo WHERE ImagePath = 'media/archive/port-11111111.jpg' AND VersionOfId IS NOT NULL") == 1,
+        "une version et son original envoyes ensemble (la version d'abord) : le lien est traduit sur le PC");
+
+    // The original deleted on the PC: the version stays, its link goes empty, everywhere.
+    pc.Sql(@"DELETE FROM Photo WHERE ImagePath = 'media\archive\plage.jpg.edit-1a2b3c4d.jpg'");
+    Check(pc.Long($"SELECT COUNT(*) FROM Photo WHERE {apart} AND VersionOfId IS NULL") == 1, "(le PC applique ON DELETE SET NULL)");
+    await pc.Sync(); await phone.Sync(); await old.Sync(); await pc.Sync();
+    Check(phone.Long($"SELECT COUNT(*) FROM Photo WHERE ImagePath = 'media\\archive\\plage.jpg.edit-1a2b3c4d.jpg'") == 0
+          && phone.Long($"SELECT COUNT(*) FROM Photo WHERE {apart} AND VersionOfId IS NULL") == 1
+          && phone.FileBytes("media/archive/plage-9f8e7d6c.jpg")?.SequenceEqual(edited) == true,
+        "original supprime : la version reste sur le telephone, avec son fichier, son lien vide");
+    Check(old.Long($"SELECT COUNT(*) FROM Photo WHERE {apart}") == 1, "et sur l'ancienne app");
+
+    // The phone deletes an original (no foreign key there: the app empties the links itself, as PhotoDao does).
+    var port = phone.Long("SELECT Id FROM Photo WHERE ImagePath = 'media/archive/port.jpg'");
+    phone.Sql($"UPDATE Photo SET VersionOfId = NULL WHERE VersionOfId = {port}; DELETE FROM Photo WHERE Id = {port}");
+    await phone.Sync(); await pc.Sync();
+    Check(pc.Long("SELECT COUNT(*) FROM Photo WHERE ImagePath = 'media/archive/port-11111111.jpg' AND VersionOfId IS NULL") == 1
+          && pc.Long("SELECT COUNT(*) FROM Photo WHERE ImagePath = 'media/archive/port.jpg'") == 0,
+        "original supprime sur le telephone : la version reste sur le PC, lien vide");
+    await old.Sync();
+    var quiet = new[] { await pc.Sync(), await phone.Sync(), await old.Sync(), await pc.Sync() };
+    Check(quiet.All(r => r.NothingToDo), $"plus rien a echanger [{string.Join(" | ", quiet.Select(r => r.ToString()))}]");
+    Check(pc.Long("SELECT COUNT(*) FROM sync_failed") == 0 && phone.Long("SELECT COUNT(*) FROM sync_failed") == 0 && old.Long("SELECT COUNT(*) FROM sync_failed") == 0,
+        "aucune ligne refusee nulle part");
+});
+
 await Scenario("7. Usage melange (30 tirages aleatoires)", async lab =>
 {
     var bad = 0;
