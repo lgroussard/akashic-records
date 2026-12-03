@@ -384,13 +384,40 @@ public partial class SettingsView : Window
         MusicSaveWidgetToggled?.Invoke(on);
     }
 
-    private void SaveButton_OnClick(object sender, RoutedEventArgs e)
+    // The TMDB / Pinterest keys save when their field is left, like every other setting of this window applies
+    // at once (there used to be one « Enregistrer » that only saved these two). Also on closing, in case the
+    // window is shut while a key field still has the focus.
+    private void KeyInput_OnLostFocus(object sender, RoutedEventArgs e) => SaveKeys();
+
+    private System.Windows.Threading.DispatcherTimer? _keysSavedTimer;
+
+    private void SaveKeys()
     {
-        _config.TmdbApiKey = TmdbKeyInput.Text.Trim();
-        _config.PinterestToken = PinterestKeyInput.Text.Trim();
+        var tmdb = TmdbKeyInput.Text.Trim();
+        var pinterest = PinterestKeyInput.Text.Trim();
+        if (tmdb == (_config.TmdbApiKey ?? string.Empty) && pinterest == (_config.PinterestToken ?? string.Empty)) return;
+        _config.TmdbApiKey = tmdb;
+        _config.PinterestToken = pinterest;
         _configService.Save(_config);
-        StatusText.Text = "Enregistré. Films/animation/séries/anime : TMDB (si une clé est mise). Jeux vidéo : Steam (aucune clé). Livres : OpenLibrary/Wikipédia. Images artistiques : Pinterest (si jeton), sinon Wikipédia.";
-        StatusText.SetResourceReference(TextBlock.ForegroundProperty, "SetOk");
+        KeysSavedText.Visibility = Visibility.Visible;
+        _keysSavedTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        _keysSavedTimer.Tick -= HideKeysSaved;
+        _keysSavedTimer.Tick += HideKeysSaved;
+        _keysSavedTimer.Stop();
+        _keysSavedTimer.Start();
+    }
+
+    /// <summary>Capture `Settings:Keys`: the key fields, with the « Enregistré » a save shows.</summary>
+    public void ShowKeysForScreenshot()
+    {
+        TestTmdbButton.BringIntoView();
+        KeysSavedText.Visibility = Visibility.Visible;
+    }
+
+    private void HideKeysSaved(object? sender, EventArgs e)
+    {
+        _keysSavedTimer?.Stop();
+        KeysSavedText.Visibility = Visibility.Collapsed;
     }
 
     private async void TestTmdbButton_OnClick(object sender, RoutedEventArgs e)
@@ -499,7 +526,11 @@ public partial class SettingsView : Window
 
     // The window has WindowStyle="None" (no OS chrome), so its only close affordance is the pinned
     // top-right x. Matches the hide-on-close behaviour of SettingsView_OnClosing.
-    private void CloseButton_OnClick(object sender, RoutedEventArgs e) => Hide();
+    private void CloseButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        SaveKeys();
+        Hide();
+    }
 
     // Lets MainWindow truly close the window on real app exit.
     public void ForceClose()
@@ -511,6 +542,7 @@ public partial class SettingsView : Window
     // Closing (e.g. clicking the X) hides instead of tearing down, so it can be reopened.
     private void SettingsView_OnClosing(object? sender, CancelEventArgs e)
     {
+        SaveKeys();
         if (_isExiting) return;
         e.Cancel = true;
         Hide();
