@@ -321,7 +321,9 @@ public partial class CalendarView : UserControl, Themes.IStyledSection
     {
         UpcomingPanel.Children.Clear();
         var today = DateTime.Today;
-        var items = GetVisibleRange(today, today.AddDays(30));
+        // Nouveau: today's items are already in the « Aujourd'hui » card when today is the selected day.
+        var start = _styler.IsNew && _selectedDate == today ? today.AddDays(1) : today;
+        var items = GetVisibleRange(start, today.AddDays(30));
         var shown = 0;
         DateTime? lastDay = null;
         foreach (var item in items)
@@ -352,7 +354,7 @@ public partial class CalendarView : UserControl, Themes.IStyledSection
         return new Emoji.Wpf.TextBlock
         {
             Text = label,
-            FontSize = 10.5,
+            FontSize = _styler.IsNew ? 12 : 10.5,
             FontWeight = FontWeights.Bold,
             Foreground = (Brush)StyleRoot.FindResource(_styler.IsNew ? "Rd.AccentText" : "AccentBrush"),
             Margin = new Thickness(2, 10, 0, 4),
