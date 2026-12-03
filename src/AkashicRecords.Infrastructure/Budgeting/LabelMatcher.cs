@@ -1,4 +1,5 @@
 using System.Text;
+using AkashicRecords.Domain;
 
 namespace AkashicRecords.Infrastructure.Budgeting;
 
@@ -8,25 +9,16 @@ namespace AkashicRecords.Infrastructure.Budgeting;
 // managed code here, so the two classifiers behave identically and predictably.
 public static class LabelMatcher
 {
-    // Lowercases, folds the banking diacritics down to base letters, and reduces every run of
-    // non-alphanumerics (spaces, punctuation, currency, the nbsp the FR exports carry) to one space.
-    // Result is a clean token string like "cb noel store 12" ready for the boundary test below.
+    // Lowercases, folds every accent down to its base letter and spells out œ/æ (TextFold: HÔTEL -> hotel,
+    // BŒUF -> boeuf), and reduces every run of non-alphanumerics (spaces, punctuation, currency, the nbsp the FR
+    // exports carry) to one space. Result is a clean token string like "cb noel store 12" ready for the boundary
+    // test below.
     public static string Fold(string? raw)
     {
-        var s = (raw ?? string.Empty).ToLowerInvariant();
+        var s = TextFold.Fold(raw);
         var sb = new StringBuilder(s.Length);
-        foreach (var ch in s)
+        foreach (var folded in s)
         {
-            var folded = ch switch
-            {
-                'é' or 'è' or 'ê' or 'ë' or 'ę' => 'e',
-                'à' or 'â' or 'ä' or 'ã' => 'a',
-                'ù' or 'û' or 'ü' or 'ò' or 'ö' => ch is 'ò' or 'ö' ? 'o' : 'u',
-                'î' or 'ï' or 'í' => 'i',
-                'ç' => 'c',
-                'ñ' => 'n',
-                _ => ch,
-            };
             if (folded >= 'a' && folded <= 'z' || char.IsDigit(folded)) sb.Append(folded);
             else if (sb.Length > 0 && sb[^1] != ' ') sb.Append(' ');
         }

@@ -1,5 +1,6 @@
 package com.akashicrecords.music
 
+import com.akashicrecords.sortedByFrench
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -248,7 +249,7 @@ internal fun ServerCatalogPanel(db: AkashicDatabase, folder: String) {
                     }
                 }
                 if (album in open) {
-                    tracks.sortedBy { it.track.Title.lowercase() }.forEach { t ->
+                    tracks.sortedByFrench { it.track.Title }.forEach { t ->
                         item(key = "track:${t.track.Id}") {
                             Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {

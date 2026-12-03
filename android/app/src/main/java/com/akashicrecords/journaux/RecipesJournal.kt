@@ -1,5 +1,6 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.sortedByFrench
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -53,16 +54,16 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     var shopping by remember { mutableStateOf(initialOpen == OPEN_SHOPPING) }
 
     suspend fun reload() {
-        recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }
+        recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }.sortedByFrench { it.Title }
     }
     LaunchedEffect(Unit) { reload() }
     // A sync wrote recipes coming from another device: the list follows (and the open page, see RecipeLoader).
     val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
     LaunchedEffect(synced) { if (synced > 0) reload() }
 
-    val categories = recipes.map { it.Category.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+    val categories = recipeCategories(recipes)
     fun inCategory(r: Recipe, c: String?) =
-        (c == null || r.Category.trim() == c) &&
+        (c == null || sameCategory(r.Category, c)) &&
             (search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients).any { it.contains(search, true) })
     val filtered = recipes.filter { inCategory(it, category) }
 

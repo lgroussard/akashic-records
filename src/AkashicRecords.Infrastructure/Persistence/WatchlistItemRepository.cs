@@ -35,7 +35,7 @@ public sealed class WatchlistItemRepository
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT Id, Title, Category, Priority, CoverImagePath, AddedAt FROM WatchlistItem ORDER BY Priority DESC, Title;";
-        return ReadAll(command);
+        return ReadAll(command).OrderByDescending(w => w.Priority).ThenBy(w => w.Title, FrenchOrder.Comparer).ToList();
     }
 
     public IReadOnlyList<WatchlistItem> GetByCategory(WatchlistCategory category)
@@ -44,7 +44,7 @@ public sealed class WatchlistItemRepository
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT Id, Title, Category, Priority, CoverImagePath, AddedAt FROM WatchlistItem WHERE Category = $category ORDER BY Priority DESC, Title;";
         command.Parameters.AddWithValue("$category", (int)category);
-        return ReadAll(command);
+        return ReadAll(command).OrderByDescending(w => w.Priority).ThenBy(w => w.Title, FrenchOrder.Comparer).ToList();
     }
 
     public void UpdateTitle(int id, string title)

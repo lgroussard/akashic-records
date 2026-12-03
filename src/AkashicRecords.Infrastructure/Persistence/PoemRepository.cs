@@ -38,7 +38,7 @@ public sealed class PoemRepository
         {
             results.Add(ReadPoem(reader));
         }
-        return results;
+        return results.OrderBy(p => p.Title, FrenchOrder.Comparer).ToList();
     }
 
     public Poem? GetById(int id) => GetAll().FirstOrDefault(p => p.Id == id);

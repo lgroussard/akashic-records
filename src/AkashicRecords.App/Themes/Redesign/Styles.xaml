@@ -415,7 +415,7 @@
                                 </ToggleButton>
                                 <Grid>
                                     <DatePickerTextBox x:Name="PART_TextBox" Foreground="{TemplateBinding Foreground}" Background="Transparent"
-                                                       BorderThickness="0" Padding="10,7" CaretBrush="{DynamicResource Rd.Ink}" VerticalAlignment="Center">
+                                                       BorderThickness="0" Padding="10,0" CaretBrush="{DynamicResource Rd.Ink}" VerticalAlignment="Center">
                                         <DatePickerTextBox.Template>
                                             <ControlTemplate TargetType="DatePickerTextBox">
                                                 <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>

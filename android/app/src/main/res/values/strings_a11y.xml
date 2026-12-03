@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app speaks French whatever the phone's language: the descriptions Compose and Material give their own
+     controls (read aloud by TalkBack, shown by accessibility tools) are given in French here, instead of their English
+     defaults on a phone set to English (« Close sheet », « Drag handle »). Same names as in the libraries. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="PrivateResource,UnusedResources">
+    <!-- androidx.compose.ui -->
+    <string name="close_sheet">Fermer le panneau</string>
+    <string name="close_drawer">Fermer le menu</string>
+    <string name="navigation_menu">Menu</string>
+    <string name="dropdown_menu">Menu déroulant</string>
+    <string name="default_error_message">Saisie non valide</string>
+    <string name="in_progress">En cours</string>
+    <string name="indeterminate">Partiellement coché</string>
+    <string name="not_selected">Non sélectionné</string>
+    <string name="selected">Sélectionné</string>
+    <string name="state_empty">Vide</string>
+    <string name="state_off">Désactivé</string>
+    <string name="state_on">Activé</string>
+    <string name="switch_role">Interrupteur</string>
+    <string name="tab">Onglet</string>
+    <!-- androidx.compose.material3 -->
+    <string name="m3c_bottom_sheet_collapse_description">Réduire le panneau</string>
+    <string name="m3c_bottom_sheet_dismiss_description">Fermer le panneau</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">Poignée du panneau</string>
+    <string name="m3c_bottom_sheet_expand_description">Agrandir le panneau</string>
+    <string name="m3c_bottom_sheet_pane_title">Panneau</string>
+    <string name="m3c_dialog">Boîte de dialogue</string>
+    <string name="m3c_dropdown_menu_collapsed">Replié</string>
+    <string name="m3c_dropdown_menu_expanded">Déplié</string>
+    <string name="m3c_dropdown_menu_toggle">Ouvrir ou fermer le menu</string>
+    <string name="m3c_snackbar_dismiss">Fermer</string>
+    <string name="m3c_tooltip_long_press_label">Afficher l\'info-bulle</string>
+    <string name="m3c_tooltip_pane_description">Info-bulle</string>
+</resources>

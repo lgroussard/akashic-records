@@ -188,6 +188,8 @@ public sealed class SlotIntake
             {
                 row["ImagePath"] = stored;
                 row["AlbumId"] = row["AlbumId"] is long albumId ? SlotAlbum(normal, slot, tx, albumId) : null;
+                // The picture it came from is a row of the default root: its id means nothing in the slot.
+                if (row.ContainsKey("VersionOfId")) row["VersionOfId"] = null;
                 var newId = Insert(slot, tx, "Photo", row);
                 CopyObservations(normal, slot, tx, "Photo", id, newId);
                 tx.Commit();

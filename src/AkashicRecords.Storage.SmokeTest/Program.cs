@@ -22,6 +22,14 @@ var baseDir = AppPaths.Base;
 var marker = "plaintext-marker-" + Guid.NewGuid().ToString("N");
 var markerBytes = Encoding.UTF8.GetBytes(marker);
 
+// ---- Stored dates read back as written (a journal day written at midnight +01:00 stays that day in any zone) ----
+{
+    var day = StoredDate.AsWritten("2026-12-03T00:00:00.0000000-11:00"); // far from any zone this runs in
+    Check(day.Date == new DateTime(2026, 12, 3) && day.Hour == 0 && day.Kind == DateTimeKind.Local, "stored date with an offset: the day and hour as written");
+    Check(StoredDate.AsWritten("2026-12-03T00:00:00").ToString("O") == "2026-12-03T00:00:00.0000000", "stored date without an offset (phone): unchanged, written back the same");
+    Check(StoredDate.AsWritten("2026-12-03T23:30:00Z") is { Day: 3, Hour: 23, Kind: DateTimeKind.Utc }, "stored UTC date: as written");
+}
+
 // ---- Windows Recycle Bin records ($I) and restore / delete, on a made-up bin folder (never the real one) ----
 {
     var at = new DateTime(2026, 11, 20, 14, 30, 5, DateTimeKind.Local);
@@ -227,7 +235,7 @@ using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSour
     Run(n, $"""
         CREATE TABLE PhotoAlbum (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL);
         CREATE TABLE Photo (Id INTEGER PRIMARY KEY AUTOINCREMENT, ImagePath TEXT NOT NULL, Title TEXT NOT NULL DEFAULT '', Description TEXT NOT NULL DEFAULT '',
-            TakenDate TEXT, Tags TEXT NOT NULL DEFAULT '', IsFavorite INTEGER NOT NULL DEFAULT 0, AlbumId INTEGER, ImportedAt TEXT NOT NULL);
+            TakenDate TEXT, Tags TEXT NOT NULL DEFAULT '', IsFavorite INTEGER NOT NULL DEFAULT 0, AlbumId INTEGER, ImportedAt TEXT NOT NULL, VersionOfId INTEGER);
         CREATE TABLE Observation (Id INTEGER PRIMARY KEY AUTOINCREMENT, ArtworkId INTEGER NOT NULL DEFAULT 0, Subject TEXT NOT NULL, Content TEXT NOT NULL,
             CreatedAt TEXT NOT NULL, OwnerKind TEXT NOT NULL DEFAULT 'Artwork', OwnerId INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE Reference (Id INTEGER PRIMARY KEY AUTOINCREMENT, ObservationId INTEGER NOT NULL, ProjectId INTEGER NOT NULL);
@@ -240,8 +248,8 @@ using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSour
         CREATE TABLE sync_file (Id INTEGER PRIMARY KEY AUTOINCREMENT, Path TEXT NOT NULL UNIQUE, Hash TEXT NOT NULL, Size INTEGER NOT NULL);
         CREATE TABLE sync_file_local (path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL, hash TEXT NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0);
         INSERT INTO PhotoAlbum (Name, CreatedAt) VALUES ('Été', '2026-01-01T00:00:00');
-        INSERT INTO Photo (ImagePath, Title, Description, TakenDate, Tags, IsFavorite, AlbumId, ImportedAt)
-            VALUES ('media\archive\a.jpg.edit-1a2b3c4d.jpg', 'Plage {marker}', 'desc', '2026-07-14T10:00:00', 'mer', 1, 1, '2026-07-15T00:00:00');
+        INSERT INTO Photo (ImagePath, Title, Description, TakenDate, Tags, IsFavorite, AlbumId, ImportedAt, VersionOfId)
+            VALUES ('media\archive\a.jpg.edit-1a2b3c4d.jpg', 'Plage {marker}', 'desc', '2026-07-14T10:00:00', 'mer', 1, 1, '2026-07-15T00:00:00', 2);
         INSERT INTO Photo (ImagePath, Title, ImportedAt) VALUES ('media\archive\k.jpg', 'Autre', '2026-07-16T00:00:00');
         INSERT INTO Observation (Subject, Content, CreatedAt, OwnerKind, OwnerId) VALUES ('Lumière', 'note {marker}', '2026-07-15', 'Photo', 1);
         INSERT INTO Observation (Subject, Content, CreatedAt, OwnerKind, OwnerId) VALUES ('Autre', 'reste', '2026-07-16', 'Photo', 2);
@@ -295,6 +303,8 @@ using (var c = new SqliteConnectionFactory().CreateOpenConnection())
         "intake: the picture shown (the edit) is in the slot, keyed and readable");
     Check(Scalar(c, $"SELECT COUNT(*) FROM Observation WHERE OwnerKind = 'Photo' AND OwnerId = {slotId} AND Content = 'note {marker}'") is 1L,
         "intake: its observation came along");
+    Check(Scalar(c, $"SELECT COUNT(*) FROM Photo WHERE Id = {slotId} AND VersionOfId IS NULL") is 1L,
+        "intake: its link to the picture it came from (a default-root id) is not carried into the slot");
 }
 using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = normalDb, Pooling = false }.ToString()))
 {
@@ -363,6 +373,9 @@ try
     var paired = await SyncSettings.PairAsync(new SyncSettings(), hubUrl, hubStore.CreatePairCode(10), "smoke");
     using var cache = new CacheClient(hubUrl, paired.Token, key.CacheKeys, "smoke");
     SlotObjects.Configure(cache);
+    // Files this test means as finished are dated a minute back by hand; anything newer is "still being written",
+    // however slow the run (the product waits 2 s, which a slow machine can exceed between two steps here).
+    SlotObjects.SettleTime = TimeSpan.FromSeconds(30);
     byte[] Preview(byte[] picture) => Encoding.UTF8.GetBytes("preview of " + picture.Length);
     SlotObjects.MakeThumbnail = Preview;
 
@@ -624,6 +637,7 @@ try
     Check(refused && AppPaths.SlotExists(key) && Directory.EnumerateFiles(slotFolder, "*", SearchOption.AllDirectories).Count() > 1,
         "destroy: hub unreachable -> refused, nothing deleted here");
     SlotObjects.Configure(null);
+    SlotObjects.SettleTime = TimeSpan.FromSeconds(2);
 }
 finally
 {

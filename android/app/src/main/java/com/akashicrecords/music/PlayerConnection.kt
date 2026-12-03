@@ -102,6 +102,16 @@ class PlayerConnection(context: Context) {
     }
 
     // Replaces the queue with [tracks] and starts at [startIndex] (desktop PlayQueue).
+    /** Plays [list] from [index], leaving out the tracks this phone cannot play now (on the server, which cannot be
+     * reached): the one touched is the one that plays (the index used to count the left-out tracks too, so another
+     * track started), and touching one that cannot play says so instead of doing nothing. */
+    fun playFrom(context: Context, library: MusicLibrary, list: List<MusicTrack>, index: Int) {
+        val touched = list.getOrNull(index)
+        if (touched != null && library.uriFor(touched) == null) return notOnPhone(context)
+        val items = list.mapIndexedNotNull { i, t -> library.uriFor(t)?.let { Triple(i, t, it) } }
+        playQueue(items.map { it.second to it.third }, items.indexOfFirst { it.first == index }.coerceAtLeast(0))
+    }
+
     fun playQueue(tracks: List<Pair<MusicTrack, android.net.Uri>>, startIndex: Int) {
         val c = controller ?: return
         if (tracks.isEmpty()) return
@@ -175,4 +185,22 @@ fun rememberPlayerConnection(): PlayerConnection {
         }
     }
     return connection
+}
+
+/** Said when a track is only on the server and the server cannot be reached (no network, away from home). */
+const val NOT_ON_PHONE = "Morceau pas sur ce téléphone (hors ligne)"
+
+/** Said when the server was reached but does not hold the track's file. */
+const val NOT_ON_SERVER = "Morceau ni sur ce téléphone ni sur le serveur"
+
+@Volatile private var lastNotOnPhone = 0L
+
+fun notOnPhone(context: Context, text: String = NOT_ON_PHONE) {
+    // Once for a run of such tracks (the queue skipping several in a row), not a pile of messages.
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (now - lastNotOnPhone < 4_000) return
+    lastNotOnPhone = now
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+        android.widget.Toast.makeText(context.applicationContext, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
 }

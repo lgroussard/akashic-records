@@ -36,22 +36,18 @@ public partial class SettingsView : Window
         }
         if (_keyEntry is not null) return;
 
-        var box = new PasswordBox
-        {
-            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2A, 0x2A, 0x45)),
-            Foreground = System.Windows.Media.Brushes.White,
-            BorderThickness = new Thickness(1),
-            BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x55, 0x3B, 0x82, 0xF6)),
-            Padding = new Thickness(8, 6, 8, 6),
-        };
+        var box = new PasswordBox { BorderThickness = new Thickness(1), Padding = new Thickness(8, 6, 8, 6) };
+        box.SetResourceReference(BackgroundProperty, "SetFieldBg");
+        box.SetResourceReference(ForegroundProperty, "SetText");
+        box.SetResourceReference(BorderBrushProperty, "SetFieldLine");
         var hint = new TextBlock
         {
             Text = "…",
-            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x77, 0x77, 0x77)),
             Margin = new Thickness(10, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
         };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "SetHint");
         box.PasswordChanged += (_, _) => hint.Visibility = box.Password.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         box.KeyDown += async (_, e) =>
         {
@@ -112,19 +108,31 @@ public partial class SettingsView : Window
         InitializeComponent();
         _config = config;
         _configService = configService;
+        // Nouveau: the panel's keys (Window.Resources, classic values) take the Organisation tokens, light or dark.
+        _styler = new Themes.SectionStyler(StyleRoot, Themes.RedesignTheme.Section.Organisation, config,
+            ("SetPanelBg", "Rd.Page"), ("SetPanelLine", "Rd.Line"), ("SetHeading", "Rd.Ink"), ("SetSection", "Rd.AccentText"),
+            ("SetHelp", "Rd.InkMuted"), ("SetText", "Rd.Ink"), ("SetBody", "Rd.InkSoft"), ("SetFieldBg", "Rd.Field"),
+            ("SetFieldLine", "Rd.FieldLine"), ("SetStatus", "Rd.AccentText"), ("SetClose", "Rd.InkMuted"),
+            ("SetWarn", "Rd.Org.Danger"), ("SetOk", "Rd.AccentText"), ("SetError", "Rd.Org.Danger"),
+            ("SetPending", "Rd.InkSoft"), ("SetHint", "Rd.InkFaint"));
+        ApplyAppStyle();
+        Themes.RedesignTheme.SystemThemeChanged += ApplyAppStyle;
 
         // Pre-fill with whatever is already saved, so reopening settings doesn't wipe the fields.
         TmdbKeyInput.Text = _config.TmdbApiKey ?? string.Empty;
         PinterestKeyInput.Text = _config.PinterestToken ?? string.Empty;
         MusicSaveWidgetInput.IsChecked = _config.ShowMusicSaveWidget;
-        if (_config.AppStyle == AppConfig.ClassicAppStyle) AppStyleClassicInput.IsChecked = true;
+        _initialising = true;
+        // Through RedesignTheme so a capture's forced style/theme shows checked (same as the config otherwise).
+        if (!Themes.RedesignTheme.IsNew(_config)) AppStyleClassicInput.IsChecked = true;
         else AppStyleNewInput.IsChecked = true;
-        (_config.AppTheme switch
+        ((App.ThemeOverride ?? _config.AppTheme) switch
         {
             AppConfig.LightAppTheme => AppThemeLightInput,
             AppConfig.DarkAppTheme => AppThemeDarkInput,
             _ => AppThemeSystemInput,
         }).IsChecked = true;
+        _initialising = false;
         _toggleDebounce.Burst += OnModuleToggleBurst;
         IsVisibleChanged += (_, _) => { if (!IsVisible) CloseKeyEntry(); };
         BuildModulesPanel();
@@ -161,13 +169,12 @@ public partial class SettingsView : Window
     {
         var sync = Sync.SyncService.Instance;
         SyncStatusText.Text = sync.StatusText;
-        SyncStatusText.Foreground = sync.LastError is null
-            ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xCC, 0xCC, 0xCC))
-            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xB0, 0x7F));
+        SyncStatusText.SetResourceReference(TextBlock.ForegroundProperty, sync.LastError is null ? "SetBody" : "SetWarn");
         var paired = sync.Settings.IsPaired;
-        SyncPairButton.Content = paired ? "Appairer à nouveau" : "Appairer";
+        SyncPairButton.Content = paired ? "Relier à nouveau" : "Relier";
         SyncNowButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
         SyncUnpairButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
+        SyncResetButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
         RefreshSetAside();
     }
 
@@ -178,31 +185,36 @@ public partial class SettingsView : Window
         SyncAsidePanel.Children.Clear();
         foreach (var c in Sync.SyncService.Instance.SetAside().Take(20))
         {
-            var kind = c.EntityType switch { "Recipe" => "Recette", "JournalEntry" => "Journal", _ => c.EntityType };
+            var kind = global::AkashicRecords.Sync.AkashicCatalog.FrenchName(c.EntityType);
             var field = c.Field switch
             {
                 "Text" => "texte", "Title" => "titre", "Notes" => "notes", "Ingredients" => "ingrédients",
                 "Instructions" => "étapes", "Tags" => "étiquettes", "Category" => "catégorie", "Servings" => "portions",
+                "Name" => "nom", "Description" => "description", "Content" => "contenu",
                 _ => c.Field,
             };
             var label = c.Label.Length > 10 && c.Label[4] == '-' && c.Label[7] == '-' ? c.Label[..10] : c.Label; // a journal day
+            // A row without a title is labelled by its type (« QuickNote »): the French name alone then.
+            var what = string.IsNullOrWhiteSpace(label) || label == c.EntityType ? kind : $"{kind} « {label} »";
             var card = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-            card.Children.Add(new TextBlock
+            var heading = new TextBlock
             {
-                Text = $"{kind} « {label} », {field} : version d'un autre appareil non retenue ({c.CreatedAt})",
-                Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xB0, 0x7F)),
+                // lost_device says whose text was not kept: this device's ("cet appareil") or another one's.
+                Text = c.LostDevice == "cet appareil"
+                    ? $"{what}, {field} : ta version (cet appareil) n'a pas été retenue ({c.CreatedAt})"
+                    : $"{what}, {field} : version d'un autre appareil non retenue ({c.CreatedAt})",
                 FontSize = 12, TextWrapping = TextWrapping.Wrap,
-            });
+            };
+            heading.SetResourceReference(TextBlock.ForegroundProperty, "SetWarn");
+            card.Children.Add(heading);
             card.Children.Add(new TextBox
             {
                 Text = c.LostValue ?? string.Empty, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
                 MaxHeight = 110, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 4, 0, 4),
-                Padding = new Thickness(8, 6, 8, 6), FontSize = 12, BorderThickness = new Thickness(1),
-                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2A, 0x2A, 0x45)),
-                Foreground = System.Windows.Media.Brushes.White,
-                BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x55, 0x3B, 0x82, 0xF6)),
+                FontSize = 12, Style = (Style)FindResource("SetField"),
             });
-            var dismiss = new Button { Content = "Lu, effacer", Style = (Style)FindResource("MiniButtonStyle"), HorizontalAlignment = HorizontalAlignment.Left };
+            var dismiss = new Button { Content = "Lu, effacer", HorizontalAlignment = HorizontalAlignment.Left };
+            dismiss.SetResourceReference(StyleProperty, "MiniButtonStyle");
             var id = c.Id;
             dismiss.Click += (_, _) => Sync.SyncService.Instance.Dismiss(id);
             card.Children.Add(dismiss);
@@ -216,12 +228,12 @@ public partial class SettingsView : Window
         var code = SyncCodeInput.Text.Trim();
         if (url.Length == 0 || code.Length == 0)
         {
-            SyncStatusText.Text = "Il faut l'adresse du hub (par exemple http://192.168.1.200:5199) et le code affiché par le hub.";
+            SyncStatusText.Text = "Il faut l'adresse du serveur (par exemple http://192.168.1.200:5199) et le code affiché par le serveur.";
             return;
         }
 
         SyncPairButton.IsEnabled = false;
-        SyncStatusText.Text = "Appairage en cours…";
+        SyncStatusText.Text = "Liaison en cours…";
         try
         {
             await Sync.SyncService.Instance.PairAsync(url, code);
@@ -230,7 +242,7 @@ public partial class SettingsView : Window
         }
         catch (Exception ex)
         {
-            SyncStatusText.Text = "Appairage impossible : " + ex.Message;
+            SyncStatusText.Text = "Liaison impossible : " + ex.Message;
         }
         finally
         {
@@ -255,7 +267,28 @@ public partial class SettingsView : Window
 
     public void ScrollToSyncForScreenshot() => SyncUnpairButton.BringIntoView();
 
+    public void ScrollToStyleForScreenshot() => SyncBlock.BringIntoView();
+
     private void SyncUnpairButton_OnClick(object sender, RoutedEventArgs e) => Sync.SyncService.Instance.Unpair();
+
+    private async void SyncResetButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var ok = MessageBox.Show(
+            "À faire si le serveur est nouveau, a été remis à zéro ou restauré depuis une ancienne sauvegarde " +
+            "(la synchro dit alors « le serveur est en retard »).\n\n" +
+            "Cet ordinateur relit tout ce que le serveur contient, puis lui renvoie tout ce qu'il a. " +
+            "Rien n'est supprimé, ni ici ni sur le serveur. Si un même texte a changé des deux côtés, la version écartée reste lisible ici.",
+            "Réinitialiser la synchro", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        if (!ok) return;
+        SyncResetButton.IsEnabled = false;
+        SyncStatusText.Text = "Synchronisation…";
+        try { await Sync.SyncService.Instance.ResetSyncAsync(); }
+        finally
+        {
+            SyncResetButton.IsEnabled = true;
+            RefreshSyncStatus();
+        }
+    }
 
     // Raised after a module is switched on/off (already saved), so MainWindow re-lays out the header.
     public event Action? ModulesChanged;
@@ -284,12 +317,13 @@ public partial class SettingsView : Window
         var box = new CheckBox
         {
             Content = module.Label,
-            Foreground = System.Windows.Media.Brushes.White,
             FontSize = 13,
             Margin = new Thickness(0, 3, rightMargin, 3),
             // The box shows this entry's own switch; a section left on with every sub-tab off is hidden all the same.
             IsChecked = !_config.DisabledModules.Contains(module.Key),
         };
+        box.SetResourceReference(ForegroundProperty, "SetText");
+        box.SetResourceReference(ForegroundProperty, "SetText");
         RoutedEventHandler changed = (_, _) =>
         {
             _config.SetEnabled(module.Key, box.IsChecked == true);
@@ -307,24 +341,37 @@ public partial class SettingsView : Window
 
     private void AppStyleInput_OnChecked(object sender, RoutedEventArgs e)
     {
-        if (_config is null) return; // during InitializeComponent
+        if (_config is null || _initialising) return; // during InitializeComponent / the constructor
         var style = AppStyleClassicInput.IsChecked == true ? AppConfig.ClassicAppStyle : "Nouveau";
         if (_config.AppStyle == style) return;
         _config.AppStyle = style;
         _configService.Save(_config);
+        ApplyAppStyle();
         AppStyleChanged?.Invoke();
+    }
+
+    private readonly Themes.SectionStyler _styler;
+    private bool _initialising;
+
+    // The panel follows « Style de l'app » and « Thème » like the sections; « Thème » is greyed in Classique.
+    private void ApplyAppStyle()
+    {
+        _styler.Apply();
+        ThemeBlock.IsEnabled = _styler.IsNew;
+        ThemeBlock.Opacity = _styler.IsNew ? 1 : 0.5;
     }
 
     /// <summary>« Thème » changed: same live restyle as the style (the event is shared).</summary>
     private void AppThemeInput_OnChecked(object sender, RoutedEventArgs e)
     {
-        if (_config is null) return; // during InitializeComponent
+        if (_config is null || _initialising) return; // during InitializeComponent / the constructor
         var theme = AppThemeLightInput.IsChecked == true ? AppConfig.LightAppTheme
             : AppThemeDarkInput.IsChecked == true ? AppConfig.DarkAppTheme
             : AppConfig.SystemAppTheme;
         if (_config.AppTheme == theme) return;
         _config.AppTheme = theme;
         _configService.Save(_config);
+        ApplyAppStyle();
         AppStyleChanged?.Invoke();
     }
 
@@ -343,7 +390,7 @@ public partial class SettingsView : Window
         _config.PinterestToken = PinterestKeyInput.Text.Trim();
         _configService.Save(_config);
         StatusText.Text = "Enregistré. Films/animation/séries/anime : TMDB (si une clé est mise). Jeux vidéo : Steam (aucune clé). Livres : OpenLibrary/Wikipédia. Images artistiques : Pinterest (si jeton), sinon Wikipédia.";
-        StatusText.Foreground = System.Windows.Media.Brushes.ForestGreen;
+        StatusText.SetResourceReference(TextBlock.ForegroundProperty, "SetOk");
     }
 
     private async void TestTmdbButton_OnClick(object sender, RoutedEventArgs e)
@@ -351,14 +398,14 @@ public partial class SettingsView : Window
         var key = TmdbKeyInput.Text.Trim();
         if (key.Length == 0)
         {
-            TmdbStatusText.Text = "TMDB : entrez d'abord une clé.";
-            TmdbStatusText.Foreground = System.Windows.Media.Brushes.OrangeRed;
+            TmdbStatusText.Text = "TMDB : entre d'abord une clé.";
+            TmdbStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SetError");
             return;
         }
 
         TestTmdbButton.IsEnabled = false;
         TmdbStatusText.Text = "TMDB : test en cours…";
-        TmdbStatusText.Foreground = System.Windows.Media.Brushes.LightGoldenrodYellow;
+        TmdbStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SetPending");
         try
         {
             // Tests the TMDB path in isolation (no Wikipedia fallback) with a real download,
@@ -376,7 +423,7 @@ public partial class SettingsView : Window
     {
         TestSpotifyButton.IsEnabled = false;
         SpotifyStatusText.Text = "Spotify : test en cours…";
-        SpotifyStatusText.Foreground = System.Windows.Media.Brushes.LightGoldenrodYellow;
+        SpotifyStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SetPending");
         try
         {
             // Tests the keyless recommendation chain (iTunes + MusicBrainz), so a green state
@@ -386,15 +433,15 @@ public partial class SettingsView : Window
             {
                 case "ok":
                     SpotifyStatusText.Text = "Pistes similaires : OK — pistes reçues, les sources répondent.";
-                    SpotifyStatusText.Foreground = System.Windows.Media.Brushes.ForestGreen;
+                    SpotifyStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SetOk");
                     break;
                 case "no-result":
                     SpotifyStatusText.Text = "Pistes similaires : AUCUNE piste trouvée pour le titre d'essai.";
-                    SpotifyStatusText.Foreground = System.Windows.Media.Brushes.OrangeRed;
+                    SpotifyStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SetError");
                     break;
                 default:
                     SpotifyStatusText.Text = $"Pistes similaires : {status}";
-                    SpotifyStatusText.Foreground = System.Windows.Media.Brushes.OrangeRed;
+                    SpotifyStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SetError");
                     break;
             }
         }
@@ -409,14 +456,14 @@ public partial class SettingsView : Window
         var key = PinterestKeyInput.Text.Trim();
         if (key.Length == 0)
         {
-            PinterestStatusText.Text = "Pinterest : entrez d'abord un jeton.";
-            PinterestStatusText.Foreground = System.Windows.Media.Brushes.OrangeRed;
+            PinterestStatusText.Text = "Pinterest : entre d'abord un jeton.";
+            PinterestStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SetError");
             return;
         }
 
         TestPinterestButton.IsEnabled = false;
         PinterestStatusText.Text = "Pinterest : test en cours…";
-        PinterestStatusText.Foreground = System.Windows.Media.Brushes.LightGoldenrodYellow;
+        PinterestStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SetPending");
         try
         {
             // Tests the v5 search chain with the typed token (not only the saved one).
@@ -437,15 +484,15 @@ public partial class SettingsView : Window
         {
             case "ok":
                 target.Text = $"{api} : OK — une couverture réelle a été téléchargée, la clé fonctionne.";
-                target.Foreground = System.Windows.Media.Brushes.ForestGreen;
+                target.SetResourceReference(TextBlock.ForegroundProperty, "SetOk");
                 break;
             case "no-result":
                 target.Text = $"{api} : clé acceptée mais AUCUNE couverture trouvée pour le titre d'essai.";
-                target.Foreground = System.Windows.Media.Brushes.OrangeRed;
+                target.SetResourceReference(TextBlock.ForegroundProperty, "SetError");
                 break;
             default:
                 target.Text = $"{api} : {status}";
-                target.Foreground = System.Windows.Media.Brushes.OrangeRed;
+                target.SetResourceReference(TextBlock.ForegroundProperty, "SetError");
                 break;
         }
     }

@@ -157,7 +157,7 @@ object SlotObjects {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return null
             val source = RangeSource(size, { offset, length ->
                 try {
-                    c.getRange(name, offset, length) ?: throw java.io.FileNotFoundException("Fichier absent du hub.")
+                    c.getRange(name, offset, length) ?: throw java.io.FileNotFoundException("Fichier absent du serveur.")
                 } catch (e: HubException) {
                     offlineUntil = System.currentTimeMillis() + OFFLINE_PAUSE_MS
                     throw java.io.IOException(e.message, e)
@@ -187,10 +187,10 @@ object SlotObjects {
         val c = client
         if (name != null && size != null && size > RANGED_FROM && c != null) {
             val ok = try { c.download(name, to) } catch (e: HubException) { false }
-            if (!ok) throw java.io.FileNotFoundException("Fichier indisponible (hub injoignable).")
+            if (!ok) throw java.io.FileNotFoundException("Fichier indisponible (serveur injoignable).")
             return
         }
-        val bytes = name?.let { fetch(it) } ?: throw java.io.FileNotFoundException("Fichier indisponible (hub injoignable).")
+        val bytes = name?.let { fetch(it) } ?: throw java.io.FileNotFoundException("Fichier indisponible (serveur injoignable).")
         to.writeBytes(bytes)
     }
 
@@ -308,7 +308,7 @@ object SlotObjects {
             if (bytes != null) c.put(name, bytes, relative) else c.putFile(name, file, hash, relative)
             val held = c.head(name)
             if (held == null || held.first != size || held.second != hash)
-                throw HubException("Le hub ne garde pas ce qui lui a été envoyé : la copie locale reste.")
+                throw HubException("Le serveur ne garde pas ce qui lui a été envoyé : la copie locale reste.")
             val db = db()
             db.beginTransaction()
             try {

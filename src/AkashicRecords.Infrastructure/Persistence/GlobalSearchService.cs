@@ -4,7 +4,7 @@ namespace AkashicRecords.Infrastructure.Persistence;
 
 /// <summary>
 /// Cross-section global search (spec §48/§51). Queries every content repository via its GetAll-style
-/// method and filters in memory (case-insensitive Contains) - fine at personal scale, no indexing needed.
+/// method and filters in memory (case- and accent-insensitive Contains, see TextFold) - fine at personal scale, no indexing needed.
 /// Results are ranked title-exact &gt; title-prefix &gt; title-contains &gt; body-contains and capped.
 /// </summary>
 public sealed class GlobalSearchService
@@ -21,6 +21,10 @@ public sealed class GlobalSearchService
     private readonly MusicTrackRepository _musicTrackRepository;
     private readonly BudgetTransactionRepository _budgetTxRepository;
     private readonly RefImageRepository _refImageRepository;
+    private readonly QuickNoteRepository _quickNoteRepository;
+    private readonly CalendarEventRepository _calendarEventRepository;
+    private readonly BirthdayRepository _birthdayRepository;
+    private readonly WatchlistItemRepository _watchlistRepository;
 
     public GlobalSearchService(SqliteConnectionFactory connectionFactory)
     {
@@ -36,11 +40,18 @@ public sealed class GlobalSearchService
         _musicTrackRepository = new MusicTrackRepository(connectionFactory);
         _budgetTxRepository = new BudgetTransactionRepository(connectionFactory);
         _refImageRepository = new RefImageRepository(connectionFactory);
+        _quickNoteRepository = new QuickNoteRepository(connectionFactory);
+        _calendarEventRepository = new CalendarEventRepository(connectionFactory);
+        _birthdayRepository = new BirthdayRepository(connectionFactory);
+        _watchlistRepository = new WatchlistItemRepository(connectionFactory);
     }
+
+    private static readonly System.Globalization.CultureInfo French = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
 
     public IReadOnlyList<SearchResult> Search(string query, int maxResults = 60)
     {
-        var q = query?.Trim().ToLowerInvariant() ?? string.Empty;
+        // Folded once (lowercase, no accents): "creme" finds "Crème brûlée", "CRÈME" too.
+        var q = TextFold.Fold(query?.Trim());
         if (q.Length == 0) return Array.Empty<SearchResult>();
 
         var scored = new List<(int Rank, SearchResult Result)>();
@@ -59,6 +70,14 @@ public sealed class GlobalSearchService
                     SearchResultKind.Artwork, "Collections", art.Title, Snippet(q, art.Title),
                     art.Id, null, (int)art.Category));
             }
+        }
+
+        // The "À voir" list (Collections tab of its own, not an ArtworkCategory: Category stays null).
+        foreach (var item in _watchlistRepository.GetAll())
+        {
+            Add(Rank(q, item.Title), () => new SearchResult(
+                SearchResultKind.WatchlistItem, "Collections", item.Title, Snippet(q, item.Title),
+                item.Id, null, null));
         }
 
         // Observations on any kind of item; a hit opens the item that owns the observation.
@@ -86,7 +105,8 @@ public sealed class GlobalSearchService
 
         foreach (var entry in _journalEntryRepository.GetAll())
         {
-            var title = entry.Title.Length > 0 ? entry.Title : entry.EntryDate.ToString("yyyy-MM-dd");
+            // An untitled page is named by its day, the way the journal itself shows it: « 29 mars 2026 ».
+            var title = entry.Title.Length > 0 ? entry.Title : entry.EntryDate.ToString("d MMMM yyyy", French);
             Add(Rank(q, entry.Title, entry.Text, entry.Tags), () => new SearchResult(
                 SearchResultKind.JournalEntry, "Journaux", title, Snippet(q, entry.Title, entry.Text, entry.Tags),
                 entry.Id, null, null));
@@ -105,6 +125,31 @@ public sealed class GlobalSearchService
             Add(Rank(q, poem.Title, poem.Text, poem.Tags), () => new SearchResult(
                 SearchResultKind.Poem, "Journaux", poem.Title, Snippet(q, poem.Title, poem.Text, poem.Tags),
                 poem.Id, null, null));
+        }
+
+        // --- Journaux: quick notes (named by their first line, checkbox marks left out) ---
+        foreach (var note in _quickNoteRepository.GetAll())
+        {
+            var title = NoteTitle(note.Text);
+            Add(Rank(q, title, note.Text), () => new SearchResult(
+                SearchResultKind.QuickNote, "Journaux", title.Length > 0 ? title : "(note vide)", Snippet(q, title, note.Text),
+                note.Id, null, null));
+        }
+
+        // --- Calendrier: events and birthdays ---
+        foreach (var calendarEvent in _calendarEventRepository.GetAll())
+        {
+            Add(Rank(q, calendarEvent.Title, calendarEvent.Location, calendarEvent.Notes), () => new SearchResult(
+                SearchResultKind.CalendarEvent, "Calendrier", calendarEvent.Title,
+                Snippet(q, calendarEvent.Title, calendarEvent.Location, calendarEvent.Notes),
+                calendarEvent.Id, null, null));
+        }
+
+        foreach (var birthday in _birthdayRepository.GetAll())
+        {
+            Add(Rank(q, birthday.Name, birthday.Notes), () => new SearchResult(
+                SearchResultKind.Birthday, "Calendrier", CalendarService.BirthdayTitle(birthday.Name),
+                Snippet(q, birthday.Name, birthday.Notes), birthday.Id, null, null));
         }
 
         // --- Archives: photos ---
@@ -160,7 +205,7 @@ public sealed class GlobalSearchService
     // 0 = title exact, 1 = title prefix, 2 = title contains, 3 = a body field contains; null = no match.
     private static int? Rank(string query, string? title, params string?[] body)
     {
-        var t = (title ?? string.Empty).ToLowerInvariant();
+        var t = TextFold.Fold(title);
         if (t.Length > 0)
         {
             if (t == query) return 0;
@@ -169,7 +214,7 @@ public sealed class GlobalSearchService
         }
         foreach (var field in body)
         {
-            if (!string.IsNullOrEmpty(field) && field.ToLowerInvariant().Contains(query, StringComparison.Ordinal))
+            if (!string.IsNullOrEmpty(field) && TextFold.Fold(field).Contains(query, StringComparison.Ordinal))
             {
                 return 3;
             }
@@ -177,28 +222,47 @@ public sealed class GlobalSearchService
         return null;
     }
 
-    // The matched field (title preferred), collapsed to one line and clipped to ~80 chars.
+    // The matched field (title preferred), collapsed to one line and clipped to ~80 chars around the match.
     private static string Snippet(string query, string? title, params string?[] body)
     {
         var t = title ?? string.Empty;
-        if (t.Length > 0 && t.ToLowerInvariant().Contains(query, StringComparison.Ordinal))
+        if (t.Length > 0 && TextFold.Fold(t).Contains(query, StringComparison.Ordinal))
         {
-            return Clip(t);
+            return Clip(t, query);
         }
         foreach (var field in body)
         {
-            if (!string.IsNullOrEmpty(field) && field.ToLowerInvariant().Contains(query, StringComparison.Ordinal))
+            if (!string.IsNullOrEmpty(field) && TextFold.Fold(field).Contains(query, StringComparison.Ordinal))
             {
-                return Clip(field);
+                return Clip(field, query);
             }
         }
-        return Clip(t);
+        return Clip(t, query);
     }
 
-    private static string Clip(string text)
+    private const int SnippetLength = 80;
+
+    // One line of ~80 chars. A long text is cut around the first match (centred on it, starting at a word when
+    // possible), with "…" on the side(s) cut away, so the words searched for are always in view.
+    private static string Clip(string text, string query)
     {
         var normalized = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        return normalized.Length <= 80 ? normalized : normalized[..80] + "…";
+        if (normalized.Length <= SnippetLength) return normalized;
+
+        var at = TextFold.IndexOf(normalized, query);
+        if (at < 0) return normalized[..SnippetLength] + "…";
+
+        var start = Math.Max(0, at - (SnippetLength - query.Length) / 2);
+        start = Math.Min(start, normalized.Length - SnippetLength);
+        if (start > 0)
+        {
+            // Begin at the next word rather than in the middle of one, if that still keeps the match in view.
+            var space = normalized.IndexOf(' ', start);
+            if (space >= 0 && space < at) start = space + 1;
+        }
+        var end = Math.Min(normalized.Length, start + SnippetLength);
+        var excerpt = normalized[start..end].Trim();
+        return (start > 0 ? "…" : string.Empty) + excerpt + (end < normalized.Length ? "…" : string.Empty);
     }
 
     /// <summary>
@@ -233,8 +297,31 @@ public sealed class GlobalSearchService
                 t => (null, $"{t.Label} · {t.Date:dd/MM/yyyy} · {t.Amount:0.00}")),
             SearchResultKind.RefImage => Pick(_refImageRepository.GetAll().FirstOrDefault(i => i.Id == primaryId),
                 i => (i.ImagePath, FirstText(i.Note, i.Author))),
+            SearchResultKind.QuickNote => Pick(_quickNoteRepository.GetAll().FirstOrDefault(n => n.Id == primaryId), n => (null, n.Text)),
+            SearchResultKind.CalendarEvent => Pick(_calendarEventRepository.GetById(primaryId),
+                e => (null, FirstText(string.Join(" · ", new[] { e.Date.ToString("d MMMM yyyy", French), e.Location }.Where(s => s.Length > 0)), e.Notes))),
+            SearchResultKind.Birthday => Pick(_birthdayRepository.GetAll().FirstOrDefault(b => b.Id == primaryId),
+                b => (null, FirstText(BirthdayDateText(b), b.Notes))),
+            SearchResultKind.WatchlistItem => Pick(_watchlistRepository.GetAll().FirstOrDefault(w => w.Id == primaryId), w => (w.CoverImagePath, null)),
             _ => null, // ArtisticProject carries nothing but a title — the chip shows the title alone.
         };
+    }
+
+    // « 8 décembre 1995 », or « 8 décembre » without a birth year (2000 is a leap year: 29 February fits).
+    private static string BirthdayDateText(Birthday birthday)
+    {
+        var month = Math.Clamp(birthday.Month, 1, 12);
+        var day = Math.Clamp(birthday.Day, 1, DateTime.DaysInMonth(2000, month));
+        var text = new DateTime(2000, month, day).ToString("d MMMM", French);
+        return birthday.BirthYear is int year ? $"{text} {year}" : text;
+    }
+
+    // A quick note's name: its first non-empty line, without a checklist's "[ ]" / "[x]" mark.
+    private static string NoteTitle(string text)
+    {
+        var first = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? string.Empty;
+        if (first.StartsWith("[ ]") || first.StartsWith("[x]", StringComparison.OrdinalIgnoreCase)) first = first[3..].TrimStart();
+        return first;
     }
 
     private static SearchPreview? Pick<T>(T? item, Func<T, (string? Image, string? Body)> project) where T : class

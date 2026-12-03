@@ -197,11 +197,11 @@ public partial class DownloaderWindow : Window
                 _folderRepo.Update(id, cur.Name, SanitizeSubfolderName(sub) is { Length: > 0 } s2 ? s2 : null);
                 RefreshQueue();
             };
-            var del = new Button { Content = "✕", Style = SmallButton(), ToolTip = "Suprimer la zone (les fiches retournent a Non classé)" };
+            var del = new Button { Content = "✕", Style = SmallButton(), ToolTip = "Supprimer la zone (les fiches retournent à Non classé)" };
             del.Click += (_, _) =>
             {
                 var current = _folders.First(f => f.Id == id);
-                if (MessageBox.Show($"Suprimer la zone « {current.Name} » ? Ses fiches retourneront a « Non classé ».",
+                if (MessageBox.Show($"Supprimer la zone « {current.Name} » ? Ses fiches retourneront à « Non classé ».",
                         "Zone", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 _folderRepo.Delete(id);
                 RefreshQueue();
@@ -405,34 +405,8 @@ public partial class DownloaderWindow : Window
     }
 
     // Small modal text prompt; returns null on cancel.
-    private string? PromptForText(string title, string label, string initial)
-    {
-        var window = new Window
-        {
-            Title = title, Width = 320, Height = 160, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this
-        };
-        var textBox = new TextBox { Text = initial, Margin = new Thickness(0, 0, 0, 8) };
-        var ok = new Button { Content = "OK", Width = 80, IsDefault = true };
-        ok.Click += (_, _) => window.DialogResult = true;
-        var cancel = new Button { Content = "Annuler", Width = 80, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
-        window.Content = new StackPanel
-        {
-            Margin = new Thickness(16),
-            Children =
-            {
-                new Emoji.Wpf.TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 6) },
-                textBox,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { ok, cancel }
-                }
-            }
-        };
-        textBox.Focus();
-        return window.ShowDialog() == true ? textBox.Text : null;
-    }
+    private string? PromptForText(string title, string label, string initial) =>
+        Views.ThemedDialog.AskText(this, null, title, label, initial);
 
     // --- Tool settings -------------------------------------------------------
 
@@ -478,8 +452,8 @@ public partial class DownloaderWindow : Window
         if (!HasTool())
         {
             MessageBox.Show(
-                "yt-dlp est introuvable. Lancez setup-tools.ps1 (à côté de l'application) pour l'installer, " +
-                "ou indiquez son chemin dans « Réglages de l'outil ».",
+                "yt-dlp est introuvable. Lance setup-tools.ps1 (à côté de l'application) pour l'installer, " +
+                "ou indique son chemin dans « Réglages de l'outil ».",
                 "Téléchargements", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }

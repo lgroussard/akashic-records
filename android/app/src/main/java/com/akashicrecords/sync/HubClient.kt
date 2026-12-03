@@ -9,6 +9,18 @@ import java.net.URL
 /** A failure worth showing to the user as it is (French, no stack trace). */
 class HubException(message: String, val status: Int? = null) : Exception(message)
 
+/** The hub could not be reached: a plain French message for the screen, the technical cause (« Failed to connect to
+ * /10.0.2.2:5299 », in English) in logcat only. */
+internal fun unreachable(e: Exception): HubException {
+    android.util.Log.w("Sync", "hub unreachable", e)
+    return HubException(UNREACHABLE)
+}
+
+const val UNREACHABLE = "Serveur injoignable."
+
+/** Said instead of [UNREACHABLE] when the phone has no network at all (airplane mode, no Wi-Fi nor data). */
+const val OFFLINE = "Hors ligne — la synchro reprendra à la reconnexion."
+
 /**
  * Talks to the sync hub over HTTP (same contract as the desktop's AkashicRecords.Sync.HubClient).
  * Blocking calls: always used from Dispatchers.IO.
@@ -38,7 +50,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
         val r = try {
             call("POST", "/auth/pair", body)
         } catch (e: HubException) {
-            if (e.status == 403) throw HubException("Code d'appairage refusé : faux, expiré ou déjà utilisé.", 403)
+            if (e.status == 403) throw HubException("Code de liaison refusé : faux, expiré ou déjà utilisé.", 403)
             throw e
         }
         return r.getString("device_id") to r.getString("token")
@@ -151,7 +163,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
         try {
             block()
         } catch (e: IOException) {
-            throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         }
 
     /** Does the hub already hold this content? */
@@ -161,8 +173,8 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
             when (val status = conn.responseCode) {
                 in 200..299 -> true
                 404 -> false
-                401 -> throw HubException("Le hub refuse ce jeton : appareil non appairé ou révoqué.", 401)
-                else -> throw HubException("Le hub a répondu $status.", status)
+                401 -> throw HubException("Le serveur refuse ce jeton : appareil non relié ou révoqué.", 401)
+                else -> throw HubException("Le serveur a répondu $status.", status)
             }
         } finally {
             conn.disconnect()
@@ -180,7 +192,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
             conn.setRequestProperty("Content-Type", "application/octet-stream")
             open().use { input -> conn.outputStream.use { input.copyTo(it) } }
             val status = conn.responseCode
-            if (status !in 200..299) throw HubException("Envoi d'un fichier refusé par le hub ($status).", status)
+            if (status !in 200..299) throw HubException("Envoi d'un fichier refusé par le serveur ($status).", status)
         } finally {
             conn.disconnect()
         }
@@ -193,7 +205,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
         try {
             val status = conn.responseCode
             if (status == 404) return@transfer false
-            if (status !in 200..299) throw HubException("Téléchargement d'un fichier refusé par le hub ($status).", status)
+            if (status !in 200..299) throw HubException("Téléchargement d'un fichier refusé par le serveur ($status).", status)
             target.parentFile?.mkdirs()
             val temp = java.io.File(target.path + ".part")
             try {
@@ -234,7 +246,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
         try {
             val status = conn.responseCode
             if (status == 404) return@transfer null
-            if (status !in 200..299) throw HubException("Le hub a répondu $status.", status)
+            if (status !in 200..299) throw HubException("Le serveur a répondu $status.", status)
             val length = conn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
             conn.inputStream.use { read(length, it) }
         } finally {
@@ -249,7 +261,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
         try {
             val status = conn.responseCode
             if (status == 404 || status == 415) return@transfer null
-            if (status !in 200..299) throw HubException("Le hub a répondu $status.", status)
+            if (status !in 200..299) throw HubException("Le serveur a répondu $status.", status)
             val bytes = conn.inputStream.use { it.readBytes() }
             if (!thumb) {
                 val actual = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -276,25 +288,25 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
                 }
             }
         } catch (e: IOException) {
-            throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } catch (e: IllegalArgumentException) {
-            throw HubException("Adresse du hub invalide.")
+            throw HubException("Adresse du serveur invalide.")
         }
 
         try {
             val status = try {
                 conn.responseCode
             } catch (e: IOException) {
-                throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+                throw unreachable(e)
             }
-            if (status == 401) throw HubException("Le hub refuse ce jeton : appareil non appairé ou révoqué.", 401)
+            if (status == 401) throw HubException("Le serveur refuse ce jeton : appareil non relié ou révoqué.", 401)
             val text = (if (status in 200..299) conn.inputStream else conn.errorStream)
                 ?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
-            if (status !in 200..299) throw HubException("Le hub a répondu $status : ${text.take(200)}", status)
+            if (status !in 200..299) throw HubException("Le serveur a répondu $status : ${text.take(200)}", status)
             return try {
                 JSONObject(text)
             } catch (e: org.json.JSONException) {
-                throw HubException("Réponse illisible du hub.")
+                throw HubException("Réponse illisible du serveur.")
             }
         } finally {
             conn.disconnect()

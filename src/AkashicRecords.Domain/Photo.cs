@@ -13,4 +13,8 @@ public sealed class Photo
     public bool IsFavorite { get; set; }
     public int? AlbumId { get; set; }
     public DateTime ImportedAt { get; set; }
+
+    /// <summary>The picture this one came from (a version kept as a photo of its own, or a ×4 copy), or null.
+    /// Deleting either never deletes the other: the link just goes empty.</summary>
+    public int? VersionOfId { get; set; }
 }

@@ -86,7 +86,7 @@ public sealed class SlotSpaceWindow : Window
             Content = new TextBlock
             {
                 TextWrapping = TextWrapping.Wrap, MaxWidth = 640,
-                Text = "J'ai compris : tout ce profil est effacé, sur cet ordinateur, sur le hub et sur l'autre appareil. Rien ne pourra être récupéré.",
+                Text = "J'ai compris : tout ce profil est effacé, sur cet ordinateur, sur le serveur et sur l'autre appareil. Rien ne pourra être récupéré.",
             },
         };
         _destroy = new Button { Content = "Détruire définitivement", Style = Pill("PrimaryPillButtonStyle"), HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = false };
@@ -100,8 +100,8 @@ public sealed class SlotSpaceWindow : Window
         destroyPanel.Children.Add(new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), Margin = new Thickness(0, 0, 0, 8),
-            Text = "Efface tout ce profil, irréversiblement : ce qui est sur le hub, puis ce qui est sur cet ordinateur. Le hub doit être joignable. " +
-                   "Retapez la phrase de ce profil pour confirmer.",
+            Text = "Efface tout ce profil, irréversiblement : ce qui est sur le serveur, puis ce qui est sur cet ordinateur. Le serveur doit être joignable. " +
+                   "Retape la phrase de ce profil pour confirmer.",
         });
         destroyPanel.Children.Add(_again);
         destroyPanel.Children.Add(_understood);
@@ -163,7 +163,7 @@ public sealed class SlotSpaceWindow : Window
         foreach (var k in usage.Kinds)
         {
             if (k.OnHub + k.Waiting == 0) continue;
-            var line = $"{KindName(k.Kind)} : {k.OnHub} sur le hub ({Size(k.HubBytes)})";
+            var line = $"{KindName(k.Kind)} : {k.OnHub} sur le serveur ({Size(k.HubBytes)})";
             if (k.Waiting > 0) line += $", {k.Waiting} en attente ici ({Size(k.WaitingBytes)})";
             lines.Add(line);
         }
@@ -171,9 +171,9 @@ public sealed class SlotSpaceWindow : Window
         lines.Add("");
         lines.Add($"Sur ce disque : {Size(usage.FolderBytes)}, dont la base {Size(usage.DatabaseBytes)}.");
         lines.Add($"En mémoire : {usage.MemoryObjects} fichier(s), {Size(usage.MemoryBytes)}.");
-        lines.Add(sync.SlotHubGone ? "Hub : ce profil n'y est plus, tout reste sur cet ordinateur."
-            : sync.SlotHub is null ? "Hub : non relié, les fichiers attendent ici."
-            : SlotObjects.Offline ? "Hub : injoignable pour l'instant." : "Hub : relié.");
+        lines.Add(sync.SlotHubGone ? "Serveur : ce profil n'y est plus, tout reste sur cet ordinateur."
+            : sync.SlotHub is null ? "Serveur : non relié, les fichiers attendent ici."
+            : SlotObjects.Offline ? "Serveur : injoignable pour l'instant." : "Serveur : relié.");
         return string.Join("\n", lines);
     }
 
@@ -254,7 +254,7 @@ public sealed class SlotSpaceWindow : Window
         if (chosen.Count == 0) return;
         var answer = MessageBox.Show(this,
             $"Supprimer définitivement {chosen.Count} élément(s) ({Size(chosen.Sum(i => i.Bytes))}) ?\n\n" +
-            "Ils disparaissent de cet ordinateur, du hub et de l'autre appareil. Cette action est irréversible.",
+            "Ils disparaissent de cet ordinateur, du serveur et de l'autre appareil. Cette action est irréversible.",
             "Supprimer", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
         if (answer != MessageBoxResult.Yes) return;
         SetBusy(true, "Suppression…");
@@ -268,9 +268,9 @@ public sealed class SlotSpaceWindow : Window
         chosen.ForEach(i => _selected.Remove((i.Kind, i.Id)));
         Sync.SyncService.Instance.NotifyLocalChange();
         // At once: the hub's copies and the rows of the other device follow now rather than at the next pace.
-        _status.Text = $"{removed} supprimé(s). Envoi au hub…";
+        _status.Text = $"{removed} supprimé(s). Envoi au serveur…";
         await Sync.SyncService.Instance.RunAsync();
-        SetBusy(false, SlotObjects.Offline ? $"{removed} supprimé(s) ici ; le hub suivra dès qu'il sera joignable." : $"{removed} supprimé(s).");
+        SetBusy(false, SlotObjects.Offline ? $"{removed} supprimé(s) ici ; le serveur suivra dès qu'il sera joignable." : $"{removed} supprimé(s).");
         await ReloadAsync();
     }
 
@@ -278,7 +278,7 @@ public sealed class SlotSpaceWindow : Window
     {
         SetBusy(true, "…");
         var (files, bytes) = await Task.Run(SlotSpace.ClearCache);
-        SetBusy(false, files == 0 ? "Cache vidé." : $"Cache vidé ; {files} copie(s) locale(s) déjà sur le hub supprimée(s) ({Size(bytes)}).");
+        SetBusy(false, files == 0 ? "Cache vidé." : $"Cache vidé ; {files} copie(s) locale(s) déjà sur le serveur supprimée(s) ({Size(bytes)}).");
         await ReloadAsync();
     }
 
@@ -302,7 +302,7 @@ public sealed class SlotSpaceWindow : Window
         var sync = Sync.SyncService.Instance;
         if (sync.SlotHub is null && !sync.SlotHubGone)
         {
-            SetBusy(false, "Aucun hub relié : rien n'a été effacé.");
+            SetBusy(false, "Aucun serveur relié : rien n'a été effacé.");
             return;
         }
         SetBusy(true, "Effacement…");
@@ -316,8 +316,8 @@ public sealed class SlotSpaceWindow : Window
             // Nothing was touched: the slot goes on as before, its passes too.
             sync.Resume();
             SetBusy(false, ex.Status is null
-                ? "Hub injoignable : rien n'a été effacé. Réessayez quand il le sera."
-                : $"Le hub a refusé ({(int)ex.Status}) : rien n'a été effacé.");
+                ? "Serveur injoignable : rien n'a été effacé. Réessaie quand il le sera."
+                : $"Le serveur a refusé ({(int)ex.Status}) : rien n'a été effacé.");
             _destroy.IsEnabled = false;
             _understood.IsChecked = false;
             return;

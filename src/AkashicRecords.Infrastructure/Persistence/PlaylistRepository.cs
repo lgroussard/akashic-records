@@ -37,7 +37,7 @@ public sealed class PlaylistRepository
         {
             results.Add(ReadPlaylist(reader));
         }
-        return results;
+        return results.OrderBy(p => p.Name, FrenchOrder.Comparer).ToList();
     }
 
     // Cascade isn't enforced at the DB level in this app, so clean up the join rows manually.

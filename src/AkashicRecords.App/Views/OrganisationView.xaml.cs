@@ -69,7 +69,17 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         // lazily on first switch (SubTab_OnClick) so it never auto-selects and clobbers the config.
         Loaded += (_, _) => RestoreActiveItem();
         Loaded += (_, _) => ApplyPendingSearchResult();
+        // A capture's sub-tab, asked before the view was loaded: applied after RestoreActiveItem, which would
+        // otherwise put the last-used tab back over it (Organisation:Transitions captured Projets).
+        Loaded += (_, _) =>
+        {
+            if (_pendingScreenshotTab is not { } tab) return;
+            _pendingScreenshotTab = null;
+            ShowTabForScreenshot(tab);
+        };
     }
+
+    private string? _pendingScreenshotTab;
 
     // --- « Style de l'app » (Nouveau / Classique) ---
     // The screen resolves its styles and brushes with DynamicResource. In the Nouveau style Organisation's dictionary
@@ -226,6 +236,11 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     // Also selects the first item so the detail panel is verifiable, not just the shelf.
     public void ShowTabForScreenshot(string tab)
     {
+        if (!IsLoaded)
+        {
+            _pendingScreenshotTab = tab;
+            return;
+        }
         var isProjets = tab != "Transitions";
         ShowProjetsTab(isProjets);
 
@@ -346,11 +361,11 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         {
             _selectedProject = null;
             ProjectDetailPanel.Visibility = Visibility.Collapsed;
-            ShowProjectEmptyState("Aucun projet — cliquez ＋ Nouveau");
+            ShowProjectEmptyState("Aucun projet — clique sur ＋ Nouveau");
         }
         else if (_selectedProject is null)
         {
-            ShowProjectEmptyState("Sélectionnez un projet…");
+            ShowProjectEmptyState("Sélectionne un projet…");
         }
     }
 
@@ -395,7 +410,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         {
             _selectedProject = null;
             ProjectDetailPanel.Visibility = Visibility.Collapsed;
-            ShowProjectEmptyState(ProjectList.Items.Count > 0 ? "Sélectionnez un projet…" : "Aucun projet — cliquez ＋ Nouveau");
+            ShowProjectEmptyState(ProjectList.Items.Count > 0 ? "Sélectionne un projet…" : "Aucun projet — clique sur ＋ Nouveau");
         }
     }
 
@@ -615,11 +630,11 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         {
             _selectedTransition = null;
             TransitionDetailPanel.Visibility = Visibility.Collapsed;
-            ShowTransitionEmptyState("Aucune transition — cliquez ＋ Nouveau");
+            ShowTransitionEmptyState("Aucune transition — clique sur ＋ Nouveau");
         }
         else if (_selectedTransition is null)
         {
-            ShowTransitionEmptyState("Sélectionnez une transition…");
+            ShowTransitionEmptyState("Sélectionne une transition…");
         }
     }
 
@@ -652,7 +667,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
             _selectedTransition = null;
             SaveActiveItem();
             TransitionDetailPanel.Visibility = Visibility.Collapsed;
-            ShowTransitionEmptyState(TransitionListBox.Items.Count > 0 ? "Sélectionnez une transition…" : "Aucune transition — cliquez ＋ Nouveau");
+            ShowTransitionEmptyState(TransitionListBox.Items.Count > 0 ? "Sélectionne une transition…" : "Aucune transition — clique sur ＋ Nouveau");
         }
     }
 

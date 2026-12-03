@@ -104,8 +104,8 @@ public sealed class CalendarEventRepository
         Id = reader.GetInt32(0),
         Title = reader.GetString(1),
         Kind = (CalendarEventKind)reader.GetInt32(2),
-        Date = DateTime.Parse(reader.GetString(3)).Date,
-        EndDate = reader.IsDBNull(4) ? null : DateTime.Parse(reader.GetString(4)).Date,
+        Date = StoredDate.AsWritten(reader.GetString(3)).Date, // the day as written, whatever the PC's zone now
+        EndDate = reader.IsDBNull(4) ? null : StoredDate.AsWritten(reader.GetString(4)).Date,
         StartHour = reader.IsDBNull(5) ? (int?)null : reader.GetInt32(5),
         StartMinute = reader.IsDBNull(6) ? (int?)null : reader.GetInt32(6),
         RecurringYearly = reader.GetInt32(7) != 0,

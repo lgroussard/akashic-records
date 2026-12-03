@@ -133,7 +133,7 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
 
         // ---- What the hub is doing.
         val status = when {
-            error != null && b == null -> "Serveur injoignable : $error"
+            error != null && b == null -> error.orEmpty()
             b == null -> "Lecture du tableau…"
             !b.enabled -> "Les téléchargements sont coupés sur le serveur."
             b.toolProblem != null -> "Le serveur ne peut pas lancer yt-dlp : ${b.toolProblem}"

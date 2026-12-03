@@ -1,5 +1,6 @@
 package com.akashicrecords.collections
 
+import com.akashicrecords.sortedByFrench
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -10,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.Artwork
 import com.akashicrecords.data.WatchlistItem
-import com.akashicrecords.journaux.nowIso
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
 import com.akashicrecords.style.*
@@ -49,33 +50,37 @@ fun CollectionsNew(
     onCategory: (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf<Int?>(null) }
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }
     var works by remember { mutableStateOf<List<Artwork>>(emptyList()) }
     var watch by remember { mutableStateOf<List<WatchlistItem>>(emptyList()) }
     var shift by remember { mutableStateOf(0) }
     var version by remember { mutableStateOf(0) }
+    var fresh by remember { mutableStateOf<Int?>(null) }
+    DropUntouchedOnLeave(db) { fresh }
     LaunchedEffect(version, open, category) {
-        if (open == null) withContext(Dispatchers.IO) {
+        if (open != null) return@LaunchedEffect
+        fresh?.let { dropIfUntouched(db, it); fresh = null }
+        withContext(Dispatchers.IO) {
             works = db.artworkDao().getAll().filter { it.Category == category }
             // « À voir » holds films (0) and animated films (1), the same ordinals as these two categories.
             watch = if (category <= 1) runCatching { db.watchlistItemDao().getAll() }.getOrDefault(emptyList()).filter { it.Category == category } else emptyList()
         }
     }
 
-    open?.let { id -> ArtworkPage(db, id, onBack = { open = null; version++ }); return }
+    open?.let { id -> ArtworkPage(db, id, autoCover = id == fresh, onBack = { open = null; version++ }); return }
 
     fun add() {
         scope.launch {
-            open = withContext(Dispatchers.IO) {
-                db.artworkDao().add(Artwork(Title = "Nouvelle œuvre", Category = category, Tier = 2, CreatedAt = nowIso(), CoverImagePath = null, WatchPriority = 0)).toInt()
-            }
+            val id = withContext(Dispatchers.IO) { db.artworkDao().add(newArtwork(category)).toInt() }
+            fresh = id
+            open = id
         }
     }
 
     ProvideSectionStyle(CollectionsStyles) {
         val s = LocalSectionStyle.current
         val g = s.base.grid
-        val tonight = pickOfDay(watch, shift) { it.Priority + 1 }
+        val tonight = pickOfDay(watch, shift) { it.Priority }
         LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
             item(key = "chips") {
                 Row(
@@ -96,7 +101,7 @@ fun CollectionsNew(
             }
             if (tonight != null) {
                 item(key = "tonight") { Tonight(tonight, onOther = if (watch.size > 1) ({ shift++ }) else null) }
-                val next = (1..3).mapNotNull { pickOfDay(watch, shift + it) { w -> w.Priority + 1 } }.distinct().filter { it != tonight }
+                val next = (1..3).mapNotNull { pickOfDay(watch, shift + it) { w -> w.Priority } }.distinct().filter { it != tonight }
                 if (next.isNotEmpty()) {
                     item(key = "next") {
                         Kicker("À voir ensuite", Modifier.padding(start = s.pageInsetStart, top = g * 2.5f, bottom = g), color = s.inkFaint)
@@ -116,11 +121,11 @@ fun CollectionsNew(
                 }
             }
             TIER_NAMES.forEachIndexed { tier, name ->
-                val inTier = works.filter { it.Tier == tier }.sortedBy { it.Title.lowercase() }
+                val inTier = works.filter { it.Tier == tier }.sortedByFrench { it.Title }
                 if (inTier.isEmpty()) return@forEachIndexed
                 item(key = "tier$tier") {
                     Row(Modifier.padding(start = s.pageInsetStart, top = g * 3, bottom = g), verticalAlignment = Alignment.Bottom) {
-                        Text("Tier $name", style = s.displayText(s.base.headingSize * 1.2f, color = CollectionsTierColors.getOrElse(tier) { s.accent }))
+                        Text(if (name == "D") "D Nostalgie" else name, style = s.displayText(s.base.headingSize * 1.2f, color = CollectionsTierColors.getOrElse(tier) { s.accent }))
                         Spacer(Modifier.width(g * 1.25f))
                         Text(
                             if (inTier.size == 1) "1 œuvre" else "${inTier.size} œuvres",

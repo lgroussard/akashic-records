@@ -203,6 +203,8 @@ object SlotIntake {
             try {
                 row["ImagePath"] = stored
                 row["AlbumId"] = (row["AlbumId"] as? Long)?.let { slotAlbum(normal, slot, it) }
+                // The picture it came from is a row of the default root: its id means nothing in the slot.
+                if (row.containsKey("VersionOfId")) row["VersionOfId"] = null
                 val newId = insert(slot, "Photo", row)
                 copyObservations(normal, slot, "Photo", id.toLong(), newId)
                 slot.setTransactionSuccessful()
@@ -219,6 +221,7 @@ object SlotIntake {
             purge += purgeItemsOf(normal, "Photo", id.toLong(), listOf(path))
             deleteOwned(normal, "Photo", id.toLong())
             forgetFiles(normal, listOf(path))
+            if (hasColumn(normal, "Photo", "VersionOfId")) normal.execSQL("UPDATE Photo SET VersionOfId = NULL WHERE VersionOfId = ?", arrayOf<Any?>(id))
             normal.execSQL("DELETE FROM Photo WHERE Id = ?", arrayOf<Any?>(id))
             normal.setTransactionSuccessful()
         } finally {

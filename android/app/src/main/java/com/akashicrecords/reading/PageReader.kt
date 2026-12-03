@@ -65,7 +65,7 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
     var offset by remember { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(book.Id) {
-        doc = withContext(Dispatchers.IO) { runCatching { PageDoc.open(ReadingStore.readable(context, book), BookFormat.of(ReadingStore.fileOf(context, book))) }.getOrElse { e -> error = e.message; null } }
+        doc = withContext(Dispatchers.IO) { runCatching { PageDoc.open(ReadingStore.readable(context, book), BookFormat.of(ReadingStore.fileOf(context, book))) }.getOrElse { e -> error = bookOpenError(e); null } }
         doc?.let { page = page.coerceIn(0, (it.pageCount - 1).coerceAtLeast(0)) }
     }
     DisposableEffect(Unit) {
@@ -103,7 +103,7 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
     val pagesView: @Composable () -> Unit = {
         when {
             error != null -> Column(Modifier.padding(16.dp)) {
-                Text("Impossible d'ouvrir ce livre : $error", color = Palette.TextMuted)
+                Text(error!!, color = Palette.TextMuted)
                 TextButton(onClick = onClose) { Text("← Bibliothèque") }
             }
             d == null || size == IntSize.Zero -> {}

@@ -129,9 +129,9 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     private void RefreshOverview()
     {
         var months = _txnRepo.GetDistinctMonths().ToList();
-        var prev = MonthPicker.SelectedItem as string;
+        var prev = SelectedMonth;
         _suppressMonthEvent = true;
-        MonthPicker.ItemsSource = months;
+        MonthPicker.ItemsSource = months.Select(m => new MonthOption(m)).ToList();
         // Keep the current selection; on the very first build, restore the persisted period instead.
         var want = prev ?? (_firstOverview ? _config.BudgetActivePeriod : null);
         var idx = want is not null ? months.IndexOf(want) : -1;
@@ -140,6 +140,23 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         _firstOverview = false;
         BuildPlanPicker();
         BuildOverview();
+    }
+
+    // A row of the period picker: the "yyyy-MM" key the overview filters on, shown as « novembre 2026 ».
+    private sealed record MonthOption(string Key)
+    {
+        public override string ToString() => MonthLabel(Key, "MMMM yyyy");
+    }
+
+    private string? SelectedMonth => (MonthPicker.SelectedItem as MonthOption)?.Key;
+
+    // "2026-11" in French with the given pattern (first letter capitalised unless told otherwise); the key itself
+    // when it is not a month.
+    private static string MonthLabel(string key, string pattern, bool capitalize = true)
+    {
+        if (!DateTime.TryParseExact(key, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month)) return key;
+        var text = month.ToString(pattern, CultureInfo.GetCultureInfo("fr-FR"));
+        return capitalize && text.Length > 0 ? char.ToUpper(text[0], CultureInfo.GetCultureInfo("fr-FR")) + text[1..] : text;
     }
 
     private bool _suppressMonthEvent;
@@ -153,7 +170,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     private void MonthPicker_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressMonthEvent) return;
-        if (MonthPicker.SelectedItem is string m) _config.BudgetActivePeriod = m;
+        if (SelectedMonth is { } m) _config.BudgetActivePeriod = m;
         _configService.Save(_config);
         BuildOverview();
     }
@@ -165,7 +182,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
     private void BuildOverview()
     {
-        var month = MonthPicker.SelectedItem as string;
+        var month = SelectedMonth;
         var txs = _txnRepo.GetAll();
         // Money moved to (or back from) the user's own savings is neither spent nor earned: the "Épargne"
         // category stays listed in Transactions but is left out of every total, bar and trend.
@@ -286,7 +303,11 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         head.Children.Add(amountText);
         outer.Children.Add(head);
 
-        var ratio = max > 0 ? (double)Math.Min(1m, Math.Max(0m, spent / max)) : 0d;
+        // The bar reads like its label (spent / envelope): with an envelope it fills against that envelope, full when
+        // reached or exceeded, as the Nouveau look does; without one it stays relative to the largest category.
+        var ratio = cap is { } envelope && envelope > 0
+            ? (double)Math.Min(1m, Math.Max(0m, spent / envelope))
+            : max > 0 ? (double)Math.Min(1m, Math.Max(0m, spent / max)) : 0d;
         var track = new Grid { Height = 7, Margin = new Thickness(0, 4, 0, 0) };
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio <= 0 ? 0.0001 : ratio, GridUnitType.Star) });
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio >= 1 ? 0.0001 : 1 - ratio, GridUnitType.Star) });
@@ -455,7 +476,8 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
             var label = new TextBlock
             {
-                Text = series[i].month[2..4] + "/" + series[i].month[5..], FontSize = 10,
+                // « oct. 26 »: "26/10" read as a day of October.
+                Text = MonthLabel(series[i].month, "MMM yy", capitalize: false), FontSize = 10,
                 HorizontalAlignment = HorizontalAlignment.Center, Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush")
             };
             Grid.SetColumn(label, i * 2);
@@ -663,38 +685,17 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
     private void ManualTxButton_OnClick(object sender, RoutedEventArgs e)
     {
-        var window = new Window
-        {
-            Title = "Nouvelle opération", Width = 360, Height = 300, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen, Owner = Window.GetWindow(this)
-        };
-        var dateBox = new TextBox { Text = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Margin = new Thickness(0, 0, 0, 8) };
-        var labelBox = new TextBox { Margin = new Thickness(0, 0, 0, 8) };
-        var amountBox = new TextBox { Margin = new Thickness(0, 0, 0, 12) };
-        var ok = new Button { Content = "Ajouter", Width = 90, IsDefault = true };
-        ok.Click += (_, _) => window.DialogResult = true;
-        var cancel = new Button { Content = "Annuler", Width = 90, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
-
-        window.Content = new StackPanel
-        {
-            Margin = new Thickness(16),
-            Children =
-            {
-                new TextBlock { Text = "Date (AAAA-MM-JJ)", Foreground = (Brush)FindResource("TextMutedBrush"), FontSize = 11, Margin = new Thickness(0, 0, 0, 2) },
-                dateBox,
-                new TextBlock { Text = "Libellé", Foreground = (Brush)FindResource("TextMutedBrush"), FontSize = 11, Margin = new Thickness(0, 0, 0, 2) },
-                labelBox,
-                new TextBlock { Text = "Montant (négatif = dépense, ex. -45,90)", Foreground = (Brush)FindResource("TextMutedBrush"), FontSize = 11, Margin = new Thickness(0, 0, 0, 2) },
-                amountBox,
-                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } }
-            }
-        };
-        labelBox.Focus();
-        if (window.ShowDialog() != true) return;
+        var (form, datePicker, labelBox, amountBox) = NewOperationForm();
+        decimal amount = 0m;
+        // A missing label or a wrong amount keeps the dialog open and says why: closing it would throw away what was typed.
+        string? Problem() =>
+            labelBox.Text.Trim().Length == 0 ? "Il faut un libellé."
+            : !TryMoney(amountBox.Text, out amount) ? "Montant illisible : par exemple -45,90 pour une dépense."
+            : null;
+        if (!ThemedDialog.Show(this, _styler.Applied, "Nouvelle opération", form, "Ajouter", labelBox, Problem)) return;
 
         var label = labelBox.Text.Trim();
-        if (label.Length == 0 || !TryDateIso(dateBox.Text, out var date) || !TryMoney(amountBox.Text, out var amount))
-            return;
+        var date = datePicker.SelectedDate ?? DateTime.Today;
 
         _txnRepo.Add(new BudgetTransaction
         {
@@ -705,6 +706,24 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         ShowTab("Transactions");
         TransactionsTab.IsChecked = true; OverviewTab.IsChecked = false; PlansTab.IsChecked = false;
         RefreshAll();
+    }
+
+    /// <summary>The « Nouvelle opération » form (date picked, label, amount), for <see cref="ThemedDialog"/>; also the capture's.</summary>
+    internal static (StackPanel Form, MiniDatePicker Date, TextBox Label, TextBox Amount) NewOperationForm()
+    {
+        var datePicker = new MiniDatePicker { SelectedDate = DateTime.Today, HorizontalAlignment = HorizontalAlignment.Left };
+        var labelBox = ThemedDialog.Field();
+        var amountBox = ThemedDialog.Field();
+        var form = new StackPanel
+        {
+            Children =
+            {
+                ThemedDialog.Label("Date"), datePicker,
+                ThemedDialog.Label("Libellé", 10), labelBox,
+                ThemedDialog.Label("Montant (négatif = dépense, ex. -45,90)", 10), amountBox,
+            }
+        };
+        return (form, datePicker, labelBox, amountBox);
     }
 
     // =================================================================== rules
@@ -795,7 +814,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var plan = _selectedPlanId is { } pid ? _planRepo.GetAll().FirstOrDefault(x => x.Id == pid) : null;
         if (plan is null)
         {
-            PlanDetailTitle.Text = "Choisissez un plan";
+            PlanDetailTitle.Text = "Choisis un plan";
             RenamePlanButton.Visibility = DeletePlanButton.Visibility = Visibility.Collapsed;
             PlanLinesEmptyText.Visibility = Visibility.Collapsed;
             return;
@@ -822,7 +841,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
             var input = new TextBox
             {
-                Text = amount == 0 ? string.Empty : amount.ToString("0.00", CultureInfo.InvariantCulture),
+                Text = amount == 0 ? string.Empty : amount.ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ','),
                 Width = 110, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(input, 1);
@@ -848,7 +867,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         if (_selectedPlanId is not { } pid) return;
         var plan = _planRepo.GetAll().FirstOrDefault(x => x.Id == pid);
         if (plan is null) return;
-        var name = PromptForText("Renomer le plan", "Nom du plan", plan.Name);
+        var name = PromptForText("Renommer le plan", "Nom du plan", plan.Name);
         if (string.IsNullOrWhiteSpace(name)) return;
         _planRepo.Update(pid, name.Trim(), plan.Notes);
         RefreshPlans();
@@ -899,14 +918,15 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         return new SolidColorBrush(Color.FromRgb(0x5B, 0x8C, 0xFF));
     }
 
-    // Invariant culture on purpose (machine is fr-BE). Thousands grouped with a narrow nbsp.
+    // French display (12,50 €) built by hand from the invariant digits, so the machine culture never matters.
+    // Thousands grouped with a narrow nbsp. TryMoney reads it back, as it reads a point too.
     private static string Money(decimal v)
     {
         var sign = v < 0 ? "−" : string.Empty;
         var abs = Math.Abs(v).ToString("0.00", CultureInfo.InvariantCulture);
         var dot = abs.LastIndexOf('.');
         var intPart = dot >= 0 ? abs[..dot] : abs;
-        var frac = dot >= 0 ? abs[dot..] : string.Empty;
+        var frac = dot >= 0 ? "," + abs[(dot + 1)..] : string.Empty;
         var grouped = new StringBuilder();
         var count = 0;
         for (var i = intPart.Length - 1; i >= 0; i--)
@@ -942,56 +962,18 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     private static bool TryDateIso(string raw, out DateTime date) =>
         DateTime.TryParse(raw.Trim(), CultureInfo.InvariantCulture, out date);
 
-    private string? PromptForText(string title, string label, string initial)
-    {
-        var window = new Window
-        {
-            Title = title, Width = 320, Height = 150, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen, Owner = Window.GetWindow(this)
-        };
-        var textBox = new TextBox { Text = initial, Margin = new Thickness(0, 0, 0, 8) };
-        var ok = new Button { Content = "OK", Width = 80, IsDefault = true };
-        ok.Click += (_, _) => window.DialogResult = true;
-        var cancel = new Button { Content = "Annuler", Width = 80, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
-        window.Content = new StackPanel
-        {
-            Margin = new Thickness(16),
-            Children =
-            {
-                new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 6) },
-                textBox,
-                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } }
-            }
-        };
-        textBox.Focus();
-        return window.ShowDialog() == true ? textBox.Text : null;
-    }
+    private string? PromptForText(string title, string label, string initial) =>
+        ThemedDialog.AskText(this, _styler.Applied, title, label, initial);
 
     private int? ChooseCategory(string title)
     {
         var cats = _catRepo.GetAll();
         if (cats.Count == 0) return null;
-        var window = new Window
-        {
-            Title = title, Width = 320, Height = 170, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen, Owner = Window.GetWindow(this)
-        };
         var names = cats.Select(c => c.Name).ToList();
-        var combo = new ComboBox { ItemsSource = names, SelectedIndex = 0, Style = (Style)FindResource("DarkComboBoxStyle"), Margin = new Thickness(0, 0, 0, 12) };
-        var ok = new Button { Content = "OK", Width = 80, IsDefault = true };
-        ok.Click += (_, _) => window.DialogResult = true;
-        var cancel = new Button { Content = "Annuler", Width = 80, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
-        window.Content = new StackPanel
-        {
-            Margin = new Thickness(16),
-            Children =
-            {
-                new TextBlock { Text = "Catégorie", Foreground = (Brush)FindResource("TextMutedBrush"), FontSize = 11, Margin = new Thickness(0, 0, 0, 4) },
-                combo,
-                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } }
-            }
-        };
-        if (window.ShowDialog() == true && combo.SelectedIndex >= 0) return cats[combo.SelectedIndex].Id;
+        var combo = new ComboBox { ItemsSource = names, SelectedIndex = 0 };
+        combo.SetResourceReference(StyleProperty, "DarkComboBoxStyle");
+        var form = new StackPanel { Children = { ThemedDialog.Label("Catégorie"), combo } };
+        if (ThemedDialog.Show(this, _styler.Applied, title, form, "OK", combo) && combo.SelectedIndex >= 0) return cats[combo.SelectedIndex].Id;
         return null;
     }
 }

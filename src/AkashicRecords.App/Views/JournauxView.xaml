@@ -424,13 +424,13 @@
 
                         <StackPanel Grid.Row="4" Margin="0,0,0,12">
                             <TextBlock Text="Tags" Style="{DynamicResource PanelSectionHeaderStyle}" Margin="0,0,0,8"/>
-                            <StackPanel x:Name="EntryTagsPanel" Style="{DynamicResource ClassiqueOnly}"/>
+                            <WrapPanel x:Name="EntryTagsPanel" Style="{DynamicResource ClassiqueOnly}"/>
                             <Grid>
                                 <TextBox x:Name="EntryTagsInput" LostFocus="EntryTagsInput_OnLostFocus"
                                          Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}"
                                          CaretBrush="{DynamicResource TextBrush}"
                                          FontSize="12.5" Padding="2,4" TextChanged="EntryTagsInput_OnTextChanged"/>
-                                <TextBlock x:Name="EntryTagsPlaceholder" Text="+ tag" Foreground="{DynamicResource TextFaintBrush}"
+                                <TextBlock x:Name="EntryTagsPlaceholder" Text="+ ajouter un tag" Foreground="{DynamicResource TextFaintBrush}"
                                            IsHitTestVisible="False" VerticalAlignment="Center" Margin="4,4,0,0"
                                            Visibility="Collapsed"/>
                             </Grid>
@@ -794,7 +794,7 @@
                         <StackPanel Grid.Row="0">
                         <DockPanel Margin="0,0,0,14" LastChildFill="False">
                             <TextBlock DockPanel.Dock="Left" x:Name="BookshelfTitle" Text="Bibliothèque" Style="{DynamicResource BookshelfTitleStyle}"/>
-                            <TextBlock DockPanel.Dock="Left" x:Name="BookshelfSubtitle" Text="Choisissez un recueil pour l'ouvrir"
+                            <TextBlock DockPanel.Dock="Left" x:Name="BookshelfSubtitle" Text="Choisis un recueil pour l'ouvrir"
                                        Style="{DynamicResource ShelfSubtitleStyle}"/>
                             <!-- Creating a recueil belongs on the shelf itself, not behind the fly-out: the new cover
                                  appears the moment it is committed, so the action is visible where its result lives.
@@ -1124,9 +1124,9 @@
                                          not carry both, which is what made the old single margin feel broken. -->
                                     <Rectangle Style="{DynamicResource PoemToolSeparatorStyle}"/>
                                     <TextBlock x:Name="PoemWidthLabel" Text="Largeur" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <Button Content="−" ToolTip="Rétrécir la fenetre" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthDecreaseButton_OnClick" Padding="8,2" Margin="0,0,2,0"/>
+                                    <Button Content="−" ToolTip="Rétrécir la fenêtre" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthDecreaseButton_OnClick" Padding="8,2" Margin="0,0,2,0"/>
                                     <TextBlock x:Name="PoemWidthText" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,2,0"/>
-                                    <Button Content="+" ToolTip="Élargir la fenetre" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthIncreaseButton_OnClick" Padding="8,2" Margin="0,0,4,0"/>
+                                    <Button Content="+" ToolTip="Élargir la fenêtre" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthIncreaseButton_OnClick" Padding="8,2" Margin="0,0,4,0"/>
                                     <Button x:Name="PoemWidthResetButton" Content="0" ToolTip="Revenir à 900" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthResetButton_OnClick" Padding="8,2" Margin="0,0,12,0"/>
                                     <Rectangle Style="{DynamicResource PoemToolSeparatorStyle}"/>
                                     <TextBlock Text="Marges" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
@@ -1344,19 +1344,21 @@
 
                     <Border Grid.Row="0" Style="{DynamicResource ArtToolbarStyle}">
                     <WrapPanel Margin="0,0,0,12">
-                        <ComboBox x:Name="ProjectPicker" Width="190" Style="{DynamicResource ArtProjectPickerStyle}"
+                        <!-- As wide as the longest project name (up to 420), the full name in the tooltip when it is cut. -->
+                        <ComboBox x:Name="ProjectPicker" MinWidth="190" MaxWidth="420" Style="{DynamicResource ArtProjectPickerStyle}"
+                                  ToolTip="{Binding SelectedItem.Title, RelativeSource={RelativeSource Self}}"
                                   SelectionChanged="ProjectPicker_OnSelectionChanged" VerticalAlignment="Center" Margin="0,0,8,4">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
                                     <!-- Explicit template: this ComboBox's custom style does not honour DisplayMemberPath on the closed box -->
-                                    <TextBlock Text="{Binding Title}"/>
+                                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                         <TextBox x:Name="NewProjectTitleInput" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
                         <Button Content="Nouveau projet" Style="{DynamicResource SecondaryButtonStyle}" Click="NewProjectButton_OnClick" Margin="0,0,16,4"/>
                         <!-- Two faces of one project: the free-form board, and the Fil — the list of everything it references. -->
-                        <ToggleButton x:Name="CanvasModeToggle" Content="Canvas" IsChecked="True" Style="{DynamicResource ArtModeToggleStyle}"
+                        <ToggleButton x:Name="CanvasModeToggle" Content="Tableau" IsChecked="True" Style="{DynamicResource ArtModeToggleStyle}"
                                       Click="ProjectModeToggle_OnClick" Margin="0,0,4,4"/>
                         <ToggleButton x:Name="FilModeToggle" Content="Fil" Style="{DynamicResource ArtModeToggleStyle}"
                                       Click="ProjectModeToggle_OnClick" Margin="0,0,16,4"
@@ -1366,8 +1368,8 @@
                             <Button Content="Ajouter image" Style="{DynamicResource SecondaryButtonStyle}" Click="AddImageButton_OnClick" Margin="0,0,4,4"/>
                             <Button Content="Ajouter référence" Style="{DynamicResource SecondaryButtonStyle}" Click="AddReferenceButton_OnClick" Margin="0,0,4,4"/>
                             <Button x:Name="DrawArrowButton" Content="Tracer une flèche" Style="{DynamicResource SecondaryButtonStyle}" Click="DrawArrowButton_OnClick" Margin="0,0,16,4"/>
-                            <Button Content="Annuler" Style="{DynamicResource MiniButtonStyle}" Click="UndoButton_OnClick" Margin="0,0,4,4"/>
-                            <Button Content="Rétablir" Style="{DynamicResource MiniButtonStyle}" Click="RedoButton_OnClick" Margin="0,0,4,4"/>
+                            <Button Content="Annuler" ToolTip="Annuler la dernière étape" Style="{DynamicResource MiniButtonStyle}" Click="UndoButton_OnClick" Margin="0,0,4,4"/>
+                            <Button Content="Rétablir" ToolTip="Rétablir la dernière étape annulée" Style="{DynamicResource MiniButtonStyle}" Click="RedoButton_OnClick" Margin="0,0,4,4"/>
                         </StackPanel>
                         <Button x:Name="FilAddButton" Content="＋ Ajouter une observation" Style="{DynamicResource SecondaryButtonStyle}"
                                 Click="AddReferenceButton_OnClick" Margin="0,0,4,4" Visibility="Collapsed"/>

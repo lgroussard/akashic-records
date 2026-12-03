@@ -37,6 +37,11 @@ internal suspend fun addRecipeToList(db: AkashicDatabase, recipe: Recipe, factor
     val dao = db.shoppingItemDao()
     val waiting = dao.getAll().filter { !it.IsDone }.associateBy { ShoppingParser.key(it.Name, it.Unit) }.toMutableMap()
     for (line in ShoppingParser.parse(recipe.Ingredients)) {
+        if (line.low != null) {
+            // A range (« 5 à 6 c. à soupe d'huile ») stays a range, scaled: written out whole, it adds up with nothing.
+            dao.add(ShoppingItem(Name = ShoppingParser.text(line, factor), Quantity = null, Unit = "", IsDone = false, Source = recipe.Title, CreatedAt = nowIso()))
+            continue
+        }
         val key = ShoppingParser.key(line.name, line.unit)
         val quantity = line.quantity?.times(factor)
         val existing = waiting[key]
@@ -61,7 +66,7 @@ internal suspend fun addRecipeToList(db: AkashicDatabase, recipe: Recipe, factor
 }
 
 @Composable
-internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: () -> Unit) {
+internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: () -> Unit) = com.akashicrecords.ClassicMaterial {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<ShoppingItem>>(emptyList()) }
     var picking by remember { mutableStateOf(false) }
@@ -99,7 +104,7 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
         }
         if (newLook) RecipePickerNew(recipes, onBack = { picking = false }, onAdd = onAddChosen)
         else RecipePicker(recipes, onBack = { picking = false }, onAdd = onAddChosen)
-        return
+        return@ClassicMaterial
     }
 
     BackHandler(onBack = onBack)
@@ -220,7 +225,7 @@ private fun ShoppingRow(item: ShoppingItem, onToggle: () -> Unit) {
 }
 
 // Pick the recipes to shop for. "Personnes" applies to all of them; each ticked recipe has its own number of
-// meals, which starts at what the recipe gives as written. A recipe that does not say its portions cannot be
+// meals, starting at one (quantities × people × meals ÷ portions). A recipe that does not say its portions cannot be
 // scaled: its quantities go in unchanged.
 @Composable
 private fun RecipePicker(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (List<Pair<Recipe, Double>>) -> Unit) {
@@ -231,6 +236,7 @@ private fun RecipePicker(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (List
 
     fun factorOf(r: Recipe): Double {
         val servings = servingsOf(r) ?: return 1.0
+        // Applied once: the people to feed, times the meals, over the portions the recipe gives as written.
         return (meals[r.Id] ?: 1) * people / servings.toDouble()
     }
 
@@ -257,8 +263,9 @@ private fun RecipePicker(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (List
                 val servings = servingsOf(r)
                 val chosen = r.Id in meals
                 fun toggle() {
-                    // Starts at the number of meals the recipe gives these people as written, so nothing is scaled.
-                    meals = if (chosen) meals - r.Id else meals + (r.Id to ((servings ?: 1).toDouble() / people).roundToInt().coerceAtLeast(1))
+                    // One meal to start with, whatever « Personnes » says (it used to start at portions ÷ people, so the
+                    // quantities depended on whether « Personnes » was set before or after ticking: counted twice).
+                    meals = if (chosen) meals - r.Id else meals + (r.Id to 1)
                 }
                 Row(
                     Modifier.fillMaxWidth().clickable { toggle() }.padding(horizontal = 4.dp),

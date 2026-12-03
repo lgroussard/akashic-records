@@ -171,6 +171,11 @@ public sealed class Device : IDisposable
     /// <summary>As an engine older than the list of caught-up types left the database.</summary>
     public void ForgetCaughtUp() => Exec("DELETE FROM sync_state WHERE key = 'caught_up'");
 
+    /// <summary>Runs statements on this device's database (tables of a test, edits as the app would make them).</summary>
+    public void Sql(string sql) => Exec(sql);
+    public long Long(string sql) => Convert.ToInt64(Scalar(sql) ?? 0L);
+    public string? Text(string sql) => Scalar(sql) as string;
+
     public void DeleteDay(string day) => Exec("DELETE FROM JournalEntry WHERE substr(EntryDate, 1, 10) = $d", ("$d", day));
     public long DayCount() => (long)Scalar("SELECT COUNT(*) FROM JournalEntry")!;
 

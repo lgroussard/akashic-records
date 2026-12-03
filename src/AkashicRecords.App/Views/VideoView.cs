@@ -95,7 +95,7 @@ public sealed class VideoView : Grid
         _message.Visibility = Visibility.Collapsed;
         if (!DataFiles.Exists(fullPath))
         {
-            _message.Text = AppPaths.InSlot ? "Vidéo indisponible pour l'instant (hub injoignable)." : "Vidéo en cours d'arrivée.";
+            _message.Text = AppPaths.InSlot ? "Vidéo indisponible pour l'instant (serveur injoignable)." : "Vidéo en cours d'arrivée.";
             _message.Visibility = Visibility.Visible;
             return;
         }

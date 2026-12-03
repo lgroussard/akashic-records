@@ -263,6 +263,8 @@ public sealed class SlotCompute
         {
             case "Photo":
                 values["ImportedAt"] = now;
+                // Linked to the photo it came from (« Autres versions »).
+                if (values.ContainsKey("VersionOfId")) values["VersionOfId"] = (long)id;
                 break;
             case "RefImage":
                 if (values.ContainsKey("CreatedAt")) values["CreatedAt"] = now;

@@ -34,7 +34,7 @@ public sealed class PersonalProjectRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Description, Status, Deadline, CreatedAt FROM PersonalProject ORDER BY Status, Title;";
+        command.CommandText = "SELECT Id, Title, Description, Status, Deadline, CreatedAt FROM PersonalProject ORDER BY Status;";
 
         var results = new List<PersonalProject>();
         using var reader = command.ExecuteReader();
@@ -42,7 +42,13 @@ public sealed class PersonalProjectRepository
         {
             results.Add(ReadProject(reader));
         }
-        return results;
+        // As the phone: by status, then the nearest deadline (none last), then title in French order.
+        return results
+            .OrderBy(p => (int)p.Status)
+            .ThenBy(p => p.Deadline is null)
+            .ThenBy(p => p.Deadline)
+            .ThenBy(p => p.Title, FrenchOrder.Comparer)
+            .ToList();
     }
 
     public PersonalProject? GetById(int id)
@@ -84,7 +90,7 @@ public sealed class PersonalProjectRepository
         Title = reader.GetString(1),
         Description = reader.GetString(2),
         Status = (ProjectStatus)reader.GetInt32(3),
-        Deadline = reader.IsDBNull(4) ? (DateTime?)null : DateTime.Parse(reader.GetString(4)),
+        Deadline = reader.IsDBNull(4) ? (DateTime?)null : StoredDate.AsWritten(reader.GetString(4)), // a day, as written
         CreatedAt = DateTime.Parse(reader.GetString(5))
     };
 }

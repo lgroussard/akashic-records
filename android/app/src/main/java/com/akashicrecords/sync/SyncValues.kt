@@ -77,17 +77,26 @@ internal object SyncValues {
     class Merge(val take: SortedMap<String, Any?>, val setAside: List<SetAside>)
 
     /**
-     * Field-by-field merge of a row changed on both sides (same rules as the desktop engine):
+     * Field-by-field merge of a row changed on both sides (same rules as the desktop engine's Merge):
      *  - [ancestor] is the version both started from (null when unknown);
      *  - a field only they changed is taken ([Merge.take] = what to write into the local row);
      *  - a field only we changed is kept;
      *  - with no ancestor, something beats nothing, and the [matchColumns] the rows were joined on just follow theirs;
+     *  - a timestamp (a column named ...At) is never a conflict: the older creation time (CreatedAt, AddedAt,
+     *    ImportedAt), the newer of any other (UpdatedAt...), the same pick on every device;
+     *  - the fields of one of the [groups] (a poem's Text and RichContent) move together: whichever side wins takes them all;
      *  - a field both changed differently keeps ours and reports theirs in [Merge.setAside].
      */
-    fun merge(local: Map<String, Any?>, payload: Map<String, Any?>, ancestor: Map<String, Any?>?, matchColumns: Collection<String> = emptyList()): Merge {
+    fun merge(
+        local: Map<String, Any?>, payload: Map<String, Any?>, ancestor: Map<String, Any?>?,
+        matchColumns: Collection<String> = emptyList(), groups: List<List<String>> = emptyList(),
+    ): Merge {
         val take = TreeMap<String, Any?>()
         val aside = mutableListOf<SetAside>()
+        val whole = groups.filter { g -> g.all { payload.containsKey(it) && local.containsKey(it) } }
+        val grouped = whole.flatten().toSet()
         for ((field, theirs) in payload) {
+            if (field in grouped) continue
             val ours = local[field]
             if (ours == theirs) continue
             val known = ancestor != null && ancestor.containsKey(field)
@@ -96,6 +105,7 @@ internal object SyncValues {
                 known && ours == common -> take[field] = theirs
                 known && theirs == common -> Unit
                 !known && field in matchColumns -> take[field] = theirs
+                isTimestamp(field) -> if (pickTimestamp(field, ours, theirs) != ours) take[field] = theirs
                 !known && isEmpty(ours) -> take[field] = theirs
                 !known && isEmpty(theirs) -> Unit
                 // Both wrote something different. With a common ancestor, ours stays (we are the one syncing
@@ -108,7 +118,46 @@ internal object SyncValues {
                 else -> aside += SetAside(field, ours, theirs)
             }
         }
+        for (g in whole) {
+            val differs = g.filter { local[it] != payload[it] }
+            if (differs.isEmpty()) continue
+            val known = ancestor != null && g.all { ancestor.containsKey(it) }
+            val oursChanged = known && g.any { local[it] != ancestor!![it] }
+            val theirsChanged = known && g.any { payload[it] != ancestor!![it] }
+            val first = differs.first()
+            val ours = local[first]
+            val theirs = payload[first]
+            val theirsWin = when {
+                known && !oursChanged -> true    // only they touched the group
+                known && !theirsChanged -> false // only we did
+                known -> false.also { aside += SetAside(first, ours, theirs) }
+                isEmpty(ours) -> true
+                isEmpty(theirs) -> false
+                else -> (theirs is String && ours is String && theirs.length > ours.length).also { win ->
+                    aside += if (win) SetAside(first, theirs, ours, lostIsOurs = true) else SetAside(first, ours, theirs)
+                }
+            }
+            if (theirsWin) for (f in g) take[f] = payload[f]
+        }
         return Merge(take, aside)
+    }
+
+    /** A column holding a time stamp (CreatedAt, AddedAt, UpdatedAt, LastReadAt...). */
+    fun isTimestamp(field: String) = field.length > 2 && field.endsWith("At")
+
+    /** Which of two time stamps a merge keeps: the older for a creation time, the newer for any other. Compared on their
+     * date and time as written ("yyyy-MM-ddTHH:mm:ss", whatever the offset or the fraction), then on the whole text,
+     * so every device picks the same one (same as the desktop engine). An empty one loses. */
+    fun pickTimestamp(field: String, ours: Any?, theirs: Any?): Any? {
+        if (isEmpty(ours)) return theirs
+        if (isEmpty(theirs)) return ours
+        fun key(s: String): String = (if (s.length > 10 && s[10] == ' ') s.substring(0, 10) + "T" + s.substring(11) else s).let { if (it.length > 19) it.substring(0, 19) else it }
+        val a = ours.toString()
+        val b = theirs.toString()
+        var order = key(a).compareTo(key(b))
+        if (order == 0) order = a.compareTo(b)
+        val creation = field == "CreatedAt" || field == "AddedAt" || field == "ImportedAt"
+        return if ((order <= 0) == creation) ours else theirs
     }
 
     private fun isEmpty(v: Any?) = v == null || v == "" || v == 0L || v == 0.0

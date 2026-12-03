@@ -187,12 +187,12 @@ internal fun GameListNew(db: AkashicDatabase, onOpen: (Int) -> Unit, onExit: () 
         }
     }
 
-    deleting?.let { game ->
+    deleting?.let { game -> ProvideSectionStyle(CrosswordStyles) {
         ConfirmDelete("la grille « ${game.Title} »", onConfirm = {
             deleting = null
             scope.launch { withContext(Dispatchers.IO) { db.crosswordGameDao().deleteById(game.Id) }; version++ }
         }, onDismiss = { deleting = null })
-    }
+    } }
 }
 
 /** A line of the archives: « Lun. 30 nov. · Grille n°12 · 9×9 », then ✓ or how far along, and ✕. */
@@ -393,7 +393,7 @@ internal fun PlayingNew(db: AkashicDatabase, game: CrosswordGame, puzzle: Puzzle
         }
     }
 
-    if (revealAll) {
+    if (revealAll) ProvideSectionStyle(CrosswordStyles) {
         AlertDialog(
             onDismissRequest = { revealAll = false },
             title = { Text("Afficher la solution ?") },

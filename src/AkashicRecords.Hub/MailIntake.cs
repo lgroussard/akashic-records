@@ -34,19 +34,27 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
-        await Task.Delay(TimeSpan.FromSeconds(30), stop);
-        while (!stop.IsCancellationRequested)
+        // Stopping the hub cancels the waits (and a check under way): that is the end of the worker, not an error
+        // to log, the way the other workers end (BlobCleaner, DownloadWorker).
+        try
         {
-            if (Load() is { } settings)
+            await Task.Delay(TimeSpan.FromSeconds(30), stop);
+            while (!stop.IsCancellationRequested)
             {
-                try { await CheckAsync(settings, stop); }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                if (Load() is { } settings)
                 {
-                    log.Info("mail: " + ex.GetType().Name + " " + ex.Message);
-                    SaveProblem(ex.Message);
+                    try { await CheckAsync(settings, stop); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        log.Info("mail: " + ex.GetType().Name + " " + ex.Message);
+                        SaveProblem(ex.Message);
+                    }
                 }
+                await Task.Delay(Every, stop);
             }
-            await Task.Delay(Every, stop);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
         }
     }
 

@@ -148,7 +148,7 @@ public partial class JournauxView
         });
         text.Children.Add(new TextBlock
         {
-            Text = observation.CreatedAt.ToString("d MMMM yyyy", CultureInfo.CurrentCulture), FontSize = 11,
+            Text = observation.CreatedAt.ToString("d MMMM yyyy", CultureInfo.CurrentCulture), FontSize = _styler.IsNew ? 12 : 11,
             Foreground = (Brush)StyleRoot.FindResource("TextFaintBrush"), Margin = new Thickness(0, 6, 0, 0),
         });
 

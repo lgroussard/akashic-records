@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.unit.sp
@@ -19,7 +21,9 @@ object Palette {
     val BorderStrong = Color(0x24FFFFFF)
     val Text = Color(0xFFECECF4)
     val TextMuted = Color(0xFFA0A0BD)
-    val TextFaint = Color(0xFF6F6F8C)
+    // Lightened from #6F6F8C (3.95:1 on AppBg, 3.66:1 on Surface1) to pass 4.5:1: 5.73:1 on AppBg, 5.31:1 on Surface1,
+    // 4.97:1 on Surface2, 4.52:1 on Surface3.
+    val TextFaint = Color(0xFF8A8AA8)
     val Accent = Color(0xFF5B8CFF)
     val Accent2 = Color(0xFF9B7BFF)
     val AccentSoft = Color(0x295B8CFF)
@@ -57,3 +61,12 @@ val AkashicTypography = Typography(
         color = Palette.Text,
     ),
 )
+
+/**
+ * The classic Material look (dark scheme, app typography) for a classic piece shown from a redesigned screen (a photo
+ * viewer, an editor sheet painted in [Palette]): inside ProvideSectionStyle it would otherwise take the section's scheme
+ * (style/StyleComponents.kt), and its buttons and fields the section's accent on the classic dark paper.
+ */
+@Composable
+fun ClassicMaterial(content: @Composable () -> Unit) =
+    MaterialTheme(colorScheme = AkashicColorScheme, typography = AkashicTypography, content = content)

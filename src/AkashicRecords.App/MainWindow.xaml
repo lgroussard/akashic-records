@@ -159,13 +159,13 @@
                 <Popup x:Name="SearchPopup" PlacementTarget="{Binding ElementName=SearchBoxContainer}"
                        Placement="Bottom" StaysOpen="False" AllowsTransparency="True"
                        PopupAnimation="Fade" HorizontalOffset="0" VerticalOffset="4">
-                    <Border Width="420" Background="#F21A1A2E" BorderBrush="#553B82F6" BorderThickness="1"
+                    <Border Width="420" Background="{DynamicResource Surface1Brush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1"
                             CornerRadius="6" Padding="4">
                         <Grid>
-                            <TextBlock x:Name="NoResultsText" Text="Aucun résultat" Foreground="#888888"
+                            <TextBlock x:Name="NoResultsText" Text="Aucun résultat" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
                                        Margin="10,8" Visibility="Collapsed"/>
                             <ListBox x:Name="SearchResultsList" MaxHeight="420" Background="Transparent"
-                                     BorderThickness="0" Foreground="White"
+                                     BorderThickness="0" Foreground="{DynamicResource TextBrush}"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      PreviewKeyDown="SearchResultsList_OnPreviewKeyDown"
                                      PreviewMouseLeftButtonUp="SearchResultsList_OnMouseLeftButtonUp">
@@ -173,18 +173,18 @@
                                     <Style TargetType="ListBoxItem">
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                         <Setter Property="Padding" Value="8,6"/>
-                                        <Setter Property="Foreground" Value="White"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                                     </Style>
                                 </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <StackPanel>
-                                            <TextBlock Text="{Binding Section}" Foreground="#7FB0FF"
-                                                       FontSize="10" FontWeight="Bold"/>
-                                            <TextBlock Text="{Binding Title}" Foreground="White"
+                                            <TextBlock Text="{Binding Section}" Foreground="{DynamicResource AccentBrush}"
+                                                       FontSize="12" FontWeight="Bold"/>
+                                            <TextBlock Text="{Binding Title}" Foreground="{DynamicResource TextBrush}" FontSize="13"
                                                        FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Snippet}" Foreground="#AAAAAA"
-                                                       FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Snippet}" Foreground="{DynamicResource TextMutedBrush}"
+                                                       FontSize="12" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>

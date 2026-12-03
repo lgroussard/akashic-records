@@ -40,18 +40,22 @@ public static class AkashicCatalog
         new("JournalEntry", "JournalEntry") { MatchColumn = "EntryDate", MatchPrefix = 10 }, // one entry per day
         new("Recipe", "Recipe") { MatchColumns = ["CreatedAt"] },
         new("Recueil", "Recueil") { MatchColumns = ["CreatedAt"] },
-        new("Poem", "Poem") { Refs = R(("RecueilId", "Recueil")), MatchColumns = ["CreatedAt"] },
-        new("JournalPhoto", "JournalPhoto") { Refs = R(("EntryId", "JournalEntry")), MatchColumns = ["EntryId", "ImagePath"] },
+        // Text and RichContent are the same poem (plain and formatted): merged as one. MobileRichContent is reserved
+        // (per-word formatting on the phone), created on both sides and unused for now.
+        new("Poem", "Poem") { Refs = R(("RecueilId", "Recueil")), MatchColumns = ["CreatedAt"], FieldGroups = [["Text", "RichContent"]] },
+        new("JournalPhoto", "JournalPhoto") { Refs = R(("EntryId", "JournalEntry")), RequiredRefs = ["EntryId"], MatchColumns = ["EntryId", "ImagePath"] },
 
         // ---- Collections
         new("Artwork", "Artwork") { MatchColumns = ["CreatedAt"] },
         new("EvaluationAxis", "EvaluationAxis") { MatchColumns = ["Name"] },
-        new("ArtworkEvaluation", "ArtworkEvaluation") { Refs = R(("ArtworkId", "Artwork"), ("AxisId", "EvaluationAxis")), MatchColumns = ["ArtworkId", "AxisId"] },
+        new("ArtworkEvaluation", "ArtworkEvaluation") { Refs = R(("ArtworkId", "Artwork"), ("AxisId", "EvaluationAxis")), RequiredRefs = ["ArtworkId", "AxisId"], MatchColumns = ["ArtworkId", "AxisId"] },
         new("WatchlistItem", "WatchlistItem") { MatchColumns = ["AddedAt"] },
 
         // ---- Archives
         new("PhotoAlbum", "PhotoAlbum") { MatchColumns = ["CreatedAt"] },
-        new("Photo", "Photo") { Refs = R(("AlbumId", "PhotoAlbum")), MatchColumns = ["ImagePath"] },
+        // VersionOfId: the picture a photo came from (a version kept apart, a ×4 copy). Optional: when that picture goes the
+        // link goes empty (ON DELETE SET NULL on the PC), the photo stays.
+        new("Photo", "Photo") { Refs = R(("AlbumId", "PhotoAlbum"), ("VersionOfId", "Photo")), MatchColumns = ["ImagePath"] },
 
         // ---- Lecture, references (written on the phone)
         new("Book", "Book") { Refs = R(("ArtworkId", "Artwork")), MatchColumns = ["AddedAt"] },
@@ -65,24 +69,24 @@ public static class AkashicCatalog
             KindRefs = [new KindRef("OwnerId", "OwnerKind")],
             MatchColumns = ["CreatedAt"],
         },
-        new("BookHighlight", "BookHighlight") { Refs = R(("BookId", "Book"), ("ObservationId", "Observation")), MatchColumns = ["CreatedAt"] },
+        new("BookHighlight", "BookHighlight") { Refs = R(("BookId", "Book"), ("ObservationId", "Observation")), RequiredRefs = ["BookId"], MatchColumns = ["CreatedAt"] },
 
         // ---- Organisation
         new("ArtisticProject", "ArtisticProject") { MatchColumns = ["CreatedAt"] },
-        new("CanvasElement", "CanvasElement") { Refs = R(("ProjectId", "ArtisticProject"), ("ObservationId", "Observation")) },
-        new("CanvasConnector", "CanvasConnector") { Refs = R(("ProjectId", "ArtisticProject"), ("FromElementId", "CanvasElement"), ("ToElementId", "CanvasElement")), MatchColumns = ["FromElementId", "ToElementId"] },
-        new("Reference", "Reference") { Refs = R(("ObservationId", "Observation"), ("ProjectId", "ArtisticProject")), MatchColumns = ["ObservationId", "ProjectId"] },
+        new("CanvasElement", "CanvasElement") { Refs = R(("ProjectId", "ArtisticProject"), ("ObservationId", "Observation")), RequiredRefs = ["ProjectId"] },
+        new("CanvasConnector", "CanvasConnector") { Refs = R(("ProjectId", "ArtisticProject"), ("FromElementId", "CanvasElement"), ("ToElementId", "CanvasElement")), RequiredRefs = ["ProjectId", "FromElementId", "ToElementId"], MatchColumns = ["FromElementId", "ToElementId"] },
+        new("Reference", "Reference") { Refs = R(("ObservationId", "Observation"), ("ProjectId", "ArtisticProject")), RequiredRefs = ["ObservationId", "ProjectId"], MatchColumns = ["ObservationId", "ProjectId"] },
         new("PersonalProject", "PersonalProject") { MatchColumns = ["CreatedAt"] },
-        new("ProjectTask", "ProjectTask") { Refs = R(("ProjectId", "PersonalProject")), MatchColumns = ["ProjectId", "Text"] },
+        new("ProjectTask", "ProjectTask") { Refs = R(("ProjectId", "PersonalProject")), RequiredRefs = ["ProjectId"], MatchColumns = ["ProjectId", "Text"] },
         new("Transition", "Transition") { MatchColumns = ["CreatedAt"] },
-        new("TransitionStep", "TransitionStep") { Refs = R(("TransitionId", "Transition")), MatchColumns = ["TransitionId", "Text"] },
+        new("TransitionStep", "TransitionStep") { Refs = R(("TransitionId", "Transition")), RequiredRefs = ["TransitionId"], MatchColumns = ["TransitionId", "Text"] },
         new("Mood", "Mood") { MatchColumns = ["Name"] },
 
         // ---- Musique (the catalogue; the audio files follow each device's own choice)
         new("MusicTrack", "MusicTrack") { MatchColumns = ["FilePath"] },
-        new("TrackMood", "TrackMood") { Refs = R(("TrackId", "MusicTrack"), ("MoodId", "Mood")), MatchColumns = ["TrackId", "MoodId"] },
+        new("TrackMood", "TrackMood") { Refs = R(("TrackId", "MusicTrack"), ("MoodId", "Mood")), RequiredRefs = ["TrackId", "MoodId"], MatchColumns = ["TrackId", "MoodId"] },
         new("Playlist", "Playlist") { MatchColumns = ["CreatedAt"] },
-        new("PlaylistTrack", "PlaylistTrack") { Refs = R(("PlaylistId", "Playlist"), ("TrackId", "MusicTrack")), MatchColumns = ["PlaylistId", "TrackId"] },
+        new("PlaylistTrack", "PlaylistTrack") { Refs = R(("PlaylistId", "Playlist"), ("TrackId", "MusicTrack")), RequiredRefs = ["PlaylistId", "TrackId"], MatchColumns = ["PlaylistId", "TrackId"] },
 
         // ---- Calendrier
         new("Birthday", "Birthday") { MatchColumns = ["Name"] },
@@ -98,9 +102,15 @@ public static class AkashicCatalog
                 {
                     ["Artwork"] = "Artwork", ["JournalEntry"] = "JournalEntry", ["Poem"] = "Poem", ["Recipe"] = "Recipe",
                     ["Photo"] = "Photo", ["Recueil"] = "Recueil", ["Observation"] = "Artwork",
+                    // The other kinds of the search (SearchResultKind names, stored by CalendarView as Kind.ToString()).
+                    ["ArtisticProject"] = "ArtisticProject", ["PersonalProject"] = "PersonalProject", ["Transition"] = "Transition",
+                    ["MusicTrack"] = "MusicTrack", ["BudgetTransaction"] = "BudgetTransaction", ["RefImage"] = "RefImage",
                 }),
                 new KindRef("SecondaryId", "Kind", new Dictionary<string, string> { ["Observation"] = "Observation" }),
             ],
+            // A link without its event or birthday is deleted, never sent with an empty owner (on a PC migrated from the
+            // EventId shape OwnerId may even be NULL-able, and an older phone refuses a NULL there).
+            RequiredRefs = ["OwnerId"],
             MatchColumns = ["OwnerType", "OwnerId", "Kind", "PrimaryId"],
         },
         new("Ticket", "Ticket") { Refs = R(("EventId", "CalendarEvent")), MatchColumns = ["CreatedAt"] },
@@ -120,4 +130,29 @@ public static class AkashicCatalog
         // ---- Profile slot only (empty elsewhere): the styles of the Qwen image engine; their files are media\styles\...
         new("Style", "Style") { MatchColumns = ["CreatedAt"] },
     ];
+
+    /// <summary>
+    /// What to call each table's items in French, for the sync conflicts shown in the settings. Same names as the
+    /// phone's AkashicCatalog.frenchNames.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> FrenchNames = new Dictionary<string, string>
+    {
+        ["JournalEntry"] = "Journal", ["Recipe"] = "Recette", ["Recueil"] = "Recueil", ["Poem"] = "Poème",
+        ["JournalPhoto"] = "Photo du journal", ["Artwork"] = "Œuvre", ["EvaluationAxis"] = "Critère d'évaluation",
+        ["ArtworkEvaluation"] = "Évaluation d'œuvre", ["WatchlistItem"] = "À voir", ["PhotoAlbum"] = "Album photo",
+        ["Photo"] = "Photo", ["Book"] = "Livre", ["RefBoard"] = "Planche de références", ["RefImage"] = "Image de référence",
+        ["Observation"] = "Observation", ["BookHighlight"] = "Passage surligné", ["ArtisticProject"] = "Projet artistique",
+        ["CanvasElement"] = "Élément de toile", ["CanvasConnector"] = "Lien de toile", ["Reference"] = "Référence",
+        ["PersonalProject"] = "Projet personnel", ["ProjectTask"] = "Tâche de projet", ["Transition"] = "Transition",
+        ["TransitionStep"] = "Étape de transition", ["Mood"] = "Humeur", ["MusicTrack"] = "Morceau",
+        ["TrackMood"] = "Humeur d'un morceau", ["Playlist"] = "Playlist", ["PlaylistTrack"] = "Morceau de playlist",
+        ["Birthday"] = "Anniversaire", ["CalendarEvent"] = "Événement", ["CalendarEventLink"] = "Lien d'événement",
+        ["Ticket"] = "Billet", ["BudgetCategory"] = "Catégorie de budget", ["BudgetPlan"] = "Budget prévu",
+        ["BudgetPlanLine"] = "Ligne de budget", ["BudgetRule"] = "Règle de budget", ["BudgetTransaction"] = "Opération bancaire",
+        ["CrosswordGame"] = "Mots croisés", ["ShoppingItem"] = "Article de courses", ["QuickNote"] = "Note rapide",
+        ["Style"] = "Style",
+    };
+
+    /// <summary>The French name of <paramref name="entityType"/>'s items (the type itself if unknown).</summary>
+    public static string FrenchName(string entityType) => FrenchNames.TryGetValue(entityType, out var name) ? name : entityType;
 }

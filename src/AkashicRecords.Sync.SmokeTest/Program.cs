@@ -202,6 +202,16 @@ await Scenario("5. Garde-fous", async lab =>
     var refused = false;
     try { await lost.Sync(); } catch (SyncSafetyException) { refused = true; }
     Check(refused && other.HubRows() == 0, "base deja synchronisee branchee sur un autre hub : refus, rien n'est envoye");
+
+    // « Réinitialiser la synchro » (or pairing with that hub): everything here goes to it, and the other devices that
+    // join it get those rows, without a copy of what they already have.
+    SyncEngine.ResetForHub(lost.DbPath);
+    await lost.Sync();
+    var joined = await other.Device("tel-rejoint");
+    await joined.Sync();
+    var again = await lost.Sync();
+    Check(other.HubRows() > 0 && joined.Count() == pc2.Count() && lost.Count() == pc2.Count() && again.Pushed == 0,
+        $"apres reinitialisation : tout part vers le nouveau hub, un autre appareil le recoit, sans doublon [{again}]");
 });
 
 await Scenario("6. Versions differentes de l'app", async lab =>
@@ -482,6 +492,237 @@ await Scenario("15. Un type ajoute au catalogue apres coup : ses lignes deja sur
     pc.RewriteDay("2026-11-29", "deuxieme note, vue sur le PC"); await pc.Sync(); await phone.Sync();
     Check(phone.Day("2026-11-29").SequenceEqual(["deuxieme note, vue sur le PC"]) && phone.DayCount() == 3,
         "les notes rattrapees sont bien reliees : une modif sur le PC arrive sur le telephone, sans doublon");
+});
+
+await Scenario("16. Un parent supprime d'un cote, un enfant modifie de l'autre (cle etrangere du PC)", async lab =>
+{
+    // The PC's schema enforces the link (REFERENCES ... ON DELETE CASCADE); the phone's does not.
+    var tables = Lab.Tables.Concat(new SyncTable[]
+    {
+        new("PersonalProject", "PersonalProject") { MatchColumns = ["CreatedAt"] },
+        new("ProjectTask", "ProjectTask")
+        {
+            Refs = new Dictionary<string, string> { ["ProjectId"] = "PersonalProject" }, RequiredRefs = ["ProjectId"],
+            MatchColumns = ["ProjectId", "Text"],
+        },
+    }).ToList();
+    const string project = "CREATE TABLE PersonalProject (Id INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT NOT NULL, CreatedAt TEXT NOT NULL);";
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    pc.Sql(project + "CREATE TABLE ProjectTask (Id INTEGER PRIMARY KEY AUTOINCREMENT, ProjectId INTEGER NOT NULL REFERENCES PersonalProject(Id) ON DELETE CASCADE, Text TEXT NOT NULL, IsDone INTEGER NOT NULL DEFAULT 0);");
+    phone.Sql(project + "CREATE TABLE ProjectTask (Id INTEGER PRIMARY KEY AUTOINCREMENT, ProjectId INTEGER NOT NULL, Text TEXT NOT NULL, IsDone INTEGER NOT NULL DEFAULT 0);");
+    pc.UseCatalogue(tables); phone.UseCatalogue(tables);
+
+    pc.Sql("INSERT INTO PersonalProject (Title, CreatedAt) VALUES ('Demenagement', '2026-12-01T10:00:00');" +
+           "INSERT INTO ProjectTask (ProjectId, Text) VALUES (1, 'cartons'), (1, 'adresse');");
+    await pc.Sync(); await phone.Sync();
+    Check(phone.Long("SELECT COUNT(*) FROM ProjectTask") == 2, "le projet et ses 2 taches arrivent sur le telephone");
+
+    // The PC deletes the project (its tasks go with it); meanwhile the phone edits one of them.
+    pc.Sql("DELETE FROM PersonalProject");
+    Check(pc.Long("SELECT COUNT(*) FROM ProjectTask") == 0, "(le PC applique sa cle etrangere : les taches partent avec le projet)");
+    phone.Sql("UPDATE ProjectTask SET Text = 'cartons (20)' WHERE Text = 'cartons'");
+    await pc.Sync();
+    await phone.Sync();
+    string? stuck = null;
+    try { await pc.Sync(); } catch (Exception ex) { stuck = ex.Message; }
+    Check(stuck is null, $"la synchro du PC n'est pas bloquee ({stuck ?? "ok"})");
+    Check(phone.Long("SELECT COUNT(*) FROM ProjectTask") == 0 && pc.Long("SELECT COUNT(*) FROM ProjectTask") == 0
+          && phone.Long("SELECT COUNT(*) FROM PersonalProject") == 0,
+        "la tache dont le projet a disparu est supprimee partout (pas de lien a 0)");
+    Check((await phone.Sync()).NothingToDo && (await pc.Sync()).NothingToDo, "plus rien a echanger");
+
+    // An older phone sends such a task with its link at 0, as it used to: the PC takes it as deleted and goes on.
+    Mutation Row(string type, Dictionary<string, object?> row) =>
+        new(Guid.NewGuid().ToString(), type, Guid.NewGuid().ToString(), 0, System.Text.Json.JsonSerializer.SerializeToElement(row), false);
+    lab.PushAsHub([
+        Row("ProjectTask", new() { ["ProjectId"] = 0, ["Text"] = "orpheline", ["IsDone"] = 0 }),
+        Row("Recipe", new() { ["Title"] = "Apres l'orpheline", ["Category"] = "", ["Ingredients"] = "", ["Instructions"] = "", ["Notes"] = "", ["Tags"] = "", ["CreatedAt"] = "2026-12-02T08:00:00" }),
+    ]);
+    stuck = null;
+    try { await pc.Sync(); } catch (Exception ex) { stuck = ex.Message; }
+    Check(stuck is null && pc.Long("SELECT COUNT(*) FROM ProjectTask") == 0 && pc.Get("Apres l'orpheline") is not null,
+        $"une tache recue avec un lien a 0 n'est pas inseree, la suite arrive ({stuck ?? "ok"})");
+
+    // Any other row the PC cannot store (here a uniqueness the hub does not know) is set aside, the rest goes on.
+    pc.Sql("CREATE UNIQUE INDEX project_title ON PersonalProject(Title)");
+    lab.PushAsHub([
+        Row("PersonalProject", new() { ["Title"] = "Jardin", ["CreatedAt"] = "2026-12-02T09:00:00" }),
+        Row("PersonalProject", new() { ["Title"] = "Jardin", ["CreatedAt"] = "2026-12-02T09:30:00" }),
+        Row("Recipe", new() { ["Title"] = "Apres le doublon", ["Category"] = "", ["Ingredients"] = "", ["Instructions"] = "", ["Notes"] = "", ["Tags"] = "", ["CreatedAt"] = "2026-12-02T10:00:00" }),
+    ]);
+    SyncReport? r = null;
+    stuck = null;
+    try { r = await pc.Sync(); } catch (Exception ex) { stuck = ex.Message; }
+    Check(stuck is null && r?.Failed == 1 && pc.Get("Apres le doublon") is not null && pc.Long("SELECT COUNT(*) FROM sync_failed") == 1,
+        $"une ligne refusee par la base du PC est notee a part, les autres arrivent ({stuck ?? r?.ToString()})");
+    pc.Sql("DROP INDEX project_title");
+    await pc.Sync();
+    Check(pc.Long("SELECT COUNT(*) FROM PersonalProject WHERE Title = 'Jardin'") == 2 && pc.Long("SELECT COUNT(*) FROM sync_failed") == 0,
+        "elle est reprise a la synchro suivante, une fois l'obstacle leve");
+});
+
+await Scenario("17. Fusion : dates de creation sans conflit, champs lies qui changent ensemble", async lab =>
+{
+    // Ingredients + Instructions stand for a poem's Text + RichContent: one value for the merge.
+    var tables = Lab.Tables.Select(t => t.EntityType == "Recipe" ? t with { FieldGroups = [["Ingredients", "Instructions"]] } : t).ToList();
+    var (pc, phone) = await lab.SeededPair("Houmous", "Taboule");
+    pc.UseCatalogue(tables); phone.UseCatalogue(tables);
+
+    pc.Set("Houmous", "CreatedAt", "2026-11-20T09:00:00.0000000+01:00");
+    phone.Set("Houmous", "CreatedAt", "2026-11-22T09:00:00");
+    await pc.Sync(); await phone.Sync(); await pc.Sync();
+    Check(pc.Field("Houmous", "CreatedAt") == "2026-11-20T09:00:00.0000000+01:00" && phone.Field("Houmous", "CreatedAt") == pc.Field("Houmous", "CreatedAt")
+          && phone.SetAside().Count == 0 && pc.SetAside().Count == 0,
+        "deux dates de creation differentes : la plus ancienne partout, sans carte de conflit");
+
+    pc.Set("Taboule", "Ingredients", "boulgour, persil (PC)");
+    phone.Set("Taboule", "Instructions", "hacher fin (telephone)");
+    await pc.Sync(); await phone.Sync(); await pc.Sync();
+    var mixed = pc.Field("Taboule", "Ingredients") == "boulgour, persil (PC)" && pc.Field("Taboule", "Instructions") == "hacher fin (telephone)";
+    Check(!mixed && pc.Field("Taboule", "Instructions") == "hacher fin (telephone)" && pc.Field("Taboule", "Ingredients") == phone.Field("Taboule", "Ingredients")
+          && phone.SetAside().Count(c => c.Field == "Ingredients" && c.LostValue == "boulgour, persil (PC)") == 1,
+        "deux champs lies modifies chacun d'un cote : une seule version gagne les deux, l'autre est mise de cote");
+});
+
+await Scenario("18. Liens d'agenda : identifiants traduits, et reparation de ceux qu'une ancienne version a stockes", async lab =>
+{
+    var tables = Lab.Tables.Append(new SyncTable("Link", "Link")
+    {
+        KindRefs = [new KindRef("PrimaryId", "Kind", new Dictionary<string, string> { ["Recipe"] = "Recipe" })],
+        MatchColumns = ["Kind", "PrimaryId"],
+    }).ToList();
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    foreach (var d in new[] { pc, phone }) { d.Sql("CREATE TABLE Link (Id INTEGER PRIMARY KEY AUTOINCREMENT, Kind TEXT NOT NULL, PrimaryId INTEGER NOT NULL)"); d.UseCatalogue(tables); }
+    phone.Add("Bouche-trou"); phone.Add("Autre"); await phone.Sync(); // the phone's row ids differ from the PC's
+    pc.Add("Houmous");
+    pc.Sql("INSERT INTO Link (Kind, PrimaryId) VALUES ('Recipe', (SELECT Id FROM Recipe WHERE Title = 'Houmous'))");
+    await pc.Sync(); await phone.Sync();
+    var houmous = phone.Long("SELECT Id FROM Recipe WHERE Title = 'Houmous'");
+    Check(phone.Long("SELECT PrimaryId FROM Link") == houmous, "le lien pointe sur la recette du telephone (identifiant traduit)");
+
+    // What an older version stored: the sync id itself, as text.
+    var syncId = phone.Field("Houmous", "(SELECT sync_id FROM sync_map WHERE entity_type = 'Recipe' AND local_id = Recipe.Id)");
+    phone.Sql($"UPDATE Link SET PrimaryId = '{syncId}'");
+    var r = await phone.Sync();
+    Check(phone.Long("SELECT PrimaryId FROM Link") == houmous && phone.Long("SELECT typeof(PrimaryId) = 'integer' FROM Link") == 1,
+        $"un lien stocke en texte par une ancienne version est repare [{r}]");
+});
+
+await Scenario("19. Fichiers : le meme chemin ecrit avec une autre casse n'est liste qu'une fois", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    var content = new byte[] { 1, 2, 3, 4, 5 };
+    phone.AddPhoto("media/photo/vacances.jpg", content, "Vacances");
+    await phone.Sync(); await pc.Sync();
+    // The PC holds the same file under its own spelling, and a row naming it that way.
+    pc.AddPhoto(@"media\Photo\Vacances.jpg", content, "Vacances PC");
+    await pc.Sync(); await phone.Sync();
+    Check(pc.Long("SELECT COUNT(*) FROM sync_file") == 1 && phone.Long("SELECT COUNT(*) FROM sync_file") == 1,
+        "une seule entree d'index pour les deux ecritures du chemin");
+});
+
+await Scenario("20. Versions de photos : une version gardee a part, deplacee d'album, l'original supprime", async lab =>
+{
+    // The real catalogue's albums and photos (Photo.VersionOfId points at another photo), the Lab's other tables.
+    var tables = Lab.Tables.Where(t => t.EntityType is "Recipe" or "JournalEntry")
+        .Concat(AkashicCatalog.Tables.Where(t => t.EntityType is "PhotoAlbum" or "Photo"))
+        .Append(FileSync.IndexTable).ToList();
+    const string album = "CREATE TABLE PhotoAlbum (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL);";
+    const string columns = "Id INTEGER PRIMARY KEY AUTOINCREMENT, ImagePath TEXT NOT NULL, Title TEXT NOT NULL DEFAULT '', Description TEXT NOT NULL DEFAULT '', " +
+                           "TakenDate TEXT, Tags TEXT NOT NULL DEFAULT '', IsFavorite INTEGER NOT NULL DEFAULT 0, ";
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    var old = await lab.Device("ancien");
+    // The PC's schema (SchemaInitializer, the column added by ALTER as on an existing database), the phone's (Room v12:
+    // no foreign keys), and an app from before the column.
+    pc.Sql("DROP TABLE Photo;" + album + "CREATE TABLE Photo (" + columns +
+           "AlbumId INTEGER REFERENCES PhotoAlbum(Id) ON DELETE SET NULL, ImportedAt TEXT NOT NULL);" +
+           "ALTER TABLE Photo ADD COLUMN VersionOfId INTEGER REFERENCES Photo(Id) ON DELETE SET NULL;");
+    phone.Sql("DROP TABLE Photo;" + album + "CREATE TABLE Photo (" + columns + "AlbumId INTEGER, ImportedAt TEXT NOT NULL, VersionOfId INTEGER);");
+    old.Sql("DROP TABLE Photo;" + album + "CREATE TABLE Photo (" + columns + "AlbumId INTEGER, ImportedAt TEXT NOT NULL);");
+    foreach (var d in new[] { pc, phone, old }) d.UseCatalogue(tables);
+
+    void File(Device d, string path, byte[] content)
+    {
+        var full = Path.Combine(d.BaseDir, path.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        System.IO.File.WriteAllBytes(full, content);
+    }
+    var original = new byte[30_000]; new Random(5).NextBytes(original);
+    var edited = new byte[28_000]; new Random(6).NextBytes(edited);
+
+    // The phone already has a photo of its own: row ids differ from the PC's.
+    File(phone, "media/archive/tel.jpg", [9, 9, 9]);
+    phone.Sql("INSERT INTO Photo (ImagePath, Title, ImportedAt) VALUES ('media/archive/tel.jpg', 'Telephone', '2026-12-01T09:00:00')");
+
+    // On the PC: a photo, one edit of it (a file of its « Versions »), and that edit kept apart in another album.
+    pc.Sql("INSERT INTO PhotoAlbum (Name, CreatedAt) VALUES ('Vacances', '2026-12-01T10:00:00'), ('Famille', '2026-12-01T10:00:01')");
+    File(pc, @"media\archive\plage.jpg", original);
+    File(pc, @"media\archive\plage.jpg.edit-1a2b3c4d.jpg", edited);
+    pc.Sql(@"INSERT INTO Photo (ImagePath, Title, AlbumId, ImportedAt) VALUES ('media\archive\plage.jpg.edit-1a2b3c4d.jpg', 'Plage', 1, '2026-12-01T11:00:00')");
+    File(pc, @"media\archive\plage-9f8e7d6c.jpg", edited); // the copy PhotoVersions.KeepApart makes
+    pc.Sql(@"INSERT INTO Photo (ImagePath, Title, AlbumId, ImportedAt, VersionOfId) VALUES ('media\archive\plage-9f8e7d6c.jpg', 'Plage', 2, '2026-12-03T12:00:00', 1)");
+
+    await pc.Sync(); await phone.Sync(); await old.Sync(); await pc.Sync();
+    const string apart = @"ImagePath = 'media\archive\plage-9f8e7d6c.jpg'";
+    var phoneOriginal = phone.Long(@"SELECT Id FROM Photo WHERE ImagePath = 'media\archive\plage.jpg.edit-1a2b3c4d.jpg'");
+    Check(phone.Long($"SELECT COUNT(*) FROM Photo WHERE {apart}") == 1 && phoneOriginal != 1
+          && phone.Long($"SELECT VersionOfId FROM Photo WHERE {apart}") == phoneOriginal,
+        $"la version gardee a part arrive sur le telephone, liee a SA ligne de l'original (id {phoneOriginal}, 1 sur le PC)");
+    Check(phone.FileBytes("media/archive/plage-9f8e7d6c.jpg")?.SequenceEqual(edited) == true,
+        "son fichier (une copie sous un nom neuf) arrive aussi, identique");
+    Check(phone.Long($"SELECT COUNT(*) FROM Photo p JOIN PhotoAlbum a ON a.Id = p.AlbumId WHERE {apart.Replace("ImagePath", "p.ImagePath")} AND a.Name = 'Famille'") == 1,
+        "dans l'album choisi (Famille)");
+    Check(old.Long($"SELECT COUNT(*) FROM Photo WHERE {apart}") == 1, "une app d'avant la colonne recoit la photo sans erreur (le lien est ignore)");
+
+    // The older app edits it: the link it does not know stays as it was elsewhere.
+    old.Sql($"UPDATE Photo SET Title = 'Plage (copie)' WHERE {apart}");
+    await old.Sync(); await pc.Sync(); await phone.Sync();
+    Check(pc.Text($"SELECT Title FROM Photo WHERE {apart}") == "Plage (copie)" && pc.Long($"SELECT VersionOfId FROM Photo WHERE {apart}") == 1
+          && phone.Long($"SELECT VersionOfId FROM Photo WHERE {apart}") == phoneOriginal,
+        "modifiee par l'ancienne app : le titre passe, le lien reste sur le PC et le telephone");
+
+    // Moved to another album on the phone: the PC sees it.
+    phone.Sql($"UPDATE Photo SET AlbumId = (SELECT Id FROM PhotoAlbum WHERE Name = 'Vacances') WHERE {apart}");
+    await phone.Sync(); await pc.Sync();
+    Check(pc.Long($"SELECT AlbumId FROM Photo WHERE {apart}") == 1, "deplacee dans Vacances sur le telephone : le PC la voit dans Vacances");
+
+    // Kept apart on the phone, the new row written before the one it points at (the engine must not lose the link).
+    File(phone, "media/archive/port-11111111.jpg", [1, 1]);
+    File(phone, "media/archive/port.jpg", [2, 2]);
+    var next = phone.Long("SELECT MAX(Id) FROM Photo") + 1;
+    phone.Sql($"INSERT INTO Photo (ImagePath, Title, ImportedAt, VersionOfId) VALUES ('media/archive/port-11111111.jpg', 'Port', '2026-12-03T13:00:00', {next + 1})");
+    phone.Sql("INSERT INTO Photo (ImagePath, Title, ImportedAt) VALUES ('media/archive/port.jpg', 'Port', '2026-12-03T12:59:00')");
+    await phone.Sync(); await pc.Sync();
+    Check(pc.Long("SELECT VersionOfId FROM Photo WHERE ImagePath = 'media/archive/port-11111111.jpg'") == pc.Long("SELECT Id FROM Photo WHERE ImagePath = 'media/archive/port.jpg'")
+          && pc.Long("SELECT COUNT(*) FROM Photo WHERE ImagePath = 'media/archive/port-11111111.jpg' AND VersionOfId IS NOT NULL") == 1,
+        "une version et son original envoyes ensemble (la version d'abord) : le lien est traduit sur le PC");
+
+    // The original deleted on the PC: the version stays, its link goes empty, everywhere.
+    pc.Sql(@"DELETE FROM Photo WHERE ImagePath = 'media\archive\plage.jpg.edit-1a2b3c4d.jpg'");
+    Check(pc.Long($"SELECT COUNT(*) FROM Photo WHERE {apart} AND VersionOfId IS NULL") == 1, "(le PC applique ON DELETE SET NULL)");
+    await pc.Sync(); await phone.Sync(); await old.Sync(); await pc.Sync();
+    Check(phone.Long($"SELECT COUNT(*) FROM Photo WHERE ImagePath = 'media\\archive\\plage.jpg.edit-1a2b3c4d.jpg'") == 0
+          && phone.Long($"SELECT COUNT(*) FROM Photo WHERE {apart} AND VersionOfId IS NULL") == 1
+          && phone.FileBytes("media/archive/plage-9f8e7d6c.jpg")?.SequenceEqual(edited) == true,
+        "original supprime : la version reste sur le telephone, avec son fichier, son lien vide");
+    Check(old.Long($"SELECT COUNT(*) FROM Photo WHERE {apart}") == 1, "et sur l'ancienne app");
+
+    // The phone deletes an original (no foreign key there: the app empties the links itself, as PhotoDao does).
+    var port = phone.Long("SELECT Id FROM Photo WHERE ImagePath = 'media/archive/port.jpg'");
+    phone.Sql($"UPDATE Photo SET VersionOfId = NULL WHERE VersionOfId = {port}; DELETE FROM Photo WHERE Id = {port}");
+    await phone.Sync(); await pc.Sync();
+    Check(pc.Long("SELECT COUNT(*) FROM Photo WHERE ImagePath = 'media/archive/port-11111111.jpg' AND VersionOfId IS NULL") == 1
+          && pc.Long("SELECT COUNT(*) FROM Photo WHERE ImagePath = 'media/archive/port.jpg'") == 0,
+        "original supprime sur le telephone : la version reste sur le PC, lien vide");
+    await old.Sync();
+    var quiet = new[] { await pc.Sync(), await phone.Sync(), await old.Sync(), await pc.Sync() };
+    Check(quiet.All(r => r.NothingToDo), $"plus rien a echanger [{string.Join(" | ", quiet.Select(r => r.ToString()))}]");
+    Check(pc.Long("SELECT COUNT(*) FROM sync_failed") == 0 && phone.Long("SELECT COUNT(*) FROM sync_failed") == 0 && old.Long("SELECT COUNT(*) FROM sync_failed") == 0,
+        "aucune ligne refusee nulle part");
 });
 
 await Scenario("7. Usage melange (30 tirages aleatoires)", async lab =>

@@ -247,6 +247,40 @@ public static class ImageEditing
             return null;
         }
     }
+
+    /// <summary>
+    /// « Garder comme photo à part » (an Archives photo only): asks for the album (the photo's own by default), then
+    /// makes the version a new photo linked to this one (PhotoVersions.KeepApart). The photo itself is not changed.
+    /// True when the new photo was made.
+    /// </summary>
+    private static bool KeepApart(Window? owner, int photoId, string versionPath)
+    {
+        try
+        {
+            var photo = new PhotoRepository(new SqliteConnectionFactory()).GetById(photoId);
+            if (photo is null) return false;
+            if (!DataFiles.Exists(MediaStorage.ResolveFullPath(versionPath)))
+            {
+                Say(owner, "Cette version n'est pas encore sur cet ordinateur : synchronise puis réessaie.");
+                return false;
+            }
+            var album = AlbumPickerWindow.Pick(owner, PhotoVersions.KeepApartLabel,
+                "Cette version devient une nouvelle photo, à côté de celle-ci (qui ne change pas). Dans quel album la ranger ?",
+                photo.AlbumId, confirm: "Garder à part");
+            if (album is null) return false;
+            PhotoVersions.KeepApart(photoId, versionPath, album.AlbumId);
+            _ = SyncService.Instance.RunAsync();
+            Say(owner, (album.AlbumId is null ? "C'est maintenant une photo à part, sans album." : $"C'est maintenant une photo à part, dans l'album « {album.Name} ».")
+                + " Elle apparaît sous « Autres versions » quand tu ouvres l'une ou l'autre.");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Say(owner, "Cette version n'a pas pu devenir une photo à part : " + ex.Message);
+            return false;
+        }
+    }
+
     // ---- Actions (called from the views) ----
 
     /// <summary>Opens the editor on the row's current picture. Returns what was saved, or null (cancelled, unreadable).</summary>
@@ -270,10 +304,11 @@ public static class ImageEditing
 
             // AI edits exist in a profile slot only (this computer's own ComfyUI or the PC working blind); upscaling stays everywhere.
             var aiAvailable = AppPaths.InSlot && SlotCompute.EditsAvailable;
-            var window = new ImageEditWindow(oriented, row.Value.Path, aiAvailable) { Owner = owner };
+            var window = new ImageEditWindow(oriented, row.Value.Path, aiAvailable, canKeepApart: table == "Photo") { Owner = owner };
             if (window.ShowDialog() != true) return null;
             if (window.FixColorsRequested) return FixColors(owner, table, id, row.Value.Path, row.Value.Width, window.FixColorsReference, window.FixColorsReferenceStored);
             if (window.ChosenVersion is { } version) return UseVersion(owner, table, id, version, row.Value.Width);
+            if (window.KeepApartVersion is { } apart) return KeepApart(owner, id, apart) ? new ImageEditOutcome(row.Value.Path, 0, 0, null) : null;
             if (window.AiResult is { } ai)
             {
                 if (AppPaths.InSlot) _ = SlotCompute.Instance.EditAsync(owner, table, id, ai);

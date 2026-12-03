@@ -190,7 +190,7 @@ object SlotJobs {
     ): Outcome = withContext(Dispatchers.IO) {
         fun fail(message: String) = Outcome(message)
         if (table !in setOf("Photo", "JournalPhoto", "RefImage", "CanvasElement")) return@withContext fail("Ce type d'image ne peut pas être traité.")
-        val client = SlotSync.client() ?: return@withContext fail("Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation).")
+        val client = SlotSync.client() ?: return@withContext fail("Ce téléphone n'est pas relié au serveur (Réglages → Synchronisation).")
         var syncId = syncIdOf(context, table, localId)
         if (syncId == null) {
             SlotSync.runOnce(context) // just added here: the row goes first
@@ -211,13 +211,13 @@ object SlotJobs {
             .put("device", "Téléphone ${Build.MODEL}").put("error", JSONObject.NULL)
         if (kind == "edit" && engine == "qwen" && styles.isNotEmpty()) job.put("styles", org.json.JSONArray(styles))
         try {
-            val box = ComputeBox.client(context) ?: return@withContext fail("Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation).")
+            val box = ComputeBox.client(context) ?: return@withContext fail("Ce téléphone n'est pas relié au serveur (Réglages → Synchronisation).")
             val offer = ComputeBox.readOffer(box)
             if (offer == null && needsMore(job)) return@withContext waitForProfile(client, job)
             offer ?: return@withContext fail("Le PC ne s'est pas encore annoncé : lance Akashic sur le PC (version à jour), puis réessaie.")
             send(context, client, box, offer, job, localId) ?: waitForProfile(client, job)
         } catch (e: HubException) {
-            fail(e.message ?: "Hub injoignable.")
+            fail(e.message ?: "Serveur injoignable.")
         }
     }
 
@@ -240,7 +240,7 @@ object SlotJobs {
     ): Outcome = withContext(Dispatchers.IO) {
         fun fail(message: String) = Outcome(message)
         if (prompt.isBlank()) return@withContext fail("Écris ce que l'image doit montrer.")
-        val client = SlotSync.client() ?: return@withContext fail("Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation).")
+        val client = SlotSync.client() ?: return@withContext fail("Ce téléphone n'est pas relié au serveur (Réglages → Synchronisation).")
         var syncId = syncIdOf(context, "PhotoAlbum", albumId.toLong())
         if (syncId == null) {
             SlotSync.runOnce(context) // just added here: the album goes first
@@ -255,11 +255,11 @@ object SlotJobs {
             .put("device", "Téléphone ${Build.MODEL}").put("error", JSONObject.NULL)
             .put("styles", org.json.JSONArray(styles))
         try {
-            val box = ComputeBox.client(context) ?: return@withContext fail("Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation).")
+            val box = ComputeBox.client(context) ?: return@withContext fail("Ce téléphone n'est pas relié au serveur (Réglages → Synchronisation).")
             val offer = ComputeBox.readOffer(box) ?: return@withContext waitForProfile(client, job)
             send(context, client, box, offer, job, null) ?: waitForProfile(client, job)
         } catch (e: HubException) {
-            fail(e.message ?: "Hub injoignable.")
+            fail(e.message ?: "Serveur injoignable.")
         }
     }
 
@@ -438,7 +438,10 @@ object SlotJobs {
         values.put("ImagePath", newPath)
         val now = com.akashicrecords.journaux.nowIso()
         when (table) {
-            "Photo" -> if ("ImportedAt" in columns) values.put("ImportedAt", now)
+            "Photo" -> {
+                if ("ImportedAt" in columns) values.put("ImportedAt", now)
+                if ("VersionOfId" in columns) values.put("VersionOfId", id) // linked to the photo it came from (« Autres versions »)
+            }
             "RefImage" -> {
                 if ("CreatedAt" in columns) values.put("CreatedAt", now)
                 values.getAsLong("Width")?.let { values.put("Width", it * 4) }
@@ -530,7 +533,7 @@ fun SlotJobsScreen(onClose: () -> Unit) {
             Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
                 Text(
                     when {
-                        !SlotJobs.available() -> "Ce téléphone n'est pas appairé au serveur."
+                        !SlotJobs.available() -> "Ce téléphone n'est pas relié au serveur."
                         problem != null -> "Serveur injoignable : $problem"
                         jobs == null -> "Lecture de la liste…"
                         else -> "Ces demandes sont faites par le PC dès qu'Akashic y tourne, même en mode normal : il ne voit que l'image envoyée. Le résultat arrive ici tout seul."

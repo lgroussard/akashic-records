@@ -291,7 +291,7 @@
                         <TextBlock Text="RECHERCHER EN LIGNE" Style="{DynamicResource PlayerSectionHeaderStyle}"
                                     Margin="0,0,0,4"/>
                         <TextBox x:Name="OnlineSearchInput" Style="{DynamicResource PlayerInputStyle}" Margin="0,0,0,6"
-                                 ToolTip="Titre, artiste ou album — les résultats arrivent pendant que vous tapez"
+                                 ToolTip="Titre, artiste ou album — les résultats arrivent pendant que tu tapes"
                                  TextChanged="OnlineSearchInput_OnTextChanged"/>
                         <TextBlock x:Name="OnlineSearchStatus" Foreground="{DynamicResource PlayerPlaceholderInk}" FontSize="11" TextWrapping="Wrap"
                                    Margin="0,0,0,4" Visibility="Collapsed"/>

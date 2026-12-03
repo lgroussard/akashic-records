@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -149,11 +150,12 @@ private fun PageTitleField(value: String, onChange: (String) -> Unit) {
 
 /** The header of a list: mono kicker, title, « + » to create. */
 @Composable
-private fun ListHeader(kicker: String, title: String, add: String, onAdd: () -> Unit) {
+private fun ListHeader(kicker: String?, title: String, add: String, onAdd: () -> Unit) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     Column(Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = s.pageInsetStart - g, top = s.base.titleTop, bottom = g * 2)) {
-        MonoLabel(kicker, s.inkFaint)
+        // No kicker: nothing announced above the title (« Aujourd'hui, pour tes projets » with nothing under it).
+        kicker?.let { MonoLabel(it, s.inkFaint) }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = g / 2)) {
             SectionTitle(title, Modifier.weight(1f))
             TextAction(add, onAdd, size = s.base.chipText)
@@ -172,7 +174,7 @@ private fun SubHeading(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun ProjectsTabNew(db: AkashicDatabase) {
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf<Int?>(null) }
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }
     var projects by remember { mutableStateOf<List<PersonalProject>>(emptyList()) }
     var tasks by remember { mutableStateOf<Map<Int, List<ProjectTask>>>(emptyMap()) }
     var version by remember { mutableStateOf(0) }
@@ -180,7 +182,7 @@ internal fun ProjectsTabNew(db: AkashicDatabase) {
     LaunchedEffect(version, open) {
         if (open != null) return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            projects = db.personalProjectDao().getAll().sortedWith(compareBy({ it.Status }, { it.Deadline ?: "9999" }, { it.Title.lowercase() }))
+            projects = db.personalProjectDao().getAll().sortedWith(compareBy<PersonalProject>({ it.Status }, { it.Deadline ?: "9999" }).thenBy(com.akashicrecords.frenchOrder) { it.Title })
             tasks = projects.associate { it.Id to db.projectTaskDao().forProject(it.Id) }
         }
     }
@@ -197,7 +199,7 @@ internal fun ProjectsTabNew(db: AkashicDatabase) {
         LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
             item(key = "head") {
                 ListHeader(
-                    "Aujourd'hui, pour tes projets",
+                    "Aujourd'hui, pour tes projets".takeIf { next.isNotEmpty() },
                     when (next.size) { 0 -> "Tes projets"; 1 -> "1 chose à faire"; else -> "${next.size} choses à faire" },
                     "+ Projet",
                 ) {
@@ -270,7 +272,7 @@ private fun ProjectPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
     suspend fun reloadTasks() { tasks = withContext(Dispatchers.IO) { db.projectTaskDao().forProject(id).sortedBy { it.SortOrder } } }
 
     Column(Modifier.fillMaxSize().background(s.page).verticalScroll(rememberScrollState()).padding(horizontal = s.pageInsetStart)) {
-        TextAction("← Projets", onBack, Modifier.padding(top = g).offset(x = -g), color = s.inkSoft, size = s.base.chipText)
+        TextAction("‹ Projets", onBack, Modifier.padding(top = g).offset(x = -g), color = s.inkSoft, size = s.base.chipText)
         MonoLabel("Projet", s.inkFaint, Modifier.padding(top = g))
         PageTitleField(p.Title) { project = p.copy(Title = it) }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = g), horizontalArrangement = Arrangement.spacedBy(g)) {
@@ -322,7 +324,7 @@ private fun ProjectPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
 @Composable
 internal fun TransitionsTabNew(db: AkashicDatabase) {
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf<Int?>(null) }
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }
     var transitions by remember { mutableStateOf<List<Transition>>(emptyList()) }
     var steps by remember { mutableStateOf<Map<Int, List<TransitionStep>>>(emptyMap()) }
     var version by remember { mutableStateOf(0) }
@@ -330,7 +332,7 @@ internal fun TransitionsTabNew(db: AkashicDatabase) {
     LaunchedEffect(version, open) {
         if (open != null) return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            transitions = db.transitionDao().getAll()
+            transitions = db.transitionDao().getAll().sortedWith(compareByDescending<Transition> { it.ShowOnDesktop }.thenBy(com.akashicrecords.frenchOrder) { it.Title })
             steps = transitions.associate { it.Id to db.transitionStepDao().forTransition(it.Id) }
         }
     }
@@ -395,7 +397,7 @@ private fun TransitionPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) 
     suspend fun reloadSteps() { steps = withContext(Dispatchers.IO) { db.transitionStepDao().forTransition(id).sortedBy { it.SortOrder } } }
 
     Column(Modifier.fillMaxSize().background(s.page).verticalScroll(rememberScrollState()).padding(horizontal = s.pageInsetStart)) {
-        TextAction("← Transitions", onBack, Modifier.padding(top = g).offset(x = -g), color = s.inkSoft, size = s.base.chipText)
+        TextAction("‹ Transitions", onBack, Modifier.padding(top = g).offset(x = -g), color = s.inkSoft, size = s.base.chipText)
         MonoLabel("Transition", s.inkFaint, Modifier.padding(top = g))
         PageTitleField(t.Title) { tr = t.copy(Title = it) }
         TokenTextField(t.CurrentState, { tr = t.copy(CurrentState = it) }, Modifier.padding(top = g), label = "Aujourd'hui", minLines = 2)

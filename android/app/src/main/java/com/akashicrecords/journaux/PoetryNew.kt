@@ -1,5 +1,6 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.sortedByFrench
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -93,19 +95,29 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     val scope = rememberCoroutineScope()
     var poems by remember { mutableStateOf<List<Poem>>(emptyList()) }
     var recueils by remember { mutableStateOf<List<Recueil>>(emptyList()) }
-    var search by remember { mutableStateOf("") }
-    var recueilFilter by remember { mutableStateOf<Int?>(null) }
-    var openId by remember { mutableStateOf(initialOpen) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var recueilFilter by rememberSaveable { mutableStateOf<Int?>(null) }
+    var openId by rememberSaveable { mutableStateOf(initialOpen) }
     var newRecueil by remember { mutableStateOf(false) }
+    // The poem « + Nouveau poème » just created: removed if left as it came (see dropPoemIfUntouched).
+    var fresh by rememberSaveable { mutableStateOf<Int?>(null) }
+    com.akashicrecords.collections.DropUntouchedOnLeave({ fresh }) { dropPoemIfUntouched(db, it) }
     var showFormat by remember { mutableStateOf(false) }
 
     suspend fun reload() {
         withContext(Dispatchers.IO) {
-            poems = db.poemDao().getAll()
-            recueils = db.recueilDao().getAll()
+            poems = db.poemDao().getAll().sortedByFrench { it.Title }
+            recueils = db.recueilDao().getAll().sortedByFrench { it.Title }
         }
     }
     LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(openId) {
+        val f = fresh ?: return@LaunchedEffect
+        if (openId == f) return@LaunchedEffect
+        fresh = null
+        dropPoemIfUntouched(db, f)
+        reload()
+    }
 
     fun inBook(p: Poem, book: Int?) =
         (book == null || p.RecueilId == book) &&
@@ -176,14 +188,16 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                         val id = withContext(Dispatchers.IO) {
                             db.poemDao().add(
                                 Poem(
-                                    RecueilId = recueilFilter, Title = "Sans titre", Text = "", Tags = "", ImagePath = null,
+                                    RecueilId = recueilFilter, Title = NEW_POEM_TITLE, Text = "", Tags = "", ImagePath = null,
                                     CreatedAt = nowIso(), TextAlignment = "Left", Margin = 0.0, FontSize = 19.0,
                                     FontFamily = "Georgia", Bold = false, Italic = true, RichContent = "", EditorWidth = 900.0,
                                 ),
                             ).toInt()
                         }
+                        com.akashicrecords.sync.SyncHold.touch("Poem", id) // just created: not sent before a word is in it
                         reload()
                         search = ""
+                        fresh = id
                         openId = id
                     }
                 })
@@ -269,6 +283,20 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                 dismissButton = { TextButton(onClick = { newRecueil = false }) { Text("Annuler") } },
             )
         }
+    }
+}
+
+internal const val NEW_POEM_TITLE = "Sans titre"
+
+/** A poem just created with « + Nouveau poème » and left as it came (title, no text, tags, picture or observation) is
+ * removed once its page has closed, so backing out adds nothing (same as Collections). */
+internal suspend fun dropPoemIfUntouched(db: AkashicDatabase, id: Int) {
+    awaitPendingWrites()
+    withContext(Dispatchers.IO) {
+        val p = db.poemDao().getById(id) ?: return@withContext
+        val untouched = p.Title == NEW_POEM_TITLE && p.Text.isBlank() && p.Tags.isBlank() && p.ImagePath == null &&
+            db.observationDao().forOwner("Poem", id).isEmpty()
+        if (untouched) db.poemDao().deleteById(id)
     }
 }
 
@@ -395,7 +423,7 @@ private fun PoemPageNew(db: AkashicDatabase, original: Poem, recueils: List<Recu
                     visualTransformation = HashTags,
                     modifier = Modifier.fillMaxWidth(),
                     decorationBox = { inner ->
-                        if (p.Tags.isEmpty()) Text("+ tags", style = handStyle.copy(color = s.inkFaint))
+                        if (p.Tags.isEmpty()) Text("+ Tags", style = handStyle.copy(color = s.inkFaint))
                         inner()
                     },
                 )

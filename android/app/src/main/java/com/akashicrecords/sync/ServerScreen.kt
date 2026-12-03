@@ -81,7 +81,7 @@ fun ServerScreen(onClose: () -> Unit) {
         if (creds == null) { error = "Ce téléphone n'est pas relié au serveur."; return }
         runCatching { withContext(Dispatchers.IO) { HubClient(creds.first, creds.second).server() } }
             .onSuccess { status = it; error = null; readAt = Instant.now() }
-            .onFailure { error = "Serveur injoignable : ${it.message}" }
+            .onFailure { error = (it as? HubException)?.message ?: UNREACHABLE }
     }
     LaunchedEffect(Unit) { while (true) { refresh(); delay(30_000) } }
 
@@ -181,7 +181,7 @@ fun ServerScreen(onClose: () -> Unit) {
                 }
                 val total = s.getJSONObject("entities").let { e -> e.keys().asSequence().sumOf { e.getLong(it) } }
                 Text(
-                    "$total éléments synchronisés · hub ${s.optString("version")} · allumé depuis ${since(s.optString("started_at"))}" +
+                    "$total éléments synchronisés · serveur ${s.optString("version")} · allumé depuis ${since(s.optString("started_at"))}" +
                         (readAt?.let { " · lu à " + DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(it) } ?: ""),
                     fontSize = 11.sp, color = Palette.TextFaint, modifier = Modifier.padding(vertical = 12.dp),
                 )

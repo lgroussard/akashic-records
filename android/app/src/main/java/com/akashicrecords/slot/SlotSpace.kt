@@ -151,6 +151,7 @@ object SlotSpace {
                     Kind.Photos, Kind.Videos -> {
                         val path = db.query("SELECT ImagePath FROM Photo WHERE Id = ?", arrayOf<Any?>(item.id)).use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: continue
                         files += path
+                        db.execSQL("UPDATE Photo SET VersionOfId = NULL WHERE VersionOfId = ?", arrayOf<Any?>(item.id)) // the ones that came from it stay
                         db.execSQL("DELETE FROM Photo WHERE Id = ?", arrayOf<Any?>(item.id))
                         dropOwned(db, "Photo", item.id)
                     }
@@ -229,7 +230,7 @@ object SlotSpace {
     fun destroy(context: Context, client: CacheClient?) {
         val k = ProfileSlot.key() ?: return
         if (!hubGone(context)) {
-            if (client == null) throw HubException("Aucun hub relié : rien n'a été effacé.")
+            if (client == null) throw HubException("Aucun serveur relié : rien n'a été effacé.")
             client.removeStore()
         }
         SlotObjects.configure(context, null)

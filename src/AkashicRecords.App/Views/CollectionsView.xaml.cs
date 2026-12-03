@@ -47,12 +47,12 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     // Subtitle shown under the section header, per category.
     private static readonly Dictionary<ArtworkCategory, string> CategorySubtitles = new()
     {
-        [ArtworkCategory.Film] = "Vos œuvres classées par tier — cliquez une œuvre pour sa fiche.",
-        [ArtworkCategory.FilmAnimation] = "Vos œuvres classées par tier — cliquez une œuvre pour sa fiche.",
-        [ArtworkCategory.TvSeries] = "Vos séries classées par tier — cliquez une série pour sa fiche.",
-        [ArtworkCategory.Anime] = "Vos œuvres classées par tier — cliquez une œuvre pour sa fiche.",
-        [ArtworkCategory.Livre] = "Vos œuvres classées par tier — cliquez une œuvre pour sa fiche.",
-        [ArtworkCategory.VideoGame] = "Vos jeux classées par tier — cliquez un jeu pour sa fiche."
+        [ArtworkCategory.Film] = "Tes œuvres classées par tier — clique sur une œuvre pour sa fiche.",
+        [ArtworkCategory.FilmAnimation] = "Tes œuvres classées par tier — clique sur une œuvre pour sa fiche.",
+        [ArtworkCategory.TvSeries] = "Tes séries classées par tier — clique sur une série pour sa fiche.",
+        [ArtworkCategory.Anime] = "Tes œuvres classées par tier — clique sur une œuvre pour sa fiche.",
+        [ArtworkCategory.Livre] = "Tes œuvres classées par tier — clique sur une œuvre pour sa fiche.",
+        [ArtworkCategory.VideoGame] = "Tes jeux classés par tier — clique sur un jeu pour sa fiche."
     };
 
     private ArtworkCategory _selectedCategory = ArtworkCategory.Film;
@@ -185,6 +185,13 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
     private void ApplySearchResult(SearchResult result)
     {
+        // An "À voir" item: its tab (the id is a watchlist id, never an artwork's).
+        if (result.Kind == SearchResultKind.WatchlistItem)
+        {
+            CategoryTab_OnClick(WatchlistTab, new RoutedEventArgs());
+            return;
+        }
+
         if (result.Category is int categoryInt)
         {
             var category = (ArtworkCategory)categoryInt;
@@ -474,8 +481,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
     private void DeleteItem(Artwork film)
     {
-        if (MessageBox.Show($"Supprimer « {film.Title} » ? Cette action est irreversible.", "Supprimer une oeuvre",
-                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (!ConfirmDelete.Ask($"Supprimer l'œuvre « {film.Title} » ?")) return;
 
         if (film.CoverImagePath is { } path) MediaStorage.DeleteFile(path);
         _artworkRepository.Delete(film.Id);
@@ -487,40 +493,8 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     }
 
     // Small modal text prompt; returns null if cancelled.
-    private string? PromptForText(string title, string label, string initial)
-    {
-        var window = new Window
-        {
-            Title = title,
-            Width = 320,
-            Height = 160,
-            ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = Window.GetWindow(this)
-        };
-        var textBox = new TextBox { Text = initial, Margin = new Thickness(0, 0, 0, 8) };
-        var okButton = new Button { Content = "OK", Width = 80, IsDefault = true };
-        okButton.Click += (_, _) => window.DialogResult = true;
-        var cancelButton = new Button { Content = "Annuler", Width = 80, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
-        window.Content = new StackPanel
-        {
-            Margin = new Thickness(16),
-            Children =
-            {
-                new Emoji.Wpf.TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 6) },
-                textBox,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { okButton, cancelButton }
-                }
-            }
-        };
-        textBox.Focus();
-        textBox.SelectAll();
-        return window.ShowDialog() == true ? textBox.Text : null;
-    }
+    private string? PromptForText(string title, string label, string initial) =>
+        ThemedDialog.AskText(this, _styler.Applied, title, label, initial);
 
     // --- Add work modal ---
 
@@ -576,6 +550,8 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     {
         var title = AddTitleInput.Text.Trim();
         if (title.Length == 0) return;
+        if (!ConfirmDuplicate.Allows(_artworkRepository.GetByCategory(_selectedCategory).Select(a => a.Title), title,
+                $"Une œuvre « {title} » existe déjà. L'ajouter quand même ?")) return;
 
         var artwork = new Artwork { Title = title, Category = _selectedCategory, Tier = _pendingAddTier, CreatedAt = DateTime.Now };
         artwork.Id = _artworkRepository.Add(artwork);
@@ -753,7 +729,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             if (result is null)
             {
                 MessageBox.Show($"Aucune couverture trouv\u00E9e pour \u00AB {film.Title} \u00BB. V\u00E9rifiez l'orthographe du titre " +
-                                "ou choisissez une couverture manuellement.",
+                                "ou choisis une couverture manuellement.",
                     "Recherche en ligne", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }

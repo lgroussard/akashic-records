@@ -158,6 +158,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         ProfileSlotSession.onStart(this)
         com.akashicrecords.sync.SyncService.runNow(applicationContext)
+        // And every 30 s while it stays on screen (stopped in onStop).
+        com.akashicrecords.sync.SyncService.startForegroundLoop(applicationContext)
         if (ProfileSlot.active) com.akashicrecords.slot.SlotSync.requestSoon(applicationContext)
     }
 
@@ -176,6 +178,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         ProfileSlotSession.onStop(this)
+        com.akashicrecords.sync.SyncService.stopForegroundLoop()
         if (!ProfileSlot.active) lifecycleScope.launch { Widgets.refreshAll(applicationContext) }
         // What is typed and not auto-saved yet is written now, before Android may kill the process; then the
         // sync is queued (WorkManager: it runs even once the app is closed).
@@ -409,7 +412,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                                 if (item.iconRes != 0) Icon(androidx.compose.ui.res.painterResource(item.iconRes), contentDescription = item.label)
                                 else Icon(item.icon!!, contentDescription = item.label)
                             },
-                            label = { Text(item.label, fontSize = 11.sp, maxLines = 1) },
+                            label = { Text(item.label, fontSize = 12.sp, maxLines = 1) },
                             colors = navColors(),
                         )
                     }
@@ -417,7 +420,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                         selected = section in moreItems,
                         onClick = { showMore = true },
                         icon = { Icon(Icons.Filled.Menu, contentDescription = "Plus") },
-                        label = { Text(if (section in moreItems) SECTION_LABELS[section] ?: section else "Plus", fontSize = 11.sp, maxLines = 1) },
+                        label = { Text(if (section in moreItems) SECTION_LABELS[section] ?: section else "Plus", fontSize = 12.sp, maxLines = 1) },
                         colors = navColors(),
                     )
                 }

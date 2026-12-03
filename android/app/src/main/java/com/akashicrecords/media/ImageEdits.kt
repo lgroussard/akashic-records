@@ -357,6 +357,64 @@ object ImageEdits {
         Result.success(previous)
     }
 
+    const val KEEP_APART = "Garder comme photo à part"
+
+    /**
+     * « Garder comme photo à part » (an Archives photo only; same rules as the PC's PhotoVersions.KeepApart): the
+     * version at [version] of photo [photoId] becomes a photo of its own in [albumId] (null = « Sans album »), linked to
+     * it (VersionOfId). Its file is COPIED to a fresh name, `<base>-<8 hex><its extension>` (`abc.jpg.edit-1a2b3c4d.jpg`
+     * → `abc-9f8e7d6c.jpg`): never a path used before (the sync's file list keeps a path once), never an `.edit-` name,
+     * so [makeFinal] on the first photo never takes it for one of its files. Title, description, date and tags are
+     * copied; the photo itself does not change. A version only on the hub is fetched first (not in a profile slot).
+     * Returns the new photo's id, or the message to show.
+     */
+    suspend fun keepApart(context: Context, photoId: Int, version: String, albumId: Int?): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val db = AkashicDatabase.get(context)
+            val photo = db.photoDao().getById(photoId) ?: error("Cette photo n'existe plus.")
+            val source = MediaFiles.resolve(context, version)?.takeIf { DataFiles.exists(it) }
+                ?: if (!ProfileSlot.active) HubPhotos.load(db).hashes[com.akashicrecords.sync.MusicFiles.key(version)]?.let { HubPhotos.blob(context, it) } else null
+            source ?: error("Cette version n'est pas sur ce téléphone (hors ligne ?) : synchronise puis réessaie.")
+
+            val (dir, name) = split(version)
+            val root = root(name)
+            val base = root.lastIndexOf('.').let { if (it > 0) root.substring(0, it) else root }
+            val extension = name.substringAfterLast('.', "").let { if (it.isEmpty() || it.contains('/') || it.contains('\\')) ".jpg" else ".$it" }
+            val sql = db.openHelper.writableDatabase
+            fun known(path: String): Boolean {
+                val key = pathKey(path)
+                val row = sql.query("SELECT COUNT(*) FROM Photo WHERE lower(replace(ImagePath, '\\', '/')) = ?", arrayOf<Any?>(key))
+                    .use { c -> c.moveToFirst() && c.getLong(0) > 0 }
+                val listed = runCatching {
+                    sql.query("SELECT COUNT(*) FROM sync_file WHERE lower(Path) = ?", arrayOf<Any?>(key)).use { c -> c.moveToFirst() && c.getLong(0) > 0 }
+                }.getOrDefault(false)
+                return row || listed
+            }
+            var newPath: String
+            do {
+                newPath = dir + base + "-" + "%08x".format(Random.nextLong(0, 1L shl 32)) + extension
+            } while (MediaFiles.resolve(context, newPath)?.let { DataFiles.exists(it) } == true || known(newPath))
+            // (In a slot: decrypted, then stored encrypted again under the new name, inside the slot.)
+            MediaFiles.store(context, newPath) { out -> MediaFiles.openRead(source).use { input -> input.copyTo(out) } }
+            val id = try {
+                db.photoDao().add(
+                    com.akashicrecords.data.Photo(
+                        ImagePath = newPath, Title = photo.Title, Description = photo.Description, TakenDate = photo.TakenDate,
+                        Tags = photo.Tags, IsFavorite = false, AlbumId = albumId, ImportedAt = com.akashicrecords.journaux.nowIso(),
+                        VersionOfId = photo.Id,
+                    ),
+                ).toInt()
+            } catch (e: Exception) {
+                runCatching { MediaFiles.delete(context, newPath) }
+                throw e
+            }
+            // The new file stays on this phone until the sync has sent it (an Archives photo is otherwise only on the hub).
+            FileSync.setKeep(sql, newPath, true)
+            SyncService.runNow(context)
+            id
+        }
+    }
+
     /** The confirmation shown before [makeFinal]. */
     const val FINAL_QUESTION = "Rendre cette modification définitive ? L'original et les versions précédentes seront supprimés " +
         "de ce téléphone, et « Revenir à l'original » ne sera plus possible."

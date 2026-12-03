@@ -39,6 +39,16 @@ public sealed record SyncTable(string EntityType, string Table, params string[] 
     /// same amount would look different on two devices.</summary>
     public string[] DecimalTextColumns { get; init; } = [];
 
+    /// <summary>Columns that are one value for a merge (a poem's Text and its RichContent, the same poem in two forms):
+    /// whichever side wins takes all of them, never a mix of two versions.</summary>
+    public IReadOnlyList<string[]> FieldGroups { get; init; } = [];
+
+    /// <summary>References the row cannot live without (the PC's `NOT NULL REFERENCES ... ON DELETE CASCADE`: a task
+    /// without its project). When the target is gone the row is treated as deleted, on both ends: a device does not
+    /// send it with an empty link, and a device that receives it with an empty link (an older version did send 0)
+    /// deletes it instead of storing a link the PC's database refuses.</summary>
+    public string[] RequiredRefs { get; init; } = [];
+
     internal IReadOnlyList<string> AllMatchColumns => MatchColumn is not null ? [MatchColumn] : MatchColumns;
 
     /// <summary>The entity type `column` points at for this row, or null when it is not a reference
@@ -72,11 +82,16 @@ public sealed class SyncReport
     public int SetAside;
     /// <summary>Rows waiting for an item they point at that has not arrived yet (applied as soon as it does).</summary>
     public int Waiting;
+    /// <summary>Rows received that this database refused (kept in `sync_failed`, tried again at each pull) instead of
+    /// stopping the whole pull on them.</summary>
+    public int Failed;
+    public List<string> Failures { get; } = new();
     public long Cursor;
     public bool NothingToDo => Inserted + Updated + Deleted + Adopted + Pushed + PushedDeletes == 0;
     public override string ToString() =>
         $"recu {Pulled} (ajouts {Inserted}, modifs {Updated}, suppressions {Deleted}, reconnus {Adopted}) ; " +
-        $"envoye {Pushed} (dont suppressions {PushedDeletes}) ; conflits {Conflicts} (versions mises de cote {SetAside}) ; curseur {Cursor}";
+        $"envoye {Pushed} (dont suppressions {PushedDeletes}) ; conflits {Conflicts} (versions mises de cote {SetAside}) ; curseur {Cursor}" +
+        (Failed > 0 ? $" ; lignes refusees par la base {Failed}" : "");
 }
 
 /// <summary>A version that lost a field-level conflict, kept so nothing is lost silently.</summary>
@@ -133,8 +148,9 @@ public sealed class SyncEngine
         using var db = SyncDatabase.Open(_connectionString);
         EnsureSchema(db);
         var tables = _tables.Select(t => TableInfo.Load(db, t)).Where(t => t is not null).Select(t => t!).ToList();
-        foreach (var t in tables) t.NormalizeDecimalText(db);
+        foreach (var t in tables) { t.All = tables; t.NormalizeDecimalText(db); }
         foreach (var t in tables) BackfillAncestors(db, t);
+        foreach (var t in tables) RepairTextRefs(db, t);
 
         // A database that has read nothing yet gets every type's rows from the journal itself.
         if (GetCursor(db) == 0) SetCaughtUp(db, tables);
@@ -151,6 +167,8 @@ public sealed class SyncEngine
             if (conflicts == 0) break; // otherwise: rebased on the hub's revision, send again
         }
         report.Cursor = GetCursor(db);
+        using (var failed = Cmd(db, null, "SELECT COUNT(*) FROM sync_failed"))
+            report.Failed = (int)(long)failed.ExecuteScalar()!; // rows still refused after this run (see Guarded)
         return report;
     }
 
@@ -190,6 +208,16 @@ public sealed class SyncEngine
                 lost_device TEXT NOT NULL,
                 created_at  TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS sync_failed(
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                entity_type TEXT NOT NULL,
+                sync_id     TEXT NOT NULL,
+                rev         INTEGER NOT NULL,
+                payload     TEXT,               -- as received; NULL = a delete
+                device      TEXT NOT NULL,
+                error       TEXT NOT NULL,      -- what the database said
+                created_at  TEXT NOT NULL
+            );
             """);
         // The row as last synchronised (canonical JSON): the common ancestor of a field-by-field merge.
         using var cmd = Cmd(db, null, "SELECT COUNT(*) FROM pragma_table_info('sync_map') WHERE name = 'synced_values'");
@@ -199,6 +227,9 @@ public sealed class SyncEngine
         // this device only ever sends under the row's own (non-alias) entity.
         using var hasAlias = Cmd(db, null, "SELECT COUNT(*) FROM pragma_table_info('sync_map') WHERE name = 'alias'");
         if ((long)hasAlias.ExecuteScalar()! == 0) Exec(db, null, "ALTER TABLE sync_map ADD COLUMN alias INTEGER NOT NULL DEFAULT 0");
+        // The row id an entity last had here, kept after a delete (see MapEntry.LastLocalId).
+        using var hasLast = Cmd(db, null, "SELECT COUNT(*) FROM pragma_table_info('sync_map') WHERE name = 'last_local_id'");
+        if ((long)hasLast.ExecuteScalar()! == 0) Exec(db, null, "ALTER TABLE sync_map ADD COLUMN last_local_id INTEGER");
     }
 
     /// <summary>
@@ -219,6 +250,33 @@ public sealed class SyncEngine
                 lines.Add($"{t.Def.EntityType}|{ToWire(db, tx, t, values)}");
         lines.Sort(StringComparer.Ordinal);
         return lines;
+    }
+
+    /// <summary>Where this database stopped reading the hub's journal (0 = never read).</summary>
+    public static long LocalCursor(string dbPath)
+    {
+        using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
+        EnsureSchema(db);
+        return GetCursor(db);
+    }
+
+    /// <summary>
+    /// Starts the exchange over with the hub as it is now (a new or reset hub, or one restored from an old backup):
+    /// the journal is read again from the start and every row of this database is sent again, on top of whatever
+    /// the hub holds (merged field by field where it changed there too). Sync ids are kept, so a hub that still
+    /// knows a row recognises it instead of getting a copy. Nothing is deleted, here or on the hub. Same as the phone.
+    /// </summary>
+    public static void ResetForHub(string dbPath)
+    {
+        using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
+        EnsureSchema(db);
+        using var tx = db.BeginTransaction();
+        // "Not sent as it is": the next scan sends every live row again (its rev as the base; a hub that does not
+        // know the row answers with its own revision and the next round goes on top of it).
+        Exec(db, tx, "UPDATE sync_map SET synced_hash = NULL WHERE deleted = 0 AND local_id IS NOT NULL");
+        Exec(db, tx, "DELETE FROM sync_state WHERE key IN ('cursor', $k)", ("$k", CaughtUpKey));
+        Exec(db, tx, "DELETE FROM sync_deferred");
+        tx.Commit();
     }
 
     /// <summary>The versions set aside by field-level conflicts, newest first.</summary>
@@ -263,8 +321,9 @@ public sealed class SyncEngine
             var page = await _hub.PullAsync(cursor, PullPage, ct);
             if (page.HeadSeq < cursor)
                 throw new SyncSafetyException(
-                    $"Le hub est en retard sur cet appareil (hub : {page.HeadSeq}, ici : {cursor}). " +
-                    "Ce n'est pas le meme hub, ou il a ete reinitialise. Rien n'a ete modifie.");
+                    $"Le serveur est en retard sur cet appareil (serveur : {page.HeadSeq}, ici : {cursor}). " +
+                    "Ce n'est pas le même serveur, ou il a été réinitialisé. Rien n'a été modifié. " +
+                    "Si c'est voulu : « Réinitialiser la synchro » dans les réglages de synchro.");
 
             using (var tx = db.BeginTransaction())
             {
@@ -273,7 +332,7 @@ public sealed class SyncEngine
                     var table = tables.FirstOrDefault(t => t.Def.EntityType == row.EntityType);
                     if (table is null) continue; // a type this device does not synchronise
                     report.Pulled++;
-                    Apply(db, tx, table, row, report);
+                    ApplyGuarded(db, tx, table, row, report);
                 }
                 RetryDeferred(db, tx, tables, report);
                 SetCursor(db, tx, page.NextCursor);
@@ -321,7 +380,7 @@ public sealed class SyncEngine
                     foreach (var e in page.Entities.Where(e => e.EntityType == t.Def.EntityType))
                     {
                         report.Pulled++;
-                        Apply(db, tx, t, new HubLogRow(0, e.EntityType, e.EntityId, e.Rev, e.LastDevice, e.Deleted ? null : e.Payload, e.Deleted), report);
+                        ApplyGuarded(db, tx, t, new HubLogRow(0, e.EntityType, e.EntityId, e.Rev, e.LastDevice, e.Deleted ? null : e.Payload, e.Deleted), report);
                     }
                     RetryDeferred(db, tx, tables, report);
                     tx.Commit();
@@ -344,7 +403,7 @@ public sealed class SyncEngine
                         var t = replay.FirstOrDefault(x => x.Def.EntityType == row.EntityType);
                         if (t is null) continue;
                         report.Pulled++;
-                        Apply(db, tx, t, row, report);
+                        ApplyGuarded(db, tx, t, row, report);
                     }
                     RetryDeferred(db, tx, tables, report);
                     tx.Commit();
@@ -359,7 +418,13 @@ public sealed class SyncEngine
     private static void Apply(SqliteConnection db, SqliteTransaction tx, TableInfo t, HubLogRow row, SyncReport report)
     {
         if (row.Deleted || row.Payload is null) { ApplyRemote(db, tx, t, row.EntityId, row.Rev, null, row.DeviceId, report); return; }
-        var payload = FromWire(db, tx, t, t.Project(row.Payload.Value));
+        var payload = FromWire(db, tx, t, t.Project(row.Payload.Value), out var orphan);
+        if (orphan)
+        {
+            // A link it cannot live without points at nothing (its parent was deleted): it is deleted too.
+            ApplyRemote(db, tx, t, row.EntityId, row.Rev, null, row.DeviceId, report);
+            return;
+        }
         if (payload is null)
         {
             // It points at an item that has not arrived yet: kept as received, applied once it has.
@@ -369,6 +434,44 @@ public sealed class SyncEngine
         }
         ApplyRemote(db, tx, t, row.EntityId, row.Rev, payload, row.DeviceId, report);
     }
+
+    /// <summary>
+    /// Applies one received row so that a row this database refuses (a constraint the hub does not know about) cannot
+    /// stop the whole pull: its changes are undone, it is written down in `sync_failed` and the pull goes on. It is
+    /// tried again at each pull (RetryFailed) until it goes in or a newer revision replaces it.
+    /// `failedId`: the `sync_failed` row being retried (its error is updated instead of a new row being added).
+    /// </summary>
+    private static bool Guarded(SqliteConnection db, SqliteTransaction tx, string type, string syncId, long rev, string? payload, string device,
+        SyncReport report, Action apply, long? failedId = null)
+    {
+        tx.Save("sync_row");
+        try
+        {
+            apply();
+            tx.Release("sync_row");
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            tx.Rollback("sync_row");
+            tx.Release("sync_row");
+            if (failedId is { } id)
+                Exec(db, tx, "UPDATE sync_failed SET error = $e WHERE id = $id", ("$e", ex.Message), ("$id", id));
+            else
+                Exec(db, tx, """
+                    INSERT INTO sync_failed(entity_type, sync_id, rev, payload, device, error, created_at)
+                    VALUES ($t, $s, $r, $p, $d, $e, $at)
+                    """, ("$t", type), ("$s", syncId), ("$r", rev), ("$p", payload), ("$d", device), ("$e", ex.Message),
+                    ("$at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
+            if (failedId is null) report.Failures.Add($"{type} {syncId} : {ex.Message}");
+            System.Diagnostics.Trace.WriteLine($"[sync] ligne refusee {type} {syncId} rev {rev} : {ex.Message}");
+            return false;
+        }
+    }
+
+    private static void ApplyGuarded(SqliteConnection db, SqliteTransaction tx, TableInfo t, HubLogRow row, SyncReport report) =>
+        Guarded(db, tx, row.EntityType, row.EntityId, row.Rev, row.Deleted ? null : row.Payload?.GetRawText(), row.DeviceId, report,
+            () => Apply(db, tx, t, row, report));
 
     /// <summary>Rows set aside because they pointed at something unknown: tried again now that more has arrived.</summary>
     private static void RetryDeferred(SqliteConnection db, SqliteTransaction tx, List<TableInfo> tables, SyncReport report)
@@ -385,42 +488,107 @@ public sealed class SyncEngine
                 var t = tables.FirstOrDefault(x => x.Def.EntityType == w.Type);
                 var known = MapEntry.BySyncId(db, tx, w.Type, w.SyncId);
                 var obsolete = t is null || (known is not null && known.Rev >= w.Rev);
-                var payload = obsolete ? null : FromWire(db, tx, t!, t!.Project(Parse(w.Payload)));
-                if (!obsolete && payload is null) continue; // still waiting
-                if (!obsolete) ApplyRemote(db, tx, t!, w.SyncId, w.Rev, payload, w.Device, report);
+                var orphan = false;
+                var payload = obsolete ? null : FromWire(db, tx, t!, t!.Project(Parse(w.Payload)), out orphan);
+                if (!obsolete && payload is null && !orphan) continue; // still waiting
+                if (!obsolete)
+                    Guarded(db, tx, w.Type, w.SyncId, w.Rev, w.Payload, w.Device, report,
+                        () => ApplyRemote(db, tx, t!, w.SyncId, w.Rev, orphan ? null : payload, w.Device, report));
                 Exec(db, tx, "DELETE FROM sync_deferred WHERE id = $id", ("$id", w.Id));
                 progress = true;
             }
         }
+        RetryFailed(db, tx, tables, report);
         using var count = Cmd(db, tx, "SELECT COUNT(*) FROM sync_deferred");
         report.Waiting = (int)(long)count.ExecuteScalar()!;
+    }
+
+    /// <summary>Rows this database refused earlier (see Guarded): tried again, dropped once a newer revision is here.</summary>
+    private static void RetryFailed(SqliteConnection db, SqliteTransaction tx, List<TableInfo> tables, SyncReport report)
+    {
+        var failed = new List<(long Id, string Type, string SyncId, long Rev, string? Payload, string Device)>();
+        using (var cmd = Cmd(db, tx, "SELECT id, entity_type, sync_id, rev, payload, device FROM sync_failed ORDER BY id"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) failed.Add((r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetInt64(3), r.IsDBNull(4) ? null : r.GetString(4), r.GetString(5)));
+        foreach (var f in failed)
+        {
+            var t = tables.FirstOrDefault(x => x.Def.EntityType == f.Type);
+            var known = MapEntry.BySyncId(db, tx, f.Type, f.SyncId);
+            var obsolete = t is null || (known is not null && known.Rev >= f.Rev);
+            var row = new HubLogRow(0, f.Type, f.SyncId, f.Rev, f.Device, f.Payload is null ? null : Parse(f.Payload), f.Payload is null);
+            if (obsolete || Guarded(db, tx, f.Type, f.SyncId, f.Rev, f.Payload, f.Device, report, () => Apply(db, tx, t!, row, report), f.Id))
+                Exec(db, tx, "DELETE FROM sync_failed WHERE id = $id", ("$id", f.Id));
+        }
     }
 
     // ---- References: row ids are local, so on the wire a reference carries the target's sync id.
 
     /// <summary>A row as it goes to the hub: each reference replaced by its target's sync id (null when
     /// the target does not exist here).</summary>
-    private static string ToWire(SqliteConnection db, SqliteTransaction tx, TableInfo t, SortedDictionary<string, object?> values)
+    private static string ToWire(SqliteConnection db, SqliteTransaction tx, TableInfo t, SortedDictionary<string, object?> values) =>
+        TableInfo.Canonical(ToWireValues(db, tx, t, values));
+
+    private static SortedDictionary<string, object?> ToWireValues(SqliteConnection db, SqliteTransaction tx, TableInfo t, SortedDictionary<string, object?> values)
     {
         var wire = new SortedDictionary<string, object?>(values, StringComparer.Ordinal);
         foreach (var (column, value) in values)
         {
-            if (value is not long id || id == 0) continue;
+            if (value is not long id || id == 0)
+            {
+                // A NULL in a column that cannot be empty elsewhere (CalendarEventLink.OwnerId on a migrated PC): 0.
+                if (value is null && t.Def.TargetOf(column, values) is not null && t.IsRequired(column)) wire[column] = 0L;
+                continue;
+            }
             var target = t.Def.TargetOf(column, values);
             if (target is null) continue;
             using var cmd = Cmd(db, tx, "SELECT sync_id FROM sync_map WHERE entity_type = $t AND local_id = $l AND deleted = 0 AND alias = 0", ("$t", target), ("$l", id));
             // A link to something that does not exist here says the same as no link: null, or 0 where
-            // the column cannot be empty (what the receiving side would store for null anyway).
+            // the column cannot be empty (what the receiving side would store for null anyway). A required
+            // link (SyncTable.RequiredRefs) never travels that way: the scan deletes such a row instead.
             object? syncId = cmd.ExecuteScalar() as string;
             wire[column] = syncId ?? (t.IsRequired(column) ? 0L : null);
         }
-        return TableInfo.Canonical(wire);
+        return wire;
+    }
+
+    /// <summary>What the scan does with a row whose required links (SyncTable.RequiredRefs) are looked at.</summary>
+    private enum Links { Fine, Orphan, Hold }
+
+    /// <summary>Orphan: a required link is empty or its target row is gone from this database (deleted here, or
+    /// deleted elsewhere and applied here without the cascade): the row goes too. Hold: the target is here but has no
+    /// sync id yet (its table is not synchronised by this version): not sent this time, rather than with an empty link.</summary>
+    private static Links CheckRequired(SqliteConnection db, SqliteTransaction tx, TableInfo t,
+        SortedDictionary<string, object?> values, SortedDictionary<string, object?> wire)
+    {
+        var result = Links.Fine;
+        foreach (var column in t.Def.RequiredRefs)
+        {
+            if (!values.TryGetValue(column, out var v)) continue;
+            if (v is null or 0L) return Links.Orphan;
+            if (wire[column] is string) continue;
+            var target = t.Def.TargetOf(column, values);
+            if (target is null) continue;
+            if (v is not long id || !RowExists(db, tx, target, id)) return Links.Orphan;
+            result = Links.Hold;
+        }
+        return result;
+    }
+
+    /// <summary>True when `table` holds the row `id` (or when this database has no such table: nothing to say).</summary>
+    private static bool RowExists(SqliteConnection db, SqliteTransaction tx, string table, long id)
+    {
+        using var exists = Cmd(db, tx, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $n", ("$n", table));
+        if ((long)exists.ExecuteScalar()! == 0) return true;
+        using var cmd = Cmd(db, tx, $"SELECT COUNT(*) FROM \"{table}\" WHERE rowid = $id", ("$id", id));
+        return (long)cmd.ExecuteScalar()! > 0;
     }
 
     /// <summary>A row as received, with each reference turned back into this database's row id.
-    /// Null when one of them points at an item that is not here (yet).</summary>
-    private static SortedDictionary<string, object?>? FromWire(SqliteConnection db, SqliteTransaction tx, TableInfo t, SortedDictionary<string, object?> wire)
+    /// Null when one of them points at an item that is not here (yet). `orphan`: a required link
+    /// (SyncTable.RequiredRefs) is empty or points at something deleted here: the row is to be deleted.</summary>
+    private static SortedDictionary<string, object?>? FromWire(SqliteConnection db, SqliteTransaction tx, TableInfo t, SortedDictionary<string, object?> wire, out bool orphan)
     {
+        orphan = false;
         var values = new SortedDictionary<string, object?>(wire, StringComparer.Ordinal);
         foreach (var (column, value) in wire)
         {
@@ -428,8 +596,20 @@ public sealed class SyncEngine
             if (target is null || value is not string syncId) continue;
             using var cmd = Cmd(db, tx, "SELECT local_id FROM sync_map WHERE entity_type = $t AND sync_id = $s", ("$t", target), ("$s", syncId));
             using var r = cmd.ExecuteReader();
-            if (!r.Read()) return null;                            // never heard of it: wait for it
+            if (!r.Read())
+            {
+                // Never heard of it: wait for it. (A required link sent empty is no reason to wait: see below.)
+                if (t.Def.RequiredRefs.Contains(column) || !t.Def.RequiredRefs.Any(c => wire.TryGetValue(c, out var rv) && rv is null or 0L)) return null;
+                continue;
+            }
             values[column] = r.IsDBNull(0) ? null : r.GetInt64(0); // known but deleted: the link is empty
+        }
+        foreach (var column in t.Def.RequiredRefs)
+        {
+            if (!values.TryGetValue(column, out var v)) continue;
+            // Empty, or a target whose sync entry is still live but whose row this database no longer has.
+            if (v is null or 0L || (v is long id && t.Def.TargetOf(column, values) is { } target && !RowExists(db, tx, target, id)))
+                orphan = true;
         }
         return values;
     }
@@ -494,12 +674,12 @@ public sealed class SyncEngine
             // Only the hub moved: take its version.
             if (payload is null)
             {
-                if (local is not null) { t.Delete(db, tx, map.LocalId!.Value); report.Deleted++; }
+                if (local is not null) { DeleteLocal(db, tx, t, map.LocalId!.Value); report.Deleted++; }
                 MapEntry.Upsert(db, tx, type, syncId, null, rev, null, true);
             }
             else if (local is null)
             {
-                var id = t.Insert(db, tx, payload); // deleted here earlier, alive again on the hub
+                var id = t.Insert(db, tx, payload, map.LocalId ?? map.LastLocalId); // deleted here earlier, alive again on the hub
                 MapEntry.Upsert(db, tx, type, syncId, id, rev, t.JsonOfRow(db, tx, id), false);
                 report.Inserted++;
             }
@@ -526,7 +706,7 @@ public sealed class SyncEngine
         if (local is null)
         {
             // Deleted here, edited there: the edit wins, the row comes back.
-            var id = t.Insert(db, tx, payload);
+            var id = t.Insert(db, tx, payload, map.LocalId ?? map.LastLocalId);
             MapEntry.Upsert(db, tx, type, syncId, id, rev, t.JsonOfRow(db, tx, id), false);
             report.Inserted++;
             report.Conflicts++;
@@ -541,34 +721,15 @@ public sealed class SyncEngine
 
         // Field by field, against the version both sides started from.
         var ancestor = map.SyncedValues is null ? null : t.Project(Parse(map.SyncedValues));
-        var take = new SortedDictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var (field, theirs) in payload)
+        var (take, setAside) = Merge(local, payload, ancestor, t.Def.AllMatchColumns, t.Def.FieldGroups);
+        foreach (var c in setAside)
         {
-            var ours = local[field];
-            if (Equals(ours, theirs)) continue;
-            object? common = null;
-            var known = ancestor is not null && ancestor.TryGetValue(field, out common);
-            if (known && Equals(ours, common)) take[field] = theirs;       // only they changed it
-            else if (known && Equals(theirs, common)) { }                  // only we changed it
-            else if (!known && t.Def.AllMatchColumns.Contains(field)) take[field] = theirs; // joined on it: same day, another hour — not a conflict
-            else if (!known && IsEmpty(ours)) take[field] = theirs;        // no ancestor: something beats nothing
-            else if (!known && IsEmpty(theirs)) { }
-            else
-            {
-                // Both wrote something different: one stays, the other is set aside for the user.
-                // With a common ancestor, ours stays (we are the one syncing last). Without one (two
-                // devices linking rows they each already had), nobody knows which is newer: the
-                // longer text stays - the fuller version of a journal day - whichever side holds it.
-                var theirsWins = !known && theirs is string theirText && ours is string ourText && theirText.Length > ourText.Length;
-                if (theirsWins) take[field] = theirs;
-                var (kept, lost) = theirsWins ? (theirs, ours) : (ours, theirs);
-                Exec(db, tx, """
-                    INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at)
-                    VALUES ($t, $s, $l, $label, $f, $kept, $lost, $dev, $at)
-                    """, ("$t", type), ("$s", syncId), ("$l", map.LocalId), ("$label", t.LabelOf(local)), ("$f", field),
-                    ("$kept", Text(kept)), ("$lost", Text(lost)), ("$dev", theirsWins ? "cet appareil" : device), ("$at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
-                report.SetAside++;
-            }
+            Exec(db, tx, """
+                INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at)
+                VALUES ($t, $s, $l, $label, $f, $kept, $lost, $dev, $at)
+                """, ("$t", type), ("$s", syncId), ("$l", map.LocalId), ("$label", t.LabelOf(local)), ("$f", c.Field),
+                ("$kept", Text(c.Kept)), ("$lost", Text(c.Lost)), ("$dev", c.LostIsOurs ? "cet appareil" : device), ("$at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
+            report.SetAside++;
         }
         if (take.Count > 0) { t.Update(db, tx, map.LocalId!.Value, take); report.Updated++; }
 
@@ -580,9 +741,198 @@ public sealed class SyncEngine
         report.Conflicts++;
     }
 
+    /// <summary>
+    /// Deletes a row because the hub says it was deleted. The database's own foreign keys may change other synchronised
+    /// rows with it, and those changes are not edits of the user here:
+    ///  - ON DELETE SET NULL (a poem whose collection goes): a row that was in step stays in step - its new content is
+    ///    written down as synchronised, so that when its own delete (or update) arrives it is not "edited here" and
+    ///    kept by edit-beats-delete;
+    ///  - ON DELETE CASCADE (a task whose project goes): a row edited here and not sent yet is gone with its parent; what
+    ///    the user had written is set aside in `sync_conflict` instead of disappearing silently.
+    /// </summary>
+    private static void DeleteLocal(SqliteConnection db, SqliteTransaction tx, TableInfo t, long id)
+    {
+        var children = new List<(TableInfo Table, long Id, MapEntry Map, string Json)>();
+        using (var fk = Cmd(db, tx, """
+            SELECT m.name, f."from" FROM sqlite_master m, pragma_foreign_key_list(m.name) f
+            WHERE m.type = 'table' AND f."table" = $t COLLATE NOCASE
+            """, ("$t", t.Def.Table)))
+        using (var r = fk.ExecuteReader())
+        {
+            var links = new List<(string Table, string Column)>();
+            while (r.Read()) links.Add((r.GetString(0), r.GetString(1)));
+            r.Close();
+            foreach (var (childTable, column) in links)
+            {
+                var ct = t.All.FirstOrDefault(x => string.Equals(x.Def.Table, childTable, StringComparison.OrdinalIgnoreCase));
+                if (ct is null) continue;
+                var ids = new List<long>();
+                using (var q = Cmd(db, tx, $"SELECT rowid FROM \"{childTable}\" WHERE \"{column}\" = $id", ("$id", id)))
+                using (var rr = q.ExecuteReader())
+                    while (rr.Read()) ids.Add(rr.GetInt64(0));
+                foreach (var childId in ids)
+                    if (MapEntry.ByLocal(db, tx, ct.Def.EntityType, childId) is { } map && ct.JsonOfRow(db, tx, childId) is { } json)
+                        children.Add((ct, childId, map, json));
+            }
+        }
+        t.Delete(db, tx, id);
+        foreach (var (ct, childId, map, before) in children)
+        {
+            var clean = map.SyncedHash == Sha(before);
+            var after = ct.JsonOfRow(db, tx, childId);
+            if (after is null)
+            {
+                if (!clean) RecordLost(db, tx, ct, map.SyncId, childId, ct.Project(Parse(before)), map.SyncedValues);
+            }
+            else if (clean && after != before)
+            {
+                MapEntry.Upsert(db, tx, ct.Def.EntityType, map.SyncId, childId, map.Rev, after, false);
+            }
+        }
+    }
+
+    /// <summary>A row of this device that goes with its parent before its changes were sent: each field it changed
+    /// (every text it holds, when there is no synchronised version to compare with) is set aside for the user.</summary>
+    private static void RecordLost(SqliteConnection db, SqliteTransaction tx, TableInfo t, string syncId, long localId,
+        SortedDictionary<string, object?> row, string? syncedValues)
+    {
+        var ancestor = syncedValues is null ? null : t.Project(Parse(syncedValues));
+        foreach (var (field, value) in row)
+        {
+            if (t.Def.TargetOf(field, row) is not null) continue; // a link: means nothing to the reader
+            var changed = ancestor is null
+                ? value is string s && s.Length > 0
+                : !ancestor.TryGetValue(field, out var old) || !Equals(old, value);
+            if (!changed) continue;
+            Exec(db, tx, """
+                INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at)
+                VALUES ($t, $s, $l, $label, $f, NULL, $lost, 'cet appareil', $at)
+                """, ("$t", t.Def.EntityType), ("$s", syncId), ("$l", localId), ("$label", t.LabelOf(row)), ("$f", field),
+                ("$lost", Text(value)), ("$at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
+        }
+    }
+
+    /// <summary>One field both sides changed differently: `Kept` is what the row holds after the merge, `Lost` is set
+    /// aside for the user; `LostIsOurs`: the text set aside is the one this device had.</summary>
+    internal sealed record SetAsideField(string Field, object? Kept, object? Lost, bool LostIsOurs = false);
+
+    /// <summary>
+    /// Field-by-field merge of a row changed on both sides (the phone's SyncValues.merge follows the same rules):
+    ///  - `ancestor` is the version both started from (null when unknown);
+    ///  - a field only they changed is taken (`Take` = what to write into the local row), one only we changed is kept;
+    ///  - with no ancestor, something beats nothing, and the `matchColumns` the rows were joined on follow theirs;
+    ///  - a timestamp (a column named ...At) is never a conflict: the older creation time (CreatedAt, AddedAt,
+    ///    ImportedAt), the newer of any other (UpdatedAt...), the same pick on every device;
+    ///  - the fields of one `group` (a poem's Text and RichContent) move together: whichever side wins takes them all;
+    ///  - a field both changed differently keeps ours (with an ancestor) or the longer text (without one), and the
+    ///    other version is reported in `SetAside`.
+    /// </summary>
+    internal static (SortedDictionary<string, object?> Take, List<SetAsideField> SetAside) Merge(
+        IReadOnlyDictionary<string, object?> local, IReadOnlyDictionary<string, object?> payload, IReadOnlyDictionary<string, object?>? ancestor,
+        IReadOnlyCollection<string> matchColumns, IReadOnlyList<string[]> groups)
+    {
+        var take = new SortedDictionary<string, object?>(StringComparer.Ordinal);
+        var aside = new List<SetAsideField>();
+        var whole = groups.Where(g => g.All(f => payload.ContainsKey(f) && local.ContainsKey(f))).ToList();
+        var grouped = whole.SelectMany(g => g).ToHashSet(StringComparer.Ordinal);
+        foreach (var (field, theirs) in payload)
+        {
+            if (grouped.Contains(field)) continue;
+            var ours = local.TryGetValue(field, out var o) ? o : null;
+            if (Equals(ours, theirs)) continue;
+            object? common = null;
+            var known = ancestor is not null && ancestor.TryGetValue(field, out common);
+            if (known && Equals(ours, common)) take[field] = theirs;       // only they changed it
+            else if (known && Equals(theirs, common)) { }                  // only we changed it
+            else if (!known && matchColumns.Contains(field)) take[field] = theirs; // joined on it: same day, another hour — not a conflict
+            else if (IsTimestamp(field)) { if (!Equals(PickTimestamp(field, ours, theirs), ours)) take[field] = theirs; }
+            else if (!known && IsEmpty(ours)) take[field] = theirs;        // no ancestor: something beats nothing
+            else if (!known && IsEmpty(theirs)) { }
+            else
+            {
+                // Both wrote something different: one stays, the other is set aside for the user.
+                // With a common ancestor, ours stays (we are the one syncing last). Without one (two
+                // devices linking rows they each already had), nobody knows which is newer: the
+                // longer text stays - the fuller version of a journal day - whichever side holds it.
+                var theirsWins = !known && theirs is string theirText && ours is string ourText && theirText.Length > ourText.Length;
+                if (theirsWins) take[field] = theirs;
+                aside.Add(theirsWins ? new SetAsideField(field, theirs, ours, true) : new SetAsideField(field, ours, theirs));
+            }
+        }
+        foreach (var g in whole)
+        {
+            var differs = g.Where(f => !Equals(local[f], payload[f])).ToList();
+            if (differs.Count == 0) continue;
+            var known = ancestor is not null && g.All(ancestor.ContainsKey);
+            var oursChanged = known && g.Any(f => !Equals(local[f], ancestor![f]));
+            var theirsChanged = known && g.Any(f => !Equals(payload[f], ancestor![f]));
+            var first = differs[0];
+            bool theirsWin;
+            if (known && !oursChanged) theirsWin = true;           // only they touched the group
+            else if (known && !theirsChanged) theirsWin = false;   // only we did
+            else if (known) { theirsWin = false; aside.Add(new SetAsideField(first, local[first], payload[first])); }
+            else if (IsEmpty(local[first])) theirsWin = true;
+            else if (IsEmpty(payload[first])) theirsWin = false;
+            else
+            {
+                theirsWin = payload[first] is string theirText && local[first] is string ourText && theirText.Length > ourText.Length;
+                aside.Add(theirsWin ? new SetAsideField(first, payload[first], local[first], true) : new SetAsideField(first, local[first], payload[first]));
+            }
+            if (theirsWin) foreach (var f in g) take[f] = payload[f];
+        }
+        return (take, aside);
+    }
+
+    /// <summary>A column holding a time stamp (CreatedAt, AddedAt, UpdatedAt, LastReadAt...).</summary>
+    internal static bool IsTimestamp(string field) => field.Length > 2 && field.EndsWith("At", StringComparison.Ordinal);
+
+    /// <summary>Which of two time stamps a merge keeps: the older for a creation time, the newer for any other. They are
+    /// compared on their date and time as written ("yyyy-MM-ddTHH:mm:ss", whatever the offset or the fraction), then on
+    /// the whole text, so every device picks the same one. An empty one loses.</summary>
+    internal static object? PickTimestamp(string field, object? ours, object? theirs)
+    {
+        if (IsEmpty(ours)) return theirs;
+        if (IsEmpty(theirs)) return ours;
+        static string Key(string s) => (s.Length > 10 && s[10] == ' ' ? s[..10] + "T" + s[11..] : s) is var k && k.Length > 19 ? k[..19] : k;
+        var a = Text(ours)!;
+        var b = Text(theirs)!;
+        var order = string.CompareOrdinal(Key(a), Key(b));
+        if (order == 0) order = string.CompareOrdinal(a, b);
+        var creation = field is "CreatedAt" or "AddedAt" or "ImportedAt";
+        return (order <= 0) == creation ? ours : theirs;
+    }
+
     private static bool IsEmpty(object? v) => v is null or "" or 0L or 0.0;
 
     private static string? Text(object? v) => v is null ? null : Convert.ToString(v, CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// A reference column holding a sync id as text instead of a row id: what an older version stored when another
+    /// device sent a link of a kind it did not translate yet (calendar links to a project, a track... before
+    /// 2026-12-03). Turned back into this database's row id when the target is known here; a row that was in step
+    /// stays in step (its text was what the hub holds, now written the way this version reads it).
+    /// </summary>
+    private static void RepairTextRefs(SqliteConnection db, TableInfo t)
+    {
+        var columns = t.IntegerRefColumns();
+        if (columns.Count == 0) return;
+        using var tx = db.BeginTransaction();
+        foreach (var column in columns)
+        {
+            foreach (var (id, values) in t.ReadWhere(db, tx, $"typeof(\"{column}\") = 'text'").ToList())
+            {
+                if (values[column] is not string syncId || t.Def.TargetOf(column, values) is not { } target) continue;
+                using var find = Cmd(db, tx, "SELECT local_id FROM sync_map WHERE entity_type = $t AND sync_id = $s AND deleted = 0 AND local_id IS NOT NULL",
+                    ("$t", target), ("$s", syncId));
+                if (find.ExecuteScalar() is not long localId) continue;
+                var map = MapEntry.ByLocal(db, tx, t.Def.EntityType, id);
+                var clean = map is not null && map.SyncedHash == Sha(TableInfo.Canonical(values));
+                t.Update(db, tx, id, new SortedDictionary<string, object?>(StringComparer.Ordinal) { [column] = localId });
+                if (clean) MapEntry.Upsert(db, tx, t.Def.EntityType, map!.SyncId, id, map.Rev, t.JsonOfRow(db, tx, id), false);
+            }
+        }
+        tx.Commit();
+    }
 
     /// <summary>Rows linked before `synced_values` existed only have a hash. While such a row is
     /// untouched, its content IS the last synchronised version: write it down as the ancestor.</summary>
@@ -600,7 +950,7 @@ public sealed class SyncEngine
 
     // ------------------------------------------------------------------ scan & push
 
-    private sealed record Pending(TableInfo Table, string SyncId, long? LocalId, long BaseRev, string? Hash, string? PayloadJson, string? WireJson = null)
+    private sealed record Pending(TableInfo Table, string SyncId, long? LocalId, long BaseRev, string? Hash, string? PayloadJson, string? WireJson = null, bool CheckOnly = false)
     {
         public bool IsDelete => PayloadJson is null;
         // Derived from the content: sending the same change twice is the same mutation for the hub.
@@ -644,14 +994,41 @@ public sealed class SyncEngine
             {
                 pending.Add(new Pending(t, map.SyncId, id, map.Rev, hash, json));
             }
+            else if (t.Def.RequiredRefs.Length > 0)
+            {
+                // Unchanged, but its required link may point at a row deleted since (an orphan is deleted, see below).
+                pending.Add(new Pending(t, map.SyncId, id, map.Rev, hash, json, CheckOnly: true));
+            }
         }
 
         var deletes = byLocal.Values.Where(m => !seen.Contains(m.LocalId!.Value)).ToList();
         // Counted for the brake, which looks at the whole database (see CheckDeleteBrake).
         _scanLinked += byLocal.Count;
         _scanDeleted += deletes.Count;
-        // Now that every new row of this table has its sync id, write the rows as they travel.
-        pending = pending.Select(p => p with { WireJson = ToWire(db, tx, t, t.Project(Parse(p.PayloadJson!))) }).ToList();
+        // Now that every new row of this table has its sync id, write the rows as they travel. A row whose
+        // required link points at nothing (SyncTable.RequiredRefs) is not sent with an empty link: it is deleted.
+        var ready = new List<Pending>();
+        foreach (var p in pending)
+        {
+            var values = t.Project(Parse(p.PayloadJson!));
+            var wire = ToWireValues(db, tx, t, values);
+            switch (CheckRequired(db, tx, t, values, wire))
+            {
+                case Links.Fine:
+                    if (!p.CheckOnly) ready.Add(p with { WireJson = TableInfo.Canonical(wire) });
+                    break;
+                case Links.Orphan:
+                    // Changed here and not sent yet: what the user wrote is set aside rather than lost silently.
+                    if (!p.CheckOnly) RecordLost(db, tx, t, p.SyncId, p.LocalId!.Value, values, MapEntry.BySyncId(db, tx, t.Def.EntityType, p.SyncId)?.SyncedValues);
+                    t.Delete(db, tx, p.LocalId!.Value);
+                    if (p.BaseRev > 0) ready.Add(new Pending(t, p.SyncId, null, p.BaseRev, null, null)); // the hub has it: delete it there
+                    else MapEntry.Upsert(db, tx, t.Def.EntityType, p.SyncId, null, 0, null, true);      // never sent: nothing to tell
+                    break;
+                case Links.Hold:
+                    break; // sent once its target has a sync id
+            }
+        }
+        pending = ready;
         pending.AddRange(deletes.Select(m => new Pending(t, m.SyncId, null, m.Rev, null, null)));
 
         tx.Commit();
@@ -688,11 +1065,14 @@ public sealed class SyncEngine
                     else
                     {
                         var gone = res.Current.Deleted || res.Current.Payload is null;
-                        var theirs = gone ? null : FromWire(db, tx, p.Table, p.Table.Project(res.Current.Payload!.Value));
+                        var orphan = false;
+                        var theirs = gone ? null : FromWire(db, tx, p.Table, p.Table.Project(res.Current.Payload!.Value), out orphan);
+                        if (orphan) { gone = true; theirs = null; } // their version lost a link it cannot live without: a delete
                         if (!gone && theirs is null)
                             MapEntry.Upsert(db, tx, type, p.SyncId, map.LocalId, res.Current.Rev, null, false); // points at something unknown here: ours goes on top
                         else
-                            ApplyRemote(db, tx, p.Table, p.SyncId, res.Current.Rev, theirs, res.Current.LastDevice, report);
+                            Guarded(db, tx, type, p.SyncId, res.Current.Rev, gone ? null : res.Current.Payload!.Value.GetRawText(), res.Current.LastDevice, report,
+                                () => ApplyRemote(db, tx, p.Table, p.SyncId, res.Current.Rev, theirs, res.Current.LastDevice, report));
                     }
                     conflicts++;
                 }
@@ -704,13 +1084,24 @@ public sealed class SyncEngine
 
     // ------------------------------------------------------------------ sync_map rows
 
-    private sealed record MapEntry(string SyncId, long? LocalId, long Rev, string? SyncedHash, string? SyncedValues, bool Deleted)
+    /// <summary>`LastLocalId`: the row id this entity last had here, kept after a delete. When an edit made elsewhere
+    /// brings the row back, it gets that id again, so what pointed at it here (a calendar link, a task) points at it
+    /// again instead of at nothing.</summary>
+    private sealed record MapEntry(string SyncId, long? LocalId, long Rev, string? SyncedHash, string? SyncedValues, bool Deleted, long? LastLocalId = null)
     {
-        private const string Columns = "sync_id, local_id, rev, synced_hash, synced_values, deleted";
+        private const string Columns = "sync_id, local_id, rev, synced_hash, synced_values, deleted, last_local_id";
 
         public static MapEntry? BySyncId(SqliteConnection db, SqliteTransaction tx, string type, string syncId)
         {
             using var cmd = Cmd(db, tx, $"SELECT {Columns} FROM sync_map WHERE entity_type = $t AND sync_id = $s", ("$t", type), ("$s", syncId));
+            using var r = cmd.ExecuteReader();
+            return r.Read() ? Read(r) : null;
+        }
+
+        /// <summary>The live, non-alias entity linked to row `localId` here.</summary>
+        public static MapEntry? ByLocal(SqliteConnection db, SqliteTransaction tx, string type, long localId)
+        {
+            using var cmd = Cmd(db, tx, $"SELECT {Columns} FROM sync_map WHERE entity_type = $t AND local_id = $l AND deleted = 0 AND alias = 0", ("$t", type), ("$l", localId));
             using var r = cmd.ExecuteReader();
             return r.Read() ? Read(r) : null;
         }
@@ -728,15 +1119,16 @@ public sealed class SyncEngine
         /// deleted. The hash the scan compares with is derived from it.</summary>
         public static void Upsert(SqliteConnection db, SqliteTransaction tx, string type, string syncId, long? localId, long rev, string? values, bool deleted) =>
             Exec(db, tx, """
-                INSERT INTO sync_map(entity_type, sync_id, local_id, rev, synced_hash, synced_values, deleted) VALUES ($t, $s, $l, $r, $h, $v, $d)
+                INSERT INTO sync_map(entity_type, sync_id, local_id, rev, synced_hash, synced_values, deleted, last_local_id) VALUES ($t, $s, $l, $r, $h, $v, $d, $l)
                 ON CONFLICT(entity_type, sync_id) DO UPDATE SET
                     local_id = excluded.local_id, rev = excluded.rev, synced_hash = excluded.synced_hash,
-                    synced_values = excluded.synced_values, deleted = excluded.deleted
+                    synced_values = excluded.synced_values, deleted = excluded.deleted,
+                    last_local_id = COALESCE(excluded.local_id, sync_map.last_local_id, sync_map.local_id)
                 """, ("$t", type), ("$s", syncId), ("$l", localId), ("$r", rev), ("$h", values is null ? null : Sha(values)), ("$v", values), ("$d", deleted ? 1 : 0));
 
         private static MapEntry Read(SqliteDataReader r) => new(
             r.GetString(0), r.IsDBNull(1) ? null : r.GetInt64(1), r.GetInt64(2), r.IsDBNull(3) ? null : r.GetString(3),
-            r.IsDBNull(4) ? null : r.GetString(4), r.GetInt64(5) != 0);
+            r.IsDBNull(4) ? null : r.GetString(4), r.GetInt64(5) != 0, r.IsDBNull(6) ? null : r.GetInt64(6));
     }
 
     // ------------------------------------------------------------------ one local table
@@ -746,6 +1138,8 @@ public sealed class SyncEngine
         private sealed record Column(string Name, string Type, bool NotNull, bool HasDefault);
 
         public required SyncTable Def { get; init; }
+        /// <summary>Every table of this run (to follow what a delete changes in other tables).</summary>
+        public List<TableInfo> All { get; set; } = new();
         private string _pk = "Id";
         private List<Column> _columns = new(); // synchronised columns, sorted by name
 
@@ -784,6 +1178,18 @@ public sealed class SyncEngine
         public IEnumerable<(long Id, SortedDictionary<string, object?> Values)> ReadAll(SqliteConnection db, SqliteTransaction tx)
         {
             using var cmd = Cmd(db, tx, $"SELECT \"{_pk}\", {ColumnList} FROM \"{Def.Table}\"");
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) yield return (r.GetInt64(0), ReadValues(r));
+        }
+
+        /// <summary>The integer columns that hold a reference (fixed or by kind).</summary>
+        public List<string> IntegerRefColumns() => _columns
+            .Where(c => c.Type.Contains("INT") && (Def.Refs.ContainsKey(c.Name) || Def.KindRefs.Any(k => k.IdColumn == c.Name)))
+            .Select(c => c.Name).ToList();
+
+        public IEnumerable<(long Id, SortedDictionary<string, object?> Values)> ReadWhere(SqliteConnection db, SqliteTransaction tx, string condition)
+        {
+            using var cmd = Cmd(db, tx, $"SELECT \"{_pk}\", {ColumnList} FROM \"{Def.Table}\" WHERE {condition}");
             using var r = cmd.ExecuteReader();
             while (r.Read()) yield return (r.GetInt64(0), ReadValues(r));
         }
@@ -940,7 +1346,9 @@ public sealed class SyncEngine
             return null;
         }
 
-        public long Insert(SqliteConnection db, SqliteTransaction tx, SortedDictionary<string, object?> payload)
+        /// <summary>`preferredId`: the id the row had here before it was deleted (see MapEntry.LastLocalId), taken
+        /// again when free, so what pointed at it points at it again.</summary>
+        public long Insert(SqliteConnection db, SqliteTransaction tx, SortedDictionary<string, object?> payload, long? preferredId = null)
         {
             var values = new SortedDictionary<string, object?>(payload, StringComparer.Ordinal);
             // A required column the sender does not have: an empty value rather than a failed insert.
@@ -948,6 +1356,7 @@ public sealed class SyncEngine
                 values[c.Name] = c.Type.Contains("INT") || c.Type.Contains("REAL") ? 0L : "";
             foreach (var c in _columns.Where(c => c.NotNull && values.TryGetValue(c.Name, out var v) && v is null))
                 values[c.Name] = c.Type.Contains("INT") || c.Type.Contains("REAL") ? 0L : "";
+            if (preferredId is { } wanted && wanted > 0 && ReadRow(db, tx, wanted) is null) values[_pk] = wanted;
 
             var names = values.Keys.ToList();
             var sql = names.Count == 0
@@ -960,6 +1369,10 @@ public sealed class SyncEngine
         public void Update(SqliteConnection db, SqliteTransaction tx, long id, SortedDictionary<string, object?> payload)
         {
             if (payload.Count == 0) return;
+            // Same as Insert: a null sent for a column that cannot be empty becomes an empty value, not a failed update.
+            payload = new SortedDictionary<string, object?>(payload, StringComparer.Ordinal);
+            foreach (var c in _columns.Where(c => c.NotNull && payload.TryGetValue(c.Name, out var v) && v is null))
+                payload[c.Name] = c.Type.Contains("INT") || c.Type.Contains("REAL") ? 0L : "";
             var names = payload.Keys.ToList();
             var args = names.Select((n, i) => ($"$p{i}", payload[n])).Append(("$id", (object?)id)).ToArray();
             Exec(db, tx, $"UPDATE \"{Def.Table}\" SET {string.Join(", ", names.Select((n, i) => $"\"{n}\" = $p{i}"))} WHERE \"{_pk}\" = $id", args);

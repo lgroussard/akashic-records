@@ -92,7 +92,7 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
                 hub.serverDisk(p)
             }
         }.onSuccess { view = it; error = null; if (it.optString("path") != p) onPath(it.optString("path")) }
-            .onFailure { error = "Serveur injoignable : ${it.message}" }
+            .onFailure { error = (it as? HubException)?.message ?: UNREACHABLE }
     }
     // The file opened full screen (its place among this folder's files: a swipe goes to the next one).
     var openFile by remember(path) { mutableStateOf<Int?>(null) }
@@ -219,7 +219,7 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
                     if (other > 0) Text("+ les autres fichiers : ${size(other)}", fontSize = 11.sp, color = Palette.TextFaint)
                 }
                 Text(
-                    if (phone) "Lecture seule. « ${PhoneDisk.UNSEEN} » : ce qu'Android ne laisse lire à aucune appli. Le dossier Android/data est fermé de la même façon."
+                    if (phone) "Lecture seule. « ${PhoneDisk.UNSEEN} » : ce qu'Android ne laisse lire à aucune app. Le dossier Android/data est fermé de la même façon."
                     else "Lecture seule. Le mini-PC mesure son disque chaque nuit, ou quand tu le demandes.",
                     fontSize = 11.sp, color = Palette.TextFaint, modifier = Modifier.padding(vertical = 12.dp),
                 )

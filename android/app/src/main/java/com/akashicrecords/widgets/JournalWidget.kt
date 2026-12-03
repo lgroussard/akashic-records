@@ -38,7 +38,7 @@ class JournalWidget : AkashicWidget<JournalData>() {
     override suspend fun load(context: Context, shift: Int): JournalData {
         val today = LocalDate.now()
         val entry = runCatching {
-            AkashicDatabase.default(context).journalEntryDao().getAll().firstOrNull { Agenda.day(it.EntryDate) == today }
+            com.akashicrecords.journaux.pickDayEntry(AkashicDatabase.default(context).journalEntryDao().getAll().filter { Agenda.day(it.EntryDate) == today })
         }.getOrNull()
         return JournalData(today, entry)
     }

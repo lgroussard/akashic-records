@@ -2,6 +2,7 @@ package com.akashicrecords.slot
 
 import com.akashicrecords.sync.HubException
 import com.akashicrecords.sync.RowTransport
+import com.akashicrecords.sync.unreachable
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -130,7 +131,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             conn.outputStream.use { it.write(bytes) }
             check(conn)
         } catch (e: IOException) {
-            throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }
@@ -148,7 +149,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             file.inputStream().use { input -> conn.outputStream.use { input.copyTo(it, 64 * 1024) } }
             check(conn)
         } catch (e: IOException) {
-            throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }
@@ -177,7 +178,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             }
             return out
         } catch (e: IOException) {
-            throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }
@@ -207,7 +208,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             return true
         } catch (e: IOException) {
             target.delete()
-            throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }
@@ -275,7 +276,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
     }
 
     private fun openRow(k: String, blob: String): Envelope {
-        val plain = try { keys.open(blob, k) } catch (e: GeneralSecurityException) { throw HubException("Ligne illisible reçue du hub : ignorée.") }
+        val plain = try { keys.open(blob, k) } catch (e: GeneralSecurityException) { throw HubException("Ligne illisible reçue du serveur : ignorée.") }
         try {
             val o = JSONObject(String(plain, Charsets.UTF_8))
             val type = o.getString("t")
@@ -308,7 +309,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
         }
         val body = call("POST", "/compute/cache/rows/push", JSONObject().put("mutations", sealed))
         val results = body.getJSONArray("results")
-        if (results.length() != mutations.length()) throw HubException("Réponse incomplète du hub.")
+        if (results.length() != mutations.length()) throw HubException("Réponse incomplète du serveur.")
         val out = JSONArray()
         for (i in 0 until results.length()) {
             val r = results.getJSONObject(i)
@@ -357,16 +358,16 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             setRequestProperty("X-Cache-Key", keys.proof)
         }
     } catch (e: IOException) {
-        throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+        throw unreachable(e)
     } catch (e: IllegalArgumentException) {
-        throw HubException("Adresse du hub invalide.")
+        throw HubException("Adresse du serveur invalide.")
     }
 
     private fun check(conn: HttpURLConnection): Int {
         val status = conn.responseCode
-        if (status == 401) throw HubException("Le hub refuse ce jeton : appareil non appairé ou révoqué.", 401)
-        if (status == 410) throw HubException("Ce stockage n'existe plus sur le hub.", 410)
-        if (status !in 200..299) throw HubException("Le hub a répondu $status.", status)
+        if (status == 401) throw HubException("Le serveur refuse ce jeton : appareil non relié ou révoqué.", 401)
+        if (status == 410) throw HubException("Ce stockage n'existe plus sur le serveur.", 410)
+        if (status !in 200..299) throw HubException("Le serveur a répondu $status.", status)
         return status
     }
 
@@ -377,7 +378,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             check(conn)
             return read(conn)
         } catch (e: IOException) {
-            throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }
@@ -394,9 +395,9 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             }
             check(conn)
             val text = conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-            return try { JSONObject(text) } catch (e: org.json.JSONException) { throw HubException("Réponse illisible du hub.") }
+            return try { JSONObject(text) } catch (e: org.json.JSONException) { throw HubException("Réponse illisible du serveur.") }
         } catch (e: IOException) {
-            throw HubException("Hub injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }

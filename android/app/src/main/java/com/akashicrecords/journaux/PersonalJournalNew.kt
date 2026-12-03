@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,7 +90,7 @@ internal fun PersonalJournalNew(db: AkashicDatabase) {
         return
     }
 
-    val byDate = entries.mapNotNull { e -> datePart(e.EntryDate)?.let { it to e } }.toMap()
+    val byDate = entriesByDay(entries)
     val datesWithEntries = byDate.keys.sorted()
     val prev = datesWithEntries.lastOrNull { it < date }
     val next = datesWithEntries.firstOrNull { it > date }
@@ -158,7 +159,7 @@ private fun EntryPageNew(
     var editingTags by remember { mutableStateOf(false) }
     var confirmPhoto by remember { mutableStateOf<JournalPhoto?>(null) }
     var confirmEntry by remember { mutableStateOf(false) }
-    var viewing by remember { mutableStateOf<Int?>(null) } // index of the photo opened large
+    var viewing by rememberSaveable { mutableStateOf<Int?>(null) } // index of the photo opened large
 
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch { ed.addPhoto(uri) }

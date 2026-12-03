@@ -64,7 +64,7 @@ public sealed class CalendarEventLinkRepository
                 Category = reader.IsDBNull(8) ? null : reader.GetInt32(8),
             });
         }
-        return results;
+        return results.OrderBy(l => l.Title, FrenchOrder.Comparer).ToList();
     }
 
     public void DeleteForOwner(CalendarLinkOwnerType ownerType, int ownerId)

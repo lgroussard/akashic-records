@@ -48,6 +48,27 @@ internal fun dateIso(d: LocalDate): String = d.atStartOfDay().format(DESKTOP_O)
 // Reads only the date part, whatever the time/offset suffix.
 internal fun datePart(iso: String): LocalDate? = runCatching { LocalDate.parse(iso.take(10)) }.getOrNull()
 
+// A day can hold several entries (an empty one left beside the written one). Like the desktop, the day's entry is the
+// one with the most text, the latest (highest Id) on a tie, so an empty row never hides the day's writing.
+internal fun pickDayEntry(entries: Iterable<com.akashicrecords.data.JournalEntry>): com.akashicrecords.data.JournalEntry? =
+    entries.maxWithOrNull(compareBy<com.akashicrecords.data.JournalEntry>({ it.Text.length }, { it.Id }))
+
+// The recipe categories for the chips, as the desktop: trimmed, grouped without regard to case (the first spelling met
+// is the one shown), in French alphabetical order.
+internal fun recipeCategories(recipes: List<com.akashicrecords.data.Recipe>): List<String> =
+    recipes.map { it.Category.trim() }.filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase(java.util.Locale.FRENCH) }
+        .sortedWith(com.akashicrecords.frenchOrder)
+
+// Whether a recipe's category is [chip], trimmed and without regard to case.
+internal fun sameCategory(category: String, chip: String): Boolean = category.trim().equals(chip, ignoreCase = true)
+
+// Every day that has entries, mapped to the entry chosen by [pickDayEntry].
+internal fun entriesByDay(entries: List<com.akashicrecords.data.JournalEntry>): Map<LocalDate, com.akashicrecords.data.JournalEntry> =
+    entries.mapNotNull { e -> datePart(e.EntryDate)?.let { it to e } }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { (_, list) -> pickDayEntry(list)!! }
+
 private val FR_DATE = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", java.util.Locale.FRENCH)
 internal fun frenchDate(d: LocalDate): String = d.format(FR_DATE).replaceFirstChar { it.uppercase() }
 
@@ -59,6 +80,8 @@ internal fun <T> AutoSave(value: T, save: suspend (T) -> Unit) {
     var saved by remember { mutableStateOf(value) }
     LaunchedEffect(value) {
         if (value == saved) return@LaunchedEffect
+        // Being written: a sync starting now leaves this row out rather than send it half typed.
+        com.akashicrecords.sync.SyncHold.touch(value)
         delay(600)
         save(value)
         saved = value

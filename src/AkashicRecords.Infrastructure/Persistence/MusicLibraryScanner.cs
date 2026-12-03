@@ -32,6 +32,8 @@ public sealed class MusicLibraryScanner
             var known = new Dictionary<string, MusicTrack>(StringComparer.OrdinalIgnoreCase);
             foreach (var track in _trackRepository.GetAll()) known.TryAdd(track.FilePath.Replace('\\', '/'), track);
 
+            var newFiles = new List<string>();
+            var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var fullPath in files)
             {
                 try
@@ -39,6 +41,7 @@ public sealed class MusicLibraryScanner
                     // Store a path relative to the exe folder so the app folder stays portable.
                     var relativePath = Path.Combine("music", UnderMusic(fullPath));
                     var album = AlbumFromPath(fullPath);
+                    present.Add(relativePath.Replace('\\', '/'));
 
                     var existing = known.GetValueOrDefault(relativePath.Replace('\\', '/'));
                     if (existing is not null)
@@ -47,7 +50,23 @@ public sealed class MusicLibraryScanner
                         if (existing.Album != album) _trackRepository.UpdateAlbum(existing.Id, album);
                         continue;
                     }
+                    newFiles.Add(fullPath);
+                }
+                catch
+                {
+                    // A single locked/odd file must not abort the whole scan.
+                }
+            }
 
+            var relinked = RelinkMovedFiles(newFiles, known.Values.Where(t => !present.Contains(t.FilePath.Replace('\\', '/'))).ToList());
+
+            foreach (var fullPath in newFiles)
+            {
+                if (relinked.Contains(fullPath)) continue;
+                try
+                {
+                    var relativePath = Path.Combine("music", UnderMusic(fullPath));
+                    var album = AlbumFromPath(fullPath);
                     _trackRepository.Add(new MusicTrack
                     {
                         FilePath = relativePath,
@@ -81,9 +100,64 @@ public sealed class MusicLibraryScanner
         return _trackRepository.GetAll();
     }
 
+    // A file moved to another folder or renamed shows up as a new file while its row points at a path that is gone.
+    // Before that row is pruned and a new one added (losing moods, playlists, observations, typed title/artist,
+    // cover and duration), the row is moved onto the new file when the match is unambiguous: same file name, one
+    // vanished row and one new file with that name. On a synchronised library the row must also be one whose file
+    // was on this device with the same size (as the file sync recorded it); rows kept on other devices are never
+    // taken. The row keeps its id and sync id: only FilePath/Album change, and the sync sends that as an edit.
+    // Returns the new files now carried by an existing row.
+    private HashSet<string> RelinkMovedFiles(List<string> newFiles, List<MusicTrack> vanished)
+    {
+        var relinked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (newFiles.Count == 0 || vanished.Count == 0) return relinked;
+
+        static string NameOf(string path) => Path.GetFileName(path.Replace('\\', '/'));
+        var synchronised = _trackRepository.IsSynchronised();
+        var newByName = newFiles.GroupBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var vanishedByName = vanished.GroupBy(t => NameOf(t.FilePath), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (name, fullPath) in newByName)
+        {
+            if (!vanishedByName.TryGetValue(name, out var track)) continue;
+            try
+            {
+                if (synchronised)
+                {
+                    var size = _trackRepository.KnownLocalFileSize(track.FilePath);
+                    if (size is null || size != new FileInfo(fullPath).Length) continue;
+                }
+                _trackRepository.UpdatePath(track.Id, Path.Combine("music", UnderMusic(fullPath)), AlbumFromPath(fullPath));
+                relinked.Add(fullPath);
+            }
+            catch
+            {
+                // Leave it to the ordinary add.
+            }
+        }
+        return relinked;
+    }
+
     // Is this track's file in this computer's music folder?
     public static bool IsOnThisDevice(MusicTrack track) =>
         File.Exists(Configuration.AppPaths.InSlot ? Configuration.AppPaths.File(track.FilePath) : Path.Combine(AppContext.BaseDirectory, track.FilePath));
+
+    // True when a track without its file here is a lost file (a "ghost"), not a track kept elsewhere: the library is
+    // not synchronised with the hub, and this is not a profile slot. Only then may the player offer to remove them.
+    public bool MissingFilesAreGhosts() => !Configuration.AppPaths.InSlot && !_trackRepository.IsSynchronised();
+
+    // Removes, on demand, the tracks whose file is no longer in the music folder: those the scan leaves on purpose
+    // when the folder holds no audio at all (see ScanAndSync). Their moods, playlist places and observations go
+    // with them. Does nothing on a synchronised library or in a slot. Returns how many were removed.
+    public int RemoveMissingTracks()
+    {
+        if (!MissingFilesAreGhosts()) return 0;
+        var missing = _trackRepository.GetAll().Where(t => !IsOnThisDevice(t)).ToList();
+        foreach (var track in missing) _trackRepository.Delete(track.Id);
+        return missing.Count;
+    }
 
     // Removes DB rows whose FilePath no longer exists under music/. The scanner only ever
     // *adds* rows, so a file deleted from disk would otherwise linger forever.

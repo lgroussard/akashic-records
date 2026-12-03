@@ -108,7 +108,7 @@ fun AttachTicketsSheet(
     day: LocalDate? = null,
     eventId: Int? = null,
     onDone: (saved: Boolean) -> Unit,
-) {
+) = com.akashicrecords.ClassicMaterial {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var events by remember { mutableStateOf<List<Pair<CalendarEvent, LocalDate>>>(emptyList()) }
@@ -226,7 +226,7 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 }
 
 @Composable
-fun TicketViewer(db: AkashicDatabase, tickets: List<Ticket>, start: Int, onClose: () -> Unit, onChanged: () -> Unit = {}) {
+fun TicketViewer(db: AkashicDatabase, tickets: List<Ticket>, start: Int, onClose: () -> Unit, onChanged: () -> Unit = {}) = com.akashicrecords.ClassicMaterial {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var list by remember { mutableStateOf(tickets) }
