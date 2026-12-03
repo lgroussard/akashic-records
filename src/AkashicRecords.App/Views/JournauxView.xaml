@@ -664,11 +664,22 @@
 
                             <StackPanel Grid.Column="0">
                                 <DockPanel Margin="0,0,0,10" MinHeight="34">
+                                    <!-- − 4 pers. + (as the phone): the quantities below follow, on screen only — the recipe
+                                         keeps its text. Starts on the recipe's portions (or its « Pour 6 … » line). -->
                                     <Border x:Name="RecipeServingsPill" DockPanel.Dock="Right" Background="{DynamicResource Rd.Tint}"
-                                            CornerRadius="{DynamicResource Rd.Radius.Pill}" Padding="12,5" VerticalAlignment="Center"
-                                            ToolTip="Portions que donne la recette">
-                                        <TextBlock x:Name="RecipeServingsText" FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="14"
-                                                   FontWeight="SemiBold" Foreground="{DynamicResource Rd.Ink}"/>
+                                            CornerRadius="{DynamicResource Rd.Radius.Pill}" Padding="4,3" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="RecipePeopleMinus" Content="−" Style="{DynamicResource Rd.IconButton}" Width="30" Height="30"
+                                                    Background="{DynamicResource Rd.Surface}" Click="RecipePeopleMinus_OnClick"
+                                                    ToolTip="Une personne de moins" AutomationProperties.Name="Une personne de moins"/>
+                                            <TextBlock x:Name="RecipeServingsText" FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="14"
+                                                       FontWeight="SemiBold" Foreground="{DynamicResource Rd.Ink}" VerticalAlignment="Center"
+                                                       MinWidth="58" TextAlignment="Center" Margin="6,0"
+                                                       ToolTip="Les quantités suivent (à l'écran seulement : la recette garde son texte)"/>
+                                            <Button x:Name="RecipePeoplePlus" Content="+" Style="{DynamicResource Rd.IconButton}" Width="30" Height="30"
+                                                    Background="{DynamicResource Rd.Surface}" Click="RecipePeoplePlus_OnClick"
+                                                    ToolTip="Une personne de plus" AutomationProperties.Name="Une personne de plus"/>
+                                        </StackPanel>
                                     </Border>
                                     <TextBlock Text="Ingrédients" Style="{DynamicResource Rd.Heading}"/>
                                 </DockPanel>

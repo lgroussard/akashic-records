@@ -2203,6 +2203,21 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         UpdateRecipeMode();
     }
 
+    /// <summary>Capture `Journaux:Recipes:Scaled`: a recipe that says its portions, the stepper two people up.</summary>
+    public void ShowScaledRecipeForScreenshot()
+    {
+        void Apply()
+        {
+            var all = _recipeRepository.GetAll();
+            _selectedRecipe = all.FirstOrDefault(r => r.Servings == 0 && RecipeReadModel.ServingsOf(r) is not null)
+                              ?? all.FirstOrDefault(r => RecipeReadModel.ServingsOf(r) is not null);
+            RefreshRecipesList();
+            StepRecipePeople(+2);
+        }
+        if (IsLoaded) Apply();
+        else Loaded += (_, _) => Dispatcher.BeginInvoke(Apply, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
     private void RecipeEditButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_selectedRecipe is null) return;
@@ -2219,20 +2234,52 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         UpdateRecipeMode();
     }
 
+    // The portions the read page shows the ingredients for (the − N pers. + stepper), and the recipe they were
+    // set for. Display only: never saved, the recipe keeps its text and its « Portions ».
+    private int _recipePeople;
+    private (int? Id, int? Servings) _recipePeopleFor;
+
+    private void RenderRecipeIngredients(Recipe? recipe)
+    {
+        var servings = RecipeReadModel.ServingsOf(recipe);
+        var factor = servings is { } b && _recipePeople > 0 ? (double)_recipePeople / b : 1.0;
+        var ingredients = RecipeReadModel.Ingredients(recipe?.Ingredients, factor);
+        RecipeIngredientList.ItemsSource = ingredients;
+        RecipeIngredientsEmpty.Visibility = recipe is not null && ingredients.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RecipeServingsText.Text = servings is not null ? $"{_recipePeople} pers." : string.Empty;
+        RecipePeopleMinus.IsEnabled = _recipePeople > 1;
+        RecipePeoplePlus.IsEnabled = _recipePeople < 99;
+        RecipePeopleMinus.Opacity = RecipePeopleMinus.IsEnabled ? 1 : 0.4;
+        RecipePeoplePlus.Opacity = RecipePeoplePlus.IsEnabled ? 1 : 0.4;
+    }
+
+    private void RecipePeopleMinus_OnClick(object sender, RoutedEventArgs e) => StepRecipePeople(-1);
+    private void RecipePeoplePlus_OnClick(object sender, RoutedEventArgs e) => StepRecipePeople(+1);
+
+    private void StepRecipePeople(int delta)
+    {
+        _recipePeople = Math.Clamp(_recipePeople + delta, 1, 99);
+        RenderRecipeIngredients(_selectedRecipe);
+    }
+
     private void RenderRecipeReadPage(Recipe? recipe)
     {
         RecipeHeroTitle.Text = recipe is null ? "Aucune recette" : recipe.Title.Length > 0 ? recipe.Title : "Sans titre";
         var kicker = new List<string>();
         if (recipe is not null) kicker.Add(recipe.Category.Length > 0 ? recipe.Category : "Sans catégorie");
-        if (recipe is { Servings: > 0 }) kicker.Add($"{recipe.Servings} portion{(recipe.Servings > 1 ? "s" : "")}");
+        // The portions as the phone says them, « pers. », from the field or a « Pour 6 … » line.
+        var servings = RecipeReadModel.ServingsOf(recipe);
+        if (servings is { } baseServings) kicker.Add($"{baseServings} pers.");
         RecipeHeroKicker.Text = string.Join("  ·  ", kicker).ToUpper(CultureInfo.CurrentCulture);
 
-        RecipeServingsPill.Visibility = recipe is { Servings: > 0 } ? Visibility.Visible : Visibility.Collapsed;
-        RecipeServingsText.Text = recipe is { Servings: > 0 } ? $"{recipe.Servings} pers." : string.Empty;
-
-        var ingredients = RecipeReadModel.Ingredients(recipe?.Ingredients);
-        RecipeIngredientList.ItemsSource = ingredients;
-        RecipeIngredientsEmpty.Visibility = recipe is not null && ingredients.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        // Another recipe (or its portions changed): the stepper starts again on what the recipe gives.
+        if (_recipePeopleFor != (recipe?.Id, servings))
+        {
+            _recipePeopleFor = (recipe?.Id, servings);
+            _recipePeople = servings ?? 0;
+        }
+        RecipeServingsPill.Visibility = servings is not null ? Visibility.Visible : Visibility.Collapsed;
+        RenderRecipeIngredients(recipe);
 
         var steps = RecipeReadModel.Steps(recipe?.Instructions);
         RecipeStepList.ItemsSource = steps;

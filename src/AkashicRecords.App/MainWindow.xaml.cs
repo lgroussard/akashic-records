@@ -1414,6 +1414,11 @@ public partial class MainWindow : Window
                     jour.ShowTabForScreenshot("Notes");
                     jour.NotesPane.OpenFirstForScreenshot();
                     break;
+                case JournauxView jour when tab == "Recipes:Scaled":
+                    // A recipe that gives its portions, the − N pers. + stepper moved up (quantities rescaled).
+                    jour.ShowTabForScreenshot("Recipes");
+                    jour.ShowScaledRecipeForScreenshot();
+                    break;
                 case JournauxView jour when tab == "Recipes:Edit":
                     // The recipe form behind « Modifier » (Nouveau style; Classique always shows it).
                     jour.ShowTabForScreenshot("Recipes");
