@@ -240,8 +240,10 @@ Pour chacun : à quoi il sert, où il est, ce qui le menace, et comment réparer
 
 ### 4.1 Le serveur lui-même (mini-PC GMKtec G3 Ultra, Ubuntu Server 24.04)
 - **Où** : programme `/opt/akashic-hub`, données `/var/lib/akashic-hub`, service `akashic-hub`, port 5199,
-  utilisateur système `akashic`. Réglages de la machine : `/opt/akashic-hub/hub.local.json` (contient
-  `"EntityTypes": ["*"]` : accepter tous les types de données. **Indispensable**).
+  utilisateur système `akashic`. Réglages de la machine : `/opt/akashic-hub/hub.local.json`. Le serveur accepte
+  d'office tous les types de données (`"EntityTypes": ["*"]` dans `hub.json`, fourni avec le programme). Sur une
+  ancienne installation, `hub.local.json` peut encore contenir sa propre liste `EntityTypes` : elle passe avant, donc
+  elle doit être `["*"]` (ou retirée), sinon le serveur refuse les types qui n'y sont pas.
 - **Tâches automatiques** : sauvegarde 03:30 UTC (`akashic-backup.timer`), mesure du disque 04:15
   (`akashic-disk-index.timer`), ménage des fichiers inutilisés (une fois par jour, effacés 30 jours après).
 - **Menaces** : panne du SSD (voir §6), coupure de courant (redémarre seul), Wi-Fi instable (préférer le câble).
@@ -389,11 +391,12 @@ elles marchent, avec les précisions ajoutées ci-dessous.
    ```
 7. Rendre le tout au service : `sudo chown -R akashic:akashic /var/lib/akashic-hub`
 8. Remettre les réglages du serveur : `sudo cp /mnt/s/akashic-sauvegarde/reglages/hub.local.json /opt/akashic-hub/`
-   (il doit contenir `"EntityTypes": ["*"]`, **sinon le serveur refuse la plupart des données**).
+   (s'il contient une liste `EntityTypes`, elle doit être `["*"]`, sinon le serveur refuse les types qui n'y sont pas ;
+   sans liste, le serveur accepte tout).
 9. `sudo systemctl start akashic-hub`, puis vérifier `/health` : le `head_seq` doit être grand, pas 0, et égal à
    celui de la base remise : `sudo sqlite3 /var/lib/akashic-hub/hub.db "select max(seq) from sync_log"`.
 10. Refaire : modèle d'agrandissement (§4.8), boite mail (§4.9 : le mot de passe n'est volontairement pas sur le
-    disque), sauvegarde (`sudo bash setup-backup.sh` dans le dossier d'installation), Tailscale (`sudo tailscale up`),
+    disque), sauvegarde (`sudo bash setup-backup.sh` dans le dossier copié à l'étape 2), Tailscale (`sudo tailscale up`),
     puis réappairer les appareils.
 11. `~/fichiers` (tes fichiers personnels) : `rsync -rt /mnt/s/akashic-sauvegarde/fichiers/ ~/fichiers/`
 
@@ -465,7 +468,7 @@ Tailscale.
 | 10 | **Les réglages du PC et du téléphone ne sont sauvegardés nulle part** (modules, widgets, clés). | Faible | Les noter ; ou les faire passer par le serveur plus tard. |
 | 11 | **La liste des colonnes de fichiers** du ménage du serveur (`HubStore.Cleanup.cs`) doit rester alignée à la main avec les applis, sinon des fichiers utilisés seraient effacés 30 jours plus tard. | Faible (si on code) | Règle connue des sessions de code ; un test qui compare les deux listes serait plus sûr. |
 | 12 | **Bibliothèques Android vieillissantes** (Kotlin 1.9, cible Android 14). Pas de souci en installation manuelle, mais un futur Android pourrait râler. | Faible | Mise à niveau groupée un jour, pas urgent. |
-| 13 | ~~`uninstall.sh` laisse la sauvegarde de nuit pointer vers un script effacé~~ **Corrigé le 2 décembre 2026** : il arrête aussi la sauvegarde de nuit (les copies sur le disque restent) ; après une réinstallation, `sudo bash setup-backup.sh`. | — | — |
+| 13 | ~~`uninstall.sh` laisse la sauvegarde de nuit pointer vers un script effacé~~ **Corrigé le 2 décembre 2026** : il arrête aussi la sauvegarde de nuit (les copies sur le disque restent) ; après une réinstallation, `sudo bash setup-backup.sh` dans le dossier copié (`~/hub-AAAA-MM-JJ`). | — | — |
 | 14 | **Les relevés de banque** dépendent de leur mise en page. | Faible | Rien à faire avant que ça casse ; l'appli prévient. |
 | 15 | **Un disque débranché ne prévient personne.** Après la coupure de courant du 1er décembre 2026, STOCKAGE n'était plus branché : la nuit suivante n'a rien copié, et seul l'écran Serveur le montrait. | Moyenne | Une alerte visible sur le PC et le téléphone quand la dernière bonne sauvegarde a plus de 2 jours. |
 | 16 | **STOCKAGE s'use** (vu le 2 décembre 2026 : « Medium Error » sur un fichier de musique). Son bilan de santé (`sudo smartctl -H -A -d sat /dev/sdb`, outil installé ce jour-là) : verdict « PASSED » mais **144 endroits déjà remplacés et 192 illisibles en attente** (un disque sain : 0 et 0). La copie de nuit ne relit jamais ce qu'elle a déjà copié, donc un fichier abîmé sur le disque passe inaperçu. Le disque porte aussi tes films et fichiers. | Haute | Le fichier abîmé a été recopié (il se relit juste). **Remplacer le disque de sauvegarde** ; d'ici là, mettre ailleurs tout fichier personnel qui n'existe que sur STOCKAGE, et relire le bilan de temps en temps (les deux nombres ne doivent pas monter). |

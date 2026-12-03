@@ -119,7 +119,7 @@ Par ordre de priorité croissante :
 | `Listen` | `0.0.0.0` | adresse d'écoute (toutes les interfaces : le téléphone doit l'atteindre) |
 | `Port` | `5199` | port |
 | `DataDir` | `hub-data` à côté de l'exécutable | dossier des données (les scripts d'installation le placent ailleurs) |
-| `EntityTypes` | les types du domaine Akashic | types d'entités acceptés ; `"*"` accepte tout nom bien formé |
+| `EntityTypes` | `["*"]` (dans `hub.json`) | types d'entités acceptés ; `"*"` accepte tout nom bien formé. Une liste dans `hub.local.json` remplace celle de `hub.json` |
 | `RetentionDays` | `30` | rétention des pierres tombales (annoncée, pas encore appliquée : aucune purge) |
 | `MaxBlobMegabytes` | `16384` | taille maximale d'un média (vidéos comprises) |
 | `PairCodeMinutes` | `10` | durée de vie d'un code d'appairage |
