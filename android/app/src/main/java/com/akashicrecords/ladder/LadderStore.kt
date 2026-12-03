@@ -1,0 +1,128 @@
+package com.akashicrecords.ladder
+
+import android.content.Context
+import com.akashicrecords.data.AkashicDatabase
+import com.akashicrecords.data.LadderGame
+import com.akashicrecords.data.LadderShot
+import com.akashicrecords.data.LadderStage
+import com.akashicrecords.data.LadderTool
+import com.akashicrecords.journaux.nowIso
+import com.akashicrecords.media.MediaFiles
+import com.akashicrecords.slot.ProfileSlot
+import com.akashicrecords.slot.SlotSync
+import java.util.UUID
+
+/**
+ * The Ladder tables (data/Ladders.kt; same rows as the PC's LadderRepository). Profile slot only: every write refuses to
+ * run outside one and every read gives nothing there; the pictures are stored with [storePicture] (a keyed slot file,
+ * sent to the slot's store like any slot file). Rows two devices wrote for the same place (stage, tool, picture) are
+ * read once, the first one counting, as on the PC.
+ */
+object LadderStore {
+    /** Where the game's pictures go (relative path, keyed in the slot). */
+    const val FOLDER = "media\\ladder\\"
+
+    private fun guard() = check(ProfileSlot.active) { "Indisponible ici." }
+
+    private fun dao(context: Context) = AkashicDatabase.get(context.applicationContext).ladderDao()
+
+    suspend fun current(context: Context): LadderGame? = if (!ProfileSlot.active) null else dao(context).current()
+
+    suspend fun game(context: Context, id: Int): LadderGame? = if (!ProfileSlot.active) null else dao(context).game(id)
+
+    suspend fun games(context: Context): List<LadderGame> = if (!ProfileSlot.active) emptyList() else dao(context).games()
+
+    /** A new game becomes the current one (the others stay, for their pictures). Returns its id. */
+    suspend fun startGame(context: Context, subject: String, theme: String, currency: String, state: LadderState): Int {
+        guard()
+        val now = nowIso()
+        val id = dao(context).start(
+            LadderGame(Subject = subject.trim(), ToolTheme = theme.trim(), Currency = currency.trim(), State = state.toJson(), IsCurrent = true, CreatedAt = now, UpdatedAt = now),
+        )
+        SlotSync.requestSoon(context)
+        return id
+    }
+
+    suspend fun saveState(context: Context, gameId: Int, state: LadderState) {
+        guard()
+        dao(context).saveState(gameId, state.toJson(), nowIso())
+    }
+
+    suspend fun setCurrency(context: Context, gameId: Int, currency: String) {
+        guard()
+        dao(context).setCurrency(gameId, currency.trim(), nowIso())
+        SlotSync.requestSoon(context)
+    }
+
+    suspend fun stages(context: Context, gameId: Int): List<LadderStage> {
+        if (!ProfileSlot.active) return emptyList()
+        val seen = HashSet<Int>()
+        return dao(context).stages(gameId).filter { seen.add(it.Position) }
+    }
+
+    /** Writes the game's stages (positions 1..n) unless it already has them. */
+    suspend fun addStages(context: Context, gameId: Int, stages: List<Pair<String, String>>): Boolean {
+        guard()
+        val rows = stages.mapIndexed { i, (name, picture) -> LadderStage(GameId = gameId, Position = i + 1, Name = name.trim(), Picture = picture.trim()) }
+        return dao(context).addStages(gameId, rows).also { if (it) SlotSync.requestSoon(context) }
+    }
+
+    suspend fun tools(context: Context, gameId: Int): List<LadderTool> {
+        if (!ProfileSlot.active) return emptyList()
+        val seen = HashSet<Int>()
+        return dao(context).tools(gameId).filter { it.Position in 0 until LadderMath.TIER_SIZE && seen.add(it.index) }
+    }
+
+    /** The number of tools that exist without a gap from index 0 (the economy only counts those). */
+    fun toolCount(tools: List<LadderTool>): Int {
+        val indexes = tools.map { it.index }.toHashSet()
+        var n = 0
+        while (n in indexes) n++
+        return n
+    }
+
+    /** Writes a tier of tools unless the game already has it. */
+    suspend fun addTier(context: Context, gameId: Int, tier: Int, tools: List<Pair<String, String>>): Boolean {
+        guard()
+        val rows = tools.take(LadderMath.TIER_SIZE).mapIndexed { i, (name, icon) ->
+            LadderTool(GameId = gameId, Tier = tier, Position = i, Name = name.trim(), Icon = icon.trim(), IconPath = "")
+        }
+        return dao(context).addTier(gameId, tier, rows).also { if (it) SlotSync.requestSoon(context) }
+    }
+
+    /** Gives a tool its icon (stored first with [storePicture]); false when it already had one (the file is removed). */
+    suspend fun setIcon(context: Context, toolId: Int, path: String): Boolean {
+        guard()
+        val set = dao(context).setIcon(toolId, path) > 0
+        if (!set) MediaFiles.delete(context, path) else SlotSync.requestSoon(context)
+        return set
+    }
+
+    suspend fun shots(context: Context, gameId: Int, round: Int? = null): List<LadderShot> {
+        if (!ProfileSlot.active) return emptyList()
+        val seen = HashSet<Pair<Int, Int>>()
+        val all = if (round == null) dao(context).shots(gameId) else dao(context).shotsOf(gameId, round)
+        return all.filter { seen.add(it.Round to it.Stage) }
+    }
+
+    /** Every picture of every game, newest game first (the gallery). */
+    suspend fun gallery(context: Context): List<Pair<LadderGame, List<LadderShot>>> =
+        games(context).map { it to shots(context, it.Id) }.filter { it.second.isNotEmpty() }
+
+    /** Records a picture of a round (stored first with [storePicture]); false when that stage already has one (another
+     *  device's): the new file is then removed. */
+    suspend fun addShot(context: Context, gameId: Int, round: Int, stage: Int, path: String): Boolean {
+        guard()
+        val added = dao(context).addShot(LadderShot(GameId = gameId, Round = round, Stage = stage, ImagePath = path, CreatedAt = nowIso()))
+        if (!added) MediaFiles.delete(context, path) else SlotSync.requestSoon(context)
+        return added
+    }
+
+    /** Stores a picture (JPEG bytes) as a slot file under [FOLDER]; returns its relative path. */
+    fun storePicture(context: Context, jpeg: ByteArray): String {
+        guard()
+        val relative = FOLDER + UUID.randomUUID().toString().replace("-", "") + ".jpg"
+        MediaFiles.store(context, relative) { it.write(jpeg) }
+        return relative
+    }
+}

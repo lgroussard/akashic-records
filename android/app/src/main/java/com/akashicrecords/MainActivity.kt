@@ -284,8 +284,10 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     // Modules switched off in the settings (this phone only): the bar, the "Plus" sheet and the sub-tabs follow.
     var disabled by remember { mutableStateOf(config.disabledModules()) }
     var bar by remember { mutableStateOf(config.barSections() ?: DEFAULT_BAR) }
-    val navItems = bar.mapNotNull { s -> ALL.firstOrNull { it.section == s } }.filter { Modules.isEnabled(disabled, it.section) }.take(BAR_SIZE)
-    val moreItems = ALL.map { it.section }.filter { s -> navItems.none { it.section == s } && Modules.isEnabled(disabled, s) }
+    // « Jeux » stays in a profile slot whatever its switches say: the slot has a game of its own there (games.GamesSection).
+    fun shown(s: String) = Modules.isEnabled(disabled, s) || (s == "Jeux" && ProfileSlot.active)
+    val navItems = bar.mapNotNull { s -> ALL.firstOrNull { it.section == s } }.filter { shown(it.section) }.take(BAR_SIZE)
+    val moreItems = ALL.map { it.section }.filter { s -> navItems.none { it.section == s } && shown(s) }
     val enabledSections = navItems.map { it.section } + moreItems
     val restored = remember { config.load().lastActiveSection }
     var section by remember {
@@ -353,7 +355,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         }
         // Links and widgets made before the split still say "Journaux" for poetry, the artistic archive and references.
         val l = if (l.section == "Journaux" && com.akashicrecords.journaux.isArtTab(l.tab)) l.copy(section = "Art") else l
-        if (l.section in SECTIONS && Modules.isEnabled(disabled, l.section)) {
+        if (l.section in SECTIONS && shown(l.section)) {
             go(l.section)
             when (l.section) {
                 "Calendrier" -> calendarDate = l.date

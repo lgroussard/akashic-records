@@ -38,7 +38,8 @@ import javax.crypto.spec.SecretKeySpec
  *                      styles: [{"box","key","strength"}] (SlotJobs.StyleCopies), the prompt already rewritten
  *          result JSON {"error": null | message}; data = the result, JPEG
  *                      (generate: {"error","sizes": [n, ...]}; data = the pictures one after the other)
- * offer    also "styles": true and "generate": true from a PC that takes those jobs
+ * offer    also "styles": true and "generate": true from a PC that takes those jobs, and "ask": true from one that answers
+ *          {"kind": "ask","prompt","max_length"}; data empty → result {"error","text"}; data empty (ladder.LadderJobs)
  * ```
  */
 object ComputeBox {
@@ -70,6 +71,8 @@ object ComputeBox {
         val publicKey: ByteArray, val device: String, val edits: Boolean, val at: String,
         /** It takes edits carrying styles, and pictures made from a sentence (the PC's StyleCopies; older PCs do not). */
         val styles: Boolean = false, val generate: Boolean = false,
+        /** It answers "ask" jobs (a text from the language model: the Ladder's stages and tools). */
+        val ask: Boolean = false,
     )
 
     fun readOffer(box: CacheClient): Offer? {
@@ -78,7 +81,7 @@ object ComputeBox {
             val o = JSONObject(String(bytes, Charsets.UTF_8))
             Offer(
                 Base64Text.decode(o.getString("key")), o.optString("device"), o.optBoolean("edits"), o.optString("at"),
-                o.optBoolean("styles"), o.optBoolean("generate"),
+                o.optBoolean("styles"), o.optBoolean("generate"), o.optBoolean("ask"),
             )
         } catch (e: Exception) {
             null

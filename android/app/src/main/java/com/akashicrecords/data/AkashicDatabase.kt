@@ -54,9 +54,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ShoppingItem::class,
         QuickNote::class,
         Style::class,
+        LadderGame::class,
+        LadderStage::class,
+        LadderTool::class,
+        LadderShot::class,
         SyncNoticeRow::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -105,6 +109,7 @@ abstract class AkashicDatabase : RoomDatabase() {
     abstract fun shoppingItemDao(): ShoppingItemDao
     abstract fun quickNoteDao(): QuickNoteDao
     abstract fun styleDao(): StyleDao
+    abstract fun ladderDao(): LadderDao
 
     companion object {
         @Volatile
@@ -131,7 +136,7 @@ abstract class AkashicDatabase : RoomDatabase() {
             val pass = "x'${key.dbKeyHex}'".toByteArray(Charsets.US_ASCII)
             return Room.databaseBuilder(context.applicationContext, AkashicDatabase::class.java, file.absolutePath)
                 .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(pass))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
@@ -157,7 +162,7 @@ abstract class AkashicDatabase : RoomDatabase() {
                 context.applicationContext,
                 AkashicDatabase::class.java,
                 "akashic.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).build().also { instance = it }
 
         // v2: phone-only poem formatting next to the PC columns (the desktop schema has the same
         // columns, so imports and the future sync carry both layouts).
@@ -312,6 +317,31 @@ abstract class AkashicDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `PhotoAlbum` ADD COLUMN `DeletedAt` TEXT")
                 db.execSQL("ALTER TABLE `PhotoAlbum` ADD COLUMN `HiddenAt` TEXT")
+            }
+        }
+
+        // v16: the Ladder (profile slot only, empty elsewhere): a game, the stages of its subject, its tools, the pictures
+        // of each round (data/Ladders.kt). Same tables in the desktop SchemaInitializer (there with REFERENCES LadderGame
+        // ON DELETE CASCADE on GameId).
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `LadderGame` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `Subject` TEXT NOT NULL, " +
+                        "`ToolTheme` TEXT NOT NULL, `Currency` TEXT NOT NULL, `State` TEXT NOT NULL, `IsCurrent` INTEGER NOT NULL, " +
+                        "`CreatedAt` TEXT NOT NULL, `UpdatedAt` TEXT NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `LadderStage` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `GameId` INTEGER NOT NULL, " +
+                        "`Position` INTEGER NOT NULL, `Name` TEXT NOT NULL, `Picture` TEXT NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `LadderTool` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `GameId` INTEGER NOT NULL, " +
+                        "`Tier` INTEGER NOT NULL, `Position` INTEGER NOT NULL, `Name` TEXT NOT NULL, `Icon` TEXT NOT NULL, `IconPath` TEXT NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `LadderShot` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `GameId` INTEGER NOT NULL, " +
+                        "`Round` INTEGER NOT NULL, `Stage` INTEGER NOT NULL, `ImagePath` TEXT NOT NULL, `CreatedAt` TEXT NOT NULL)",
+                )
             }
         }
     }

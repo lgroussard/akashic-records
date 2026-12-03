@@ -26,6 +26,11 @@ import com.akashicrecords.data.Modules
 // A game of the Jeux section. [key] = its tab key ("Jeux.<key>" in the modules, the tab of its home-screen icon).
 data class Game(val key: String, val label: String, val description: String, val glyphRes: Int, val color: Long, val homeIconId: String)
 
+// Profile slot only (never listed, switched or pinned elsewhere): the Ladder (ladder/LadderScreen.kt).
+private val SLOT_GAMES = listOf(
+    Game("Ladder", "Échelle", "Une image qui évolue, palier après palier", com.akashicrecords.R.drawable.g_white_art, 0xFFF0A35E, ""),
+)
+
 val GAMES = listOf(
     Game("Crosswords", "Mots croisés", "Grilles de 7 à 9 cases, ou importées (.ipuz)", com.akashicrecords.R.drawable.g_white_crossword, 0xFF3CB6C9, "pin_crossword"),
 )
@@ -37,6 +42,7 @@ fun GamesSection(db: AkashicDatabase, disabled: Set<String>, openGame: String? =
     var open by remember(openGame) { mutableStateOf(openGame?.takeIf { key -> GAMES.any { it.key == key } }) }
     when (open) {
         "Crosswords" -> com.akashicrecords.crossword.CrosswordSection(db, onExit = { open = null }, initialOpen = openItem.takeIf { openGame == "Crosswords" })
+        "Ladder" -> if (com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.ladder.LadderSection(onExit = { open = null }) else GameList(disabled, onOpen = { open = it })
         else -> GameList(disabled, onOpen = { open = it })
     }
 }
@@ -44,7 +50,8 @@ fun GamesSection(db: AkashicDatabase, disabled: Set<String>, openGame: String? =
 @Composable
 private fun GameList(disabled: Set<String>, onOpen: (String) -> Unit) {
     val context = LocalContext.current
-    val games = GAMES.filter { Modules.isEnabled(disabled, "Jeux", it.key) }
+    val games = GAMES.filter { Modules.isEnabled(disabled, "Jeux", it.key) } +
+        (if (com.akashicrecords.slot.ProfileSlot.active) SLOT_GAMES else emptyList())
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         if (games.isEmpty()) Text("Tous les jeux sont désactivés dans les réglages.", color = Palette.TextMuted)
         games.forEach { game ->

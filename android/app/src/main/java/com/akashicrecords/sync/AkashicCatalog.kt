@@ -28,6 +28,7 @@ object AkashicCatalog {
         // Same as the PC and the hub. A track's audio (music/...) is never sent from this list: publish() skips music
         // paths and sends only the phone's own music folder, under its own rules; its cover goes like any picture.
         "MusicTrack" to "FilePath", "MusicTrack" to "CoverImagePath",
+        "LadderTool" to "IconPath", "LadderShot" to "ImagePath",
     )
 
     private val created = listOf("CreatedAt")
@@ -121,6 +122,12 @@ object AkashicCatalog {
         t("ShoppingItem", created),
         t("QuickNote", created),
         t("Style", created), // profile slot, managed on the PC
+        // Ladder (profile slot only, empty elsewhere): the game (its economy is one JSON value, State), the stages of its
+        // subject, its tools, the pictures of each round. Files under media\ladder\.
+        t("LadderGame", created),
+        t("LadderStage", listOf("GameId", "Position"), refs = mapOf("GameId" to "LadderGame"), required = listOf("GameId")),
+        t("LadderTool", listOf("GameId", "Tier", "Position"), refs = mapOf("GameId" to "LadderGame"), required = listOf("GameId")),
+        t("LadderShot", listOf("GameId", "Round", "Stage"), refs = mapOf("GameId" to "LadderGame"), required = listOf("GameId")),
 
         // ---- The sync's own notices (conflicts, items kept by edit-beats-delete), so every device lists them (SyncNotices)
         t("SyncNotice"),
@@ -144,7 +151,8 @@ object AkashicCatalog {
         "Ticket" to "Billet", "BudgetCategory" to "Catégorie de budget", "BudgetPlan" to "Budget prévu",
         "BudgetPlanLine" to "Ligne de budget", "BudgetRule" to "Règle de budget", "BudgetTransaction" to "Opération bancaire",
         "CrosswordGame" to "Mots croisés", "ShoppingItem" to "Article de courses", "QuickNote" to "Note rapide",
-        "Style" to "Style", "SyncNotice" to "Avis de synchro",
+        "Style" to "Style", "LadderGame" to "Partie", "LadderStage" to "Étape", "LadderTool" to "Outil", "LadderShot" to "Image de partie",
+        "SyncNotice" to "Avis de synchro",
     )
 
     /** The French name of [entityType]'s items (the type itself if unknown). */
