@@ -191,6 +191,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             _albumFilterId = null;
             _favoritesOnly = false;
             RefreshGrid();
+            if (what.StartsWith("Album", StringComparison.Ordinal)) { AlbumsForScreenshot(what); return; }
             if (what == "Select")
             {
                 foreach (var p in _filteredPhotos.Take(3)) _selected.Add(p.Id);

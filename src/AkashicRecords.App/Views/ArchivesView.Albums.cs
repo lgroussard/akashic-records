@@ -88,6 +88,47 @@ public partial class ArchivesView
         return button;
     }
 
+    // ------------------------------------------------------------------ headless captures (App --screenshot Archives:…)
+
+    /// <summary>The album menu opened for a capture (its own popup: App draws it over the window's picture).</summary>
+    public static ContextMenu? ScreenshotMenu { get; private set; }
+
+    /// <summary>The album row the menu belongs to (the menu is drawn under it, as a right click there opens it).</summary>
+    public static FrameworkElement? ScreenshotMenuAnchor { get; private set; }
+
+    /// <summary>While true the capture waits (the delete question is open; it is captured from outside).</summary>
+    public static bool ScreenshotHold { get; private set; }
+
+    // AlbumMenu: the right-click menu of the first album; AlbumsRanges: « Albums rangés » open on its first album;
+    // AlbumDelete: the delete question of the first album with photos (answer « Non »: nothing is deleted).
+    private void AlbumsForScreenshot(string what)
+    {
+        var albums = _albumRepo.GetAll();
+        if (what == "AlbumsRanges" && albums.FirstOrDefault(a => a.IsHidden) is { } hidden)
+        {
+            _showHiddenAlbums = true;
+            _albumFilterId = hidden.Id;
+            BuildAlbumList();
+            RefreshGrid();
+            return;
+        }
+        BuildAlbumList();
+        RefreshGrid();
+        var row = AlbumList.Children.OfType<System.Windows.Controls.Primitives.ToggleButton>().FirstOrDefault(r => r.Tag is int);
+        if (what == "AlbumMenu" && row?.ContextMenu is { } menu)
+        {
+            ScreenshotMenu = menu;
+            ScreenshotMenuAnchor = row;
+        }
+        if (what == "AlbumDelete")
+        {
+            var photos = _photoRepo.GetAll();
+            if (albums.Where(a => !a.IsHidden).FirstOrDefault(a => photos.Any(p => p.AlbumId == a.Id)) is not { } album) return;
+            ScreenshotHold = true;
+            Dispatcher.BeginInvoke(() => { DeleteAlbum(album); ScreenshotHold = false; }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
+    }
+
     private static ControlTemplate? _hiddenHeaderTemplate;
 
     private static ControlTemplate HiddenHeaderTemplate()
