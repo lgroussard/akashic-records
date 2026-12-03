@@ -326,7 +326,7 @@ public partial class App : Application
                 }
                 catch (Exception) { }
             }
-            var card = new CalendarToast { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+            var card = new CalendarToast(new ConfigService().Load()) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
             card.SetItems("Serveur", AkashicRecords.App.MainWindow.BackupToastLines(warning ?? "La sauvegarde du serveur n'a pas eu lieu depuis 3 jours (disque débranché ?)"));
             card.Show();
             var cardSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };

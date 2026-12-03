@@ -53,7 +53,7 @@ public partial class MainWindow
 
     private void ShowBackupToast(string warning)
     {
-        _backupToast ??= new CalendarToast { Title = "Serveur" };
+        _backupToast ??= new CalendarToast(_config) { Title = "Serveur" };
         _backupToast.ItemClicked -= OnBackupToastClicked;
         _backupToast.ItemClicked += OnBackupToastClicked;
         _backupToast.SetItems("Serveur", BackupToastLines(warning));
