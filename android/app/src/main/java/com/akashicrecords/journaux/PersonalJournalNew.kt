@@ -89,7 +89,7 @@ internal fun PersonalJournalNew(db: AkashicDatabase) {
         return
     }
 
-    val byDate = entries.mapNotNull { e -> datePart(e.EntryDate)?.let { it to e } }.toMap()
+    val byDate = entriesByDay(entries)
     val datesWithEntries = byDate.keys.sorted()
     val prev = datesWithEntries.lastOrNull { it < date }
     val next = datesWithEntries.firstOrNull { it > date }

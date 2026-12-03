@@ -80,7 +80,7 @@ private fun PersonalJournalClassic(db: AkashicDatabase) {
         return
     }
 
-    val byDate = entries.mapNotNull { e -> datePart(e.EntryDate)?.let { it to e } }.toMap()
+    val byDate = entriesByDay(entries)
     val datesWithEntries = byDate.keys.sorted()
     val prev = datesWithEntries.lastOrNull { it < date }
     val next = datesWithEntries.firstOrNull { it > date }
@@ -214,7 +214,7 @@ internal class EntryEditor(
     suspend fun ensureEntry(t: String, x: String, g: String): Int = lock.withLock {
         entryId ?: withContext(NonCancellable + Dispatchers.IO) {
             val dao = db.journalEntryDao()
-            dao.getAll().lastOrNull { datePart(it.EntryDate) == date }?.Id
+            pickDayEntry(dao.getAll().filter { datePart(it.EntryDate) == date })?.Id
                 ?: dao.add(JournalEntry(Title = t, Text = x, EntryDate = dateIso(date), Tags = g)).toInt()
         }.also { entryId = it; onChanged() }
     }
