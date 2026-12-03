@@ -54,8 +54,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ShoppingItem::class,
         QuickNote::class,
         Style::class,
+        SyncNoticeRow::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -130,7 +131,7 @@ abstract class AkashicDatabase : RoomDatabase() {
             val pass = "x'${key.dbKeyHex}'".toByteArray(Charsets.US_ASCII)
             return Room.databaseBuilder(context.applicationContext, AkashicDatabase::class.java, file.absolutePath)
                 .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(pass))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
@@ -156,7 +157,7 @@ abstract class AkashicDatabase : RoomDatabase() {
                 context.applicationContext,
                 AkashicDatabase::class.java,
                 "akashic.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).build().also { instance = it }
 
         // v2: phone-only poem formatting next to the PC columns (the desktop schema has the same
         // columns, so imports and the future sync carry both layouts).
@@ -289,6 +290,18 @@ abstract class AkashicDatabase : RoomDatabase() {
         val MIGRATION_12_13 = object : Migration(12, 13) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 for (table in AkashicBin.TABLES) db.execSQL("ALTER TABLE `$table` ADD COLUMN `DeletedAt` TEXT")
+            }
+        }
+
+        // v14: the sync's notices (conflicts, items kept by edit-beats-delete), synchronised so every device lists them.
+        // Same table in the desktop SchemaInitializer (there with DEFAULT '' on the text columns).
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `SyncNotice` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `Kind` TEXT NOT NULL, " +
+                        "`EntityType` TEXT NOT NULL, `EntitySyncId` TEXT NOT NULL, `Label` TEXT NOT NULL, `Field` TEXT NOT NULL, " +
+                        "`KeptValue` TEXT, `LostValue` TEXT, `KeptDevice` TEXT NOT NULL, `LostDevice` TEXT NOT NULL, `CreatedAt` TEXT NOT NULL)",
+                )
             }
         }
     }

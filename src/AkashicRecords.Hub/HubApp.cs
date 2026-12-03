@@ -131,6 +131,22 @@ public static class HubApp
             return Results.Ok(new PairResponse(deviceId, token));
         });
 
+        // The paired devices' names, so a device can say who wrote what (« version du téléphone ») instead of an id.
+        app.MapGet("/devices", () => Results.Ok(new
+        {
+            devices = store.Devices().Where(d => !d.Revoked).Select(d => new { device_id = d.DeviceId, name = d.Name }),
+        }));
+
+        // « Nom de cet appareil »: the calling device renames itself.
+        app.MapPut("/devices/me", (DeviceNameRequest? req, HttpContext ctx) =>
+        {
+            var name = req?.Name?.Trim() ?? "";
+            if (name.Length == 0 || name.Any(char.IsControl)) return Results.BadRequest(new { error = "name required" });
+            if (name.Length > 100) name = name[..100];
+            store.Rename((string)ctx.Items[DeviceItem]!, name);
+            return Results.Ok(new { name });
+        });
+
         app.MapPost("/sync/push", (PushRequest? req, HttpContext ctx) =>
         {
             var device = (string)ctx.Items[DeviceItem]!;

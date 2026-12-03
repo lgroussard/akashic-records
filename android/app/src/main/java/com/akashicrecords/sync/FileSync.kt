@@ -13,6 +13,8 @@ class FileSyncReport {
     var missing = 0  // listed, wanted, but the hub does not have the content yet
     var toSend = 0   // left for the next run (time budget reached)
     var toFetch = 0
+    var toSendMusic = 0 // of those, music tracks (« Musique : 12 fichiers à envoyer »)
+    var toFetchMusic = 0
     var failed = 0   // could not be written here (see lastFailure); the others still move
     var lastFailure: String? = null
     var listed = 0   // files of this phone newly listed (their content already on the hub)
@@ -71,6 +73,7 @@ class FileSync(
             // At least one file per call, whatever the budget: a run always moves forward.
             if (handled++ > 0 && SystemClock.elapsedRealtime() - start > budgetMs) {
                 report.toSend = todo.size - i
+                report.toSendMusic = todo.drop(i).count { isMusic(it.path) }
                 return
             }
             var hash: String? = null
@@ -135,6 +138,7 @@ class FileSync(
                 if (l.keep != 1L) continue // the phone only holds the tracks chosen for it
                 if (!musicAllowed) {
                     report.toFetch++
+                    report.toFetchMusic++
                     continue
                 }
             } else if (file(path).exists()) {
@@ -148,6 +152,7 @@ class FileSync(
         for ((i, w) in wanted.sortedBy { isMusic(it.path) }.withIndex()) {
             if (i > 0 && SystemClock.elapsedRealtime() - start > budgetMs) {
                 report.toFetch += wanted.size - i
+                report.toFetchMusic += wanted.sortedBy { isMusic(it.path) }.drop(i).count { isMusic(it.path) }
                 return
             }
             try {

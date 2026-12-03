@@ -1019,5 +1019,81 @@ await Scenario("Reservations par mail : le hub ajoute l'evenement et le billet, 
     finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); try { File.Delete(db); } catch (IOException) { } }
 });
 
+await Scenario("21. Avis de synchro : les deux appareils savent (conflit, element garde, envoi en attente)", async lab =>
+{
+    var (pc, phone) = await lab.SeededPair("Houmous", "Taboule", "Falafels");
+    SyncTable[] withNotices = [.. Lab.Tables, new("SyncNotice", "SyncNotice")];
+    foreach (var d in new[] { pc, phone }) { d.Sql(SyncNotices.CreateSql); d.UseCatalogue(withNotices); }
+    async Task<SyncReport> SyncAndPublish(Device d)
+    {
+        var r = await d.Sync();
+        if (SyncNotices.Publish(d.DbPath, d.Name, r.Revived) > 0) await d.Sync();
+        return r;
+    }
+
+    // Edit beats delete: deleted on the PC, edited on the phone.
+    pc.DeleteByTitle("Taboule");
+    phone.Edit("Taboule", notes: "menthe fraiche");
+    await pc.Sync();
+    var r = await SyncAndPublish(phone);
+    Check(r.Revived.Count == 1 && !r.Revived[0].DeletedHere && r.Revived[0].Label == "Taboule" && r.Revived[0].Device == pc.Name,
+        "le telephone sait que sa recette modifiee a ete gardee malgre la suppression du PC");
+    await pc.Sync();
+    var onPc = SyncNotices.List(pc.DbPath).SingleOrDefault(n => n.Kind == "revived");
+    Check(pc.Get("Taboule")?.Notes == "menthe fraiche" && onPc is not null, "le PC recupere la recette ET l'avis");
+    var names = new Dictionary<string, string> { [phone.Name] = "Téléphone" };
+    Check(onPc is not null && SyncNotices.RevivedLine(onPc, d => SyncNotices.DeviceName(d, pc.Name, "ce PC", names))
+            == "Recette « Taboule » supprimée sur ce PC mais modifiée sur Téléphone : gardée.",
+        "la phrase dit qui a supprime et qui a modifie");
+
+    // A conflict on one field: the phone keeps its text, the PC (whose version lost) is told too.
+    pc.Edit("Houmous", notes: "citron");
+    phone.Edit("Houmous", notes: "cumin");
+    await pc.Sync();
+    await SyncAndPublish(phone);
+    await pc.Sync();
+    var conflict = SyncNotices.List(pc.DbPath).SingleOrDefault(n => n.Kind == "conflict");
+    Check(conflict is { KeptValue: "cumin", LostValue: "citron" } && conflict.KeptDevice == phone.Name && conflict.LostDevice == pc.Name,
+        "le PC liste le conflit : gardee (telephone) et mise de cote (ce PC), cote a cote");
+    Check(SyncEngine.Conflicts(phone.DbPath).Count == 0, "plus rien dans sync_conflict : tout est passe dans les avis");
+
+    // « Utiliser celle-ci » on the PC: a normal edit that reaches the phone; the notice swaps.
+    Check(conflict is not null && SyncNotices.CanUse(conflict) && SyncNotices.Use(pc.DbPath, conflict, pc.Name), "« Utiliser celle-ci » sur le PC");
+    Check(SyncEngine.PendingCount(pc.DbPath, withNotices) == 2, "2 changements a envoyer (la recette et l'avis)");
+    await pc.Sync(); await phone.Sync();
+    Check(phone.Get("Houmous")?.Notes == "citron" && pc.Get("Houmous")?.Notes == "citron", "la version choisie arrive sur le telephone");
+    Check(SyncNotices.List(phone.DbPath).Single(n => n.Kind == "conflict") is { KeptValue: "citron", LostValue: "cumin" } c2 && c2.KeptDevice == pc.Name && c2.LostDevice == phone.Name, "l'avis montre les versions inversees partout, chacune sous son appareil");
+    Check(SyncEngine.PendingCount(pc.DbPath, withNotices) == 0, "plus rien a envoyer");
+
+    // « Lu, effacer » on one device clears it on the other.
+    SyncNotices.Dismiss(phone.DbPath, SyncNotices.List(phone.DbPath).Single(n => n.Kind == "revived").Id);
+    await phone.Sync(); await pc.Sync();
+    Check(SyncNotices.List(pc.DbPath).All(n => n.Kind != "revived"), "« Lu, effacer » sur le telephone efface l'avis du PC");
+
+    // Back after a long time: the push waits when changes met changes made elsewhere.
+    pc.Edit("Falafels", notes: "pois chiches trempes");
+    phone.Edit("Falafels", notes: "feves");
+    await pc.Sync();
+    phone.Engine.ConfirmPush = rep => rep.Conflicts == 0;
+    var held = await phone.Sync();
+    phone.Engine.ConfirmPush = null;
+    Check(held.PushHeld && held.Pushed == 0 && held.Conflicts == 1, "l'envoi attend : 1 changement touche un element modifie depuis, rien n'est parti");
+    Check(SyncEngine.PendingCount(phone.DbPath, withNotices) >= 1 && pc.Get("Falafels")?.Notes == "pois chiches trempes", "le PC n'a rien recu, le telephone compte ce qui attend");
+    await SyncAndPublish(phone); await pc.Sync();
+    Check(pc.Get("Falafels")?.Notes == "feves", "« Envoyer quand meme » : la version du telephone part");
+
+    // Device names from the hub, and a rename.
+    Check(await pc.Hub.RenameDeviceAsync("Bureau"), "le PC se renomme sur le hub");
+    var known = await phone.Hub.DeviceNamesAsync();
+    Check(known.TryGetValue(pc.Name, out var pcName) && pcName == "Bureau", "le telephone connait le nom du PC");
+
+    // A row refused here, said in plain words.
+    var failure = new SyncFailure(1, "ProjectTask", "t1", """{"ProjectId":"gone","Text":"Appeler le menuisier"}""", pc.Name, "SQLite Error 19: 'FOREIGN KEY constraint failed'.", "2026-12-03 10:00:00");
+    phone.Sql("INSERT INTO sync_map(entity_type, sync_id, local_id, rev, deleted) VALUES ('PersonalProject', 'gone', NULL, 3, 1)");
+    var said = SyncNotices.Describe(phone.DbPath, failure);
+    Check(said == "Tâche de projet « Appeler le menuisier » : le changement venu d'un autre appareil n'a pas pu être appliqué ici, car l'élément auquel il se rattache (projet personnel) a été supprimé ici.",
+        $"ligne refusee en mots simples [{said}]");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

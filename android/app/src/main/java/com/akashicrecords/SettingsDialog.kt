@@ -145,6 +145,8 @@ fun SettingsDialog(
                     Text("Ce qui est gardé, sur le serveur et sur ce téléphone ; suppressions, cache.", fontSize = 12.sp, color = Palette.TextMuted)
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = { showSpace = true }) { Text("Espace…") }
+                    Spacer(Modifier.height(10.dp))
+                    com.akashicrecords.sync.SlotSyncBlock()
                     HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
                     Text("Styles", fontSize = 15.sp)
                     Spacer(Modifier.height(4.dp))

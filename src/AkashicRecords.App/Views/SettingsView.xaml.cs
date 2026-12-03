@@ -144,6 +144,8 @@ public partial class SettingsView : Window
         {
             SyncBlock.Visibility = Visibility.Collapsed;
             SlotBlock.Visibility = Visibility.Visible;
+            Sync.SyncService.Instance.StateChanged += RefreshSlotSync;
+            RefreshSlotSync();
             return;
         }
         SyncHubInput.Text = Sync.SyncService.Instance.Settings.HubUrl;
@@ -180,15 +182,152 @@ public partial class SettingsView : Window
         SyncNowButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
         SyncUnpairButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
         SyncResetButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
-        RefreshSetAside();
+        SyncNameRow.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
+        if (paired && !SyncNameInput.IsKeyboardFocused) SyncNameInput.Text = sync.Settings.DeviceName;
+        RefreshSetAside(SyncAsidePanel);
     }
 
-    // One card per version that lost a conflict: which item and field, the text that was not kept (selectable,
-    // to copy back by hand), and a button to forget it once read.
-    private void RefreshSetAside()
+    // In a profile slot: its own sync's state (errors included: they were shown nowhere) and its cards.
+    private void RefreshSlotSync()
     {
-        SyncAsidePanel.Children.Clear();
-        foreach (var c in Sync.SyncService.Instance.SetAside().Take(20))
+        var sync = Sync.SyncService.Instance;
+        if (!sync.Settings.IsPaired)
+        {
+            SlotSyncText.Text = "Ce PC n'est relié à aucun serveur : ce profil reste sur cet ordinateur.";
+            SlotAsidePanel.Children.Clear();
+            return;
+        }
+        if (sync.SlotHubGone)
+        {
+            SlotSyncText.Text = "Le serveur ne garde plus ce profil : il vit sur cet ordinateur seulement.";
+            SlotAsidePanel.Children.Clear();
+            return;
+        }
+        var last = sync.LastSuccess is { } at ? $"Dernière synchro de ce profil : {(global::AkashicRecords.Sync.SyncNotices.Relative(at, DateTime.Now))}." : "Ce profil n'a pas encore synchronisé.";
+        SlotSyncText.Text = sync.LastError switch
+        {
+            null => last,
+            _ when sync.Offline => $"Hors ligne : le serveur ne répond pas, la synchro de ce profil reprendra seule. {last}",
+            var error => $"Synchro de ce profil arrêtée : {error} {last}",
+        };
+        SlotSyncText.SetResourceReference(TextBlock.ForegroundProperty, sync.LastError is null || sync.Offline ? "SetBody" : "SetWarn");
+        RefreshSetAside(SlotAsidePanel);
+    }
+
+    private async void SyncNameButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        SyncNameButton.IsEnabled = false;
+        try
+        {
+            var problem = await Sync.SyncService.Instance.RenameAsync(SyncNameInput.Text);
+            SyncNameHelp.Text = problem ?? "Nom enregistré : les autres appareils l'affichent à côté de ce que celui-ci a écrit.";
+        }
+        finally { SyncNameButton.IsEnabled = true; }
+    }
+
+    private TextBlock Line(string text, string brush, double size = 12)
+    {
+        var block = new TextBlock { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
+        block.SetResourceReference(TextBlock.ForegroundProperty, brush);
+        return block;
+    }
+
+    private Button Mini(string text, Action onClick)
+    {
+        var button = new Button { Content = text, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 8, 0) };
+        button.SetResourceReference(StyleProperty, "MiniButtonStyle");
+        button.Click += (_, _) => onClick();
+        return button;
+    }
+
+    private TextBox Version(string? text) => new()
+    {
+        Text = text ?? string.Empty, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
+        MaxHeight = 110, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 2, 0, 4),
+        FontSize = 12, Style = (Style)FindResource("SetField"),
+    };
+
+    private static StackPanel Buttons(params Button[] buttons)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        foreach (var b in buttons) row.Children.Add(b);
+        return row;
+    }
+
+    // What the sync wants read, in plain words: the « wait before sending » question, the rows this computer refused,
+    // then the notices (conflicts side by side, items kept by edit-beats-delete, changes that went with their parent).
+    private void RefreshSetAside(StackPanel panel)
+    {
+        var sync = Sync.SyncService.Instance;
+        panel.Children.Clear();
+        if (sync.PushHold is { } hold)
+        {
+            var card = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            card.Children.Add(Line($"Cet ordinateur n'a pas synchronisé depuis {hold.Days} jours ; {(hold.Changes == 1 ? "1 de ses changements touche" : $"{hold.Changes} de ses changements touchent")} " +
+                "des éléments modifiés depuis sur un autre appareil. Ce qui est arrivé est déjà là ; ses changements à lui n'ont pas encore été envoyés.", "SetWarn"));
+            card.Children.Add(Buttons(
+                Mini("Envoyer quand même", () => _ = sync.SendAnyway()),
+                Mini("Voir", () => (panel.Children.Count > 1 ? panel.Children[1] as FrameworkElement : panel)?.BringIntoView())));
+            panel.Children.Add(card);
+        }
+        foreach (var (failure, text) in sync.Failures().Take(20))
+        {
+            var card = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            card.Children.Add(Line(text, "SetWarn"));
+            var id = failure.Id;
+            card.Children.Add(Buttons(Mini("Réessayer", () => _ = sync.RunAsync()), Mini("Ne pas appliquer", () => sync.DropFailure(id))));
+            panel.Children.Add(card);
+        }
+        foreach (var n in sync.Notices().Take(30))
+        {
+            var card = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var what = global::AkashicRecords.Sync.SyncNotices.What(n.EntityType, n.Label);
+            var field = global::AkashicRecords.Sync.SyncNotices.FieldName(n.Field);
+            var id = n.Id;
+            var dismiss = Mini("Lu, effacer", () => sync.DismissNotice(id));
+            switch (n.Kind)
+            {
+                case "revived":
+                    card.Children.Add(Line(global::AkashicRecords.Sync.SyncNotices.RevivedLine(n, sync.NameOf), "SetBody"));
+                    card.Children.Add(Buttons(dismiss));
+                    break;
+                case "lost":
+                    card.Children.Add(Line($"{what}, {field} : écrit sur {sync.NameOf(n.LostDevice)} avant que l'élément soit supprimé sur un autre appareil. " +
+                        $"Le texte est gardé ici pour toi ({n.CreatedAt}).", "SetWarn"));
+                    card.Children.Add(Version(n.LostValue));
+                    card.Children.Add(Buttons(dismiss));
+                    break;
+                default:
+                {
+                    card.Children.Add(Line($"{what}, {field} : modifié sur deux appareils ({(global::AkashicRecords.Sync.SyncNotices.When(n.CreatedAt))}).", "SetWarn"));
+                    // Both versions side by side: the one the item holds, the one set aside.
+                    var grid = new Grid();
+                    grid.ColumnDefinitions.Add(new ColumnDefinition());
+                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+                    grid.ColumnDefinitions.Add(new ColumnDefinition());
+                    var kept = new StackPanel();
+                    kept.Children.Add(Line($"Gardée — {(n.KeptDevice.Length == 0 ? "l'autre appareil" : sync.NameOf(n.KeptDevice))}", "SetHelp"));
+                    kept.Children.Add(Version(n.KeptValue));
+                    var lost = new StackPanel();
+                    lost.Children.Add(Line($"Mise de côté — {sync.NameOf(n.LostDevice)}", "SetHelp"));
+                    lost.Children.Add(Version(n.LostValue));
+                    if (global::AkashicRecords.Sync.SyncNotices.CanUse(n))
+                        lost.Children.Add(Mini("Utiliser celle-ci", () =>
+                        {
+                            if (!sync.UseNotice(n)) MessageBox.Show(this, "Cet élément n'est plus là : rien n'a été changé.", "Synchronisation");
+                        }));
+                    Grid.SetColumn(lost, 2);
+                    grid.Children.Add(kept);
+                    grid.Children.Add(lost);
+                    card.Children.Add(grid);
+                    card.Children.Add(Buttons(dismiss));
+                    break;
+                }
+            }
+            panel.Children.Add(card);
+        }
+        // Versions set aside before this version moved them to the notices (they move at the next sync).
+        foreach (var c in sync.SetAside().Take(20))
         {
             var kind = global::AkashicRecords.Sync.AkashicCatalog.FrenchName(c.EntityType);
             var field = c.Field switch
@@ -223,7 +362,7 @@ public partial class SettingsView : Window
             var id = c.Id;
             dismiss.Click += (_, _) => Sync.SyncService.Instance.Dismiss(id);
             card.Children.Add(dismiss);
-            SyncAsidePanel.Children.Add(card);
+            panel.Children.Add(card);
         }
     }
 
@@ -271,6 +410,32 @@ public partial class SettingsView : Window
     }
 
     public void ScrollToSyncForScreenshot() => SyncUnpairButton.BringIntoView();
+
+    /// <summary>From the header's sync line: the synchronisation block (in a slot, the profile's block) at the top.</summary>
+    public void ShowSync()
+    {
+        var target = AppPaths.InSlot ? (FrameworkElement)SlotBlock : SyncBlock;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (FindScroller(StyleRoot) is { } scroller)
+            {
+                var top = target.TransformToAncestor(scroller).Transform(new Point(0, 0)).Y;
+                scroller.ScrollToVerticalOffset(scroller.VerticalOffset + top);
+            }
+            else target.BringIntoView();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private static ScrollViewer? FindScroller(DependencyObject root)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is ScrollViewer s) return s;
+            if (FindScroller(child) is { } found) return found;
+        }
+        return null;
+    }
 
     public void ScrollToStyleForScreenshot() => SyncBlock.BringIntoView();
 

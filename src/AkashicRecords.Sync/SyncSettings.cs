@@ -12,6 +12,8 @@ public sealed class SyncSettings
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
     public string Token { get; set; } = "";
+    /// <summary>The paired devices' names by device id, as the hub last gave them (to say who wrote a version).</summary>
+    public Dictionary<string, string> KnownDevices { get; set; } = new();
 
     public bool IsPaired => HubUrl.Length > 0 && Token.Length > 0;
 

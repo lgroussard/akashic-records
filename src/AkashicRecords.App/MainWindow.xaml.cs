@@ -74,6 +74,9 @@ public partial class MainWindow : Window
         FitToScreen();
         ApplyModuleVisibility();
         ApplySlotLook();
+        // The sync line of the header bar follows every run, pairing and action of the sync settings.
+        Sync.SyncService.Instance.StateChanged += () => Dispatcher.InvokeAsync(UpdateSyncLine);
+        UpdateSyncLine();
 
         // One-shot debounce: started on each keystroke, stopped as soon as it fires so the app
         // never keeps a timer ticking while idle (§45).
@@ -106,6 +109,8 @@ public partial class MainWindow : Window
         FitToScreen();
         ApplyModuleVisibility();
         ApplySlotLook();
+        Sync.SyncService.Instance.StateChanged += () => Dispatcher.InvokeAsync(UpdateSyncLine);
+        UpdateSyncLine();
 
         _searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _searchDebounce.Tick += SearchDebounce_OnTick;
@@ -963,6 +968,37 @@ public partial class MainWindow : Window
         // Default: bottom-left corner of the primary screen.
         _saveWidget.Left = 24;
         _saveWidget.Top = SystemParameters.PrimaryScreenHeight - _saveWidget.ActualHeight - 24;
+    }
+
+    private static readonly System.Windows.Media.Brush SyncAttentionBrush = MakeFrozen(0xFF, 0xB0, 0x7F);
+
+    private static System.Windows.Media.Brush MakeFrozen(byte r, byte g, byte b)
+    {
+        var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    // The header's sync line: hidden when not paired, muted when all is well, warm when something waits for the user.
+    private void UpdateSyncLine()
+    {
+        if (Sync.SyncService.Instance.Line is not { } line)
+        {
+            SyncLine.Visibility = Visibility.Collapsed;
+            return;
+        }
+        SyncLine.Visibility = Visibility.Visible;
+        SyncLineText.Text = line.Text;
+        SyncLineText.Foreground = line.Attention ? SyncAttentionBrush : (System.Windows.Media.Brush)FindResource("TextMutedBrush");
+        SyncLine.ToolTip = line.Tip;
+    }
+
+    // A click on the sync line: the settings, at the synchronisation block (the profile's own block in a slot).
+    private void SyncLine_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_settingsView is null || !_settingsView.IsVisible) SettingsButton_OnClick(sender, e);
+        _settingsView?.Activate();
+        _settingsView?.ShowSync();
     }
 
     // Toggles the settings window (created lazily). Separate top-level window so it survives
