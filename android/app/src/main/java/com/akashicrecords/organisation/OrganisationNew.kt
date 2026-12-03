@@ -150,11 +150,12 @@ private fun PageTitleField(value: String, onChange: (String) -> Unit) {
 
 /** The header of a list: mono kicker, title, « + » to create. */
 @Composable
-private fun ListHeader(kicker: String, title: String, add: String, onAdd: () -> Unit) {
+private fun ListHeader(kicker: String?, title: String, add: String, onAdd: () -> Unit) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     Column(Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = s.pageInsetStart - g, top = s.base.titleTop, bottom = g * 2)) {
-        MonoLabel(kicker, s.inkFaint)
+        // No kicker: nothing announced above the title (« Aujourd'hui, pour tes projets » with nothing under it).
+        kicker?.let { MonoLabel(it, s.inkFaint) }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = g / 2)) {
             SectionTitle(title, Modifier.weight(1f))
             TextAction(add, onAdd, size = s.base.chipText)
@@ -198,7 +199,7 @@ internal fun ProjectsTabNew(db: AkashicDatabase) {
         LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
             item(key = "head") {
                 ListHeader(
-                    "Aujourd'hui, pour tes projets",
+                    "Aujourd'hui, pour tes projets".takeIf { next.isNotEmpty() },
                     when (next.size) { 0 -> "Tes projets"; 1 -> "1 chose à faire"; else -> "${next.size} choses à faire" },
                     "+ Projet",
                 ) {
