@@ -129,12 +129,21 @@ public sealed class FileSync
         var clock = Stopwatch.StartNew();
 
         // Everything already done is skipped by one query; the rest, small things before the music.
+        // Paths listed are compared without case: the phone may list "music/celeste/x.mp3" for the PC's
+        // "music\Celeste\x.mp3" (Windows does not tell them apart), and a second listing would be a twin.
+        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var cmd = db.CreateCommand())
+        {
+            cmd.CommandText = "SELECT Path FROM sync_file";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) listed.Add(Normalize(r.GetString(0)) ?? r.GetString(0));
+        }
         var done = new HashSet<string>(StringComparer.Ordinal);
         using (var cmd = db.CreateCommand())
         {
-            cmd.CommandText = "SELECT l.path FROM sync_file_local l JOIN sync_file f ON f.Path = l.path WHERE l.uploaded = 1";
+            cmd.CommandText = "SELECT path FROM sync_file_local WHERE uploaded = 1";
             using var r = cmd.ExecuteReader();
-            while (r.Read()) done.Add(r.GetString(0));
+            while (r.Read()) if (listed.Contains(r.GetString(0))) done.Add(r.GetString(0));
         }
         var todo = ReferencedPaths(db).Where(p => !done.Contains(p)).OrderBy(IsMusic).ThenBy(p => p, StringComparer.Ordinal).ToList();
 
@@ -171,7 +180,8 @@ public sealed class FileSync
             }
             // Listed once. A path whose listing says another content keeps the listing: a clash means
             // the same file re-encoded somewhere, not a new one.
-            Exec(db, "INSERT OR IGNORE INTO sync_file(Path, Hash, Size) VALUES ($p, $h, $s)", ("$p", path), ("$h", hash), ("$s", file.Length));
+            if (listed.Add(path)) // not when another device already listed it under another case
+                Exec(db, "INSERT OR IGNORE INTO sync_file(Path, Hash, Size) VALUES ($p, $h, $s)", ("$p", path), ("$h", hash), ("$s", file.Length));
         }
     }
 

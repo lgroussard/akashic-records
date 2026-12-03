@@ -600,6 +600,20 @@ await Scenario("18. Liens d'agenda : identifiants traduits, et reparation de ceu
         $"un lien stocke en texte par une ancienne version est repare [{r}]");
 });
 
+await Scenario("19. Fichiers : le meme chemin ecrit avec une autre casse n'est liste qu'une fois", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    var content = new byte[] { 1, 2, 3, 4, 5 };
+    phone.AddPhoto("media/photo/vacances.jpg", content, "Vacances");
+    await phone.Sync(); await pc.Sync();
+    // The PC holds the same file under its own spelling, and a row naming it that way.
+    pc.AddPhoto(@"media\Photo\Vacances.jpg", content, "Vacances PC");
+    await pc.Sync(); await phone.Sync();
+    Check(pc.Long("SELECT COUNT(*) FROM sync_file") == 1 && phone.Long("SELECT COUNT(*) FROM sync_file") == 1,
+        "une seule entree d'index pour les deux ecritures du chemin");
+});
+
 await Scenario("7. Usage melange (30 tirages aleatoires)", async lab =>
 {
     var bad = 0;
