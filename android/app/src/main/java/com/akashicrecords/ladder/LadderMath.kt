@@ -263,6 +263,16 @@ object LadderMath {
         return played
     }
 
+    /** A new game does not run until what it shows is there: the 15 stages written, the first picture made and the
+     *  first tier of tools named with all their icons. Until then no time is played (asOf stays now), no click, no
+     *  purchase. A game already under way (a round closed, anything earned) is never stopped again. Same as the PC. */
+    fun ready(s: LadderState, stagesWritten: Int, firstPicture: Boolean, firstTierNamed: Int, firstTierIcons: Int): Boolean =
+        s.round > 0 || s.earned > 0 ||
+            (stagesWritten >= STAGES && firstPicture && firstTierNamed >= TIER_SIZE && firstTierIcons >= TIER_SIZE)
+
+    /** While not [ready]: the state waits at `nowTicks`, nothing is played. */
+    fun wait(s: LadderState, nowTicks: Long) { s.asOf = nowTicks }
+
     /** True when the round can close: its last stage is reached and its last picture is there. */
     fun roundComplete(s: LadderState, lastPictureReady: Boolean): Boolean = stageReached(s) >= STAGES && lastPictureReady
 

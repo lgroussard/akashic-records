@@ -60,6 +60,7 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
     private readonly List<(LadderTool Tool, Button Row, TextBlock Owned, TextBlock Cost)> _toolRows = new();
     private int _shownStage = -1;
     private string _toolsKey = "";
+    private TextBlock? _prepList, _prepWork; // the preparation screen's live parts (null when the game shows)
 
     public LadderView(AppConfig config)
     {
@@ -167,8 +168,9 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
         ReloadRows();
         if (_state is not null)
         {
-            // Offline progress: the time since the state was last written, at most LadderMath.OfflineCap.
-            LadderMath.CatchUp(_state, _toolCount, DateTime.UtcNow, Speed);
+            // Offline progress: the time since the state was last written, at most LadderMath.OfflineCap; none while
+            // the game is still being prepared.
+            Play(DateTime.UtcNow);
             Save();
         }
         LadderWorker.Instance.Kick();
@@ -195,7 +197,11 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
     {
         if (!IsLoaded) return;
         ReloadRows();
-        if (_gameTab.IsChecked == true && _game is not null && !_setupAgain) RefreshGame(rebuildTools: true);
+        if (_gameTab.IsChecked == true && _game is not null && !_setupAgain)
+        {
+            if (_prepList is not null) { if (IsReady) ShowTab(false); else RefreshPreparation(); }
+            else RefreshGame(rebuildTools: true);
+        }
         else if (_galleryTab.IsChecked == true) ShowTab(gallery: true);
     });
 
@@ -216,6 +222,8 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
         if (_game is null || _setupAgain) { _body.Content = BuildSetup(); return; }
         _gameActions.Children.Add(Action("Renommer la monnaie", "SecondaryButtonStyle", RenameCurrency));
         _gameActions.Children.Add(Action("Nouvelle partie", "SecondaryButtonStyle", () => { _setupAgain = true; ShowTab(false); }));
+        _prepList = _prepWork = null;
+        if (!IsReady) { _body.Content = BuildPreparation(); RefreshPreparation(); return; }
         _body.Content = BuildGame();
         RefreshGame(rebuildTools: true);
     }
@@ -298,6 +306,57 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
         _repo.SetCurrency(_game.Id, name);
         _game.Currency = name.Trim();
         RefreshGame(rebuildTools: false);
+    }
+
+    // ------------------------------------------------------------------ preparation (before the game starts)
+
+    private bool IsReady => _state is not null && LadderMath.Ready(_state, _stages.Count, _shots.Any(s => s.Stage == 1),
+        _tools.Count(t => t.Tier == 0), _tools.Count(t => t.Tier == 0 && t.IconPath.Length > 0));
+
+    /// <summary>Brings the game to `utcNow` when it is ready; else it waits there, nothing played. Returns IsReady.</summary>
+    private bool Play(DateTime utcNow)
+    {
+        if (_state is null) return false;
+        if (!IsReady) { LadderMath.Wait(_state, utcNow); return false; }
+        LadderMath.CatchUp(_state, _toolCount, utcNow, Speed);
+        return true;
+    }
+
+    private UIElement BuildPreparation()
+    {
+        var panel = new StackPanel();
+        panel.Children.Add(Text("Préparation de la partie…", 20, weight: FontWeights.SemiBold));
+        var intro = Text("La partie commence quand la première image et tous les premiers outils sont prêts. D'ici là, rien ne s'accumule.",
+                         13, "TextMutedBrush");
+        intro.Margin = new Thickness(0, 6, 0, 16);
+        panel.Children.Add(intro);
+        _prepList = Text("", 14.5);
+        _prepList.LineHeight = 26;
+        panel.Children.Add(_prepList);
+        _prepWork = Text("", 12.5, "TextMutedBrush");
+        _prepWork.Margin = new Thickness(0, 14, 0, 0);
+        panel.Children.Add(_prepWork);
+        var card = Card(panel, new Thickness(28));
+        card.MaxWidth = 680;
+        card.HorizontalAlignment = HorizontalAlignment.Center;
+        card.VerticalAlignment = VerticalAlignment.Top;
+        card.Margin = new Thickness(0, 12, 0, 0);
+        return card;
+    }
+
+    private void RefreshPreparation()
+    {
+        if (_prepList is null || _prepWork is null) return;
+        var named = _tools.Count(t => t.Tier == 0);
+        var icons = _tools.Count(t => t.Tier == 0 && t.IconPath.Length > 0);
+        static string Mark(bool done) => done ? "✓" : "…";
+        _prepList.Text = string.Join("\n",
+            $"{Mark(_stages.Count >= LadderMath.Stages)}  Les {LadderMath.Stages} étapes du sujet",
+            $"{Mark(named >= LadderMath.TierSize)}  Les {LadderMath.TierSize} premiers outils",
+            $"{Mark(icons >= LadderMath.TierSize)}  Leurs icônes ({Math.Min(icons, LadderMath.TierSize)}/{LadderMath.TierSize})",
+            $"{Mark(_shots.Any(s => s.Stage == 1))}  La première image");
+        var worker = LadderWorker.Instance;
+        _prepWork.Text = worker.Error ?? worker.Status;
     }
 
     private UIElement BuildGame()
@@ -506,8 +565,14 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
     private void Tick()
     {
         if (_state is null || _game is null) return;
-        LadderMath.CatchUp(_state, _toolCount, DateTime.UtcNow, Speed);
         var now = DateTime.UtcNow;
+        if (!Play(now))
+        {
+            if (now - _kickedAt >= KickEvery) { _kickedAt = now; Save(); LadderWorker.Instance.Kick(); }
+            if (_gameTab.IsChecked == true && !_setupAgain) RefreshPreparation();
+            return;
+        }
+        if (_prepList is not null && _gameTab.IsChecked == true && !_setupAgain) ShowTab(false); // ready now: the game appears
 
         // The round closes once its last picture has been on screen a moment.
         var lastReady = _shots.Any(s => s.Stage == LadderMath.Stages);
@@ -624,4 +689,5 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
     internal (int Icons, int Tools) IconCount() => _game is null ? (0, 0) : (_repo.Tools(_game.Id).Count(t => t.IconPath.Length > 0), _repo.Tools(_game.Id).Count);
 
     internal LadderState? StateForCheck => _state;
+    internal bool ReadyForCheck => IsReady;
 }
