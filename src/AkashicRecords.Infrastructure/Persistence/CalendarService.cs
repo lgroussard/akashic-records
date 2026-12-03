@@ -25,36 +25,45 @@ public sealed class CalendarService
         var fromDate = from.Date;
         var toDate = to.Date;
         var items = new List<AgendaItem>();
+        if (toDate < fromDate) return items;
 
         foreach (var birthday in _birthdayRepo.GetAll())
         {
-            var anniversary = NextAnniversaryIn(birthday.Month, birthday.Day, fromDate, toDate);
-            if (anniversary is not { } date) continue;
-            items.Add(new AgendaItem
+            // With a known birth year, the first anniversary is the year after it; without one, every year shows.
+            var firstYear = birthday.BirthYear is int born ? born + 1 : int.MinValue;
+            foreach (var date in AnniversariesIn(birthday.Month, birthday.Day, firstYear, fromDate, toDate))
             {
-                Date = date,
-                Title = BirthdayTitle(birthday.Name),
-                Subtitle = birthday.BirthYear is int year ? TurningAgeText(year, date.Year) : string.Empty,
-                Source = AgendaSource.Birthday,
-                RefId = birthday.Id
-            });
+                items.Add(new AgendaItem
+                {
+                    Date = date,
+                    Title = BirthdayTitle(birthday.Name),
+                    Subtitle = birthday.BirthYear is int year ? TurningAgeText(year, date.Year) : string.Empty,
+                    Source = AgendaSource.Birthday,
+                    RefId = birthday.Id
+                });
+            }
         }
 
         foreach (var calendarEvent in _eventRepo.GetAll())
         {
-            if (calendarEvent.RecurringYearly)
-            {
-                var occurrence = NextAnniversaryIn(calendarEvent.Date.Month, calendarEvent.Date.Day, fromDate, toDate);
-                if (occurrence is not { } date) continue;
-                items.Add(ToItem(calendarEvent, date, isFirstDay: true));
-                continue;
-            }
-
             // Multi-day: one row per covered day (clamped to the window), hour only on day one.
-            var start = calendarEvent.Date.Date;
-            var end = calendarEvent.EndDate is { } endDate && endDate.Date > start ? endDate.Date : start;
-            for (var day = MaxDay(start, fromDate); day <= MinDay(end, toDate); day = day.AddDays(1))
-                items.Add(ToItem(calendarEvent, day, isFirstDay: day == start));
+            var firstStart = calendarEvent.Date.Date;
+            var spanDays = calendarEvent.EndDate is { } endDate && endDate.Date > firstStart ? (endDate.Date - firstStart).Days : 0;
+
+            // A yearly event repeats with the same length every year from the year it starts, never before.
+            // A span may begin in the year before the window (a 30 Dec - 2 Jan festival), hence fromDate.Year - 1.
+            var starts = calendarEvent.RecurringYearly
+                ? Enumerable.Range(fromDate.Year - 1, toDate.Year - fromDate.Year + 2)
+                    .Where(year => year >= firstStart.Year)
+                    .Select(year => SafeDate(year, firstStart.Month, firstStart.Day))
+                : [firstStart];
+
+            foreach (var start in starts)
+            {
+                var end = start.AddDays(spanDays);
+                for (var day = MaxDay(start, fromDate); day <= MinDay(end, toDate); day = day.AddDays(1))
+                    items.Add(ToItem(calendarEvent, day, isFirstDay: day == start));
+            }
         }
 
         foreach (var project in _projectRepo.GetAll())
@@ -98,14 +107,14 @@ public sealed class CalendarService
         return null;
     }
 
-    private static DateTime? NextAnniversaryIn(int month, int day, DateTime fromDate, DateTime toDate)
+    // Every occurrence of a month/day inside [fromDate, toDate], from firstYear on (one per year of the window).
+    private static IEnumerable<DateTime> AnniversariesIn(int month, int day, int firstYear, DateTime fromDate, DateTime toDate)
     {
-        for (var year = fromDate.Year; year <= toDate.Year; year++)
+        for (var year = Math.Max(fromDate.Year, firstYear); year <= toDate.Year; year++)
         {
             var candidate = SafeDate(year, month, day);
-            if (candidate >= fromDate && candidate <= toDate) return candidate;
+            if (candidate >= fromDate && candidate <= toDate) yield return candidate;
         }
-        return null;
     }
 
     // Clamp an impossible date (29 Feb in a non-leap year) to the last day of the month.
