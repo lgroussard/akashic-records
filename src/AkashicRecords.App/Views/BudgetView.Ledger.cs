@@ -48,8 +48,9 @@ public partial class BudgetView
 
     private FontFamily Mono => StyleRoot.TryFindResource("Rd.Font.Mono") as FontFamily ?? new FontFamily("Consolas");
 
-    // "+ 1 850,00" / "− 42,90": the ledger's signed figures, without the currency sign.
-    private static string Signed(decimal v) => (v < 0 ? "− " : "+ ") + Money(Math.Abs(v)).Replace(" €", string.Empty).Replace("€", string.Empty).Trim();
+    // "+ 1 850,00" / "− 42,90": the ledger's signed figures, without the currency sign. Zero takes no sign
+    // (« Sorties 0,00 » with no outflow, not « + 0,00 »).
+    private static string Signed(decimal v) => (v < 0 ? "− " : v > 0 ? "+ " : string.Empty) +Money(Math.Abs(v)).Replace(" €", string.Empty).Replace("€", string.Empty).Trim();
 
     private TextBlock Text(string text, double size, string ink, FontFamily? family = null, FontWeight? weight = null)
     {
