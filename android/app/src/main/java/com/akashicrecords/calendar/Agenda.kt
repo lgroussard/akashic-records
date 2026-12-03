@@ -70,14 +70,14 @@ data class AgendaItem(
     fun notifiedKey(at: LocalDateTime): String = "$source:$refId:$at:$date"
 
     // When the reminder should fire: lead minutes back from the clock time, or from 09:00 for
-    // all-day items. Null = no reminder for this item.
-    fun reminderTime(): LocalDateTime? {
+    // all-day items, the lead of its kind as set on this phone ([leads], « Rappels »). Null = no reminder for this item.
+    fun reminderTime(leads: ReminderLeads = ReminderLeads.DEFAULT): LocalDateTime? {
         if (isSpanContinuation) return null // a multi-day event pings once, on its first day
         val lead = when (source) {
-            AgendaSource.Birthday -> BIRTHDAY_LEAD_MINUTES
-            AgendaSource.Deadline -> DEADLINE_LEAD_MINUTES
-            AgendaSource.Event -> (kind ?: EventKind.Autre).defaultLeadMinutes
-            AgendaSource.Ticket -> TICKET_LEAD_MINUTES
+            AgendaSource.Birthday -> leads.birthday
+            AgendaSource.Deadline -> leads.deadline
+            AgendaSource.Event -> leads.of(kind)
+            AgendaSource.Ticket -> leads.ticket
         }
         if (lead < 0) return null
         val reference = date.atTime(hour ?: 9, if (hour != null) minute ?: 0 else 0)
@@ -86,8 +86,8 @@ data class AgendaItem(
 
     // Every moment this item reminds at: reminderTime(), and for a timed event whose reminder comes a day or more
     // ahead, once more close to its hour — "Voyage, dans une semaine" says nothing on the day it starts.
-    fun reminderTimes(): List<LocalDateTime> {
-        val first = reminderTime() ?: return emptyList()
+    fun reminderTimes(leads: ReminderLeads = ReminderLeads.DEFAULT): List<LocalDateTime> {
+        val first = reminderTime(leads) ?: return emptyList()
         val h = hour
         if (source != AgendaSource.Event || h == null) return listOf(first)
         val start = date.atTime(h, minute ?: 0)
@@ -97,8 +97,8 @@ data class AgendaItem(
 
 // The earliest reminder of [items] still to come after [now]: the moment the reminder alarm is
 // armed for. Those already due are handled (notified or marked) by the check that precedes.
-fun nextReminderAt(items: List<AgendaItem>, now: LocalDateTime): LocalDateTime? =
-    items.flatMap { it.reminderTimes() }.filter { it > now }.minOrNull()
+fun nextReminderAt(items: List<AgendaItem>, now: LocalDateTime, leads: ReminderLeads = ReminderLeads.DEFAULT): LocalDateTime? =
+    items.flatMap { it.reminderTimes(leads) }.filter { it > now }.minOrNull()
 
 object Agenda {
     // All items whose date falls in [from, to] (inclusive), recurring ones materialised per year.
