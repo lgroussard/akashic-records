@@ -71,7 +71,7 @@ Ces points-là, aucune réparation ne les rattrape après coup. Coche-les tant q
 | **Compte Tailscale** | En ligne | Joindre le serveur hors de la maison, à l'adresse fixe `<IP-TAILSCALE>`. | Recréer un compte, réinstaller Tailscale sur le serveur (`sudo tailscale up`) et sur les appareils. |
 | **Infomaniak** `<ADRESSE-IK.ME>` + mot de passe d'appareil « Akashic hub » | En ligne ; copie sur le serveur dans `/var/lib/akashic-hub/mail.json` | Les réservations reçues par mail deviennent des événements du calendrier. | Créer un nouveau mot de passe d'appareil chez Infomaniak, puis `mail` sur le serveur (§4.9). |
 | **Google Drive** | En ligne | Passer l'APK du PC au téléphone ; une copie de la clé de signature. | Utile, pas vital : l'APK peut passer par câble USB. |
-| **Clé TMDB** | `config\config.json` du PC, réglages du téléphone | Affiches de films et séries. | Nouvelle clé gratuite sur themoviedb.org. |
+| **Clé TMDB** | `config\config.json` du PC (le téléphone n'a pas de champ pour elle) | Affiches de films et séries. | Nouvelle clé gratuite sur themoviedb.org. |
 | **Jeton d'appairage** de chaque appareil | `config\sync.json` (PC), réglages internes (téléphone) | Prouver au serveur que l'appareil est à toi. | Rien : on appaire à nouveau (§3.2). Les jetons des appareils morts se révoquent (§3.2). |
 | **Box internet** | Étiquette de la box | Wi-Fi, bail fixe du serveur. | Celle de la nouvelle maison remplace l'ancienne. |
 
@@ -173,14 +173,15 @@ l'appli ouverte pendant ce temps.
 
 - **Réglages** (`config\config.json`) : clé TMDB, modules activés, widgets et leurs positions, notifications du
   calendrier, style. À refaire dans l'appli.
-- **« Démarrer avec Windows »** : clic droit sur l'icône près de l'horloge → cocher.
+- **Démarrage avec Windows** : clic droit sur l'icône près de l'horloge → cocher « Start with Windows ».
 - **Documents** : Archives › Documents → taper **la phrase**. Les papiers reviennent du serveur ; Windows Hello la
   retient ensuite pour ce PC.
 - **Téléchargeur de musique local** (si non relié au serveur) : `setup-tools.ps1` dans le dossier de l'appli. Relié au
   serveur, ce n'est pas nécessaire : c'est le serveur qui télécharge.
-- **Retouches d'images par IA** (facultatif) : ComfyUI portable + ses modèles (des dizaines de Go, une carte NVIDIA
-  puissante). Voir `HANDOFF.md` §11. Sans lui, tout le reste marche ; l'agrandissement d'images, lui, marche sans
-  ComfyUI (le serveur le fait, plus lentement).
+- **Retouches d'images par IA** (facultatif, propres au profil) : ComfyUI portable + ses modèles (des dizaines de Go,
+  une carte NVIDIA puissante). Son dossier se choisit dans la fenêtre « Agrandir des images » (« Outils ▾ » →
+  Agrandir des images → « Choisir le dossier ComfyUI… »). Voir `HANDOFF.md` §11. Sans lui, tout le reste marche ;
+  l'agrandissement d'images, lui, marche sans ComfyUI (le serveur le fait, plus lentement).
 - **Versions mises de côté** après un conflit de synchro (liste dans Réglages → Synchronisation) : elles restent sur
   l'ancien PC.
 
@@ -203,7 +204,6 @@ Corbeille du téléphone). Pour les Documents, il faut une empreinte ou un verro
 - **Documents** : ouvrir, taper la phrase une fois ; l'empreinte prend le relais.
 - **Musique / albums hors ligne** : rechoisir ce que tu veux garder sur le téléphone (onglet « Hors ligne »). Ces
   choix sont propres à chaque appareil et ne reviennent pas.
-- **Clé TMDB** dans les réglages, si tu l'utilises.
 - **Samsung** : Réglages Android → Applis → Akashic → Batterie → « Sans restriction », sinon la synchro en arrière-plan
   peut être retardée.
 
@@ -218,8 +218,9 @@ Seulement si tu veux une nouvelle version, ou si l'APK est introuvable.
    `android\local.properties`).
 2. **Remettre la clé de signature AVANT le premier build** : copier `Mon Drive\Akashic\cle-signature\debug.keystore`
    vers `C:\Users\<toi>\.android\debug.keystore`. Sinon Android Studio en crée une nouvelle sans prévenir (§2).
-3. À la racine du dépôt : `.\build-mobile.cmd` (ou `.\build-mobile.ps1 -SkipData` si l'appli PC n'a pas encore de
-   données). L'APK arrive dans `D:\workspace\akashic-mobile\` et sur Drive.
+3. À la racine du dépôt : `.\build-mobile.ps1 -SkipData`. L'APK arrive dans `D:\workspace\akashic-mobile\` et sur
+   Drive. (Sans `-SkipData`, le script refait aussi l'ancien paquet des données du PC : il s'arrête si l'appli PC
+   tourne, et il dépose sur Drive `akashic-data-latest.zip`, à ne pas importer sur un téléphone relié au serveur.)
 
 Le script refuse de construire si ta branche `dev` n'est pas à jour avec GitHub : c'est voulu (une version construite
 sur un code incomplet effacerait des fonctions du téléphone).
@@ -316,7 +317,7 @@ Pour chacun : à quoi il sert, où il est, ce qui le menace, et comment réparer
   Entrée garde les valeurs proposées). Doit répondre « Connexion réussie ».
 - **Tester** : `test-mails/` contient 12 faux mails de réservation et la commande `mail-test` les lit sans rien
   envoyer (`mail-test`), les dépose dans la boite (`mail-test deposer`) ou les envoie vraiment (`mail-test envoyer
-  <adresse>`). Résultat attendu : 10 événements, 2 billets. *(Ces commandes sont sur la branche `feat/mail-calendar`.)*
+  <adresse>`). Résultat attendu : 10 événements, 2 billets.
 
 ### 4.10 Les services web gratuits utilisés par les applis
 TMDB (affiches de films, clé gratuite), iTunes Search et MusicBrainz (suggestions musicales, extraits), OpenLibrary,
@@ -329,10 +330,12 @@ Le relevé PDF est exporté à la main depuis le site de la banque et lu par l'a
 en page actuelle des relevés** : si la banque la change, l'import peut se tromper ou échouer. L'appli vérifie ses
 totaux contre ceux du relevé et le signale.
 
-### 4.12 ComfyUI (retouches par IA, PC seulement, facultatif)
+### 4.12 ComfyUI (retouches par IA, PC seulement, propres au profil, facultatif)
 Programme portable dans `D:\workspace\tools\ComfyUI_windows_portable`, avec des modèles de plusieurs dizaines de Go
-(FLUX Kontext, Qwen, LaMa, SAM…). Pas sauvegardé, pas sur le serveur : à retélécharger sur un nouveau PC. La liste
-exacte des fichiers attendus est dans `src/AkashicRecords.App/Sync/ComfyUi.cs` ; l'appli dit lesquels manquent.
+(FLUX Kontext, Qwen, LaMa, SAM…). Pas sauvegardé, pas sur le serveur : à retélécharger sur un nouveau PC. En mode
+normal, seul l'agrandissement reste : ComfyUI ne sert qu'au profil. Son dossier se choisit dans la fenêtre
+« Agrandir des images » (« Outils ▾ » → Agrandir des images → « Choisir le dossier ComfyUI… »). La liste exacte des
+fichiers attendus est dans `src/AkashicRecords.App/Sync/ComfyUi.cs` ; cette fenêtre dit lesquels manquent.
 
 ---
 
@@ -348,7 +351,7 @@ exacte des fichiers attendus est dans `src/AkashicRecords.App/Sync/ComfyUi.cs` ;
 | Pas d'aperçu pour les photos iPhone | Paquet HEIC manquant | §4.7. |
 | La sauvegarde de nuit ne se fait plus | Disque débranché, plein ou en lecture seule | Écran Serveur ; `systemctl status akashic-backup.service` ; §4.2. |
 | La mise à jour de l'appli téléphone refuse de s'installer | APK signé avec une autre clé | Retrouver la bonne clé (§2). Sinon désinstaller puis installer (les données synchronisées reviennent). |
-| `dotnet build` : erreur MSB3027 (fichier verrouillé) | L'appli PC tourne | La quitter (icône près de l'horloge → Quitter), relancer le build. |
+| `dotnet build` : erreur MSB3027 (fichier verrouillé) | L'appli PC tourne | La quitter (clic droit sur l'icône près de l'horloge → « Exit »), relancer le build. |
 | Build Android : « Unable to establish loopback connection » | Bizarrerie Java/Windows | Toujours passer par `build-mobile.ps1`, qui contourne. |
 | Commande du serveur : « Impossible d'ouvrir les données » | Lancée sans `sudo -u akashic` | Toujours préfixer `sudo -u akashic`. |
 | `sudo` refusé sur le PC Windows | Les commandes `sudo …` sont pour le serveur | Les taper **dans une session SSH sur le mini-PC**. |
@@ -496,7 +499,7 @@ Tailscale.
 | Pour | Commande |
 |---|---|
 | Construire l'appli PC | `& "C:\Program Files\dotnet\dotnet.exe" build AkashicRecords.sln` |
-| Construire l'appli téléphone | `.\build-mobile.cmd` |
+| Construire l'appli téléphone | `.\build-mobile.ps1 -SkipData` |
 | Construire le serveur | `.\build-hub.ps1` |
 | Préparer le modèle d'agrandissement | `.\build-compute-seed.ps1` |
 | Récupérer le dernier code | `git pull` |
