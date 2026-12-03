@@ -490,7 +490,7 @@ fun PhoneTrashScreen(onClose: () -> Unit) {
                                 // Refused twice: Android no longer asks, its settings page for the app does.
                                 context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
                             } else askAccess.launch(PhoneTrash.permissions)
-                        }, modifier = Modifier.padding(top = 10.dp)) { Text(if (asked) "Ouvrir les réglages de l'appli" else "Autoriser") }
+                        }, modifier = Modifier.padding(top = 10.dp)) { Text(if (asked) "Ouvrir les réglages de l'app" else "Autoriser") }
                         TextButton(onClick = { access = PhoneTrash.hasAccess(context) }) { Text("J'ai autorisé, relire") }
                     }
                     items == null -> Message("Lecture…")

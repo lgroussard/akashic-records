@@ -219,7 +219,7 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
                     if (other > 0) Text("+ les autres fichiers : ${size(other)}", fontSize = 11.sp, color = Palette.TextFaint)
                 }
                 Text(
-                    if (phone) "Lecture seule. « ${PhoneDisk.UNSEEN} » : ce qu'Android ne laisse lire à aucune appli. Le dossier Android/data est fermé de la même façon."
+                    if (phone) "Lecture seule. « ${PhoneDisk.UNSEEN} » : ce qu'Android ne laisse lire à aucune app. Le dossier Android/data est fermé de la même façon."
                     else "Lecture seule. Le mini-PC mesure son disque chaque nuit, ou quand tu le demandes.",
                     fontSize = 11.sp, color = Palette.TextFaint, modifier = Modifier.padding(vertical = 12.dp),
                 )

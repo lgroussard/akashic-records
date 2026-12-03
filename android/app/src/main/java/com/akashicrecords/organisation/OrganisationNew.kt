@@ -270,7 +270,7 @@ private fun ProjectPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
     suspend fun reloadTasks() { tasks = withContext(Dispatchers.IO) { db.projectTaskDao().forProject(id).sortedBy { it.SortOrder } } }
 
     Column(Modifier.fillMaxSize().background(s.page).verticalScroll(rememberScrollState()).padding(horizontal = s.pageInsetStart)) {
-        TextAction("← Projets", onBack, Modifier.padding(top = g).offset(x = -g), color = s.inkSoft, size = s.base.chipText)
+        TextAction("‹ Projets", onBack, Modifier.padding(top = g).offset(x = -g), color = s.inkSoft, size = s.base.chipText)
         MonoLabel("Projet", s.inkFaint, Modifier.padding(top = g))
         PageTitleField(p.Title) { project = p.copy(Title = it) }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = g), horizontalArrangement = Arrangement.spacedBy(g)) {
@@ -395,7 +395,7 @@ private fun TransitionPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) 
     suspend fun reloadSteps() { steps = withContext(Dispatchers.IO) { db.transitionStepDao().forTransition(id).sortedBy { it.SortOrder } } }
 
     Column(Modifier.fillMaxSize().background(s.page).verticalScroll(rememberScrollState()).padding(horizontal = s.pageInsetStart)) {
-        TextAction("← Transitions", onBack, Modifier.padding(top = g).offset(x = -g), color = s.inkSoft, size = s.base.chipText)
+        TextAction("‹ Transitions", onBack, Modifier.padding(top = g).offset(x = -g), color = s.inkSoft, size = s.base.chipText)
         MonoLabel("Transition", s.inkFaint, Modifier.padding(top = g))
         PageTitleField(t.Title) { tr = t.copy(Title = it) }
         TokenTextField(t.CurrentState, { tr = t.copy(CurrentState = it) }, Modifier.padding(top = g), label = "Aujourd'hui", minLines = 2)

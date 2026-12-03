@@ -191,7 +191,7 @@ private fun ReferencesJournalClassic(db: AkashicDatabase) {
         )
     }
     naming?.let { b ->
-        NameDialog(if (b.Id == 0) "Nouveau tableau" else "Renommer le tableau", b.Title, onDismiss = { naming = null }) { title ->
+        NameDialog(if (b.Id == 0) "Nouveau tableau" else "Renommer le tableau", b.Title, onDismiss = { naming = null }, confirm = if (b.Id == 0) "Créer" else "Renommer") { title ->
             naming = null
             scope.launch {
                 withContext(Dispatchers.IO) {
@@ -553,14 +553,14 @@ internal fun NewBoardDialog(db: AkashicDatabase, onDismiss: () -> Unit, onCreate
 }
 
 @Composable
-internal fun NameDialog(heading: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun NameDialog(heading: String, initial: String, onDismiss: () -> Unit, confirm: String = "Créer", onConfirm: (String) -> Unit) {
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Palette.Surface1,
         title = { Text(heading) },
         text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Nom") }) },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onConfirm(name.trim()) }) { Text("OK") } },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onConfirm(name.trim()) }) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
     )
 }
