@@ -189,7 +189,10 @@ public partial class SettingsView : Window
             var card = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
             card.Children.Add(new TextBlock
             {
-                Text = $"{kind} « {label} », {field} : version d'un autre appareil non retenue ({c.CreatedAt})",
+                // lost_device says whose text was not kept: this device's ("cet appareil") or another one's.
+                Text = c.LostDevice == "cet appareil"
+                    ? $"{kind} « {label} », {field} : ta version (cet appareil) n'a pas été retenue ({c.CreatedAt})"
+                    : $"{kind} « {label} », {field} : version d'un autre appareil non retenue ({c.CreatedAt})",
                 Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xB0, 0x7F)),
                 FontSize = 12, TextWrapping = TextWrapping.Wrap,
             });

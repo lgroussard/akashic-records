@@ -82,7 +82,7 @@ public sealed class JournalEntryRepository
         Id = reader.GetInt32(0),
         Title = reader.GetString(1),
         Text = reader.GetString(2),
-        EntryDate = DateTime.Parse(reader.GetString(3)),
+        EntryDate = StoredDate.AsWritten(reader.GetString(3)), // the day as written, whatever the PC's zone now
         Tags = reader.GetString(4)
     };
 }

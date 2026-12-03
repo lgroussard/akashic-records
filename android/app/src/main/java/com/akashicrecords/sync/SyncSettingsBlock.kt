@@ -62,7 +62,9 @@ fun SyncSettingsBlock() {
             else -> c.field
         }
         val label = if (c.label.length > 10 && c.label[4] == '-' && c.label[7] == '-') c.label.take(10) else c.label // a journal day
-        Text("$kind « $label », $field : version d'un autre appareil non retenue (${c.createdAt})", fontSize = 12.sp, color = Palette.TextMuted)
+        // lost_device says whose text was not kept: this phone's ("cet appareil") or another device's.
+        val whose = if (c.lostDevice == "cet appareil") "ta version (cet appareil) n'a pas été retenue" else "version d'un autre appareil non retenue"
+        Text("$kind « $label », $field : $whose (${c.createdAt})", fontSize = 12.sp, color = Palette.TextMuted)
         SelectionContainer { Text(c.lostValue.orEmpty(), fontSize = 12.sp, maxLines = 8) }
         TextButton(onClick = { scope.launch { SyncService.dismissConflict(context, c.id) } }) { Text("Lu, effacer") }
     }

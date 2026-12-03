@@ -14,9 +14,10 @@ object AkashicCatalog {
         matchColumn: String? = null,
         matchPrefix: Int = Int.MAX_VALUE,
         decimals: List<String> = emptyList(),
+        required: List<String> = emptyList(),
     ) = SyncTable(
         name, name, matchColumn = matchColumn, matchPrefix = matchPrefix, matchColumns = match, refs = refs, kindRefs = kindRefs,
-        decimalTextColumns = decimals,
+        decimalTextColumns = decimals, requiredRefs = required,
     )
 
     /** The columns holding the path of a file of the app folder (see FileSync). */
@@ -24,6 +25,9 @@ object AkashicCatalog {
         "Recipe" to "CoverImagePath", "Artwork" to "CoverImagePath", "WatchlistItem" to "CoverImagePath",
         "Poem" to "ImagePath", "JournalPhoto" to "ImagePath", "Photo" to "ImagePath", "CanvasElement" to "ImagePath",
         "RefImage" to "ImagePath", "Book" to "FilePath", "Book" to "CoverPath", "Ticket" to "FilePath",
+        // Same as the PC and the hub. A track's audio (music/...) is never sent from this list: publish() skips music
+        // paths and sends only the phone's own music folder, under its own rules; its cover goes like any picture.
+        "MusicTrack" to "FilePath", "MusicTrack" to "CoverImagePath",
     )
 
     private val created = listOf("CreatedAt")
@@ -33,13 +37,15 @@ object AkashicCatalog {
         t("JournalEntry", matchColumn = "EntryDate", matchPrefix = 10), // one entry per day
         t("Recipe", created),
         t("Recueil", created),
-        t("Poem", created, refs = mapOf("RecueilId" to "Recueil")),
-        t("JournalPhoto", listOf("EntryId", "ImagePath"), refs = mapOf("EntryId" to "JournalEntry")),
+        // Text and RichContent are the same poem (plain and formatted): merged as one. MobileRichContent is reserved
+        // (per-word formatting on the phone), created on both sides and unused for now.
+        SyncTable("Poem", "Poem", matchColumns = created, refs = mapOf("RecueilId" to "Recueil"), fieldGroups = listOf(listOf("Text", "RichContent"))),
+        t("JournalPhoto", listOf("EntryId", "ImagePath"), refs = mapOf("EntryId" to "JournalEntry"), required = listOf("EntryId")),
 
         // ---- Collections
         t("Artwork", created),
         t("EvaluationAxis", listOf("Name")),
-        t("ArtworkEvaluation", listOf("ArtworkId", "AxisId"), refs = mapOf("ArtworkId" to "Artwork", "AxisId" to "EvaluationAxis")),
+        t("ArtworkEvaluation", listOf("ArtworkId", "AxisId"), refs = mapOf("ArtworkId" to "Artwork", "AxisId" to "EvaluationAxis"), required = listOf("ArtworkId", "AxisId")),
         t("WatchlistItem", listOf("AddedAt")),
 
         // ---- Archives
@@ -53,27 +59,28 @@ object AkashicCatalog {
 
         // ---- Observations: owned by an artwork, a poem, a journal entry... (OwnerKind names the table)
         t("Observation", created, refs = mapOf("ArtworkId" to "Artwork"), kindRefs = listOf(KindRef("OwnerId", "OwnerKind"))),
-        t("BookHighlight", created, refs = mapOf("BookId" to "Book", "ObservationId" to "Observation")),
+        t("BookHighlight", created, refs = mapOf("BookId" to "Book", "ObservationId" to "Observation"), required = listOf("BookId")),
 
         // ---- Organisation
         t("ArtisticProject", created),
-        t("CanvasElement", refs = mapOf("ProjectId" to "ArtisticProject", "ObservationId" to "Observation")),
+        t("CanvasElement", refs = mapOf("ProjectId" to "ArtisticProject", "ObservationId" to "Observation"), required = listOf("ProjectId")),
         t(
             "CanvasConnector", listOf("FromElementId", "ToElementId"),
             refs = mapOf("ProjectId" to "ArtisticProject", "FromElementId" to "CanvasElement", "ToElementId" to "CanvasElement"),
+            required = listOf("ProjectId", "FromElementId", "ToElementId"),
         ),
-        t("Reference", listOf("ObservationId", "ProjectId"), refs = mapOf("ObservationId" to "Observation", "ProjectId" to "ArtisticProject")),
+        t("Reference", listOf("ObservationId", "ProjectId"), refs = mapOf("ObservationId" to "Observation", "ProjectId" to "ArtisticProject"), required = listOf("ObservationId", "ProjectId")),
         t("PersonalProject", created),
-        t("ProjectTask", listOf("ProjectId", "Text"), refs = mapOf("ProjectId" to "PersonalProject")),
+        t("ProjectTask", listOf("ProjectId", "Text"), refs = mapOf("ProjectId" to "PersonalProject"), required = listOf("ProjectId")),
         t("Transition", created),
-        t("TransitionStep", listOf("TransitionId", "Text"), refs = mapOf("TransitionId" to "Transition")),
+        t("TransitionStep", listOf("TransitionId", "Text"), refs = mapOf("TransitionId" to "Transition"), required = listOf("TransitionId")),
         t("Mood", listOf("Name")),
 
         // ---- Musique (the catalogue; the audio files follow each device's own choice)
         t("MusicTrack", listOf("FilePath")),
-        t("TrackMood", listOf("TrackId", "MoodId"), refs = mapOf("TrackId" to "MusicTrack", "MoodId" to "Mood")),
+        t("TrackMood", listOf("TrackId", "MoodId"), refs = mapOf("TrackId" to "MusicTrack", "MoodId" to "Mood"), required = listOf("TrackId", "MoodId")),
         t("Playlist", created),
-        t("PlaylistTrack", listOf("PlaylistId", "TrackId"), refs = mapOf("PlaylistId" to "Playlist", "TrackId" to "MusicTrack")),
+        t("PlaylistTrack", listOf("PlaylistId", "TrackId"), refs = mapOf("PlaylistId" to "Playlist", "TrackId" to "MusicTrack"), required = listOf("PlaylistId", "TrackId")),
 
         // ---- Calendrier
         t("Birthday", listOf("Name")),
@@ -88,10 +95,15 @@ object AkashicCatalog {
                     mapOf(
                         "Artwork" to "Artwork", "JournalEntry" to "JournalEntry", "Poem" to "Poem", "Recipe" to "Recipe",
                         "Photo" to "Photo", "Recueil" to "Recueil", "Observation" to "Artwork",
+                        // The other kinds of the search (SearchResultKind names, as the PC stores them).
+                        "ArtisticProject" to "ArtisticProject", "PersonalProject" to "PersonalProject", "Transition" to "Transition",
+                        "MusicTrack" to "MusicTrack", "BudgetTransaction" to "BudgetTransaction", "RefImage" to "RefImage",
                     ),
                 ),
                 KindRef("SecondaryId", "Kind", mapOf("Observation" to "Observation")),
             ),
+            // A link without its event or birthday is deleted, never sent with an empty owner (same as the PC).
+            required = listOf("OwnerId"),
         ),
         t("Ticket", created, refs = mapOf("EventId" to "CalendarEvent")),
 

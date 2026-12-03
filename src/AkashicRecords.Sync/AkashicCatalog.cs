@@ -40,13 +40,15 @@ public static class AkashicCatalog
         new("JournalEntry", "JournalEntry") { MatchColumn = "EntryDate", MatchPrefix = 10 }, // one entry per day
         new("Recipe", "Recipe") { MatchColumns = ["CreatedAt"] },
         new("Recueil", "Recueil") { MatchColumns = ["CreatedAt"] },
-        new("Poem", "Poem") { Refs = R(("RecueilId", "Recueil")), MatchColumns = ["CreatedAt"] },
-        new("JournalPhoto", "JournalPhoto") { Refs = R(("EntryId", "JournalEntry")), MatchColumns = ["EntryId", "ImagePath"] },
+        // Text and RichContent are the same poem (plain and formatted): merged as one. MobileRichContent is reserved
+        // (per-word formatting on the phone), created on both sides and unused for now.
+        new("Poem", "Poem") { Refs = R(("RecueilId", "Recueil")), MatchColumns = ["CreatedAt"], FieldGroups = [["Text", "RichContent"]] },
+        new("JournalPhoto", "JournalPhoto") { Refs = R(("EntryId", "JournalEntry")), RequiredRefs = ["EntryId"], MatchColumns = ["EntryId", "ImagePath"] },
 
         // ---- Collections
         new("Artwork", "Artwork") { MatchColumns = ["CreatedAt"] },
         new("EvaluationAxis", "EvaluationAxis") { MatchColumns = ["Name"] },
-        new("ArtworkEvaluation", "ArtworkEvaluation") { Refs = R(("ArtworkId", "Artwork"), ("AxisId", "EvaluationAxis")), MatchColumns = ["ArtworkId", "AxisId"] },
+        new("ArtworkEvaluation", "ArtworkEvaluation") { Refs = R(("ArtworkId", "Artwork"), ("AxisId", "EvaluationAxis")), RequiredRefs = ["ArtworkId", "AxisId"], MatchColumns = ["ArtworkId", "AxisId"] },
         new("WatchlistItem", "WatchlistItem") { MatchColumns = ["AddedAt"] },
 
         // ---- Archives
@@ -65,24 +67,24 @@ public static class AkashicCatalog
             KindRefs = [new KindRef("OwnerId", "OwnerKind")],
             MatchColumns = ["CreatedAt"],
         },
-        new("BookHighlight", "BookHighlight") { Refs = R(("BookId", "Book"), ("ObservationId", "Observation")), MatchColumns = ["CreatedAt"] },
+        new("BookHighlight", "BookHighlight") { Refs = R(("BookId", "Book"), ("ObservationId", "Observation")), RequiredRefs = ["BookId"], MatchColumns = ["CreatedAt"] },
 
         // ---- Organisation
         new("ArtisticProject", "ArtisticProject") { MatchColumns = ["CreatedAt"] },
-        new("CanvasElement", "CanvasElement") { Refs = R(("ProjectId", "ArtisticProject"), ("ObservationId", "Observation")) },
-        new("CanvasConnector", "CanvasConnector") { Refs = R(("ProjectId", "ArtisticProject"), ("FromElementId", "CanvasElement"), ("ToElementId", "CanvasElement")), MatchColumns = ["FromElementId", "ToElementId"] },
-        new("Reference", "Reference") { Refs = R(("ObservationId", "Observation"), ("ProjectId", "ArtisticProject")), MatchColumns = ["ObservationId", "ProjectId"] },
+        new("CanvasElement", "CanvasElement") { Refs = R(("ProjectId", "ArtisticProject"), ("ObservationId", "Observation")), RequiredRefs = ["ProjectId"] },
+        new("CanvasConnector", "CanvasConnector") { Refs = R(("ProjectId", "ArtisticProject"), ("FromElementId", "CanvasElement"), ("ToElementId", "CanvasElement")), RequiredRefs = ["ProjectId", "FromElementId", "ToElementId"], MatchColumns = ["FromElementId", "ToElementId"] },
+        new("Reference", "Reference") { Refs = R(("ObservationId", "Observation"), ("ProjectId", "ArtisticProject")), RequiredRefs = ["ObservationId", "ProjectId"], MatchColumns = ["ObservationId", "ProjectId"] },
         new("PersonalProject", "PersonalProject") { MatchColumns = ["CreatedAt"] },
-        new("ProjectTask", "ProjectTask") { Refs = R(("ProjectId", "PersonalProject")), MatchColumns = ["ProjectId", "Text"] },
+        new("ProjectTask", "ProjectTask") { Refs = R(("ProjectId", "PersonalProject")), RequiredRefs = ["ProjectId"], MatchColumns = ["ProjectId", "Text"] },
         new("Transition", "Transition") { MatchColumns = ["CreatedAt"] },
-        new("TransitionStep", "TransitionStep") { Refs = R(("TransitionId", "Transition")), MatchColumns = ["TransitionId", "Text"] },
+        new("TransitionStep", "TransitionStep") { Refs = R(("TransitionId", "Transition")), RequiredRefs = ["TransitionId"], MatchColumns = ["TransitionId", "Text"] },
         new("Mood", "Mood") { MatchColumns = ["Name"] },
 
         // ---- Musique (the catalogue; the audio files follow each device's own choice)
         new("MusicTrack", "MusicTrack") { MatchColumns = ["FilePath"] },
-        new("TrackMood", "TrackMood") { Refs = R(("TrackId", "MusicTrack"), ("MoodId", "Mood")), MatchColumns = ["TrackId", "MoodId"] },
+        new("TrackMood", "TrackMood") { Refs = R(("TrackId", "MusicTrack"), ("MoodId", "Mood")), RequiredRefs = ["TrackId", "MoodId"], MatchColumns = ["TrackId", "MoodId"] },
         new("Playlist", "Playlist") { MatchColumns = ["CreatedAt"] },
-        new("PlaylistTrack", "PlaylistTrack") { Refs = R(("PlaylistId", "Playlist"), ("TrackId", "MusicTrack")), MatchColumns = ["PlaylistId", "TrackId"] },
+        new("PlaylistTrack", "PlaylistTrack") { Refs = R(("PlaylistId", "Playlist"), ("TrackId", "MusicTrack")), RequiredRefs = ["PlaylistId", "TrackId"], MatchColumns = ["PlaylistId", "TrackId"] },
 
         // ---- Calendrier
         new("Birthday", "Birthday") { MatchColumns = ["Name"] },
@@ -98,9 +100,15 @@ public static class AkashicCatalog
                 {
                     ["Artwork"] = "Artwork", ["JournalEntry"] = "JournalEntry", ["Poem"] = "Poem", ["Recipe"] = "Recipe",
                     ["Photo"] = "Photo", ["Recueil"] = "Recueil", ["Observation"] = "Artwork",
+                    // The other kinds of the search (SearchResultKind names, stored by CalendarView as Kind.ToString()).
+                    ["ArtisticProject"] = "ArtisticProject", ["PersonalProject"] = "PersonalProject", ["Transition"] = "Transition",
+                    ["MusicTrack"] = "MusicTrack", ["BudgetTransaction"] = "BudgetTransaction", ["RefImage"] = "RefImage",
                 }),
                 new KindRef("SecondaryId", "Kind", new Dictionary<string, string> { ["Observation"] = "Observation" }),
             ],
+            // A link without its event or birthday is deleted, never sent with an empty owner (on a PC migrated from the
+            // EventId shape OwnerId may even be NULL-able, and an older phone refuses a NULL there).
+            RequiredRefs = ["OwnerId"],
             MatchColumns = ["OwnerType", "OwnerId", "Kind", "PrimaryId"],
         },
         new("Ticket", "Ticket") { Refs = R(("EventId", "CalendarEvent")), MatchColumns = ["CreatedAt"] },
