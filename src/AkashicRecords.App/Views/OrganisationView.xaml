@@ -17,6 +17,8 @@
             <Setter Property="Visibility" Value="Visible"/>
         </Style>
         <Style x:Key="OrgRootStyle" TargetType="Border"/>
+        <!-- A passed deadline in the project list (Nouveau: Rd.Org.Danger, in Organisation.Light/Dark). -->
+        <SolidColorBrush x:Key="OrgOverdueInk" Color="#FFFF8A7A"/>
 
         <!-- Organisation: project list item (title + status pill + progress text + bar) -->
         <DataTemplate x:Key="ProjectItemTemplate">
@@ -49,7 +51,18 @@
                                    TextWrapping="Wrap" Margin="0,0,10,0"/>
                     </DockPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,5,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding SubText}" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5"/>
+                        <TextBlock Text="{Binding SubText}" FontSize="11.5">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsOverdue}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource OrgOverdueInk}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                     <Border Margin="0,7,0,0">
                         <ProgressBar Value="{Binding ProgressPercent}" Maximum="100" Height="6"

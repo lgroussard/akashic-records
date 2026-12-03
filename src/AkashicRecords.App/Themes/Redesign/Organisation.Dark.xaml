@@ -31,6 +31,7 @@
     <SolidColorBrush x:Key="Rd.Org.ReminderLine" Color="#FF2A4535"/>
     <SolidColorBrush x:Key="Rd.Org.ReminderInk" Color="#FFBEE0CA"/>
     <SolidColorBrush x:Key="Rd.Org.Danger" Color="#FFE8907C"/>
+    <SolidColorBrush x:Key="OrgOverdueInk" Color="#FFE8907C"/>
 
     <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="0" ShadowDepth="0" Opacity="0" Color="#FF000000"/>
     <SolidColorBrush x:Key="Rd.CardLine" Color="#FF253029"/>
