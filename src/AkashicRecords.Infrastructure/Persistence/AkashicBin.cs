@@ -110,7 +110,7 @@ public sealed class AkashicBin
         if (table == "PhotoAlbum")
             Exec(c, tx, "UPDATE Photo SET DeletedAt = NULL WHERE AlbumId = $id AND DeletedAt = (SELECT DeletedAt FROM PhotoAlbum WHERE Id = $id)", ("$id", id));
         if (table == "Photo")
-            Exec(c, tx, "UPDATE PhotoAlbum SET DeletedAt = NULL WHERE Id = (SELECT AlbumId FROM Photo WHERE Id = $id)", ("$id", id));
+            Exec(c, tx, "UPDATE PhotoAlbum SET DeletedAt = NULL WHERE Id = (SELECT AlbumId FROM Photo WHERE Id = $id) AND DeletedAt IS NOT NULL", ("$id", id));
         Exec(c, tx, $"UPDATE \"{table}\" SET DeletedAt = NULL WHERE Id = $id", ("$id", id));
         if (table == "ProjectTask")
             Exec(c, tx, "UPDATE PersonalProject SET DeletedAt = NULL WHERE Id = (SELECT ProjectId FROM ProjectTask WHERE Id = $id)", ("$id", id));

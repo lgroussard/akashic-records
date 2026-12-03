@@ -26,6 +26,7 @@ import com.akashicrecords.data.Photo
 import com.akashicrecords.data.PhotoAlbum
 import com.akashicrecords.journaux.nowIso
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -183,4 +184,61 @@ internal fun SelectedMark(modifier: Modifier, fill: Color, ink: Color) {
     Box(modifier.size(24.dp).clip(androidx.compose.foundation.shape.CircleShape).background(fill), contentAlignment = Alignment.Center) {
         Text("✓", fontSize = 14.sp, color = ink)
     }
+}
+
+// ---- « Ranger l'album » / « Supprimer l'album » (long press on an album chip; the PC: right click on the album)
+//  - put away (PhotoAlbum.HiddenAt, synced): out of the chips, its photos out of « Toutes » and the favourites; kept,
+//    under the chip « Albums rangés (N) » at the end of the row, and opened from there as any album;
+//  - deleted: the album and its photos to the Corbeille Akashic together (data/AkashicBin), restored together.
+
+/** The albums of the chip row: in view first, then the put-away ones (shown when « Albums rangés » is open). */
+internal data class AlbumRow(val inView: List<PhotoAlbum>, val putAway: List<PhotoAlbum>) {
+    val putAwayIds: Set<Int> = putAway.map { it.Id }.toSet()
+
+    /** The photos « Toutes » and « Favoris » show: none of a put-away album. */
+    fun outOfPutAway(photos: List<Photo>): List<Photo> =
+        if (putAwayIds.isEmpty()) photos else photos.filter { it.AlbumId == null || it.AlbumId !in putAwayIds }
+}
+
+internal fun albumRow(albums: List<PhotoAlbum>) = AlbumRow(albums.filter { it.HiddenAt == null }, albums.filter { it.HiddenAt != null })
+
+internal suspend fun setAlbumHidden(db: AkashicDatabase, album: PhotoAlbum, hidden: Boolean) = withContext(Dispatchers.IO) {
+    db.photoAlbumDao().setHidden(album.Id, if (hidden) com.akashicrecords.data.AkashicBin.stamp() else null)
+}
+
+/** The question before an album goes to the bin, with its photos counted. */
+internal fun albumBinWhat(album: PhotoAlbum, photos: List<Photo>): String {
+    val n = photos.count { it.AlbumId == album.Id }
+    return if (n == 0) "l'album « ${album.Name} »" else "l'album « ${album.Name} » et ses $n photo(s)"
+}
+
+/**
+ * The Classique album chip: Material's FilterChip as before, plus a long press (its press, held, opens [onLongClick];
+ * the tap that ends that press is not a click).
+ */
+@Composable
+internal fun LongPressFilterChip(selected: Boolean, label: String, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val longTimeout = androidx.compose.ui.platform.LocalViewConfiguration.current.longPressTimeoutMillis
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val onLong by rememberUpdatedState(onLongClick)
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(source) {
+        source.interactions.collectLatest { i ->
+            if (i is androidx.compose.foundation.interaction.PressInteraction.Press) {
+                held = false
+                kotlinx.coroutines.delay(longTimeout)
+                held = true
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                onLong()
+            }
+        }
+    }
+    FilterChip(
+        selected = selected,
+        onClick = { if (held) held = false else onClick() },
+        label = { Text(label) },
+        modifier = modifier,
+        interactionSource = source,
+    )
 }

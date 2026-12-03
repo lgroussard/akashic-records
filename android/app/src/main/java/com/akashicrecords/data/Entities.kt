@@ -231,6 +231,10 @@ data class PhotoAlbum(
     @PrimaryKey(autoGenerate = true) val Id: Int = 0,
     val Name: String,
     val CreatedAt: String,
+    // « Corbeille Akashic » (schema v15): when it went to the bin with its photos, null while in use (data/AkashicBin).
+    val DeletedAt: String? = null,
+    // « Ranger l'album » (schema v15): when it was put away (out of the chips and of « Toutes », kept), null in view.
+    val HiddenAt: String? = null,
 )
 
 @Entity(tableName = "Photo")

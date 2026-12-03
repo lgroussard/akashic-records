@@ -102,6 +102,10 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
     // Long press in the grid: several photos selected, « Déplacer vers… » in the bar at the top.
     var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var moving by remember { mutableStateOf(false) }
+    // Long press on an album chip: its actions in the bar at the top (« Ranger l'album » / « Ressortir », « Supprimer l'album… »).
+    var albumActions by remember { mutableStateOf<PhotoAlbum?>(null) }
+    var binning by remember { mutableStateOf<PhotoAlbum?>(null) }
+    var putAwayOpen by remember { mutableStateOf(false) } // « Albums rangés (N) » open
     val online = rememberOnline()
 
     LaunchedEffect(version) {
@@ -111,13 +115,17 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
             state = HubPhotos.load(db)
             here = photos.filter { HubPhotos.isHere(context, it) }.map { it.Id }.toSet()
         }
+        // The open album went to the bin (here or on another device): back to every photo.
+        if (filter >= 0 && albums.none { it.Id == filter }) filter = ALL
     }
     // Offline, only the photos stored here; online, every photo (the hub's ones load as previews).
     // A profile slot keeps no file here (they live on the hub): every photo is listed, unreachable ones show empty.
     val visible = if (online || com.akashicrecords.slot.ProfileSlot.active) photos else photos.filter { it.Id in here }
+    val row = albumRow(albums)
+    val inView = row.outOfPutAway(visible) // « Tout » and « Favoris »: not the photos of a put-away album
     val shown = when (filter) {
-        ALL -> visible
-        FAVORITES -> visible.filter { it.IsFavorite }
+        ALL -> inView
+        FAVORITES -> inView.filter { it.IsFavorite }
         else -> visible.filter { it.AlbumId == filter }
     }
     val albumNames = albums.associate { it.Id to it.Name }
@@ -143,6 +151,16 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
     generating?.let { album -> com.akashicrecords.slot.SlotGenerateScreen(album) { generating = null } }
     // Back leaves the selection first; « Déplacer vers… » moves every selected photo at once.
     BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    BackHandler(enabled = albumActions != null) { albumActions = null }
+    binning?.let { album ->
+        com.akashicrecords.corbeille.ConfirmToBin(albumBinWhat(album, photos), onConfirm = {
+            scope.launch {
+                com.akashicrecords.corbeille.BinUndo.put(db, "PhotoAlbum", album.Id)
+                if (filter == album.Id) filter = ALL
+                version++
+            }
+        }, onDismiss = { binning = null })
+    }
     if (moving) AlbumPickerDialog(
         db, title = "Déplacer vers…", current = filter.takeIf { it >= 0 },
         question = "${selected.size} photo(s) sélectionnée(s).",
@@ -182,15 +200,43 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
                 Text("${selected.size} sélectionnée(s)", fontSize = 14.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { moving = true }) { Text("Déplacer vers…") }
             }
+        } else if (albumActions != null) {
+            // An album held (long press on its chip): its two actions, in the same bar.
+            val album = albumActions!!
+            val putAway = album.HiddenAt != null
+            Row(Modifier.fillMaxWidth().background(Palette.Surface2).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { albumActions = null }) { Text("Annuler") }
+                Text(album.Name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    albumActions = null
+                    scope.launch {
+                        setAlbumHidden(db, album, !putAway)
+                        if (!putAway && filter == album.Id) filter = ALL
+                        version++
+                    }
+                }) { Text(if (putAway) "Ressortir" else "Ranger l'album") }
+                TextButton(onClick = { albumActions = null; binning = album }) { Text("Supprimer…") }
+            }
         } else {
         val chipRow = rememberChipRowState()
         Row(Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = 12.dp, vertical = 4.dp)) {
-            FilterChip(selected = filter == ALL, onClick = { filter = ALL }, label = { Text("Tout · ${visible.size}") }, modifier = Modifier.keepInView(chipRow, filter == ALL))
+            FilterChip(selected = filter == ALL, onClick = { filter = ALL }, label = { Text("Tout · ${inView.size}") }, modifier = Modifier.keepInView(chipRow, filter == ALL))
             Spacer(Modifier.width(6.dp))
             FilterChip(selected = filter == FAVORITES, onClick = { filter = FAVORITES }, label = { Text("★ Favoris") }, modifier = Modifier.keepInView(chipRow, filter == FAVORITES))
-            albums.forEach { a ->
+            row.inView.forEach { a ->
                 Spacer(Modifier.width(6.dp))
-                FilterChip(selected = filter == a.Id, onClick = { filter = a.Id }, label = { Text(a.Name) }, modifier = Modifier.keepInView(chipRow, filter == a.Id))
+                LongPressFilterChip(filter == a.Id, a.Name, onClick = { filter = a.Id }, onLongClick = { albumActions = a }, modifier = Modifier.keepInView(chipRow, filter == a.Id))
+            }
+            // The put-away albums: one chip, open while asked or while one of them is the open album.
+            if (row.putAway.isNotEmpty()) {
+                val open = putAwayOpen || filter in row.putAwayIds
+                Spacer(Modifier.width(6.dp))
+                AssistChip(onClick = { putAwayOpen = !open; if (!putAwayOpen && filter in row.putAwayIds) filter = ALL },
+                    label = { Text("${if (open) "▾" else "▸"} Albums rangés (${row.putAway.size})") })
+                if (open) row.putAway.forEach { a ->
+                    Spacer(Modifier.width(6.dp))
+                    LongPressFilterChip(filter == a.Id, a.Name, onClick = { filter = a.Id }, onLongClick = { albumActions = a }, modifier = Modifier.keepInView(chipRow, filter == a.Id))
+                }
             }
             if (com.akashicrecords.slot.ProfileSlot.active) {
                 Spacer(Modifier.width(6.dp))

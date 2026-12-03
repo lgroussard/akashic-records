@@ -66,6 +66,10 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
     // Long press in the grid: several photos selected, « Déplacer vers… » in the bar at the top.
     var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var moving by remember { mutableStateOf(false) }
+    // Long press on an album chip: its actions in the bar at the top (« Ranger l'album » / « Ressortir », « Supprimer l'album… »).
+    var albumActions by remember { mutableStateOf<PhotoAlbum?>(null) }
+    var binning by remember { mutableStateOf<PhotoAlbum?>(null) }
+    var putAwayOpen by remember { mutableStateOf(false) } // « Albums rangés (N) » open
     val online = rememberOnline()
 
     LaunchedEffect(version) {
@@ -75,19 +79,23 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
             state = HubPhotos.load(db)
             here = photos.filter { HubPhotos.isHere(context, it) }.map { it.Id }.toSet()
         }
+        // The open album went to the bin (here or on another device): back to every photo.
+        if (filter >= 0 && albums.none { it.Id == filter }) filter = ALL
     }
     val visible = if (online || com.akashicrecords.slot.ProfileSlot.active) photos else photos.filter { it.Id in here }
+    val row = albumRow(albums)
+    val inView = row.outOfPutAway(visible) // « Toutes » and « Favoris »: not the photos of a put-away album
     val shown = when (filter) {
-        ALL -> visible
-        FAVORITES -> visible.filter { it.IsFavorite }
+        ALL -> inView
+        FAVORITES -> inView.filter { it.IsFavorite }
         else -> visible.filter { it.AlbumId == filter }
     }
     val albumNames = albums.associate { it.Id to it.Name }
     val currentAlbum = albums.firstOrNull { it.Id == filter }
     // « Il y a un an »: the photos taken within three days of this day, last year.
-    val yearAgo = remember(visible) {
+    val yearAgo = remember(inView) {
         val target = LocalDate.now().minusYears(1)
-        visible.filter { p -> p.TakenDate?.let(::datePart)?.let { kotlin.math.abs(ChronoUnit.DAYS.between(target, it)) <= 3 } == true }
+        inView.filter { p -> p.TakenDate?.let(::datePart)?.let { kotlin.math.abs(ChronoUnit.DAYS.between(target, it)) <= 3 } == true }
     }
     val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -108,6 +116,18 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
     generating?.let { album -> com.akashicrecords.slot.SlotGenerateScreen(album) { generating = null } }
     // Back leaves the selection first; « Déplacer vers… » moves every selected photo at once.
     BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    BackHandler(enabled = albumActions != null) { albumActions = null }
+    binning?.let { album ->
+        ProvideSectionStyle(PhotosStyles) {
+            com.akashicrecords.corbeille.ConfirmToBin(albumBinWhat(album, photos), onConfirm = {
+                scope.launch {
+                    com.akashicrecords.corbeille.BinUndo.put(db, "PhotoAlbum", album.Id)
+                    if (filter == album.Id) filter = ALL
+                    version++
+                }
+            }, onDismiss = { binning = null })
+        }
+    }
     // In the section's colours (its Material scheme), like every dialog of a redesigned screen.
     if (moving) ProvideSectionStyle(PhotosStyles) { AlbumPickerDialog(
         db, title = "Déplacer vers…", current = filter.takeIf { it >= 0 },
@@ -156,6 +176,27 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
             Text("${selected.size} sélectionnée(s)", style = s.bodyText(), modifier = Modifier.weight(1f).padding(start = g))
             PillButton("Déplacer vers…", { moving = true })
         }
+        // An album held (long press on its chip): its two actions, in the same bar.
+        else albumActions?.let { album ->
+            val putAway = album.HiddenAt != null
+            Row(
+                Modifier.fillMaxWidth().background(s.bar).padding(horizontal = s.pageInsetStart - g, vertical = g / 2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextAction("Annuler", { albumActions = null }, size = s.base.chipText)
+                Text(album.Name, style = s.bodyText(), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = g))
+                TextAction(if (putAway) "Ressortir" else "Ranger l'album", {
+                    albumActions = null
+                    scope.launch {
+                        setAlbumHidden(db, album, !putAway)
+                        if (!putAway && filter == album.Id) filter = ALL
+                        version++
+                    }
+                }, size = s.base.chipText)
+                TextAction("Supprimer…", { albumActions = null; binning = album }, size = s.base.chipText)
+            }
+        }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(110.dp),
             contentPadding = PaddingValues(start = 3.dp, end = 3.dp, bottom = g * 3),
@@ -178,9 +219,19 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
                             .padding(start = s.pageInsetStart - 3.dp, end = s.pageInsetStart - 3.dp, top = g, bottom = g),
                         horizontalArrangement = Arrangement.spacedBy(g),
                     ) {
-                        PillChip("Toutes · ${visible.size}", selected = filter == ALL, modifier = Modifier.keepInView(chipRow, filter == ALL), onClick = { filter = ALL })
+                        PillChip("Toutes · ${inView.size}", selected = filter == ALL, modifier = Modifier.keepInView(chipRow, filter == ALL), onClick = { filter = ALL })
                         PillChip("★ Favoris", selected = filter == FAVORITES, modifier = Modifier.keepInView(chipRow, filter == FAVORITES), onClick = { filter = FAVORITES })
-                        albums.forEach { a -> PillChip(a.Name, selected = filter == a.Id, modifier = Modifier.keepInView(chipRow, filter == a.Id), onClick = { filter = a.Id }) }
+                        row.inView.forEach { a ->
+                            PillChip(a.Name, selected = filter == a.Id, modifier = Modifier.keepInView(chipRow, filter == a.Id), onLongClick = { albumActions = a }, onClick = { filter = a.Id })
+                        }
+                        // The put-away albums: one chip, open while asked or while one of them is the open album.
+                        if (row.putAway.isNotEmpty()) {
+                            val open = putAwayOpen || filter in row.putAwayIds
+                            PillChip("${if (open) "▾" else "▸"} Albums rangés (${row.putAway.size})", onClick = { putAwayOpen = !open; if (!putAwayOpen && filter in row.putAwayIds) filter = ALL })
+                            if (open) row.putAway.forEach { a ->
+                                PillChip(a.Name, selected = filter == a.Id, modifier = Modifier.keepInView(chipRow, filter == a.Id), onLongClick = { albumActions = a }, onClick = { filter = a.Id })
+                            }
+                        }
                         if (com.akashicrecords.slot.ProfileSlot.active) PillChip("Importer…", onClick = { intake = true })
                     }
                     // One line under the chips: keeping the open album, freeing the phone, or why some photos are hidden.

@@ -319,8 +319,13 @@ interface PhotoAlbumDao {
     @Query("DELETE FROM PhotoAlbum WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM PhotoAlbum ORDER BY CreatedAt")
+    // An album in the bin is left out; a put-away one (HiddenAt) is listed: the screens put it under « Albums rangés ».
+    @Query("SELECT * FROM PhotoAlbum WHERE DeletedAt IS NULL ORDER BY CreatedAt")
     suspend fun getAll(): List<PhotoAlbum>
+
+    /** « Ranger l'album » ([at] = now) / « Ressortir » (null). */
+    @Query("UPDATE PhotoAlbum SET HiddenAt = :at WHERE Id = :id")
+    suspend fun setHidden(id: Int, at: String?)
 }
 
 @Dao
