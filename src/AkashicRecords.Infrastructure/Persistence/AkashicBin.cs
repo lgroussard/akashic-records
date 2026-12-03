@@ -1,0 +1,302 @@
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+
+namespace AkashicRecords.Infrastructure.Persistence;
+
+/// <summary>One item in the Akashic bin: its table and row, what it is, how to recognise it, when it was deleted.</summary>
+public sealed record BinEntry(string Table, int Id, string Kind, string Title, string Detail, DateTime DeletedAt)
+{
+    /// <summary>When it goes for good (<see cref="AkashicBin.KeepDays"/> after it was deleted).</summary>
+    public DateTime GoesAt => DeletedAt.AddDays(AkashicBin.KeepDays);
+}
+
+/// <summary>What the bin knows of one kind of item: its table, its French name, the SQL giving its title and a short
+/// line under it.</summary>
+public sealed record BinKind(string Table, string Kind, string TitleSql, string DetailSql);
+
+/// <summary>
+/// « Corbeille Akashic »: deleted items wait here 30 days before they are removed for good.
+///
+/// An item in the bin is its own row with `DeletedAt` set (the time it was deleted); every normal read of the app leaves
+/// such rows out. Nothing else changes: its children (a journal entry's photos and observations, a project's tasks, a
+/// transition's steps, an artwork's evaluations...) are not touched, nor its files, so restoring is emptying
+/// `DeletedAt` again and everything comes back as it was. `DeletedAt` is a column like any other for the sync engine:
+/// putting an item in the bin, or taking it out, travels to every device; an edit made elsewhere at the same time wins
+/// over the bin (SyncEngine.KeepEditOutOfBin). Only <see cref="Purge"/> deletes rows and files - what the delete
+/// buttons used to do at once - and that delete travels as a delete. The phone has the same bin (android
+/// .../data/AkashicBin.kt): change both together.
+///
+/// In a profile slot the factory opens the slot's database: the slot has its own bin.
+/// </summary>
+public sealed class AkashicBin
+{
+    public const int KeepDays = 30;
+    public const string Column = "DeletedAt";
+
+    /// <summary>The kinds of items that go to the bin (the tables carrying `DeletedAt`). Same list on the phone.</summary>
+    public static readonly IReadOnlyList<BinKind> Kinds =
+    [
+        new("JournalEntry", "Entrée de journal", "CASE WHEN trim(Title) <> '' THEN Title ELSE 'Journal du ' || substr(EntryDate, 1, 10) END", "substr(Text, 1, 120)"),
+        new("QuickNote", "Note rapide", "Text", "''"),
+        new("CalendarEvent", "Événement", "Title", "substr(Date, 1, 10)"),
+        new("Birthday", "Anniversaire", "Name", "printf('%02d/%02d', Day, Month)"),
+        new("Recipe", "Recette", "Title", "Category"),
+        new("Recueil", "Recueil", "Title", "Summary"),
+        new("Poem", "Poème", "Title", "substr(Text, 1, 120)"),
+        new("Artwork", "Œuvre", "Title", "Category"),
+        new("WatchlistItem", "À voir", "Title", "Category"),
+        new("Photo", "Photo", "CASE WHEN trim(Title) <> '' THEN Title ELSE ImagePath END", "COALESCE(substr(TakenDate, 1, 10), substr(ImportedAt, 1, 10), '')"),
+        new("RefImage", "Image de référence", "CASE WHEN trim(Title) <> '' THEN Title ELSE ImagePath END", "Author"),
+        new("PersonalProject", "Projet", "Title", "substr(Description, 1, 120)"),
+        new("ProjectTask", "Tâche", "Text", "COALESCE((SELECT 'Projet « ' || p.Title || ' »' FROM PersonalProject p WHERE p.Id = ProjectId), '')"),
+        new("Transition", "Transition", "Title", "substr(Description, 1, 120)"),
+        new("TransitionStep", "Étape", "Text", "COALESCE((SELECT 'Transition « ' || t.Title || ' »' FROM \"Transition\" t WHERE t.Id = TransitionId), '')"),
+    ];
+
+    public static IEnumerable<string> Tables => Kinds.Select(k => k.Table);
+
+    public static BinKind KindOf(string table) => Kinds.FirstOrDefault(k => k.Table == table)
+        ?? throw new ArgumentException($"« {table} » ne va pas dans la corbeille Akashic.", nameof(table));
+
+    /// <summary>The value written in `DeletedAt`: local time, the same text form on the PC and the phone, so that the
+    /// texts sort as the times do.</summary>
+    public static string Stamp(DateTime when) => when.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
+
+    private readonly SqliteConnectionFactory _factory;
+
+    public AkashicBin(SqliteConnectionFactory factory) => _factory = factory;
+
+    /// <summary>Puts an item in the bin. Its children and files stay as they are.</summary>
+    public void Put(string table, int id, DateTime? now = null)
+    {
+        KindOf(table);
+        using var c = _factory.CreateOpenConnection();
+        Exec(c, null, $"UPDATE \"{table}\" SET DeletedAt = $at WHERE Id = $id AND DeletedAt IS NULL",
+            ("$at", Stamp(now ?? DateTime.Now)), ("$id", id));
+    }
+
+    /// <summary>
+    /// Takes an item out of the bin: it is back where it was, with its children and files. A task or a step comes back
+    /// with its project or transition if that is in the bin too (or it would stay out of sight). Returns a sentence for
+    /// the user when it could not be done (another entry already holds that day of the journal), null when done.
+    /// </summary>
+    public string? Restore(string table, int id)
+    {
+        KindOf(table);
+        using var c = _factory.CreateOpenConnection();
+        using var tx = c.BeginTransaction();
+        if (table == "JournalEntry"
+            && Scalar(c, tx, """
+                SELECT o.Id FROM JournalEntry o, JournalEntry b
+                WHERE b.Id = $id AND o.Id <> b.Id AND o.DeletedAt IS NULL AND substr(o.EntryDate, 1, 10) = substr(b.EntryDate, 1, 10)
+                """, ("$id", id)) is not null)
+            return "Une autre entrée existe déjà pour ce jour-là dans le journal. Supprime-la d'abord (elle ira dans la corbeille), puis restaure celle-ci.";
+        Exec(c, tx, $"UPDATE \"{table}\" SET DeletedAt = NULL WHERE Id = $id", ("$id", id));
+        if (table == "ProjectTask")
+            Exec(c, tx, "UPDATE PersonalProject SET DeletedAt = NULL WHERE Id = (SELECT ProjectId FROM ProjectTask WHERE Id = $id)", ("$id", id));
+        if (table == "TransitionStep")
+            Exec(c, tx, "UPDATE \"Transition\" SET DeletedAt = NULL WHERE Id = (SELECT TransitionId FROM TransitionStep WHERE Id = $id)", ("$id", id));
+        tx.Commit();
+        return null;
+    }
+
+    /// <summary>Everything in the bin, the latest deleted first.</summary>
+    public IReadOnlyList<BinEntry> List()
+    {
+        using var c = _factory.CreateOpenConnection();
+        var list = new List<BinEntry>();
+        foreach (var k in Kinds)
+        {
+            if (!HasBinColumn(c, k.Table)) continue;
+            using var cmd = Command(c, null,
+                $"SELECT Id, DeletedAt, COALESCE({k.TitleSql}, ''), COALESCE({k.DetailSql}, '') FROM \"{k.Table}\" WHERE DeletedAt IS NOT NULL");
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+                list.Add(new BinEntry(k.Table, r.GetInt32(0), k.Kind, Clean(r.GetString(2)), Clean(r.GetString(3)), ParseStamp(r.GetString(1))));
+        }
+        return list.OrderByDescending(e => e.DeletedAt).ThenBy(e => e.Kind).ToList();
+    }
+
+    public int Count()
+    {
+        using var c = _factory.CreateOpenConnection();
+        var n = 0;
+        foreach (var k in Kinds)
+            if (HasBinColumn(c, k.Table) && Scalar(c, null, $"SELECT COUNT(*) FROM \"{k.Table}\" WHERE DeletedAt IS NOT NULL") is long count)
+                n += (int)count;
+        return n;
+    }
+
+    /// <summary>Removes for good what has been in the bin for <see cref="KeepDays"/> days. Returns how many items went.</summary>
+    public int PurgeExpired(DateTime? now = null)
+    {
+        var limit = Stamp((now ?? DateTime.Now).AddDays(-KeepDays));
+        var gone = 0;
+        using (var c = _factory.CreateOpenConnection())
+        {
+            var expired = new List<(string Table, int Id)>();
+            foreach (var k in Kinds)
+            {
+                if (!HasBinColumn(c, k.Table)) continue;
+                using var cmd = Command(c, null, $"SELECT Id FROM \"{k.Table}\" WHERE DeletedAt IS NOT NULL AND DeletedAt < $limit", ("$limit", limit));
+                using var r = cmd.ExecuteReader();
+                while (r.Read()) expired.Add((k.Table, r.GetInt32(0)));
+            }
+            c.Close();
+            foreach (var (table, id) in expired) { Purge(table, id); gone++; }
+        }
+        return gone;
+    }
+
+    /// <summary>« Vider la corbeille »: everything in it removed for good. Returns how many items went.</summary>
+    public int Empty()
+    {
+        var all = List();
+        foreach (var e in all) Purge(e.Table, e.Id);
+        return all.Count;
+    }
+
+    /// <summary>
+    /// Removes an item for good, with what the delete buttons used to remove along with it: its children (photos of a
+    /// journal entry, tasks of a project...), its observations, the calendar links to it, and its files. The deletes
+    /// travel to every device. Only for an item in the bin: one in use is left alone.
+    /// </summary>
+    public void Purge(string table, int id)
+    {
+        KindOf(table);
+        var files = new List<string>();
+        using (var c = _factory.CreateOpenConnection())
+        {
+            using var tx = c.BeginTransaction();
+            if (Scalar(c, tx, $"SELECT DeletedAt FROM \"{table}\" WHERE Id = $id", ("$id", id)) is not string) return;
+            void FilesOf(string sql) => files.AddRange(Strings(c, tx, sql, ("$id", id)));
+            void Run(string sql) => Exec(c, tx, sql, ("$id", id));
+            void Observations(string owner)
+            {
+                Exec(c, tx, """
+                    DELETE FROM Reference WHERE ObservationId IN (SELECT Id FROM Observation WHERE OwnerKind = $k AND OwnerId = $id);
+                    DELETE FROM Observation WHERE OwnerKind = $k AND OwnerId = $id;
+                    """, ("$k", owner), ("$id", id));
+            }
+            void LinksTo(string kind) => Exec(c, tx, "DELETE FROM CalendarEventLink WHERE Kind = $k AND PrimaryId = $id", ("$k", kind), ("$id", id));
+
+            switch (table)
+            {
+                case "JournalEntry":
+                    FilesOf("SELECT ImagePath FROM JournalPhoto WHERE EntryId = $id");
+                    Run("DELETE FROM JournalPhoto WHERE EntryId = $id");
+                    Observations("JournalEntry");
+                    LinksTo("JournalEntry");
+                    break;
+                case "CalendarEvent":
+                    Run("DELETE FROM CalendarEventLink WHERE OwnerType = 'Event' AND OwnerId = $id");
+                    break;
+                case "Birthday":
+                    Run("DELETE FROM CalendarEventLink WHERE OwnerType = 'Birthday' AND OwnerId = $id");
+                    break;
+                case "Recipe":
+                    FilesOf("SELECT CoverImagePath FROM Recipe WHERE Id = $id");
+                    Observations("Recipe");
+                    LinksTo("Recipe");
+                    break;
+                case "Recueil":
+                    // Its poems stay, without a collection (« Sans classement » takes them in at the next opening).
+                    Run("UPDATE Poem SET RecueilId = NULL WHERE RecueilId = $id");
+                    LinksTo("Recueil");
+                    break;
+                case "Poem":
+                    FilesOf("SELECT ImagePath FROM Poem WHERE Id = $id");
+                    Observations("Poem");
+                    LinksTo("Poem");
+                    break;
+                case "Artwork":
+                    FilesOf("SELECT CoverImagePath FROM Artwork WHERE Id = $id");
+                    Run("DELETE FROM ArtworkEvaluation WHERE ArtworkId = $id");
+                    Observations("Artwork");
+                    LinksTo("Artwork");
+                    break;
+                case "WatchlistItem":
+                    FilesOf("SELECT CoverImagePath FROM WatchlistItem WHERE Id = $id");
+                    break;
+                case "Photo":
+                    FilesOf("SELECT ImagePath FROM Photo WHERE Id = $id");
+                    Run("UPDATE Photo SET VersionOfId = NULL WHERE VersionOfId = $id");
+                    Observations("Photo");
+                    LinksTo("Photo");
+                    break;
+                case "RefImage":
+                    FilesOf("SELECT ImagePath FROM RefImage WHERE Id = $id");
+                    Observations("RefImage");
+                    LinksTo("RefImage");
+                    break;
+                case "PersonalProject":
+                    Run("DELETE FROM ProjectTask WHERE ProjectId = $id");
+                    LinksTo("PersonalProject");
+                    break;
+                case "Transition":
+                    Run("DELETE FROM TransitionStep WHERE TransitionId = $id");
+                    LinksTo("Transition");
+                    break;
+            }
+            Run($"DELETE FROM \"{table}\" WHERE Id = $id");
+            tx.Commit();
+        }
+        // The files once the rows are gone (a file that cannot be deleted now only takes some room).
+        foreach (var path in files.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct())
+            try { MediaStorage.DeleteFile(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    public static DateTime ParseStamp(string text) =>
+        DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var at) ? at : DateTime.MinValue;
+
+    private static string Clean(string s)
+    {
+        var line = s.Replace("\r", "").Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";
+        if (line.StartsWith("[ ]", StringComparison.Ordinal) || line.StartsWith("[x]", StringComparison.OrdinalIgnoreCase)) line = line[3..].TrimStart();
+        return line.Length > 120 ? line[..119] + "…" : line;
+    }
+
+    private static readonly Dictionary<string, bool> HasColumnCache = new();
+
+    private static bool HasBinColumn(SqliteConnection c, string table)
+    {
+        var key = c.DataSource + "|" + table;
+        lock (HasColumnCache)
+            if (HasColumnCache.TryGetValue(key, out var known) && known) return true;
+        var has = Scalar(c, null, $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = 'DeletedAt'") is long n && n > 0;
+        lock (HasColumnCache) HasColumnCache[key] = has;
+        return has;
+    }
+
+    private static SqliteCommand Command(SqliteConnection c, SqliteTransaction? tx, string sql, params (string Name, object? Value)[] args)
+    {
+        var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        foreach (var (name, value) in args) cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        return cmd;
+    }
+
+    private static void Exec(SqliteConnection c, SqliteTransaction? tx, string sql, params (string, object?)[] args)
+    {
+        using var cmd = Command(c, tx, sql, args);
+        cmd.ExecuteNonQuery();
+    }
+
+    private static object? Scalar(SqliteConnection c, SqliteTransaction? tx, string sql, params (string, object?)[] args)
+    {
+        using var cmd = Command(c, tx, sql, args);
+        return cmd.ExecuteScalar();
+    }
+
+    private static List<string> Strings(SqliteConnection c, SqliteTransaction? tx, string sql, params (string, object?)[] args)
+    {
+        using var cmd = Command(c, tx, sql, args);
+        using var r = cmd.ExecuteReader();
+        var list = new List<string>();
+        while (r.Read()) if (!r.IsDBNull(0)) list.Add(r.GetString(0));
+        return list;
+    }
+}

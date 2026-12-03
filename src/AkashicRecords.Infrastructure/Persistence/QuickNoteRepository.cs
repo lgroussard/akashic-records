@@ -14,7 +14,7 @@ public sealed class QuickNoteRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Text, IsChecklist, IsPinned, CreatedAt, UpdatedAt FROM QuickNote ORDER BY IsPinned DESC, UpdatedAt DESC, Id DESC;";
+        command.CommandText = "SELECT Id, Text, IsChecklist, IsPinned, CreatedAt, UpdatedAt FROM QuickNote WHERE DeletedAt IS NULL ORDER BY IsPinned DESC, UpdatedAt DESC, Id DESC;";
         var results = new List<QuickNote>();
         using var reader = command.ExecuteReader();
         while (reader.Read())

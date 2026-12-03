@@ -30,7 +30,19 @@ public sealed class PoemRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, RecueilId, Title, Text, Tags, ImagePath, CreatedAt, TextAlignment, Margin, FontSize, FontFamily, Bold, Italic, RichContent, EditorWidth FROM Poem ORDER BY Title;";
+        // A poem whose recueil is in the Akashic bin keeps pointing at it (restoring the recueil brings its poems
+        // back into it) and meanwhile shows in « Sans classement », the catch-all (its oldest row of that title).
+        command.CommandText =
+            """
+            SELECT p.Id,
+                   CASE WHEN r.DeletedAt IS NOT NULL
+                        THEN (SELECT c.Id FROM Recueil c WHERE c.Title = 'Sans classement' AND c.DeletedAt IS NULL ORDER BY c.Id LIMIT 1)
+                        ELSE p.RecueilId END,
+                   p.Title, p.Text, p.Tags, p.ImagePath, p.CreatedAt, p.TextAlignment, p.Margin, p.FontSize, p.FontFamily, p.Bold, p.Italic,
+                   p.RichContent, p.EditorWidth
+            FROM Poem p LEFT JOIN Recueil r ON r.Id = p.RecueilId
+            WHERE p.DeletedAt IS NULL ORDER BY p.Title;
+            """;
 
         var results = new List<Poem>();
         using var reader = command.ExecuteReader();

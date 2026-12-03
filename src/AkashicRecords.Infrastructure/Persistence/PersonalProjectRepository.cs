@@ -34,7 +34,7 @@ public sealed class PersonalProjectRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Description, Status, Deadline, CreatedAt FROM PersonalProject ORDER BY Status;";
+        command.CommandText = "SELECT Id, Title, Description, Status, Deadline, CreatedAt FROM PersonalProject WHERE DeletedAt IS NULL ORDER BY Status;";
 
         var results = new List<PersonalProject>();
         using var reader = command.ExecuteReader();
@@ -55,7 +55,7 @@ public sealed class PersonalProjectRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Description, Status, Deadline, CreatedAt FROM PersonalProject WHERE Id = $id;";
+        command.CommandText = "SELECT Id, Title, Description, Status, Deadline, CreatedAt FROM PersonalProject WHERE Id = $id AND DeletedAt IS NULL;";
         command.Parameters.AddWithValue("$id", id);
 
         using var reader = command.ExecuteReader();
@@ -79,7 +79,7 @@ public sealed class PersonalProjectRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM PersonalProject WHERE Id = $id;";
+        command.CommandText = "DELETE FROM PersonalProject WHERE Id = $id AND DeletedAt IS NULL;";
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
     }
