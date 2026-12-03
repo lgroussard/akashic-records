@@ -99,7 +99,8 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
     releasing?.let { list ->
         val bytes = remember(list) { list.sumOf { MediaFiles.resolve(context, it.ImagePath)?.length() ?: 0L } }
         val mb = if (bytes >= 1024L * 1024 * 1024) "%.1f Go".format(bytes / (1024.0 * 1024 * 1024)) else "%.1f Mo".format(bytes / (1024.0 * 1024))
-        AlertDialog(
+        // In the section's colours (its Material scheme), like every dialog of a redesigned screen.
+        ProvideSectionStyle(PhotosStyles) { AlertDialog(
             onDismissRequest = { releasing = null },
             title = { Text("Libérer l'espace") },
             text = { Text("${list.size} photo(s) non gardées sont stockées sur ce téléphone (environ $mb). Elles seront retirées du téléphone mais restent sur le serveur : tu les verras toujours en ligne.") },
@@ -110,7 +111,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
                 }) { Text("Retirer du téléphone") }
             },
             dismissButton = { TextButton(onClick = { releasing = null }) { Text("Annuler") } },
-        )
+        ) }
     }
 
     ProvideSectionStyle(PhotosStyles) {

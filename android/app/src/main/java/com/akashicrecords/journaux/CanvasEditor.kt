@@ -613,7 +613,7 @@ private data class PickRow(val observation: Observation, val owner: ObservationO
 
 // Every observation, on any item, newest first, with a search on its words and its item's title.
 @Composable
-internal fun ObservationPicker(db: AkashicDatabase, exclude: Set<Int> = emptySet(), onDismiss: () -> Unit, onPick: (Observation) -> Unit) {
+internal fun ObservationPicker(db: AkashicDatabase, exclude: Set<Int> = emptySet(), onDismiss: () -> Unit, onPick: (Observation) -> Unit) = com.akashicrecords.ClassicMaterial {
     var rows by remember { mutableStateOf<List<PickRow>?>(null) }
     var query by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {

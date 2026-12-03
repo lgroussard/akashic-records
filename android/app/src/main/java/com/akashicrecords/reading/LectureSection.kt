@@ -168,7 +168,7 @@ private fun BookCover(b: Book, modifier: Modifier) {
 // Long press on a book: its Collections fiche (create, link to another, tier) and deletion.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BookSheet(db: AkashicDatabase, initial: Book, onDismiss: () -> Unit) {
+internal fun BookSheet(db: AkashicDatabase, initial: Book, onDismiss: () -> Unit) = com.akashicrecords.ClassicMaterial {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var book by remember { mutableStateOf(initial) }

@@ -304,7 +304,7 @@ private fun SearchResults(db: AkashicDatabase, query: String, key: Int, boards: 
 
 // The preview of a search result: zoomable, its board, « Enregistrer ».
 @Composable
-internal fun HitPreview(db: AkashicDatabase, hit: ImageHit, boards: List<RefBoard>, onSaved: () -> Unit, onDismiss: () -> Unit, onChanged: () -> Unit) {
+internal fun HitPreview(db: AkashicDatabase, hit: ImageHit, boards: List<RefBoard>, onSaved: () -> Unit, onDismiss: () -> Unit, onChanged: () -> Unit) = com.akashicrecords.ClassicMaterial {
     val context = LocalContext.current
     run {
         var board by remember(hit) { mutableStateOf<Int?>(null) }
@@ -344,7 +344,7 @@ internal fun HitPreview(db: AkashicDatabase, hit: ImageHit, boards: List<RefBoar
 internal fun ImageViewer(
     db: AkashicDatabase, img: RefImage, boards: List<RefBoard>, onMove: (Int?) -> Unit, onNewBoard: () -> Unit, onDelete: () -> Unit,
     onEdited: () -> Unit, onClose: () -> Unit,
-) {
+) = com.akashicrecords.ClassicMaterial {
     val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -557,7 +557,8 @@ internal fun NameDialog(heading: String, initial: String, onDismiss: () -> Unit,
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Palette.Surface1,
+        // The scheme's surface: Palette.Surface1 in the classic look, the section's card in a redesigned screen.
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface,
         title = { Text(heading) },
         text = { OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Nom") }) },
         confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onConfirm(name.trim()) }) { Text("OK") } },

@@ -393,7 +393,7 @@ internal fun PlayingNew(db: AkashicDatabase, game: CrosswordGame, puzzle: Puzzle
         }
     }
 
-    if (revealAll) {
+    if (revealAll) ProvideSectionStyle(CrosswordStyles) {
         AlertDialog(
             onDismissRequest = { revealAll = false },
             title = { Text("Afficher la solution ?") },

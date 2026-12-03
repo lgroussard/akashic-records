@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 
 // The building blocks of the new look, all drawn from LocalSectionStyle. Colours are always passed explicitly
-// (never through LocalContentColor), so dialogs opened from a redesigned screen keep the app's own colours.
+// (never through LocalContentColor). The Material pieces left in a redesigned screen (its dialogs, text fields,
+// switches) take the section's colours from the Material scheme ProvideSectionStyle builds ([sectionColorScheme]).
 
 /**
  * Hands the set of [styles] for the current « Thème » (light or dark) down to the redesigned screen in [content];
@@ -49,14 +51,66 @@ import androidx.compose.ui.unit.em
 fun ProvideSectionStyle(styles: SectionStyles, content: @Composable () -> Unit) =
     ProvideSectionStyle(rememberSectionStyle(styles), content)
 
-/** Hands one resolved [style] down to [content] (text selection in its accent as well). */
-@Composable
-fun ProvideSectionStyle(style: SectionStyle, content: @Composable () -> Unit) =
-    CompositionLocalProvider(
-        LocalSectionStyle provides style,
-        LocalTextSelectionColors provides TextSelectionColors(handleColor = style.accentInk, backgroundColor = style.accentInk.copy(alpha = 0.3f)),
-        content = content,
+/**
+ * The section style handed down by the nearest [ProvideSectionStyle], or null outside one (a classic screen). Shared
+ * screens opened from both looks (picture editor, book finder) read it to take the caller's tokens.
+ */
+val LocalProvidedSectionStyle = androidx.compose.runtime.compositionLocalOf<SectionStyle?> { null }
+
+/**
+ * A Material scheme built from the section's tokens, so the dialogs and Material controls of a redesigned screen
+ * read in its paper and accent (light or dark) instead of the classic dark scheme. Like ProvideMusicLook.
+ */
+fun sectionColorScheme(s: SectionStyle): androidx.compose.material3.ColorScheme {
+    val dark = s.page.luminance() < 0.5f
+    val base = if (dark) androidx.compose.material3.darkColorScheme() else androidx.compose.material3.lightColorScheme()
+    return base.copy(
+        primary = s.accentInk,
+        onPrimary = s.onAccent,
+        primaryContainer = s.accentSoft,
+        onPrimaryContainer = s.ink,
+        secondary = s.accentInk,
+        onSecondary = s.onAccent,
+        secondaryContainer = s.chip,
+        onSecondaryContainer = s.chipInk,
+        background = s.page,
+        onBackground = s.ink,
+        surface = s.card,
+        onSurface = s.ink,
+        surfaceVariant = s.chip,
+        onSurfaceVariant = s.inkMuted,
+        surfaceContainerLowest = s.card,
+        surfaceContainerLow = s.card,
+        surfaceContainer = s.card,
+        surfaceContainerHigh = s.card,
+        surfaceContainerHighest = s.chip,
+        inverseSurface = s.ink,
+        inverseOnSurface = s.page,
+        outline = s.inkFaint,
+        outlineVariant = s.divider,
     )
+}
+
+/** Hands one resolved [style] down to [content] (text selection in its accent, and its Material scheme, as well). */
+@Composable
+fun ProvideSectionStyle(style: SectionStyle, content: @Composable () -> Unit) {
+    // The app's typography carries the classic text colour (Theme.kt): cleared here, so dialog titles and texts take
+    // the colours the scheme gives them.
+    val typography = androidx.compose.material3.MaterialTheme.typography.let { t ->
+        t.copy(
+            titleMedium = t.titleMedium.copy(color = androidx.compose.ui.graphics.Color.Unspecified),
+            bodyMedium = t.bodyMedium.copy(color = androidx.compose.ui.graphics.Color.Unspecified),
+        )
+    }
+    androidx.compose.material3.MaterialTheme(colorScheme = sectionColorScheme(style), typography = typography) {
+        CompositionLocalProvider(
+            LocalSectionStyle provides style,
+            LocalProvidedSectionStyle provides style,
+            LocalTextSelectionColors provides TextSelectionColors(handleColor = style.accentInk, backgroundColor = style.accentInk.copy(alpha = 0.3f)),
+            content = content,
+        )
+    }
+}
 
 /** The faint border that stands in for a shadow in the dark sets (nothing when [SectionStyle.outline] is transparent). */
 fun Modifier.styleOutline(s: SectionStyle, shape: Shape): Modifier =
