@@ -218,8 +218,7 @@ public sealed partial class NotesView : UserControl
 
     private void DeleteNote(QuickNote note)
     {
-        if (!ConfirmDelete.Ask("Supprimer cette note ?")) return;
-        _repo.Delete(note.Id);
+        if (!ConfirmDelete.ToBin("Supprimer cette note ?", "QuickNote", note.Id)) return;
         _dirty = false;
         _notes.Remove(note);
         _open = null;

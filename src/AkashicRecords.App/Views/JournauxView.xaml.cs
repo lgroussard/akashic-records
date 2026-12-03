@@ -1954,15 +1954,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private void DeleteEntryButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_selectedEntry is null) return;
-        if (!ConfirmDelete.Ask($"Supprimer l'entrée du {_currentPageDate:d MMMM yyyy}, avec ses photos et ses observations ?")) return;
-
-        foreach (var photo in _journalPhotoRepository.GetByEntry(_selectedEntry.Id))
-        {
-            _journalPhotoRepository.Delete(photo.Id);
-            MediaStorage.DeleteFile(photo.ImagePath);
-        }
-        _journalEntryRepository.Delete(_selectedEntry.Id);
-        _observationRepository.DeleteByOwner(Observation.JournalEntryOwner, _selectedEntry.Id);
+        // To the bin with its photos and observations (they stay attached to it, and come back with it).
+        if (!ConfirmDelete.ToBin($"Supprimer l'entrée du {_currentPageDate:d MMMM yyyy}, avec ses photos et ses observations ?",
+                "JournalEntry", _selectedEntry.Id)) return;
 
         RefreshCalendarChips();
         NavigateToDate(_currentPageDate);
@@ -2409,11 +2403,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private void DeleteRecipeButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_selectedRecipe is null) return;
-        if (!ConfirmDelete.Ask($"Supprimer la recette « {_selectedRecipe.Title} » ?")) return;
-
-        if (_selectedRecipe.CoverImagePath is { } path) MediaStorage.DeleteFile(path);
-        _recipeRepository.Delete(_selectedRecipe.Id);
-        _observationRepository.DeleteByOwner(Observation.RecipeOwner, _selectedRecipe.Id);
+        if (!ConfirmDelete.ToBin($"Supprimer la recette « {_selectedRecipe.Title} » ?", "Recipe", _selectedRecipe.Id)) return;
 
         _selectedRecipe = null;
         RefreshRecipesList();
@@ -2984,13 +2974,10 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         var poemsInRecueil = _poemRepository.GetAll().Where(p => p.RecueilId == _openRecueil.Id).ToList();
         var message = poemsInRecueil.Count == 0
             ? $"Supprimer le recueil « {_openRecueil.Title} » ?"
-            : $"Supprimer le recueil « {_openRecueil.Title} » ? Ses {poemsInRecueil.Count} poème(s) seront conservés dans « {UnclassifiedTitle} ».";
+            : $"Supprimer le recueil « {_openRecueil.Title} » ? Ses {poemsInRecueil.Count} poème(s) restent visibles dans « {UnclassifiedTitle} » en attendant, et le retrouvent si tu le restaures.";
 
-        if (!ConfirmDelete.Ask(message)) return;
-
-        // Keep the poems: unassigned, they join the catch-all at once (the next opening of Poésie did it before).
-        _poemRepository.ClearRecueilForRecueilId(_openRecueil.Id);
-        _recueilRepository.Delete(_openRecueil.Id);
+        // To the bin. Its poems keep pointing at it and show in the catch-all meanwhile (PoemRepository.GetAll).
+        if (!ConfirmDelete.ToBin(message, "Recueil", _openRecueil.Id)) return;
         EnsureUnclassifiedRecueil();
 
         _openRecueil = null;
@@ -3011,12 +2998,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         var poemsInRecueil = _poemRepository.GetAll().Where(p => p.RecueilId == recueil.Id).ToList();
         var message = poemsInRecueil.Count == 0
             ? $"Supprimer le recueil « {recueil.Title} » ?"
-            : $"Supprimer le recueil « {recueil.Title} » ? Ses {poemsInRecueil.Count} poème(s) seront conservés dans « {UnclassifiedTitle} ».";
+            : $"Supprimer le recueil « {recueil.Title} » ? Ses {poemsInRecueil.Count} poème(s) restent visibles dans « {UnclassifiedTitle} » en attendant, et le retrouvent si tu le restaures.";
 
-        if (!ConfirmDelete.Ask(message)) return;
-
-        _poemRepository.ClearRecueilForRecueilId(recueil.Id);
-        _recueilRepository.Delete(recueil.Id);
+        if (!ConfirmDelete.ToBin(message, "Recueil", recueil.Id)) return;
         EnsureUnclassifiedRecueil();
 
         // A deleted recueil can no longer be the open book, nor a selected filter row.
@@ -3781,11 +3765,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private void DeletePoemButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_selectedPoem is null) return;
-        if (!ConfirmDelete.Ask($"Supprimer le poème « {_selectedPoem.Title} » ?")) return;
-
-        if (_selectedPoem.ImagePath is { } path) MediaStorage.DeleteFile(path);
-        _poemRepository.Delete(_selectedPoem.Id);
-        _observationRepository.DeleteByOwner(Observation.PoemOwner, _selectedPoem.Id);
+        if (!ConfirmDelete.ToBin($"Supprimer le poème « {_selectedPoem.Title} » ?", "Poem", _selectedPoem.Id)) return;
 
         _selectedPoem = null;
         if (_openRecueil is not null) OpenRecueilBook(_openRecueil);

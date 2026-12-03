@@ -149,6 +149,9 @@ public partial class SettingsView : Window
         RefreshSyncStatus();
     }
 
+    // « Corbeille Akashic »: the deleted items, kept 30 days (the slot's own bin in a slot).
+    private void AkashicBinButton_OnClick(object sender, RoutedEventArgs e) => AkashicBinWindow.Open(Window.GetWindow(this));
+
     // « Espace » (slot only): sizes, deletions, cache; « Détruire » ends the slot, back to the default root.
     private void SlotSpaceButton_OnClick(object sender, RoutedEventArgs e)
     {

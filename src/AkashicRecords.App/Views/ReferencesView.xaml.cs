@@ -489,10 +489,7 @@ public partial class ReferencesView : UserControl
     private void ViewerDelete_OnClick(object sender, RoutedEventArgs e)
     {
         if (_viewing is not { } img) return;
-        if (!ConfirmDelete.Ask("Supprimer cette image ?")) return;
-        _imageRepository.Delete(img.Id);
-        _observationRepository.DeleteByOwner(Observation.RefImageOwner, img.Id);
-        MediaStorage.DeleteFile(img.ImagePath);
+        if (!ConfirmDelete.ToBin("Supprimer cette image ?", "RefImage", img.Id)) return;
         Viewer.Visibility = Visibility.Collapsed;
         _viewing = null;
         Refresh();

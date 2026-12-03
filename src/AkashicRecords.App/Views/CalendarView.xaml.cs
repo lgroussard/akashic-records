@@ -1418,17 +1418,17 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         var question = _mode == FormMode.EditBirthday
             ? $"Supprimer l'anniversaire de « {BirthdayNameInput.Text.Trim()} » ?"
             : $"Supprimer l'événement « {EventTitleInput.Text.Trim()} » ?";
-        if (!ConfirmDelete.Ask(question)) return;
+        if (!ConfirmDelete.ToBin(question)) return;
 
+        // To the bin with its links (they stay attached to it, and come back with it).
+        var bin = new AkashicBin(new SqliteConnectionFactory());
         switch (_mode)
         {
             case FormMode.EditBirthday:
-                _birthdayRepo.Delete(_editingId);
-                _linkRepo.DeleteForOwner(CalendarLinkOwnerType.Birthday, _editingId);
+                bin.Put("Birthday", _editingId);
                 break;
             case FormMode.EditEvent:
-                _eventRepo.Delete(_editingId);
-                _linkRepo.DeleteForOwner(CalendarLinkOwnerType.Event, _editingId);
+                bin.Put("CalendarEvent", _editingId);
                 break;
         }
         CloseForm();
