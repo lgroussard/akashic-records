@@ -116,8 +116,8 @@
                     <StackPanel>
                         <TextBlock Text="IMPORTER UN RELEVÉ" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6"/>
                         <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" LineHeight="17" Margin="0,0,0,10">
-                            Importez le relevé téléchargé de votre banque (PDF, CSV ou fichier texte),
-                            puis importez le fichier ici. Les libellés sont classés automatiquement par vos régles.
+                            Télécharge le relevé de ta banque (PDF, CSV ou fichier texte),
+                            puis importe le fichier ici. Les libellés sont classés automatiquement par tes règles.
                             Réimporter le même fichier n'ajoute pas de doublons.
                         </TextBlock>
                         <StackPanel Orientation="Horizontal">
@@ -195,7 +195,7 @@
                                     Style="{DynamicResource SecondaryButtonStyle}" Padding="10,4" Margin="8,0,0,0" Click="AutoClassifyButton_OnClick"/>
                         </Grid>
                         <StackPanel x:Name="CategoryBarsPanel"/>
-                        <TextBlock x:Name="OverviewEmptyText" Text="Aucune opération pour cette période. Importe un relevé ou ajoutes-en une à la main."
+                        <TextBlock x:Name="OverviewEmptyText" Text="Aucune opération pour cette période. Importe un relevé ou ajoutes-en une à la main." TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFaintBrush}" FontSize="12" FontStyle="Italic" Visibility="Collapsed"/>
                     </StackPanel>
                 </Border>
@@ -212,7 +212,7 @@
                     <StackPanel>
                         <TextBlock Text="REVENUS DU MOIS" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,10"/>
                         <StackPanel x:Name="IncomeBarsPanel"/>
-                        <TextBlock x:Name="IncomeEmptyText" Text="Aucun revenu pour cette période. Le bouton « Classer auto » range salaires, rembourserments et virements recus."
+                        <TextBlock x:Name="IncomeEmptyText" Text="Aucun revenu pour cette période. Le bouton « Classer auto » range salaires, remboursements et virements reçus." TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFaintBrush}" FontSize="12" FontStyle="Italic" Visibility="Collapsed"/>
                     </StackPanel>
                 </Border>
@@ -293,7 +293,7 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
                         <StackPanel>
                             <StackPanel x:Name="RuleListPanel"/>
-                            <TextBlock x:Name="RuleEmptyText" Text="Aucune régle." Foreground="{DynamicResource TextFaintBrush}"
+                            <TextBlock x:Name="RuleEmptyText" Text="Aucune règle." Foreground="{DynamicResource TextFaintBrush}"
                                        FontSize="12" FontStyle="Italic" Margin="0,4,0,0"/>
                         </StackPanel>
                     </ScrollViewer>
@@ -320,7 +320,7 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
                         <StackPanel>
                             <StackPanel x:Name="PlanListPanel"/>
-                            <TextBlock x:Name="PlanEmptyText" Text="Aucun plan. Crée-en un pour définir tes enveloppes."
+                            <TextBlock x:Name="PlanEmptyText" Text="Aucun plan. Crée-en un pour définir tes enveloppes." TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFaintBrush}" FontSize="12" FontStyle="Italic" Margin="0,4,0,0"/>
                         </StackPanel>
                     </ScrollViewer>

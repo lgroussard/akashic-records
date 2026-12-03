@@ -1035,6 +1035,9 @@ public partial class MainWindow : Window
         SearchResultKind.MusicTrack => "Musique",
         SearchResultKind.BudgetTransaction => "Budget.Transactions",
         SearchResultKind.RefImage => "Journaux.References",
+        SearchResultKind.QuickNote => "Journaux.Notes",
+        SearchResultKind.WatchlistItem => "Collections.Watchlist",
+        SearchResultKind.CalendarEvent or SearchResultKind.Birthday => "Calendrier",
         _ => result.Section,
     };
 
@@ -1344,6 +1347,10 @@ public partial class MainWindow : Window
     // rendered view is the real one (see App --screenshot). Runs without the tray/hotkey integration.
     public void OpenSectionForScreenshot(string section, string? subTab)
     {
+        // Poems, the artistic archive and references moved from Quotidien to « Art »: a « Journaux:Poetry… » target
+        // opens them there, as the app does, instead of under the Quotidien tabs.
+        if (section == "Journaux" && Views.JournauxView.IsArtTab(subTab?.Split(':')[0])) section = "Art";
+
         var nav = section switch
         {
             "Organisation" => OrganisationNav,

@@ -69,7 +69,17 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         // lazily on first switch (SubTab_OnClick) so it never auto-selects and clobbers the config.
         Loaded += (_, _) => RestoreActiveItem();
         Loaded += (_, _) => ApplyPendingSearchResult();
+        // A capture's sub-tab, asked before the view was loaded: applied after RestoreActiveItem, which would
+        // otherwise put the last-used tab back over it (Organisation:Transitions captured Projets).
+        Loaded += (_, _) =>
+        {
+            if (_pendingScreenshotTab is not { } tab) return;
+            _pendingScreenshotTab = null;
+            ShowTabForScreenshot(tab);
+        };
     }
+
+    private string? _pendingScreenshotTab;
 
     // --- « Style de l'app » (Nouveau / Classique) ---
     // The screen resolves its styles and brushes with DynamicResource. In the Nouveau style Organisation's dictionary
@@ -226,6 +236,11 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     // Also selects the first item so the detail panel is verifiable, not just the shelf.
     public void ShowTabForScreenshot(string tab)
     {
+        if (!IsLoaded)
+        {
+            _pendingScreenshotTab = tab;
+            return;
+        }
         var isProjets = tab != "Transitions";
         ShowProjetsTab(isProjets);
 

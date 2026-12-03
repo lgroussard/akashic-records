@@ -228,6 +228,11 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                 SwitchJournalTab(ReferencesJournalTab, "References");
                 ReferencesPane.OpenImage(result.PrimaryId);
                 break;
+
+            case SearchResultKind.QuickNote:
+                SwitchJournalTab(NotesJournalTab, "Notes");
+                NotesPane.OpenNote(result.PrimaryId);
+                break;
         }
     }
 
@@ -304,8 +309,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     {
         var recueils = _recueilRepository.GetAll();
         var allPoems = _poemRepository.GetAll();
-        var target = recueils.FirstOrDefault(r => r.Title != UnclassifiedTitle && allPoems.Any(p => p.RecueilId == r.Id))
-                     ?? recueils.FirstOrDefault(r => r.Title != UnclassifiedTitle)
+        var target = recueils.FirstOrDefault(r => r.Id != UnclassifiedIn(recueils)?.Id && allPoems.Any(p => p.RecueilId == r.Id))
+                     ?? recueils.FirstOrDefault(r => r.Id != UnclassifiedIn(recueils)?.Id)
                      ?? recueils.FirstOrDefault();
         if (target is not null) OpenRecueilBook(target);
         else ShowStandalonePoems();
@@ -499,7 +504,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                 _selectedPoem = null;
                 LandOnPoetryTab();
                 RefreshRecueilFilterList();
-                ShowStandalonePoems();
+                OpenRecueilBook(GetUnclassifiedRecueil()); // the old « Sans recueil » list: its poems live in the catch-all
                 break;
             case "Project":
             case "ProjectFil":
@@ -1541,6 +1546,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         EntryTextInput.Text = _selectedEntry?.Text ?? string.Empty;
         EntryTagsInput.Text = _selectedEntry?.Tags ?? string.Empty;
         RefreshObservationButtons();
+        UpdateDeleteEntryButton();
         RenderEntryTags();
         RefreshEntryPhotos();
 
@@ -1757,9 +1763,15 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         var entry = new JournalEntry { Title = string.Empty, EntryDate = _currentPageDate };
         entry.Id = _journalEntryRepository.Add(entry);
         _selectedEntry = entry;
+        UpdateDeleteEntryButton();
         RefreshCalendarChips();
         return entry;
     }
+
+    // « Supprimer cette entrée » only where there is an entry: a day merely browsed has no row, and the
+    // button did nothing there.
+    private void UpdateDeleteEntryButton() =>
+        DeleteEntryButton.Visibility = _selectedEntry is null ? Visibility.Collapsed : Visibility.Visible;
 
     // What is typed on the journal page and not saved yet (the focused field has had no LostFocus).
     // A day with nothing typed still gets no row.
@@ -1959,9 +1971,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         return recipes.Where(recipe =>
             (_selectedRecipeCategoryFilter is null || string.Equals(recipe.Category.Trim(), _selectedRecipeCategoryFilter, StringComparison.OrdinalIgnoreCase)) &&
             (search.Length == 0 ||
-             recipe.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-             recipe.Tags.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-             recipe.Ingredients.Contains(search, StringComparison.OrdinalIgnoreCase))).ToList();
+             TextFold.Contains(recipe.Title, search) ||
+             TextFold.Contains(recipe.Tags, search) ||
+             TextFold.Contains(recipe.Ingredients, search))).ToList();
     }
 
     private void RefreshRecipesList()
@@ -2290,6 +2302,15 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     {
         if (_selectedRecipe is null) return;
 
+        // A title another recipe already carries: asked once, when the title is left. « Non » puts the old title back.
+        var title = RecipeTitleInput.Text.Trim();
+        if (ReferenceEquals(sender, RecipeTitleInput) && !ConfirmDuplicate.SameName(title, _selectedRecipe.Title)
+            && !ConfirmDuplicate.Allows(_recipeRepository.GetAll().Where(r => r.Id != _selectedRecipe.Id).Select(r => r.Title), title,
+                $"Une recette « {title} » existe déjà. La garder sous ce titre quand même ?"))
+        {
+            RecipeTitleInput.Text = _selectedRecipe.Title;
+        }
+
         SaveRecipeFields();
         RefreshRecipesList();
     }
@@ -2553,9 +2574,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
         poems = poems.Where(poem =>
             search.Length == 0 ||
-            poem.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            poem.Tags.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            poem.Text.Contains(search, StringComparison.OrdinalIgnoreCase));
+            TextFold.Contains(poem.Title, search) ||
+            TextFold.Contains(poem.Tags, search) ||
+            TextFold.Contains(poem.Text, search));
         return poems.ToList();
     }
 
@@ -2594,7 +2615,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         }
         else if (_poetryStandaloneActive)
         {
-            ShowStandalonePoems();
+            OpenRecueilBook(GetUnclassifiedRecueil()); // the old « Sans recueil » list: its poems live in the catch-all
         }
         else
         {
@@ -2610,10 +2631,31 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     // Idempotent: once renamed, the lookup above already finds it and the update never runs again.
     private const string LegacyUnclassifiedTitle = "Pas classé";
 
+    // The catch-all is the OLDEST recueil carrying the reserved title. A second one (made before the title
+    // was reserved, or brought by a sync from another device) is then an ordinary recueil: the user can
+    // rename or delete it, and it never steals the catch-all's role because GetAll's order changed.
+    private static Recueil? UnclassifiedIn(IEnumerable<Recueil> recueils) =>
+        recueils.Where(r => r.Title == UnclassifiedTitle).MinBy(r => r.Id);
+
+    private bool IsUnclassified(Recueil recueil) => UnclassifiedIn(_recueilRepository.GetAll())?.Id == recueil.Id;
+
+    // The catch-all's title (and its old one) cannot be given to another recueil: a second "Sans classement"
+    // reads as the catch-all while being an ordinary book. Compared without case or accents.
+    private static bool IsReservedRecueilTitle(string title) =>
+        TextFold.Fold(title.Trim()) == TextFold.Fold(UnclassifiedTitle) || TextFold.Fold(title.Trim()) == TextFold.Fold(LegacyUnclassifiedTitle);
+
+    // Why a reserved title was refused. Callers put the input back first: the box takes the focus, and a
+    // rename applied on LostFocus must not see the refused title a second time.
+    private static void ShowReservedRecueilTitleMessage()
+    {
+        MessageBox.Show($"« {UnclassifiedTitle} » est réservé au recueil qui accueille les poèmes non classés. Choisis un autre nom.",
+            "Nom réservé", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
     private Recueil EnsureUnclassifiedRecueil()
     {
         var all = _recueilRepository.GetAll();
-        var existing = all.FirstOrDefault(r => r.Title == UnclassifiedTitle);
+        var existing = UnclassifiedIn(all);
         if (existing is null)
         {
             var legacy = all.FirstOrDefault(r => r.Title == LegacyUnclassifiedTitle);
@@ -2637,7 +2679,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     }
 
     private Recueil GetUnclassifiedRecueil() =>
-        _recueilRepository.GetAll().FirstOrDefault(r => r.Title == UnclassifiedTitle) ?? EnsureUnclassifiedRecueil();
+        UnclassifiedIn(_recueilRepository.GetAll()) ?? EnsureUnclassifiedRecueil();
 
     private static Brush CoverBrushFor(int id)
     {
@@ -2768,6 +2810,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     {
         var allPoems = _poemRepository.GetAll();
         var recueils = _recueilRepository.GetAll();
+        var unclassifiedId = UnclassifiedIn(recueils)?.Id;
 
         // GetAl sorts by title, which would leave the catch-all standing among the real recueils. It is
         // pulled out of that order and pinned at the head of the row: the overflow shelf reads first, then
@@ -2778,7 +2821,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         foreach (var r in recueils)
         {
             var count = allPoems.Count(p => p.RecueilId == r.Id);
-            var isUnclassified = r.Title == UnclassifiedTitle;
+            var isUnclassified = r.Id == unclassifiedId;
             var countLabel = count == 0 ? "Vide" : count == 1 ? "1 poème" : $"{count} poèmes";
             var cover = new RecueilCoverItem(
                 r, r.Title, countLabel,
@@ -2811,8 +2854,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         BookSummaryInput.Text = recueil.Summary;
 
         var poems = _poemRepository.GetAll().Where(p => p.RecueilId == recueil.Id).ToList();
-        BookDeleteButton.IsEnabled = recueil.Title != UnclassifiedTitle;
-        BookRenameInput.IsEnabled = recueil.Title != UnclassifiedTitle;
+        var isCatchAll = IsUnclassified(recueil);
+        BookDeleteButton.IsEnabled = !isCatchAll;
+        BookRenameInput.IsEnabled = !isCatchAll;
 
         PoemCardList.ItemsSource = poems.Select(p => new PoemCardItem(
             p,
@@ -2903,12 +2947,18 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
     private void ApplyBookRename()
     {
-        if (_openRecueil is null || _openRecueil.Title == UnclassifiedTitle) return;
+        if (_openRecueil is null || IsUnclassified(_openRecueil)) return;
 
         var title = BookRenameInput.Text.Trim();
         if (title.Length == 0 || title == _openRecueil.Title)
         {
             BookRenameInput.Text = _openRecueil.Title;
+            return;
+        }
+        if (IsReservedRecueilTitle(title))
+        {
+            BookRenameInput.Text = _openRecueil.Title;
+            ShowReservedRecueilTitleMessage();
             return;
         }
 
@@ -2920,18 +2970,19 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
     private void BookDeleteButton_OnClick(object sender, RoutedEventArgs e)
     {
-        if (_openRecueil is null || _openRecueil.Title == UnclassifiedTitle) return;
+        if (_openRecueil is null || IsUnclassified(_openRecueil)) return;
 
         var poemsInRecueil = _poemRepository.GetAll().Where(p => p.RecueilId == _openRecueil.Id).ToList();
         var message = poemsInRecueil.Count == 0
             ? $"Supprimer le recueil « {_openRecueil.Title} » ?"
-            : $"Supprimer le recueil « {_openRecueil.Title} » ? Ses {poemsInRecueil.Count} poème(s) seront conservés mais désassignés.";
+            : $"Supprimer le recueil « {_openRecueil.Title} » ? Ses {poemsInRecueil.Count} poème(s) seront conservés dans « {UnclassifiedTitle} ».";
 
         if (!ConfirmDelete.Ask(message)) return;
 
-        // Keep the poems, just unassign them from the deleted recueil.
+        // Keep the poems: unassigned, they join the catch-all at once (the next opening of Poésie did it before).
         _poemRepository.ClearRecueilForRecueilId(_openRecueil.Id);
         _recueilRepository.Delete(_openRecueil.Id);
+        EnsureUnclassifiedRecueil();
 
         _openRecueil = null;
         RefreshRecueilFilterList();
@@ -2946,16 +2997,18 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private void DeleteRecueilCover_OnClick(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: RecueilCoverItem { Recueil: { } recueil } }) return;
+        if (IsUnclassified(recueil)) return;
 
         var poemsInRecueil = _poemRepository.GetAll().Where(p => p.RecueilId == recueil.Id).ToList();
         var message = poemsInRecueil.Count == 0
             ? $"Supprimer le recueil « {recueil.Title} » ?"
-            : $"Supprimer le recueil « {recueil.Title} » ? Ses {poemsInRecueil.Count} poème(s) seront conservés mais désassignés.";
+            : $"Supprimer le recueil « {recueil.Title} » ? Ses {poemsInRecueil.Count} poème(s) seront conservés dans « {UnclassifiedTitle} ».";
 
         if (!ConfirmDelete.Ask(message)) return;
 
         _poemRepository.ClearRecueilForRecueilId(recueil.Id);
         _recueilRepository.Delete(recueil.Id);
+        EnsureUnclassifiedRecueil();
 
         // A deleted recueil can no longer be the open book, nor a selected filter row.
         if (_openRecueil?.Id == recueil.Id) _openRecueil = null;
@@ -2978,10 +3031,12 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private void RefreshRecueilFilterList()
     {
         var recueils = _recueilRepository.GetAll();
+        // No « Sans recueil » row any more: an unassigned poem is adopted by the « Sans classement » catch-all
+        // (EnsureUnclassifiedRecueil) the moment Poésie opens, so that list was always empty. The catch-all is
+        // listed with the other recueils.
         var items = new List<RecueilFilterItem>
         {
             new("Tout", null, RecueilFilterKind.All),
-            new("Sans recueil", null, RecueilFilterKind.NoRecueil)
         };
         items.AddRange(recueils.Select(r => new RecueilFilterItem(r.Title, r, RecueilFilterKind.Recueil)));
         RecueilFilterList.ItemsSource = items;
@@ -3095,6 +3150,15 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     {
         var title = ShelfNewRecueilInput.Text.Trim();
         if (title.Length == 0) return;
+        if (IsReservedRecueilTitle(title))
+        {
+            ShowReservedRecueilTitleMessage();
+            ShelfNewRecueilInput.Focus();
+            ShelfNewRecueilInput.SelectAll();
+            return;
+        }
+        if (!ConfirmDuplicate.Allows(_recueilRepository.GetAll().Select(r => r.Title), title,
+                $"Un recueil « {title} » existe déjà. Le créer quand même ?")) return;
 
         _recueilRepository.Add(new Recueil { Title = title, CreatedAt = DateTime.Now });
         ShelfNewRecueilInput.Clear();
@@ -3149,6 +3213,15 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
         var title = ShelfRenameInput.Text.Trim();
         if (title.Length == 0) return;
+        if (IsReservedRecueilTitle(title))
+        {
+            ShowReservedRecueilTitleMessage();
+            ShelfRenameInput.Focus();
+            ShelfRenameInput.SelectAll();
+            return;
+        }
+        if (!ConfirmDuplicate.Allows(_recueilRepository.GetAll().Where(r => r.Id != id).Select(r => r.Title), title,
+                $"Un recueil « {title} » existe déjà. Le renommer ainsi quand même ?")) return;
 
         _recueilRepository.Update(id, title);
 

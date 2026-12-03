@@ -129,9 +129,9 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     private void RefreshOverview()
     {
         var months = _txnRepo.GetDistinctMonths().ToList();
-        var prev = MonthPicker.SelectedItem as string;
+        var prev = SelectedMonth;
         _suppressMonthEvent = true;
-        MonthPicker.ItemsSource = months;
+        MonthPicker.ItemsSource = months.Select(m => new MonthOption(m)).ToList();
         // Keep the current selection; on the very first build, restore the persisted period instead.
         var want = prev ?? (_firstOverview ? _config.BudgetActivePeriod : null);
         var idx = want is not null ? months.IndexOf(want) : -1;
@@ -140,6 +140,23 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         _firstOverview = false;
         BuildPlanPicker();
         BuildOverview();
+    }
+
+    // A row of the period picker: the "yyyy-MM" key the overview filters on, shown as « novembre 2026 ».
+    private sealed record MonthOption(string Key)
+    {
+        public override string ToString() => MonthLabel(Key, "MMMM yyyy");
+    }
+
+    private string? SelectedMonth => (MonthPicker.SelectedItem as MonthOption)?.Key;
+
+    // "2026-11" in French with the given pattern (first letter capitalised unless told otherwise); the key itself
+    // when it is not a month.
+    private static string MonthLabel(string key, string pattern, bool capitalize = true)
+    {
+        if (!DateTime.TryParseExact(key, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out var month)) return key;
+        var text = month.ToString(pattern, CultureInfo.GetCultureInfo("fr-FR"));
+        return capitalize && text.Length > 0 ? char.ToUpper(text[0], CultureInfo.GetCultureInfo("fr-FR")) + text[1..] : text;
     }
 
     private bool _suppressMonthEvent;
@@ -153,7 +170,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     private void MonthPicker_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressMonthEvent) return;
-        if (MonthPicker.SelectedItem is string m) _config.BudgetActivePeriod = m;
+        if (SelectedMonth is { } m) _config.BudgetActivePeriod = m;
         _configService.Save(_config);
         BuildOverview();
     }
@@ -165,7 +182,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
     private void BuildOverview()
     {
-        var month = MonthPicker.SelectedItem as string;
+        var month = SelectedMonth;
         var txs = _txnRepo.GetAll();
         // Money moved to (or back from) the user's own savings is neither spent nor earned: the "Épargne"
         // category stays listed in Transactions but is left out of every total, bar and trend.
@@ -286,7 +303,11 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         head.Children.Add(amountText);
         outer.Children.Add(head);
 
-        var ratio = max > 0 ? (double)Math.Min(1m, Math.Max(0m, spent / max)) : 0d;
+        // The bar reads like its label (spent / envelope): with an envelope it fills against that envelope, full when
+        // reached or exceeded, as the Nouveau look does; without one it stays relative to the largest category.
+        var ratio = cap is { } envelope && envelope > 0
+            ? (double)Math.Min(1m, Math.Max(0m, spent / envelope))
+            : max > 0 ? (double)Math.Min(1m, Math.Max(0m, spent / max)) : 0d;
         var track = new Grid { Height = 7, Margin = new Thickness(0, 4, 0, 0) };
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio <= 0 ? 0.0001 : ratio, GridUnitType.Star) });
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio >= 1 ? 0.0001 : 1 - ratio, GridUnitType.Star) });
@@ -455,7 +476,8 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
             var label = new TextBlock
             {
-                Text = series[i].month[2..4] + "/" + series[i].month[5..], FontSize = 10,
+                // « oct. 26 »: "26/10" read as a day of October.
+                Text = MonthLabel(series[i].month, "MMM yy", capitalize: false), FontSize = 10,
                 HorizontalAlignment = HorizontalAlignment.Center, Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush")
             };
             Grid.SetColumn(label, i * 2);

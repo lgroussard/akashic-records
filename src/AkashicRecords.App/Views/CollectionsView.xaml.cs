@@ -185,6 +185,13 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
     private void ApplySearchResult(SearchResult result)
     {
+        // An "À voir" item: its tab (the id is a watchlist id, never an artwork's).
+        if (result.Kind == SearchResultKind.WatchlistItem)
+        {
+            CategoryTab_OnClick(WatchlistTab, new RoutedEventArgs());
+            return;
+        }
+
         if (result.Category is int categoryInt)
         {
             var category = (ArtworkCategory)categoryInt;
@@ -575,6 +582,8 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     {
         var title = AddTitleInput.Text.Trim();
         if (title.Length == 0) return;
+        if (!ConfirmDuplicate.Allows(_artworkRepository.GetByCategory(_selectedCategory).Select(a => a.Title), title,
+                $"Une œuvre « {title} » existe déjà. L'ajouter quand même ?")) return;
 
         var artwork = new Artwork { Title = title, Category = _selectedCategory, Tier = _pendingAddTier, CreatedAt = DateTime.Now };
         artwork.Id = _artworkRepository.Add(artwork);

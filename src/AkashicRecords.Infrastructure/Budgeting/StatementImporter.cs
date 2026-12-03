@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using AkashicRecords.Domain;
 
 namespace AkashicRecords.Infrastructure.Budgeting;
 
@@ -208,7 +209,8 @@ public sealed class StatementImporter
             else { skipped++; continue; }
 
             if (!TryDate(dateText, out var date)) { skipped++; continue; }
-            if (amount == 0 && !dualColumns) { skipped++; continue; }
+            // A zero row (an empty credit "0,00" and no debit in a Débit/Crédit export) is no operation, in either layout.
+            if (amount == 0) { skipped++; continue; }
 
             var label = string.IsNullOrWhiteSpace(labelText) ? date.ToString("dd/MM") + " — montant " + amount.ToString("0.00") : labelText.Trim();
             rows.Add(new ParsedRow(date, label, amount));
@@ -229,22 +231,12 @@ public sealed class StatementImporter
         // Header comparison must ignore accents, spaces and punctuation: real FR/BE exports write
         // "Montant débit", "Montant d'opération", "Crédit", "Date de valeur" — none equal the compact
         // alias unless reduced to bare lowercase alphanumeric letters. Lowercase FIRST (proven
-        // string.ToLowerInvariant) so accented uppercase like 'É' folds correctly, then map the
-        // handful of banking diacritics to base letters, then keep only a-z and digits.
-        var s = cell.Trim().Trim('"').Trim().ToLowerInvariant();
+        // string.ToLowerInvariant) so accented uppercase like 'É' folds correctly, then fold every
+        // accent to its base letter (TextFold, shared with the label matcher), then keep only a-z and digits.
+        var s = TextFold.Fold(cell.Trim().Trim('"').Trim());
         var sb = new StringBuilder(s.Length);
-        foreach (var ch in s)
+        foreach (var folded in s)
         {
-            var folded = ch switch
-            {
-                'é' or 'è' or 'ê' or 'ë' => 'e',
-                'à' or 'â' => 'a',
-                'ù' or 'û' => 'u',
-                'î' or 'ï' => 'i',
-                'ô' or 'ö' => 'o',
-                'ç' => 'c',
-                _ => ch,
-            };
             if (char.IsDigit(folded) || (folded >= 'a' && folded <= 'z')) sb.Append(folded);
         }
         return sb.ToString();

@@ -79,6 +79,19 @@ public sealed partial class NotesView : UserControl
         ShowEditor();
     }
 
+    /// <summary>Opens one note (a global search hit). Kept by Refresh, so it also holds if the pane loads later.</summary>
+    public void OpenNote(int id)
+    {
+        SaveOpen();
+        _notes = _repo.GetAll().ToList();
+        if (_notes.FirstOrDefault(n => n.Id == id) is not { } note) return;
+        _open = note;
+        _search.Text = string.Empty;
+        _boardSearch.Text = string.Empty;
+        RefreshList();
+        ShowEditor();
+    }
+
     private void Create(bool checklist)
     {
         SaveOpen();
@@ -100,7 +113,7 @@ public sealed partial class NotesView : UserControl
         }
         _list.Children.Clear();
         var query = _search.Text.Trim();
-        var shown = query.Length == 0 ? _notes : _notes.Where(n => n.Text.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        var shown = query.Length == 0 ? _notes : _notes.Where(n => TextFold.Contains(n.Text, query)).ToList();
         if (shown.Count == 0)
         {
             _list.Children.Add(new TextBlock

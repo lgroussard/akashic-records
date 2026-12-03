@@ -1157,11 +1157,48 @@ public partial class MusicPlayerWindow : Window
 
     // Only the tracks whose file is on this computer: once synchronised, the table also lists tracks kept on
     // another device only (see MusicLibraryScanner).
-    private IReadOnlyList<MusicTrack> AllTracks() =>
-        _allTracks ??= _trackRepository.GetAll().Where(MusicLibraryScanner.IsOnThisDevice).ToList();
+    private IReadOnlyList<MusicTrack> AllTracks()
+    {
+        if (_allTracks is null)
+        {
+            var all = _trackRepository.GetAll();
+            _allTracks = all.Where(MusicLibraryScanner.IsOnThisDevice).ToList();
+            _missingTracks = _scanner.MissingFilesAreGhosts() ? all.Count - _allTracks.Count : 0;
+        }
+        return _allTracks;
+    }
+
+    // Tracks whose file has left the music folder (unsynchronised library only), counted with _allTracks.
+    private int _missingTracks;
 
     // After a scan (new or removed files): the next read goes back to the database.
     private void InvalidateLibrary() => _allTracks = null;
+
+    // « N morceaux introuvables » above the library, with a way to remove them: rows the scan keeps when the
+    // folder holds no audio at all (a missing folder must not wipe the library), invisible and unplayable here.
+    private void AddMissingTracksLine()
+    {
+        AllTracks();
+        if (_missingTracks == 0) return;
+
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        var text = LibraryText(_missingTracks == 1 ? "1 morceau introuvable" : $"{_missingTracks} morceaux introuvables",
+            new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xAA)), 11);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        text.ToolTip = "Leur fichier n'est plus dans le dossier music.";
+        line.Children.Add(text);
+        var remove = new Button { Content = "Retirer", Style = SmallButton(), Margin = new Thickness(8, 0, 0, 0) };
+        remove.Click += (_, _) =>
+        {
+            if (!Views.ConfirmDelete.Ask($"Retirer de la bibliothèque {(_missingTracks == 1 ? "le morceau" : $"les {_missingTracks} morceaux")} dont le fichier n'est plus dans le dossier music ? Ambiances, places dans les playlists et observations partent avec.")) return;
+            _scanner.RemoveMissingTracks();
+            InvalidateLibrary();
+            RefreshMoods();
+            RefreshLibrary();
+        };
+        line.Children.Add(remove);
+        LibraryPanel.Children.Add(line);
+    }
 
     private static bool HasEmoji(string s)
     {
@@ -1223,6 +1260,7 @@ public partial class MusicPlayerWindow : Window
     private void RefreshLibrary()
     {
         LibraryPanel.Children.Clear();
+        AddMissingTracksLine();
 
         if (_selectedMoodId is null && string.IsNullOrWhiteSpace(_librarySearch))
         {

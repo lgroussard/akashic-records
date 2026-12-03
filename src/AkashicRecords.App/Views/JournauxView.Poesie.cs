@@ -156,7 +156,8 @@ public partial class JournauxView
         if (_poetryArrangedNew != true) return;
 
         PoetryListCountText.Text = count == 1 ? "1 poème" : $"{count} poèmes";
-        var recueils = _recueilRepository.GetAll().OrderBy(r => r.Title == UnclassifiedTitle).ToList();
+        var all = _recueilRepository.GetAll();
+        var recueils = all.OrderBy(r => r.Id == UnclassifiedIn(all)?.Id).ToList();
         var tabs = new List<RecueilTabItem> { new("Tous", null, _openRecueil is null) };
         tabs.AddRange(recueils.Select(r => new RecueilTabItem(r.Title, r, r.Id == _openRecueil?.Id)));
         RecueilTabStrip.ItemsSource = tabs;
