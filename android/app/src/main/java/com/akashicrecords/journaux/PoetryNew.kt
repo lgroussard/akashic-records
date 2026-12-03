@@ -358,7 +358,7 @@ private fun PoemPageNew(db: AkashicDatabase, original: Poem, recueils: List<Recu
                         (recueils.firstOrNull { it.Id == p.RecueilId }?.Title ?: "sans recueil") + " ▾",
                         style = s.handText(19.sp, s.inkMuted),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clip(s.pillShape).clickable { recueilMenu = true }.padding(horizontal = g, vertical = g * 0.75f),
+                        modifier = Modifier.heightIn(min = MIN_TOUCH).clip(s.pillShape).clickable { recueilMenu = true }.wrapContentHeight().padding(horizontal = g),
                     )
                     DropdownMenu(expanded = recueilMenu, onDismissRequest = { recueilMenu = false }) {
                         DropdownMenuItem(text = { Text("Aucun") }, onClick = { p = p.copy(RecueilId = null); recueilMenu = false })
@@ -464,9 +464,9 @@ private fun PoemPageNew(db: AkashicDatabase, original: Poem, recueils: List<Recu
     }
 
     if (confirm) {
-        ConfirmDelete("« ${p.Title} »", onConfirm = {
+        com.akashicrecords.corbeille.ConfirmToBin("« ${p.Title} »", onConfirm = {
             AppScope.launch {
-                db.poemDao().deleteById(p.Id)
+                com.akashicrecords.corbeille.BinUndo.put(db, "Poem", p.Id)
                 withContext(Dispatchers.Main) { onDeleted() }
             }
         }, onDismiss = { confirm = false })

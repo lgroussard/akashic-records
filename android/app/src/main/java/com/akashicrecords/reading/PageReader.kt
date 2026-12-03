@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun BookReader(db: AkashicDatabase, config: ConfigStore, bookId: Int, onClose: () -> Unit) {
     val context = LocalContext.current
+    com.akashicrecords.HideBottomBarWhileShown() // the page gets the whole height, no bottom bar under it
     val book by produceState<Book?>(null, bookId) {
         value = withContext(Dispatchers.IO) { db.bookDao().getById(bookId) }
         if (value == null) onClose()

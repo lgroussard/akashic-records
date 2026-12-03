@@ -30,7 +30,7 @@ public sealed class RecipeRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Category, Ingredients, Instructions, Notes, Tags, CoverImagePath, CreatedAt, Servings FROM Recipe ORDER BY Title;";
+        command.CommandText = "SELECT Id, Title, Category, Ingredients, Instructions, Notes, Tags, CoverImagePath, CreatedAt, Servings FROM Recipe WHERE DeletedAt IS NULL ORDER BY Title;";
 
         var results = new List<Recipe>();
         using var reader = command.ExecuteReader();

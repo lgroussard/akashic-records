@@ -121,6 +121,9 @@ object AkashicCatalog {
         t("ShoppingItem", created),
         t("QuickNote", created),
         t("Style", created), // profile slot, managed on the PC
+
+        // ---- The sync's own notices (conflicts, items kept by edit-beats-delete), so every device lists them (SyncNotices)
+        t("SyncNotice"),
     )
 
     /**
@@ -141,7 +144,7 @@ object AkashicCatalog {
         "Ticket" to "Billet", "BudgetCategory" to "Catégorie de budget", "BudgetPlan" to "Budget prévu",
         "BudgetPlanLine" to "Ligne de budget", "BudgetRule" to "Règle de budget", "BudgetTransaction" to "Opération bancaire",
         "CrosswordGame" to "Mots croisés", "ShoppingItem" to "Article de courses", "QuickNote" to "Note rapide",
-        "Style" to "Style",
+        "Style" to "Style", "SyncNotice" to "Avis de synchro",
     )
 
     /** The French name of [entityType]'s items (the type itself if unknown). */

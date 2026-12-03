@@ -431,6 +431,14 @@ public sealed class SchemaInitializer
             command.ExecuteNonQuery();
         }
 
+        // Room v13 (phone): what the sync did that both devices should hear about (conflicts, items kept by
+        // edit-beats-delete); synchronised, see AkashicRecords.Sync.SyncNotices.
+        using (var notices = connection.CreateCommand())
+        {
+            notices.CommandText = AkashicRecords.Sync.SyncNotices.CreateSql;
+            notices.ExecuteNonQuery();
+        }
+
         AddColumnIfMissing(connection, "Artwork", "CoverImagePath", "TEXT");
         AddColumnIfMissing(connection, "Artwork", "WatchPriority", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "MusicTrack", "Album", "TEXT NOT NULL DEFAULT ''");
@@ -466,6 +474,10 @@ public sealed class SchemaInitializer
         AddColumnIfMissing(connection, "Photo", "VersionOfId", "INTEGER REFERENCES Photo(Id) ON DELETE SET NULL");
         MigrateCalendarEventLinkOwner(connection);
         MigrateObservationOwner(connection);
+        // Room v13 (phone): « Corbeille Akashic ». A deleted item keeps its row, with the time it was deleted here, for
+        // 30 days (AkashicBin); NULL = in use. Every normal read leaves such rows out.
+        foreach (var table in AkashicBin.Tables)
+            AddColumnIfMissing(connection, $"\"{table}\"", AkashicBin.Column, "TEXT");
 
         // Budget amounts written by a French Windows carry a comma ("-45,90"): rewritten with a point, the
         // one form MoneyText writes. Harmless to run again (no row matches once done).

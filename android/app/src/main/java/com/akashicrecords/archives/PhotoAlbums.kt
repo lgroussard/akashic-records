@@ -30,17 +30,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Deletes one Archives photo. The photos that came from it (kept apart, ×4) stay: their link goes empty, as the
- * desktop's ON DELETE SET NULL does (the phone's tables have no foreign keys). Off the main thread.
- */
-internal suspend fun deletePhoto(db: AkashicDatabase, id: Int) {
-    db.withTransaction {
-        db.photoDao().clearVersionOf(id)
-        db.photoDao().deleteById(id)
-    }
-}
-
-/**
  * The photos linked to [id] both ways (the one it came from, the ones that came from it, and theirs), without it,
  * oldest first: « Autres versions » in the viewer. Same rule as the desktop's PhotoRepository.Linked.
  */

@@ -725,6 +725,99 @@ await Scenario("20. Versions de photos : une version gardee a part, deplacee d'a
         "aucune ligne refusee nulle part");
 });
 
+await Scenario("21. Corbeille Akashic : supprimer, restaurer, vider, et une modification pendant ce temps", async lab =>
+{
+    // Room v13 / SchemaInitializer: `DeletedAt` on the items that go to the bin; JournalPhoto (no column of its own)
+    // follows its entry. The PC's JournalPhoto has its foreign key (ON DELETE CASCADE), the phone's has none.
+    var tables = Lab.Tables.Concat(new SyncTable[]
+    {
+        new("JournalPhoto", "JournalPhoto") { Refs = new Dictionary<string, string> { ["EntryId"] = "JournalEntry" }, RequiredRefs = ["EntryId"], MatchColumns = ["EntryId", "ImagePath"] },
+    }).ToList();
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    var old = await lab.Device("ancien"); // an app from before the bin: no DeletedAt column
+    pc.Sql("CREATE TABLE JournalPhoto (Id INTEGER PRIMARY KEY AUTOINCREMENT, EntryId INTEGER NOT NULL REFERENCES JournalEntry(Id) ON DELETE CASCADE, ImagePath TEXT NOT NULL);");
+    phone.Sql("CREATE TABLE JournalPhoto (Id INTEGER PRIMARY KEY AUTOINCREMENT, EntryId INTEGER NOT NULL, ImagePath TEXT NOT NULL);");
+    old.Sql("CREATE TABLE JournalPhoto (Id INTEGER PRIMARY KEY AUTOINCREMENT, EntryId INTEGER NOT NULL, ImagePath TEXT NOT NULL);");
+    foreach (var d in new[] { pc, phone })
+        d.Sql("ALTER TABLE JournalEntry ADD COLUMN DeletedAt TEXT; ALTER TABLE Photo ADD COLUMN DeletedAt TEXT; ALTER TABLE Recipe ADD COLUMN DeletedAt TEXT;");
+    foreach (var d in new[] { pc, phone, old }) d.UseCatalogue(tables);
+    string? Binned(Device d, string sql) => d.Text(sql);
+    long Photos(Device d, string day) => d.Long($"SELECT COUNT(*) FROM JournalPhoto p JOIN JournalEntry e ON e.Id = p.EntryId WHERE substr(e.EntryDate, 1, 10) = '{day}'");
+
+    var picture = new byte[20_000]; new Random(21).NextBytes(picture);
+    pc.WriteDay("2026-12-01", "Marche au bord de l'Erdre.");
+    pc.Sql("INSERT INTO JournalPhoto (EntryId, ImagePath) SELECT Id, 'media/journal/a.jpg' FROM JournalEntry; INSERT INTO JournalPhoto (EntryId, ImagePath) SELECT Id, 'media/journal/b.jpg' FROM JournalEntry;");
+    pc.AddPhoto("media/photos/erdre.jpg", picture, "Erdre");
+    pc.WriteDay("2026-12-02", "Cuisine : taboule.");
+    await pc.Sync(); await phone.Sync(); await old.Sync();
+    Check(Photos(phone, "2026-12-01") == 2 && phone.FileBytes("media/photos/erdre.jpg")?.SequenceEqual(picture) == true, "(depart : l'entree, ses 2 photos et la photo des Archives sont sur le telephone)");
+
+    // ---- Deleted on the phone: in the PC's bin, children and files untouched.
+    phone.Sql("UPDATE JournalEntry SET DeletedAt = '2026-12-03T10:00:00' WHERE substr(EntryDate, 1, 10) = '2026-12-01'; UPDATE Photo SET DeletedAt = '2026-12-03T10:00:05'");
+    var r = await phone.Sync();
+    Check(r.PushedDeletes == 0 && r.Pushed == 2, $"mettre a la corbeille envoie deux modifications, aucune suppression [{r}]");
+    await pc.Sync();
+    Check(Binned(pc, "SELECT DeletedAt FROM JournalEntry WHERE substr(EntryDate, 1, 10) = '2026-12-01'") == "2026-12-03T10:00:00"
+          && Binned(pc, "SELECT DeletedAt FROM Photo") == "2026-12-03T10:00:05", "supprimes sur le telephone -> dans la corbeille du PC");
+    Check(Photos(pc, "2026-12-01") == 2 && pc.FileBytes("media/photos/erdre.jpg")?.SequenceEqual(picture) == true, "les photos de l'entree et le fichier restent sur le PC");
+    var tablet = await lab.Device("tablette");
+    tablet.Sql("CREATE TABLE JournalPhoto (Id INTEGER PRIMARY KEY AUTOINCREMENT, EntryId INTEGER NOT NULL, ImagePath TEXT NOT NULL);" +
+               "ALTER TABLE JournalEntry ADD COLUMN DeletedAt TEXT; ALTER TABLE Photo ADD COLUMN DeletedAt TEXT; ALTER TABLE Recipe ADD COLUMN DeletedAt TEXT;");
+    tablet.UseCatalogue(tables);
+    await tablet.Sync();
+    Check(Binned(tablet, "SELECT DeletedAt FROM Photo") is not null && tablet.FileBytes("media/photos/erdre.jpg")?.SequenceEqual(picture) == true && Photos(tablet, "2026-12-01") == 2,
+        "un nouvel appareil recoit les elements de la corbeille, avec leurs enfants et leurs fichiers");
+
+    // ---- Restored on the PC: back on the phone with its children and files.
+    pc.Sql("UPDATE JournalEntry SET DeletedAt = NULL; UPDATE Photo SET DeletedAt = NULL");
+    await pc.Sync(); await phone.Sync();
+    Check(Binned(phone, "SELECT DeletedAt FROM JournalEntry WHERE substr(EntryDate, 1, 10) = '2026-12-01'") is null && Binned(phone, "SELECT DeletedAt FROM Photo") is null
+          && Photos(phone, "2026-12-01") == 2 && phone.FileBytes("media/photos/erdre.jpg")?.SequenceEqual(picture) == true,
+        "restaures sur le PC -> de retour sur le telephone, avec les photos de l'entree et le fichier");
+    Check((await pc.Sync()).NothingToDo && (await phone.Sync()).NothingToDo, "plus rien a echanger");
+
+    // ---- Edit vs bin, both orders: the edit wins (as it beats a delete), nothing is lost.
+    phone.Sql("UPDATE JournalEntry SET DeletedAt = '2026-12-03T11:00:00' WHERE substr(EntryDate, 1, 10) = '2026-12-02'");
+    pc.RewriteDay("2026-12-02", "Cuisine : taboule et houmous.");
+    await pc.Sync(); r = await phone.Sync(); await pc.Sync();
+    Check(phone.Day("2026-12-02").SequenceEqual(["Cuisine : taboule et houmous."]) && Binned(phone, "SELECT DeletedAt FROM JournalEntry WHERE substr(EntryDate, 1, 10) = '2026-12-02'") is null
+          && Binned(pc, "SELECT DeletedAt FROM JournalEntry WHERE substr(EntryDate, 1, 10) = '2026-12-02'") is null && r.Conflicts >= 1,
+        "modifiee sur le PC pendant que le telephone la mettait a la corbeille (le PC d'abord) : la modification gagne, l'entree reste");
+    pc.Sql("UPDATE JournalEntry SET DeletedAt = '2026-12-03T11:30:00' WHERE substr(EntryDate, 1, 10) = '2026-12-02'");
+    phone.RewriteDay("2026-12-02", "Cuisine : taboule, houmous, falafels.");
+    await pc.Sync(); await phone.Sync(); await pc.Sync();
+    Check(pc.Day("2026-12-02").SequenceEqual(["Cuisine : taboule, houmous, falafels."]) && Binned(pc, "SELECT DeletedAt FROM JournalEntry WHERE substr(EntryDate, 1, 10) = '2026-12-02'") is null
+          && Binned(phone, "SELECT DeletedAt FROM JournalEntry WHERE substr(EntryDate, 1, 10) = '2026-12-02'") is null,
+        "dans l'autre ordre (la corbeille d'abord) : la modification gagne aussi");
+    Check(pc.SetAside().Count == 0 && phone.SetAside().Count == 0 && (await pc.Sync()).NothingToDo && (await phone.Sync()).NothingToDo,
+        "rien n'est mis de cote, plus rien a echanger");
+
+    // ---- An app from before the bin: sees a binned item as any other; its edit does not take it out of the bin.
+    pc.Sql("UPDATE JournalEntry SET DeletedAt = '2026-12-03T12:00:00' WHERE substr(EntryDate, 1, 10) = '2026-12-02'");
+    await pc.Sync(); await old.Sync();
+    Check(old.Day("2026-12-02").Count == 1, "(une ancienne version montre encore l'element : elle ne connait pas la corbeille)");
+    old.RewriteDay("2026-12-02", "Edite par l'ancienne version.");
+    await old.Sync(); await pc.Sync(); await phone.Sync();
+    Check(pc.Day("2026-12-02").SequenceEqual(["Edite par l'ancienne version."]) && Binned(pc, "SELECT DeletedAt FROM JournalEntry WHERE substr(EntryDate, 1, 10) = '2026-12-02'") == "2026-12-03T12:00:00"
+          && Binned(phone, "SELECT DeletedAt FROM JournalEntry WHERE substr(EntryDate, 1, 10) = '2026-12-02'") == "2026-12-03T12:00:00",
+        "sa modification arrive, l'element reste dans la corbeille (la colonne qu'elle ignore n'est pas effacee)");
+
+    // ---- 30 days later the phone removes it for good (AkashicBin.Purge: children, then the row): gone everywhere.
+    phone.Sql("UPDATE JournalEntry SET DeletedAt = '2026-11-01T09:00:00' WHERE substr(EntryDate, 1, 10) = '2026-12-01'");
+    await phone.Sync(); await pc.Sync();
+    phone.Sql("DELETE FROM JournalPhoto WHERE EntryId IN (SELECT Id FROM JournalEntry WHERE DeletedAt < '2026-11-03T09:00:00');" +
+              "DELETE FROM JournalEntry WHERE DeletedAt < '2026-11-03T09:00:00'");
+    r = await phone.Sync();
+    await pc.Sync(); await tablet.Sync(); await old.Sync();
+    Check(r.PushedDeletes == 3, $"le retrait definitif envoie l'entree et ses 2 photos comme des suppressions [{r}]");
+    Check(pc.Day("2026-12-01").Count == 0 && Photos(pc, "2026-12-01") == 0 && pc.Long("SELECT COUNT(*) FROM JournalPhoto") == 0
+          && tablet.Day("2026-12-01").Count == 0 && tablet.Long("SELECT COUNT(*) FROM JournalPhoto") == 0 && old.Day("2026-12-01").Count == 0,
+        "apres 30 jours : partie de partout, avec ses photos");
+    Check(pc.Day("2026-12-02").Count == 1 && pc.SetAside().Count == 0 && (await pc.Sync()).NothingToDo && (await phone.Sync()).NothingToDo,
+        "le reste ne bouge pas, plus rien a echanger");
+});
+
 await Scenario("7. Usage melange (30 tirages aleatoires)", async lab =>
 {
     var bad = 0;
@@ -924,6 +1017,95 @@ await Scenario("Reservations par mail : le hub ajoute l'evenement et le billet, 
             "l'appareil a l'evenement (Voyage, 5 decembre 8h12) et le billet relie a lui");
     }
     finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); try { File.Delete(db); } catch (IOException) { } }
+});
+
+await Scenario("21. Avis de synchro : les deux appareils savent (conflit, element garde, envoi en attente)", async lab =>
+{
+    var (pc, phone) = await lab.SeededPair("Houmous", "Taboule", "Falafels");
+    SyncTable[] withNotices = [.. Lab.Tables, new("SyncNotice", "SyncNotice")];
+    foreach (var d in new[] { pc, phone }) { d.Sql(SyncNotices.CreateSql); d.UseCatalogue(withNotices); }
+    async Task<SyncReport> SyncAndPublish(Device d)
+    {
+        var r = await d.Sync();
+        if (SyncNotices.Publish(d.DbPath, d.Name, r.Revived) > 0) await d.Sync();
+        return r;
+    }
+
+    // Edit beats delete: deleted on the PC, edited on the phone.
+    pc.DeleteByTitle("Taboule");
+    phone.Edit("Taboule", notes: "menthe fraiche");
+    await pc.Sync();
+    var r = await SyncAndPublish(phone);
+    Check(r.Revived.Count == 1 && !r.Revived[0].DeletedHere && r.Revived[0].Label == "Taboule" && r.Revived[0].Device == pc.Name,
+        "le telephone sait que sa recette modifiee a ete gardee malgre la suppression du PC");
+    await pc.Sync();
+    var onPc = SyncNotices.List(pc.DbPath).SingleOrDefault(n => n.Kind == "revived");
+    Check(pc.Get("Taboule")?.Notes == "menthe fraiche" && onPc is not null, "le PC recupere la recette ET l'avis");
+    var names = new Dictionary<string, string> { [phone.Name] = "Téléphone" };
+    Check(onPc is not null && SyncNotices.RevivedLine(onPc, d => SyncNotices.DeviceName(d, pc.Name, "ce PC", names))
+            == "Recette « Taboule » supprimée sur ce PC mais modifiée sur Téléphone : gardée.",
+        "la phrase dit qui a supprime et qui a modifie");
+
+    // A conflict on one field: the phone keeps its text, the PC (whose version lost) is told too.
+    pc.Edit("Houmous", notes: "citron");
+    phone.Edit("Houmous", notes: "cumin");
+    await pc.Sync();
+    await SyncAndPublish(phone);
+    await pc.Sync();
+    var conflict = SyncNotices.List(pc.DbPath).SingleOrDefault(n => n.Kind == "conflict");
+    Check(conflict is { KeptValue: "cumin", LostValue: "citron" } && conflict.KeptDevice == phone.Name && conflict.LostDevice == pc.Name,
+        "le PC liste le conflit : gardee (telephone) et mise de cote (ce PC), cote a cote");
+    Check(SyncEngine.Conflicts(phone.DbPath).Count == 0, "plus rien dans sync_conflict : tout est passe dans les avis");
+
+    // « Utiliser celle-ci » on the PC: a normal edit that reaches the phone; the notice swaps.
+    Check(conflict is not null && SyncNotices.CanUse(conflict) && SyncNotices.Use(pc.DbPath, conflict, pc.Name), "« Utiliser celle-ci » sur le PC");
+    Check(SyncEngine.PendingCount(pc.DbPath, withNotices) == 2, "2 changements a envoyer (la recette et l'avis)");
+    await pc.Sync(); await phone.Sync();
+    Check(phone.Get("Houmous")?.Notes == "citron" && pc.Get("Houmous")?.Notes == "citron", "la version choisie arrive sur le telephone");
+    Check(SyncNotices.List(phone.DbPath).Single(n => n.Kind == "conflict") is { KeptValue: "citron", LostValue: "cumin" } c2 && c2.KeptDevice == pc.Name && c2.LostDevice == phone.Name, "l'avis montre les versions inversees partout, chacune sous son appareil");
+    Check(SyncEngine.PendingCount(pc.DbPath, withNotices) == 0, "plus rien a envoyer");
+
+    // « Lu, effacer » on one device clears it on the other.
+    SyncNotices.Dismiss(phone.DbPath, SyncNotices.List(phone.DbPath).Single(n => n.Kind == "revived").Id);
+    await phone.Sync(); await pc.Sync();
+    Check(SyncNotices.List(pc.DbPath).All(n => n.Kind != "revived"), "« Lu, effacer » sur le telephone efface l'avis du PC");
+
+    // Back after a long time: the push waits when changes met changes made elsewhere.
+    pc.Edit("Falafels", notes: "pois chiches trempes");
+    phone.Edit("Falafels", notes: "feves");
+    await pc.Sync();
+    phone.Engine.ConfirmPush = rep => rep.Conflicts == 0;
+    var held = await phone.Sync();
+    phone.Engine.ConfirmPush = null;
+    Check(held.PushHeld && held.Pushed == 0 && held.Conflicts == 1, "l'envoi attend : 1 changement touche un element modifie depuis, rien n'est parti");
+    Check(SyncEngine.PendingCount(phone.DbPath, withNotices) >= 1 && pc.Get("Falafels")?.Notes == "pois chiches trempes", "le PC n'a rien recu, le telephone compte ce qui attend");
+    await SyncAndPublish(phone); await pc.Sync();
+    Check(pc.Get("Falafels")?.Notes == "feves", "« Envoyer quand meme » : la version du telephone part");
+
+    // Device names from the hub, and a rename.
+    Check(await pc.Hub.RenameDeviceAsync("Bureau"), "le PC se renomme sur le hub");
+    var known = await phone.Hub.DeviceNamesAsync();
+    Check(known.TryGetValue(pc.Name, out var pcName) && pcName == "Bureau", "le telephone connait le nom du PC");
+
+    // A row refused here, said in plain words.
+    var failure = new SyncFailure(1, "ProjectTask", "t1", """{"ProjectId":"gone","Text":"Appeler le menuisier"}""", pc.Name, "SQLite Error 19: 'FOREIGN KEY constraint failed'.", "2026-12-03 10:00:00");
+    phone.Sql("INSERT INTO sync_map(entity_type, sync_id, local_id, rev, deleted) VALUES ('PersonalProject', 'gone', NULL, 3, 1)");
+    var said = SyncNotices.Describe(phone.DbPath, failure);
+    Check(said == "Tâche de projet « Appeler le menuisier » : le changement venu d'un autre appareil n'a pas pu être appliqué ici, car l'élément auquel il se rattache (projet personnel) a été supprimé ici.",
+        $"ligne refusee en mots simples [{said}]");
+});
+
+await Scenario("22. Meme seconde, deux choses differentes : jamais fusionnees", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    // The lab gives every recipe the same CreatedAt: two devices not linked yet, each with its own recipe.
+    pc.Add("Gaspacho"); pc.Add("Houmous");
+    phone.Add("Veloute de potimarron"); phone.Add("Houmous");
+    await pc.Sync(); var r = await phone.Sync(); await pc.Sync();
+    Check(r.Adopted == 1, $"seul « Houmous » (meme titre) est reconnu comme le meme [{r}]");
+    Check(pc.Count() == 3 && phone.Count() == 3 && lab.HubRows() == 3, "3 recettes partout : le gaspacho et le veloute restent deux recettes");
+    Check(pc.Get("Veloute de potimarron") is not null && phone.Get("Gaspacho") is not null, "chacun a recu la recette de l'autre");
 });
 
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");

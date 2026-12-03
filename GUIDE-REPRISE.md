@@ -218,9 +218,13 @@ Seulement si tu veux une nouvelle version, ou si l'APK est introuvable.
    `android\local.properties`).
 2. **Remettre la clé de signature AVANT le premier build** : copier `Mon Drive\Akashic\cle-signature\debug.keystore`
    vers `C:\Users\<toi>\.android\debug.keystore`. Sinon Android Studio en crée une nouvelle sans prévenir (§2).
-3. À la racine du dépôt : `.\build-mobile.ps1 -SkipData`. L'APK arrive dans `D:\workspace\akashic-mobile\` et sur
-   Drive. (Sans `-SkipData`, le script refait aussi l'ancien paquet des données du PC : il s'arrête si l'appli PC
-   tourne, et il dépose sur Drive `akashic-data-latest.zip`, à ne pas importer sur un téléphone relié au serveur.)
+3. À la racine du dépôt : `.\build-mobile.ps1` (ou double-clic sur `build-mobile.cmd`). L'APK arrive dans
+   `D:\workspace\akashic-mobile\` et sur Drive ; le script finit en disant quoi toucher sur le téléphone (App Google
+   Drive → dossier Akashic → `akashic-records.apk` → Installer). Pas besoin de régler `JAVA_HOME` : il prend le Java
+   fourni avec Android Studio. `.\build-mobile.ps1 -DryRun` dit ce qu'il ferait (Java trouvé, dossier Drive) sans rien
+   construire. (L'ancien paquet des données du PC ne se fait plus qu'avec `-WithData` : il s'arrête si l'appli PC
+   tourne, et dépose sur Drive `akashic-data-latest.zip`, à ne jamais importer sur un téléphone relié au serveur.
+   L'ancienne option `-SkipData` est encore acceptée, elle ne change plus rien.)
 
 Le script refuse de construire si ta branche `dev` n'est pas à jour avec GitHub : c'est voulu (une version construite
 sur un code incomplet effacerait des fonctions du téléphone).
@@ -258,11 +262,15 @@ Pour chacun : à quoi il sert, où il est, ce qui le menace, et comment réparer
   (7 jours gardés), de tous les fichiers du catalogue, des coffres chiffrés (`cache/`), des réglages du serveur
   (`reglages/`, sans le mot de passe de la boite mail) et de `~/fichiers`. Résumé lisible depuis n'importe quel
   ordinateur : `akashic-sauvegarde/DERNIERE-SAUVEGARDE.txt`.
-- **Menaces** : débranché (la sauvegarde ne se fait pas, sans casser ni prévenir : §7, risque 15), usé (un endroit
+- **Menaces** : débranché (la sauvegarde ne se fait pas ; après 2 jours sans copie, le PC et le téléphone préviennent : §7, risque 15), usé (un endroit
   illisible trouvé le 2 décembre 2026 : §7, risque 16), branché sur Windows puis arraché (devient en
   lecture seule pour Linux : le rebrancher sur Windows, l'éjecter proprement), plein, **même lieu que le serveur**
   (incendie, vol, surtension : les deux disparaissent ensemble ; §7 risque 3).
-- **Vérifier** : écran Serveur des applis, ou `systemctl status akashic-backup.service`.
+- **Vérifier** : écran Serveur des applis (« Dernière sauvegarde : hier à 03:31 »), sur le serveur
+  `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub status`, ou `systemctl status akashic-backup.service`.
+- **Alerte** : plus de 2 jours sans bonne copie (ou jamais), l'écran Serveur affiche un avertissement, et une fois
+  par jour le PC (petite carte en bas à droite, comme les rappels du calendrier) et le téléphone (notification
+  « Serveur ») disent « La sauvegarde du serveur n'a pas eu lieu depuis N jours (disque débranché ?) ».
 
 ### 4.3 Tailscale (le tunnel privé)
 - **Quoi** : un réseau privé chiffré entre tes appareils. Le serveur y a l'adresse fixe `<IP-TAILSCALE>` ; l'expiration
@@ -343,13 +351,14 @@ fichiers attendus est dans `src/AkashicRecords.App/Sync/ComfyUi.cs` ; cette fen�
 
 | Symptôme | Cause probable | Quoi faire |
 |---|---|---|
+| Tu ne sais pas d'où vient le problème | — | **Sur le serveur, une commande dit tout** : `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub status` (service, versions, place, dernière sauvegarde, boite mail, yt-dlp, appareils et leur dernière visite). Les lignes « ATTENTION » ou « NE REPOND PAS » disent où regarder. |
 | Une appli dit qu'elle ne joint pas le serveur | Serveur éteint, mauvais réseau, Tailscale déconnecté | Navigateur : `http://<serveur>:5199/health`. Rien ? Le mini-PC est-il allumé, sur le réseau ? Tailscale connecté sur l'appareil ? |
 | Les changements n'arrivent pas d'un appareil à l'autre | Une erreur précise est affichée | **Lire la ligne dans Réglages → Synchronisation** : elle donne la vraie cause (frein anti-suppression, fichier illisible…). Ne pas deviner. |
 | « …ont disparu… rien envoyé au serveur » | Frein de sécurité : la synchro refuse d'effacer presque tout d'un coup | Voulu ? (ex. tout effacer d'une liste.) Sinon c'est qu'il protège tes données : ne rien forcer, regarder ce qui a disparu. |
 | Rien n'arrive dans le calendrier depuis les mails | Boite pas configurée ou mot de passe refusé | Serveur : `sudo cat /var/lib/akashic-hub/mail-state.json` → `LastProblem`. Mot de passe : §4.9. |
 | Les téléchargements de musique échouent | yt-dlp trop vieux | §4.6. |
 | Pas d'aperçu pour les photos iPhone | Paquet HEIC manquant | §4.7. |
-| La sauvegarde de nuit ne se fait plus | Disque débranché, plein ou en lecture seule | Écran Serveur ; `systemctl status akashic-backup.service` ; §4.2. |
+| La sauvegarde de nuit ne se fait plus (alerte « … n'a pas eu lieu depuis N jours ») | Disque débranché, plein ou en lecture seule | Écran Serveur ; `… AkashicRecords.Hub status` ; `systemctl status akashic-backup.service` ; §4.2. |
 | La mise à jour de l'appli téléphone refuse de s'installer | APK signé avec une autre clé | Retrouver la bonne clé (§2). Sinon désinstaller puis installer (les données synchronisées reviennent). |
 | `dotnet build` : erreur MSB3027 (fichier verrouillé) | L'appli PC tourne | La quitter (clic droit sur l'icône près de l'horloge → « Exit »), relancer le build. |
 | Build Android : « Unable to establish loopback connection » | Bizarrerie Java/Windows | Toujours passer par `build-mobile.ps1`, qui contourne. |
@@ -362,6 +371,7 @@ fichiers attendus est dans `src/AkashicRecords.App/Sync/ComfyUi.cs` ; cette fen�
 journalctl -u akashic-hub -f                       # le journal du service, en direct
 sudo ls /var/lib/akashic-hub/logs/                 # une ligne par requête, 30 jours (heures UTC)
 systemctl list-timers 'akashic-*'                  # les tâches automatiques et leur prochain passage
+sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub status     # l'état de tout, en une fois
 sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub config     # les réglages réellement pris en compte
 ```
 
@@ -375,6 +385,27 @@ elles marchent, avec les précisions ajoutées ci-dessous.
 
 1. Nouvelle machine sous **Ubuntu Server 24.04**, connectée au réseau, SSH activé.
 2. Sur le PC : `.\build-hub.ps1`, copier `linux-x64` sur la machine, `sudo bash install.sh`.
+3. à 9. **Avec le script** (dans le même dossier `linux-x64`), STOCKAGE branché sur la machine :
+   ```
+   sudo bash restore.sh STOCKAGE --dry-run     # d'abord : ce qu'il ferait, sans rien changer
+   sudo bash restore.sh STOCKAGE               # puis pour de vrai
+   ```
+   Il monte le disque **en lecture seule** (il n'écrit jamais dessus), arrête le service, remet la base la plus récente,
+   les fichiers, les coffres chiffrés, l'état de la boite mail et `hub.local.json` (l'ancien gardé en
+   `hub.local.json.avant-restauration`), rend le tout à l'utilisateur `akashic`, redémarre le service et compare son
+   `head_seq` à celui de la base remise. Un fichier que le disque ne relit plus est sauté et listé à la fin, la copie
+   continue. Le résumé est gardé dans `/var/lib/akashic-hub/restauration-AAAA-MM-JJ.txt`.
+   - Disque déjà monté ailleurs, ou copie de `akashic-sauvegarde` sur un autre disque : donner le dossier à la place
+     de l'étiquette (`sudo bash restore.sh /mnt/s`).
+   - Il **refuse** si le dossier de données contient déjà des données (des fichiers, ou un journal non vide) : c'est
+     voulu, pour ne jamais écraser un serveur vivant par erreur. Si c'est bien celui-là qu'il faut remplacer : `--force`.
+   - Fin : « head_seq … = base remise : OK » ; code de sortie 0 = tout est revenu, 3 = des fichiers illisibles
+     (listés, voir plus bas), 1 = le service ne répond pas ou le `head_seq` diffère.
+   - Le script a été essayé sur des dossiers jetables (faux disque avec un fichier rendu illisible, faux `systemctl`
+     qui lance un vrai hub), pas encore sur une vraie machine vierge.
+
+   **Si le script ne marche pas**, les mêmes étapes à la main :
+
 3. Arrêter le service : `sudo systemctl stop akashic-hub`
 4. Brancher STOCKAGE et le monter : `sudo mkdir -p /mnt/s && sudo mount -t ntfs3 LABEL=STOCKAGE /mnt/s`
 5. Remettre la base la plus récente (sans ses fichiers temporaires) :
@@ -473,7 +504,7 @@ Tailscale.
 | 12 | **Bibliothèques Android vieillissantes** (Kotlin 1.9, cible Android 14). Pas de souci en installation manuelle, mais un futur Android pourrait râler. | Faible | Mise à niveau groupée un jour, pas urgent. |
 | 13 | ~~`uninstall.sh` laisse la sauvegarde de nuit pointer vers un script effacé~~ **Corrigé le 2 décembre 2026** : il arrête aussi la sauvegarde de nuit (les copies sur le disque restent) ; après une réinstallation, `sudo bash setup-backup.sh` dans le dossier copié (`~/hub-AAAA-MM-JJ`). | — | — |
 | 14 | **Les relevés de banque** dépendent de leur mise en page. | Faible | Rien à faire avant que ça casse ; l'appli prévient. |
-| 15 | **Un disque débranché ne prévient personne.** Après la coupure de courant du 1er décembre 2026, STOCKAGE n'était plus branché : la nuit suivante n'a rien copié, et seul l'écran Serveur le montrait. | Moyenne | Une alerte visible sur le PC et le téléphone quand la dernière bonne sauvegarde a plus de 2 jours. |
+| 15 | ~~Un disque débranché ne prévient personne.~~ **Corrigé le 3 décembre 2026** (branche `r2/server`) : après 2 jours sans bonne copie (ou jamais), l'écran Serveur affiche un avertissement et le PC et le téléphone le disent une fois par jour (§4.2). Actif quand le hub, le PC et le téléphone ont la nouvelle version (un ancien hub : pas de notification, l'écran Serveur avertit quand même). *Avant :* après la coupure de courant du 1er décembre 2026, STOCKAGE n'était plus branché : la nuit suivante n'a rien copié, et seul l'écran Serveur le montrait. | — | — |
 | 16 | **STOCKAGE s'use** (vu le 2 décembre 2026 : « Medium Error » sur un fichier de musique). Son bilan de santé (`sudo smartctl -H -A -d sat /dev/sdb`, outil installé ce jour-là) : verdict « PASSED » mais **144 endroits déjà remplacés et 192 illisibles en attente** (un disque sain : 0 et 0). La copie de nuit ne relit jamais ce qu'elle a déjà copié, donc un fichier abîmé sur le disque passe inaperçu. Le disque porte aussi tes films et fichiers. | Haute | Le fichier abîmé a été recopié (il se relit juste). **Remplacer le disque de sauvegarde** ; d'ici là, mettre ailleurs tout fichier personnel qui n'existe que sur STOCKAGE, et relire le bilan de temps en temps (les deux nombres ne doivent pas monter). |
 
 ---
@@ -489,8 +520,10 @@ Tailscale.
 | Appareils connus / en couper un | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub devices` / `… revoke <id>` |
 | Code d'appairage | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub pair` |
 | Boite des réservations | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub mail` |
-| Dernière sauvegarde | `systemctl status akashic-backup.service` |
+| Tout l'état d'un coup (service, place, sauvegarde, boite mail, appareils) | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub status` |
+| Dernière sauvegarde | `systemctl status akashic-backup.service` (ou la ligne « Sauvegarde » de `status`) |
 | Lancer une sauvegarde tout de suite | `sudo systemctl start akashic-backup.service` |
+| Remettre le serveur depuis le disque (§6) | `sudo bash restore.sh STOCKAGE --dry-run`, puis sans `--dry-run` |
 | Tailscale | `tailscale status` / `sudo tailscale up` |
 | Mettre à jour Ubuntu | `sudo apt update && sudo apt upgrade` |
 
@@ -499,7 +532,7 @@ Tailscale.
 | Pour | Commande |
 |---|---|
 | Construire l'appli PC | `& "C:\Program Files\dotnet\dotnet.exe" build AkashicRecords.sln` |
-| Construire l'appli téléphone | `.\build-mobile.ps1 -SkipData` |
+| Construire l'appli téléphone | `.\build-mobile.ps1` (`-DryRun` : voir sans rien faire ; `-WithData` : aussi l'ancien paquet des données) |
 | Construire le serveur | `.\build-hub.ps1` |
 | Préparer le modèle d'agrandissement | `.\build-compute-seed.ps1` |
 | Récupérer le dernier code | `git pull` |

@@ -102,6 +102,7 @@ public partial class ReferencesView : UserControl
                 Width = 180, Margin = new Thickness(4, 0, 0, 4), Style = (Style)FindResource("DarkTextBoxStyle"),
                 Text = _naming > 0 ? _boards.FirstOrDefault(b => b.Id == _naming)?.Title ?? "" : "",
             };
+            TextHint.SetText(input, "Nom du tableau");
             input.KeyDown += (_, e) =>
             {
                 if (e.Key == Key.Enter) CommitName(input.Text);
@@ -489,10 +490,7 @@ public partial class ReferencesView : UserControl
     private void ViewerDelete_OnClick(object sender, RoutedEventArgs e)
     {
         if (_viewing is not { } img) return;
-        if (!ConfirmDelete.Ask("Supprimer cette image ?")) return;
-        _imageRepository.Delete(img.Id);
-        _observationRepository.DeleteByOwner(Observation.RefImageOwner, img.Id);
-        MediaStorage.DeleteFile(img.ImagePath);
+        if (!ConfirmDelete.ToBin("Supprimer cette image ?", "RefImage", img.Id)) return;
         Viewer.Visibility = Visibility.Collapsed;
         _viewing = null;
         Refresh();

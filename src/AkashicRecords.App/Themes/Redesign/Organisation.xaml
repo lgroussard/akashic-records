@@ -117,10 +117,16 @@
                     <TextBlock x:Name="Title" Text="{Binding Title}" FontFamily="{DynamicResource Rd.Font.Display}" FontWeight="Bold"
                                FontSize="15" Foreground="{DynamicResource Rd.InkSoft}" TextWrapping="Wrap"/>
                 </DockPanel>
+                <!-- The deadline, as the phone: « Échéance : 20 décembre 2026 », in the warning colour once passed. -->
+                <TextBlock x:Name="Deadline" Text="{Binding DeadlineText}" Visibility="{Binding DeadlineVisibility}"
+                           Style="{StaticResource Rd.Org.Caps}" Margin="0,4,0,0" TextWrapping="Wrap"/>
                 <ProgressBar x:Name="Bar" Value="{Binding ProgressPercent}" Style="{StaticResource Rd.Org.ThinProgress}" Margin="0,8,0,0"/>
             </StackPanel>
         </Border>
         <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsOverdue}" Value="True">
+                <Setter TargetName="Deadline" Property="Foreground" Value="{DynamicResource Rd.Org.Danger}"/>
+            </DataTrigger>
             <DataTrigger Binding="{Binding StatusLabel}" Value="Actif">
                 <Setter TargetName="Status" Property="Visibility" Value="Collapsed"/>
             </DataTrigger>

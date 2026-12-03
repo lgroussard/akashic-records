@@ -103,6 +103,8 @@ class MainActivity : ComponentActivity() {
         if (ProfileSlot.active) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val db = AkashicDatabase.get(applicationContext)
         val config = ConfigStore(applicationContext)
+        // What has been in the Akashic bin for 30 days goes for good (the slot's bin, in a slot); the deletes travel.
+        lifecycleScope.launch { runCatching { com.akashicrecords.data.AkashicBin.purgeExpired(applicationContext, db) } }
         Reminders.schedule(applicationContext)
         // Sync with the hub, when this phone is paired (settings): steady background pace from here on.
         // (Never from a profile slot: SyncService treats this process as not paired.)
@@ -229,6 +231,7 @@ data class Launch(val section: String, val tab: String?, val date: LocalDate?, v
         const val EXTRA_ITEM = "akashic.item" // a poem or recipe id, opened directly
         const val PLAYER = "Player" // section value opening the full player (music notification)
         const val TICKETS = "Billets" // section value opening the tickets on today's (shortcut)
+        const val SERVER = "Serveur" // section value opening the Serveur screen (backup warning notification)
 
         fun from(intent: Intent?): Launch? {
             val section = intent?.getStringExtra(Reminders.EXTRA_SECTION) ?: return null
@@ -293,6 +296,8 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     var showUpscale by remember { mutableStateOf(false) }
     var showServer by remember { mutableStateOf(false) }
     var showTrash by remember { mutableStateOf(false) }
+    var showBin by remember { mutableStateOf(false) }
+    var showSync by remember { mutableStateOf(false) } // the sync screen, from the bar's sync line
     // The full player (from the mini-player, or a link to the old Queue / Similar tabs); null = closed.
     var fullPlayer by remember { mutableStateOf<Boolean?>(null) }
     var miniCollapsed by remember { mutableStateOf(config.miniPlayerCollapsed()) }
@@ -323,6 +328,11 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         if (l.section == Launch.TICKETS) {
             ticketFocus = l.item
             ticketsHub = true
+            return
+        }
+        // The backup warning: the Serveur screen, over whatever screen was open.
+        if (l.section == Launch.SERVER) {
+            showServer = true
             return
         }
         // The music notification: the full player on « À suivre », over whatever screen was open.
@@ -389,21 +399,37 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         }
     }
 
+    // The keyboard's real height on screen (isImeVisible stays true on some phones once it has been opened).
+    val keyboardOpen = rememberKeyboardOpen()
+    val landscape = isLandscape()
+    // The bottom bar steps aside while typing and while a book is open: the page gets the height. Sideways, the
+    // reader also folds the mini-player away (a few lines are all the height there is).
+    val showNav = !keyboardOpen && !AppChrome.reading
+    val showMini = !(AppChrome.reading && landscape)
+    // New look: the bar in the colours of the page on screen (its own when a sub-page says so); Classique: navy.
+    val barStyles = if (com.akashicrecords.style.isNewLook()) AppChrome.barStyles ?: sectionBarStyles(section) else null
+    val barSet = barStyles?.let { com.akashicrecords.style.rememberSectionStyle(it) }
+
     Scaffold(
         containerColor = Palette.AppBg,
         contentWindowInsets = WindowInsets.systemBars,
         bottomBar = {
             Column {
+                // « Supprimé · Annuler » after a delete: docked here, never over the page; not in Lecture (nothing is
+                // deleted there, and the page being read gets the whole screen).
+                if (section != "Lecture") com.akashicrecords.corbeille.BinUndoBar(db) { dataVersion++ }
                 // Musique switched off: no mini-player either (its tap would open a hidden section).
                 // Folded (⌄), it is a slim strip docked here: nothing floats over the page being read.
-                if (Modules.isEnabled(disabled, "Musique")) {
+                if (Modules.isEnabled(disabled, "Musique") && showMini) {
                     if (miniCollapsed) {
                         com.akashicrecords.music.MiniStrip(player) { miniCollapsed = false; config.saveMiniPlayerCollapsed(false) }
                     } else {
                         MiniPlayer(player, db, onCollapse = { miniCollapsed = true; config.saveMiniPlayerCollapsed(true) }) { fullPlayer = false }
                     }
                 }
-                NavigationBar(containerColor = Palette.Surface1, tonalElevation = 0.dp) {
+                // The sync in one small line, docked here (never over the page); hidden when not paired, and with the bar.
+                if (showNav) com.akashicrecords.sync.SyncLineBar(barSet) { showSync = true }
+                if (showNav) NavigationBar(containerColor = barSet?.let(::navBarColor) ?: Palette.Surface1, tonalElevation = 0.dp) {
                     navItems.forEach { item ->
                         NavigationBarItem(
                             selected = section == item.section,
@@ -413,7 +439,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                                 else Icon(item.icon!!, contentDescription = item.label)
                             },
                             label = { Text(item.label, fontSize = 12.sp, maxLines = 1) },
-                            colors = navColors(),
+                            colors = navColors(barSet),
                         )
                     }
                     NavigationBarItem(
@@ -421,7 +447,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                         onClick = { showMore = true },
                         icon = { Icon(Icons.Filled.Menu, contentDescription = "Plus") },
                         label = { Text(if (section in moreItems) SECTION_LABELS[section] ?: section else "Plus", fontSize = 12.sp, maxLines = 1) },
-                        colors = navColors(),
+                        colors = navColors(barSet),
                     )
                 }
                 // A profile slot: a tiny dot in the bar's corner, nothing else.
@@ -438,8 +464,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         // and the music reload themselves; reading and games keep their place). Not while the keyboard is open:
         // what is being typed is never thrown away, the reload waits until it closes.
         val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
-        // The keyboard's real height on screen (isImeVisible stays true on some phones once it has been opened).
-        val typing = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+        val typing = keyboardOpen
         var shownSync by remember { mutableStateOf(synced) }
         LaunchedEffect(synced, typing) { if (!typing) shownSync = synced }
         val syncKey = if (section in setOf("Organisation", "Calendrier", "Collections", "Archives")) shownSync else 0
@@ -486,6 +511,8 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                 // The phone's own trash: normal mode only (a profile slot reads nothing of the phone's gallery).
                 if (!com.akashicrecords.slot.ProfileSlot.active)
                     MoreRow("Corbeille du téléphone", "Photos et vidéos supprimées : restaurer, relier aux Archives") { showMore = false; showTrash = true }
+                // The Akashic bin (deleted entries, notes, photos...): in a profile slot too, it then shows the slot's own bin.
+                MoreRow("Corbeille Akashic", "Ce que tu as supprimé : 30 jours pour le restaurer") { showMore = false; showBin = true }
                 MoreRow("Réglages", "Modules, widgets, import des données du PC") { showMore = false; showSettings = true }
             }
         }
@@ -493,7 +520,12 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
 
     if (showUpscale) com.akashicrecords.sync.UpscaleScreen(onClose = { showUpscale = false })
     if (showServer) com.akashicrecords.sync.ServerScreen(onClose = { showServer = false })
+    if (showSync) com.akashicrecords.sync.SyncScreen(onClose = { showSync = false })
     if (showTrash && !com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.archives.PhoneTrashScreen(onClose = { showTrash = false })
+    if (showBin) {
+        var changed by remember { mutableStateOf(false) }
+        com.akashicrecords.corbeille.AkashicBinScreen(db, onClose = { showBin = false; if (changed) dataVersion++ }, onChanged = { changed = true })
+    }
 
     if (showSettings) {
         SettingsDialog(
@@ -507,14 +539,35 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     }
 }
 
+// Classique (set = null): the navy bar as always. New look: the page's bar colour, its ink, the open item on a chip.
 @Composable
-private fun navColors() = NavigationBarItemDefaults.colors(
+private fun navColors(set: com.akashicrecords.style.SectionStyle? = null) = if (set == null) NavigationBarItemDefaults.colors(
     selectedIconColor = Palette.Text,
     selectedTextColor = Palette.Text,
     indicatorColor = Palette.AccentSoft,
     unselectedIconColor = Palette.TextMuted,
     unselectedTextColor = Palette.TextMuted,
+) else NavigationBarItemDefaults.colors(
+    selectedIconColor = set.chipInk,
+    selectedTextColor = set.ink,
+    indicatorColor = set.chip,
+    unselectedIconColor = set.inkMuted,
+    unselectedTextColor = set.inkMuted,
 )
+
+/** The colours the bottom bar wears in the new look for [section] (sub-pages with their own say so: TintBottomBar). */
+private fun sectionBarStyles(section: String): com.akashicrecords.style.SectionStyles? = when (section) {
+    "Journaux" -> com.akashicrecords.style.JournalStyles
+    "Art" -> com.akashicrecords.style.PoetryStyles
+    "Musique" -> com.akashicrecords.style.MusicStyles
+    "Calendrier" -> com.akashicrecords.style.CalendarStyles
+    "Collections" -> com.akashicrecords.style.CollectionsStyles
+    "Lecture" -> com.akashicrecords.style.LectureStyles
+    "Archives" -> com.akashicrecords.style.PhotosStyles
+    "Organisation" -> com.akashicrecords.style.OrganisationStyles
+    // Jeux: its menu keeps the frame's navy; the crossword itself tints the bar (TintBottomBar).
+    else -> null
+}
 
 @Composable
 private fun MoreRow(title: String, subtitle: String, onClick: () -> Unit) {
@@ -608,15 +661,20 @@ private val COLLECTION_CATEGORIES = listOf(
 private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
     val restored = remember { config.load().collectionsActiveCategory }
     val disabled = remember { config.disabledModules() }
+    // The categories by ordinal, then « À voir » (the watchlist, -1) as on the PC's last tab.
+    val watch = com.akashicrecords.collections.WATCHLIST_TAB
+    fun keyOf(ord: Int) = if (ord == watch) "Watchlist" else Modules.COLLECTION_KEYS.getOrNull(ord)
+    fun ordOf(key: String) = if (key == "Watchlist") watch else Modules.COLLECTION_KEYS.indexOf(key).coerceAtLeast(0)
     var cat by remember {
-        val saved = restored?.toIntOrNull()?.let { Modules.COLLECTION_KEYS.getOrNull(it) }
-        mutableStateOf(Modules.COLLECTION_KEYS.indexOf(Modules.pickTab(disabled, "Collections", saved, "Film")).coerceAtLeast(0))
+        val saved = restored?.toIntOrNull()?.let(::keyOf)
+        mutableStateOf(ordOf(Modules.pickTab(disabled, "Collections", saved, "Film")))
     }
+    val shown = (COLLECTION_CATEGORIES + ("À voir" to watch)).filter { (_, ord) -> Modules.isEnabled(disabled, "Collections", keyOf(ord)!!) }
     // « Style de l'app »: Nouveau = collections/CollectionsNew.kt (its own chips), Classique = the chips and grid below.
     if (com.akashicrecords.style.isNewLook()) {
         com.akashicrecords.collections.CollectionsNew(
             db,
-            COLLECTION_CATEGORIES.filter { (_, ord) -> Modules.isEnabled(disabled, "Collections", Modules.COLLECTION_KEYS[ord]) },
+            shown,
             cat,
         ) { cat = it; config.saveCollectionsCategory(it.toString()) }
         return
@@ -626,7 +684,7 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 12.dp),
     ) {
-        COLLECTION_CATEGORIES.filter { (_, ord) -> Modules.isEnabled(disabled, "Collections", Modules.COLLECTION_KEYS[ord]) }.forEach { (label, ord) ->
+        shown.forEach { (label, ord) ->
             Spacer(Modifier.width(4.dp))
             FilterChip(
                 selected = ord == cat,
@@ -635,8 +693,9 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
             )
         }
     }
-    // Covers grouped by tier, a fiche per work, + to add one (collections/CollectionsScreen.kt).
-    com.akashicrecords.collections.CollectionGrid(db, cat)
+    // Covers grouped by tier, a fiche per work, + to add one (collections/CollectionsScreen.kt); « À voir »: its list.
+    if (cat == watch) com.akashicrecords.collections.WatchlistScreen(db)
+    else com.akashicrecords.collections.CollectionGrid(db, cat, COLLECTION_CATEGORIES.firstOrNull { it.second == cat }?.first ?: "Collections")
 }
 
 // ---- Archives ----

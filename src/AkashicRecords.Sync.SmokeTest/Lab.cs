@@ -99,6 +99,12 @@ public sealed class Device : IDisposable
     private readonly bool _hasServings;
 
     public string Name { get; }
+
+    /// <summary>The engine of the next Sync (to set ConfirmPush, PullOnly...).</summary>
+    public SyncEngine Engine => _engine;
+
+    /// <summary>This device's hub link (device names...).</summary>
+    public HubClient Hub => _hub;
     public string DbPath { get; }
 
     public Device(string name, string dbPath, string hubUrl, string token, bool create, bool withoutServings, bool chosenMusic = false, int budgetMs = 25_000)

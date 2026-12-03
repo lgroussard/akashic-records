@@ -14,8 +14,17 @@
         MouseLeftButtonDown="Root_OnMouseLeftButtonDown"
         Closing="MusicSaveWidget_OnClosing">
     <Window.Resources>
+        <!-- « Style des widgets » = Classique: the pill as it always was. Nouveau points these keys at the Musique
+             tokens (Themes\WidgetStyler, on WidgetCard). -->
+        <SolidColorBrush x:Key="W.Bg" Color="#EE1A1A2E"/>
+        <SolidColorBrush x:Key="W.Line" Color="#553B82F6"/>
+        <SolidColorBrush x:Key="W.ButtonBg" Color="#2A2A45"/>
+        <SolidColorBrush x:Key="W.ButtonInk" Color="White"/>
+        <SolidColorBrush x:Key="W.ButtonHoverBg" Color="#3B82F6"/>
+        <SolidColorBrush x:Key="W.ButtonHoverInk" Color="White"/>
+
         <Style x:Key="SaveIconButton" TargetType="Button">
-            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Foreground" Value="{DynamicResource W.ButtonInk}"/>
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="Width" Value="28"/>
             <Setter Property="Height" Value="28"/>
@@ -23,12 +32,13 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="#2A2A45" CornerRadius="14">
+                        <Border x:Name="Bg" Background="{DynamicResource W.ButtonBg}" CornerRadius="14">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="#3B82F6"/>
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource W.ButtonHoverBg}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource W.ButtonHoverInk}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Cursor" Value="Arrow"/>
@@ -40,7 +50,8 @@
         </Style>
     </Window.Resources>
 
-    <Border Background="#EE1A1A2E" CornerRadius="18" BorderBrush="#553B82F6" BorderThickness="1" Padding="4">
+    <Border x:Name="WidgetCard" Background="{DynamicResource W.Bg}" CornerRadius="18"
+            BorderBrush="{DynamicResource W.Line}" BorderThickness="1" Padding="4">
         <Button x:Name="SaveButton" Content="⤓" Style="{StaticResource SaveIconButton}"
                 Click="SaveButton_OnClick" ToolTip="Ajouter à la file de téléchargement"/>
     </Border>

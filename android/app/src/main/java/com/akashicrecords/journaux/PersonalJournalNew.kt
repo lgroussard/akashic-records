@@ -102,7 +102,10 @@ internal fun PersonalJournalNew(db: AkashicDatabase) {
     ProvideSectionStyle(JournalStyles) {
         val s = LocalSectionStyle.current
         val g = s.base.grid
-        Column(Modifier.fillMaxSize().background(s.page)) {
+        // Sideways: two panes, the day (date, arrows, calendar, title, photos…) on the left and the writing on the
+        // right at full height — instead of one line of text between the header and the bar.
+        val landscape = com.akashicrecords.isLandscape()
+        val header: @Composable () -> Unit = {
             SectionTitle(
                 dayTitle(date),
                 Modifier.padding(start = s.pageInsetStart, end = s.base.gutter, top = s.base.titleTop),
@@ -121,6 +124,9 @@ internal fun PersonalJournalNew(db: AkashicDatabase) {
             if (showCalendar) {
                 JournalCalendar(month, date, byDate.keys, onMonth = { month = it }) { go(it); showCalendar = false }
             }
+        }
+        Column(Modifier.fillMaxSize().background(s.page)) {
+            if (!landscape) header()
             Box(Modifier.weight(1f)) {
                 if (loadedFor == date) key(date, synced, intakeDone) {
                     EntryPageNew(
@@ -132,6 +138,7 @@ internal fun PersonalJournalNew(db: AkashicDatabase) {
                         onImport = if (com.akashicrecords.slot.ProfileSlot.active) ({ intake = true }) else null,
                         onChanged = { scope.launch { reload() } },
                         context = context,
+                        sideHeader = if (landscape) header else null,
                     )
                 }
             }
@@ -151,6 +158,8 @@ private fun EntryPageNew(
     onImport: (() -> Unit)?,
     onChanged: () -> Unit,
     context: android.content.Context,
+    /** Landscape: the day's header, put at the top of the left pane (the writing takes the right one). */
+    sideHeader: (@Composable () -> Unit)? = null,
 ) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
@@ -166,85 +175,109 @@ private fun EntryPageNew(
     }
     val small = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.inkFaint)
 
-    Column(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState())
-                .padding(start = s.pageInsetStart, end = s.base.gutter),
-        ) {
-            val tags = ed.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            if (tags.isNotEmpty() && !editingTags) {
-                Row(
-                    Modifier.padding(top = g / 2).horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(g),
-                ) { tags.forEach { PillChip(it, onClick = { editingTags = true }) } }
-            }
-            if (editingTags) {
-                TokenTextField(
-                    ed.tags, { ed.tags = it },
-                    Modifier.padding(top = g / 2),
-                    label = "Tags (séparés par des virgules)",
-                    placeholder = "paisible, pluie…",
-                    singleLine = true,
-                )
-            }
-            Spacer(Modifier.height(g * 1.5f))
-            TokenTextField(
-                ed.title, { ed.title = it },
-                placeholder = "Un titre pour la journée (facultatif)",
-                textStyle = s.displayText(s.base.headingSize),
-                singleLine = true,
-                filled = false,
-            )
-            Spacer(Modifier.height(g))
-            RuledWriting(ed.text) { ed.text = it }
-
-            if (ed.photos.isNotEmpty()) {
-                Spacer(Modifier.height(g * 2))
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = g), horizontalArrangement = Arrangement.spacedBy(g * 1.5f)) {
-                    ed.photos.forEachIndexed { i, p ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            val shape = RoundedCornerShape(g / 2)
-                            Box(
-                                Modifier.rotate(if (i % 2 == 0) -2f else 1.5f)
-                                    .size(width = g * 15, height = g * 11.25f)
-                                    .shadow(s.base.cardShadow * 2, shape)
-                                    .clip(shape)
-                                    .background(s.pageAlt)
-                                    .clickable { viewing = i },
-                            ) {
-                                LocalImage(p.ImagePath, Modifier.fillMaxSize(), maxSide = 400)
-                                if (com.akashicrecords.media.Videos.isVideo(p.ImagePath))
-                                    Text("▶", style = s.displayText(s.base.headingSize, color = s.onPhoto), modifier = Modifier.align(Alignment.Center))
-                            }
-                            TextAction("Retirer", { confirmPhoto = p }, color = s.inkFaint, size = s.base.smallSize)
-                        }
-                    }
-                }
-                Text(if (ed.photos.size == 1) "1 photo" else "${ed.photos.size} photos", style = small)
-            }
-            ed.entryId?.let { StyledObservations(rememberObservations(db, "JournalEntry", it)) }
-            yearAgo?.takeIf { it.Text.isNotBlank() || it.Title.isNotBlank() }?.let { old ->
-                Spacer(Modifier.height(g * 3))
-                StyleCard(Modifier.clickable { onGo(date.minusYears(1)) }) {
-                    Text(
-                        "Il y a un an : « ${old.Text.ifBlank { old.Title }.trim().take(160)}${if (old.Text.length > 160) "…" else ""} »",
-                        style = s.displayText(s.base.bodySize, italic = true, color = s.inkMuted).copy(lineHeight = s.base.bodyLineHeight),
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (ed.entryId != null) {
-                Spacer(Modifier.height(g * 2))
-                TextAction("Supprimer cette entrée", { confirmEntry = true }, Modifier.offset(x = -g), color = s.inkFaint, size = s.base.smallSize)
-            }
-            Spacer(Modifier.height(g * 2))
-        }
+    val bar: @Composable () -> Unit = {
         ActionBar {
             BarItem("Photo", { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) })
             BarItem("Tags", { editingTags = !editingTags }, active = editingTags)
             BarItem("Calendrier", onToggleCalendar, active = calendarOpen)
             if (onImport != null) BarItem("Importer…", onImport)
+        }
+    }
+    val top: @Composable ColumnScope.() -> Unit = {
+        val tags = ed.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (tags.isNotEmpty() && !editingTags) {
+            Row(
+                Modifier.padding(top = g / 2).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(g),
+            ) { tags.forEach { PillChip(it, onClick = { editingTags = true }) } }
+        }
+        if (editingTags) {
+            TokenTextField(
+                ed.tags, { ed.tags = it },
+                Modifier.padding(top = g / 2),
+                label = "Tags (séparés par des virgules)",
+                placeholder = "paisible, pluie…",
+                singleLine = true,
+            )
+        }
+        Spacer(Modifier.height(g * 1.5f))
+        TokenTextField(
+            ed.title, { ed.title = it },
+            placeholder = "Un titre pour la journée (facultatif)",
+            textStyle = s.displayText(s.base.headingSize),
+            singleLine = true,
+            filled = false,
+        )
+    }
+    val details: @Composable ColumnScope.() -> Unit = {
+        if (ed.photos.isNotEmpty()) {
+            Spacer(Modifier.height(g * 2))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = g), horizontalArrangement = Arrangement.spacedBy(g * 1.5f)) {
+                ed.photos.forEachIndexed { i, p ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val shape = RoundedCornerShape(g / 2)
+                        Box(
+                            Modifier.rotate(if (i % 2 == 0) -2f else 1.5f)
+                                .size(width = g * 15, height = g * 11.25f)
+                                .shadow(s.base.cardShadow * 2, shape)
+                                .clip(shape)
+                                .background(s.pageAlt)
+                                .clickable { viewing = i },
+                        ) {
+                            LocalImage(p.ImagePath, Modifier.fillMaxSize(), maxSide = 400)
+                            if (com.akashicrecords.media.Videos.isVideo(p.ImagePath))
+                                Text("▶", style = s.displayText(s.base.headingSize, color = s.onPhoto), modifier = Modifier.align(Alignment.Center))
+                        }
+                        TextAction("Retirer", { confirmPhoto = p }, color = s.inkFaint, size = s.base.smallSize)
+                    }
+                }
+            }
+            Text(if (ed.photos.size == 1) "1 photo" else "${ed.photos.size} photos", style = small)
+        }
+        ed.entryId?.let { StyledObservations(rememberObservations(db, "JournalEntry", it)) }
+        yearAgo?.takeIf { it.Text.isNotBlank() || it.Title.isNotBlank() }?.let { old ->
+            Spacer(Modifier.height(g * 3))
+            StyleCard(Modifier.clickable { onGo(date.minusYears(1)) }) {
+                Text(
+                    "Il y a un an : « ${old.Text.ifBlank { old.Title }.trim().take(160)}${if (old.Text.length > 160) "…" else ""} »",
+                    style = s.displayText(s.base.bodySize, italic = true, color = s.inkMuted).copy(lineHeight = s.base.bodyLineHeight),
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (ed.entryId != null) {
+            Spacer(Modifier.height(g * 2))
+            TextAction("Supprimer cette entrée", { confirmEntry = true }, Modifier.offset(x = -g), color = s.inkFaint, size = s.base.smallSize)
+        }
+        Spacer(Modifier.height(g * 2))
+    }
+
+    if (sideHeader != null) {
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxHeight().fillMaxWidth(0.4f)) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(end = g)) {
+                    sideHeader()
+                    Column(Modifier.padding(start = s.pageInsetStart, end = g)) { top(); details() }
+                }
+                bar()
+            }
+            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = g * 2, end = s.base.gutter, top = s.base.titleTop)) {
+                RuledWriting(ed.text) { ed.text = it }
+            }
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState())
+                    .padding(start = s.pageInsetStart, end = s.base.gutter),
+            ) {
+                top()
+                Spacer(Modifier.height(g))
+                RuledWriting(ed.text) { ed.text = it }
+                details()
+            }
+            bar()
         }
     }
 
@@ -256,7 +289,7 @@ private fun EntryPageNew(
         ConfirmDelete("cette photo", onConfirm = { scope.launch { ed.deletePhoto(p) } }, onDismiss = { confirmPhoto = null })
     }
     if (confirmEntry) {
-        ConfirmDelete("l'entrée du ${frenchDate(date)}", onConfirm = {
+        com.akashicrecords.corbeille.ConfirmToBin("l'entrée du ${frenchDate(date)}", onConfirm = {
             if (ed.entryId != null) scope.launch { ed.deleteEntry() }
         }, onDismiss = { confirmEntry = false })
     }

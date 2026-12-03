@@ -39,10 +39,13 @@
   Il faut quitter Akashic puis `dotnet build AkashicRecords.sln`.
 
 ### Outillage
-- `build-mobile.cmd` (double-clic) / `build-mobile.ps1` à la racine : compile l'APK, fait le dump des données du PC,
-  copie le tout dans `D:\workspace\akashic-mobile\` et dans `Mon Drive\Akashic\` (Google Drive détecté automatiquement).
-  Options : `-SkipApk`, `-SkipData`, `-OutDir`, `-NoDrive`, `-DriveDir`, `-AllowPartial` (construit même si le dossier
-  n'a pas tous les commits de `dev` : à éviter).
+- `build-mobile.cmd` (double-clic) / `build-mobile.ps1` à la racine : compile l'APK (release), la copie dans
+  `D:\workspace\akashic-mobile\` et dans `Mon Drive\Akashic\` (Google Drive détecté automatiquement), et finit par le
+  chemin exact à suivre sur le téléphone. Sans `JAVA_HOME`, il prend le Java d'Android Studio (`jbr`).
+  Options : `-WithData` (en plus, l'ancien dump des données du PC : plus fait par défaut depuis décembre 2026, jamais
+  pour un téléphone relié au serveur), `-SkipApk`, `-OutDir`, `-NoDrive`, `-DriveDir`, `-DryRun` (dit ce qu'il ferait,
+  ne fait rien), `-AllowPartial` (construit même si le dossier n'a pas tous les commits de `dev` : à éviter).
+  `-SkipData` reste accepté et ne change plus rien.
 
 ---
 
@@ -189,5 +192,5 @@ Rien de ceci n'a encore été vérifié par l'utilisateur sur un vrai appareil, 
 - **Téléphone** : moodboard (canvas) éditable, widget Courses, corbeille du téléphone qui trouve vraiment les fichiers
   (avec « Vider la corbeille »).
 - **Archives (PC)** : vraie grille avec défilement vertical, chargement en arrière-plan, glisser des photos sur un album.
-- **Données** : sauvegardes locales reparties de zéro le 30/11 ; le zip de `build-mobile.ps1` sur le Drive contient les
+- **Données** : sauvegardes locales reparties de zéro le 30/11 ; le zip de `build-mobile.ps1 -WithData` sur le Drive contient les
   données et photos du mode normal (jamais celles d'un profil).

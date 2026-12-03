@@ -27,10 +27,19 @@ public partial class CalendarToast : Window
     // Raised when the user dismisses with ✕.
     public event Action? Dismissed;
 
-    public CalendarToast()
+    // « Style des widgets »: Classique = the XAML's W.* values; Nouveau = Calendrier (white / navy, blue accent).
+    private readonly Themes.WidgetStyler _styler;
+
+    public CalendarToast(AkashicRecords.Infrastructure.Configuration.AppConfig config)
     {
         InitializeComponent();
+        _styler = new Themes.WidgetStyler(WidgetCard, Themes.RedesignTheme.Section.Calendrier, config,
+            Themes.WidgetStyler.NouveauValues(title: 13), Themes.WidgetStyler.CommonAliases);
+        _styler.Apply();
     }
+
+    /// <summary>« Style des widgets » or « Thème » changed: restyles the card at once.</summary>
+    public void ApplyWidgetStyle() => _styler.Apply();
 
     // Replaces the displayed rows. keys[i] identifies row i for ItemClicked. When autoCloseSeconds
     // > 0 the card fades itself away (lead-time reminders); the daily toast passes 0 and stays
@@ -84,38 +93,41 @@ public partial class CalendarToast : Window
 
         if (line.TimeText.Length > 0)
         {
+            // Colours and sizes from the W.* keys (Classique: #7FB0FF 11, white 12, #AAAAC8 10.5 as before).
             var time = new Emoji.Wpf.TextBlock
             {
                 Text = line.TimeText,
-                Foreground = new SolidColorBrush(Color.FromRgb(0x7F, 0xB0, 0xFF)),
-                FontSize = 11,
                 FontWeight = FontWeights.Bold,
                 Margin = new Thickness(0, 0, 7, 0),
                 VerticalAlignment = VerticalAlignment.Top,
             };
+            time.SetResourceReference(TextBlock.ForegroundProperty, "W.Accent");
+            time.SetResourceReference(TextBlock.FontSizeProperty, "W.Size.Body");
             Grid.SetColumn(time, 1);
             grid.Children.Add(time);
         }
 
         var stack = new StackPanel();
-        stack.Children.Add(new Emoji.Wpf.TextBlock
+        var title = new Emoji.Wpf.TextBlock
         {
             Text = line.Title,
-            Foreground = Brushes.White,
             FontWeight = FontWeights.SemiBold,
-            FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
-        });
+        };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "W.Ink");
+        title.SetResourceReference(TextBlock.FontSizeProperty, "W.Size.Title");
+        stack.Children.Add(title);
         if (line.Subtitle.Length > 0)
         {
-            stack.Children.Add(new Emoji.Wpf.TextBlock
+            var subtitle = new Emoji.Wpf.TextBlock
             {
                 Text = line.Subtitle,
-                Foreground = new SolidColorBrush(Color.FromRgb(0xAA, 0xAA, 0xC8)),
-                FontSize = 10.5,
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 1, 0, 0),
-            });
+            };
+            subtitle.SetResourceReference(TextBlock.ForegroundProperty, "W.Muted");
+            subtitle.SetResourceReference(TextBlock.FontSizeProperty, "W.Size.Small");
+            stack.Children.Add(subtitle);
         }
         Grid.SetColumn(stack, 2);
         grid.Children.Add(stack);

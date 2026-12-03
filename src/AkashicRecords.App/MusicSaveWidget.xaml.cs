@@ -15,10 +15,21 @@ public partial class MusicSaveWidget : Window
     public event Action? SaveRequested;
     public event Action<double, double>? PositionCommitted;
 
-    public MusicSaveWidget()
+    // « Style des widgets »: Classique = the XAML's W.* values; Nouveau = Musique's plum-night pill (designed dark).
+    private readonly Themes.WidgetStyler _styler;
+
+    public MusicSaveWidget(AkashicRecords.Infrastructure.Configuration.AppConfig config)
     {
         InitializeComponent();
+        _styler = new Themes.WidgetStyler(WidgetCard, Themes.RedesignTheme.Section.Musique, config,
+            new Dictionary<string, object>(),
+            ("W.Bg", "Rd.Music.PillBg"), ("W.Line", "Rd.FieldLine"), ("W.ButtonBg", "Rd.Field"), ("W.ButtonInk", "Rd.Ink"),
+            ("W.ButtonHoverBg", "Rd.Accent"), ("W.ButtonHoverInk", "Rd.OnAccent"));
+        _styler.Apply();
     }
+
+    /// <summary>« Style des widgets » or « Thème » changed: restyles the pill at once.</summary>
+    public void ApplyWidgetStyle() => _styler.Apply();
 
     public void Render(TrackSaveState state)
     {

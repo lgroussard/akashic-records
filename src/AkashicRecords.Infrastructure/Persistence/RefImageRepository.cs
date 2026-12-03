@@ -112,7 +112,7 @@ public sealed class RefImageRepository
         command.CommandText =
             """
             SELECT Id, BoardId, ImagePath, Title, Author, Source, SourceUrl, PageUrl, Width, Height, Note, CreatedAt
-            FROM RefImage ORDER BY CreatedAt DESC, Id DESC;
+            FROM RefImage WHERE DeletedAt IS NULL ORDER BY CreatedAt DESC, Id DESC;
             """;
         var results = new List<RefImage>();
         using var reader = command.ExecuteReader();

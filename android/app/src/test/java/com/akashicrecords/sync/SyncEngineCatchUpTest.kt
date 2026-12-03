@@ -172,7 +172,7 @@ private class FakeHub {
 }
 
 /** A SQLite database on the JVM (sqlite-jdbc) behind the SupportSQLiteDatabase calls the sync engine makes. */
-private class JvmDb {
+internal class JvmDb {
     val conn: Connection = DriverManager.getConnection("jdbc:sqlite::memory:")
     private val successful = ArrayDeque<Boolean>()
     private var failed = false
@@ -279,4 +279,96 @@ private class JvmDb {
                 else -> handle(m.name, a)
             }
         } as T
+}
+
+/**
+ * The phone's side of the sync notices (same scenarios as the desktop smoke test's "21. Avis de synchro"): a row this
+ * database refuses no longer stops the pull, an item kept by edit-beats-delete becomes a notice both devices list, and
+ * the changes waiting to be sent are counted without sending.
+ */
+class SyncNoticesTest {
+    private val recipe = SyncTable("Recipe", "Recipe")
+    private val notice = SyncTable("SyncNotice", "SyncNotice")
+    private val dbs = mutableListOf<JvmDb>()
+
+    @After
+    fun close() = dbs.forEach { it.conn.close() }
+
+    private fun device(uniqueTitles: Boolean = false): JvmDb = JvmDb().also {
+        dbs += it
+        it.exec("CREATE TABLE Recipe (Id INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT NOT NULL${if (uniqueTitles) " UNIQUE" else ""}, Notes TEXT NOT NULL DEFAULT '')")
+        it.exec(
+            "CREATE TABLE IF NOT EXISTS `SyncNotice` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `Kind` TEXT NOT NULL, " +
+                "`EntityType` TEXT NOT NULL, `EntitySyncId` TEXT NOT NULL, `Label` TEXT NOT NULL, `Field` TEXT NOT NULL, " +
+                "`KeptValue` TEXT, `LostValue` TEXT, `KeptDevice` TEXT NOT NULL, `LostDevice` TEXT NOT NULL, `CreatedAt` TEXT NOT NULL)",
+        )
+    }
+
+    @Test
+    fun aRefusedRowIsKeptAsideAndThePullGoesOn() {
+        val hub = FakeHub()
+        val pc = device()
+        val phone = device(uniqueTitles = true) // a constraint the PC does not have
+        pc.exec("INSERT INTO Recipe (Title) VALUES ('Houmous'), ('Houmous'), ('Taboule')")
+        SyncEngine(pc.db, hub.client("pc"), listOf(recipe)).run()
+        val r = SyncEngine(phone.db, hub.client("phone"), listOf(recipe)).run()
+        assertEquals("the second Houmous is refused, the rest arrives [$r]", listOf("Houmous", "Taboule"), phone.strings("SELECT Title FROM Recipe ORDER BY Title"))
+        assertEquals(1, r.failed)
+        val failure = SyncNotices.failures(phone.db).single()
+        assertTrue(failure.error + " / " + SyncNotices.describe(phone.db, failure), SyncNotices.describe(phone.db, failure).startsWith("Recette « Houmous » : le changement venu d'un autre appareil n'a pas pu être appliqué ici, car un élément semblable existe déjà ici"))
+
+        pc.exec("UPDATE Recipe SET Title = 'Houmous 2' WHERE Id = 2")
+        SyncEngine(pc.db, hub.client("pc"), listOf(recipe)).run()
+        val again = SyncEngine(phone.db, hub.client("phone"), listOf(recipe)).run()
+        assertEquals("the newer revision goes in, the refused one is dropped [$again]", listOf("Houmous", "Houmous 2", "Taboule"), phone.strings("SELECT Title FROM Recipe ORDER BY Title"))
+        assertEquals(0, again.failed)
+    }
+
+    @Test
+    fun anItemKeptByEditBeatsDeleteIsToldOnBothDevices() {
+        val hub = FakeHub()
+        val pc = device()
+        val phone = device()
+        val tables = listOf(recipe, notice)
+        fun sync(d: JvmDb, name: String) = SyncEngine(d.db, hub.client(name), tables).run()
+        pc.exec("INSERT INTO Recipe (Title) VALUES ('Taboule')")
+        sync(pc, "pc"); sync(phone, "phone")
+
+        pc.exec("DELETE FROM Recipe")
+        phone.exec("UPDATE Recipe SET Notes = 'menthe fraiche'")
+        assertEquals("one change waiting on the phone", 1, SyncEngine(phone.db, hub.client("phone"), tables).pendingCount())
+        sync(pc, "pc")
+        val r = sync(phone, "phone")
+        assertEquals("[$r]", listOf(SyncRevived("Recipe", r.revived.single().syncId, "Taboule", false, "pc")), r.revived)
+        assertEquals(1, SyncNotices.publish(phone.db, "phone", r.revived))
+        sync(phone, "phone"); sync(pc, "pc")
+        assertEquals(listOf("Taboule"), pc.strings("SELECT Title FROM Recipe"))
+        val told = SyncNotices.list(pc.db).single()
+        val names = mapOf("phone" to "Téléphone")
+        assertEquals("Recette « Taboule » supprimée sur ce PC mais modifiée sur Téléphone : gardée.",
+            SyncNotices.revivedLine(told) { SyncNotices.deviceName(it, "pc", "ce PC", names) })
+        assertEquals(0, SyncEngine(phone.db, hub.client("phone"), tables).pendingCount())
+
+        // « Lu, effacer » on the PC clears it on the phone.
+        SyncNotices.dismiss(pc.db, told.id)
+        sync(pc, "pc"); sync(phone, "phone")
+        assertTrue(SyncNotices.list(phone.db).isEmpty())
+    }
+
+    @Test
+    fun theSendingWaitsWhenAskedTo() {
+        val hub = FakeHub()
+        val pc = device()
+        val phone = device()
+        pc.exec("INSERT INTO Recipe (Title) VALUES ('Falafels')")
+        SyncEngine(pc.db, hub.client("pc"), listOf(recipe)).run(); SyncEngine(phone.db, hub.client("phone"), listOf(recipe)).run()
+        pc.exec("UPDATE Recipe SET Notes = 'pois chiches'")
+        phone.exec("UPDATE Recipe SET Notes = 'feves'")
+        SyncEngine(pc.db, hub.client("pc"), listOf(recipe)).run()
+        val held = SyncEngine(phone.db, hub.client("phone"), listOf(recipe)).also { it.confirmPush = { r -> r.conflicts == 0 } }.run()
+        assertTrue("[$held]", held.pushHeld && held.pushed == 0 && held.conflicts == 1)
+        SyncEngine(phone.db, hub.client("phone"), listOf(recipe)).run()
+        SyncEngine(pc.db, hub.client("pc"), listOf(recipe)).run()
+        assertEquals(listOf("feves"), pc.strings("SELECT Notes FROM Recipe"))
+    }
 }

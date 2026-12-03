@@ -34,7 +34,7 @@ public sealed class WatchlistItemRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Category, Priority, CoverImagePath, AddedAt FROM WatchlistItem ORDER BY Priority DESC, Title;";
+        command.CommandText = "SELECT Id, Title, Category, Priority, CoverImagePath, AddedAt FROM WatchlistItem WHERE DeletedAt IS NULL ORDER BY Priority DESC, Title;";
         return ReadAll(command).OrderByDescending(w => w.Priority).ThenBy(w => w.Title, FrenchOrder.Comparer).ToList();
     }
 
@@ -42,7 +42,7 @@ public sealed class WatchlistItemRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Category, Priority, CoverImagePath, AddedAt FROM WatchlistItem WHERE Category = $category ORDER BY Priority DESC, Title;";
+        command.CommandText = "SELECT Id, Title, Category, Priority, CoverImagePath, AddedAt FROM WatchlistItem WHERE Category = $category AND DeletedAt IS NULL ORDER BY Priority DESC, Title;";
         command.Parameters.AddWithValue("$category", (int)category);
         return ReadAll(command).OrderByDescending(w => w.Priority).ThenBy(w => w.Title, FrenchOrder.Comparer).ToList();
     }

@@ -76,6 +76,17 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
         }
     }
 
+    /** The paired devices' names by device id (empty from a hub without the route). */
+    fun deviceNames(): Map<String, String> {
+        val r = try { call("GET", "/devices", null) } catch (e: HubException) { if (e.status == 404) return emptyMap() else throw e }
+        val list = r.optJSONArray("devices") ?: return emptyMap()
+        return buildMap { for (i in 0 until list.length()) list.getJSONObject(i).let { put(it.getString("device_id"), it.optString("name")) } }
+    }
+
+    /** « Nom de cet appareil »: renames this device on the hub. False from a hub without the route. */
+    fun renameDevice(name: String): Boolean =
+        try { call("PUT", "/devices/me", JSONObject().put("name", name)); true } catch (e: HubException) { if (e.status == 404) false else throw e }
+
     // ---- The download board shared by every device; the hub itself downloads (see the hub's Downloads.cs).
 
     fun downloads(): JSONObject = call("GET", "/downloads", null)
@@ -102,6 +113,13 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
 
     /** The hub's state for the "Serveur" screen (the hub's ServerStatus.cs). */
     fun server(): JSONObject = call("GET", "/server", null)
+
+    /** Only the last copy to the external disk (cheap, for BackupAlert's once-a-day check). A hub from before the route: null. */
+    fun serverBackup(): JSONObject? = try {
+        call("GET", "/server/backup", null)
+    } catch (e: HubException) {
+        if (e.status == 404) null else throw e
+    }
 
     /** One folder of the server's disk (measured apart by the mini-PC, see the hub's DiskIndex.cs). */
     fun serverDisk(path: String): JSONObject = call("GET", "/server/disk?path=" + java.net.URLEncoder.encode(path, "UTF-8"), null)

@@ -67,6 +67,11 @@ class SyncReport {
     var conflicts = 0   // entities changed on both sides since the last sync (merged field by field)
     var setAside = 0    // fields both sides wrote differently: ours kept, theirs saved in sync_conflict
     var waiting = 0     // rows waiting for an item they point at that has not arrived yet
+    var failed = 0      // rows received that this database refused (kept in sync_failed, tried again at each pull)
+    /** Items deleted on one side and edited on the other, kept by edit-beats-delete (for a one-line notice). */
+    val revived = mutableListOf<SyncRevived>()
+    /** Nothing was sent: [SyncEngine.confirmPush] said to wait (a device back after a long time). */
+    var pushHeld = false
     var cursor = 0L
     val received get() = inserted + updated + deleted
     val nothingToDo get() = inserted + updated + deleted + adopted + pushed + pushedDeletes == 0
@@ -74,6 +79,10 @@ class SyncReport {
         "recu $pulled (ajouts $inserted, modifs $updated, suppressions $deleted, reconnus $adopted) ; " +
             "envoye $pushed (dont suppressions $pushedDeletes) ; conflits $conflicts (versions mises de cote $setAside) ; curseur $cursor"
 }
+
+/** An item deleted on one device and edited on another: the edit won, the item stays ([deletedHere]: deleted on this
+ * device and back; otherwise the delete came from [device]). Same as the desktop's SyncRevived. */
+data class SyncRevived(val entityType: String, val syncId: String, val label: String, val deletedHere: Boolean, val device: String)
 
 /** Raised instead of doing something that looks like a mistake (see [SyncEngine.maxDeleteShare]). */
 class SyncSafetyException(message: String) : Exception(message)
@@ -104,6 +113,13 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
     /** A row being edited right now (entity type, row id): left out of this run, neither sent nor taken for deleted
      * (SyncHold). Nothing is held by default. */
     var isHeld: (String, Long) -> Boolean = { _, _ -> false }
+
+    /** Asked once, after the first pull and before anything is sent: false = send nothing this run ([SyncReport.pushHeld]).
+     * `report.conflicts` then counts this device's changes that met changes made elsewhere meanwhile. Null = always send. */
+    var confirmPush: ((SyncReport) -> Boolean)? = null
+
+    /** Receive only: nothing is sent this run (a hold waiting for « Envoyer quand même »). */
+    var pullOnly = false
     private var heldThisRun = HashSet<String>()
 
     fun run(): SyncReport {
@@ -118,7 +134,9 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         if (cursor() == 0L) setCaughtUp(infos)
         pull(infos, report)
         catchUp(infos, report)
+        if (!pullOnly && confirmPush?.invoke(report) == false) report.pushHeld = true
         for (round in 0 until 4) {
+            if (pullOnly || report.pushHeld) break
             scanLinked = 0
             scanDeleted = 0
             val pending = infos.flatMap { scan(it) }
@@ -130,7 +148,30 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         }
         report.cursor = cursor()
         report.held = heldThisRun.size
+        report.failed = db.query("SELECT COUNT(*) FROM sync_failed").use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
         return report
+    }
+
+    /**
+     * How many changes of this database the next run would send (rows added, changed or deleted since they were last
+     * synchronised), counted the way the scan sees them but without writing anything. For the sync line (« 3 changements
+     * à envoyer ») when the hub cannot be reached. 0 for a database that never synchronised. Same as the desktop's.
+     */
+    fun pendingCount(): Int {
+        val hasMap = db.query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sync_map'").use { c -> c.moveToFirst() && c.getLong(0) > 0 }
+        if (!hasMap) return 0
+        var count = 0
+        for (t in tables.mapNotNull { TableInfo.load(db, it) }) {
+            val byLocal = allMaps(t.def.entityType).filter { it.localId != null && !it.deleted }.associateBy { it.localId!! }
+            val seen = HashSet<Long>()
+            for ((id, values) in t.readAll(db)) {
+                seen += id
+                val map = byLocal[id]
+                if (map == null || map.syncedHash != SyncValues.sha(SyncValues.canonical(values))) count++
+            }
+            count += byLocal.keys.count { it !in seen }
+        }
+        return count
     }
 
     /** Where this database stopped reading the hub's journal (0 = never read). */
@@ -170,6 +211,11 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS sync_deferred(id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT NOT NULL, " +
                 "sync_id TEXT NOT NULL, rev INTEGER NOT NULL, payload TEXT NOT NULL, device TEXT NOT NULL)",
+        )
+        // Rows received that this database refused (see guarded): tried again at each pull.
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS sync_failed(id INTEGER PRIMARY KEY AUTOINCREMENT, entity_type TEXT NOT NULL, sync_id TEXT NOT NULL, " +
+                "rev INTEGER NOT NULL, payload TEXT, device TEXT NOT NULL, error TEXT NOT NULL, created_at TEXT NOT NULL)",
         )
         // The row as last synchronised (canonical JSON): the common ancestor of a field-by-field merge.
         val hasValues = db.query("SELECT COUNT(*) FROM pragma_table_info('sync_map') WHERE name = 'synced_values'").use { c -> c.moveToFirst() && c.getLong(0) > 0 }
@@ -221,7 +267,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                     val row = rows.getJSONObject(i)
                     val table = infos.firstOrNull { it.def.entityType == row.getString("entity_type") } ?: continue
                     report.pulled++
-                    apply(table, row, report)
+                    applyGuarded(table, row, report)
                 }
                 retryDeferred(infos, report)
                 setCursor(page.getLong("next_cursor"))
@@ -264,7 +310,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                         val e = entities.getJSONObject(i)
                         if (e.getString("entity_type") != t.def.entityType) continue
                         report.pulled++
-                        apply(t, JSONObject(e.toString()).put("device_id", e.optString("last_device", "?")), report)
+                        applyGuarded(t, JSONObject(e.toString()).put("device_id", e.optString("last_device", "?")), report)
                     }
                     retryDeferred(infos, report)
                 }
@@ -284,7 +330,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                         val row = rows.getJSONObject(i)
                         val t = replay.firstOrNull { it.def.entityType == row.getString("entity_type") } ?: continue
                         report.pulled++
-                        apply(t, row, report)
+                        applyGuarded(t, row, report)
                     }
                     retryDeferred(infos, report)
                 }
@@ -333,12 +379,67 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                 val obsolete = t == null || (known != null && known.rev >= w.rev)
                 val resolved = if (obsolete) null else fromWire(t!!, t.project(JSONObject(w.payload)))
                 if (!obsolete && resolved == null) continue // still waiting
-                if (!obsolete) applyRemote(t!!, w.syncId, w.rev, if (resolved!!.orphan) null else resolved.values, w.device, report)
+                if (!obsolete) guarded(w.type, w.syncId, w.rev, w.payload, w.device) { applyRemote(t!!, w.syncId, w.rev, if (resolved!!.orphan) null else resolved.values, w.device, report) }
                 db.execSQL("DELETE FROM sync_deferred WHERE id = ?", arrayOf<Any?>(w.id))
                 progress = true
             }
         }
+        retryFailed(infos, report)
         report.waiting = db.query("SELECT COUNT(*) FROM sync_deferred").use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
+    /**
+     * Applies one received row so that a row this database refuses (a constraint the hub does not know about) cannot
+     * stop the whole pull: its changes are undone, it is written down in `sync_failed` and the pull goes on. It is tried
+     * again at each pull ([retryFailed]) until it goes in or a newer revision replaces it. Same as the desktop's Guarded.
+     * `failedId`: the `sync_failed` row being retried (its error is updated instead of a new row being added).
+     */
+    private fun guarded(type: String, syncId: String, rev: Long, payload: String?, device: String, failedId: Long? = null, block: () -> Unit): Boolean {
+        db.execSQL("SAVEPOINT sync_row")
+        try {
+            block()
+            db.execSQL("RELEASE sync_row")
+            return true
+        } catch (e: Exception) {
+            // The leading ";" keeps Android from reading « ROLLBACK » as the end of the whole transaction (API < 28).
+            db.execSQL(";ROLLBACK TO sync_row")
+            db.execSQL("RELEASE sync_row")
+            val error = generateSequence<Throwable>(e) { it.cause }.firstNotNullOfOrNull { it.message } ?: e.javaClass.simpleName
+            if (failedId != null) {
+                db.execSQL("UPDATE sync_failed SET error = ? WHERE id = ?", arrayOf<Any?>(error, failedId))
+            } else {
+                db.execSQL(
+                    "INSERT INTO sync_failed(entity_type, sync_id, rev, payload, device, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    arrayOf<Any?>(type, syncId, rev, payload, device, error, java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())),
+                )
+            }
+            runCatching { android.util.Log.w("Sync", "row refused $type $syncId rev $rev", e) }
+            return false
+        }
+    }
+
+    private fun applyGuarded(t: TableInfo, row: JSONObject, report: SyncReport) {
+        val deleted = row.optBoolean("deleted") || row.isNull("payload")
+        guarded(row.getString("entity_type"), row.getString("entity_id"), row.getLong("rev"), if (deleted) null else row.getJSONObject("payload").toString(),
+            row.optString("device_id", "?")) { apply(t, row, report) }
+    }
+
+    private class Failed(val id: Long, val type: String, val syncId: String, val rev: Long, val payload: String?, val device: String)
+
+    /** Rows this database refused earlier (see [guarded]): tried again, dropped once a newer revision is here. */
+    private fun retryFailed(infos: List<TableInfo>, report: SyncReport) {
+        val failed = db.query("SELECT id, entity_type, sync_id, rev, payload, device FROM sync_failed ORDER BY id").use { c ->
+            buildList { while (c.moveToNext()) add(Failed(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), if (c.isNull(4)) null else c.getString(4), c.getString(5))) }
+        }
+        for (f in failed) {
+            val t = infos.firstOrNull { it.def.entityType == f.type }
+            val known = mapBySyncId(f.type, f.syncId)
+            val obsolete = t == null || (known != null && known.rev >= f.rev)
+            val row = JSONObject().put("entity_type", f.type).put("entity_id", f.syncId).put("rev", f.rev).put("device_id", f.device)
+                .put("deleted", f.payload == null).put("payload", f.payload?.let(::JSONObject) ?: JSONObject.NULL)
+            if (obsolete || guarded(f.type, f.syncId, f.rev, f.payload, f.device, f.id) { apply(t!!, row, report) })
+                db.execSQL("DELETE FROM sync_failed WHERE id = ?", arrayOf<Any?>(f.id))
+        }
     }
 
     // ---- References: row ids are local, so on the wire a reference carries the target's sync id.
@@ -500,6 +601,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             // pushes our row back on top of the delete.
             upsertMap(type, syncId, localId, rev, null, false)
             report.conflicts++
+            report.revived += SyncRevived(type, syncId, t.labelOf(local), false, device)
             return
         }
         if (local == null) {
@@ -508,6 +610,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             upsertMap(type, syncId, id, rev, t.jsonOfRow(db, id), false)
             report.inserted++
             report.conflicts++
+            report.revived += SyncRevived(type, syncId, t.labelOf(payload), true, device)
             return
         }
         if (SyncValues.matches(local, payload)) {
@@ -815,6 +918,14 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
          * [SyncTable.matchColumn]). Null when the table has none or nothing matches. */
         fun findUnmappedByKey(db: SupportSQLiteDatabase, payload: Map<String, Any?>): Long? = findByKey(db, payload, mapped = false)
 
+        // Joined on a creation time alone, two different things made in the same second on two devices would become
+        // one: their title / name / text must agree too (both empty counts as agreeing). Same rule in the desktop engine.
+        private fun sameContent(local: Map<String, Any?>, payload: Map<String, Any?>): Boolean {
+            if (def.allMatchColumns.none { it == "CreatedAt" || it == "AddedAt" }) return true
+            fun norm(v: Any?): String = (v?.toString() ?: "").replace("\r\n", "\n").trim()
+            return listOf("Title", "Name", "Text").all { c -> !local.containsKey(c) || !payload.containsKey(c) || norm(local[c]) == norm(payload[c]) }
+        }
+
         /** Same lookup among the rows already linked ([mapped]: to a live, non-alias entity) or not linked. */
         fun findByKey(db: SupportSQLiteDatabase, payload: Map<String, Any?>, mapped: Boolean): Long? {
             val keys = def.allMatchColumns
@@ -836,6 +947,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                 while (c.moveToNext()) {
                     val local = values(c)
                     if (!keys.all { k -> key(local[k]) == key(payload[k]) }) continue
+                    if (!sameContent(local, payload)) continue
                     // Several candidates (rows created in one batch share a timestamp): the closest one.
                     val score = payload.count { (k, v) -> local[k] == v }
                     if (score > bestScore) {

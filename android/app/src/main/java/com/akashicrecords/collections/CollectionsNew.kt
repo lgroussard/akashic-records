@@ -59,6 +59,7 @@ fun CollectionsNew(
     DropUntouchedOnLeave(db) { fresh }
     LaunchedEffect(version, open, category) {
         if (open != null) return@LaunchedEffect
+        if (category == WATCHLIST_TAB) return@LaunchedEffect
         fresh?.let { dropIfUntouched(db, it); fresh = null }
         withContext(Dispatchers.IO) {
             works = db.artworkDao().getAll().filter { it.Category == category }
@@ -69,34 +70,49 @@ fun CollectionsNew(
 
     open?.let { id -> ArtworkPage(db, id, autoCover = id == fresh, onBack = { open = null; version++ }); return }
 
-    fun add() {
-        scope.launch {
-            val id = withContext(Dispatchers.IO) { db.artworkDao().add(newArtwork(category)).toInt() }
-            fresh = id
-            open = id
+    // « + Œuvre » / the « + » of a shelf: the title (and tier) first, in a small dialog; then the fiche.
+    var adding by remember { mutableStateOf<Int?>(null) } // the tier to add into
+    fun add(tier: Int = 2) { adding = tier }
+    adding?.let { tier ->
+        AddWorkDialog(categories.firstOrNull { it.second == category }?.first ?: "Collections", tier, onDismiss = { adding = null }) { title, t ->
+            adding = null
+            scope.launch {
+                val id = addWork(db, category, title, t)
+                fresh = id
+                open = id
+            }
         }
     }
 
     ProvideSectionStyle(CollectionsStyles) {
         val s = LocalSectionStyle.current
         val g = s.base.grid
+        val chips: @Composable () -> Unit = {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = g * 2, vertical = g),
+                horizontalArrangement = Arrangement.spacedBy(g),
+            ) {
+                categories.forEach { (label, ord) -> PillChip(label, selected = ord == category, onClick = { onCategory(ord) }) }
+            }
+        }
+        if (category == WATCHLIST_TAB) {
+            Column(Modifier.fillMaxSize().background(s.page)) {
+                chips()
+                SectionTitle("À voir", Modifier.padding(start = s.pageInsetStart, end = s.base.gutter, top = s.base.titleTop, bottom = g * 2))
+                WatchlistScreen(db)
+            }
+            return@ProvideSectionStyle
+        }
         val tonight = pickOfDay(watch, shift) { it.Priority }
         LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
-            item(key = "chips") {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = g * 2, vertical = g),
-                    horizontalArrangement = Arrangement.spacedBy(g),
-                ) {
-                    categories.forEach { (label, ord) -> PillChip(label, selected = ord == category, onClick = { onCategory(ord) }) }
-                }
-            }
+            item(key = "chips") { chips() }
             item(key = "title") {
                 Row(
                     Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = s.base.gutter - g, top = s.base.titleTop, bottom = g),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SectionTitle(if (tonight != null) "Ce soir" else categories.firstOrNull { it.second == category }?.first ?: "Collections", Modifier.weight(1f))
-                    PillButton("+ Œuvre", ::add, primary = false)
+                    PillButton("+ Œuvre", { add() }, primary = false)
                 }
             }
             if (tonight != null) {
@@ -121,29 +137,34 @@ fun CollectionsNew(
                 }
             }
             TIER_NAMES.forEachIndexed { tier, name ->
+                // Every tier is shown, empty ones too (as on the PC), each with a « + » at its end to add straight into it.
                 val inTier = works.filter { it.Tier == tier }.sortedByFrench { it.Title }
-                if (inTier.isEmpty()) return@forEachIndexed
                 item(key = "tier$tier") {
                     Row(Modifier.padding(start = s.pageInsetStart, top = g * 3, bottom = g), verticalAlignment = Alignment.Bottom) {
                         Text(if (name == "D") "D Nostalgie" else name, style = s.displayText(s.base.headingSize * 1.2f, color = CollectionsTierColors.getOrElse(tier) { s.accent }))
                         Spacer(Modifier.width(g * 1.25f))
                         Text(
-                            if (inTier.size == 1) "1 œuvre" else "${inTier.size} œuvres",
+                            when (inTier.size) { 0 -> "vide"; 1 -> "1 œuvre"; else -> "${inTier.size} œuvres" },
                             style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkFaint),
                             modifier = Modifier.padding(bottom = 3.dp),
                         )
                     }
-                    LazyRow(contentPadding = PaddingValues(horizontal = s.pageInsetStart), horizontalArrangement = Arrangement.spacedBy(g * 1.5f)) {
-                        items(inTier, key = { it.Id }) { w ->
-                            Column(Modifier.width(104.dp).clickable { open = w.Id }) {
-                                Poster(w.CoverImagePath, w.Title, Modifier.fillMaxWidth())
-                                Text(
-                                    w.Title,
-                                    style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkSoft),
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = g * 0.75f),
-                                )
+                    // A fresh row when the works arrive (or the category changes): otherwise the row keeps the « + » it first
+                    // showed in view and opens scrolled to its end.
+                    androidx.compose.runtime.key(category, inTier.isEmpty()) {
+                        LazyRow(contentPadding = PaddingValues(horizontal = s.pageInsetStart), horizontalArrangement = Arrangement.spacedBy(g * 1.5f)) {
+                            items(inTier, key = { it.Id }) { w ->
+                                Column(Modifier.width(104.dp).clickable { open = w.Id }) {
+                                    Poster(w.CoverImagePath, w.Title, Modifier.fillMaxWidth())
+                                    Text(
+                                        w.Title,
+                                        style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkSoft),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = g * 0.75f),
+                                    )
+                                }
                             }
+                            item(key = "add$tier") { AddTile(name) { add(tier) } }
                         }
                     }
                 }
@@ -195,5 +216,25 @@ private fun Tonight(item: WatchlistItem, onOther: (() -> Unit)?) {
             Spacer(Modifier.height(g * 2))
             PillButton("Autre chose", onOther, Modifier.fillMaxWidth(), primary = false)
         }
+    }
+}
+
+/** The « + » at the end of a shelf: a poster-sized tile that adds a work straight into that tier. */
+@Composable
+private fun AddTile(tier: String, onClick: () -> Unit) {
+    val s = LocalSectionStyle.current
+    Column(Modifier.width(104.dp).clickable(onClick = onClick)) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(s.photoShape).background(s.pageAlt).styleOutline(s, s.photoShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("+", style = s.displayText(s.base.titleSize, color = s.inkMuted))
+        }
+        Text(
+            "Ajouter en $tier",
+            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = s.base.grid * 0.75f),
+        )
     }
 }

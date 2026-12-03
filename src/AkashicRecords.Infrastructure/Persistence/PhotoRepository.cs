@@ -6,7 +6,7 @@ namespace AkashicRecords.Infrastructure.Persistence;
 public sealed class PhotoRepository
 {
     private const string SelectColumns =
-        "SELECT Id, ImagePath, Title, Description, TakenDate, Tags, IsFavorite, AlbumId, ImportedAt, VersionOfId FROM Photo";
+        "SELECT Id, ImagePath, Title, Description, TakenDate, Tags, IsFavorite, AlbumId, ImportedAt, VersionOfId FROM Photo WHERE DeletedAt IS NULL";
 
     private readonly SqliteConnectionFactory _connectionFactory;
 
@@ -50,7 +50,7 @@ public sealed class PhotoRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = $"{SelectColumns} WHERE AlbumId = $albumId ORDER BY COALESCE(TakenDate, ImportedAt) DESC;";
+        command.CommandText = $"{SelectColumns} AND AlbumId = $albumId ORDER BY COALESCE(TakenDate, ImportedAt) DESC;";
         command.Parameters.AddWithValue("$albumId", albumId);
         return ReadAll(command);
     }
@@ -59,7 +59,7 @@ public sealed class PhotoRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = $"{SelectColumns} WHERE IsFavorite = 1 ORDER BY COALESCE(TakenDate, ImportedAt) DESC;";
+        command.CommandText = $"{SelectColumns} AND IsFavorite = 1 ORDER BY COALESCE(TakenDate, ImportedAt) DESC;";
         return ReadAll(command);
     }
 
@@ -68,7 +68,7 @@ public sealed class PhotoRepository
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText =
-            $"{SelectColumns} WHERE Title LIKE $q OR Tags LIKE $q OR Description LIKE $q " +
+            $"{SelectColumns} AND (Title LIKE $q OR Tags LIKE $q OR Description LIKE $q) " +
             "ORDER BY COALESCE(TakenDate, ImportedAt) DESC;";
         command.Parameters.AddWithValue("$q", $"%{query}%");
         return ReadAll(command);
@@ -78,7 +78,7 @@ public sealed class PhotoRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = $"{SelectColumns} WHERE Id = $id;";
+        command.CommandText = $"{SelectColumns} AND Id = $id;";
         command.Parameters.AddWithValue("$id", id);
 
         using var reader = command.ExecuteReader();

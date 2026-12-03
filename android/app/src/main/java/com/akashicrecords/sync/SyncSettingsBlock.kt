@@ -61,10 +61,12 @@ fun SyncSettingsBlock() {
     }
     Spacer(Modifier.height(6.dp))
 
-    // Versions set aside by a conflict (same field changed here and on another device): readable, selectable to
-    // copy back by hand, and forgotten once read.
-    val aside by SyncService.conflicts.collectAsState()
+    // What the sync wants read: the « wait before sending » question, the rows this phone refused, the notices
+    // (conflicts side by side, items kept by edit-beats-delete), then versions set aside by an older run.
     LaunchedEffect(Unit) { SyncService.refreshConflicts(context) }
+    SyncReadingList(state)
+
+    val aside by SyncService.conflicts.collectAsState()
     aside.take(20).forEach { c ->
         val kind = AkashicCatalog.frenchName(c.entityType)
         val field = when (c.field) {
@@ -136,6 +138,7 @@ fun SyncSettingsBlock() {
                 TextButton(enabled = !state.busy, onClick = { message = null; SyncService.unpair(context) }) { Text("Dissocier") }
             }
             TextButton(enabled = !state.busy, onClick = { confirmReset = true }) { Text("Réinitialiser la synchro") }
+            DeviceNameField()
         }
     }
     if (confirmRepair) {
@@ -174,5 +177,129 @@ fun SyncSettingsBlock() {
             },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Annuler") } },
         )
+    }
+}
+
+/** The attention colour of the sync line and cards (warm, readable on the dark bars and panels). */
+internal val SyncWarm = androidx.compose.ui.graphics.Color(0xFFFFB07F)
+
+// « Nom de cet appareil »: the name the other devices give this phone beside what it wrote.
+@Composable
+private fun DeviceNameField() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(SyncService.deviceName(context)) }
+    var note by remember { mutableStateOf<String?>(null) }
+    Spacer(Modifier.height(8.dp))
+    OutlinedTextField(name, { name = it }, label = { Text("Nom de cet appareil") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    TextButton(onClick = {
+        scope.launch { note = SyncService.rename(context, name) ?: "Nom enregistré : les autres appareils l'affichent à côté de ce que celui-ci a écrit." }
+    }) { Text("Renommer") }
+    Text(
+        note ?: "Les autres appareils l'affichent à côté de ce que celui-ci a écrit (versions en conflit, éléments gardés).",
+        fontSize = 12.sp, color = Palette.TextMuted,
+    )
+}
+
+/** What the sync wants read, in plain words (sync settings, and the sync screen opened from the bar). */
+@Composable
+fun SyncReadingList(state: SyncService.State) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val notices by SyncService.notices.collectAsState()
+    val failures by SyncService.failures.collectAsState()
+    state.pushHold?.let { (days, changes) ->
+        Text(
+            "Ce téléphone n'a pas synchronisé depuis $days jours ; ${if (changes == 1) "1 de ses changements touche" else "$changes de ses changements touchent"} des éléments modifiés depuis " +
+                "sur un autre appareil. Ce qui est arrivé est déjà là ; ses changements à lui n'ont pas encore été envoyés.",
+            fontSize = 12.sp, color = SyncWarm,
+        )
+        // « Voir »: the versions met are the cards just below.
+        TextButton(onClick = { SyncService.sendAnyway(context) }) { Text("Envoyer quand même") }
+        Spacer(Modifier.height(6.dp))
+    }
+    failures.take(20).forEach { (f, text) ->
+        Text(text, fontSize = 12.sp, color = SyncWarm)
+        Row {
+            TextButton(onClick = { SyncService.runNow(context) }) { Text("Réessayer") }
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = { scope.launch { SyncService.dropFailure(context, f.id) } }) { Text("Ne pas appliquer") }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+    notices.take(30).forEach { n ->
+        val what = SyncNotices.what(n.entityType, n.label)
+        val field = SyncNotices.fieldName(n.field)
+        when (n.kind) {
+            "revived" -> Text(SyncNotices.revivedLine(n) { SyncService.nameOf(context, it) }, fontSize = 12.sp, color = Palette.Text)
+            "lost" -> {
+                Text(
+                    "$what, $field : écrit sur ${SyncService.nameOf(context, n.lostDevice)} avant que l'élément soit supprimé sur un autre appareil. " +
+                        "Le texte est gardé ici pour toi (${n.createdAt}).",
+                    fontSize = 12.sp, color = SyncWarm,
+                )
+                SelectionContainer { Text(n.lostValue.orEmpty(), fontSize = 12.sp, maxLines = 8, color = Palette.Text) }
+            }
+            else -> {
+                Text("$what, $field : modifié sur deux appareils (${SyncNotices.whenText(n.createdAt)}).", fontSize = 12.sp, color = SyncWarm)
+                // Both versions side by side: the one the item holds, the one set aside.
+                Row(Modifier.fillMaxWidth()) {
+                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                        Text("Gardée — " + if (n.keptDevice.isEmpty()) "l'autre appareil" else SyncService.nameOf(context, n.keptDevice), fontSize = 12.sp, color = Palette.TextMuted)
+                        SelectionContainer { Text(n.keptValue.orEmpty(), fontSize = 12.sp, maxLines = 8, color = Palette.Text) }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+                        Text("Mise de côté — " + SyncService.nameOf(context, n.lostDevice), fontSize = 12.sp, color = Palette.TextMuted)
+                        SelectionContainer { Text(n.lostValue.orEmpty(), fontSize = 12.sp, maxLines = 8, color = Palette.Text) }
+                        if (SyncNotices.canUse(n)) TextButton(onClick = { scope.launch { SyncService.useNotice(context, n) } }) { Text("Utiliser celle-ci") }
+                    }
+                }
+            }
+        }
+        TextButton(onClick = { scope.launch { SyncService.dismissNotice(context, n.id) } }) { Text("Lu, effacer") }
+        Spacer(Modifier.height(4.dp))
+    }
+}
+
+/** In a profile slot (settings, « Espace »): the slot's own sync, its errors included, and its notices. */
+@Composable
+fun SlotSyncBlock() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val s by com.akashicrecords.slot.SlotSync.state.collectAsState()
+    var notices by remember { mutableStateOf<List<SyncNotice>>(emptyList()) }
+    var version by remember { mutableStateOf(0) }
+    LaunchedEffect(s, version) {
+        notices = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { SyncNotices.list(com.akashicrecords.data.AkashicDatabase.get(context).openHelper.writableDatabase) }.getOrDefault(emptyList())
+        }
+    }
+    Text("Synchronisation de ce profil", fontSize = 15.sp)
+    Spacer(Modifier.height(4.dp))
+    val client = com.akashicrecords.slot.SlotSync.client()
+    val last = s.lastSuccessAt?.let { "Dernière synchro de ce profil : ${SyncNotices.relative(it)}." } ?: "Pas encore synchronisé depuis l'ouverture."
+    val text = when {
+        client == null -> "Ce téléphone n'est relié à aucun serveur (ou le serveur ne garde plus ce profil) : il reste sur ce téléphone."
+        s.error == null -> last
+        s.offline -> "Hors ligne : le serveur ne répond pas, la synchro de ce profil reprendra seule. $last"
+        else -> "Synchro de ce profil arrêtée : ${s.error} $last"
+    }
+    Text(text, fontSize = 12.sp, color = if (s.error != null && !s.offline) SyncWarm else Palette.Text)
+    val label = com.akashicrecords.slot.SlotSync.ownLabel()
+    fun nameOf(d: String) = SyncNotices.deviceName(d, label, "ce téléphone", emptyMap())
+    notices.take(20).forEach { n ->
+        val line = if (n.kind == "revived") SyncNotices.revivedLine(n, ::nameOf)
+        else "${SyncNotices.what(n.entityType, n.label)}, ${SyncNotices.fieldName(n.field)} : version de ${nameOf(n.lostDevice)} mise de côté (${n.createdAt})."
+        Text(line, fontSize = 12.sp, color = if (n.kind == "revived") Palette.Text else SyncWarm)
+        if (n.kind != "revived") SelectionContainer { Text(n.lostValue.orEmpty(), fontSize = 12.sp, maxLines = 6, color = Palette.Text) }
+        TextButton(onClick = {
+            scope.launch {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    SyncNotices.dismiss(com.akashicrecords.data.AkashicDatabase.get(context).openHelper.writableDatabase, n.id)
+                }
+                version++
+            }
+        }) { Text("Lu, effacer") }
     }
 }

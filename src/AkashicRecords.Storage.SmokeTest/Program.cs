@@ -146,6 +146,79 @@ Check(Contains(File.ReadAllBytes(defaultDb), markerBytes), "default mode: databa
 Check(AppPaths.DatabasePath == defaultDb && MediaStorage.ResolveFullPath(@"media\covers\a.jpg") == Path.Combine(baseDir, @"media\covers\a.jpg"),
     "default mode: paths as before");
 
+// ---- « Corbeille Akashic » (AkashicBin) in default mode: to the bin, restore, remove for good ----
+{
+    var factory = new SqliteConnectionFactory();
+    new SchemaInitializer(factory).EnsureCreated();
+    var bin = new AkashicBin(factory);
+    void Put(string relativePath)
+    {
+        var full = MediaStorage.ResolveFullPath(relativePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllBytes(full, [1, 2, 3]);
+    }
+    long Count(string sql) { using var c = factory.CreateOpenConnection(); return (long)Scalar(c, sql)!; }
+    using (var c = factory.CreateOpenConnection())
+        Run(c, """
+            INSERT INTO JournalEntry (Title, Text, EntryDate, Tags) VALUES ('', 'Marche au bord de l''Erdre.', '2026-12-01T00:00:00', '');
+            INSERT INTO JournalPhoto (EntryId, ImagePath) VALUES (1, 'media\journal\bin-a.jpg'), (1, 'media\journal\bin-b.jpg');
+            INSERT INTO Observation (ArtworkId, Subject, Content, CreatedAt, OwnerKind, OwnerId) VALUES (0, 'Lumiere', 'douce', '2026-12-01T10:00:00', 'JournalEntry', 1);
+            INSERT INTO Recipe (Title, Category, Ingredients, Instructions, Notes, Tags, CoverImagePath, CreatedAt, Servings) VALUES ('Taboule', 'Salade', '', '', '', '', 'media\covers\bin-taboule.jpg', '2026-12-01T12:00:00', 4);
+            INSERT INTO Observation (ArtworkId, Subject, Content, CreatedAt, OwnerKind, OwnerId) VALUES (0, 'Persil', 'plat', '2026-12-01T12:30:00', 'Recipe', 1);
+            INSERT INTO PersonalProject (Title, Description, Status, CreatedAt) VALUES ('Demenagement', '', 0, '2026-12-01T09:00:00');
+            INSERT INTO ProjectTask (ProjectId, Text, IsDone, SortOrder) VALUES (1, 'cartons', 0, 0), (1, 'adresse', 0, 1);
+            INSERT INTO Recueil (Title, CreatedAt) VALUES ('Sans classement', '2026-01-01T00:00:00'), ('Hiver', '2026-12-01T00:00:00');
+            INSERT INTO Poem (RecueilId, Title, Text, Tags, CreatedAt) VALUES (2, 'Neige', 'blanc', '', '2026-12-01T00:00:00');
+            """);
+    foreach (var f in new[] { @"media\journal\bin-a.jpg", @"media\journal\bin-b.jpg", @"media\covers\bin-taboule.jpg" }) Put(f);
+    var entries = new JournalEntryRepository(factory);
+    var recipes = new RecipeRepository(factory);
+
+    bin.Put("JournalEntry", 1);
+    Check(entries.GetAll().Count == 0 && entries.GetById(1) is null, "bin: an entry in the bin is out of the journal");
+    Check(Count("SELECT COUNT(*) FROM JournalPhoto WHERE EntryId = 1") == 2 && File.Exists(MediaStorage.ResolveFullPath(@"media\journal\bin-a.jpg"))
+          && Count("SELECT COUNT(*) FROM Observation WHERE OwnerKind = 'JournalEntry'") == 1, "bin: its photos, files and observations stay as they are");
+    Check(new ObservationRepository(factory).GetAllWithOwner().All(o => o.OwnerKind != "JournalEntry"), "bin: its observations are out of the observation lists");
+    Check(bin.List() is [{ Table: "JournalEntry", Kind: "Entrée de journal", Title: "Journal du 1 décembre 2026" } e] && e.GoesAt.Date == e.DeletedAt.Date.AddDays(30) && bin.Count() == 1,
+        "bin: listed with its kind, title and the day it goes");
+    using (var c = factory.CreateOpenConnection()) Run(c, "INSERT INTO JournalEntry (Title, Text, EntryDate, Tags) VALUES ('', 'Autre texte.', '2026-12-01T08:00:00', '')");
+    Check(bin.Restore("JournalEntry", 1) is { Length: > 0 } && entries.GetAll().Count == 1, "bin: not restored over another entry of the same day (said why)");
+    using (var c = factory.CreateOpenConnection()) Run(c, "DELETE FROM JournalEntry WHERE Id = 2");
+    Check(bin.Restore("JournalEntry", 1) is null && entries.GetById(1)?.Text == "Marche au bord de l'Erdre." && Count("SELECT COUNT(*) FROM JournalPhoto WHERE EntryId = 1") == 2 && bin.Count() == 0,
+        "bin: restored with its photos");
+
+    var poems = new PoemRepository(factory);
+    bin.Put("Recueil", 2);
+    Check(new RecueilRepository(factory).GetAll().All(r => r.Id != 2) && poems.GetAll().Single().RecueilId == 1 && Count("SELECT RecueilId FROM Poem") == 2,
+        "bin: a recueil's poems show in « Sans classement » meanwhile, still in it underneath");
+    bin.Restore("Recueil", 2);
+    Check(poems.GetAll().Single().RecueilId == 2, "bin: the restored recueil has its poems back");
+
+    bin.Put("PersonalProject", 1);
+    bin.Put("ProjectTask", 1);
+    Check(new PersonalProjectRepository(factory).GetAll().Count == 0 && new ProjectTaskRepository(factory).GetByProject(1).Count == 1, "bin: a project in the bin; a task in the bin is out of its list");
+    bin.Restore("ProjectTask", 1);
+    Check(new PersonalProjectRepository(factory).GetAll().Count == 1 && new ProjectTaskRepository(factory).GetByProject(1).Count == 2, "bin: restoring a task brings its project back too");
+
+    bin.Purge("Recipe", 1);
+    Check(recipes.GetAll().Count == 1, "bin: « Supprimer définitivement » leaves an item in use alone");
+    bin.Put("Recipe", 1);
+    Check(recipes.GetAll().Count == 0 && File.Exists(MediaStorage.ResolveFullPath(@"media\covers\bin-taboule.jpg")), "bin: a recipe in the bin keeps its cover file");
+    bin.Purge("Recipe", 1);
+    Check(Count("SELECT COUNT(*) FROM Recipe") == 0 && Count("SELECT COUNT(*) FROM Observation WHERE OwnerKind = 'Recipe'") == 0
+          && !File.Exists(MediaStorage.ResolveFullPath(@"media\covers\bin-taboule.jpg")), "bin: removed for good with its observations and its cover file");
+
+    bin.Put("JournalEntry", 1, DateTime.Now.AddDays(-31));
+    bin.Put("PersonalProject", 1, DateTime.Now.AddDays(-29));
+    Check(bin.PurgeExpired() == 1 && Count("SELECT COUNT(*) FROM JournalEntry") == 0 && Count("SELECT COUNT(*) FROM JournalPhoto") == 0
+          && Count("SELECT COUNT(*) FROM Observation") == 0 && !File.Exists(MediaStorage.ResolveFullPath(@"media\journal\bin-a.jpg")),
+        "bin: after 30 days the entry goes for good, with its photos, observations and files");
+    Check(Count("SELECT COUNT(*) FROM PersonalProject") == 1 && bin.Count() == 1, "bin: what has waited 29 days stays");
+    Check(bin.Empty() == 1 && Count("SELECT COUNT(*) FROM PersonalProject") == 0 && Count("SELECT COUNT(*) FROM ProjectTask") == 0 && bin.Count() == 0,
+        "bin: « Vider la corbeille » removes the project and its tasks");
+    SqliteConnection.ClearAllPools(); // pooled on the plain engine: closed before the slot switches engines
+}
+
 // ---- Slot mode ----
 var key = ProfileSlotKey.Derive("smoke " + Guid.NewGuid());
 var slotFolder = AppPaths.SlotFolder(key.SlotId);
@@ -202,6 +275,19 @@ DataFiles.CopyOut(stored, copy);
 Check(File.ReadAllBytes(copy).AsSpan().SequenceEqual(pictureBytes), "slot: save-as writes a readable copy where asked");
 MediaStorage.DeleteFile(relative);
 Check(!File.Exists(stored) && !MediaStorage.ListStored(@"media\covers\", "").Contains(relative), "slot: delete removes file and entry");
+{
+    // The slot's own bin: its rows in the slot's database, its files removed through the slot's storage.
+    var slotCover = new MediaStorage().ImportCover(picked);
+    var slotFactory = new SqliteConnectionFactory();
+    using (var c = slotFactory.CreateOpenConnection())
+        Exec(c, "INSERT INTO Recipe (Title, Category, Ingredients, Instructions, Notes, Tags, CoverImagePath, CreatedAt, Servings) VALUES ('Profil', '', '', '', '', '', $v, '2026-12-03T10:00:00', 0)", slotCover);
+    var slotBin = new AkashicBin(slotFactory);
+    slotBin.Put("Recipe", 1);
+    Check(slotBin.List() is [{ Title: "Profil" }] && new RecipeRepository(slotFactory).GetAll().Count == 0 && File.Exists(MediaStorage.ResolveFullPath(slotCover)),
+        "slot: its own bin, the cover kept while the recipe waits");
+    slotBin.Empty();
+    Check(!File.Exists(MediaStorage.ResolveFullPath(slotCover)) && slotBin.Count() == 0, "slot: emptying its bin removes the keyed cover file");
+}
 var fromBytes = new MediaStorage().ImportCoverFromBytes(markerBytes, ".png");
 Check(!Contains(File.ReadAllBytes(MediaStorage.ResolveFullPath(fromBytes)), markerBytes), "slot: web cover holds no plaintext");
 

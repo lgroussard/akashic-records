@@ -84,6 +84,24 @@
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal"
                             HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <!-- The sync in one small calm line (« Synchro il y a 2 min », « Hors ligne »…); hidden when not paired.
+                         A click opens the settings at the synchronisation block (see UpdateSyncLine). -->
+                    <Button x:Name="SyncLine" Visibility="Collapsed" Margin="0,0,10,0" VerticalAlignment="Center"
+                            Cursor="Hand" Click="SyncLine_OnClick">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bg" Background="Transparent" CornerRadius="6" Padding="8,5">
+                                    <ContentPresenter VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bg" Property="Background" Value="{StaticResource Surface3Brush}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <TextBlock x:Name="SyncLineText" FontSize="12" Foreground="{StaticResource TextMutedBrush}"/>
+                    </Button>
                     <ToggleButton x:Name="CalendarNav" Content="&#xE787;" FontFamily="Segoe MDL2 Assets" ToolTip="Calendrier"
                                   Style="{StaticResource IconNavButtonStyle}"
                                   Click="NavButton_OnClick" Tag="Calendrier" Margin="0,0,10,0" VerticalAlignment="Center"/>
@@ -144,6 +162,7 @@
                                 <MenuItem Header="Agrandir des images" Click="ToolsUpscale_OnClick"/>
                                 <MenuItem Header="Serveur" Click="ToolsServer_OnClick"/>
                                 <MenuItem Header="Disques de ce PC" Click="ToolsDisks_OnClick"/>
+                                <MenuItem Header="Corbeille Akashic" Click="ToolsAkashicBin_OnClick"/>
                                 <MenuItem x:Name="ToolsRecycleBin" Header="Corbeille de Windows" Click="ToolsRecycleBin_OnClick"/>
                             </ContextMenu>
                         </Button.ContextMenu>

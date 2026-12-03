@@ -202,7 +202,12 @@ private val imageCache = object : LruCache<String, CachedImage>(
 @Composable
 fun LocalImage(relativePath: String?, modifier: Modifier = Modifier, maxSide: Int = 1024, crop: Boolean = true) {
     val context = LocalContext.current
-    FileImage("$relativePath", modifier, maxSide, crop) { MediaFiles.resolve(context, relativePath) }
+    // No picture at all (nothing stored): a plain tile, not « pas sur ce téléphone ».
+    if (relativePath.isNullOrBlank()) {
+        Box(modifier.background(if (com.akashicrecords.style.isNewLook()) com.akashicrecords.style.LocalSectionStyle.current.pageAlt else Palette.Surface3))
+        return
+    }
+    FileImage("$relativePath", modifier, maxSide, crop, relativePath = relativePath) { MediaFiles.resolve(context, relativePath) }
 }
 
 /** Drops the memory-cached images of the file [relativePath] (any size; `\` and `/` alike, case ignored). */
@@ -241,13 +246,16 @@ fun FileImage(
     maxSide: Int = 1024,
     crop: Boolean = true,
     placeholder: ImageBitmap? = null,
+    /** The picture's stored path: lets the placeholder fetch it from the server when it is not here. */
+    relativePath: String? = null,
     file: suspend () -> File?,
 ) {
     val key = "$name|$maxSide"
+    var attempt by remember(key) { mutableStateOf(0) }
     // Starts on the cached image when there is one: no placeholder flash, no decode.
     var image by remember(key) { mutableStateOf(imageCache.get(key)?.image) }
     var missing by remember(key) { mutableStateOf(false) }
-    LaunchedEffect(key) {
+    LaunchedEffect(key, attempt) {
         image = loadCachedImage(name, maxSide, file)
         missing = image == null
     }
@@ -260,8 +268,7 @@ fun FileImage(
             modifier = modifier,
         )
     } else {
-        Box(modifier.background(Palette.Surface3), contentAlignment = Alignment.Center) {
-            if (missing) Text("image absente", fontSize = 10.sp, color = Palette.TextFaint)
-        }
+        if (missing) MissingImage(relativePath, modifier) { attempt++ }
+        else Box(modifier.background(if (com.akashicrecords.style.isNewLook()) com.akashicrecords.style.LocalSectionStyle.current.pageAlt else Palette.Surface3))
     }
 }

@@ -36,6 +36,8 @@ data class RefImage(
     val Height: Int,
     val Note: String,
     val CreatedAt: String,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Dao
@@ -61,19 +63,19 @@ interface RefImageDao {
     @Update
     suspend fun update(e: RefImage)
 
-    @Query("SELECT * FROM RefImage ORDER BY CreatedAt DESC, Id DESC")
+    @Query("SELECT * FROM RefImage WHERE DeletedAt IS NULL ORDER BY CreatedAt DESC, Id DESC")
     suspend fun getAll(): List<RefImage>
 
-    @Query("SELECT * FROM RefImage WHERE Id = :id")
+    @Query("SELECT * FROM RefImage WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): RefImage?
 
-    @Query("SELECT * FROM RefImage WHERE BoardId = :boardId ORDER BY CreatedAt DESC, Id DESC")
+    @Query("SELECT * FROM RefImage WHERE BoardId = :boardId AND DeletedAt IS NULL ORDER BY CreatedAt DESC, Id DESC")
     suspend fun forBoard(boardId: Int): List<RefImage>
 
-    @Query("SELECT * FROM RefImage WHERE BoardId IS NULL ORDER BY CreatedAt DESC, Id DESC")
+    @Query("SELECT * FROM RefImage WHERE BoardId IS NULL AND DeletedAt IS NULL ORDER BY CreatedAt DESC, Id DESC")
     suspend fun unsorted(): List<RefImage>
 
-    @Query("SELECT COUNT(*) FROM RefImage WHERE SourceUrl = :url")
+    @Query("SELECT COUNT(*) FROM RefImage WHERE SourceUrl = :url AND DeletedAt IS NULL")
     suspend fun countWithSource(url: String): Int
 
     @Query("UPDATE RefImage SET BoardId = NULL WHERE BoardId = :boardId")

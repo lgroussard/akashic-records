@@ -1,0 +1,167 @@
+package com.akashicrecords.data
+
+import com.akashicrecords.sync.JvmDb
+import com.akashicrecords.sync.SyncValues
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+
+/**
+ * The « Corbeille Akashic » on the phone: the SQL of data/AkashicBin.kt on a real SQLite (the tables reduced to the
+ * columns it reads), and the sync rule « an edit beats the bin » (SyncValues.merge). Same cases as the desktop's
+ * Storage smoke test and the sync smoke test's scenario 21.
+ */
+class AkashicBinTest {
+    private val jvm = JvmDb()
+    private val s = jvm.db
+    private val now = LocalDateTime.of(2026, 12, 3, 10, 0, 0)
+
+    init {
+        listOf(
+            "JournalEntry (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', EntryDate TEXT NOT NULL, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
+            "QuickNote (Id INTEGER PRIMARY KEY, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
+            "CalendarEvent (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Date TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
+            "Birthday (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL DEFAULT '', Day INTEGER NOT NULL DEFAULT 1, Month INTEGER NOT NULL DEFAULT 1, DeletedAt TEXT)",
+            "Recipe (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Category TEXT, CoverImagePath TEXT, DeletedAt TEXT)",
+            "Recueil (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Summary TEXT, DeletedAt TEXT)",
+            "Poem (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Text TEXT NOT NULL DEFAULT '', ImagePath TEXT, RecueilId INTEGER, DeletedAt TEXT)",
+            "Artwork (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', CoverImagePath TEXT, DeletedAt TEXT)",
+            "WatchlistItem (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', CoverImagePath TEXT, DeletedAt TEXT)",
+            "Photo (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', ImagePath TEXT NOT NULL DEFAULT '', TakenDate TEXT, ImportedAt TEXT, VersionOfId INTEGER, DeletedAt TEXT)",
+            "RefImage (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', ImagePath TEXT NOT NULL DEFAULT '', Author TEXT, DeletedAt TEXT)",
+            "PersonalProject (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Description TEXT, DeletedAt TEXT)",
+            "ProjectTask (Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
+            "`Transition` (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Description TEXT, DeletedAt TEXT)",
+            "TransitionStep (Id INTEGER PRIMARY KEY, TransitionId INTEGER NOT NULL, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
+            "JournalPhoto (Id INTEGER PRIMARY KEY, EntryId INTEGER NOT NULL, ImagePath TEXT NOT NULL)",
+            "Observation (Id INTEGER PRIMARY KEY, OwnerKind TEXT NOT NULL, OwnerId INTEGER NOT NULL)",
+            "Reference (Id INTEGER PRIMARY KEY, ObservationId INTEGER NOT NULL)",
+            "ArtworkEvaluation (Id INTEGER PRIMARY KEY, ArtworkId INTEGER NOT NULL)",
+            "CalendarEventLink (Id INTEGER PRIMARY KEY, OwnerType TEXT NOT NULL DEFAULT 'Event', OwnerId INTEGER NOT NULL DEFAULT 0, Kind TEXT NOT NULL DEFAULT '', PrimaryId INTEGER NOT NULL DEFAULT 0)",
+        ).forEach { jvm.exec("CREATE TABLE $it") }
+    }
+
+    @After
+    fun close() = jvm.conn.close()
+
+    private fun count(sql: String) = jvm.strings(sql).single().toInt()
+    private fun at(daysAgo: Long) = AkashicBin.stamp(now.minusDays(daysAgo))
+
+    @Test
+    fun everyKindOfTheBinHasItsTableAndColumn() {
+        // list() reads every kind: one query per table, all of them valid on this schema.
+        assertTrue(AkashicBin.list(s).isEmpty())
+        assertEquals(15, AkashicBin.TABLES.size)
+    }
+
+    @Test
+    fun putHidesRestoreBringsBack() {
+        jvm.exec("INSERT INTO Recipe (Id, Title, Category) VALUES (1, 'Taboulé', 'Salade')")
+        AkashicBin.put(s, "Recipe", 1, at(0))
+        val e = AkashicBin.list(s).single()
+        assertEquals("Recette", e.kind)
+        assertEquals("Taboulé", e.title)
+        assertEquals(30L, e.daysLeft(now.toLocalDate()))
+        // Twice in the bin keeps the first time (the 30 days are not started again).
+        AkashicBin.put(s, "Recipe", 1, at(-1))
+        assertEquals(at(0), AkashicBin.list(s).single().deletedAt)
+        assertNull(AkashicBin.restore(s, "Recipe", 1))
+        assertTrue(AkashicBin.list(s).isEmpty())
+        assertEquals(1, count("SELECT COUNT(*) FROM Recipe WHERE DeletedAt IS NULL"))
+    }
+
+    @Test
+    fun aTaskComesBackWithItsProject() {
+        jvm.exec("INSERT INTO PersonalProject (Id, Title) VALUES (1, 'Déménager')")
+        jvm.exec("INSERT INTO ProjectTask (Id, ProjectId, Text) VALUES (1, 1, 'Cartons'), (2, 1, 'Clés')")
+        AkashicBin.put(s, "ProjectTask", 1, at(0))
+        AkashicBin.put(s, "PersonalProject", 1, at(0))
+        // The project's other task is not in the bin: it follows its project, untouched.
+        assertEquals(2, AkashicBin.list(s).size)
+        assertEquals("Projet « Déménager »", AkashicBin.list(s).first { it.table == "ProjectTask" }.detail)
+        AkashicBin.restore(s, "ProjectTask", 1)
+        assertTrue(AkashicBin.list(s).isEmpty())
+    }
+
+    @Test
+    fun aJournalDayHoldsOneEntry() {
+        jvm.exec("INSERT INTO JournalEntry (Id, EntryDate, Text) VALUES (1, '2026-12-01T00:00:00', 'ancienne')")
+        AkashicBin.put(s, "JournalEntry", 1, at(0))
+        jvm.exec("INSERT INTO JournalEntry (Id, EntryDate, Text) VALUES (2, '2026-12-01T00:00:00', 'nouvelle')")
+        assertNotNull(AkashicBin.restore(s, "JournalEntry", 1))
+        assertEquals(1, AkashicBin.list(s).size)
+        assertEquals("Journal du 1 décembre 2026", AkashicBin.list(s).single().title)
+    }
+
+    @Test
+    fun purgeAfterThirtyDaysTakesChildrenAndFiles() {
+        jvm.exec("INSERT INTO JournalEntry (Id, EntryDate, Text) VALUES (1, '2026-10-01T00:00:00', 'vieux'), (2, '2026-11-20T00:00:00', 'récent')")
+        jvm.exec("INSERT INTO JournalPhoto (Id, EntryId, ImagePath) VALUES (1, 1, 'journal/a.jpg'), (2, 2, 'journal/b.jpg')")
+        jvm.exec("INSERT INTO Observation (Id, OwnerKind, OwnerId) VALUES (1, 'JournalEntry', 1)")
+        jvm.exec("INSERT INTO Reference (Id, ObservationId) VALUES (1, 1)")
+        jvm.exec("INSERT INTO CalendarEventLink (Id, Kind, PrimaryId) VALUES (1, 'JournalEntry', 1)")
+        AkashicBin.put(s, "JournalEntry", 1, at(31))
+        AkashicBin.put(s, "JournalEntry", 2, at(29))
+        val files = mutableListOf<String>()
+        assertEquals(1, AkashicBin.purgeExpired(s, now, files))
+        assertEquals(listOf("journal/a.jpg"), files)
+        assertEquals(listOf("2"), jvm.strings("SELECT Id FROM JournalEntry"))
+        assertEquals(listOf("2"), jvm.strings("SELECT Id FROM JournalPhoto"))
+        assertEquals(0, count("SELECT COUNT(*) FROM Observation") + count("SELECT COUNT(*) FROM Reference") + count("SELECT COUNT(*) FROM CalendarEventLink"))
+    }
+
+    @Test
+    fun purgeLeavesAnItemInUseAlone() {
+        jvm.exec("INSERT INTO PersonalProject (Id, Title) VALUES (1, 'Vivant')")
+        jvm.exec("INSERT INTO ProjectTask (Id, ProjectId, Text) VALUES (1, 1, 'Une tâche')")
+        val files = mutableListOf<String>()
+        AkashicBin.purge(s, "PersonalProject", 1, files)
+        assertEquals(1, count("SELECT COUNT(*) FROM PersonalProject"))
+        // In the bin: gone with its tasks.
+        AkashicBin.put(s, "PersonalProject", 1, at(0))
+        AkashicBin.purge(s, "PersonalProject", 1, files)
+        assertEquals(0, count("SELECT COUNT(*) FROM PersonalProject") + count("SELECT COUNT(*) FROM ProjectTask"))
+    }
+
+    @Test
+    fun aBinnedRecueilLetsItsPoemsGoFreeWhenPurged() {
+        jvm.exec("INSERT INTO Recueil (Id, Title) VALUES (1, 'Hiver')")
+        jvm.exec("INSERT INTO Poem (Id, Title, RecueilId) VALUES (1, 'Neige', 1)")
+        AkashicBin.put(s, "Recueil", 1, at(0))
+        assertEquals(listOf("1"), jvm.strings("SELECT RecueilId FROM Poem"))
+        AkashicBin.purge(s, "Recueil", 1, mutableListOf())
+        assertEquals(1, count("SELECT COUNT(*) FROM Poem WHERE RecueilId IS NULL"))
+    }
+
+    // ---- The sync: the column travels; an edit made elsewhere at the same time beats the bin. ----
+
+    private val ancestor = mapOf<String, Any?>("Title" to "Taboulé", "DeletedAt" to null)
+
+    @Test
+    fun theBinAndTheRestoreTravel() {
+        val binned = ancestor + ("DeletedAt" to "2026-12-03T10:00:00")
+        assertEquals("2026-12-03T10:00:00", SyncValues.merge(ancestor, binned, ancestor).take["DeletedAt"])
+        val m = SyncValues.merge(binned, ancestor, binned)
+        assertTrue(m.take.containsKey("DeletedAt"))
+        assertNull(m.take["DeletedAt"])
+    }
+
+    @Test
+    fun anEditBeatsTheBin() {
+        val binned = ancestor + ("DeletedAt" to "2026-12-03T10:00:00")
+        val edited = ancestor + ("Title" to "Taboulé libanais")
+        // We binned it, they edited it: it comes out of our bin, with their edit.
+        val ours = SyncValues.merge(binned, edited, ancestor)
+        assertEquals("Taboulé libanais", ours.take["Title"])
+        assertTrue(ours.take.containsKey("DeletedAt"))
+        assertNull(ours.take["DeletedAt"])
+        // We edited it, they binned it: their bin is not taken.
+        val theirs = SyncValues.merge(edited, binned, ancestor)
+        assertFalse(theirs.take.containsKey("DeletedAt"))
+    }
+}

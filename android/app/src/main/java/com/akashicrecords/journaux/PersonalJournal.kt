@@ -132,17 +132,23 @@ private fun EntryPage(
         if (uri != null) scope.launch { ed.addPhoto(uri) }
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
-    ) {
-        Field("Titre", ed.title, { ed.title = it })
+    // The day's text; sideways it fills the right of the screen from top to bottom, title, tags and photos stay at its left.
+    val writing: @Composable (Modifier, Int) -> Unit = { modifier, lines ->
         OutlinedTextField(
             value = ed.text,
             onValueChange = { ed.text = it },
             placeholder = { Text("Écrire la journée…") },
-            minLines = 10,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            minLines = lines,
+            modifier = modifier,
         )
+    }
+    val landscape = com.akashicrecords.isLandscape()
+    Row(Modifier.fillMaxSize()) {
+    Column(
+        (if (landscape) Modifier.weight(0.4f) else Modifier.weight(1f)).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+    ) {
+        Field("Titre", ed.title, { ed.title = it })
+        if (!landscape) writing(Modifier.fillMaxWidth().padding(vertical = 3.dp), 10)
         Field("Tags (séparés par des virgules)", ed.tags, { ed.tags = it })
 
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
@@ -172,6 +178,8 @@ private fun EntryPage(
         }
         Spacer(Modifier.height(24.dp))
     }
+    if (landscape) writing(Modifier.weight(0.6f).fillMaxHeight().padding(end = 12.dp, top = 3.dp, bottom = 12.dp), 3)
+    }
 
     viewing?.let { i -> PhotoViewer(
         ed.photos.map { it.ImagePath }, i, onDismiss = { viewing = null }, table = "JournalPhoto", ids = ed.photos.map { it.Id },
@@ -182,7 +190,7 @@ private fun EntryPage(
         ConfirmDelete("cette photo", onConfirm = { scope.launch { ed.deletePhoto(p) } }, onDismiss = { confirmPhoto = null })
     }
     if (confirmEntry) {
-        ConfirmDelete("l'entrée du ${frenchDate(date)}", onConfirm = {
+        com.akashicrecords.corbeille.ConfirmToBin("l'entrée du ${frenchDate(date)}", onConfirm = {
             if (ed.entryId != null) scope.launch { ed.deleteEntry() }
         }, onDismiss = { confirmEntry = false })
     }
@@ -253,13 +261,8 @@ internal class EntryEditor(
 
     suspend fun deleteEntry() {
         val id = entryId ?: return
-        withContext(Dispatchers.IO) {
-            db.journalPhotoDao().forEntry(id).forEach {
-                MediaFiles.delete(context, it.ImagePath)
-                db.journalPhotoDao().deleteById(it.Id)
-            }
-            db.journalEntryDao().deleteById(id)
-        }
+        // To the Akashic bin: its photos and their files stay with it until the bin lets it go (AkashicBin.purge).
+        com.akashicrecords.corbeille.BinUndo.put(db, "JournalEntry", id)
         entryId = null
         title = ""; text = ""; tags = ""; photos = emptyList()
         onChanged()

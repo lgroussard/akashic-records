@@ -95,7 +95,7 @@ public sealed class SlotIntake
         using var c = OpenNormal();
         if (!HasTable(c, "Photo")) return [];
         var list = new List<PhotoChoice>();
-        using var r = Query(c, null, "SELECT Id, AlbumId, Title, ImagePath, TakenDate, ImportedAt FROM Photo ORDER BY COALESCE(TakenDate, ImportedAt) DESC");
+        using var r = Query(c, null, $"SELECT Id, AlbumId, Title, ImagePath, TakenDate, ImportedAt FROM Photo{Live(c, "Photo")} ORDER BY COALESCE(TakenDate, ImportedAt) DESC");
         while (r.Read())
             list.Add(new PhotoChoice(r.GetInt32(0), r.IsDBNull(1) ? null : r.GetInt32(1), r.IsDBNull(2) ? "" : r.GetString(2), r.GetString(3),
                 r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? "" : r.GetString(5)));
@@ -107,9 +107,9 @@ public sealed class SlotIntake
         using var c = OpenNormal();
         if (!HasTable(c, "JournalEntry")) return [];
         var list = new List<EntryChoice>();
-        using var r = Query(c, null, """
+        using var r = Query(c, null, $"""
             SELECT e.Id, e.EntryDate, e.Title, e.Text, (SELECT COUNT(*) FROM JournalPhoto p WHERE p.EntryId = e.Id)
-            FROM JournalEntry e ORDER BY e.EntryDate DESC, e.Id DESC
+            FROM JournalEntry e{Live(c, "JournalEntry")} ORDER BY e.EntryDate DESC, e.Id DESC
             """);
         while (r.Read())
         {
@@ -549,6 +549,13 @@ public sealed class SlotIntake
 
     private static bool HasColumn(SqliteConnection db, string table, string column) =>
         Columns(db, null, table).Contains(column, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>" WHERE DeletedAt IS NULL" where the table has the Akashic bin's column: what is in the bin is not offered.</summary>
+    private static string Live(SqliteConnection db, string table)
+    {
+        using var cmd = Command(db, null, $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = 'DeletedAt'");
+        return (long)cmd.ExecuteScalar()! > 0 ? " WHERE DeletedAt IS NULL" : "";
+    }
 
     private static bool HasTable(SqliteConnection db, string table, SqliteTransaction? tx = null)
     {

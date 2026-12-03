@@ -114,6 +114,20 @@ public sealed partial class HubStore
         }
     }
 
+    /// <summary>A device renames itself (« Nom de cet appareil »): the name the other devices show beside what it wrote.</summary>
+    public bool Rename(string deviceId, string name)
+    {
+        lock (_writeLock)
+        {
+            using var c = Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "UPDATE devices SET name = $n WHERE device_id = $id AND revoked = 0";
+            cmd.Parameters.AddWithValue("$n", name);
+            cmd.Parameters.AddWithValue("$id", deviceId);
+            return cmd.ExecuteNonQuery() > 0;
+        }
+    }
+
     public bool Revoke(string deviceId)
     {
         lock (_writeLock)

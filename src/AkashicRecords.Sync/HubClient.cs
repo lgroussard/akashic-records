@@ -16,6 +16,8 @@ public sealed record HubSnapshotEntity(string EntityType, string EntityId, long 
 public sealed record HubSnapshotPage(long HeadSeq, List<HubSnapshotEntity> Entities, bool HasMore, string? NextAfterType, string? NextAfterId);
 public sealed record HubPairResponse(string DeviceId, string Token);
 public sealed record HubHealth(string Status, string? Version, long HeadSeq);
+public sealed record HubDevice(string DeviceId, string Name);
+public sealed record HubDeviceList(List<HubDevice> Devices);
 public sealed record HubDownloadZone(string Id, string Name, string Folder);
 public sealed record HubDownloadJob(string Id, string Query, string Label, string? ZoneId, string Status, string? Error,
     string AddedBy, string? Folder, string? TrackPath, string? FinishedAt);
@@ -25,7 +27,8 @@ public sealed record HubDownloadBoard(bool Enabled, HubDownloadTool Tool, List<H
 // The "Serveur" screen (the hub's ServerStatus.cs): room, last backup, devices, the hub's own work.
 public sealed record HubServerDisk(string Path, long Total, long Free);
 public sealed record HubStorageKind(string Kind, long Files, long Bytes);
-public sealed record HubBackupStatus(string State, string? At, string? LastOkAt, string? Message, long? Bytes, long? Files, long? DiskTotal, long? DiskFree, long? Seconds);
+public sealed record HubBackupStatus(string State, string? At, string? LastOkAt, string? Message, long? Bytes, long? Files, long? DiskTotal, long? DiskFree, long? Seconds,
+    int? Days = null, bool Alert = false);
 public sealed record HubServerDevice(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub);
 public sealed record HubWork(int Queued, int Running, int Failed, int Done);
 public sealed record HubDiskFolder(string Name, long Size, long Files, bool Denied, bool Mount, bool HasChildren, string? Note = null);
@@ -114,6 +117,24 @@ public sealed class HubClient : IDisposable, IRowTransport
         return await Read<HubSnapshotPage>(resp, ct);
     }
 
+    /// <summary>The paired devices' names by device id (empty from a hub without the route).</summary>
+    public async Task<Dictionary<string, string>> DeviceNamesAsync(CancellationToken ct = default)
+    {
+        var resp = await Send(() => _http.GetAsync("devices", ct));
+        if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return new(); }
+        var list = await Read<HubDeviceList>(resp, ct);
+        return list.Devices.GroupBy(d => d.DeviceId).ToDictionary(g => g.Key, g => g.First().Name);
+    }
+
+    /// <summary>« Nom de cet appareil »: renames this device on the hub. False from a hub without the route.</summary>
+    public async Task<bool> RenameDeviceAsync(string name, CancellationToken ct = default)
+    {
+        var resp = await Send(() => _http.PutAsJsonAsync("devices/me", new { name }, Wire, ct));
+        if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return false; }
+        await Ensure(resp, ct);
+        return true;
+    }
+
     // ---- The download board shared by every device; the hub itself downloads (see the hub's Downloads.cs).
 
     public async Task<HubDownloadBoard> DownloadsAsync(CancellationToken ct = default) =>
@@ -169,6 +190,15 @@ public sealed class HubClient : IDisposable, IRowTransport
 
     public async Task<HubServerStatus> ServerAsync(CancellationToken ct = default) =>
         await Read<HubServerStatus>(await Send(() => _http.GetAsync("server", ct)), ct);
+
+    /// <summary>Only the last copy to the external disk (cheap, for the once-a-day check, see BackupAlert).
+    /// A hub from before the route: null.</summary>
+    public async Task<HubBackupStatus?> ServerBackupAsync(CancellationToken ct = default)
+    {
+        var resp = await Send(() => _http.GetAsync("server/backup", ct));
+        if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return null; }
+        return await Read<HubBackupStatus>(resp, ct);
+    }
 
     // ---- Shared computing.
 

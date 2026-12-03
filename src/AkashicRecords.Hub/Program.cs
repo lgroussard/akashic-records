@@ -6,6 +6,7 @@ using AkashicRecords.Hub;
 //   AkashicRecords.Hub devices         list paired devices
 //   AkashicRecords.Hub revoke <id>     revoke a device's token
 //   AkashicRecords.Hub config          print the effective settings
+//   AkashicRecords.Hub status          health, versions, room, last backup, mailbox, yt-dlp, devices (HubStatus.cs)
 //   AkashicRecords.Hub mail            set the bookings mailbox (asks for it, password included; see MailIntake.cs)
 //   AkashicRecords.Hub mail-test [folder] [deposer]   read the test mails offline; "deposer" also puts them in the mailbox
 //   AkashicRecords.Hub mail-test envoyer <address>    really send them, from that Infomaniak address to itself (SMTP)
@@ -56,6 +57,8 @@ try
         return 0;
     }
 
+    if (command == "status") return await HubStatus.RunAsync(options, Console.Out);
+
     Directory.CreateDirectory(options.DataDir);
     var store = new HubStore(options.DatabasePath); // same SQLite file as the running server
 
@@ -82,7 +85,7 @@ try
             return done ? 0 : 1;
 
         default:
-            Console.Error.WriteLine($"Commande inconnue : {command}. Commandes : pair, devices, revoke <id>, config, mail, mail-test.");
+            Console.Error.WriteLine($"Commande inconnue : {command}. Commandes : status, pair, devices, revoke <id>, config, mail, mail-test.");
             return 2;
     }
 }

@@ -68,9 +68,15 @@ public partial class MainWindow : Window
         _config = _configService.Load();
         _filmOfTheDayService = new FilmOfTheDayService(_watchlistRepository);
         new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
+        // « Corbeille Akashic »: what has waited 30 days goes for good (also when the bin is opened).
+        try { new AkashicBin(new SqliteConnectionFactory()).PurgeExpired(); }
+        catch (Exception ex) { System.Diagnostics.Trace.WriteLine("[bin] " + ex.Message); }
         FitToScreen();
         ApplyModuleVisibility();
         ApplySlotLook();
+        // The sync line of the header bar follows every run, pairing and action of the sync settings.
+        Sync.SyncService.Instance.StateChanged += () => Dispatcher.InvokeAsync(UpdateSyncLine);
+        UpdateSyncLine();
 
         // One-shot debounce: started on each keystroke, stopped as soon as it fires so the app
         // never keeps a timer ticking while idle (§45).
@@ -85,6 +91,7 @@ public partial class MainWindow : Window
         {
             if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle();
             _musicPlayer?.ApplyAppStyle();
+            ApplyWidgetStyle();
         };
         Themes.RedesignTheme.PageOwnershipChanged += UpdateSectionBackdrop;
     }
@@ -102,6 +109,8 @@ public partial class MainWindow : Window
         FitToScreen();
         ApplyModuleVisibility();
         ApplySlotLook();
+        Sync.SyncService.Instance.StateChanged += () => Dispatcher.InvokeAsync(UpdateSyncLine);
+        UpdateSyncLine();
 
         _searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _searchDebounce.Tick += SearchDebounce_OnTick;
@@ -203,6 +212,7 @@ public partial class MainWindow : Window
 
         InitializeAmbientWidgets();
         BootstrapCalendarNotifications();
+        BootstrapBackupWatch();
 
         DockHeaderToScreenEdge();
 
@@ -252,6 +262,16 @@ public partial class MainWindow : Window
     private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
     {
         if (e.Mode == Microsoft.Win32.PowerModes.Resume) Dispatcher.InvokeAsync(RefreshForNewDay);
+    }
+
+    // « Style des widgets » or « Thème » changed: every desktop widget and the calendar card restyle at once, open or hidden.
+    private void ApplyWidgetStyle()
+    {
+        _filmWidget?.ApplyWidgetStyle();
+        _recipeWidget?.ApplyWidgetStyle();
+        _reminderWidget?.ApplyWidgetStyle();
+        _saveWidget?.ApplyWidgetStyle();
+        _calendarToast?.ApplyWidgetStyle();
     }
 
     private void OnSystemTimeChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(RefreshForNewDay);
@@ -401,7 +421,7 @@ public partial class MainWindow : Window
 
         if (_recipeWidget is null)
         {
-            _recipeWidget = new RecipeOfTheWeekWidget();
+            _recipeWidget = new RecipeOfTheWeekWidget(_config);
             _recipeWidget.HideRequested += OnRecipeWidgetHidden;
             _recipeWidget.RerollRequested += OnRecipeRerollRequested;
             _recipeWidget.RecipeClicked += OpenRecipeFromWidget;
@@ -476,7 +496,7 @@ public partial class MainWindow : Window
 
         if (_filmWidget is null)
         {
-            _filmWidget = new FilmOfTheDayWidget();
+            _filmWidget = new FilmOfTheDayWidget(_config);
             _filmWidget.HideRequested += OnFilmWidgetHidden;
             _filmWidget.PositionChanged += (l, t) => { _config.FilmWidgetLeft = l; _config.FilmWidgetTop = t; };
             _filmWidget.PositionCommitted += (l, t) => { _config.FilmWidgetLeft = l; _config.FilmWidgetTop = t; _configService.Save(_config); };
@@ -540,7 +560,7 @@ public partial class MainWindow : Window
         if (AppPaths.InSlot) return; // nothing from a profile slot on the desktop
         if (_reminderWidget is null)
         {
-            _reminderWidget = new DesktopReminderWidget();
+            _reminderWidget = new DesktopReminderWidget(_config);
             _reminderWidget.HideRequested += OnReminderWidgetHidden;
             _reminderWidget.RefreshRequested += OnReminderRefreshRequested;
             _reminderWidget.PositionChanged += (l, t) => { _config.RemindersWidgetLeft = l; _config.RemindersWidgetTop = t; };
@@ -761,7 +781,7 @@ public partial class MainWindow : Window
 
     private void ShowCalendarToast(string header, IReadOnlyList<AkashicRecords.Domain.AgendaItem> items, int autoCloseSeconds)
     {
-        _calendarToast ??= new CalendarToast();
+        _calendarToast ??= new CalendarToast(_config);
         _calendarToast.ItemClicked -= OnCalendarToastItemClicked;
         _calendarToast.ItemClicked += OnCalendarToastItemClicked;
 
@@ -871,6 +891,9 @@ public partial class MainWindow : Window
     private void ToolsDisks_OnClick(object sender, RoutedEventArgs e) { ShowServer(); _ = _server!.ShowLocalAsync(true); }
     private void ToolsRecycleBin_OnClick(object sender, RoutedEventArgs e) => Views.RecycleBinWindow.Open(this);
 
+    // « Corbeille Akashic »: the deleted items, kept 30 days (also in a profile slot: its own bin).
+    private void ToolsAkashicBin_OnClick(object sender, RoutedEventArgs e) => Views.AkashicBinWindow.Open(this);
+
     // Toggles the floating music player. It's a separate top-level window so it keeps
     // playing while the main window is hidden; created lazily on first click.
     private void MusicButton_OnClick(object sender, RoutedEventArgs e)
@@ -920,7 +943,7 @@ public partial class MainWindow : Window
 
         if (_saveWidget is null)
         {
-            _saveWidget = new MusicSaveWidget();
+            _saveWidget = new MusicSaveWidget(_config);
             _saveWidget.SaveRequested += () => _musicPlayer?.SaveCurrent();
             _saveWidget.PositionCommitted += (l, t) =>
             {
@@ -947,6 +970,37 @@ public partial class MainWindow : Window
         _saveWidget.Top = SystemParameters.PrimaryScreenHeight - _saveWidget.ActualHeight - 24;
     }
 
+    private static readonly System.Windows.Media.Brush SyncAttentionBrush = MakeFrozen(0xFF, 0xB0, 0x7F);
+
+    private static System.Windows.Media.Brush MakeFrozen(byte r, byte g, byte b)
+    {
+        var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    // The header's sync line: hidden when not paired, muted when all is well, warm when something waits for the user.
+    private void UpdateSyncLine()
+    {
+        if (Sync.SyncService.Instance.Line is not { } line)
+        {
+            SyncLine.Visibility = Visibility.Collapsed;
+            return;
+        }
+        SyncLine.Visibility = Visibility.Visible;
+        SyncLineText.Text = line.Text;
+        SyncLineText.Foreground = line.Attention ? SyncAttentionBrush : (System.Windows.Media.Brush)FindResource("TextMutedBrush");
+        SyncLine.ToolTip = line.Tip;
+    }
+
+    // A click on the sync line: the settings, at the synchronisation block (the profile's own block in a slot).
+    private void SyncLine_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_settingsView is null || !_settingsView.IsVisible) SettingsButton_OnClick(sender, e);
+        _settingsView?.Activate();
+        _settingsView?.ShowSync();
+    }
+
     // Toggles the settings window (created lazily). Separate top-level window so it survives
     // the main window hiding; closed only on real app exit.
     private void SettingsButton_OnClick(object sender, RoutedEventArgs e)
@@ -961,7 +1015,9 @@ public partial class MainWindow : Window
                 if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle();
                 _musicPlayer?.ApplyAppStyle();
                 UpdateSectionBackdrop();
+                ApplyWidgetStyle(); // « Thème » also colours the Nouveau widgets
             };
+            _settingsView.WidgetStyleChanged += ApplyWidgetStyle;
             _settingsView.ProfileSlotRequested += RestartInto;
             _settingsView.Show();
             return;
@@ -1389,7 +1445,7 @@ public partial class MainWindow : Window
                 case ArchivesView arch when tab is "Documents":
                     arch.ShowDocumentsForScreenshot();
                     break;
-                case ArchivesView arch when tab is "Viewer" or "Select":
+                case ArchivesView arch when tab is "Viewer" or "ViewerSaved" or "Select":
                     arch.ShowPhotosForScreenshot(tab);
                     break;
                 case JournauxView jour when tab is "Personal" or "Recipes" or "Notes" or "Poetry" or "Artistic" or "References":
@@ -1413,6 +1469,11 @@ public partial class MainWindow : Window
                     // The open note beside the board (Nouveau) / in the editor (Classique).
                     jour.ShowTabForScreenshot("Notes");
                     jour.NotesPane.OpenFirstForScreenshot();
+                    break;
+                case JournauxView jour when tab == "Recipes:Scaled":
+                    // A recipe that gives its portions, the − N pers. + stepper moved up (quantities rescaled).
+                    jour.ShowTabForScreenshot("Recipes");
+                    jour.ShowScaledRecipeForScreenshot();
                     break;
                 case JournauxView jour when tab == "Recipes:Edit":
                     // The recipe form behind « Modifier » (Nouveau style; Classique always shows it).
@@ -1479,6 +1540,8 @@ public partial class MainWindow : Window
         _server?.ForceClose();
         _settingsView?.ForceClose();
         _calendarToast?.ForceClose();
+        _backupToast?.ForceClose();
+        _backupTimer?.Stop();
         _midnightTimer?.Stop();
         _calendarTimer?.Stop();
         Application.Current.Shutdown();

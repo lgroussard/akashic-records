@@ -46,6 +46,16 @@ so with `IStyledSection.OwnsPage`; MainWindow then drops its dark section backdr
    `StyleRoot.FindResource` (not the view's own `FindResource`, which starts above the style root). Blocks that move in
    Nouveau can be placed by style (`Grid.Row` / `Grid.Column` setters, see `BudgetView`), so Classique keeps its order.
 
+## Desktop widgets (« Style des widgets »)
+
+Film du jour, Plats de la semaine, Rappels, the music ⤓ pill and the calendar card follow their own setting
+(`AppConfig.WidgetStyle`, independent of « Style de l'app », like the phone) and « Thème ». Each window declares its classic
+colours, faces and sizes as `W.*` keys in its Window.Resources (Classique = exactly those); `Themes/WidgetStyler` puts the
+section's dictionary on the card (`WidgetCard`) in Nouveau and points the `W.*` keys at its tokens (card at 0.94 opacity,
+text 12 px or more). Sections: Collections (film), Recettes (plats), Calendrier (rappels, carte), Musique (⤓).
+Captures: `--screenshot Widget:Film|Recipes|Reminders|Toast` (fixed sample content), `SaveWidget:None`; `--style` forces the
+widget style too.
+
 ## Poésie « Encre de nuit »
 
 Designed dark first (`Poesie.Dark.xaml`); the light set is the pale « vélin » of the board. Fonts: `Rd.Font.Verse`

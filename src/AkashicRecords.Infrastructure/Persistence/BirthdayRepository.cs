@@ -35,7 +35,7 @@ public sealed class BirthdayRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Name, Month, Day, BirthYear, Notes FROM Birthday ORDER BY Month, Day, Name;";
+        command.CommandText = "SELECT Id, Name, Month, Day, BirthYear, Notes FROM Birthday WHERE DeletedAt IS NULL ORDER BY Month, Day, Name;";
 
         var results = new List<Birthday>();
         using var reader = command.ExecuteReader();

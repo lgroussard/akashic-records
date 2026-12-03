@@ -114,8 +114,9 @@ object Reminders {
             if (todays.isNotEmpty()) notifySummary(context, todays)
         }
 
+        val leads = ReminderLeads.load(context) // « Rappels », this phone's lead per kind
         val items = Agenda.range(db, today, today.plusDays(35))
-        for (item in items) for ((n, at) in item.reminderTimes().withIndex()) {
+        for (item in items) for ((n, at) in item.reminderTimes(leads).withIndex()) {
             val key = item.notifiedKey(at)
             // notificationKey: what was stored before the reminder time became part of the key.
             if (key in notified || (n == 0 && item.notificationKey in notified)) continue
@@ -129,7 +130,7 @@ object Reminders {
             val birthdayToday = item.source == AgendaSource.Birthday && item.date == today
             if (at < now.minusHours(3) && !birthdayToday) continue
             // A ticket whose hour has passed (phone off until then): nothing left to catch.
-            if (item.source == AgendaSource.Ticket && at.plusMinutes(TICKET_LEAD_MINUTES.toLong()) < now) continue
+            if (item.source == AgendaSource.Ticket && at.plusMinutes(leads.ticket.coerceAtLeast(0).toLong()) < now) continue
             notifyItem(context, item)
         }
 
@@ -138,7 +139,7 @@ object Reminders {
         notified.removeAll { k -> runCatching { LocalDate.parse(k.substringAfterLast(':')) < cutoff }.getOrDefault(true) }
         prefs.edit().putStringSet(KEY_NOTIFIED, notified).apply()
 
-        armAlarm(context, nextReminderAt(items, now))
+        armAlarm(context, nextReminderAt(items, now, leads))
     }
 
     // The periodic work is put off for hours while the phone sleeps (Doze): the next reminder also

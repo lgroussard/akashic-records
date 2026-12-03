@@ -60,7 +60,7 @@ private val SHORT_DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRENCH)
 internal val MONTH_TITLE: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH)
 
 internal sealed interface Editing {
-    data class Event(val event: CalendarEvent?, val day: LocalDate, val title: String = "") : Editing
+    data class Event(val event: CalendarEvent?, val day: LocalDate, val title: String = "", val hour: Int? = null, val minute: Int? = null) : Editing
     data class Bday(val birthday: Birthday?, val day: LocalDate) : Editing
 }
 
@@ -95,6 +95,7 @@ private fun CalendarSectionClassic(
     var version by remember { mutableStateOf(0) }
     var editing by remember { mutableStateOf<Editing?>(null) }
     var addMenu by remember { mutableStateOf(false) }
+    var remindersPanel by remember { mutableStateOf(false) }
     // Links made on the PC (an event or a birthday → a poem, a recipe, a fiche…), by owner "Event:12" / "Birthday:12".
     var links by remember { mutableStateOf<Map<String, List<CalendarEventLink>>>(emptyMap()) }
     // Billets (phone only): attached to an event, or to a day alone (also when their event is gone after a PC import).
@@ -175,6 +176,7 @@ private fun CalendarSectionClassic(
                         modifier = Modifier.weight(1f),
                     )
                     // All the tickets, coming up and past.
+                    TextButton(onClick = { remindersPanel = true }) { Text("Rappels", fontSize = 13.sp) }
                     TextButton(onClick = onOpenTickets) { Text("🎫 Billets", fontSize = 13.sp) }
                 }
                 // Tickets of this day that belong to no (remaining) event and have no time (those are rows below).
@@ -221,6 +223,7 @@ private fun CalendarSectionClassic(
         null -> {}
     }
     viewingTickets?.let { (list, i) -> TicketViewer(db, list, i, onClose = { viewingTickets = null }) }
+    if (remindersPanel) RemindersPanel { remindersPanel = false }
     addingTickets?.let { items -> AttachTicketsSheet(db, items, day = selected) { addingTickets = null } }
 }
 
@@ -361,6 +364,9 @@ internal fun EventEditor(
     day: LocalDate,
     onDone: () -> Unit,
     initialTitle: String = "",
+    // A time read from the add field (« ven 19h30 dîner »): the new event starts on it.
+    initialHour: Int? = null,
+    initialMinute: Int? = null,
     // Closed without saving (swiped down, tapped outside, « Annuler »): gets the title as typed, so a new event's
     // text is not lost.
     onCancel: (title: String) -> Unit = { onDone() },
@@ -371,8 +377,8 @@ internal fun EventEditor(
     var kind by remember { mutableStateOf(existing?.let { EventKind.of(it.Kind) } ?: EventKind.Sortie) }
     var date by remember { mutableStateOf(existing?.let { Agenda.day(it.Date) } ?: day) }
     var endDate by remember { mutableStateOf(existing?.let { Agenda.day(it.EndDate) }) }
-    var hour by remember { mutableStateOf(existing?.StartHour) }
-    var minute by remember { mutableStateOf(existing?.StartMinute) }
+    var hour by remember { mutableStateOf(existing?.StartHour ?: initialHour) }
+    var minute by remember { mutableStateOf(existing?.StartMinute ?: initialMinute?.takeIf { initialHour != null }) }
     var yearly by remember { mutableStateOf(existing?.RecurringYearly ?: false) }
     var location by remember { mutableStateOf(existing?.Location ?: "") }
     var notes by remember { mutableStateOf(existing?.Notes ?: "") }
@@ -413,6 +419,18 @@ internal fun EventEditor(
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             OutlinedTextField(title, { title = it }, label = { Text("Titre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            // A new event whose title names a day or a time (« demain 8h café »): offered, applied on a touch.
+            if (existing == null) {
+                val understood = remember(title) { QuickAdd.parse(title) }
+                if (understood.understood) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Text("Compris : " + QuickAdd.describe(understood), fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        title = understood.title
+                        understood.date?.let { date = it; if (endDate != null && endDate!! < it) endDate = null }
+                        understood.hour?.let { hour = it; minute = understood.minute ?: 0 }
+                    }) { Text("Appliquer") }
+                }
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
                 EventKind.entries.forEach { k ->
                     FilterChip(
@@ -455,21 +473,12 @@ internal fun EventEditor(
     }
 
     if (confirmDelete && existing != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Supprimer « ${existing.Title} » ?") },
-            text = { Text("Cette suppression est définitive.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    scope.launch {
-                        withContext(Dispatchers.IO) { db.calendarEventDao().deleteById(existing.Id) }
-                        onDone()
-                    }
-                }) { Text("Supprimer") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
-        )
+        com.akashicrecords.corbeille.ConfirmToBin("« ${existing.Title} »", onConfirm = {
+            scope.launch {
+                com.akashicrecords.corbeille.BinUndo.put(db, "CalendarEvent", existing.Id)
+                onDone()
+            }
+        }, onDismiss = { confirmDelete = false })
     }
 }
 
@@ -521,20 +530,11 @@ internal fun BirthdayEditor(db: AkashicDatabase, existing: Birthday?, day: Local
     }
 
     if (confirmDelete && existing != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Supprimer l'anniversaire de ${existing.Name} ?") },
-            text = { Text("Cette suppression est définitive.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    scope.launch {
-                        withContext(Dispatchers.IO) { db.birthdayDao().deleteById(existing.Id) }
-                        onDone()
-                    }
-                }) { Text("Supprimer") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
-        )
+        com.akashicrecords.corbeille.ConfirmToBin("l'anniversaire de ${existing.Name}", onConfirm = {
+            scope.launch {
+                com.akashicrecords.corbeille.BinUndo.put(db, "Birthday", existing.Id)
+                onDone()
+            }
+        }, onDismiss = { confirmDelete = false })
     }
 }
