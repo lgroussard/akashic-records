@@ -297,6 +297,18 @@ public static class LadderMath
         return played;
     }
 
+    /// <summary>
+    /// A new game does not run until what it shows is there: the 15 stages written, the first picture made and the
+    /// first tier of tools named with all their icons. Until then no time is played (AsOf stays now), no click, no
+    /// purchase. A game already under way (a round closed, anything earned) is never stopped again.
+    /// </summary>
+    public static bool Ready(LadderState s, int stagesWritten, bool firstPicture, int firstTierNamed, int firstTierIcons) =>
+        s.Round > 0 || s.Earned > 0 ||
+        (stagesWritten >= Stages && firstPicture && firstTierNamed >= TierSize && firstTierIcons >= TierSize);
+
+    /// <summary>While not <see cref="Ready"/>: the state waits at `utcNow`, nothing is played.</summary>
+    public static void Wait(LadderState s, DateTime utcNow) => s.AsOf = utcNow;
+
     /// <summary>True when the round can close: its last stage is reached and its last picture is there.</summary>
     public static bool RoundComplete(LadderState s, bool lastPictureReady) => StageReached(s) >= Stages && lastPictureReady;
 

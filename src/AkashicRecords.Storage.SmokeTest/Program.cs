@@ -190,6 +190,13 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
     var idle = LadderState.New(t0);
     LadderMath.Advance(idle, 0, 10);
     Check(Math.Abs(idle.Balance - 10) < 1e-9 && idle.AsOf == t0.AddSeconds(10), "ladder: base income 1 per second, AsOf moves with the time played");
+    var fresh = LadderState.New(t0);
+    Check(!LadderMath.Ready(fresh, 15, true, 5, 4) && !LadderMath.Ready(fresh, 15, false, 5, 5) && !LadderMath.Ready(fresh, 14, true, 5, 5)
+          && LadderMath.Ready(fresh, 15, true, 5, 5) && LadderMath.Ready(idle, 0, false, 0, 0),
+        "ladder: a new game waits for its 15 stages, first picture and 5 tools with icons; one under way never waits again");
+    LadderMath.Wait(fresh, t0.AddHours(3));
+    LadderMath.CatchUp(fresh, 5, t0.AddHours(3));
+    Check(fresh.Balance == 0 && fresh.Earned == 0, "ladder: the time spent preparing is not played");
     var one = LadderState.New(t0);
     var bought = LadderMath.Advance(one, 5, 20);
     Check(bought == 1 && one.OwnedOf(0) == 1 && Math.Abs(one.Balance - (20 - 15 + 5 * 0.5)) < 1e-9,

@@ -956,6 +956,7 @@ public sealed class ComfyUi
     private void Adopt()
     {
         if (_process is { HasExited: false }) return;
+        if (AdoptQuiet()) return;
         try
         {
             if (!File.Exists(PidFile)) return;
@@ -965,6 +966,38 @@ public sealed class ComfyUi
             WatchIdle();
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or IOException or InvalidOperationException) { }
+    }
+
+    /// <summary>
+    /// A quiet ComfyUI (no log, no process id file) that an earlier run of this app started and could not stop (the app
+    /// was closed abruptly) is known by its command line: this app's exact one, output to NUL. It is taken back as a
+    /// quiet run, so profile work uses it and it is still stopped when idle. Before, it was taken for one started by
+    /// hand and the game's preparation stopped on it (2026-12-03).
+    /// </summary>
+    private bool AdoptQuiet()
+    {
+        var dir = Dir;
+        if (dir is null) return false;
+        var python = Path.Combine(dir, @"python_embeded\python.exe");
+        try
+        {
+            using var search = new System.Management.ManagementObjectSearcher(
+                "SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'cmd.exe'");
+            foreach (System.Management.ManagementObject p in search.Get())
+                using (p)
+                {
+                    var line = p["CommandLine"] as string;
+                    if (line is null || !line.Contains(python, StringComparison.OrdinalIgnoreCase) ||
+                        !line.Contains("--disable-assets") || !line.Contains("--port 8188") || !line.Contains("> \"NUL\"")) continue;
+                    _process = Process.GetProcessById(Convert.ToInt32(p["ProcessId"]));
+                    _quietRun = true;
+                    WatchIdle();
+                    return true;
+                }
+        }
+        catch (Exception ex) when (ex is System.Management.ManagementException or System.Runtime.InteropServices.COMException
+                                       or ArgumentException or InvalidOperationException or UnauthorizedAccessException) { }
+        return false;
     }
 
     // The ComfyUI this app started is stopped after a while without work (its memory goes back to the computer).

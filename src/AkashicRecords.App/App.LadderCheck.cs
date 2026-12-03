@@ -58,6 +58,7 @@ public partial class App
             var watch = Stopwatch.StartNew();
             view.StartGame(CheckSubject, CheckTheme, "");
             var waitingCaptured = false;
+            var preparingCaptured = false;
             var marks = new SortedDictionary<string, TimeSpan>();
             while (watch.Elapsed < TimeSpan.FromMinutes(60))
             {
@@ -69,6 +70,17 @@ public partial class App
                 for (var k = 2; k <= shots; k++) marks.TryAdd($"image {k}", watch.Elapsed);
                 if (tools > 0) marks.TryAdd("outils", watch.Elapsed);
                 if (icons == tools && tools > 0) marks.TryAdd("icônes", watch.Elapsed);
+                // Before the game is ready nothing may be played; the preparation screen is captured once tools exist.
+                if (!view.ReadyForCheck)
+                {
+                    if (state.Earned > 0 || state.Clicks > 0) marks.TryAdd("ERREUR : joué pendant la préparation", watch.Elapsed);
+                    if (tools > 0 && !preparingCaptured)
+                    {
+                        CaptureElement(desk, Path.Combine(outDir, "ladder-preparing.png"));
+                        preparingCaptured = true;
+                    }
+                }
+                else marks.TryAdd("partie lancée", watch.Elapsed);
                 var reached = LadderMath.StageReached(state);
                 if (!waitingCaptured && shots >= 1 && reached > shots)
                 {

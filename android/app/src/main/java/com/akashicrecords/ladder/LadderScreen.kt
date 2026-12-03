@@ -103,6 +103,19 @@ private class LadderData(
     val shots: List<LadderShot>,
 ) {
     val toolCount = LadderStore.toolCount(tools)
+    val firstTierNamed get() = tools.count { it.Tier == 0 }
+    val firstTierIcons get() = tools.count { it.Tier == 0 && it.IconPath.isNotEmpty() }
+    val firstPicture get() = shots.any { it.Stage == 1 }
+
+    /** [LadderMath.ready] for this game's rows (shots are the current round's). */
+    fun ready(state: LadderState) = LadderMath.ready(state, stages.size, firstPicture, firstTierNamed, firstTierIcons)
+
+    /** Brings the state to `nowTicks` when the game is ready; else it waits there. Returns whether it is ready. */
+    fun play(state: LadderState, nowTicks: Long): Boolean {
+        if (!ready(state)) { LadderMath.wait(state, nowTicks); return false }
+        LadderMath.catchUp(state, toolCount, nowTicks, LadderClock.speed)
+        return true
+    }
 }
 
 private suspend fun loadData(context: Context, game: LadderGame?, round: Int): LadderData = withContext(Dispatchers.IO) {
@@ -130,8 +143,9 @@ fun LadderSection(onExit: () -> Unit) {
             val st = game?.let { LadderState.fromJson(it.State, LadderTime.now()) }
             data = loadData(context, game, st?.round ?: 0)
             if (st != null && game != null) {
-                // Offline progress: the time since the state was last written, at most LadderMath.OFFLINE_CAP.
-                LadderMath.catchUp(st, data.toolCount, LadderTime.now(), LadderClock.speed)
+                // Offline progress: the time since the state was last written, at most LadderMath.OFFLINE_CAP; none
+                // while the game is still being prepared.
+                data.play(st, LadderTime.now())
                 withContext(Dispatchers.IO) { LadderStore.saveState(context, game.Id, st) }
             }
             state = st
@@ -248,6 +262,41 @@ private fun LadderSetup(existing: LadderGame?, onCancel: () -> Unit, onStart: (S
     }
 }
 
+// ------------------------------------------------------------------ preparation (before the game starts)
+
+/** Shown instead of the game until [LadderData.ready]: what is made already, what the PC is making now. */
+@Composable
+private fun LadderPreparation(data: LadderData, work: LadderJobs.Status, onNewGame: () -> Unit) {
+    val s = LocalSectionStyle.current
+    val muted = TextStyle(fontFamily = s.base.body, fontSize = 13.sp, color = s.inkMuted, lineHeight = 19.sp)
+    val named = data.firstTierNamed
+    val icons = minOf(data.firstTierIcons, LadderMath.TIER_SIZE)
+    val rows = listOf(
+        (data.stages.size >= LadderMath.STAGES) to "Les ${LadderMath.STAGES} étapes du sujet",
+        (named >= LadderMath.TIER_SIZE) to "Les ${LadderMath.TIER_SIZE} premiers outils",
+        (icons >= LadderMath.TIER_SIZE) to "Leurs icônes ($icons/${LadderMath.TIER_SIZE})",
+        data.firstPicture to "La première image",
+    )
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = s.base.grid * 2, vertical = s.base.grid)) {
+        Text("Préparation de la partie…", style = s.displayText(22.sp))
+        Text(
+            "La partie commence quand la première image et tous les premiers outils sont prêts. D'ici là, rien ne s'accumule. " +
+                "Les images se préparent sur le PC.",
+            style = muted, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp),
+        )
+        rows.forEach { (done, label) ->
+            Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (done) "✓" else "…", style = s.bodyText(if (done) s.accentInk else s.inkMuted).copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.width(28.dp))
+                Text(label, style = s.bodyText(if (done) s.ink else s.inkMuted))
+            }
+        }
+        val workLine = work.error ?: work.text
+        if (workLine.isNotEmpty()) Text(workLine, style = muted, modifier = Modifier.padding(top = 14.dp))
+        Row(Modifier.padding(top = 22.dp)) { TextAction("Nouvelle partie", onClick = onNewGame) }
+    }
+}
+
 // ------------------------------------------------------------------ game
 
 @Composable
@@ -283,8 +332,19 @@ private fun LadderGameScreen(
         while (true) {
             delay(TICK_MS)
             val d = currentData
-            LadderMath.catchUp(state, d.toolCount, LadderTime.now(), LadderClock.speed)
             val now = System.currentTimeMillis()
+            if (!d.play(state, LadderTime.now())) {
+                // Being prepared: nothing plays; the rows are read and the PC asked as usual.
+                if (now - readAt >= READ_EVERY_MS) { readAt = now; onReload(state.round) }
+                if (now - kickedAt >= KICK_EVERY_MS) {
+                    kickedAt = now
+                    withContext(Dispatchers.IO) { runCatching { LadderStore.saveState(context, game.Id, state.copy()) } }
+                    savedAt = now
+                    LadderJobs.kick(context, queue = true)
+                }
+                tick++
+                continue
+            }
             val lastReady = d.shots.any { it.Stage == LadderMath.STAGES && it.Round == state.round }
             if (LadderMath.roundComplete(state, lastReady)) {
                 val since = lastSince ?: now.also { lastSince = it }
@@ -317,6 +377,10 @@ private fun LadderGameScreen(
     DisposableEffect(game.Id) { onDispose { save() } }
 
     val version = tick // read here: the screen recomposes with the clock (the state itself is a plain object)
+    if (!data.ready(state)) {
+        LadderPreparation(data, work, onNewGame)
+        return
+    }
     val toolCount = data.toolCount
     val income = LadderMath.income(state, toolCount)
     val currency = game.Currency.ifEmpty { "points" }

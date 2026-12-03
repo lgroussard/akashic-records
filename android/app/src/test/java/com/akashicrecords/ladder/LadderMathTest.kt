@@ -24,6 +24,21 @@ class LadderMathTest {
     }
 
     @Test
+    fun new_game_waits_until_ready() {
+        val fresh = LadderState.new(t0)
+        assertFalse(LadderMath.ready(fresh, 15, true, 5, 4))
+        assertFalse(LadderMath.ready(fresh, 15, false, 5, 5))
+        assertFalse(LadderMath.ready(fresh, 14, true, 5, 5))
+        assertTrue(LadderMath.ready(fresh, 15, true, 5, 5))
+        val playing = LadderState.new(t0).also { LadderMath.advance(it, 0, 10.0) }
+        assertTrue(LadderMath.ready(playing, 0, false, 0, 0))
+        val later = t0 + seconds(3 * 3600.0)
+        LadderMath.wait(fresh, later)
+        LadderMath.catchUp(fresh, 5, later)
+        assertEquals(0.0, fresh.balance, 0.0)
+    }
+
+    @Test
     fun base_income_and_time_played() {
         val idle = LadderState.new(t0)
         LadderMath.advance(idle, 0, 10.0)

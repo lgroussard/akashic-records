@@ -13,6 +13,8 @@
          processor if that fails) and image reading/writing. The upscaler itself is the hub's own file. -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.20.1" />
     <PackageReference Include="SkiaSharp" Version="3.116.1" />
+    <!-- Reads the command line of a ComfyUI left running, to know whether this app started it (ComfyUi.AdoptQuiet). -->
+    <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
 
   <ItemGroup>
