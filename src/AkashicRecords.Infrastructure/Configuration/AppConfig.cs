@@ -108,6 +108,8 @@ public sealed class AppConfig
     public bool CalendarDailyToastEnabled { get; set; } = true;
     // Date of the last shown startup toast, so it appears once per day and not on every relaunch.
     public DateTime? CalendarDailyToastDate { get; set; }
+    // Day of the last check of the hub's nightly backup (MainWindow.BackupWatch): its warning card shows once a day.
+    public DateTime? ServerBackupCheckDate { get; set; }
     public int CalendarBirthdayLeadMinutes { get; set; } = 0;
     public int CalendarDeadlineLeadMinutes { get; set; } = 2880; // 2 jours avant une échéance
     public int CalendarLeadMinutesSortie { get; set; } = 120;

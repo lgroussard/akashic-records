@@ -203,6 +203,7 @@ public partial class MainWindow : Window
 
         InitializeAmbientWidgets();
         BootstrapCalendarNotifications();
+        BootstrapBackupWatch();
 
         DockHeaderToScreenEdge();
 
@@ -1479,6 +1480,8 @@ public partial class MainWindow : Window
         _server?.ForceClose();
         _settingsView?.ForceClose();
         _calendarToast?.ForceClose();
+        _backupToast?.ForceClose();
+        _backupTimer?.Stop();
         _midnightTimer?.Stop();
         _calendarTimer?.Stop();
         Application.Current.Shutdown();

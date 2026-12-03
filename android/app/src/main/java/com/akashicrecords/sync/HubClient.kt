@@ -103,6 +103,13 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
     /** The hub's state for the "Serveur" screen (the hub's ServerStatus.cs). */
     fun server(): JSONObject = call("GET", "/server", null)
 
+    /** Only the last copy to the external disk (cheap, for BackupAlert's once-a-day check). A hub from before the route: null. */
+    fun serverBackup(): JSONObject? = try {
+        call("GET", "/server/backup", null)
+    } catch (e: HubException) {
+        if (e.status == 404) null else throw e
+    }
+
     /** One folder of the server's disk (measured apart by the mini-PC, see the hub's DiskIndex.cs). */
     fun serverDisk(path: String): JSONObject = call("GET", "/server/disk?path=" + java.net.URLEncoder.encode(path, "UTF-8"), null)
 

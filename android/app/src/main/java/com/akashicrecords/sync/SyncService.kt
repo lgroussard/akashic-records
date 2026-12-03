@@ -157,6 +157,8 @@ object SyncService {
         if (report != null && report.setAside > 0) refreshConflicts(app)
         // Download requests made while the hub could not be reached: it can now.
         if (report != null) runCatching { com.akashicrecords.music.HubDownloads.send(app, database) }
+        // Once a day: the hub's nightly backup too old (disk unplugged…) -> a notification (BackupAlert).
+        if (report != null) runCatching { withContext(Dispatchers.IO) { BackupAlert.checkDaily(app, url, token) } }
         // Asked for while this run was going: once more now (never in its place, never cancelling it).
         if (again) { again = false; requestSoon(app, 1) }
         // Rows left out because they were being edited: once more when their editor has been quiet long enough.

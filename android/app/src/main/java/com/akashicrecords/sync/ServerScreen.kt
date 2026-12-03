@@ -249,8 +249,10 @@ private fun BackupCard(b: JSONObject) = Card("SAUVEGARDE SUR LE DISQUE EXTERNE")
         else -> "Inconnue : le script de sauvegarde du mini-PC doit être mis à jour" to Palette.TextMuted
     }
     Text(label, fontWeight = FontWeight.Bold, color = color)
+    // The last good copy, and past 2 days without one (or never) a warning (BackupAlert; also a daily notification).
+    Text(BackupAlert.lastLine(b), fontSize = 13.sp)
+    BackupAlert.warning(b)?.let { Text("⚠ $it", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Warn) }
     b.str("at")?.let { Text("Dernier passage : ${whenText(it)}", fontSize = 12.sp, color = Palette.TextMuted) }
-    if (b.optString("state") != "ok") b.str("last_ok_at")?.let { Text("Dernière copie réussie : ${whenText(it)}", fontSize = 12.sp, color = Palette.TextMuted) }
     b.str("message")?.let { Text(it, fontSize = 12.sp, color = Palette.TextMuted) }
     if (!b.isNull("bytes") && b.has("bytes")) Text("Copie : ${size(b.getLong("bytes"))}, ${b.optLong("files")} fichiers", fontSize = 12.sp, color = Palette.TextMuted)
     if (b.has("disk_total") && !b.isNull("disk_total") && !b.isNull("disk_free")) {
