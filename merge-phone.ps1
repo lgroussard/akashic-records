@@ -13,7 +13,8 @@
 # Everything goes to <OutDir>\fusion\<date>\ : rapport.txt, akashic-fusion.db and, with -Apply,
 # pc-avant-fusion.db (the PC database as it was: copy it back over data\akashic.db to undo).
 #
-# After -Apply: .\build-mobile.ps1 -SkipApk, then on the phone gear -> Choisir un fichier -> akashic-data-latest.zip.
+# After -Apply: .\build-mobile.ps1 -SkipApk, then on the phone Plus -> Reglages -> Choisir un fichier -> akashic-data-latest.zip
+# (never on a phone linked to the hub: the import replaces the phone's data).
 
 param(
     [string]$PhoneZip,
@@ -44,7 +45,7 @@ if (-not $PhoneZip) {
         }
     }
     $latest = Get-ChildItem $folders -Filter 'akashic-telephone-*.zip' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
-    if (-not $latest) { throw "Aucun akashic-telephone-*.zip trouve (Drive\Akashic ou $OutDir). Sur le telephone : engrenage -> Exporter..." }
+    if (-not $latest) { throw "Aucun akashic-telephone-*.zip trouve (Drive\Akashic ou $OutDir). Sur le telephone : Plus -> Reglages -> Exporter..." }
     $PhoneZip = $latest.FullName
 }
 Write-Host "Export du telephone : $PhoneZip" -ForegroundColor Cyan
@@ -116,4 +117,5 @@ foreach ($f in $newMedia) {
 }
 Write-Host "Fusion appliquee. Base d'avant : $(Join-Path $work 'pc-avant-fusion.db')" -ForegroundColor Green
 if ($code -eq 2) { Write-Host "Des conflits restent sur la version du PC : voir $report" -ForegroundColor Yellow }
-Write-Host "Ensuite : .\build-mobile.ps1 -SkipApk, puis sur le telephone engrenage -> Choisir un fichier -> akashic-data-latest.zip" -ForegroundColor Cyan
+Write-Host "Ensuite : .\build-mobile.ps1 -SkipApk, puis sur le telephone Plus -> Reglages -> Choisir un fichier -> akashic-data-latest.zip" -ForegroundColor Cyan
+Write-Host "(ne pas importer si le telephone est relie au serveur : l'import remplace ses donnees)" -ForegroundColor Cyan

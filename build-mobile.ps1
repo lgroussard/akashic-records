@@ -8,7 +8,8 @@
 #   <Mon Drive>\Akashic\akashic-records.apk
 #   <Mon Drive>\Akashic\akashic-data-latest.zip   -> replaced at each run, no pile-up
 #   <Mon Drive>\Akashic\cle-signature\debug.keystore -> backup of the APK signing key (copied once)
-#   On the phone: Drive app -> the APK to install; in Akashic, gear -> Choisir un fichier -> Drive -> the zip.
+#   On the phone: Drive app -> the APK to install; in Akashic, Plus -> Reglages -> Choisir un fichier -> Drive -> the zip
+#   (never on a phone linked to the hub: the import replaces the phone's data).
 #
 # Usage, from the repo root (or double-click build-mobile.cmd):
 #   .\build-mobile.ps1                  # APK + data dump (+ Drive if found)
@@ -17,6 +18,7 @@
 #   .\build-mobile.ps1 -NoDrive         # do not copy to Google Drive
 #   .\build-mobile.ps1 -DriveDir "G:\Mon Drive\Autre"   # Drive folder chosen by hand
 #   .\build-mobile.ps1 -OutDir D:\autre\dossier
+#   .\build-mobile.ps1 -AllowPartial    # APK even from a tree missing commits of dev (to avoid)
 #
 # Reads the desktop data, never modifies or deletes it. If the desktop app is running the
 # script stops, because its database may not be written to disk yet.
@@ -165,10 +167,12 @@ Write-Host ""
 Write-Host "Sur le telephone :" -ForegroundColor Cyan
 if ($drive) {
     Write-Host "  1. App Google Drive -> dossier Akashic -> akashic-records.apk -> installer"
-    Write-Host "  2. Dans Akashic : engrenage -> Choisir un fichier -> Drive -> Akashic -> akashic-data-latest.zip -> Remplacer"
+    Write-Host "  2. Dans Akashic : Plus -> Reglages -> Choisir un fichier -> Drive -> Akashic -> akashic-data-latest.zip -> Remplacer"
+    Write-Host "     (ne pas importer si le telephone est relie au serveur : l'import remplace ses donnees)"
 }
 else {
     Write-Host "  1. Copier le dossier $OutDir (cable USB) dans Download"
     Write-Host "  2. Ouvrir akashic-records.apk et autoriser l'installation"
-    Write-Host "  3. Dans l'app : engrenage -> Choisir un fichier -> le .zip -> Remplacer"
+    Write-Host "  3. Dans l'app : Plus -> Reglages -> Choisir un fichier -> le .zip -> Remplacer"
+    Write-Host "     (ne pas importer si le telephone est relie au serveur : l'import remplace ses donnees)"
 }

@@ -41,7 +41,8 @@
 ### Outillage
 - `build-mobile.cmd` (double-clic) / `build-mobile.ps1` à la racine : compile l'APK, fait le dump des données du PC,
   copie le tout dans `D:\workspace\akashic-mobile\` et dans `Mon Drive\Akashic\` (Google Drive détecté automatiquement).
-  Options : `-SkipApk`, `-SkipData`, `-NoDrive`, `-DriveDir`.
+  Options : `-SkipApk`, `-SkipData`, `-OutDir`, `-NoDrive`, `-DriveDir`, `-AllowPartial` (construit même si le dossier
+  n'a pas tous les commits de `dev` : à éviter).
 
 ---
 
