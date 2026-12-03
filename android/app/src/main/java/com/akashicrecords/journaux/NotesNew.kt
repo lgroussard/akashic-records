@@ -20,6 +20,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,8 +86,8 @@ internal fun NotesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var notes by remember { mutableStateOf<List<QuickNote>>(emptyList()) }
-    var search by remember { mutableStateOf("") }
-    var openId by remember { mutableStateOf<Int?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var openId by rememberSaveable { mutableStateOf<Int?>(null) }
 
     suspend fun reload() {
         notes = withContext(Dispatchers.IO) { db.quickNoteDao().getAll() }

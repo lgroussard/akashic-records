@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -94,9 +95,9 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     val scope = rememberCoroutineScope()
     var poems by remember { mutableStateOf<List<Poem>>(emptyList()) }
     var recueils by remember { mutableStateOf<List<Recueil>>(emptyList()) }
-    var search by remember { mutableStateOf("") }
-    var recueilFilter by remember { mutableStateOf<Int?>(null) }
-    var openId by remember { mutableStateOf(initialOpen) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var recueilFilter by rememberSaveable { mutableStateOf<Int?>(null) }
+    var openId by rememberSaveable { mutableStateOf(initialOpen) }
     var newRecueil by remember { mutableStateOf(false) }
     var showFormat by remember { mutableStateOf(false) }
 

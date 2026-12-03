@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +50,7 @@ fun CollectionsNew(
     onCategory: (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf<Int?>(null) }
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }
     var works by remember { mutableStateOf<List<Artwork>>(emptyList()) }
     var watch by remember { mutableStateOf<List<WatchlistItem>>(emptyList()) }
     var shift by remember { mutableStateOf(0) }

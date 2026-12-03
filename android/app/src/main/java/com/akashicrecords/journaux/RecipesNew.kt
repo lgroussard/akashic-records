@@ -21,6 +21,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,11 +53,12 @@ import kotlinx.coroutines.withContext
 internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     val scope = rememberCoroutineScope()
     var recipes by remember { mutableStateOf<List<Recipe>>(emptyList()) }
-    var search by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf<String?>(null) }
-    var openId by remember { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING }) }
-    var shopping by remember { mutableStateOf(initialOpen == OPEN_SHOPPING) }
-    var cooking by remember { mutableStateOf<CookingSession?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var openId by rememberSaveable { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING }) }
+    var shopping by rememberSaveable { mutableStateOf(initialOpen == OPEN_SHOPPING) }
+    // Kept across a rotation (and the app sent to the back): the cooking page, its step and timer stay where they were.
+    var cooking by rememberSaveable(stateSaver = CookingSessionSaver) { mutableStateOf<CookingSession?>(null) }
 
     suspend fun reload() {
         recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }.sortedByFrench { it.Title }
@@ -269,7 +271,7 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
     var r by remember { mutableStateOf(recipe) }
     var confirm by remember { mutableStateOf(false) }
     // A recipe with nothing in it yet (just created) opens on its fields.
-    var editing by remember { mutableStateOf(recipe.Ingredients.isBlank() && recipe.Instructions.isBlank()) }
+    var editing by rememberSaveable { mutableStateOf(recipe.Ingredients.isBlank() && recipe.Instructions.isBlank()) }
     var viewing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
 
@@ -513,6 +515,22 @@ internal fun StyledObservations(observations: List<Observation>) {
 
 internal data class CookingSession(val title: String, val steps: List<String>, val ingredients: List<RecipeText.Ingredient>, val start: Int)
 
+/** Saves a [CookingSession] as plain lists (a rotation recreates the screen). */
+private val CookingSessionSaver = androidx.compose.runtime.saveable.listSaver<CookingSession?, Any>(
+    save = { c ->
+        if (c == null) emptyList()
+        else listOf(c.title, ArrayList(c.steps), ArrayList(c.ingredients.flatMap { listOf(it.amount, it.name, it.heading.toString()) }), c.start)
+    },
+    restore = { l ->
+        @Suppress("UNCHECKED_CAST")
+        if (l.isEmpty()) null
+        else CookingSession(
+            l[0] as String, l[1] as List<String>,
+            (l[2] as List<String>).chunked(3).map { RecipeText.Ingredient(it[0], it[1], it[2].toBoolean()) }, l[3] as Int,
+        )
+    },
+)
+
 // Cooking mode: one step at a time in large type, the ingredients it uses, its timer, big Précédente / Suivante.
 // The screen stays on while it is shown. The timer keeps running from one step to the next.
 @Composable
@@ -525,15 +543,20 @@ private fun CookingMode(c: CookingSession, onExit: () -> Unit) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = was }
     }
-    var step by remember { mutableStateOf(c.start.coerceIn(0, (c.steps.size - 1).coerceAtLeast(0))) }
-    // Timer: total seconds and seconds left; null = none running. done = it rang and waits for « OK ».
-    var timerTotal by remember { mutableStateOf<Int?>(null) }
-    var left by remember { mutableStateOf(0) }
-    var done by remember { mutableStateOf(false) }
-    LaunchedEffect(timerTotal) {
-        val total = timerTotal ?: return@LaunchedEffect
-        left = total
-        while (left > 0) { delay(1000); left-- }
+    var step by rememberSaveable { mutableStateOf(c.start.coerceIn(0, (c.steps.size - 1).coerceAtLeast(0))) }
+    // Timer: the moment it rings (wall clock, so a rotation or a trip to another app does not reset it) and the
+    // seconds left; null = none running. done = it rang and waits for « OK ».
+    var timerEnd by rememberSaveable { mutableStateOf<Long?>(null) }
+    var left by remember { mutableStateOf(timerEnd?.let { ((it - System.currentTimeMillis() + 999) / 1000).toInt().coerceAtLeast(0) } ?: 0) }
+    var done by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(timerEnd) {
+        val end = timerEnd ?: return@LaunchedEffect
+        while (true) {
+            left = ((end - System.currentTimeMillis() + 999) / 1000).toInt().coerceAtLeast(0)
+            if (left <= 0) break
+            delay(250)
+        }
+        if (done) return@LaunchedEffect // it already rang before the rotation
         done = true
         runCatching {
             val tone = ToneGenerator(AudioManager.STREAM_ALARM, 90)
@@ -582,7 +605,7 @@ private fun CookingMode(c: CookingSession, onExit: () -> Unit) {
             }
             Spacer(Modifier.height(g * 2))
         }
-        val running = timerTotal != null
+        val running = timerEnd != null
         if (running || minutes != null) {
             val label = when {
                 done -> "Minuteur terminé · OK"
@@ -592,7 +615,7 @@ private fun CookingMode(c: CookingSession, onExit: () -> Unit) {
             Box(
                 Modifier.fillMaxWidth().height(s.base.heroButtonHeight).clip(RoundedCornerShape(s.base.heroButtonRadius)).background(s.accent)
                     .clickable {
-                        if (running) { timerTotal = null; done = false } else minutes?.let { timerTotal = it * 60 }
+                        if (running) { timerEnd = null; done = false } else minutes?.let { timerEnd = System.currentTimeMillis() + it * 60_000L }
                     },
                 contentAlignment = Alignment.Center,
             ) {

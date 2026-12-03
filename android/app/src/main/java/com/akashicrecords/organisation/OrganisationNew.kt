@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -172,7 +173,7 @@ private fun SubHeading(text: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun ProjectsTabNew(db: AkashicDatabase) {
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf<Int?>(null) }
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }
     var projects by remember { mutableStateOf<List<PersonalProject>>(emptyList()) }
     var tasks by remember { mutableStateOf<Map<Int, List<ProjectTask>>>(emptyMap()) }
     var version by remember { mutableStateOf(0) }
@@ -322,7 +323,7 @@ private fun ProjectPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
 @Composable
 internal fun TransitionsTabNew(db: AkashicDatabase) {
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf<Int?>(null) }
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }
     var transitions by remember { mutableStateOf<List<Transition>>(emptyList()) }
     var steps by remember { mutableStateOf<Map<Int, List<TransitionStep>>>(emptyMap()) }
     var version by remember { mutableStateOf(0) }
