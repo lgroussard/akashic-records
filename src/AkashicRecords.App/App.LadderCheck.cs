@@ -36,6 +36,20 @@ public partial class App
             Views.LadderView.Speed = speed;
             Sync.ComfyUi.ShareRunningForCheck = true;
             report.AppendLine($"speed x{speed}");
+            // A test style, named in the subject and the theme: its file (an empty add-on, valid but changing nothing)
+            // must be placed in ComfyUI's loras folder while the pictures and the icons are made.
+            var styleName = "Essaistyle";
+            var empty = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".safetensors");
+            File.WriteAllBytes(empty, [2, 0, 0, 0, 0, 0, 0, 0, (byte)'{', (byte)'}']);
+            var stored = new MediaStorage().ImportStyleFile(empty);
+            File.Delete(empty);
+            new StyleRepository(new SqliteConnectionFactory()).Add(new ImageStyle
+            {
+                Name = styleName, Trigger = "essai_trigger", Words = "test words", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+                Layers = { new StyleLayer(stored, 1.0, "empty.safetensors") },
+            });
+            var styleSeen = 0;
+            var loras = comfy is null ? null : Path.Combine(comfy, @"ComfyUI\models\loras");
 
             var view = new Views.LadderView(new ConfigService().Load());
             var desk = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x4A, 0x5C)) };
@@ -56,7 +70,7 @@ public partial class App
             CaptureElement(desk, Path.Combine(outDir, "ladder-setup.png"));
 
             var watch = Stopwatch.StartNew();
-            view.StartGame(CheckSubject, CheckTheme, "");
+            view.StartGame(CheckSubject + ", " + styleName, CheckTheme + ", " + styleName, "");
             var waitingCaptured = false;
             var preparingCaptured = false;
             var marks = new SortedDictionary<string, TimeSpan>();
@@ -64,6 +78,7 @@ public partial class App
             {
                 await Task.Delay(2000);
                 var state = view.StateForCheck!;
+                if (loras is not null && Directory.Exists(loras) && Directory.EnumerateFiles(loras, "~t*.safetensors").Any()) styleSeen++;
                 var shots = view.ShotCount(state.Round);
                 var (icons, tools) = view.IconCount();
                 if (shots >= 1) marks.TryAdd("image 1", watch.Elapsed);
@@ -116,6 +131,7 @@ public partial class App
                 .Where(f => Path.GetFileName(f) != "d" && !Path.GetFileName(f).StartsWith("d-", StringComparison.Ordinal))
                 .Count(f => !SlotFile.HasHeader(f));
             report.AppendLine($"slot files not sealed: {plain}");
+            report.AppendLine($"style file seen in ComfyUI's loras folder at {styleSeen} of the 2 s checks");
             var after = ComfyFiles(comfy);
             report.AppendLine($"new files left in ComfyUI input/output/temp/loras: {after.Except(before).Count()}");
             exit = 0;

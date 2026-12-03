@@ -130,7 +130,7 @@ object SlotJobs {
      * The prompt rewritten for the box and the styles to hand to the PC ([{"box","key","strength"}]) for the styles
      * [prompt] calls, or null when a style file has no box copy yet. No style called: the prompt and an empty list.
      */
-    private suspend fun boxStyles(context: Context, client: CacheClient, prompt: String): Pair<String, org.json.JSONArray>? {
+    internal suspend fun boxStyles(context: Context, client: CacheClient, prompt: String): Pair<String, org.json.JSONArray>? {
         val all = runCatching { AkashicDatabase.get(context.applicationContext).styleDao().getAll() }.getOrDefault(emptyList())
         val called = com.akashicrecords.data.matchingStyles(prompt, all)
         val given = org.json.JSONArray()
