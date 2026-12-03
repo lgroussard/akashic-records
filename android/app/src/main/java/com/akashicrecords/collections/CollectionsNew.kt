@@ -124,7 +124,7 @@ fun CollectionsNew(
                 if (inTier.isEmpty()) return@forEachIndexed
                 item(key = "tier$tier") {
                     Row(Modifier.padding(start = s.pageInsetStart, top = g * 3, bottom = g), verticalAlignment = Alignment.Bottom) {
-                        Text("Tier $name", style = s.displayText(s.base.headingSize * 1.2f, color = CollectionsTierColors.getOrElse(tier) { s.accent }))
+                        Text(if (name == "D") "D Nostalgie" else name, style = s.displayText(s.base.headingSize * 1.2f, color = CollectionsTierColors.getOrElse(tier) { s.accent }))
                         Spacer(Modifier.width(g * 1.25f))
                         Text(
                             if (inTier.size == 1) "1 œuvre" else "${inTier.size} œuvres",

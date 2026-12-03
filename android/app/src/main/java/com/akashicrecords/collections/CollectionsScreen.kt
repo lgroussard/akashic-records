@@ -79,7 +79,7 @@ fun CollectionGrid(db: AkashicDatabase, category: Int) {
                 if (inTier.isEmpty()) return@forEachIndexed
                 item(span = { GridItemSpan(maxLineSpan) }, key = "tier$tier") {
                     Text(
-                        "Tier $name · ${inTier.size}", fontWeight = FontWeight.Bold,
+                        "${if (name == "D") "D Nostalgie" else name} · ${inTier.size}", fontWeight = FontWeight.Bold,
                         color = Palette.tierColors.getOrElse(tier) { Palette.Accent }, modifier = Modifier.padding(top = 10.dp, start = 2.dp),
                     )
                 }
