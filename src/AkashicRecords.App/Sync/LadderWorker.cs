@@ -102,7 +102,7 @@ public sealed class LadderWorker
             // The round's first picture comes first; then the icons (a few seconds each), so that pictures the play keeps
             // waiting for never hold them back; then the other pictures.
             if (next == 1) return await PictureAsync(repo, game, state.Round, next, stages, shots);
-            if (tools.FirstOrDefault(t => t.IconPath.Length == 0) is { } bare) return await IconAsync(repo, bare);
+            if (tools.FirstOrDefault(t => t.IconPath.Length == 0) is { } bare) return await IconAsync(repo, game, bare);
             if (next > 0) return await PictureAsync(repo, game, state.Round, next, stages, shots);
             Error = null;
             return false;
@@ -149,6 +149,19 @@ public sealed class LadderWorker
         return parse(again);
     }
 
+    /// <summary>
+    /// The profile's styles named in `source` (the subject for the pictures, the tool theme for the icons) go with the
+    /// sentence: their names are added when the AI's text dropped them, and ComfyUi then applies the styles the
+    /// sentence calls (their files, triggers and words), as for any picture made in the profile. Same on the phone.
+    /// </summary>
+    internal static string Named(string prompt, string source)
+    {
+        var styles = new StyleRepository(new SqliteConnectionFactory()).GetAll();
+        var missing = StyleMatch.Called(source, styles)
+            .Where(s => StyleMatch.Called(prompt, new[] { s }).Count == 0).Select(s => s.Name.Trim()).ToList();
+        return missing.Count == 0 ? prompt : prompt.TrimEnd().TrimEnd('.') + ". " + string.Join(", ", missing) + ".";
+    }
+
     private async Task<bool> PictureAsync(LadderRepository repo, LadderGame game, int round, int stage, List<LadderStage> stages, List<LadderShot> shots)
     {
         Say($"Image {stage} en préparation…");
@@ -157,8 +170,8 @@ public sealed class LadderWorker
         var watch = Stopwatch.StartNew();
         if (stage == 1)
         {
-            var made = await ComfyUi.Instance.GenerateAsync(LadderPrompts.FirstPicturePrompt(target), LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1,
-                Array.Empty<ComfyUi.GivenStyle>());
+            var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.FirstPicturePrompt(target), game.Subject), LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1,
+                null);
             png = made[0];
         }
         else
@@ -167,8 +180,8 @@ public sealed class LadderWorker
             var picture = await Task.Run(() => MediaStorage.ReadAllBytes(before.ImagePath));
             try
             {
-                var made = await ComfyUi.Instance.RunAsync(new ComfyUi.EditInput("edit", picture, LadderPrompts.EditPrompt(target), null, null, false, 1, "qwen", null,
-                    KeepColors: true, Styles: Array.Empty<ComfyUi.GivenStyle>()), null);
+                var made = await ComfyUi.Instance.RunAsync(new ComfyUi.EditInput("edit", picture, Named(LadderPrompts.EditPrompt(target), game.Subject), null, null, false, 1, "qwen", null,
+                    KeepColors: true, Styles: null), null);
                 png = made[0];
             }
             finally { CryptographicOperations.ZeroMemory(picture); }
@@ -181,11 +194,11 @@ public sealed class LadderWorker
         return Done();
     }
 
-    private async Task<bool> IconAsync(LadderRepository repo, LadderTool tool)
+    private async Task<bool> IconAsync(LadderRepository repo, LadderGame game, LadderTool tool)
     {
         Say($"Icône « {tool.Name} » en préparation…");
         var watch = Stopwatch.StartNew();
-        var made = await ComfyUi.Instance.GenerateAsync(LadderPrompts.IconPrompt(tool), LadderPrompts.IconSide, LadderPrompts.IconSide, 1, Array.Empty<ComfyUi.GivenStyle>());
+        var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.IconPrompt(tool), game.ToolTheme), LadderPrompts.IconSide, LadderPrompts.IconSide, 1, null);
         LastTook["icône"] = watch.Elapsed;
         var jpeg = await Task.Run(() => Small(made[0], LadderPrompts.IconStoredSide));
         CryptographicOperations.ZeroMemory(made[0]);

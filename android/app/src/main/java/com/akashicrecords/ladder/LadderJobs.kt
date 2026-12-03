@@ -13,6 +13,7 @@ import com.akashicrecords.slot.ComputeBox
 import com.akashicrecords.slot.DataFiles
 import com.akashicrecords.slot.ProfileSlot
 import com.akashicrecords.slot.ProfileSlotKey
+import com.akashicrecords.slot.SlotJobs
 import com.akashicrecords.slot.SlotSync
 import com.akashicrecords.sync.HubException
 import kotlinx.coroutines.CoroutineScope
@@ -230,16 +231,25 @@ object LadderJobs {
         val shots = LadderStore.shots(context, game.Id, state.round)
         val ready = shots.map { it.Stage }.toSet()
         val next = LadderMath.nextPictureToMake(state, ready)
+        // The profile's styles named in the subject go with every picture, those named in the tool theme with every
+        // icon (as on the PC, LadderWorker.Named): their names are added to the sentence when the AI's text dropped them.
+        val styles = runCatching { com.akashicrecords.data.AkashicDatabase.get(context.applicationContext).styleDao().getAll() }.getOrDefault(emptyList())
+        fun named(prompt: String, source: String): String {
+            val missing = com.akashicrecords.data.matchingStyles(source, styles)
+                .filter { com.akashicrecords.data.matchingStyles(prompt, listOf(it)).isEmpty() }.map { it.Name.trim() }
+            return if (missing.isEmpty()) prompt else prompt.trimEnd().trimEnd('.') + ". " + missing.joinToString(", ") + "."
+        }
         fun picture(stage: Int): JSONObject? {
             val target = stages.firstOrNull { it.Position == stage } ?: return null
             val r = record("picture").put("round", state.round).put("stage", stage)
-            return if (stage == 1) r.put("prompt", LadderPrompts.firstPicturePrompt(target.Picture))
-            else r.put("prompt", LadderPrompts.editPrompt(target.Picture)).put("from", shots.first { it.Stage == stage - 1 }.ImagePath)
+            return if (stage == 1) r.put("prompt", named(LadderPrompts.firstPicturePrompt(target.Picture), game.Subject))
+            else r.put("prompt", named(LadderPrompts.editPrompt(target.Picture), game.Subject)).put("from", shots.first { it.Stage == stage - 1 }.ImagePath)
         }
         // The round's first picture comes first; then the icons (never held back by the pictures); then the others.
         if (next == 1) return picture(1)
         tools.firstOrNull { it.IconPath.isEmpty() }?.let { bare ->
-            return record("icon").put("tool_id", bare.Id).put("tool", bare.Name).put("prompt", LadderPrompts.iconPrompt(bare.Name, bare.Icon))
+            return record("icon").put("tool_id", bare.Id).put("tool", bare.Name)
+                .put("prompt", named(LadderPrompts.iconPrompt(bare.Name, bare.Icon), game.ToolTheme))
         }
         return if (next > 0) picture(next) else null
     }
@@ -248,13 +258,24 @@ object LadderJobs {
      * Locks [record]'s piece for the PC and leaves it in the box, the record (with the one-time key) first in the
      * slot's store. Returns the record, or null when it could not be sent (the status says why).
      */
-    private fun send(context: Context, client: CacheClient, box: CacheClient, record: JSONObject): JSONObject? {
+    private suspend fun send(context: Context, client: CacheClient, box: CacheClient, record: JSONObject): JSONObject? {
         val offer = ComputeBox.readOffer(box)
         if (offer == null) {
             say("", "Le PC ne s'est pas encore annoncé : lance Akashic sur le PC (version à jour), les images s'y préparent.")
             return null
         }
         val what = record.getString("what")
+        // Pictures and icons: the styles the sentence calls go with it (their box copies), the sentence rewritten.
+        var styles = JSONArray()
+        if (what == "icon" || what == "picture") {
+            val (prompt, given) = SlotJobs.boxStyles(context, client, record.getString("prompt")) ?: run {
+                say("", "Les styles du profil ne sont pas encore prêts pour le PC : ouvre le profil sur le PC, ils s'y préparent.")
+                return null
+            }
+            if (given.length() > 0 && !offer.styles) { say("", "Le PC ne prend pas encore les styles : mets Akashic à jour sur le PC."); return null }
+            record.put("prompt", prompt)
+            styles = given
+        }
         val request = JSONObject()
         var data = ByteArray(0)
         when (what) {
@@ -265,18 +286,18 @@ object LadderJobs {
             "icon" -> {
                 if (!offer.generate) { say("", "Le PC ne prépare pas encore ce jeu : mets Akashic à jour sur le PC."); return null }
                 request.put("kind", "generate").put("prompt", record.getString("prompt"))
-                    .put("width", LadderPrompts.ICON_SIDE).put("height", LadderPrompts.ICON_SIDE).put("tries", 1).put("styles", JSONArray())
+                    .put("width", LadderPrompts.ICON_SIDE).put("height", LadderPrompts.ICON_SIDE).put("tries", 1).put("styles", styles)
             }
             "picture" -> if (record.optInt("stage") == 1) {
                 if (!offer.generate) { say("", "Le PC ne prépare pas encore ce jeu : mets Akashic à jour sur le PC."); return null }
                 request.put("kind", "generate").put("prompt", record.getString("prompt"))
-                    .put("width", LadderPrompts.PICTURE_SIDE).put("height", LadderPrompts.PICTURE_SIDE).put("tries", 1).put("styles", JSONArray())
+                    .put("width", LadderPrompts.PICTURE_SIDE).put("height", LadderPrompts.PICTURE_SIDE).put("tries", 1).put("styles", styles)
             } else {
                 // The previous picture, decrypted in memory only.
                 val file = MediaFiles.resolve(context, record.getString("from")) ?: run { fail("l'image précédente manque."); return null }
                 data = try { DataFiles.readBytes(file) } catch (e: java.io.IOException) { say("", "L'image précédente n'est pas lisible pour l'instant (serveur injoignable ?)."); return null }
                 request.put("kind", "edit").put("prompt", record.getString("prompt")).put("mask_text", JSONObject.NULL).put("erase", false)
-                    .put("engine", "qwen").put("mask", JSONObject.NULL).put("hide", JSONObject.NULL).put("keep_colors", true).put("styles", JSONArray())
+                    .put("engine", "qwen").put("mask", JSONObject.NULL).put("hide", JSONObject.NULL).put("keep_colors", true).put("styles", styles)
             }
             else -> return null
         }
