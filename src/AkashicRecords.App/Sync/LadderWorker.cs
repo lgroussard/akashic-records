@@ -99,8 +99,9 @@ public sealed class LadderWorker
             var shots = repo.Shots(game.Id, state.Round);
             var ready = shots.Select(s => s.Stage).ToHashSet();
             var next = LadderMath.NextPictureToMake(state, ready);
-            // The picture the play waits for comes before the icons; the ones ahead come after them.
-            if (next > 0 && next <= LadderMath.StageReached(state)) return await PictureAsync(repo, game, state.Round, next, stages, shots);
+            // The round's first picture comes first; then the icons (a few seconds each), so that pictures the play keeps
+            // waiting for never hold them back; then the other pictures.
+            if (next == 1) return await PictureAsync(repo, game, state.Round, next, stages, shots);
             if (tools.FirstOrDefault(t => t.IconPath.Length == 0) is { } bare) return await IconAsync(repo, bare);
             if (next > 0) return await PictureAsync(repo, game, state.Round, next, stages, shots);
             Error = null;

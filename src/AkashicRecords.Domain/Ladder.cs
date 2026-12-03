@@ -338,6 +338,7 @@ public static class LadderMath
     {
         var fr = CultureInfo.GetCultureInfo("fr-FR");
         v = Math.Floor(Math.Max(0, v) * 10) / 10;
+        if (v < 10) return v.ToString("0.#", fr);
         if (v < 10_000) return Math.Floor(v).ToString("#,0", fr).Replace(' ', ' ').Replace(' ', ' ');
         string[] units = ["k", "M", "Md", "Bn", "Bd", "Tn"];
         if (v >= 1e21) return v.ToString("0.00e0", fr);
