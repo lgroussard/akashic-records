@@ -484,6 +484,74 @@ await Scenario("15. Un type ajoute au catalogue apres coup : ses lignes deja sur
         "les notes rattrapees sont bien reliees : une modif sur le PC arrive sur le telephone, sans doublon");
 });
 
+await Scenario("16. Un parent supprime d'un cote, un enfant modifie de l'autre (cle etrangere du PC)", async lab =>
+{
+    // The PC's schema enforces the link (REFERENCES ... ON DELETE CASCADE); the phone's does not.
+    var tables = Lab.Tables.Concat(new SyncTable[]
+    {
+        new("PersonalProject", "PersonalProject") { MatchColumns = ["CreatedAt"] },
+        new("ProjectTask", "ProjectTask")
+        {
+            Refs = new Dictionary<string, string> { ["ProjectId"] = "PersonalProject" }, RequiredRefs = ["ProjectId"],
+            MatchColumns = ["ProjectId", "Text"],
+        },
+    }).ToList();
+    const string project = "CREATE TABLE PersonalProject (Id INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT NOT NULL, CreatedAt TEXT NOT NULL);";
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    pc.Sql(project + "CREATE TABLE ProjectTask (Id INTEGER PRIMARY KEY AUTOINCREMENT, ProjectId INTEGER NOT NULL REFERENCES PersonalProject(Id) ON DELETE CASCADE, Text TEXT NOT NULL, IsDone INTEGER NOT NULL DEFAULT 0);");
+    phone.Sql(project + "CREATE TABLE ProjectTask (Id INTEGER PRIMARY KEY AUTOINCREMENT, ProjectId INTEGER NOT NULL, Text TEXT NOT NULL, IsDone INTEGER NOT NULL DEFAULT 0);");
+    pc.UseCatalogue(tables); phone.UseCatalogue(tables);
+
+    pc.Sql("INSERT INTO PersonalProject (Title, CreatedAt) VALUES ('Demenagement', '2026-12-01T10:00:00');" +
+           "INSERT INTO ProjectTask (ProjectId, Text) VALUES (1, 'cartons'), (1, 'adresse');");
+    await pc.Sync(); await phone.Sync();
+    Check(phone.Long("SELECT COUNT(*) FROM ProjectTask") == 2, "le projet et ses 2 taches arrivent sur le telephone");
+
+    // The PC deletes the project (its tasks go with it); meanwhile the phone edits one of them.
+    pc.Sql("DELETE FROM PersonalProject");
+    Check(pc.Long("SELECT COUNT(*) FROM ProjectTask") == 0, "(le PC applique sa cle etrangere : les taches partent avec le projet)");
+    phone.Sql("UPDATE ProjectTask SET Text = 'cartons (20)' WHERE Text = 'cartons'");
+    await pc.Sync();
+    await phone.Sync();
+    string? stuck = null;
+    try { await pc.Sync(); } catch (Exception ex) { stuck = ex.Message; }
+    Check(stuck is null, $"la synchro du PC n'est pas bloquee ({stuck ?? "ok"})");
+    Check(phone.Long("SELECT COUNT(*) FROM ProjectTask") == 0 && pc.Long("SELECT COUNT(*) FROM ProjectTask") == 0
+          && phone.Long("SELECT COUNT(*) FROM PersonalProject") == 0,
+        "la tache dont le projet a disparu est supprimee partout (pas de lien a 0)");
+    Check((await phone.Sync()).NothingToDo && (await pc.Sync()).NothingToDo, "plus rien a echanger");
+
+    // An older phone sends such a task with its link at 0, as it used to: the PC takes it as deleted and goes on.
+    Mutation Row(string type, Dictionary<string, object?> row) =>
+        new(Guid.NewGuid().ToString(), type, Guid.NewGuid().ToString(), 0, System.Text.Json.JsonSerializer.SerializeToElement(row), false);
+    lab.PushAsHub([
+        Row("ProjectTask", new() { ["ProjectId"] = 0, ["Text"] = "orpheline", ["IsDone"] = 0 }),
+        Row("Recipe", new() { ["Title"] = "Apres l'orpheline", ["Category"] = "", ["Ingredients"] = "", ["Instructions"] = "", ["Notes"] = "", ["Tags"] = "", ["CreatedAt"] = "2026-12-02T08:00:00" }),
+    ]);
+    stuck = null;
+    try { await pc.Sync(); } catch (Exception ex) { stuck = ex.Message; }
+    Check(stuck is null && pc.Long("SELECT COUNT(*) FROM ProjectTask") == 0 && pc.Get("Apres l'orpheline") is not null,
+        $"une tache recue avec un lien a 0 n'est pas inseree, la suite arrive ({stuck ?? "ok"})");
+
+    // Any other row the PC cannot store (here a uniqueness the hub does not know) is set aside, the rest goes on.
+    pc.Sql("CREATE UNIQUE INDEX project_title ON PersonalProject(Title)");
+    lab.PushAsHub([
+        Row("PersonalProject", new() { ["Title"] = "Jardin", ["CreatedAt"] = "2026-12-02T09:00:00" }),
+        Row("PersonalProject", new() { ["Title"] = "Jardin", ["CreatedAt"] = "2026-12-02T09:30:00" }),
+        Row("Recipe", new() { ["Title"] = "Apres le doublon", ["Category"] = "", ["Ingredients"] = "", ["Instructions"] = "", ["Notes"] = "", ["Tags"] = "", ["CreatedAt"] = "2026-12-02T10:00:00" }),
+    ]);
+    SyncReport? r = null;
+    stuck = null;
+    try { r = await pc.Sync(); } catch (Exception ex) { stuck = ex.Message; }
+    Check(stuck is null && r?.Failed == 1 && pc.Get("Apres le doublon") is not null && pc.Long("SELECT COUNT(*) FROM sync_failed") == 1,
+        $"une ligne refusee par la base du PC est notee a part, les autres arrivent ({stuck ?? r?.ToString()})");
+    pc.Sql("DROP INDEX project_title");
+    await pc.Sync();
+    Check(pc.Long("SELECT COUNT(*) FROM PersonalProject WHERE Title = 'Jardin'") == 2 && pc.Long("SELECT COUNT(*) FROM sync_failed") == 0,
+        "elle est reprise a la synchro suivante, une fois l'obstacle leve");
+});
+
 await Scenario("7. Usage melange (30 tirages aleatoires)", async lab =>
 {
     var bad = 0;
