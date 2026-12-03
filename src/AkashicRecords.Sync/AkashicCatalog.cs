@@ -129,6 +129,9 @@ public static class AkashicCatalog
 
         // ---- Profile slot only (empty elsewhere): the styles of the Qwen image engine; their files are media\styles\...
         new("Style", "Style") { MatchColumns = ["CreatedAt"] },
+
+        // ---- The sync's own notices (conflicts, items kept by edit-beats-delete), so every device lists them (SyncNotices).
+        new("SyncNotice", "SyncNotice"),
     ];
 
     /// <summary>
@@ -150,7 +153,7 @@ public static class AkashicCatalog
         ["Ticket"] = "Billet", ["BudgetCategory"] = "Catégorie de budget", ["BudgetPlan"] = "Budget prévu",
         ["BudgetPlanLine"] = "Ligne de budget", ["BudgetRule"] = "Règle de budget", ["BudgetTransaction"] = "Opération bancaire",
         ["CrosswordGame"] = "Mots croisés", ["ShoppingItem"] = "Article de courses", ["QuickNote"] = "Note rapide",
-        ["Style"] = "Style",
+        ["Style"] = "Style", ["SyncNotice"] = "Avis de synchro",
     };
 
     /// <summary>The French name of <paramref name="entityType"/>'s items (the type itself if unknown).</summary>

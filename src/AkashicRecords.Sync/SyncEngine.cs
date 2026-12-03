@@ -86,6 +86,10 @@ public sealed class SyncReport
     /// stopping the whole pull on them.</summary>
     public int Failed;
     public List<string> Failures { get; } = new();
+    /// <summary>Items deleted on one side and edited on the other, kept by edit-beats-delete (for a one-line notice).</summary>
+    public List<SyncRevived> Revived { get; } = new();
+    /// <summary>Nothing was sent: <see cref="SyncEngine.ConfirmPush"/> said to wait (a device back after a long time).</summary>
+    public bool PushHeld;
     public long Cursor;
     public bool NothingToDo => Inserted + Updated + Deleted + Adopted + Pushed + PushedDeletes == 0;
     public override string ToString() =>
@@ -93,6 +97,10 @@ public sealed class SyncReport
         $"envoye {Pushed} (dont suppressions {PushedDeletes}) ; conflits {Conflicts} (versions mises de cote {SetAside}) ; curseur {Cursor}" +
         (Failed > 0 ? $" ; lignes refusees par la base {Failed}" : "");
 }
+
+/// <summary>An item deleted on one device and edited on another: the edit won, the item stays (`DeletedHere`: it was
+/// deleted on this device and comes back; otherwise the delete came from `Device`).</summary>
+public sealed record SyncRevived(string EntityType, string SyncId, string Label, bool DeletedHere, string Device);
 
 /// <summary>A version that lost a field-level conflict, kept so nothing is lost silently.</summary>
 public sealed record SyncConflict(long Id, string EntityType, long? LocalId, string Label, string Field, string? KeptValue, string? LostValue, string LostDevice, string CreatedAt);
@@ -135,6 +143,11 @@ public sealed class SyncEngine
     /// <summary>Receive only: nothing is sent to the hub (for checks on a copy of a real database).</summary>
     public bool PullOnly { get; set; }
 
+    /// <summary>Asked once, after the first pull and before anything is sent: false = send nothing this run
+    /// (<see cref="SyncReport.PushHeld"/>). `report.Conflicts` then counts this device's changes that met changes made
+    /// elsewhere meanwhile. Null = always send.</summary>
+    public Func<SyncReport, bool>? ConfirmPush { get; set; }
+
     public SyncEngine(string dbPath, IRowTransport hub, IReadOnlyList<SyncTable> tables)
     {
         _connectionString = SyncDatabase.ConnectionString(dbPath);
@@ -156,7 +169,8 @@ public sealed class SyncEngine
         if (GetCursor(db) == 0) SetCaughtUp(db, tables);
         await PullAsync(db, tables, report, ct);
         await CatchUpAsync(db, tables, report, ct);
-        for (var round = 0; round < 4 && !PullOnly; round++)
+        if (!PullOnly && ConfirmPush is { } confirm && !confirm(report)) report.PushHeld = true;
+        for (var round = 0; round < 4 && !PullOnly && !report.PushHeld; round++)
         {
             _scanLinked = _scanDeleted = 0;
             var pending = tables.SelectMany(t => Scan(db, t)).ToList();
@@ -299,6 +313,37 @@ public sealed class SyncEngine
     {
         using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
         Exec(db, null, "DELETE FROM sync_conflict WHERE id = $id", ("$id", id));
+    }
+
+    /// <summary>
+    /// How many changes of this database the next run would send (rows added, changed or deleted since they were last
+    /// synchronised), counted the way the scan sees them but without writing anything. For the sync line (« 3 changements
+    /// à envoyer ») when the hub cannot be reached. 0 for a database that never synchronised.
+    /// </summary>
+    public static int PendingCount(string dbPath, IReadOnlyList<SyncTable> tables)
+    {
+        using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
+        using (var exists = Cmd(db, null, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sync_map'"))
+            if ((long)exists.ExecuteScalar()! == 0) return 0;
+        var infos = tables.Select(t => TableInfo.Load(db, t)).Where(t => t is not null).Select(t => t!).ToList();
+        foreach (var t in infos) t.All = infos;
+        var count = 0;
+        using var tx = db.BeginTransaction();
+        foreach (var t in infos)
+        {
+            var byLocal = new Dictionary<long, MapEntry>();
+            foreach (var m in MapEntry.All(db, tx, t.Def.EntityType))
+                if (m.LocalId is { } local && !m.Deleted) byLocal[local] = m;
+            var seen = new HashSet<long>();
+            foreach (var (id, values) in t.ReadAll(db, tx))
+            {
+                seen.Add(id);
+                if (!byLocal.TryGetValue(id, out var map) || map.SyncedHash != Sha(TableInfo.Canonical(values))) count++;
+            }
+            count += byLocal.Keys.Count(k => !seen.Contains(k));
+        }
+        tx.Rollback();
+        return count;
     }
 
     private static long GetCursor(SqliteConnection db, SqliteTransaction? tx = null)
@@ -701,6 +746,7 @@ public sealed class SyncEngine
             // scan pushes our row back on top of the delete.
             MapEntry.Upsert(db, tx, type, syncId, map.LocalId, rev, null, false);
             report.Conflicts++;
+            report.Revived.Add(new SyncRevived(type, syncId, t.LabelOf(local), false, device));
             return;
         }
         if (local is null)
@@ -710,6 +756,7 @@ public sealed class SyncEngine
             MapEntry.Upsert(db, tx, type, syncId, id, rev, t.JsonOfRow(db, tx, id), false);
             report.Inserted++;
             report.Conflicts++;
+            report.Revived.Add(new SyncRevived(type, syncId, t.LabelOf(payload), true, device));
             return;
         }
         if (payload.All(kv => Equals(local[kv.Key], kv.Value)))

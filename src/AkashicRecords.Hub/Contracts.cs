@@ -26,6 +26,9 @@ public sealed record PairRequest(string Code, string? DeviceId, string? DeviceNa
 /// <summary>`Token` goes in `Authorization: Bearer ...` on every later call. Shown once.</summary>
 public sealed record PairResponse(string DeviceId, string Token);
 
+/// <summary>PUT /devices/me: the calling device's new name.</summary>
+public sealed record DeviceNameRequest(string? Name);
+
 public sealed record SnapshotEntity(
     string EntityType,
     string EntityId,

@@ -431,6 +431,14 @@ public sealed class SchemaInitializer
             command.ExecuteNonQuery();
         }
 
+        // Room v13 (phone): what the sync did that both devices should hear about (conflicts, items kept by
+        // edit-beats-delete); synchronised, see AkashicRecords.Sync.SyncNotices.
+        using (var notices = connection.CreateCommand())
+        {
+            notices.CommandText = AkashicRecords.Sync.SyncNotices.CreateSql;
+            notices.ExecuteNonQuery();
+        }
+
         AddColumnIfMissing(connection, "Artwork", "CoverImagePath", "TEXT");
         AddColumnIfMissing(connection, "Artwork", "WatchPriority", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "MusicTrack", "Album", "TEXT NOT NULL DEFAULT ''");

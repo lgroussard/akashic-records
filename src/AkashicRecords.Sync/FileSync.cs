@@ -13,6 +13,8 @@ public sealed class FileSyncReport
     public int ToSend;
     /// <summary>Files to fetch left for the next run, for the same reason.</summary>
     public int ToFetch;
+    /// <summary>Of those, music tracks (for « Musique : 12 fichiers à envoyer »).</summary>
+    public int ToSendMusic, ToFetchMusic;
     public override string ToString() =>
         $"fichiers : {Uploaded} envoye(s), {Downloaded} recu(s), {Missing} pas encore disponible(s), reste {ToSend} a envoyer et {ToFetch} a recevoir";
 }
@@ -156,7 +158,9 @@ public sealed class FileSync
             // At least one file per call, whatever the budget: a run always moves forward.
             if (handled++ > 0 && clock.Elapsed > Budget)
             {
-                report.ToSend = todo.Skip(i).Count(p => File.Exists(FullPath(p)));
+                var left = todo.Skip(i).Where(p => File.Exists(FullPath(p))).ToList();
+                report.ToSend = left.Count;
+                report.ToSendMusic = left.Count(IsMusic);
                 return;
             }
 
@@ -230,7 +234,7 @@ public sealed class FileSync
         var order = wanted.OrderBy(w => IsMusic(w.Path)).ToList();
         for (var i = 0; i < order.Count; i++)
         {
-            if (i > 0 && clock.Elapsed > Budget) { report.ToFetch = order.Count - i; return; }
+            if (i > 0 && clock.Elapsed > Budget) { report.ToFetch = order.Count - i; report.ToFetchMusic = order.Skip(i).Count(w => IsMusic(w.Path)); return; }
             var (path, hash, target) = order[i];
             if (await _hub.DownloadFileAsync(hash, target, ct))
             {

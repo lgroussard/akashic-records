@@ -16,6 +16,8 @@ public sealed record HubSnapshotEntity(string EntityType, string EntityId, long 
 public sealed record HubSnapshotPage(long HeadSeq, List<HubSnapshotEntity> Entities, bool HasMore, string? NextAfterType, string? NextAfterId);
 public sealed record HubPairResponse(string DeviceId, string Token);
 public sealed record HubHealth(string Status, string? Version, long HeadSeq);
+public sealed record HubDevice(string DeviceId, string Name);
+public sealed record HubDeviceList(List<HubDevice> Devices);
 public sealed record HubDownloadZone(string Id, string Name, string Folder);
 public sealed record HubDownloadJob(string Id, string Query, string Label, string? ZoneId, string Status, string? Error,
     string AddedBy, string? Folder, string? TrackPath, string? FinishedAt);
@@ -112,6 +114,24 @@ public sealed class HubClient : IDisposable, IRowTransport
         if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return null; }
         if (resp.StatusCode == HttpStatusCode.BadRequest && afterId is null) { resp.Dispose(); return new HubSnapshotPage(0, [], false, null, null); }
         return await Read<HubSnapshotPage>(resp, ct);
+    }
+
+    /// <summary>The paired devices' names by device id (empty from a hub without the route).</summary>
+    public async Task<Dictionary<string, string>> DeviceNamesAsync(CancellationToken ct = default)
+    {
+        var resp = await Send(() => _http.GetAsync("devices", ct));
+        if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return new(); }
+        var list = await Read<HubDeviceList>(resp, ct);
+        return list.Devices.GroupBy(d => d.DeviceId).ToDictionary(g => g.Key, g => g.First().Name);
+    }
+
+    /// <summary>« Nom de cet appareil »: renames this device on the hub. False from a hub without the route.</summary>
+    public async Task<bool> RenameDeviceAsync(string name, CancellationToken ct = default)
+    {
+        var resp = await Send(() => _http.PutAsJsonAsync("devices/me", new { name }, Wire, ct));
+        if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return false; }
+        await Ensure(resp, ct);
+        return true;
     }
 
     // ---- The download board shared by every device; the hub itself downloads (see the hub's Downloads.cs).
