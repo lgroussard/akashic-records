@@ -4,7 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -80,6 +82,7 @@ fun PhotosTab(db: AkashicDatabase) {
 // ★ favourite, and + to add pictures from the phone. (Same tables as the PC: a PC import replaces them, until the
 // server syncs both ways.)
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun PhotosTabClassic(db: AkashicDatabase) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -93,6 +96,9 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
     var releasing by remember { mutableStateOf<List<Photo>?>(null) }
     var intake by remember { mutableStateOf(false) }
     var generating by remember { mutableStateOf<PhotoAlbum?>(null) } // « Générer une image… » (profile slot)
+    // Long press in the grid: several photos selected, « Déplacer vers… » in the bar at the top.
+    var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var moving by remember { mutableStateOf(false) }
     val online = rememberOnline()
 
     LaunchedEffect(version) {
@@ -132,6 +138,22 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
         return
     }
     generating?.let { album -> com.akashicrecords.slot.SlotGenerateScreen(album) { generating = null } }
+    // Back leaves the selection first; « Déplacer vers… » moves every selected photo at once.
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    if (moving) AlbumPickerDialog(
+        db, title = "Déplacer vers…", current = filter.takeIf { it >= 0 },
+        question = "${selected.size} photo(s) sélectionnée(s).",
+        onPicked = { choice ->
+            moving = false
+            val ids = selected.toList()
+            scope.launch {
+                withContext(Dispatchers.IO) { db.photoDao().setAlbum(ids, choice.id) }
+                selected = emptySet()
+                version++
+            }
+        },
+        onDismiss = { moving = false },
+    )
     releasing?.let { list ->
         val bytes = remember(list) { list.sumOf { MediaFiles.resolve(context, it.ImagePath)?.length() ?: 0L } }
         val mb = if (bytes >= 1024L * 1024 * 1024) "%.1f Go".format(bytes / (1024.0 * 1024 * 1024)) else "%.1f Mo".format(bytes / (1024.0 * 1024))
@@ -150,6 +172,14 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
     }
 
     Column(Modifier.fillMaxSize()) {
+        if (selected.isNotEmpty()) {
+            // Selecting (long press): the bar at the top says how many and offers the move, instead of the albums.
+            Row(Modifier.fillMaxWidth().background(Palette.Surface2).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { selected = emptySet() }) { Text("Annuler") }
+                Text("${selected.size} sélectionnée(s)", fontSize = 14.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { moving = true }) { Text("Déplacer vers…") }
+            }
+        } else
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
             FilterChip(selected = filter == ALL, onClick = { filter = ALL }, label = { Text("Tout · ${visible.size}") })
             Spacer(Modifier.width(6.dp))
@@ -201,16 +231,25 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
             ) {
                 items(shown.size, key = { shown[it].Id }) { i ->
                     val p = shown[i]
-                    Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(4.dp)).background(Palette.Surface2).clickable { viewing = i }) {
+                    val isSelected = p.Id in selected
+                    Box(
+                        Modifier.aspectRatio(1f).clip(RoundedCornerShape(4.dp)).background(Palette.Surface2)
+                            .then(if (isSelected) Modifier.border(3.dp, Palette.Accent, RoundedCornerShape(4.dp)) else Modifier)
+                            .combinedClickable(
+                                onClick = { if (selected.isEmpty()) viewing = i else selected = if (isSelected) selected - p.Id else selected + p.Id },
+                                onLongClick = { selected = selected + p.Id },
+                            ),
+                    ) {
                         val isHere = p.Id in here
-                        Thumb(p, state.hashes[HubPhotos.key(p)], isHere, Modifier.fillMaxSize())
+                        Thumb(p, state.hashes[HubPhotos.key(p)], isHere, Modifier.fillMaxSize().then(if (isSelected) Modifier.padding(3.dp) else Modifier))
                         if (Videos.isVideo(p.ImagePath)) Text("▶", fontSize = 20.sp, color = Color.White.copy(alpha = 0.9f), modifier = Modifier.align(Alignment.Center))
                         if (p.IsFavorite) Text("★", color = Color(0xFFF2C14E), modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
                         if (!isHere) Text("☁", fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f), modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
+                        if (isSelected) SelectedMark(Modifier.align(Alignment.TopStart).padding(6.dp), Palette.Accent, Palette.AppBg)
                     }
                 }
             }
-            FloatingActionButton(
+            if (selected.isEmpty()) FloatingActionButton(
                 onClick = { add.launch(arrayOf("image/*", "video/*")) },
                 containerColor = Palette.Accent,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
@@ -284,9 +323,16 @@ internal fun Viewer(
     var reverting by remember { mutableStateOf(false) }
     var finalizing by remember { mutableStateOf<Photo?>(null) } // « Rendre définitif » waiting for its confirmation
     var zoomed by remember { mutableStateOf(false) } // the shown photo is zoomed in: no swipe to the next
+    var names by remember { mutableStateOf(albumNames) } // grows when « Nouvel album… » makes one
+    var choosingAlbum by remember { mutableStateOf<Photo?>(null) } // « Album… » / « Changer d'album »
+    // Every photo (not only the shown ones), for « Autres versions »: reloaded after a change made here.
+    var everything by remember { mutableStateOf(photos) }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(reload) { everything = withContext(Dispatchers.IO) { db.photoDao().getAll() } }
     // A new path is a new file: the viewer and the gallery's image caches (keyed by path) show it at once.
     fun replacePath(id: Int, path: String) {
         list = list.map { if (it.Id == id) it.copy(ImagePath = path) else it }
+        reload++
         onChanged()
     }
     LaunchedEffect(page) { note = null }
@@ -299,6 +345,24 @@ internal fun Viewer(
             source = { HubPhotos.original(context, p, state.hashes[HubPhotos.key(p)]) },
             onClose = { editing = null },
             onChanged = { path -> replacePath(p.Id, path) },
+            onKeptApart = { text -> note = text; reload++; onChanged() },
+        )
+    }
+    choosingAlbum?.let { p ->
+        AlbumPickerDialog(
+            db, title = "Album de la photo", current = p.AlbumId, confirm = "Choisir",
+            onPicked = { choice ->
+                choosingAlbum = null
+                choice.id?.let { names = names + (it to choice.name) }
+                list = list.map { if (it.Id == p.Id) it.copy(AlbumId = choice.id) else it }
+                scope.launch {
+                    withContext(Dispatchers.IO) { db.photoDao().setAlbum(listOf(p.Id), choice.id) }
+                    note = if (choice.id == null) "Photo retirée de son album." else "Photo rangée dans « ${choice.name} »."
+                    reload++
+                    onChanged()
+                }
+            },
+            onDismiss = { choosingAlbum = null },
         )
     }
 
@@ -325,12 +389,14 @@ internal fun Viewer(
                 note = "Envoi pour agrandissement…"
                 scope.launch { note = HubCompute.upscaleNote(context, "Photo", id.toLong()); upscaling = false }
             }) { Text("×4", fontSize = 13.sp) }
-            // ⋮ : « Modifier » (rotate, crop, contrast, saturation) and, after an edit, « Revenir à l'original ».
-            if (!video) Box {
+            // ⋮ : « Album… » (a video too), « Modifier » (rotate, crop, contrast, saturation) and, after an edit,
+            // « Revenir à l'original ».
+            Box {
                 TextButton(enabled = !reverting, onClick = { menu = true }) { Text("⋮", fontSize = 18.sp) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Modifier") }, onClick = { menu = false; editing = current })
-                    if (ImageEdits.hasPreviousStep(current.ImagePath)) DropdownMenuItem(text = { Text("Annuler la dernière étape") }, onClick = {
+                    DropdownMenuItem(text = { Text("Album…") }, onClick = { menu = false; choosingAlbum = current })
+                    if (!video) DropdownMenuItem(text = { Text("Modifier") }, onClick = { menu = false; editing = current })
+                    if (!video && ImageEdits.hasPreviousStep(current.ImagePath)) DropdownMenuItem(text = { Text("Annuler la dernière étape") }, onClick = {
                         menu = false
                         val p = current
                         reverting = true
@@ -341,7 +407,7 @@ internal fun Viewer(
                             reverting = false
                         }
                     })
-                    if (ImageEdits.isEdited(current.ImagePath)) DropdownMenuItem(text = { Text("Revenir à l'original") }, onClick = {
+                    if (!video && ImageEdits.isEdited(current.ImagePath)) DropdownMenuItem(text = { Text("Revenir à l'original") }, onClick = {
                         menu = false
                         val p = current
                         reverting = true
@@ -352,7 +418,7 @@ internal fun Viewer(
                             reverting = false
                         }
                     })
-                    if (ImageEdits.isEdited(current.ImagePath)) DropdownMenuItem(text = { Text("Rendre définitif") }, onClick = {
+                    if (!video && ImageEdits.isEdited(current.ImagePath)) DropdownMenuItem(text = { Text("Rendre définitif") }, onClick = {
                         menu = false
                         finalizing = current
                     })
@@ -382,6 +448,22 @@ internal fun Viewer(
             if (date != null) Text(frenchDate(date), fontSize = 12.sp, color = Palette.TextMuted)
             if (current.Description.isNotBlank()) Text(current.Description, fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.padding(top = 4.dp))
         }
+        // Under the photo, in the layout: its album, and the photos it is linked to (kept apart, ×4, its origin).
+        val linked = remember(everything, current.Id) { linkedPhotos(everything.map { e -> list.firstOrNull { it.Id == e.Id } ?: e }, current.Id) }
+        PhotoInfoBar(
+            albumName = current.AlbumId?.let { names[it] }, linked = linked, current = current, state = state,
+            onAlbum = { choosingAlbum = current },
+            onOpen = { p ->
+                // In the list shown: go to it. Otherwise (another album, a filter) it is added after this one.
+                val at = list.indexOfFirst { it.Id == p.Id }
+                if (at >= 0) page = at
+                else {
+                    val i = page.coerceIn(0, list.lastIndex) + 1
+                    list = list.take(i) + p + list.drop(i)
+                    page = i
+                }
+            },
+        )
     }
     finalizing?.let { p ->
         ConfirmMakeFinal(
@@ -404,6 +486,6 @@ internal fun Viewer(
         val gone = current
         list = list.filter { it.Id != gone.Id }
         page = page.coerceAtMost((list.size - 1).coerceAtLeast(0))
-        scope.launch { withContext(Dispatchers.IO) { db.photoDao().deleteById(gone.Id) }; onChanged() }
+        scope.launch { withContext(Dispatchers.IO) { deletePhoto(db, gone.Id) }; reload++; onChanged() }
     }, onDismiss = { confirm = false })
 }

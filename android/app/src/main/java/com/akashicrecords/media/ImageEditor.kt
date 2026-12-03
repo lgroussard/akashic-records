@@ -67,6 +67,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.akashicrecords.Palette
+import com.akashicrecords.archives.AlbumPickerDialog
+import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.slot.ProfileSlot
 import com.akashicrecords.sync.HubCompute
 import kotlinx.coroutines.Dispatchers
@@ -113,6 +115,8 @@ fun ImageEditor(
     source: suspend () -> File?,
     onClose: () -> Unit,
     onChanged: (String) -> Unit,
+    // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done).
+    onKeptApart: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -294,6 +298,14 @@ fun ImageEditor(
     // « Versions »: every version kept of this picture (ImageEdits.versions); a tap makes one the current picture.
     var versions by remember { mutableStateOf<List<ImageEdits.Version>>(emptyList()) }
     var showVersions by remember { mutableStateOf(false) }
+    // « À part… »: a tap on a version keeps it as a photo of its own (ImageEdits.keepApart) instead of using it.
+    val canKeepApart = table == "Photo" && onKeptApart != null
+    var apartMode by remember { mutableStateOf(false) }
+    var keepingApart by remember { mutableStateOf<String?>(null) } // the version waiting for its album
+    var photoAlbum by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(id, canKeepApart) {
+        if (canKeepApart) photoAlbum = withContext(Dispatchers.IO) { AkashicDatabase.get(context).photoDao().getById(id)?.AlbumId }
+    }
     LaunchedEffect(currentPath) { versions = runCatching { ImageEdits.versions(context, currentPath) }.getOrDefault(emptyList()) }
 
     fun useVersion(path: String) {
@@ -303,6 +315,28 @@ fun ImageEditor(
                 .onSuccess { onChanged(it); onClose() }
                 .onFailure { message = it.message; busy = false }
         }
+    }
+
+    keepingApart?.let { version ->
+        AlbumPickerDialog(
+            AkashicDatabase.get(context), title = ImageEdits.KEEP_APART, current = photoAlbum, confirm = "Garder",
+            question = "La version choisie devient une photo à part (une copie), dans l'album choisi. La photo actuelle ne change pas.",
+            onPicked = { choice ->
+                keepingApart = null
+                busy = true
+                message = "Copie de la version…"
+                scope.launch {
+                    ImageEdits.keepApart(context, id, version, choice.id)
+                        .onSuccess {
+                            val where = if (choice.id == null) "sans album" else "dans « ${choice.name} »"
+                            onKeptApart?.invoke("Version gardée comme photo à part, $where.")
+                            onClose()
+                        }
+                        .onFailure { message = it.message; busy = false }
+                }
+            },
+            onDismiss = { keepingApart = null },
+        )
     }
 
     fun undo() {
@@ -633,11 +667,23 @@ fun ImageEditor(
                 }
                 if (versions.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${versions.size} versions gardées", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                    TextButton(enabled = !busy, onClick = { showVersions = !showVersions }) {
+                    if (showVersions && canKeepApart) TextButton(enabled = !busy, onClick = { apartMode = !apartMode }) {
+                        Text(if (apartMode) "✓ À part…" else "À part…", color = if (apartMode) Palette.Accent else Palette.Text)
+                    }
+                    TextButton(enabled = !busy, onClick = { showVersions = !showVersions; if (!showVersions) apartMode = false }) {
                         Text(if (showVersions) "✓ Versions" else "Versions", color = if (showVersions) Palette.Accent else Palette.Text)
                     }
                 }
-                if (showVersions && versions.size > 1) VersionStrip(versions, enabled = !busy) { useVersion(it.path) }
+                if (showVersions && versions.size > 1) {
+                    Text(
+                        if (apartMode) "Touche une version pour la garder comme photo à part (une copie, dans l'album de ton choix)."
+                        else "Touche une version pour la reprendre." + if (canKeepApart) " « À part… » : la garder comme photo à part." else "",
+                        fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    VersionStrip(versions, enabled = !busy, allowCurrent = apartMode) { v ->
+                        if (apartMode) keepingApart = v.path else useVersion(v.path)
+                    }
+                }
             }
         }
     }

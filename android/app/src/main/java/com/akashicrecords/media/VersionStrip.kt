@@ -31,11 +31,11 @@ import kotlinx.coroutines.withContext
 
 /**
  * « Versions » in the editor's bar: the line from the original to the current picture (numbered), then the other
- * tries, as small thumbnails. A tap on one gives it to [onPick] (the current one is not tappable); a version only on the
+ * tries, as small thumbnails. A tap on one gives it to [onPick] (the current one only with [allowCurrent]); a version only on the
  * hub shows ☁ instead of its picture.
  */
 @Composable
-internal fun VersionStrip(versions: List<ImageEdits.Version>, enabled: Boolean, onPick: (ImageEdits.Version) -> Unit) {
+internal fun VersionStrip(versions: List<ImageEdits.Version>, enabled: Boolean, allowCurrent: Boolean = false, onPick: (ImageEdits.Version) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
         items(versions, key = { it.path }) { v ->
             val thumb by produceState<ImageBitmap?>(null, v.path) {
@@ -46,7 +46,7 @@ internal fun VersionStrip(versions: List<ImageEdits.Version>, enabled: Boolean, 
             Column(
                 Modifier.padding(end = 6.dp)
                     .border(BorderStroke(2.dp, if (v.current) Palette.Accent else Color.Transparent), RoundedCornerShape(4.dp))
-                    .clickable(enabled = enabled && !v.current) { onPick(v) }
+                    .clickable(enabled = enabled && (allowCurrent || !v.current)) { onPick(v) }
                     .padding(3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

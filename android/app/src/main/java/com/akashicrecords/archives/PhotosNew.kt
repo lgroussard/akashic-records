@@ -1,9 +1,12 @@
 package com.akashicrecords.archives
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -43,6 +46,7 @@ import java.time.temporal.ChronoUnit
 // viewer as Classique (swipe, zoom/pan, keep, ×4, edit, ★, delete). Same data and the same writes.
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun PhotosTabNew(db: AkashicDatabase) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -56,6 +60,9 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
     var releasing by remember { mutableStateOf<List<Photo>?>(null) }
     var intake by remember { mutableStateOf(false) }
     var generating by remember { mutableStateOf<PhotoAlbum?>(null) } // « Générer une image… » (profile slot)
+    // Long press in the grid: several photos selected, « Déplacer vers… » in the bar at the top.
+    var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var moving by remember { mutableStateOf(false) }
     val online = rememberOnline()
 
     LaunchedEffect(version) {
@@ -96,6 +103,22 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
         return
     }
     generating?.let { album -> com.akashicrecords.slot.SlotGenerateScreen(album) { generating = null } }
+    // Back leaves the selection first; « Déplacer vers… » moves every selected photo at once.
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
+    if (moving) AlbumPickerDialog(
+        db, title = "Déplacer vers…", current = filter.takeIf { it >= 0 },
+        question = "${selected.size} photo(s) sélectionnée(s).",
+        onPicked = { choice ->
+            moving = false
+            val ids = selected.toList()
+            scope.launch {
+                withContext(Dispatchers.IO) { db.photoDao().setAlbum(ids, choice.id) }
+                selected = emptySet()
+                version++
+            }
+        },
+        onDismiss = { moving = false },
+    )
     releasing?.let { list ->
         val bytes = remember(list) { list.sumOf { MediaFiles.resolve(context, it.ImagePath)?.length() ?: 0L } }
         val mb = if (bytes >= 1024L * 1024 * 1024) "%.1f Go".format(bytes / (1024.0 * 1024 * 1024)) else "%.1f Mo".format(bytes / (1024.0 * 1024))
@@ -118,12 +141,22 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
         val g = s.base.grid
         val small = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted)
         val releasable = remember(photos, here, state, albums) { HubPhotos.releasable(context, photos.filter { it.Id in here }, albumNames, state) }
+        Column(Modifier.fillMaxSize().background(s.page)) {
+        // Selecting (long press): a bar pinned above the grid, how many and « Déplacer vers… ».
+        if (selected.isNotEmpty()) Row(
+            Modifier.fillMaxWidth().background(s.bar).padding(horizontal = s.pageInsetStart - g, vertical = g / 2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextAction("Annuler", { selected = emptySet() }, size = s.base.chipText)
+            Text("${selected.size} sélectionnée(s)", style = s.bodyText(), modifier = Modifier.weight(1f).padding(start = g))
+            PillButton("Déplacer vers…", { moving = true })
+        }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(110.dp),
             contentPadding = PaddingValues(start = 3.dp, end = 3.dp, bottom = g * 3),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
-            modifier = Modifier.fillMaxSize().background(s.page),
+            modifier = Modifier.fillMaxWidth().weight(1f),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
                 Column {
@@ -183,15 +216,25 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
             }
             items(shown.size, key = { shown[it].Id }) { i ->
                 val p = shown[i]
-                Box(Modifier.aspectRatio(1f).background(s.card).clickable { viewing = shown to i }) {
+                val isSelected = p.Id in selected
+                Box(
+                    Modifier.aspectRatio(1f).background(s.card)
+                        .then(if (isSelected) Modifier.border(3.dp, s.accent) else Modifier)
+                        .combinedClickable(
+                            onClick = { if (selected.isEmpty()) viewing = shown to i else selected = if (isSelected) selected - p.Id else selected + p.Id },
+                            onLongClick = { selected = selected + p.Id },
+                        ),
+                ) {
                     val isHere = p.Id in here
-                    Thumb(p, state.hashes[HubPhotos.key(p)], isHere, Modifier.fillMaxSize())
+                    Thumb(p, state.hashes[HubPhotos.key(p)], isHere, Modifier.fillMaxSize().then(if (isSelected) Modifier.padding(3.dp) else Modifier))
+                    if (isSelected) SelectedMark(Modifier.align(Alignment.TopStart).padding(g * 0.75f), s.accent, s.onAccent)
                     val mark = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.onPhoto.copy(alpha = 0.9f))
                     if (Videos.isVideo(p.ImagePath)) Text("▶", style = mark.copy(fontSize = s.base.headingSize), modifier = Modifier.align(Alignment.Center))
                     if (p.IsFavorite) Text("★", style = mark.copy(color = s.mark), modifier = Modifier.align(Alignment.TopEnd).padding(g / 2))
                     if (!isHere) Text("☁", style = mark.copy(fontSize = s.base.smallSize), modifier = Modifier.align(Alignment.BottomStart).padding(g / 2))
                 }
             }
+        }
         }
     }
 }
