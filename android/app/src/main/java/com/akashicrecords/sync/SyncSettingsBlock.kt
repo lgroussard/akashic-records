@@ -47,7 +47,8 @@ fun SyncSettingsBlock() {
     Text("Synchronisation", fontSize = 15.sp)
     Spacer(Modifier.height(4.dp))
     Text(
-        "Relie ce téléphone au serveur de la maison pour que les recettes suivent entre le PC et le téléphone. " +
+        "Relie ce téléphone au serveur de la maison : notes, journal, recettes, photos, calendrier et le reste suivent " +
+            "entre le PC et le téléphone ; la musique se télécharge à la demande. " +
             "L'adresse et le code s'obtiennent sur le serveur ; le code ne sert qu'une fois. Fonctionne sur le Wi-Fi de la maison.",
         fontSize = 12.sp,
         color = Palette.TextMuted,
@@ -65,16 +66,19 @@ fun SyncSettingsBlock() {
     val aside by SyncService.conflicts.collectAsState()
     LaunchedEffect(Unit) { SyncService.refreshConflicts(context) }
     aside.take(20).forEach { c ->
-        val kind = when (c.entityType) { "Recipe" -> "Recette"; "JournalEntry" -> "Journal"; else -> c.entityType }
+        val kind = AkashicCatalog.frenchName(c.entityType)
         val field = when (c.field) {
             "Text" -> "texte"; "Title" -> "titre"; "Notes" -> "notes"; "Ingredients" -> "ingrédients"
             "Instructions" -> "étapes"; "Tags" -> "étiquettes"; "Category" -> "catégorie"; "Servings" -> "portions"
+            "Name" -> "nom"; "Description" -> "description"; "Content" -> "contenu"
             else -> c.field
         }
         val label = if (c.label.length > 10 && c.label[4] == '-' && c.label[7] == '-') c.label.take(10) else c.label // a journal day
         // lost_device says whose text was not kept: this phone's ("cet appareil") or another device's.
         val whose = if (c.lostDevice == "cet appareil") "ta version (cet appareil) n'a pas été retenue" else "version d'un autre appareil non retenue"
-        Text("$kind « $label », $field : $whose (${c.createdAt})", fontSize = 12.sp, color = Palette.TextMuted)
+        // A row without a title is labelled by its type (« QuickNote »): the French name alone then.
+        val what = if (label.isBlank() || label == c.entityType) kind else "$kind « $label »"
+        Text("$what, $field : $whose (${c.createdAt})", fontSize = 12.sp, color = Palette.TextMuted)
         SelectionContainer { Text(c.lostValue.orEmpty(), fontSize = 12.sp, maxLines = 8) }
         TextButton(onClick = { scope.launch { SyncService.dismissConflict(context, c.id) } }) { Text("Lu, effacer") }
     }

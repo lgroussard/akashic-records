@@ -105,7 +105,8 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
     generating?.let { album -> com.akashicrecords.slot.SlotGenerateScreen(album) { generating = null } }
     // Back leaves the selection first; « Déplacer vers… » moves every selected photo at once.
     BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
-    if (moving) AlbumPickerDialog(
+    // In the section's colours (its Material scheme), like every dialog of a redesigned screen.
+    if (moving) ProvideSectionStyle(PhotosStyles) { AlbumPickerDialog(
         db, title = "Déplacer vers…", current = filter.takeIf { it >= 0 },
         question = "${selected.size} photo(s) sélectionnée(s).",
         onPicked = { choice ->
@@ -118,7 +119,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
             }
         },
         onDismiss = { moving = false },
-    )
+    ) }
     releasing?.let { list ->
         val bytes = remember(list) { list.sumOf { MediaFiles.resolve(context, it.ImagePath)?.length() ?: 0L } }
         val mb = if (bytes >= 1024L * 1024 * 1024) "%.1f Go".format(bytes / (1024.0 * 1024 * 1024)) else "%.1f Mo".format(bytes / (1024.0 * 1024))

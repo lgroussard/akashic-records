@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.akashicrecords.SwipePages
 import com.akashicrecords.data.AkashicDatabase
@@ -560,6 +562,7 @@ private val CookingSessionSaver = androidx.compose.runtime.saveable.listSaver<Co
 // Cooking mode: one step at a time in large type, the ingredients it uses, its timer, big Précédente / Suivante.
 // The screen stays on while it is shown. The timer keeps running from one step to the next.
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun CookingMode(c: CookingSession, onExit: () -> Unit) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
@@ -594,23 +597,28 @@ private fun CookingMode(c: CookingSession, onExit: () -> Unit) {
     val minutes = RecipeText.timerMinutes(text)
     val small = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.deepMuted)
 
-    Column(Modifier.fillMaxSize().background(s.deep).padding(horizontal = s.base.gutter)) {
-        Row(Modifier.fillMaxWidth().padding(top = g), verticalAlignment = Alignment.CenterVertically) {
-            TextAction("‹ Quitter", onExit, Modifier.offset(x = -g), color = s.deepMuted, size = s.base.chipText)
-            Text(c.title, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("Écran allumé", style = small)
-        }
-        Row(Modifier.fillMaxWidth().padding(top = g * 1.5f), horizontalArrangement = Arrangement.spacedBy(g * 0.75f)) {
-            c.steps.indices.forEach { i ->
-                Box(Modifier.weight(1f).height(g / 2).clip(s.pillShape).background(if (i <= step) s.accent else s.deepTrack))
-            }
-        }
-        Text(
-            "Étape ${step + 1} sur ${c.steps.size}".uppercase(),
-            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.buttonText, letterSpacing = 0.1.em, color = s.deepMuted),
-            modifier = Modifier.padding(top = g * 3),
-        )
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+    val running = timerEnd != null
+    val timerLabel = when {
+        done -> "Minuteur terminé · OK"
+        running -> "%d:%02d · Arrêter".format(left / 60, left % 60)
+        minutes != null -> "Lancer ${RecipeText.formatMinutes(minutes)}"
+        else -> null
+    }
+    val onTimer = {
+        if (running) { timerEnd = null; done = false } else minutes?.let { timerEnd = System.currentTimeMillis() + it * 60_000L }
+    }
+    val last = step >= c.steps.size - 1
+
+    // The step itself (label, instruction, the ingredients it uses) scrolls on its own; the timer and Précédente /
+    // Suivante live in a bar below it (portrait) or in a column beside it (landscape), never over the text.
+    @Composable
+    fun StepContent(modifier: Modifier, top: Dp) {
+        // The gap above sits outside the scroll, so text scrolled up is cut clear of the progress bars.
+        Column(modifier.padding(top = top).verticalScroll(rememberScrollState())) {
+            Text(
+                "Étape ${step + 1} sur ${c.steps.size}".uppercase(),
+                style = TextStyle(fontFamily = s.base.body, fontSize = s.base.buttonText, letterSpacing = 0.1.em, color = s.deepMuted),
+            )
             Text(
                 text,
                 style = s.displayText(s.immersiveSize, color = s.deepInk).copy(lineHeight = s.immersiveLineHeight),
@@ -619,7 +627,7 @@ private fun CookingMode(c: CookingSession, onExit: () -> Unit) {
             val used = RecipeText.mentionedIn(text, c.ingredients)
             if (used.isNotEmpty()) {
                 Spacer(Modifier.height(g * 2.5f))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(g)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(g), verticalArrangement = Arrangement.spacedBy(g)) {
                     used.forEach { ing ->
                         Text(
                             ing.label,
@@ -631,27 +639,60 @@ private fun CookingMode(c: CookingSession, onExit: () -> Unit) {
             }
             Spacer(Modifier.height(g * 2))
         }
-        val running = timerEnd != null
-        if (running || minutes != null) {
-            val label = when {
-                done -> "Minuteur terminé · OK"
-                running -> "%d:%02d · Arrêter".format(left / 60, left % 60)
-                else -> "Lancer ${RecipeText.formatMinutes(minutes!!)}"
-            }
-            Box(
-                Modifier.fillMaxWidth().height(s.base.heroButtonHeight).clip(RoundedCornerShape(s.base.heroButtonRadius)).background(s.accent)
-                    .clickable {
-                        if (running) { timerEnd = null; done = false } else minutes?.let { timerEnd = System.currentTimeMillis() + it * 60_000L }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, style = TextStyle(fontFamily = s.base.body, fontSize = s.base.heroButtonText, fontWeight = FontWeight.SemiBold, color = s.onAccent))
-            }
+    }
+
+    @Composable
+    fun TimerButton(modifier: Modifier) {
+        Box(
+            modifier.clip(RoundedCornerShape(s.base.heroButtonRadius)).background(s.accent).clickable { onTimer() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(timerLabel ?: "", style = TextStyle(fontFamily = s.base.body, fontSize = s.base.heroButtonText, fontWeight = FontWeight.SemiBold, color = s.onAccent))
         }
-        Row(Modifier.fillMaxWidth().padding(top = g * 1.75f, bottom = g * 2.5f), horizontalArrangement = Arrangement.spacedBy(g * 1.5f)) {
+    }
+
+    @Composable
+    fun StepButtons() {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(g * 1.5f)) {
             StepButton("Précédente", s.deepRaised, s.deepRaisedInk, enabled = step > 0, bold = false) { step-- }
-            val last = step >= c.steps.size - 1
             StepButton(if (last) "Terminer" else "Suivante", s.deepLight, s.deep, enabled = true, bold = true) { if (last) onExit() else step++ }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(s.deep)) {
+        val landscape = maxWidth > maxHeight
+        Column(Modifier.fillMaxSize().padding(horizontal = s.base.gutter)) {
+            Row(Modifier.fillMaxWidth().padding(top = if (landscape) 0.dp else g), verticalAlignment = Alignment.CenterVertically) {
+                TextAction("‹ Quitter", onExit, Modifier.offset(x = -g), color = s.deepMuted, size = s.base.chipText)
+                Text(c.title, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("Écran allumé", style = small)
+            }
+            Row(Modifier.fillMaxWidth().padding(top = if (landscape) g * 0.5f else g * 1.5f), horizontalArrangement = Arrangement.spacedBy(g * 0.75f)) {
+                c.steps.indices.forEach { i ->
+                    Box(Modifier.weight(1f).height(g / 2).clip(s.pillShape).background(if (i <= step) s.accent else s.deepTrack))
+                }
+            }
+            if (landscape) {
+                // Two columns: the step on the left, the controls on the right.
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(g * 3)) {
+                    StepContent(Modifier.weight(1.6f).fillMaxHeight(), top = g * 1.5f)
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().padding(vertical = g * 1.5f),
+                        verticalArrangement = Arrangement.spacedBy(g * 1.5f, Alignment.Bottom),
+                    ) {
+                        if (timerLabel != null) TimerButton(Modifier.fillMaxWidth().height(s.base.stepButtonHeight))
+                        StepButtons()
+                    }
+                }
+            } else {
+                StepContent(Modifier.weight(1f).fillMaxWidth(), top = g * 3)
+                // Bottom bar: a rule separates it from the step so nothing reads as covered.
+                Box(Modifier.fillMaxWidth().height(1.dp).background(s.deepTrack))
+                Column(Modifier.fillMaxWidth().padding(top = g * 1.75f, bottom = g * 2.5f), verticalArrangement = Arrangement.spacedBy(g * 1.75f)) {
+                    if (timerLabel != null) TimerButton(Modifier.fillMaxWidth().height(s.base.heroButtonHeight))
+                    StepButtons()
+                }
+            }
         }
     }
 }

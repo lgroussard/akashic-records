@@ -324,7 +324,7 @@ internal fun Viewer(
     var finalizing by remember { mutableStateOf<Photo?>(null) } // « Rendre définitif » waiting for its confirmation
     var zoomed by remember { mutableStateOf(false) } // the shown photo is zoomed in: no swipe to the next
     var names by remember { mutableStateOf(albumNames) } // grows when « Nouvel album… » makes one
-    var choosingAlbum by remember { mutableStateOf<Photo?>(null) } // « Album… » / « Changer d'album »
+    var choosingAlbum by remember { mutableStateOf<Photo?>(null) } // « Changer d'album… » (⋮) / « Changer d'album » (bar)
     // Every photo (not only the shown ones), for « Autres versions »: reloaded after a change made here.
     var everything by remember { mutableStateOf(photos) }
     var reload by remember { mutableStateOf(0) }
@@ -347,11 +347,29 @@ internal fun Viewer(
             onChanged = { path -> replacePath(p.Id, path) },
             // The viewer is shared by both looks and opens outside the Photos style: its tokens are handed over here.
             look = com.akashicrecords.style.rememberSectionStyle(com.akashicrecords.style.PhotosStyles),
-            onKeptApart = { text -> note = text; reload++; onChanged() },
+            // The new photo joins the viewer's list right after this one (the counter « 3 / 11 » counts it at once),
+            // as a linked photo opened from « Autres versions » does.
+            onKeptApart = { text, newId ->
+                note = text
+                scope.launch {
+                    val added = withContext(Dispatchers.IO) { db.photoDao().getById(newId) }
+                    if (added != null && list.none { it.Id == added.Id }) {
+                        val at = list.indexOfFirst { it.Id == p.Id }.let { if (it >= 0) it + 1 else list.size }
+                        list = list.take(at) + added + list.drop(at)
+                    }
+                    reload++
+                    onChanged()
+                }
+            },
         )
     }
+    // The viewer is shared by both looks: in Nouveau the picker takes the Photos section's colours, as the editor does.
+    val newLook = com.akashicrecords.style.isNewLook()
     choosingAlbum?.let { p ->
-        AlbumPickerDialog(
+        @Composable
+        fun inLook(content: @Composable () -> Unit) =
+            if (newLook) com.akashicrecords.style.ProvideSectionStyle(com.akashicrecords.style.PhotosStyles, content) else content()
+        inLook { AlbumPickerDialog(
             db, title = "Album de la photo", current = p.AlbumId, confirm = "Choisir",
             onPicked = { choice ->
                 choosingAlbum = null
@@ -365,7 +383,7 @@ internal fun Viewer(
                 }
             },
             onDismiss = { choosingAlbum = null },
-        )
+        ) }
     }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF07070A))) {
@@ -391,12 +409,12 @@ internal fun Viewer(
                 note = "Envoi pour agrandissement…"
                 scope.launch { note = HubCompute.upscaleNote(context, "Photo", id.toLong()); upscaling = false }
             }) { Text("×4", fontSize = 13.sp) }
-            // ⋮ : « Album… » (a video too), « Modifier » (rotate, crop, contrast, saturation) and, after an edit,
+            // ⋮ : « Changer d'album… » (a video too), « Modifier » (rotate, crop, contrast, saturation) and, after an edit,
             // « Revenir à l'original ».
             Box {
                 TextButton(enabled = !reverting, onClick = { menu = true }) { Text("⋮", fontSize = 18.sp) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Album…") }, onClick = { menu = false; choosingAlbum = current })
+                    DropdownMenuItem(text = { Text("Changer d'album…") }, onClick = { menu = false; choosingAlbum = current })
                     if (!video) DropdownMenuItem(text = { Text("Modifier") }, onClick = { menu = false; editing = current })
                     if (!video && ImageEdits.hasPreviousStep(current.ImagePath)) DropdownMenuItem(text = { Text("Annuler la dernière étape") }, onClick = {
                         menu = false

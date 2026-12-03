@@ -14,6 +14,10 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -122,8 +126,9 @@ fun ImageEditor(
     source: suspend () -> File?,
     onClose: () -> Unit,
     onChanged: (String) -> Unit,
-    // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done).
-    onKeptApart: ((String) -> Unit)? = null,
+    // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done, and the new
+    // photo's id).
+    onKeptApart: ((String, Int) -> Unit)? = null,
     // The calling screen's section style: opened from a redesigned screen (Nouveau), the editor takes its paper, ink
     // and accent; from a classic one (none provided), the classic Palette.
     look: SectionStyle? = LocalProvidedSectionStyle.current,
@@ -142,9 +147,9 @@ private data class EditorInk(
     val text: Color, val muted: Color, val faint: Color, val accent: Color,
 )
 
-private val LocalEditorInk = staticCompositionLocalOf {
-    EditorInk(Palette.AppBg, Palette.Surface1, Palette.Surface3, Palette.Text, Palette.TextMuted, Palette.TextFaint, Palette.Accent)
-}
+private val ClassicInk = EditorInk(Palette.AppBg, Palette.Surface1, Palette.Surface3, Palette.Text, Palette.TextMuted, Palette.TextFaint, Palette.Accent)
+
+private val LocalEditorInk = staticCompositionLocalOf { ClassicInk }
 
 @Composable
 private fun ImageEditorBody(
@@ -154,8 +159,9 @@ private fun ImageEditorBody(
     source: suspend () -> File?,
     onClose: () -> Unit,
     onChanged: (String) -> Unit,
-    // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done).
-    onKeptApart: ((String) -> Unit)? = null,
+    // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done, and the new
+    // photo's id).
+    onKeptApart: ((String, Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val ink = LocalEditorInk.current
@@ -367,9 +373,9 @@ private fun ImageEditorBody(
                 message = "Copie de la version…"
                 scope.launch {
                     ImageEdits.keepApart(context, id, version, choice.id)
-                        .onSuccess {
+                        .onSuccess { newId ->
                             val where = if (choice.id == null) "sans album" else "dans « ${choice.name} »"
-                            onKeptApart?.invoke("Version gardée comme photo à part, $where.")
+                            onKeptApart?.invoke("Version gardée comme photo à part, $where.", newId)
                             onClose()
                         }
                         .onFailure { message = it.message; busy = false }
@@ -413,7 +419,11 @@ private fun ImageEditorBody(
     )
 
     Dialog(onDismissRequest = { if (!busy) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(ink.page)) {
+        // Kept inside the system bars (3-button navigation must not cover the sliders), and the bottom panel scrolls
+        // when it is taller than half the screen, so « Saturation » and « Versions » stay reachable.
+        BoxWithConstraints(Modifier.fillMaxSize().background(ink.page).safeDrawingPadding()) {
+        val panelMax = maxHeight * 0.5f
+        Column(Modifier.fillMaxSize()) {
             // Top bar: leave, what is going on, save.
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(enabled = !busy, onClick = onClose) { Text("Annuler") }
@@ -430,7 +440,12 @@ private fun ImageEditorBody(
             }
 
             // The picture, with the crop frame drawn on it (the tool itself).
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+            // Inset from the screen sides (32 dp) and kept out of the system back gesture, so dragging a crop handle
+            // near an edge does not close the editor.
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp, vertical = 12.dp).systemGestureExclusion(),
+                contentAlignment = Alignment.Center,
+            ) {
                 val img = shown
                 if (img == null) {
                     if (message == "Chargement…") CircularProgressIndicator(color = ink.accent)
@@ -593,7 +608,7 @@ private fun ImageEditorBody(
             }
 
             // Bottom bars: turning and cropping, then the two sliders; or, in « IA » mode, the AI request.
-            if (aiMode) Column(Modifier.fillMaxWidth().background(ink.panel).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            if (aiMode) Column(Modifier.fillMaxWidth().heightIn(max = panelMax).background(ink.panel).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 if (painting) {
                     // Painting: only the brush, so the picture gets the screen (two fingers zoom in on it).
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -678,7 +693,7 @@ private fun ImageEditorBody(
                     TextButton(enabled = !busy && shown != null, onClick = { sendToAi("edit") }) { Text("Envoyer à l'IA") }
                 }
                 }
-            } else Column(Modifier.fillMaxWidth().background(ink.panel).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            } else Column(Modifier.fillMaxWidth().heightIn(max = panelMax).background(ink.panel).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     if (aiAvailable) TextButton(enabled = shown != null && !busy, onClick = { aiMode = true; cropping = false }) { Text("IA") }
                     // A turn drops the AI zone: it is painted on the stored picture's orientation.
@@ -719,7 +734,12 @@ private fun ImageEditorBody(
                     )
                     // An Archives photo: a tap selects (the bordered one, the current one at first); the actions under the strip act on it.
                     val chosen = versions.firstOrNull { it.path == selectedVersion } ?: versions.firstOrNull { it.current }
-                    VersionStrip(versions, enabled = !busy, allowCurrent = canKeepApart, selected = if (canKeepApart) chosen?.path else null) { v ->
+                    VersionStrip(
+                        versions, enabled = !busy, allowCurrent = canKeepApart, selected = if (canKeepApart) chosen?.path else null,
+                        // Classique keeps the strip's own Palette colours; Nouveau takes the section's ink.
+                        colors = if (ink == ClassicInk) VersionStripColors()
+                        else VersionStripColors(accent = ink.accent, tile = ink.track, muted = ink.muted, faint = ink.faint),
+                    ) { v ->
                         if (canKeepApart) selectedVersion = v.path else useVersion(v.path)
                     }
                     if (canKeepApart) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -730,6 +750,7 @@ private fun ImageEditorBody(
                     }
                 }
             }
+        }
         }
     }
 }
