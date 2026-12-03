@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:AkashicRecords.App"
              xmlns:views="clr-namespace:AkashicRecords.App.Views"
+             xmlns:sys="clr-namespace:System;assembly=System.Private.CoreLib"
              ShutdownMode="OnExplicitShutdown"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
@@ -32,6 +33,9 @@
         <SolidColorBrush x:Key="AccentBrush" Color="#FF5B8CFF"/>
         <SolidColorBrush x:Key="Accent2Brush" Color="#FF9B7BFF"/>
         <SolidColorBrush x:Key="AccentSoftBrush" Color="#295B8CFF"/>
+
+        <!-- MiniDatePicker's weekday letters (12 in the Nouveau style: Themes\Redesign\Base.xaml). -->
+        <sys:Double x:Key="MiniDatePicker.DayLetterSize">9.5</sys:Double>
 
         <!-- Canvas artistique: grille 28px fidèle à la maquette (mockups/01-journaux.html) -->
         <DrawingBrush x:Key="CanvasGridBrush" TileMode="Tile" Viewport="0,0,28,28" ViewportUnits="Absolute" Stretch="None">

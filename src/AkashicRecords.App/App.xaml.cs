@@ -207,6 +207,8 @@ public partial class App : Application
             if (subTab != "Pill")
             {
                 player.ExpandForCapture();
+                // « Musique:Moods » / « Musique:Library »: that part of the open player (Nouveau shows one at a time).
+                if (subTab is "Moods" or "Library") player.ShowTabForCapture(subTab);
                 if (Themes.RedesignTheme.IsNew(new ConfigService().Load()) is false) player.Height = 560;
             }
             var playerSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };

@@ -32,6 +32,8 @@
     <sys:Double x:Key="Rd.Chip.FontSize">13</sys:Double>
     <sys:Double x:Key="Rd.Body.FontSize">15</sys:Double>
     <sys:Double x:Key="Rd.Label.FontSize">12</sys:Double>
+    <!-- MiniDatePicker's weekday letters (9.5 in Classique: App.xaml). -->
+    <sys:Double x:Key="MiniDatePicker.DayLetterSize">12</sys:Double>
     <sys:Double x:Key="Rd.Tab.FontSize">14</sys:Double>
     <sys:Double x:Key="Rd.Heading.FontSize">20</sys:Double>
     <!-- The section title: same size on every redesigned screen. -->

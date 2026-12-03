@@ -713,11 +713,11 @@ public partial class MusicPlayerWindow : Window
             {
                 var tile = new StackPanel { Width = 92 };
                 tile.Children.Add(OnlineCover(al.Artwork, 84));
-                tile.Children.Add(new TextBlock { Text = al.Title, Foreground = Brushes.White, FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxHeight = 30, TextTrimming = TextTrimming.CharacterEllipsis });
+                tile.Children.Add(new TextBlock { Text = al.Title, Foreground = Ink(), FontSize = Small(11), TextWrapping = TextWrapping.Wrap, MaxHeight = 30, TextTrimming = TextTrimming.CharacterEllipsis });
                 tile.Children.Add(new TextBlock
                 {
                     Text = string.Join(" · ", new[] { al.Artist, al.Year }.Where(s => !string.IsNullOrWhiteSpace(s))),
-                    Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xAA)), FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis
+                    Foreground = Muted(), FontSize = Small(10), TextTrimming = TextTrimming.CharacterEllipsis
                 });
                 var button = new Button { Content = tile, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(0), Margin = new Thickness(0, 0, 8, 8), Cursor = Cursors.Hand };
                 button.Click += (_, _) => OpenOnlineAlbum(al);
@@ -751,15 +751,15 @@ public partial class MusicPlayerWindow : Window
         RenderOnlineResults();
     }
 
-    private static TextBlock OnlineSection(string text) => new()
+    private TextBlock OnlineSection(string text) => new()
     {
-        Text = text, Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xAA)), FontSize = 10,
+        Text = text, Foreground = Muted(), FontSize = Small(10),
         FontWeight = FontWeights.Bold, Margin = new Thickness(0, 10, 0, 4)
     };
 
-    private static TextBlock OnlineNote(string text) => new()
+    private TextBlock OnlineNote(string text) => new()
     {
-        Text = text, Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xAA)), FontSize = 11, Margin = new Thickness(0, 4, 0, 4)
+        Text = text, Foreground = Muted(), FontSize = Small(11), Margin = new Thickness(0, 4, 0, 4)
     };
 
     // Cover (or, for an artist — iTunes has no artist pictures — a round badge with the initial) + two lines.
@@ -782,8 +782,8 @@ public partial class MusicPlayerWindow : Window
         picture.Margin = new Thickness(0, 0, 10, 0);
         grid.Children.Add(picture);
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(new TextBlock { Text = title, Foreground = Brushes.White, FontSize = 14, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap });
-        text.Children.Add(new TextBlock { Text = subtitle, Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xAA)), FontSize = 11 });
+        text.Children.Add(new TextBlock { Text = title, Foreground = Ink(), FontSize = 14, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap });
+        text.Children.Add(new TextBlock { Text = subtitle, Foreground = Muted(), FontSize = Small(11) });
         Grid.SetColumn(text, 1);
         grid.Children.Add(text);
         return grid;
@@ -1238,16 +1238,16 @@ public partial class MusicPlayerWindow : Window
                 // Handled so playing doesn't also toggle the accordion open/closed.
                 playAlbum.Click += (_, ev) => { ev.Handled = true; if (albumTracks.Count > 0) PlayQueue(albumTracks, 0); };
                 header.Children.Add(playAlbum);
-                var name = LibraryText(album.Length == 0 ? "Sans album" : album, Brushes.White, 12);
+                var name = LibraryText(album.Length == 0 ? "Sans album" : album, Ink(), 12);
                 name.VerticalAlignment = VerticalAlignment.Center;
                 header.Children.Add(name);
                 header.Children.Add(new TextBlock
                 {
-                    Text = $"  {albumTracks.Count}", FontSize = 10, VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xAA))
+                    Text = $"  {albumTracks.Count}", FontSize = Small(10), VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = Muted()
                 });
 
-                var expander = new Expander { Header = header, Foreground = Brushes.White, Margin = new Thickness(0, 0, 0, 4) };
+                var expander = new Expander { Header = header, Foreground = Ink(), Margin = new Thickness(0, 0, 0, 4) };
                 // Rows built on first unfold only; which albums are open survives a refresh.
                 void Fill()
                 {
@@ -1278,7 +1278,7 @@ public partial class MusicPlayerWindow : Window
         }
         else if (tracks.Count == 0)
         {
-            LibraryPanel.Children.Add(LibraryText("Aucune piste.", new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xAA)), 11));
+            LibraryPanel.Children.Add(LibraryText("Aucune piste.", Muted(), Small(11)));
         }
     }
 
@@ -1356,11 +1356,11 @@ public partial class MusicPlayerWindow : Window
     {
         var panel = new StackPanel { Margin = new Thickness(30, 4, 0, 4) };
 
-        var titleBox = new TextBox { Text = track.Title, Background = InputBg(), Foreground = Brushes.White, BorderBrush = Accent(), Padding = new Thickness(5, 2, 5, 2), Margin = new Thickness(0, 0, 0, 4) };
-        var artistBox = new TextBox { Text = track.Artist, Background = InputBg(), Foreground = Brushes.White, BorderBrush = Accent(), Padding = new Thickness(5, 2, 5, 2), Margin = new Thickness(0, 0, 0, 4) };
-        panel.Children.Add(new Emoji.Wpf.TextBlock { Text = "Titre", Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xAA)), FontSize = 10 });
+        var titleBox = new TextBox { Text = track.Title, Background = InputBg(), Foreground = Ink(), BorderBrush = Accent(), Padding = new Thickness(5, 2, 5, 2), Margin = new Thickness(0, 0, 0, 4) };
+        var artistBox = new TextBox { Text = track.Artist, Background = InputBg(), Foreground = Ink(), BorderBrush = Accent(), Padding = new Thickness(5, 2, 5, 2), Margin = new Thickness(0, 0, 0, 4) };
+        panel.Children.Add(new Emoji.Wpf.TextBlock { Text = "Titre", Foreground = Muted(), FontSize = Small(10) });
         panel.Children.Add(titleBox);
-        panel.Children.Add(new Emoji.Wpf.TextBlock { Text = "Artiste", Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xAA)), FontSize = 10 });
+        panel.Children.Add(new Emoji.Wpf.TextBlock { Text = "Artiste", Foreground = Muted(), FontSize = Small(10) });
         panel.Children.Add(artistBox);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
@@ -1430,7 +1430,7 @@ public partial class MusicPlayerWindow : Window
 
         if (panel.Children.Count == 0)
         {
-            panel.Children.Add(new Emoji.Wpf.TextBlock { Text = "Aucune ambiance définie.", Foreground = new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xAA)), FontSize = 10 });
+            panel.Children.Add(new Emoji.Wpf.TextBlock { Text = "Aucune ambiance définie.", Foreground = Muted(), FontSize = Small(10) });
         }
         return panel;
     }
@@ -1541,6 +1541,10 @@ public partial class MusicPlayerWindow : Window
     // The rows' fills: the classic navy and blue, or the Musique tokens in the Nouveau style.
     private Brush InputBg() => _styler.Brush("Rd.Tint") ?? new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x45));
     private Brush Accent() => _styler.Brush("Rd.Accent") ?? new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6));
+    // Code-built text: white and the classic lavender grey, or the Musique ink tokens in Nouveau, where small lines are 12 px.
+    private Brush Ink() => _styler.Brush("Rd.Ink") ?? Brushes.White;
+    private Brush Muted() => _styler.Brush("Rd.InkMuted") ?? new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xAA));
+    private double Small(double classic) => _styler.IsNew ? Math.Max(12, classic) : classic;
 
     private static string FormatTime(double seconds)
     {

@@ -30,6 +30,13 @@ public partial class MusicPlayerWindow
     /// <summary>Headless capture: the player open, as the ▾ button opens it.</summary>
     public void ExpandForCapture() => ExpandButton_OnClick(ExpandButton, new RoutedEventArgs());
 
+    /// <summary>Headless capture: one part of the open player (Queue, Moods, Library).</summary>
+    public void ShowTabForCapture(string tab)
+    {
+        _playerTab = tab;
+        ShowPlayerTab();
+    }
+
     // Which parts show, for the style and whether the window is open or closed.
     private void ApplyPlayerLayout()
     {
@@ -47,6 +54,10 @@ public partial class MusicPlayerWindow
         ControlsRow.Visibility = pill ? Visibility.Collapsed : Visibility.Visible;
         PlayerTabs.Visibility = isNew ? Visibility.Visible : Visibility.Collapsed;
         PlayerHeaderText.Text = "Musique";
+        // Small lines at 12 px in Nouveau; Classique keeps its sizes.
+        ArtistText.FontSize = isNew ? 12 : 11;
+        StatusText.FontSize = isNew ? 12 : 10;
+        StatusText.Foreground = _styler.Brush("Rd.AccentText") ?? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xF5, 0x9E, 0x0B));
         // The pill is one line high (the classic bar keeps its minimum).
         if (pill) MinHeight = 0;
         else MinHeight = 120; // as in the XAML
