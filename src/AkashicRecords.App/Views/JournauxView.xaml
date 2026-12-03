@@ -1347,7 +1347,19 @@
                     </Grid.RowDefinitions>
 
                     <Border Grid.Row="0" Style="{DynamicResource ArtToolbarStyle}">
-                    <WrapPanel Margin="0,0,0,12">
+                    <DockPanel Margin="0,0,0,12" LastChildFill="True">
+                    <!-- Undo / redo of the board, grouped on the right as icons (canvas mode with a project open only). -->
+                    <StackPanel x:Name="CanvasHistoryPanel" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,0,0,0">
+                        <Button ToolTip="Annuler la dernière étape" Style="{DynamicResource MiniButtonStyle}" Click="UndoButton_OnClick"
+                                MinWidth="36" Height="36" Padding="0" Margin="0,0,4,4" AutomationProperties.Name="Annuler la dernière étape">
+                            <TextBlock Text="&#xE7A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
+                        </Button>
+                        <Button ToolTip="Rétablir" Style="{DynamicResource MiniButtonStyle}" Click="RedoButton_OnClick"
+                                MinWidth="36" Height="36" Padding="0" Margin="0,0,0,4" AutomationProperties.Name="Rétablir">
+                            <TextBlock Text="&#xE7A6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
+                        </Button>
+                    </StackPanel>
+                    <WrapPanel>
                         <!-- As wide as the longest project name (up to 420), the full name in the tooltip when it is cut. -->
                         <ComboBox x:Name="ProjectPicker" MinWidth="190" MaxWidth="420" Style="{DynamicResource ArtProjectPickerStyle}"
                                   ToolTip="{Binding SelectedItem.Title, RelativeSource={RelativeSource Self}}"
@@ -1359,7 +1371,7 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
-                        <TextBox x:Name="NewProjectTitleInput" views:TextHint.Text="Nom du nouveau projet" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
+                        <TextBox x:Name="NewProjectTitleInput" views:TextHint.Text="Nom du projet" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
                         <Button Content="Nouveau projet" Style="{DynamicResource SecondaryButtonStyle}" Click="NewProjectButton_OnClick" Margin="0,0,16,4"/>
                         <!-- Two faces of one project: the free-form board, and the Fil — the list of everything it references. -->
                         <ToggleButton x:Name="CanvasModeToggle" Content="Tableau" IsChecked="True" Style="{DynamicResource ArtModeToggleStyle}"
@@ -1371,13 +1383,16 @@
                             <Button Content="Ajouter texte" Style="{DynamicResource SecondaryButtonStyle}" Click="AddTextNoteButton_OnClick" Margin="0,0,4,4"/>
                             <Button Content="Ajouter image" Style="{DynamicResource SecondaryButtonStyle}" Click="AddImageButton_OnClick" Margin="0,0,4,4"/>
                             <Button Content="Ajouter référence" Style="{DynamicResource SecondaryButtonStyle}" Click="AddReferenceButton_OnClick" Margin="0,0,4,4"/>
-                            <Button x:Name="DrawArrowButton" Content="Tracer une flèche" Style="{DynamicResource SecondaryButtonStyle}" Click="DrawArrowButton_OnClick" Margin="0,0,16,4"/>
-                            <Button Content="Annuler" ToolTip="Annuler la dernière étape" Style="{DynamicResource MiniButtonStyle}" Click="UndoButton_OnClick" Margin="0,0,4,4"/>
-                            <Button Content="Rétablir" ToolTip="Rétablir la dernière étape annulée" Style="{DynamicResource MiniButtonStyle}" Click="RedoButton_OnClick" Margin="0,0,4,4"/>
+                            <Button x:Name="DrawArrowButton" Content="Tracer une flèche" Style="{DynamicResource SecondaryButtonStyle}" Click="DrawArrowButton_OnClick" Margin="0,0,4,4"/>
                         </StackPanel>
                         <Button x:Name="FilAddButton" Content="＋ Ajouter une observation" Style="{DynamicResource SecondaryButtonStyle}"
                                 Click="AddReferenceButton_OnClick" Margin="0,0,4,4" Visibility="Collapsed"/>
+                        <!-- No project open (none created yet): nothing to add to, so the tools give way to what to do. -->
+                        <TextBlock x:Name="NoProjectHint" Text="Crée un projet (nom + « Nouveau projet ») pour commencer ton tableau."
+                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,0,4"
+                                   Visibility="Collapsed"/>
                     </WrapPanel>
+                    </DockPanel>
                     </Border>
 
                     <Border x:Name="CanvasBoard" Grid.Row="1" Style="{DynamicResource ArtBoardStyle}" Padding="0">

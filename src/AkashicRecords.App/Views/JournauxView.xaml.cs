@@ -697,6 +697,18 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         ProjectPicker.SelectedItem = toSelect;
         _suppressProjectEvent = false;
         if (toSelect is not null && _currentProject?.Id != toSelect.Id) OpenProject(toSelect);
+        UpdateArtToolbar();
+    }
+
+    // The board's tools only with a project open (there is nothing to add to otherwise): without one, a line
+    // says how to start instead. Undo / redo, on the right, belong to the board (hidden on the Fil).
+    private void UpdateArtToolbar()
+    {
+        var hasProject = _currentProject is not null;
+        CanvasToolsPanel.Visibility = hasProject && !_filMode ? Visibility.Visible : Visibility.Collapsed;
+        CanvasHistoryPanel.Visibility = hasProject && !_filMode ? Visibility.Visible : Visibility.Collapsed;
+        FilAddButton.Visibility = hasProject && _filMode ? Visibility.Visible : Visibility.Collapsed;
+        NoProjectHint.Visibility = hasProject ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void NewProjectButton_OnClick(object sender, RoutedEventArgs e)
@@ -748,6 +760,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         }
 
         if (_filMode) RefreshFil();
+        UpdateArtToolbar();
         CanvasRoot.Focus();
     }
 
