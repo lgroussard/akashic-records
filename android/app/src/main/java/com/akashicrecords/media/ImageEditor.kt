@@ -14,6 +14,10 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -413,7 +417,11 @@ private fun ImageEditorBody(
     )
 
     Dialog(onDismissRequest = { if (!busy) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(ink.page)) {
+        // Kept inside the system bars (3-button navigation must not cover the sliders), and the bottom panel scrolls
+        // when it is taller than half the screen, so « Saturation » and « Versions » stay reachable.
+        BoxWithConstraints(Modifier.fillMaxSize().background(ink.page).safeDrawingPadding()) {
+        val panelMax = maxHeight * 0.5f
+        Column(Modifier.fillMaxSize()) {
             // Top bar: leave, what is going on, save.
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(enabled = !busy, onClick = onClose) { Text("Annuler") }
@@ -430,7 +438,12 @@ private fun ImageEditorBody(
             }
 
             // The picture, with the crop frame drawn on it (the tool itself).
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+            // Inset from the screen sides (32 dp) and kept out of the system back gesture, so dragging a crop handle
+            // near an edge does not close the editor.
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp, vertical = 12.dp).systemGestureExclusion(),
+                contentAlignment = Alignment.Center,
+            ) {
                 val img = shown
                 if (img == null) {
                     if (message == "Chargement…") CircularProgressIndicator(color = ink.accent)
@@ -593,7 +606,7 @@ private fun ImageEditorBody(
             }
 
             // Bottom bars: turning and cropping, then the two sliders; or, in « IA » mode, the AI request.
-            if (aiMode) Column(Modifier.fillMaxWidth().background(ink.panel).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            if (aiMode) Column(Modifier.fillMaxWidth().heightIn(max = panelMax).background(ink.panel).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 if (painting) {
                     // Painting: only the brush, so the picture gets the screen (two fingers zoom in on it).
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -678,7 +691,7 @@ private fun ImageEditorBody(
                     TextButton(enabled = !busy && shown != null, onClick = { sendToAi("edit") }) { Text("Envoyer à l'IA") }
                 }
                 }
-            } else Column(Modifier.fillMaxWidth().background(ink.panel).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            } else Column(Modifier.fillMaxWidth().heightIn(max = panelMax).background(ink.panel).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     if (aiAvailable) TextButton(enabled = shown != null && !busy, onClick = { aiMode = true; cropping = false }) { Text("IA") }
                     // A turn drops the AI zone: it is painted on the stored picture's orientation.
@@ -730,6 +743,7 @@ private fun ImageEditorBody(
                     }
                 }
             }
+        }
         }
     }
 }
