@@ -371,6 +371,9 @@ try
     var paired = await SyncSettings.PairAsync(new SyncSettings(), hubUrl, hubStore.CreatePairCode(10), "smoke");
     using var cache = new CacheClient(hubUrl, paired.Token, key.CacheKeys, "smoke");
     SlotObjects.Configure(cache);
+    // Files this test means as finished are dated a minute back by hand; anything newer is "still being written",
+    // however slow the run (the product waits 2 s, which a slow machine can exceed between two steps here).
+    SlotObjects.SettleTime = TimeSpan.FromSeconds(30);
     byte[] Preview(byte[] picture) => Encoding.UTF8.GetBytes("preview of " + picture.Length);
     SlotObjects.MakeThumbnail = Preview;
 
@@ -632,6 +635,7 @@ try
     Check(refused && AppPaths.SlotExists(key) && Directory.EnumerateFiles(slotFolder, "*", SearchOption.AllDirectories).Count() > 1,
         "destroy: hub unreachable -> refused, nothing deleted here");
     SlotObjects.Configure(null);
+    SlotObjects.SettleTime = TimeSpan.FromSeconds(2);
 }
 finally
 {

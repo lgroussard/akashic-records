@@ -404,6 +404,10 @@ public static class SlotObjects
 
     private static string LocalPathOfName(string name) => Path.Combine(AppPaths.SlotFolder(AppPaths.Slot!.SlotId), name[..2], name[2..]);
 
+    /// <summary>How long a file must have been left alone before it counts as finished and is sent. A test that sets
+    /// the age of its files by hand raises it, so a slow run does not send a file it means to be still in writing.</summary>
+    public static TimeSpan SettleTime { get; set; } = TimeSpan.FromSeconds(2);
+
     /// <summary>The hub-only files waiting on disk (as listed in file_index): put, checked, then deleted here.</summary>
     public static async Task SendPendingAsync(CacheClient client, PassReport report, CancellationToken ct = default)
     {
@@ -422,7 +426,7 @@ public static class SlotObjects
             var full = AppPaths.File(relative);
             var info = new FileInfo(full);
             if (!info.Exists) continue;
-            if (info.LastWriteTimeUtc > DateTime.UtcNow.AddSeconds(-2)) { report.Pending++; continue; } // still being written
+            if (info.LastWriteTimeUtc > DateTime.UtcNow - SettleTime) { report.Pending++; continue; } // still being written
             var name = NameOf(full)!;
             if (!SlotFile.HasHeader(full)) continue; // not in the slot's format: not ours to send
             if (info.Length >= LargeObject)
