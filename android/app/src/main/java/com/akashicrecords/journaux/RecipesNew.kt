@@ -173,7 +173,10 @@ private fun RecipeList(
     val g = s.base.grid
     // List pages: "Toutes" then one per category — the chips and a swipe move between them.
     val pagesByCategory: List<String?> = listOf<String?>(null) + categories
-    Column(Modifier.fillMaxSize().background(s.page)) {
+    // Sideways: the title, search, buttons and categories in a pane on the left, the list at full height on the
+    // right (stacked, the header alone filled the screen and the list had no room left).
+    val landscape = com.akashicrecords.isLandscape()
+    val header: @Composable ColumnScope.() -> Unit = {
         Row(
             Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = s.base.gutter, top = s.base.titleTop),
             verticalAlignment = Alignment.Bottom,
@@ -207,12 +210,13 @@ private fun RecipeList(
                 categories.forEach { c -> PillChip(c, selected = category == c, onClick = { onCategory(if (category == c) null else c) }) }
             }
         }
-        Spacer(Modifier.height(g))
+    }
+    val list: @Composable (Modifier) -> Unit = { m ->
         SwipePages(
             count = pagesByCategory.size,
             page = pagesByCategory.indexOf(category).coerceAtLeast(0),
             onPageChange = { onCategory(pagesByCategory[it]) },
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = m,
         ) { page ->
             val shown = recipes.filter { inCategory(it, pagesByCategory[page]) }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = s.base.gutter - g, vertical = g)) {
@@ -225,6 +229,18 @@ private fun RecipeList(
                 }
                 items(shown, key = { it.Id }) { r -> RecipeRow(r) { onOpen(r.Id) } }
             }
+        }
+    }
+    if (landscape) {
+        Row(Modifier.fillMaxSize().background(s.page)) {
+            Column(Modifier.fillMaxWidth(0.42f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = g * 2)) { header() }
+            list(Modifier.weight(1f).fillMaxHeight())
+        }
+    } else {
+        Column(Modifier.fillMaxSize().background(s.page)) {
+            header()
+            Spacer(Modifier.height(g))
+            list(Modifier.fillMaxWidth().weight(1f))
         }
     }
 }
@@ -327,14 +343,15 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
             Spacer(Modifier.height(g * 2))
             val kicker = listOfNotNull(r.Category.trim().takeIf { it.isNotEmpty() }, base?.let { "$it pers." }).joinToString(" · ")
             if (kicker.isNotEmpty()) Kicker(kicker)
-            SectionTitle(r.Title.ifBlank { "Sans titre" }, Modifier.padding(top = g / 2))
+            SectionTitle(r.Title.ifBlank { "Sans titre" }, Modifier.padding(top = g / 2), maxLines = 4) // the whole title, on as many lines as it needs
             Spacer(Modifier.height(g * 2))
             Row(horizontalArrangement = Arrangement.spacedBy(g), verticalAlignment = Alignment.CenterVertically) {
                 if (steps.isNotEmpty() && !editing) PillButton("Passer en cuisine", { cook(0) })
                 PillButton(if (editing) "Terminé" else "Modifier", { editing = !editing }, primary = false)
             }
-            Row(Modifier.padding(top = g / 2), verticalAlignment = Alignment.CenterVertically) {
-                TextAction(if (r.CoverImagePath == null) "Ajouter une photo" else "Changer la photo", pickPhoto, Modifier.offset(x = -g), size = s.base.smallSize)
+            // No photo yet: the large tile above is the one « Ajouter une photo ». With one: changed from here.
+            if (r.CoverImagePath != null) Row(Modifier.padding(top = g / 2), verticalAlignment = Alignment.CenterVertically) {
+                TextAction("Changer la photo", pickPhoto, Modifier.offset(x = -g), size = s.base.smallSize)
             }
 
             if (editing) {
@@ -445,10 +462,7 @@ private fun ServingsStepper(value: Int, onChange: (Int) -> Unit) {
 @Composable
 private fun StepperButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     val s = LocalSectionStyle.current
-    Box(
-        Modifier.size(s.base.grid * 4).clip(CircleShape).background(s.card).clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
+    TapTarget(onClick, enabled = enabled, visual = Modifier.size(s.base.grid * 4).background(s.card)) {
         Text(text, style = TextStyle(fontFamily = s.base.body, fontSize = s.base.headingSize * 0.8f, color = if (enabled) s.chipInk else s.inkFaint))
     }
 }
@@ -496,10 +510,7 @@ private fun StepRow(n: Int, text: String, onCook: () -> Unit) {
             Text(text, style = s.bodyText())
             // A duration in the step: its timer, started from the cooking mode at this step.
             RecipeText.timerMinutes(text)?.let { m ->
-                Box(
-                    Modifier.padding(top = g * 0.75f).clip(s.pillShape).background(s.accentSoft).clickable(onClick = onCook)
-                        .padding(horizontal = g * 1.25f, vertical = g / 2),
-                ) {
+                TapTarget(onCook, Modifier.padding(top = g * 0.25f), shape = s.pillShape, visual = Modifier.background(s.accentSoft).padding(horizontal = g * 1.25f, vertical = g / 2)) {
                     Text(
                         "Minuteur ${RecipeText.formatMinutes(m)}",
                         style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, fontWeight = FontWeight.SemiBold, color = s.accentInk),
