@@ -39,7 +39,7 @@ import com.akashicrecords.slot.SlotSync
  * In a profile slot it follows the slot's own sync ([SlotSync]).
  */
 @Composable
-fun SyncLineBar(onOpen: () -> Unit) {
+fun SyncLineBar(set: com.akashicrecords.style.SectionStyle? = null, onOpen: () -> Unit) {
     val context = LocalContext.current
     val (text, attention) = if (ProfileSlot.active) slotLine() ?: return else {
         val state by SyncService.state.collectAsState()
@@ -51,12 +51,13 @@ fun SyncLineBar(onOpen: () -> Unit) {
         (state.line ?: return) to state.lineAttention
     }
     Row(
-        Modifier.fillMaxWidth().height(28.dp).background(Palette.Surface1).clickable(onClick = onOpen).padding(horizontal = 14.dp),
+        Modifier.fillMaxWidth().height(28.dp).background(set?.let { com.akashicrecords.navBarColor(it) } ?: Palette.Surface1).clickable(onClick = onOpen).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         Text(
-            text, fontSize = 12.sp, color = if (attention) SyncWarm else Palette.TextMuted,
+            text, fontSize = 12.sp, // In the section's colours with the bottom bar it sits on (Nouveau), navy otherwise.
+            color = if (attention) set?.accentInk ?: SyncWarm else set?.inkMuted ?: Palette.TextMuted,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }

@@ -428,7 +428,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                     }
                 }
                 // The sync in one small line, docked here (never over the page); hidden when not paired, and with the bar.
-                if (showNav) com.akashicrecords.sync.SyncLineBar { showSync = true }
+                if (showNav) com.akashicrecords.sync.SyncLineBar(barSet) { showSync = true }
                 if (showNav) NavigationBar(containerColor = barSet?.let(::navBarColor) ?: Palette.Surface1, tonalElevation = 0.dp) {
                     navItems.forEach { item ->
                         NavigationBarItem(

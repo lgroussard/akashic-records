@@ -28,6 +28,9 @@ class BarContrastTest {
             if (muted < 4.5f) problems += "$name $mode : inkMuted sur la barre ${"%.2f".format(muted)}"
             if (current < 4.5f) problems += "$name $mode : ink sur la barre ${"%.2f".format(current)}"
             if (icon < 3f) problems += "$name $mode : icône sur sa pastille ${"%.2f".format(icon)}"
+            // The sync line above the bar: its warning (« Synchro arrêtée — voir ») in accentInk on the same colour.
+            val warn = contrastRatio(s.accentInk, bar)
+            if (warn < 4.5f) problems += "$name $mode : alerte de synchro sur la barre ${"%.2f".format(warn)}"
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
