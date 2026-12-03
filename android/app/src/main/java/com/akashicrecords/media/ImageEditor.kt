@@ -122,10 +122,10 @@ fun ImageEditor(
     source: suspend () -> File?,
     onClose: () -> Unit,
     onChanged: (String) -> Unit,
-    // The calling screen's section style: opened from a redesigned screen (Nouveau), the editor takes its paper, ink
-    // and accent; from a classic one (none provided), the classic Palette.
     // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done).
     onKeptApart: ((String) -> Unit)? = null,
+    // The calling screen's section style: opened from a redesigned screen (Nouveau), the editor takes its paper, ink
+    // and accent; from a classic one (none provided), the classic Palette.
     look: SectionStyle? = LocalProvidedSectionStyle.current,
 ) {
     val s = look?.takeIf { isNewLook() }
@@ -715,7 +715,7 @@ private fun ImageEditorBody(
                     Text(
                         if (canKeepApart) "Touche une version pour la choisir, puis « Reprendre cette version » ou « Garder à part… » (une nouvelle photo, une copie, dans l'album de ton choix)."
                         else "Touche une version pour la reprendre.",
-                        fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.padding(horizontal = 8.dp),
+                        fontSize = 12.sp, color = ink.faint, modifier = Modifier.padding(horizontal = 8.dp),
                     )
                     // An Archives photo: a tap selects (the bordered one, the current one at first); the actions under the strip act on it.
                     val chosen = versions.firstOrNull { it.path == selectedVersion } ?: versions.firstOrNull { it.current }
