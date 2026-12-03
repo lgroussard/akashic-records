@@ -61,7 +61,7 @@ private val folderColors = listOf(
 )
 
 @Composable
-internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () -> Unit, phone: Boolean = false) {
+internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () -> Unit, phone: Boolean = false, onPhoneTrash: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var view by remember { mutableStateOf<JSONObject?>(null) }
@@ -128,6 +128,11 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
                 Text(path, fontSize = 11.sp, color = Palette.TextFaint, modifier = Modifier.padding(bottom = 8.dp))
                 error?.let { Text(it, fontSize = 12.sp, color = BrowseWarn, modifier = Modifier.padding(bottom = 8.dp)) }
+                // The phone's own trash lives here, with the rest of « Ce téléphone » (needs no all-files access).
+                if (phone && path == "/" && onPhoneTrash != null)
+                    androidx.compose.material3.OutlinedButton(onClick = onPhoneTrash, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                        Text("Corbeille du téléphone  ›")
+                    }
                 if (!access) {
                     Card("ACCÈS AUX FICHIERS") {
                         Text(

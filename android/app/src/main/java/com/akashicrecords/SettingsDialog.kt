@@ -59,6 +59,7 @@ fun SettingsDialog(
     onBarChanged: (List<String>) -> Unit = {},
     onDismiss: () -> Unit,
     onImported: () -> Unit,
+    onOpenBin: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -137,6 +138,13 @@ fun SettingsDialog(
                     }
                 }
                 if (keyEntry) ProfileSlotEntry { keyEntry = false }
+                // The Akashic bin (deleted entries, notes, photos...): in a profile slot too, it then shows the slot's own bin.
+                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                Text("Corbeille Akashic", fontSize = 15.sp)
+                Spacer(Modifier.height(4.dp))
+                Text("Ce que tu as supprimé : 30 jours pour le restaurer.", fontSize = 12.sp, color = Palette.TextMuted)
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onOpenBin) { Text("Ouvrir la corbeille") }
                 // In a profile slot, in place of the pairing: what it holds, deletions, cache, « Détruire ».
                 if (ProfileSlot.active) {
                     HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
