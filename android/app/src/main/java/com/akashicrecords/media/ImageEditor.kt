@@ -298,9 +298,9 @@ fun ImageEditor(
     // « Versions »: every version kept of this picture (ImageEdits.versions); a tap makes one the current picture.
     var versions by remember { mutableStateOf<List<ImageEdits.Version>>(emptyList()) }
     var showVersions by remember { mutableStateOf(false) }
-    // « À part… »: a tap on a version keeps it as a photo of its own (ImageEdits.keepApart) instead of using it.
+    // « Garder à part… » under the strip: the chosen version becomes a photo of its own (ImageEdits.keepApart).
     val canKeepApart = table == "Photo" && onKeptApart != null
-    var apartMode by remember { mutableStateOf(false) }
+    var selectedVersion by remember { mutableStateOf<String?>(null) } // the version chosen in the strip (null = the current one)
     var keepingApart by remember { mutableStateOf<String?>(null) } // the version waiting for its album
     var photoAlbum by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(id, canKeepApart) {
@@ -667,21 +667,26 @@ fun ImageEditor(
                 }
                 if (versions.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${versions.size} versions gardées", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                    if (showVersions && canKeepApart) TextButton(enabled = !busy, onClick = { apartMode = !apartMode }) {
-                        Text(if (apartMode) "✓ À part…" else "À part…", color = if (apartMode) Palette.Accent else Palette.Text)
-                    }
-                    TextButton(enabled = !busy, onClick = { showVersions = !showVersions; if (!showVersions) apartMode = false }) {
+                    TextButton(enabled = !busy, onClick = { showVersions = !showVersions }) {
                         Text(if (showVersions) "✓ Versions" else "Versions", color = if (showVersions) Palette.Accent else Palette.Text)
                     }
                 }
                 if (showVersions && versions.size > 1) {
                     Text(
-                        if (apartMode) "Touche une version pour la garder comme photo à part (une copie, dans l'album de ton choix)."
-                        else "Touche une version pour la reprendre." + if (canKeepApart) " « À part… » : la garder comme photo à part." else "",
+                        if (canKeepApart) "Touche une version pour la choisir, puis « Reprendre cette version » ou « Garder à part… » (une nouvelle photo, une copie, dans l'album de ton choix)."
+                        else "Touche une version pour la reprendre.",
                         fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.padding(horizontal = 8.dp),
                     )
-                    VersionStrip(versions, enabled = !busy, allowCurrent = apartMode) { v ->
-                        if (apartMode) keepingApart = v.path else useVersion(v.path)
+                    // An Archives photo: a tap selects (the bordered one, the current one at first); the actions under the strip act on it.
+                    val chosen = versions.firstOrNull { it.path == selectedVersion } ?: versions.firstOrNull { it.current }
+                    VersionStrip(versions, enabled = !busy, allowCurrent = canKeepApart, selected = if (canKeepApart) chosen?.path else null) { v ->
+                        if (canKeepApart) selectedVersion = v.path else useVersion(v.path)
+                    }
+                    if (canKeepApart) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(enabled = !busy && chosen != null && !chosen.current, onClick = { chosen?.let { useVersion(it.path) } }) {
+                            Text("Reprendre cette version")
+                        }
+                        TextButton(enabled = !busy && chosen != null, onClick = { keepingApart = chosen?.path }) { Text("Garder à part…") }
                     }
                 }
             }

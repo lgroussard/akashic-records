@@ -252,11 +252,12 @@ public sealed class ImageEditWindow : Window
 
     private static TextBlock ValueText() => new() { HorizontalAlignment = HorizontalAlignment.Right, FontSize = 11 };
 
-
     /// <summary>
     /// « Versions »: every version kept of this picture, as thumbnails — the line from the original to the current one
-    /// (numbered), then the other tries. A click makes that version the current one (nothing is deleted). Thumbnails
-    /// are drawn in the background.
+    /// (numbered), then the other tries. A click makes that version the current one (nothing is deleted). For an
+    /// Archives photo ([canKeepApart]) a click selects the version instead (the bordered one, the current one at first):
+    /// « Reprendre cette version » and « Garder à part… » under the strip act on it; a double click or the right-click
+    /// menu are shortcuts. Thumbnails are drawn in the background.
     /// </summary>
     private void AddVersions(StackPanel panel, string storedPath, bool canKeepApart)
     {
@@ -269,14 +270,32 @@ public sealed class ImageEditWindow : Window
         panel.Children.Add(header);
         panel.Children.Add(new TextBlock
         {
-            Text = "De l'original à l'image actuelle, puis les autres essais. Un clic reprend cette version (rien n'est supprimé)." +
-                (canKeepApart ? " Clic droit : « " + PhotoVersions.KeepApartLabel + " », pour en faire une nouvelle photo, sans rien changer à celle-ci." : ""),
+            Text = canKeepApart
+                ? "De l'original à l'image actuelle, puis les autres essais. Clique une version pour la choisir, puis « Reprendre cette version » " +
+                  "(rien n'est supprimé) ou « Garder à part… » pour en faire une nouvelle photo, sans rien changer à celle-ci. " +
+                  "Double clic ou clic droit : raccourcis."
+                : "De l'original à l'image actuelle, puis les autres essais. Un clic reprend cette version (rien n'est supprimé).",
             TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 6),
         });
         var wrap = new WrapPanel();
         panel.Children.Add(wrap);
         const int side = 72;
         var others = false;
+        var tiles = new List<(Border Tile, ImageEditing.ImageVersion Version)>();
+        ImageEditing.ImageVersion? selected = canKeepApart ? versions.FirstOrDefault(v => v.Current) : null;
+        Button? useButton = null, apartButton = null;
+        void Select(ImageEditing.ImageVersion v)
+        {
+            selected = v;
+            foreach (var (t, tv) in tiles) t.BorderBrush = ReferenceEquals(tv, v) ? Brush("AccentBrush") : Brushes.Transparent;
+            Refresh();
+        }
+        void Refresh()
+        {
+            // Greyed out when they cannot act (the button style does not dim a disabled button by itself).
+            if (useButton is not null) { useButton.IsEnabled = selected is { Current: false }; useButton.Opacity = useButton.IsEnabled ? 1 : 0.4; }
+            if (apartButton is not null) { apartButton.IsEnabled = selected is { Here: true }; apartButton.Opacity = apartButton.IsEnabled ? 1 : 0.4; }
+        }
         foreach (var v in versions)
         {
             if (v.Step < 0 && !others)
@@ -301,14 +320,18 @@ public sealed class ImageEditWindow : Window
             {
                 Child = stack, Padding = new Thickness(3), Margin = new Thickness(0, 0, 6, 6), CornerRadius = new CornerRadius(4),
                 BorderThickness = new Thickness(2), BorderBrush = v.Current ? Brush("AccentBrush") : Brushes.Transparent,
-                Cursor = v.Current ? Cursors.Arrow : Cursors.Hand,
+                Cursor = canKeepApart || !v.Current ? Cursors.Hand : Cursors.Arrow,
                 ToolTip = v.Current ? "Version actuelle" : v.Here ? "Reprendre cette version" : "Pas encore sur cet ordinateur",
             };
-            if (!v.Current)
-                tile.MouseLeftButtonUp += (_, _) => { ChosenVersion = v.Path; DialogResult = true; };
+            tiles.Add((tile, v));
             if (canKeepApart)
             {
-                // Right click: the same choice, and making the version a photo of its own (the row here stays as it is).
+                tile.MouseLeftButtonDown += (_, e) =>
+                {
+                    if (e.ClickCount >= 2 && !v.Current) { ChosenVersion = v.Path; DialogResult = true; return; }
+                    Select(v);
+                };
+                // Right click: the same two actions, on this version.
                 var menu = new ContextMenu();
                 if (!v.Current)
                 {
@@ -316,11 +339,13 @@ public sealed class ImageEditWindow : Window
                     use.Click += (_, _) => { ChosenVersion = v.Path; DialogResult = true; };
                     menu.Items.Add(use);
                 }
-                var apart = new MenuItem { Header = PhotoVersions.KeepApartLabel + "…" };
+                var apart = new MenuItem { Header = PhotoVersions.KeepApartLabel + "…", IsEnabled = v.Here };
                 apart.Click += (_, _) => { KeepApartVersion = v.Path; DialogResult = true; };
                 menu.Items.Add(apart);
                 tile.ContextMenu = menu;
             }
+            else if (!v.Current)
+                tile.MouseLeftButtonUp += (_, _) => { ChosenVersion = v.Path; DialogResult = true; };
             wrap.Children.Add(tile);
             if (!v.Here)
             {
@@ -335,6 +360,18 @@ public sealed class ImageEditWindow : Window
                 if (thumb is not null) image.Source = ImageEditing.ToBitmapSource(thumb);
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
+        if (!canKeepApart) return;
+        // Under the strip: the actions on the selected version, always in view.
+        var actions = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+        useButton = SideButton("Reprendre cette version", () => { if (selected is { Current: false } s) { ChosenVersion = s.Path; DialogResult = true; } });
+        useButton.Margin = new Thickness(0, 0, 8, 4);
+        apartButton = SideButton("Garder à part…", () => { if (selected is { Here: true } s) { KeepApartVersion = s.Path; DialogResult = true; } });
+        apartButton.Margin = new Thickness(0, 0, 8, 4);
+        apartButton.ToolTip = PhotoVersions.KeepApartLabel + " : la version choisie devient une nouvelle photo (une copie), dans l'album de ton choix.";
+        actions.Children.Add(useButton);
+        actions.Children.Add(apartButton);
+        panel.Children.Add(actions);
+        Refresh();
     }
     private static TextBlock Header(string text) => new()
     {
