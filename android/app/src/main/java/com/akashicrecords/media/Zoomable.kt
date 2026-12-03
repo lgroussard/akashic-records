@@ -193,12 +193,15 @@ fun ZoomableFileImage(
     modifier: Modifier = Modifier,
     placeholder: ImageBitmap? = null,
     onTap: (() -> Unit)? = null,
+    /** The picture's stored path: lets the placeholder fetch it from the server when it is not here. */
+    relativePath: String? = null,
     file: suspend () -> File?,
 ) {
     val source by rememberUpdatedState(file)
     var image by remember(name) { mutableStateOf(cachedImage(name, VIEW_SIDE)) }
     var missing by remember(name) { mutableStateOf(false) }
-    LaunchedEffect(name) {
+    var attempt by remember(name) { mutableStateOf(0) }
+    LaunchedEffect(name, attempt) {
         image = loadCachedImage(name, VIEW_SIDE) { source() }
         missing = image == null
     }
@@ -221,9 +224,8 @@ fun ZoomableFileImage(
     }
 
     ZoomableBitmap(sharp ?: image ?: placeholder, state, modifier, onTap = onTap) {
-        Box(Modifier.fillMaxSize().background(Palette.Surface3), contentAlignment = Alignment.Center) {
-            if (missing) Text("image absente", fontSize = 10.sp, color = Palette.TextFaint)
-        }
+        if (missing) MissingImage(relativePath, Modifier.fillMaxSize()) { attempt++ }
+        else Box(Modifier.fillMaxSize().background(Palette.Surface3))
     }
 }
 
@@ -236,5 +238,5 @@ fun ZoomableLocalImage(
     onTap: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    ZoomableFileImage("$relativePath", state, modifier, onTap = onTap) { MediaFiles.resolve(context, relativePath) }
+    ZoomableFileImage("$relativePath", state, modifier, onTap = onTap, relativePath = relativePath) { MediaFiles.resolve(context, relativePath) }
 }
