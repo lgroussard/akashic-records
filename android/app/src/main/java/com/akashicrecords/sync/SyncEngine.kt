@@ -62,6 +62,8 @@ class SyncReport {
     var adopted = 0
     var pushed = 0
     var pushedDeletes = 0
+    /** Rows left out of this run because they are being edited (see [SyncEngine.isHeld]). */
+    var held = 0
     var conflicts = 0   // entities changed on both sides since the last sync (merged field by field)
     var setAside = 0    // fields both sides wrote differently: ours kept, theirs saved in sync_conflict
     var waiting = 0     // rows waiting for an item they point at that has not arrived yet
@@ -99,6 +101,11 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
     var maxDeleteShare = 0.90
     var minDeletesForBrake = 5
 
+    /** A row being edited right now (entity type, row id): left out of this run, neither sent nor taken for deleted
+     * (SyncHold). Nothing is held by default. */
+    var isHeld: (String, Long) -> Boolean = { _, _ -> false }
+    private var heldThisRun = HashSet<String>()
+
     fun run(): SyncReport {
         val report = SyncReport()
         ensureSchema()
@@ -122,6 +129,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             if (conflicts == 0) break // otherwise: rebased on the hub's revision, send again
         }
         report.cursor = cursor()
+        report.held = heldThisRun.size
         return report
     }
 
@@ -599,6 +607,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
         for ((id, values) in t.readAll(db)) {
             seen += id
+            if (isHeld(type, id)) { heldThisRun += "$type:$id"; continue } // sent once its editor has been quiet a while
             val hash = SyncValues.sha(SyncValues.canonical(values))
             val map = byLocal[id]
             if (map == null) {

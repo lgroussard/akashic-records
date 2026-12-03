@@ -194,6 +194,7 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                                 ),
                             ).toInt()
                         }
+                        com.akashicrecords.sync.SyncHold.touch("Poem", id) // just created: not sent before a word is in it
                         reload()
                         search = ""
                         fresh = id

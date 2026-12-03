@@ -130,7 +130,7 @@ object SyncService {
             report = withContext(Dispatchers.IO) {
                 val db = database.openHelper.writableDatabase
                 FileSync.ensureSchema(db)
-                SyncEngine(db, HubClient(url, token), TABLES).run()
+                SyncEngine(db, HubClient(url, token), TABLES).also { it.isHeld = SyncHold::held }.run()
             }
             lastSuccess = SimpleDateFormat("HH:mm:ss", Locale.FRANCE).format(Date())
             lastWhat = (if (report.nothingToDo) "rien à échanger" else "${report.pushed} envoyé(s), ${report.received} reçu(s)") +
@@ -159,6 +159,8 @@ object SyncService {
         if (report != null) runCatching { com.akashicrecords.music.HubDownloads.send(app, database) }
         // Asked for while this run was going: once more now (never in its place, never cancelling it).
         if (again) { again = false; requestSoon(app, 1) }
+        // Rows left out because they were being edited: once more when their editor has been quiet long enough.
+        else if (report != null && report.held > 0) requestSoon(app, SyncHold.QUIET_MS / 1000 + 2)
         // Then the files, apart (never holding up the next run of rows).
         if (report != null) scope.launch { syncFiles(app, url, token) }
         return report
@@ -183,7 +185,7 @@ object SyncService {
                 val fileSync = FileSync(db, app.filesDir, app.cacheDir, hub, AkashicCatalog.fileColumns, music)
                 fileSync.publish(files)
                 // Newly listed files go to the hub with the rows, without waiting for the fetch.
-                if (files.uploaded > 0 || files.listed > 0) runCatching { if (mutex.tryLock()) try { SyncEngine(db, hub, TABLES).run() } finally { mutex.unlock() } }
+                if (files.uploaded > 0 || files.listed > 0) runCatching { if (mutex.tryLock()) try { SyncEngine(db, hub, TABLES).also { it.isHeld = SyncHold::held }.run() } finally { mutex.unlock() } }
                 fileSync.fetch(files)
             }
         } catch (e: Exception) {

@@ -80,6 +80,8 @@ internal fun <T> AutoSave(value: T, save: suspend (T) -> Unit) {
     var saved by remember { mutableStateOf(value) }
     LaunchedEffect(value) {
         if (value == saved) return@LaunchedEffect
+        // Being written: a sync starting now leaves this row out rather than send it half typed.
+        com.akashicrecords.sync.SyncHold.touch(value)
         delay(600)
         save(value)
         saved = value

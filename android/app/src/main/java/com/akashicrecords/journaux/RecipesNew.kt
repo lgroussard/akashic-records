@@ -142,6 +142,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                                 ),
                             ).toInt()
                         }
+                        com.akashicrecords.sync.SyncHold.touch("Recipe", id) // just created: not sent before a word is in it
                         reload()
                         search = ""
                         fresh = id
