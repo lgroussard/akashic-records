@@ -412,14 +412,14 @@
                                 <Button x:Name="IntakeEntriesButton" Content="Importer…" Style="{DynamicResource MiniButtonStyle}"
                                         Click="IntakeEntriesButton_OnClick" Margin="14,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </StackPanel>
-                            <TextBox x:Name="EntryTitleInput" LostFocus="EntryTitleInput_OnLostFocus"
+                            <TextBox x:Name="EntryTitleInput" views:TextHint.Text="Titre (facultatif)" LostFocus="EntryTitleInput_OnLostFocus"
                                      Style="{DynamicResource JournalTitleBoxStyle}"/>
                         </DockPanel>
 
                         <TextBlock Grid.Row="2" x:Name="PageDateText" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,6,0,12"
                                    Style="{DynamicResource ClassiqueOnly}"/>
 
-                        <TextBox Grid.Row="3" x:Name="EntryTextInput" TextWrapping="Wrap" AcceptsReturn="True"
+                        <TextBox Grid.Row="3" x:Name="EntryTextInput" views:TextHint.Text="Écris ici…" TextWrapping="Wrap" AcceptsReturn="True"
                                  Style="{DynamicResource JournalBodyBoxStyle}" LostFocus="EntryTextInput_OnLostFocus"/>
 
                         <StackPanel Grid.Row="4" Margin="0,0,0,12">
@@ -800,7 +800,7 @@
                                  appears the moment it is committed, so the action is visible where its result lives.
                                  Same shape as the create rows in the other journals (input + one button). -->
                             <StackPanel DockPanel.Dock="Right" x:Name="ShelfNewRecueilPanel" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBox x:Name="ShelfNewRecueilInput" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Height="32"
+                                <TextBox x:Name="ShelfNewRecueilInput" views:TextHint.Text="Nom du recueil" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Height="32"
                                          Margin="0,0,8,0" VerticalContentAlignment="Center" ToolTip="Nom du nouveau recueil"
                                          PreviewKeyDown="ShelfNewRecueilInput_OnPreviewKeyDown"/>
                                 <!-- A MinWidth and explicit padding keep the label clear of the button's edges: sized to
@@ -1097,7 +1097,7 @@
                                 <!-- Title, as a heading. Nouveau: the date « le 28 novembre 2026 » written in gold
                                      above it (the title style leaves it the room). -->
                                 <TextBlock Grid.Row="1" x:Name="PoemDateText" Style="{DynamicResource PoemDateStyle}" VerticalAlignment="Top"/>
-                                <TextBox Grid.Row="1" x:Name="PoemTitleInput" LostFocus="PoemField_OnLostFocus"
+                                <TextBox Grid.Row="1" x:Name="PoemTitleInput" views:TextHint.Text="Titre du poème" LostFocus="PoemField_OnLostFocus"
                                          TextChanged="PoemTitleInput_OnTextChanged" Style="{DynamicResource PoemTitleInputStyle}"/>
 
                                 <StackPanel Grid.Row="2">
@@ -1186,7 +1186,7 @@
                                         </ComboBox.ItemTemplate>
                                     </ComboBox>
                                     <TextBlock Text="Tags" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <TextBox x:Name="PoemTagsInput" Style="{DynamicResource DarkTextBoxStyle}" Width="160" FontSize="11" LostFocus="PoemField_OnLostFocus" Margin="0,0,12,0"/>
+                                    <TextBox x:Name="PoemTagsInput" views:TextHint.Text="séparés par des virgules" Style="{DynamicResource DarkTextBoxStyle}" Width="160" FontSize="11" LostFocus="PoemField_OnLostFocus" Margin="0,0,12,0"/>
                                     <Button x:Name="PoemSetImageButton" Content="Image…" Style="{DynamicResource MiniButtonStyle}" Click="SetPoemImageButton_OnClick" FontSize="11" Margin="0,0,4,0"/>
                                     <Button x:Name="RemovePoemImageButton" Content="✕" Style="{DynamicResource MiniButtonStyle}" Click="RemovePoemImageButton_OnClick"
                                             FontSize="11" Visibility="Collapsed" Margin="0,0,12,0"/>
@@ -1303,11 +1303,11 @@
                             <TextBlock Text="CE RECUEIL OUVERT" Style="{DynamicResource FieldLabelStyle}" Margin="0,0,0,4"/>
                             <StackPanel x:Name="BookManagePanel" Orientation="Vertical">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <TextBox x:Name="BookRenameInput" Style="{DynamicResource DarkTextBoxStyle}" Width="150" Margin="0,0,6,0"
+                                    <TextBox x:Name="BookRenameInput" views:TextHint.Text="Titre du recueil" Style="{DynamicResource DarkTextBoxStyle}" Width="150" Margin="0,0,6,0"
                                              LostFocus="BookRenameInput_OnLostFocus"/>
                                     <Button Content="Renommer" Style="{DynamicResource MiniButtonStyle}" Click="BookRenameButton_OnClick"/>
                                 </StackPanel>
-                                <TextBox x:Name="BookSummaryInput" Style="{DynamicResource DarkTextBoxStyle}" Height="56" Margin="0,0,0,8"
+                                <TextBox x:Name="BookSummaryInput" views:TextHint.Text="Résumé du recueil" Style="{DynamicResource DarkTextBoxStyle}" Height="56" Margin="0,0,0,8"
                                          TextWrapping="Wrap" AcceptsReturn="True" FontFamily="Georgia" FontSize="12" FontStyle="Italic"
                                          Foreground="{DynamicResource TextBrush}" Padding="10,6"
                                          ToolTip="Résumé du recueil" LostFocus="BookSummaryInput_OnLostFocus"/>
@@ -1355,7 +1355,7 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
-                        <TextBox x:Name="NewProjectTitleInput" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
+                        <TextBox x:Name="NewProjectTitleInput" views:TextHint.Text="Nom du nouveau projet" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
                         <Button Content="Nouveau projet" Style="{DynamicResource SecondaryButtonStyle}" Click="NewProjectButton_OnClick" Margin="0,0,16,4"/>
                         <!-- Two faces of one project: the free-form board, and the Fil — the list of everything it references. -->
                         <ToggleButton x:Name="CanvasModeToggle" Content="Tableau" IsChecked="True" Style="{DynamicResource ArtModeToggleStyle}"

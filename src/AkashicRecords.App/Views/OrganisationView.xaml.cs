@@ -480,25 +480,6 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         if (sender is TextBox { Text: "" } tb) tb.Clear();
     }
 
-    // Placeholder behaviour for the add-task field: show the hint on focus, clear it on typing.
-    private void AddTaskPlaceholder_OnGotFocus(object sender, RoutedEventArgs e)
-    {
-        if (sender is TextBox { Text: "Ajouter une tâche" } tb)
-        {
-            tb.Text = "";
-            tb.Foreground = (SolidColorBrush)new BrushConverter().ConvertFromString("#FFECECF4");
-        }
-    }
-
-    private void AddTaskPlaceholder_OnLostFocus(object sender, RoutedEventArgs e)
-    {
-        if (sender is TextBox tb && tb.Text.Trim().Length == 0)
-        {
-            tb.Text = "Ajouter une tâche";
-            tb.Foreground = (SolidColorBrush)new BrushConverter().ConvertFromString("#FFA0A0BD");
-        }
-    }
-
     private void ProjectDeadlineInput_OnSelectedDateChanged(object sender, SelectionChangedEventArgs e) {
         UpdateDeadlineWatermark();
         SaveCurrentProject();

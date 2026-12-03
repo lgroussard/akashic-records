@@ -236,6 +236,7 @@ public sealed partial class NotesView : UserControl
             Background = Brush("Surface1Brush"), Foreground = Brush("TextBrush"), BorderBrush = Brush("BorderStrongBrush"),
             CaretBrush = Brush("TextBrush"),
         };
+        TextHint.SetText(box, "Écris ta note…");
         box.TextChanged += (_, _) => { note.Text = box.Text; Touch(); };
         if (focus) box.Loaded += (_, _) => { box.Focus(); box.CaretIndex = box.Text.Length; };
         return box;

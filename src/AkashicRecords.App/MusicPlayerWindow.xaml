@@ -1,6 +1,7 @@
 <Window x:Class="AkashicRecords.App.MusicPlayerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:AkashicRecords.App.Views"
         xmlns:emoji="clr-namespace:Emoji.Wpf;assembly=Emoji.Wpf"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -290,7 +291,7 @@
                         <!-- Online search (iTunes catalogue), first in the panel: same rows as SIMILAIRES, ▶ full track, ⤓ download -->
                         <TextBlock Text="RECHERCHER EN LIGNE" Style="{DynamicResource PlayerSectionHeaderStyle}"
                                     Margin="0,0,0,4"/>
-                        <TextBox x:Name="OnlineSearchInput" Style="{DynamicResource PlayerInputStyle}" Margin="0,0,0,6"
+                        <TextBox x:Name="OnlineSearchInput" views:TextHint.Text="Titre, artiste ou album" Style="{DynamicResource PlayerInputStyle}" Margin="0,0,0,6"
                                  ToolTip="Titre, artiste ou album — les résultats arrivent pendant que tu tapes"
                                  TextChanged="OnlineSearchInput_OnTextChanged"/>
                         <TextBlock x:Name="OnlineSearchStatus" Foreground="{DynamicResource PlayerPlaceholderInk}" FontSize="11" TextWrapping="Wrap"
@@ -314,7 +315,7 @@
                                Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
                             <Border Style="{DynamicResource PlayerPopupStyle}" BorderThickness="1" CornerRadius="6" Padding="8">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBox x:Name="NewMoodInput" Width="130" Style="{DynamicResource PlayerInputStyle}" Padding="4,2"/>
+                                    <TextBox x:Name="NewMoodInput" views:TextHint.Text="Nom de l'ambiance" Width="130" Style="{DynamicResource PlayerInputStyle}" Padding="4,2"/>
                                     <Button Content="Créer" Style="{DynamicResource PlayerSmallButton}" Margin="6,0,0,0"
                                             Click="CreateMoodButton_OnClick"/>
                                 </StackPanel>
@@ -335,7 +336,7 @@
                             <Button Grid.Column="1" Content="⟳ Rescanner" Style="{DynamicResource PlayerSmallButton}"
                                     Click="RescanButton_OnClick"/>
                         </Grid>
-                        <TextBox x:Name="LibrarySearchInput" Style="{DynamicResource PlayerInputStyle}" Margin="0,0,0,6"
+                        <TextBox x:Name="LibrarySearchInput" views:TextHint.Text="Chercher dans la bibliothèque" Style="{DynamicResource PlayerInputStyle}" Margin="0,0,0,6"
                                  TextChanged="LibrarySearchInput_OnTextChanged"/>
                         <StackPanel x:Name="LibraryPanel"/>
                         </StackPanel>

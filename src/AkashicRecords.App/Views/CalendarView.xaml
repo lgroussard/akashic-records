@@ -503,7 +503,7 @@
                 <StackPanel>
                     <TextBlock Text="Lier un élément de l'application" FontSize="13" FontWeight="Bold"
                                Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8"/>
-                    <TextBox x:Name="LinkSearchInput" Style="{DynamicResource DarkTextBoxStyle}"
+                    <TextBox x:Name="LinkSearchInput" views:TextHint.Text="Chercher un élément…" Style="{DynamicResource DarkTextBoxStyle}"
                              TextChanged="LinkSearchInput_OnTextChanged" Margin="0,0,0,8"/>
                     <ListBox x:Name="LinkResultsList" MaxHeight="320" Background="Transparent"
                              BorderThickness="0" Foreground="{DynamicResource CalPickerInk}"
