@@ -178,7 +178,7 @@
                               Style="{DynamicResource OrgTaskCheckStyle}" Click="TaskCheck_OnClick"/>
                     <TextBox Tag="{Binding Id}" Text="{Binding Text}" Style="{DynamicResource OrgRowTextStyle}"
                              LostFocus="TaskText_OnLostFocus"/>
-                    <Button DockPanel.Dock="Right" Content="×" Tag="{Binding Id}" ToolTip="Retirer la tache"
+                    <Button DockPanel.Dock="Right" Content="×" Tag="{Binding Id}" ToolTip="Retirer la tâche"
                             Click="DeleteTaskButton_OnClick" Style="{DynamicResource OrgRowDeleteStyle}"/>
                 </DockPanel>
             </Border>
@@ -195,7 +195,7 @@
                         <DockPanel>
                             <TextBox Tag="{Binding Id}" Text="{Binding Text}" Style="{DynamicResource OrgRowTextStyle}"
                                      LostFocus="StepText_OnLostFocus"/>
-                            <Button DockPanel.Dock="Right" Content="×" Tag="{Binding Id}" ToolTip="Retirer l'etape"
+                            <Button DockPanel.Dock="Right" Content="×" Tag="{Binding Id}" ToolTip="Retirer l'étape"
                                     Click="DeleteStepButton_OnClick" Style="{DynamicResource OrgRowDeleteStyle}"/>
                         </DockPanel>
                     </Border>

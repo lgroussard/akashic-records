@@ -934,7 +934,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     private void StopSlideshow()
     {
         _slideshowTimer.Stop();
-        SlideshowButton.Content = "▶ Slideshow";
+        SlideshowButton.Content = "▶ Diaporama";
     }
 
     private void ViewerFavoriteButton_OnClick(object sender, RoutedEventArgs e)

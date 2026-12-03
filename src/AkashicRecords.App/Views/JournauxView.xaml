@@ -1124,9 +1124,9 @@
                                          not carry both, which is what made the old single margin feel broken. -->
                                     <Rectangle Style="{DynamicResource PoemToolSeparatorStyle}"/>
                                     <TextBlock x:Name="PoemWidthLabel" Text="Largeur" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <Button Content="−" ToolTip="Rétrécir la fenetre" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthDecreaseButton_OnClick" Padding="8,2" Margin="0,0,2,0"/>
+                                    <Button Content="−" ToolTip="Rétrécir la fenêtre" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthDecreaseButton_OnClick" Padding="8,2" Margin="0,0,2,0"/>
                                     <TextBlock x:Name="PoemWidthText" VerticalAlignment="Center" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,2,0"/>
-                                    <Button Content="+" ToolTip="Élargir la fenetre" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthIncreaseButton_OnClick" Padding="8,2" Margin="0,0,4,0"/>
+                                    <Button Content="+" ToolTip="Élargir la fenêtre" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthIncreaseButton_OnClick" Padding="8,2" Margin="0,0,4,0"/>
                                     <Button x:Name="PoemWidthResetButton" Content="0" ToolTip="Revenir à 900" Style="{DynamicResource MiniButtonStyle}" Click="PoemWidthResetButton_OnClick" Padding="8,2" Margin="0,0,12,0"/>
                                     <Rectangle Style="{DynamicResource PoemToolSeparatorStyle}"/>
                                     <TextBlock Text="Marges" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>

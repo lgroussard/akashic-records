@@ -320,7 +320,7 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
                         <StackPanel>
                             <StackPanel x:Name="PlanListPanel"/>
-                            <TextBlock x:Name="PlanEmptyText" Text="Aucun plan. Créez-en un pour definir vos enveloppes."
+                            <TextBlock x:Name="PlanEmptyText" Text="Aucun plan. Crée-en un pour définir tes enveloppes."
                                        Foreground="{DynamicResource TextFaintBrush}" FontSize="12" FontStyle="Italic" Margin="0,4,0,0"/>
                         </StackPanel>
                     </ScrollViewer>
