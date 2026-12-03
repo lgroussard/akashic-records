@@ -1,0 +1,314 @@
+using System.Globalization;
+using AkashicRecords.Domain;
+using AkashicRecords.Infrastructure.Configuration;
+using Microsoft.Data.Sqlite;
+
+namespace AkashicRecords.Infrastructure.Persistence;
+
+/// <summary>
+/// The Ladder tables (LadderGame, LadderStage, LadderTool, LadderShot; same columns as the phone's Room tables).
+/// Profile slot only: every write refuses to run outside one, and the pictures are stored with
+/// <see cref="StorePicture"/> (keyed, encrypted, sent to the slot's store like any slot file).
+/// </summary>
+public sealed class LadderRepository
+{
+    /// <summary>Where the game's pictures go (relative path, keyed in the slot).</summary>
+    public const string Folder = @"media\ladder\";
+
+    private readonly SqliteConnectionFactory _factory;
+
+    public LadderRepository(SqliteConnectionFactory factory) => _factory = factory;
+
+    private static void Guard()
+    {
+        if (!AppPaths.InSlot) throw new InvalidOperationException("Indisponible ici.");
+    }
+
+    private static string Now() => DateTime.Now.ToString("O");
+
+    private static DateTime Date(string s) =>
+        DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var d) ? d : DateTime.MinValue;
+
+    // ------------------------------------------------------------------ games
+
+    private static LadderGame ReadGame(SqliteDataReader r) => new()
+    {
+        Id = r.GetInt32(0), Subject = r.GetString(1), ToolTheme = r.GetString(2), Currency = r.GetString(3), State = r.GetString(4),
+        IsCurrent = r.GetInt64(5) != 0, CreatedAt = Date(r.GetString(6)), UpdatedAt = Date(r.GetString(7)),
+    };
+
+    private const string GameColumns = "Id, Subject, ToolTheme, Currency, State, IsCurrent, CreatedAt, UpdatedAt";
+
+    /// <summary>The game being played (the newest current one), or null.</summary>
+    public LadderGame? Current()
+    {
+        if (!AppPaths.InSlot) return null;
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"SELECT {GameColumns} FROM LadderGame WHERE IsCurrent = 1 ORDER BY CreatedAt DESC, Id DESC LIMIT 1;";
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? ReadGame(r) : null;
+    }
+
+    public List<LadderGame> Games()
+    {
+        var list = new List<LadderGame>();
+        if (!AppPaths.InSlot) return list;
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"SELECT {GameColumns} FROM LadderGame ORDER BY CreatedAt DESC, Id DESC;";
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(ReadGame(r));
+        return list;
+    }
+
+    public LadderGame? Game(int id)
+    {
+        if (!AppPaths.InSlot) return null;
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"SELECT {GameColumns} FROM LadderGame WHERE Id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? ReadGame(r) : null;
+    }
+
+    /// <summary>A new game becomes the current one (the others stay, for their pictures). Returns its id.</summary>
+    public int StartGame(string subject, string toolTheme, string currency, LadderState state)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var tx = c.BeginTransaction();
+        using (var off = c.CreateCommand())
+        {
+            off.Transaction = tx;
+            off.CommandText = "UPDATE LadderGame SET IsCurrent = 0, UpdatedAt = $u WHERE IsCurrent = 1;";
+            off.Parameters.AddWithValue("$u", Now());
+            off.ExecuteNonQuery();
+        }
+        int id;
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO LadderGame (Subject, ToolTheme, Currency, State, IsCurrent, CreatedAt, UpdatedAt)
+                VALUES ($s, $t, $c, $st, 1, $now, $now);
+                SELECT last_insert_rowid();
+                """;
+            cmd.Parameters.AddWithValue("$s", subject.Trim());
+            cmd.Parameters.AddWithValue("$t", toolTheme.Trim());
+            cmd.Parameters.AddWithValue("$c", currency.Trim());
+            cmd.Parameters.AddWithValue("$st", state.ToJson());
+            cmd.Parameters.AddWithValue("$now", Now());
+            id = Convert.ToInt32((long)cmd.ExecuteScalar()!);
+        }
+        tx.Commit();
+        return id;
+    }
+
+    public void SaveState(int gameId, LadderState state)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE LadderGame SET State = $st, UpdatedAt = $u WHERE Id = $id;";
+        cmd.Parameters.AddWithValue("$st", state.ToJson());
+        cmd.Parameters.AddWithValue("$u", Now());
+        cmd.Parameters.AddWithValue("$id", gameId);
+        cmd.ExecuteNonQuery();
+    }
+
+    public void SetCurrency(int gameId, string currency)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE LadderGame SET Currency = $c, UpdatedAt = $u WHERE Id = $id;";
+        cmd.Parameters.AddWithValue("$c", currency.Trim());
+        cmd.Parameters.AddWithValue("$u", Now());
+        cmd.Parameters.AddWithValue("$id", gameId);
+        cmd.ExecuteNonQuery();
+    }
+
+    // ------------------------------------------------------------------ stages and tools
+
+    public List<LadderStage> Stages(int gameId)
+    {
+        var list = new List<LadderStage>();
+        if (!AppPaths.InSlot) return list;
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT Id, GameId, Position, Name, Picture FROM LadderStage WHERE GameId = $g ORDER BY Position, Id;";
+        cmd.Parameters.AddWithValue("$g", gameId);
+        using var r = cmd.ExecuteReader();
+        var seen = new HashSet<int>();
+        while (r.Read())
+        {
+            var s = new LadderStage { Id = r.GetInt32(0), GameId = r.GetInt32(1), Position = r.GetInt32(2), Name = r.GetString(3), Picture = r.GetString(4) };
+            if (seen.Add(s.Position)) list.Add(s); // two devices wrote the same stage: the first one counts
+        }
+        return list;
+    }
+
+    /// <summary>Writes the game's stages (positions 1..n) unless it already has them.</summary>
+    public void AddStages(int gameId, IReadOnlyList<(string Name, string Picture)> stages)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var tx = c.BeginTransaction();
+        using (var count = c.CreateCommand())
+        {
+            count.Transaction = tx;
+            count.CommandText = "SELECT COUNT(*) FROM LadderStage WHERE GameId = $g;";
+            count.Parameters.AddWithValue("$g", gameId);
+            if ((long)count.ExecuteScalar()! > 0) return;
+        }
+        for (var i = 0; i < stages.Count; i++)
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO LadderStage (GameId, Position, Name, Picture) VALUES ($g, $p, $n, $d);";
+            cmd.Parameters.AddWithValue("$g", gameId);
+            cmd.Parameters.AddWithValue("$p", i + 1);
+            cmd.Parameters.AddWithValue("$n", stages[i].Name.Trim());
+            cmd.Parameters.AddWithValue("$d", stages[i].Picture.Trim());
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    public List<LadderTool> Tools(int gameId)
+    {
+        var list = new List<LadderTool>();
+        if (!AppPaths.InSlot) return list;
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT Id, GameId, Tier, Position, Name, Icon, IconPath FROM LadderTool WHERE GameId = $g ORDER BY Tier, Position, Id;";
+        cmd.Parameters.AddWithValue("$g", gameId);
+        using var r = cmd.ExecuteReader();
+        var seen = new HashSet<int>();
+        while (r.Read())
+        {
+            var t = new LadderTool
+            {
+                Id = r.GetInt32(0), GameId = r.GetInt32(1), Tier = r.GetInt32(2), Position = r.GetInt32(3),
+                Name = r.GetString(4), Icon = r.GetString(5), IconPath = r.GetString(6),
+            };
+            if (t.Position is >= 0 and < LadderMath.TierSize && seen.Add(t.Index)) list.Add(t);
+        }
+        return list;
+    }
+
+    /// <summary>The number of tools that exist without a gap from index 0 (the economy only counts those).</summary>
+    public static int ToolCount(IReadOnlyList<LadderTool> tools)
+    {
+        var n = 0;
+        var indexes = tools.Select(t => t.Index).ToHashSet();
+        while (indexes.Contains(n)) n++;
+        return n;
+    }
+
+    /// <summary>Writes a tier of tools unless the game already has it.</summary>
+    public void AddTier(int gameId, int tier, IReadOnlyList<(string Name, string Icon)> tools)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var tx = c.BeginTransaction();
+        using (var count = c.CreateCommand())
+        {
+            count.Transaction = tx;
+            count.CommandText = "SELECT COUNT(*) FROM LadderTool WHERE GameId = $g AND Tier = $t;";
+            count.Parameters.AddWithValue("$g", gameId);
+            count.Parameters.AddWithValue("$t", tier);
+            if ((long)count.ExecuteScalar()! > 0) return;
+        }
+        for (var i = 0; i < Math.Min(tools.Count, LadderMath.TierSize); i++)
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO LadderTool (GameId, Tier, Position, Name, Icon, IconPath) VALUES ($g, $t, $p, $n, $i, '');";
+            cmd.Parameters.AddWithValue("$g", gameId);
+            cmd.Parameters.AddWithValue("$t", tier);
+            cmd.Parameters.AddWithValue("$p", i);
+            cmd.Parameters.AddWithValue("$n", tools[i].Name.Trim());
+            cmd.Parameters.AddWithValue("$i", tools[i].Icon.Trim());
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    public void SetIcon(int toolId, string relativePath)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE LadderTool SET IconPath = $p WHERE Id = $id AND IconPath = '';";
+        cmd.Parameters.AddWithValue("$p", relativePath);
+        cmd.Parameters.AddWithValue("$id", toolId);
+        cmd.ExecuteNonQuery();
+    }
+
+    // ------------------------------------------------------------------ pictures
+
+    public List<LadderShot> Shots(int gameId, int? round = null)
+    {
+        var list = new List<LadderShot>();
+        if (!AppPaths.InSlot) return list;
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT Id, GameId, Round, Stage, ImagePath, CreatedAt FROM LadderShot WHERE GameId = $g"
+                          + (round is null ? "" : " AND Round = $r") + " ORDER BY Round, Stage, Id;";
+        cmd.Parameters.AddWithValue("$g", gameId);
+        if (round is { } rr) cmd.Parameters.AddWithValue("$r", rr);
+        using var r = cmd.ExecuteReader();
+        var seen = new HashSet<(int, int)>();
+        while (r.Read())
+        {
+            var s = new LadderShot { Id = r.GetInt32(0), GameId = r.GetInt32(1), Round = r.GetInt32(2), Stage = r.GetInt32(3), ImagePath = r.GetString(4), CreatedAt = Date(r.GetString(5)) };
+            if (seen.Add((s.Round, s.Stage))) list.Add(s);
+        }
+        return list;
+    }
+
+    /// <summary>Every picture of every game, newest game first (the gallery).</summary>
+    public List<(LadderGame Game, List<LadderShot> Shots)> Gallery() =>
+        Games().Select(g => (g, Shots(g.Id))).Where(x => x.Item2.Count > 0).ToList();
+
+    /// <summary>Records a picture of a round (stored first with <see cref="StorePicture"/>); false when another device
+    /// already gave that stage its picture (the new file is then removed).</summary>
+    public bool AddShot(int gameId, int round, int stage, string relativePath)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using (var exists = c.CreateCommand())
+        {
+            exists.CommandText = "SELECT COUNT(*) FROM LadderShot WHERE GameId = $g AND Round = $r AND Stage = $s;";
+            exists.Parameters.AddWithValue("$g", gameId);
+            exists.Parameters.AddWithValue("$r", round);
+            exists.Parameters.AddWithValue("$s", stage);
+            if ((long)exists.ExecuteScalar()! > 0)
+            {
+                MediaStorage.DeleteFile(relativePath);
+                return false;
+            }
+        }
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO LadderShot (GameId, Round, Stage, ImagePath, CreatedAt) VALUES ($g, $r, $s, $p, $now);";
+        cmd.Parameters.AddWithValue("$g", gameId);
+        cmd.Parameters.AddWithValue("$r", round);
+        cmd.Parameters.AddWithValue("$s", stage);
+        cmd.Parameters.AddWithValue("$p", relativePath);
+        cmd.Parameters.AddWithValue("$now", Now());
+        cmd.ExecuteNonQuery();
+        return true;
+    }
+
+    /// <summary>Stores a picture (JPEG bytes) as a slot file under <see cref="Folder"/>; returns its relative path.</summary>
+    public static string StorePicture(byte[] jpeg)
+    {
+        Guard();
+        var relative = Folder + Guid.NewGuid().ToString("N") + ".jpg";
+        MediaStorage.WriteBytes(relative, jpeg);
+        return relative;
+    }
+}

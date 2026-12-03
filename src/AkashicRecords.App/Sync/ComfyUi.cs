@@ -303,6 +303,51 @@ public sealed class ComfyUi
     }
 
     /// <summary>
+    /// A text answer from Qwen3-VL (the text encoder of Qwen Image, used as a language model), no picture: `prompt`
+    /// in, the generated text out, greedy. Leaves nothing behind (no upload, prompt taken out of the history, no log
+    /// when ComfyUI is started for it).
+    /// </summary>
+    public async Task<string> AskAsync(string prompt, int maxLength)
+    {
+        await _gate.WaitAsync();
+        var prompts = new List<string>();
+        try
+        {
+            if (QwenFiles.FirstOrDefault(f => !File.Exists(Path.Combine(Dir!, f))) is { } absent)
+                throw new InvalidOperationException("Qwen Image 2.1 n'est pas dans ce ComfyUI (" + absent + ").");
+            await EnsureRunningAsync(quiet: true);
+            var g = new JsonObject
+            {
+                ["2"] = Node("CLIPLoader", new { clip_name = "qwen3vl_8b_int8_convrot.safetensors", type = "qwen_image", device = "default" }),
+                ["3"] = Node("TextGenerateV2", new { clip = Out("2", 0), prompt, max_length = Math.Clamp(maxLength, 16, 4096), sampling_mode = "off" }),
+                ["4"] = Node("PreviewAny", new { source = Out("3", 0) }),
+            };
+            var id = await QueueAsync(g, null);
+            prompts.Add(id);
+            var started = DateTime.UtcNow;
+            while (DateTime.UtcNow - started < TimeSpan.FromMinutes(20))
+            {
+                await Task.Delay(1500);
+                using var doc = JsonDocument.Parse(await _http.GetStringAsync("/history/" + id));
+                if (!doc.RootElement.TryGetProperty(id, out var entry)) continue;
+                if (entry.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.Object
+                    && s.TryGetProperty("status_str", out var st) && st.GetString() == "error")
+                    throw new InvalidOperationException("ComfyUI a échoué : " + Failure(s));
+                if (entry.TryGetProperty("status", out var s2) && s2.ValueKind == JsonValueKind.Object
+                    && s2.TryGetProperty("completed", out var done) && done.ValueKind == JsonValueKind.True)
+                    return await TextOfAsync(id, "4");
+            }
+            throw new InvalidOperationException("ComfyUI n'a pas fini en 20 minutes.");
+        }
+        finally
+        {
+            _lastUse = DateTime.UtcNow;
+            await ForgetAsync(prompts);
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
     /// A picture made from a sentence alone (profile slot): Qwen Image 2.1 Turbo at `width` x `height` (multiples of
     /// 32, about 1 megapixel), the styles the sentence calls loaded as in an edit (or `styles`, handed with a blind job). `tries` versions, PNG bytes. Leaves
     /// nothing behind (no upload, result over the websocket, prompt out of the history, style copies deleted).
@@ -841,6 +886,10 @@ public sealed class ComfyUi
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return false; }
     }
 
+    /// <summary>Headless Ladder check only: a ComfyUI already running (another Akashic's, started quiet) is used as it
+    /// is, never stopped by this process.</summary>
+    internal static bool ShareRunningForCheck { get; set; }
+
     // The ComfyUI this app started writes no log (it was started for profile work).
     private bool _quietRun;
 
@@ -852,7 +901,7 @@ public sealed class ComfyUi
         if (await UpAsync())
         {
             Adopt();
-            if (!quiet || _quietRun) return;
+            if (!quiet || _quietRun || ShareRunningForCheck) return;
             // Profile work needs a ComfyUI that keeps nothing: one this app started with a log is restarted quietly;
             // one started by hand (its log and records unknown) is not used.
             if (_process is not { HasExited: false })
