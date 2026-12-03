@@ -613,11 +613,11 @@ private fun CookingMode(c: CookingSession, onExit: () -> Unit) {
     // Suivante live in a bar below it (portrait) or in a column beside it (landscape), never over the text.
     @Composable
     fun StepContent(modifier: Modifier, top: Dp) {
-        Column(modifier.verticalScroll(rememberScrollState())) {
+        // The gap above sits outside the scroll, so text scrolled up is cut clear of the progress bars.
+        Column(modifier.padding(top = top).verticalScroll(rememberScrollState())) {
             Text(
                 "Étape ${step + 1} sur ${c.steps.size}".uppercase(),
                 style = TextStyle(fontFamily = s.base.body, fontSize = s.base.buttonText, letterSpacing = 0.1.em, color = s.deepMuted),
-                modifier = Modifier.padding(top = top),
             )
             Text(
                 text,
