@@ -346,11 +346,11 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         {
             _selectedProject = null;
             ProjectDetailPanel.Visibility = Visibility.Collapsed;
-            ShowProjectEmptyState("Aucun projet — cliquez ＋ Nouveau");
+            ShowProjectEmptyState("Aucun projet — clique sur ＋ Nouveau");
         }
         else if (_selectedProject is null)
         {
-            ShowProjectEmptyState("Sélectionnez un projet…");
+            ShowProjectEmptyState("Sélectionne un projet…");
         }
     }
 
@@ -395,7 +395,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         {
             _selectedProject = null;
             ProjectDetailPanel.Visibility = Visibility.Collapsed;
-            ShowProjectEmptyState(ProjectList.Items.Count > 0 ? "Sélectionnez un projet…" : "Aucun projet — cliquez ＋ Nouveau");
+            ShowProjectEmptyState(ProjectList.Items.Count > 0 ? "Sélectionne un projet…" : "Aucun projet — clique sur ＋ Nouveau");
         }
     }
 
@@ -615,11 +615,11 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         {
             _selectedTransition = null;
             TransitionDetailPanel.Visibility = Visibility.Collapsed;
-            ShowTransitionEmptyState("Aucune transition — cliquez ＋ Nouveau");
+            ShowTransitionEmptyState("Aucune transition — clique sur ＋ Nouveau");
         }
         else if (_selectedTransition is null)
         {
-            ShowTransitionEmptyState("Sélectionnez une transition…");
+            ShowTransitionEmptyState("Sélectionne une transition…");
         }
     }
 
@@ -652,7 +652,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
             _selectedTransition = null;
             SaveActiveItem();
             TransitionDetailPanel.Visibility = Visibility.Collapsed;
-            ShowTransitionEmptyState(TransitionListBox.Items.Count > 0 ? "Sélectionnez une transition…" : "Aucune transition — cliquez ＋ Nouveau");
+            ShowTransitionEmptyState(TransitionListBox.Items.Count > 0 ? "Sélectionne une transition…" : "Aucune transition — clique sur ＋ Nouveau");
         }
     }
 

@@ -478,8 +478,8 @@ public partial class DownloaderWindow : Window
         if (!HasTool())
         {
             MessageBox.Show(
-                "yt-dlp est introuvable. Lancez setup-tools.ps1 (à côté de l'application) pour l'installer, " +
-                "ou indiquez son chemin dans « Réglages de l'outil ».",
+                "yt-dlp est introuvable. Lance setup-tools.ps1 (à côté de l'application) pour l'installer, " +
+                "ou indique son chemin dans « Réglages de l'outil ».",
                 "Téléchargements", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }

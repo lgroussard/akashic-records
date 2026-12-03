@@ -76,7 +76,7 @@
                            TextWrapping="Wrap"/>
                 <TextBlock x:Name="InfoCategoryText" Foreground="#AAAAAA" FontSize="11" Margin="0,2,0,0"/>
                 <TextBlock x:Name="InfoPriorityText" Foreground="#3B82F6" FontSize="11" Margin="0,2,0,0"/>
-                <TextBlock x:Name="FlipHint" Text="Cliquez l'affiche pour alterner film / animation"
+                <TextBlock x:Name="FlipHint" Text="Clique sur l'affiche pour alterner film / animation"
                            Foreground="#8888AA" FontSize="9" TextWrapping="Wrap" Margin="0,6,0,0"
                            Visibility="Collapsed"/>
             </StackPanel>

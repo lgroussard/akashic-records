@@ -794,7 +794,7 @@
                         <StackPanel Grid.Row="0">
                         <DockPanel Margin="0,0,0,14" LastChildFill="False">
                             <TextBlock DockPanel.Dock="Left" x:Name="BookshelfTitle" Text="Bibliothèque" Style="{DynamicResource BookshelfTitleStyle}"/>
-                            <TextBlock DockPanel.Dock="Left" x:Name="BookshelfSubtitle" Text="Choisissez un recueil pour l'ouvrir"
+                            <TextBlock DockPanel.Dock="Left" x:Name="BookshelfSubtitle" Text="Choisis un recueil pour l'ouvrir"
                                        Style="{DynamicResource ShelfSubtitleStyle}"/>
                             <!-- Creating a recueil belongs on the shelf itself, not behind the fly-out: the new cover
                                  appears the moment it is committed, so the action is visible where its result lives.

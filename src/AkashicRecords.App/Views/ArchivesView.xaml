@@ -59,7 +59,7 @@
                 <StackPanel>
                     <TextBlock Text="Archives" FontSize="22" FontWeight="800"
                                Foreground="White" Margin="0,0,0,2"/>
-                    <TextBlock Text="Vos photos et souvenirs, retrouvables d'un coup d'œil."
+                    <TextBlock Text="Tes photos et souvenirs, retrouvables d'un coup d'œil."
                                Foreground="{DynamicResource TextMutedBrush}" FontSize="13" Margin="0,0,0,12"/>
                 </StackPanel>
             </Grid>
@@ -160,7 +160,7 @@
                                            Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"
                                            TextAlignment="Center" MaxWidth="380" Margin="0,8,0,0"
                                            HorizontalAlignment="Center"
-                                           Text="Importez vos souvenirs pour les retrouver ici."/>
+                                           Text="Importe tes souvenirs pour les retrouver ici."/>
                             </StackPanel>
                         </Border>
                     </Grid>

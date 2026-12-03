@@ -351,7 +351,7 @@ public partial class SettingsView : Window
         var key = TmdbKeyInput.Text.Trim();
         if (key.Length == 0)
         {
-            TmdbStatusText.Text = "TMDB : entrez d'abord une clé.";
+            TmdbStatusText.Text = "TMDB : entre d'abord une clé.";
             TmdbStatusText.Foreground = System.Windows.Media.Brushes.OrangeRed;
             return;
         }
@@ -409,7 +409,7 @@ public partial class SettingsView : Window
         var key = PinterestKeyInput.Text.Trim();
         if (key.Length == 0)
         {
-            PinterestStatusText.Text = "Pinterest : entrez d'abord un jeton.";
+            PinterestStatusText.Text = "Pinterest : entre d'abord un jeton.";
             PinterestStatusText.Foreground = System.Windows.Media.Brushes.OrangeRed;
             return;
         }

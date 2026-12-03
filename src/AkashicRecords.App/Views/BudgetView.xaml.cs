@@ -795,7 +795,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var plan = _selectedPlanId is { } pid ? _planRepo.GetAll().FirstOrDefault(x => x.Id == pid) : null;
         if (plan is null)
         {
-            PlanDetailTitle.Text = "Choisissez un plan";
+            PlanDetailTitle.Text = "Choisis un plan";
             RenamePlanButton.Visibility = DeletePlanButton.Visibility = Visibility.Collapsed;
             PlanLinesEmptyText.Visibility = Visibility.Collapsed;
             return;

@@ -101,7 +101,7 @@ public sealed class SlotSpaceWindow : Window
         {
             TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), Margin = new Thickness(0, 0, 0, 8),
             Text = "Efface tout ce profil, irréversiblement : ce qui est sur le serveur, puis ce qui est sur cet ordinateur. Le serveur doit être joignable. " +
-                   "Retapez la phrase de ce profil pour confirmer.",
+                   "Retape la phrase de ce profil pour confirmer.",
         });
         destroyPanel.Children.Add(_again);
         destroyPanel.Children.Add(_understood);

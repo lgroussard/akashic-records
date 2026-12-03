@@ -294,10 +294,10 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         // or nothing imported yet).
         EmptyState.Visibility = _filteredPhotos.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyHintText.Text = _favoritesOnly
-            ? "Aucun favori pour l'instant. Ouvrez une photo et touchez l'etoile pour la garder ici."
+            ? "Aucun favori pour l'instant. Ouvre une photo et touche l'étoile pour la garder ici."
             : _albumFilterId is not null
-                ? "Cet album est vide. Importez des photos ou changez d'album."
-                : "Importez vos souvenirs pour les retrouver ici.";
+                ? "Cet album est vide. Importe des photos ou change d'album."
+                : "Importe tes souvenirs pour les retrouver ici.";
     }
 
     private Button CreateThumbnail(Photo photo, double size = ThumbnailSize)

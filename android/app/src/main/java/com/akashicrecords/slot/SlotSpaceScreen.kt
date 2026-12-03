@@ -245,7 +245,7 @@ private fun DestroyDialog(onDismiss: () -> Unit, onBusy: (Boolean) -> Unit) {
             Column {
                 Text(
                     "Efface tout ce profil, irréversiblement : ce qui est sur le serveur, puis ce qui est sur ce téléphone. Le serveur doit être " +
-                        "joignable. Retapez la phrase de ce profil pour confirmer.",
+                        "joignable. Retape la phrase de ce profil pour confirmer.",
                     fontSize = 13.sp,
                 )
                 OutlinedTextField(
