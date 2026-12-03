@@ -880,7 +880,32 @@ public sealed class SyncEngine
             }
             if (theirsWin) foreach (var f in g) take[f] = payload[f];
         }
+        KeepEditOutOfBin(local, payload, ancestor, take);
         return (take, aside);
+    }
+
+    /// <summary>The column that puts a row in the Akashic bin (« Corbeille Akashic »): the time it was deleted, NULL
+    /// while it is in use. A row in the bin stays a row like any other (its children and files untouched) until it is
+    /// removed for good 30 days later; restoring empties it again. Same name in the phone's SyncValues.</summary>
+    public const string BinColumn = "DeletedAt";
+
+    /// <summary>
+    /// An edit beats the bin, as an edit beats a delete: when one side put the row in the bin and the other changed
+    /// something else in it since the version both started from, the row stays out of the bin (with both sides'
+    /// changes). Without the common version nothing is decided here (the timestamp rule of the merge applies).
+    /// </summary>
+    private static void KeepEditOutOfBin(IReadOnlyDictionary<string, object?> local, IReadOnlyDictionary<string, object?> payload,
+        IReadOnlyDictionary<string, object?>? ancestor, SortedDictionary<string, object?> take)
+    {
+        if (ancestor is null || !ancestor.TryGetValue(BinColumn, out var before) || !IsEmpty(before)) return;
+        if (!local.TryGetValue(BinColumn, out var ours) || !payload.TryGetValue(BinColumn, out var theirs)) return;
+        var oursBinned = !IsEmpty(ours);
+        var theirsBinned = !IsEmpty(theirs);
+        if (oursBinned == theirsBinned) return;
+        static bool Edited(IReadOnlyDictionary<string, object?> side, IReadOnlyDictionary<string, object?> ancestor) =>
+            side.Any(kv => kv.Key != BinColumn && ancestor.TryGetValue(kv.Key, out var old) && !Equals(old, kv.Value));
+        if (oursBinned && Edited(payload, ancestor)) take[BinColumn] = null;   // they edited it: out of our bin
+        else if (theirsBinned && Edited(local, ancestor)) take.Remove(BinColumn); // we edited it: their bin is not taken
     }
 
     /// <summary>A column holding a time stamp (CreatedAt, AddedAt, UpdatedAt, LastReadAt...).</summary>

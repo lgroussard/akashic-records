@@ -33,7 +33,7 @@ public sealed class JournalEntryRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Text, EntryDate, Tags FROM JournalEntry ORDER BY EntryDate DESC;";
+        command.CommandText = "SELECT Id, Title, Text, EntryDate, Tags FROM JournalEntry WHERE DeletedAt IS NULL ORDER BY EntryDate DESC;";
 
         var results = new List<JournalEntry>();
         using var reader = command.ExecuteReader();
@@ -48,7 +48,7 @@ public sealed class JournalEntryRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Text, EntryDate, Tags FROM JournalEntry WHERE Id = $id;";
+        command.CommandText = "SELECT Id, Title, Text, EntryDate, Tags FROM JournalEntry WHERE Id = $id AND DeletedAt IS NULL;";
         command.Parameters.AddWithValue("$id", id);
 
         using var reader = command.ExecuteReader();
@@ -72,7 +72,7 @@ public sealed class JournalEntryRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM JournalEntry WHERE Id = $id;";
+        command.CommandText = "DELETE FROM JournalEntry WHERE Id = $id AND DeletedAt IS NULL;";
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
     }

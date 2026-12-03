@@ -55,7 +55,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         QuickNote::class,
         Style::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -130,7 +130,7 @@ abstract class AkashicDatabase : RoomDatabase() {
             val pass = "x'${key.dbKeyHex}'".toByteArray(Charsets.US_ASCII)
             return Room.databaseBuilder(context.applicationContext, AkashicDatabase::class.java, file.absolutePath)
                 .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(pass))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
@@ -156,7 +156,7 @@ abstract class AkashicDatabase : RoomDatabase() {
                 context.applicationContext,
                 AkashicDatabase::class.java,
                 "akashic.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build().also { instance = it }
 
         // v2: phone-only poem formatting next to the PC columns (the desktop schema has the same
         // columns, so imports and the future sync carry both layouts).
@@ -281,6 +281,14 @@ abstract class AkashicDatabase : RoomDatabase() {
         val MIGRATION_11_12 = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `Photo` ADD COLUMN `VersionOfId` INTEGER")
+            }
+        }
+
+        // v13: « Corbeille Akashic ». A deleted item keeps its row for 30 days with the time it was deleted (data/AkashicBin);
+        // null = in use. Same column in the desktop SchemaInitializer (AkashicBin.Tables there).
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in AkashicBin.TABLES) db.execSQL("ALTER TABLE `$table` ADD COLUMN `DeletedAt` TEXT")
             }
         }
     }

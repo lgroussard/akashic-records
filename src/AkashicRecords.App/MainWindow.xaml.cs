@@ -68,6 +68,9 @@ public partial class MainWindow : Window
         _config = _configService.Load();
         _filmOfTheDayService = new FilmOfTheDayService(_watchlistRepository);
         new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
+        // « Corbeille Akashic »: what has waited 30 days goes for good (also when the bin is opened).
+        try { new AkashicBin(new SqliteConnectionFactory()).PurgeExpired(); }
+        catch (Exception ex) { System.Diagnostics.Trace.WriteLine("[bin] " + ex.Message); }
         FitToScreen();
         ApplyModuleVisibility();
         ApplySlotLook();
@@ -882,6 +885,9 @@ public partial class MainWindow : Window
     private void ToolsServer_OnClick(object sender, RoutedEventArgs e) { ShowServer(); _ = _server!.ShowLocalAsync(false); }
     private void ToolsDisks_OnClick(object sender, RoutedEventArgs e) { ShowServer(); _ = _server!.ShowLocalAsync(true); }
     private void ToolsRecycleBin_OnClick(object sender, RoutedEventArgs e) => Views.RecycleBinWindow.Open(this);
+
+    // « Corbeille Akashic »: the deleted items, kept 30 days (also in a profile slot: its own bin).
+    private void ToolsAkashicBin_OnClick(object sender, RoutedEventArgs e) => Views.AkashicBinWindow.Open(this);
 
     // Toggles the floating music player. It's a separate top-level window so it keeps
     // playing while the main window is hidden; created lazily on first click.

@@ -41,7 +41,7 @@ public sealed class CalendarEventRepository
         using var command = connection.CreateCommand();
         command.CommandText =
             "SELECT Id, Title, Kind, Date, EndDate, StartHour, StartMinute, RecurringYearly, Location, Notes, CreatedAt " +
-            "FROM CalendarEvent ORDER BY Date, StartHour;";
+            "FROM CalendarEvent WHERE DeletedAt IS NULL ORDER BY Date, StartHour;";
 
         var results = new List<CalendarEvent>();
         using var reader = command.ExecuteReader();
@@ -58,7 +58,7 @@ public sealed class CalendarEventRepository
         using var command = connection.CreateCommand();
         command.CommandText =
             "SELECT Id, Title, Kind, Date, EndDate, StartHour, StartMinute, RecurringYearly, Location, Notes, CreatedAt " +
-            "FROM CalendarEvent WHERE Id = $id;";
+            "FROM CalendarEvent WHERE Id = $id AND DeletedAt IS NULL;";
         command.Parameters.AddWithValue("$id", id);
 
         using var reader = command.ExecuteReader();

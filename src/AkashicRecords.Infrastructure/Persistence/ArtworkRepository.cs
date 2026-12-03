@@ -35,7 +35,7 @@ public sealed class ArtworkRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Category, Tier, CreatedAt, CoverImagePath, WatchPriority FROM Artwork WHERE Category = $category ORDER BY Title;";
+        command.CommandText = "SELECT Id, Title, Category, Tier, CreatedAt, CoverImagePath, WatchPriority FROM Artwork WHERE Category = $category AND DeletedAt IS NULL ORDER BY Title;";
         command.Parameters.AddWithValue("$category", (int)category);
 
         var results = new List<Artwork>();
@@ -51,7 +51,7 @@ public sealed class ArtworkRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Category, Tier, CreatedAt, CoverImagePath, WatchPriority FROM Artwork WHERE Id = $id;";
+        command.CommandText = "SELECT Id, Title, Category, Tier, CreatedAt, CoverImagePath, WatchPriority FROM Artwork WHERE Id = $id AND DeletedAt IS NULL;";
         command.Parameters.AddWithValue("$id", id);
 
         using var reader = command.ExecuteReader();
@@ -104,7 +104,7 @@ public sealed class ArtworkRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Category, Tier, CreatedAt, CoverImagePath, WatchPriority FROM Artwork WHERE WatchPriority <> 0 AND Category IN (0, 1, 2) ORDER BY Title;";
+        command.CommandText = "SELECT Id, Title, Category, Tier, CreatedAt, CoverImagePath, WatchPriority FROM Artwork WHERE DeletedAt IS NULL AND WatchPriority <> 0 AND Category IN (0, 1, 2) ORDER BY Title;";
 
         var results = new List<Artwork>();
         using var reader = command.ExecuteReader();
@@ -119,7 +119,7 @@ public sealed class ArtworkRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM Artwork WHERE Id = $id;";
+        command.CommandText = "DELETE FROM Artwork WHERE Id = $id AND DeletedAt IS NULL;";
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
     }

@@ -501,11 +501,11 @@ internal fun Viewer(
             onDismiss = { finalizing = null },
         )
     }
-    if (confirm) ConfirmDelete("cette photo", onConfirm = {
+    if (confirm) com.akashicrecords.corbeille.ConfirmToBin("cette photo", onConfirm = {
         confirm = false
         val gone = current
         list = list.filter { it.Id != gone.Id }
         page = page.coerceAtMost((list.size - 1).coerceAtLeast(0))
-        scope.launch { withContext(Dispatchers.IO) { deletePhoto(db, gone.Id) }; reload++; onChanged() }
+        scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "Photo", gone.Id); reload++; onChanged() }
     }, onDismiss = { confirm = false })
 }

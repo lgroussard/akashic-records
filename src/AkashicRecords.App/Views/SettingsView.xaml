@@ -156,6 +156,13 @@
                             Style="{DynamicResource ChipButtonStyle}" Padding="16,6" Click="SlotStylesButton_OnClick"/>
                 </StackPanel>
 
+
+                <!-- « Corbeille Akashic » (AkashicBinWindow): also here because a profile slot has no « Outils » menu. -->
+                <TextBlock Text="Corbeille Akashic" Style="{StaticResource SetSectionTitle}"/>
+                <TextBlock Style="{StaticResource SetHelpText}"
+                           Text="Ce que tu supprimes y attend 30 jours avant de partir pour de bon : tu peux le restaurer d'ici, sur le PC comme sur le téléphone."/>
+                <Button x:Name="AkashicBinButton" Content="Ouvrir la corbeille…" HorizontalAlignment="Left" Margin="0,0,0,16"
+                        Style="{DynamicResource ChipButtonStyle}" Padding="16,6" Click="AkashicBinButton_OnClick"/>
                 <TextBlock Text="Recherche d'images automatiques" Style="{StaticResource SetSectionTitle}" Margin="0,8,0,12"/>
 
                 <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource SetBody}" LineHeight="18" Margin="0,0,0,4">

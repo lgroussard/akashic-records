@@ -54,12 +54,12 @@ public sealed class ObservationRepository
                END,
                o.Subject, o.Content, o.CreatedAt
         FROM Observation o
-        LEFT JOIN Artwork a ON o.OwnerKind = 'Artwork' AND a.Id = o.OwnerId
-        LEFT JOIN JournalEntry j ON o.OwnerKind = 'JournalEntry' AND j.Id = o.OwnerId
-        LEFT JOIN Poem p ON o.OwnerKind = 'Poem' AND p.Id = o.OwnerId
-        LEFT JOIN Recipe r ON o.OwnerKind = 'Recipe' AND r.Id = o.OwnerId
-        LEFT JOIN Photo ph ON o.OwnerKind = 'Photo' AND ph.Id = o.OwnerId
-        LEFT JOIN RefImage ri ON o.OwnerKind = 'RefImage' AND ri.Id = o.OwnerId
+        LEFT JOIN Artwork a ON o.OwnerKind = 'Artwork' AND a.Id = o.OwnerId AND a.DeletedAt IS NULL
+        LEFT JOIN JournalEntry j ON o.OwnerKind = 'JournalEntry' AND j.Id = o.OwnerId AND j.DeletedAt IS NULL
+        LEFT JOIN Poem p ON o.OwnerKind = 'Poem' AND p.Id = o.OwnerId AND p.DeletedAt IS NULL
+        LEFT JOIN Recipe r ON o.OwnerKind = 'Recipe' AND r.Id = o.OwnerId AND r.DeletedAt IS NULL
+        LEFT JOIN Photo ph ON o.OwnerKind = 'Photo' AND ph.Id = o.OwnerId AND ph.DeletedAt IS NULL
+        LEFT JOIN RefImage ri ON o.OwnerKind = 'RefImage' AND ri.Id = o.OwnerId AND ri.DeletedAt IS NULL
         LEFT JOIN MusicTrack m ON o.OwnerKind = 'MusicTrack' AND m.Id = o.OwnerId
         """;
 

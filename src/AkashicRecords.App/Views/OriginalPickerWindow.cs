@@ -87,7 +87,7 @@ public sealed class OriginalPickerWindow : Window
         {
             using var connection = new SqliteConnectionFactory().CreateOpenConnection();
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT ImagePath FROM Photo ORDER BY Id DESC LIMIT $n OFFSET $o;";
+            command.CommandText = "SELECT ImagePath FROM Photo WHERE DeletedAt IS NULL ORDER BY Id DESC LIMIT $n OFFSET $o;";
             command.Parameters.AddWithValue("$n", Page);
             command.Parameters.AddWithValue("$o", _shown);
             using var reader = command.ExecuteReader();

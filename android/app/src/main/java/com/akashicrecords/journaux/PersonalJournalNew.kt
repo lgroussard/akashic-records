@@ -256,7 +256,7 @@ private fun EntryPageNew(
         ConfirmDelete("cette photo", onConfirm = { scope.launch { ed.deletePhoto(p) } }, onDismiss = { confirmPhoto = null })
     }
     if (confirmEntry) {
-        ConfirmDelete("l'entrée du ${frenchDate(date)}", onConfirm = {
+        com.akashicrecords.corbeille.ConfirmToBin("l'entrée du ${frenchDate(date)}", onConfirm = {
             if (ed.entryId != null) scope.launch { ed.deleteEntry() }
         }, onDismiss = { confirmEntry = false })
     }

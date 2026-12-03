@@ -33,7 +33,7 @@ public sealed class ProjectTaskRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, ProjectId, Text, IsDone, SortOrder FROM ProjectTask WHERE ProjectId = $projectId ORDER BY SortOrder;";
+        command.CommandText = "SELECT Id, ProjectId, Text, IsDone, SortOrder FROM ProjectTask WHERE ProjectId = $projectId AND DeletedAt IS NULL ORDER BY SortOrder;";
         command.Parameters.AddWithValue("$projectId", projectId);
 
         var results = new List<ProjectTask>();

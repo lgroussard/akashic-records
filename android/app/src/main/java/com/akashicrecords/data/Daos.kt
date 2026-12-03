@@ -22,10 +22,10 @@ interface ArtworkDao {
     @Query("DELETE FROM Artwork WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM Artwork ORDER BY Title")
+    @Query("SELECT * FROM Artwork WHERE DeletedAt IS NULL ORDER BY Title")
     suspend fun getAll(): List<Artwork>
 
-    @Query("SELECT * FROM Artwork WHERE Id = :id")
+    @Query("SELECT * FROM Artwork WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): Artwork?
 }
 
@@ -73,7 +73,17 @@ interface ObservationDao {
     @Query("SELECT * FROM Observation WHERE OwnerKind = :kind AND OwnerId = :id ORDER BY CreatedAt")
     suspend fun forOwner(kind: String, id: Int): List<Observation>
 
-    @Query("SELECT * FROM Observation ORDER BY CreatedAt DESC, Id DESC")
+    // Without those whose item is in the Akashic bin (they come back with it).
+    @Query(
+        "SELECT * FROM Observation WHERE NOT (" +
+            "(OwnerKind = 'Artwork' AND OwnerId IN (SELECT Id FROM Artwork WHERE DeletedAt IS NOT NULL)) OR " +
+            "(OwnerKind = 'JournalEntry' AND OwnerId IN (SELECT Id FROM JournalEntry WHERE DeletedAt IS NOT NULL)) OR " +
+            "(OwnerKind = 'Poem' AND OwnerId IN (SELECT Id FROM Poem WHERE DeletedAt IS NOT NULL)) OR " +
+            "(OwnerKind = 'Recipe' AND OwnerId IN (SELECT Id FROM Recipe WHERE DeletedAt IS NOT NULL)) OR " +
+            "(OwnerKind = 'Photo' AND OwnerId IN (SELECT Id FROM Photo WHERE DeletedAt IS NOT NULL)) OR " +
+            "(OwnerKind = 'RefImage' AND OwnerId IN (SELECT Id FROM RefImage WHERE DeletedAt IS NOT NULL))) " +
+            "ORDER BY CreatedAt DESC, Id DESC",
+    )
     suspend fun getAll(): List<Observation>
 }
 
@@ -88,10 +98,10 @@ interface JournalEntryDao {
     @Query("DELETE FROM JournalEntry WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM JournalEntry ORDER BY EntryDate")
+    @Query("SELECT * FROM JournalEntry WHERE DeletedAt IS NULL ORDER BY EntryDate")
     suspend fun getAll(): List<JournalEntry>
 
-    @Query("SELECT * FROM JournalEntry WHERE Id = :id")
+    @Query("SELECT * FROM JournalEntry WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): JournalEntry?
 }
 
@@ -122,10 +132,10 @@ interface RecipeDao {
     @Query("DELETE FROM Recipe WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM Recipe ORDER BY Title")
+    @Query("SELECT * FROM Recipe WHERE DeletedAt IS NULL ORDER BY Title")
     suspend fun getAll(): List<Recipe>
 
-    @Query("SELECT * FROM Recipe WHERE Id = :id")
+    @Query("SELECT * FROM Recipe WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): Recipe?
 }
 
@@ -140,7 +150,7 @@ interface RecueilDao {
     @Query("DELETE FROM Recueil WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM Recueil ORDER BY Title")
+    @Query("SELECT * FROM Recueil WHERE DeletedAt IS NULL ORDER BY Title")
     suspend fun getAll(): List<Recueil>
 }
 
@@ -155,13 +165,13 @@ interface PoemDao {
     @Query("DELETE FROM Poem WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM Poem ORDER BY Title")
+    @Query("SELECT * FROM Poem WHERE DeletedAt IS NULL ORDER BY Title")
     suspend fun getAll(): List<Poem>
 
-    @Query("SELECT * FROM Poem WHERE Id = :id")
+    @Query("SELECT * FROM Poem WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): Poem?
 
-    @Query("SELECT * FROM Poem WHERE RecueilId = :recueilId ORDER BY Title")
+    @Query("SELECT * FROM Poem WHERE RecueilId = :recueilId AND DeletedAt IS NULL ORDER BY Title")
     suspend fun forRecueil(recueilId: Int): List<Poem>
 }
 
@@ -242,10 +252,10 @@ interface PersonalProjectDao {
     @Query("DELETE FROM PersonalProject WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM PersonalProject ORDER BY CreatedAt")
+    @Query("SELECT * FROM PersonalProject WHERE DeletedAt IS NULL ORDER BY CreatedAt")
     suspend fun getAll(): List<PersonalProject>
 
-    @Query("SELECT * FROM PersonalProject WHERE Id = :id")
+    @Query("SELECT * FROM PersonalProject WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): PersonalProject?
 }
 
@@ -260,7 +270,7 @@ interface ProjectTaskDao {
     @Query("DELETE FROM ProjectTask WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM ProjectTask WHERE ProjectId = :projectId ORDER BY SortOrder")
+    @Query("SELECT * FROM ProjectTask WHERE ProjectId = :projectId AND DeletedAt IS NULL ORDER BY SortOrder")
     suspend fun forProject(projectId: Int): List<ProjectTask>
 }
 
@@ -276,10 +286,10 @@ interface TransitionDao {
     suspend fun deleteById(id: Int)
 
     // As the desktop: those shown on the desktop first, then by title (the screens refine it to French order).
-    @Query("SELECT * FROM Transition ORDER BY ShowOnDesktop DESC, Title")
+    @Query("SELECT * FROM Transition WHERE DeletedAt IS NULL ORDER BY ShowOnDesktop DESC, Title")
     suspend fun getAll(): List<Transition>
 
-    @Query("SELECT * FROM Transition WHERE Id = :id")
+    @Query("SELECT * FROM Transition WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): Transition?
 }
 
@@ -294,7 +304,7 @@ interface TransitionStepDao {
     @Query("DELETE FROM TransitionStep WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM TransitionStep WHERE TransitionId = :transitionId ORDER BY SortOrder")
+    @Query("SELECT * FROM TransitionStep WHERE TransitionId = :transitionId AND DeletedAt IS NULL ORDER BY SortOrder")
     suspend fun forTransition(transitionId: Int): List<TransitionStep>
 }
 
@@ -337,10 +347,10 @@ interface PhotoDao {
     @Query("UPDATE Photo SET ImagePath = :path WHERE Id = :id")
     suspend fun setImagePath(id: Int, path: String)
 
-    @Query("SELECT * FROM Photo ORDER BY ImportedAt")
+    @Query("SELECT * FROM Photo WHERE DeletedAt IS NULL ORDER BY ImportedAt")
     suspend fun getAll(): List<Photo>
 
-    @Query("SELECT * FROM Photo WHERE Id = :id")
+    @Query("SELECT * FROM Photo WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): Photo?
 }
 
@@ -477,7 +487,7 @@ interface WatchlistItemDao {
     @Query("DELETE FROM WatchlistItem WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM WatchlistItem ORDER BY AddedAt")
+    @Query("SELECT * FROM WatchlistItem WHERE DeletedAt IS NULL ORDER BY AddedAt")
     suspend fun getAll(): List<WatchlistItem>
 }
 
@@ -567,7 +577,7 @@ interface BirthdayDao {
     @Query("DELETE FROM Birthday WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM Birthday ORDER BY Month, Day")
+    @Query("SELECT * FROM Birthday WHERE DeletedAt IS NULL ORDER BY Month, Day")
     suspend fun getAll(): List<Birthday>
 }
 
@@ -582,7 +592,7 @@ interface CalendarEventDao {
     @Query("DELETE FROM CalendarEvent WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM CalendarEvent ORDER BY Date")
+    @Query("SELECT * FROM CalendarEvent WHERE DeletedAt IS NULL ORDER BY Date")
     suspend fun getAll(): List<CalendarEvent>
 }
 

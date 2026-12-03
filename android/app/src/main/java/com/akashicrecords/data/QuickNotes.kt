@@ -20,6 +20,8 @@ data class QuickNote(
     val IsPinned: Boolean,
     val CreatedAt: String,
     val UpdatedAt: String,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Dao
@@ -33,10 +35,10 @@ interface QuickNoteDao {
     @Delete
     suspend fun delete(n: QuickNote)
 
-    @Query("SELECT * FROM QuickNote ORDER BY IsPinned DESC, UpdatedAt DESC, Id DESC")
+    @Query("SELECT * FROM QuickNote WHERE DeletedAt IS NULL ORDER BY IsPinned DESC, UpdatedAt DESC, Id DESC")
     suspend fun getAll(): List<QuickNote>
 
-    @Query("SELECT * FROM QuickNote WHERE Id = :id")
+    @Query("SELECT * FROM QuickNote WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): QuickNote?
 }
 

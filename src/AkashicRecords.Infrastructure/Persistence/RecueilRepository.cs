@@ -30,7 +30,7 @@ public sealed class RecueilRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, CreatedAt, Summary FROM Recueil ORDER BY Title;";
+        command.CommandText = "SELECT Id, Title, CreatedAt, Summary FROM Recueil WHERE DeletedAt IS NULL ORDER BY Title;";
 
         var results = new List<Recueil>();
         using var reader = command.ExecuteReader();

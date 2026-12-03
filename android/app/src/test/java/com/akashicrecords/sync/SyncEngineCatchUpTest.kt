@@ -172,7 +172,7 @@ private class FakeHub {
 }
 
 /** A SQLite database on the JVM (sqlite-jdbc) behind the SupportSQLiteDatabase calls the sync engine makes. */
-private class JvmDb {
+internal class JvmDb {
     val conn: Connection = DriverManager.getConnection("jdbc:sqlite::memory:")
     private val successful = ArrayDeque<Boolean>()
     private var failed = false

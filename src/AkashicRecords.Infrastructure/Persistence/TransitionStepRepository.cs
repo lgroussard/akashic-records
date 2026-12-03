@@ -33,7 +33,7 @@ public sealed class TransitionStepRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, TransitionId, Text, IsDone, SortOrder FROM TransitionStep WHERE TransitionId = $transitionId ORDER BY SortOrder;";
+        command.CommandText = "SELECT Id, TransitionId, Text, IsDone, SortOrder FROM TransitionStep WHERE TransitionId = $transitionId AND DeletedAt IS NULL ORDER BY SortOrder;";
         command.Parameters.AddWithValue("$transitionId", transitionId);
 
         var results = new List<TransitionStep>();

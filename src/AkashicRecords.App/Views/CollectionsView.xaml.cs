@@ -481,12 +481,8 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
     private void DeleteItem(Artwork film)
     {
-        if (!ConfirmDelete.Ask($"Supprimer l'œuvre « {film.Title} » ?")) return;
-
-        if (film.CoverImagePath is { } path) MediaStorage.DeleteFile(path);
-        _artworkRepository.Delete(film.Id);
-        // An observation's owner is not a foreign key (it can be any kind of item): its observations go by hand.
-        _observationRepository.DeleteByOwner(Observation.ArtworkOwner, film.Id);
+        // To the bin with its cover, evaluations and observations (they come back with it).
+        if (!ConfirmDelete.ToBin($"Supprimer l'œuvre « {film.Title} » ?", "Artwork", film.Id)) return;
 
         if (_selectedFilm?.Id == film.Id) CloseFiche();
         RefreshArtworks();
@@ -968,9 +964,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         var deleteButton = new Button { Content = "✕", Style = (Style)StyleRoot.FindResource("MiniButtonStyle") };
         deleteButton.Click += (_, _) =>
         {
-            if (!ConfirmDelete.Ask($"Retirer « {item.Title} » de la liste À voir ?")) return;
-            if (item.CoverImagePath is { } cover) MediaStorage.DeleteFile(cover);
-            _watchlistRepository.Delete(item.Id);
+            if (!ConfirmDelete.ToBin($"Retirer « {item.Title} » de la liste À voir ?", "WatchlistItem", item.Id)) return;
             RefreshWatchlist();
         };
         actions.Children.Add(deleteButton);

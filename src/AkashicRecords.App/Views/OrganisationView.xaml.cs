@@ -509,9 +509,8 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     private void DeleteProjectButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_selectedProject is null) return;
-        if (!ConfirmDelete.Ask($"Supprimer le projet « {_selectedProject.Title} » et ses tâches ?")) return;
+        if (!ConfirmDelete.ToBin($"Supprimer le projet « {_selectedProject.Title} » et ses tâches ?", "PersonalProject", _selectedProject.Id)) return;
 
-        _projectRepo.Delete(_selectedProject.Id);
         _selectedProject = null;
         ProjectDetailPanel.Visibility = Visibility.Collapsed;
         RefreshProjects();
@@ -572,7 +571,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     {
         if (sender is not Button { Tag: int id }) return;
 
-        _taskRepo.Delete(id);
+        new AkashicBin(new SqliteConnectionFactory()).Put("ProjectTask", id); // to the bin, without a question (one line)
         RefreshTasks();
         if (_selectedProject is not null) RefreshProjects(_selectedProject.Id);
     }
@@ -713,9 +712,8 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     private void DeleteTransitionButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_selectedTransition is null) return;
-        if (!ConfirmDelete.Ask($"Supprimer la transition « {_selectedTransition.Title} » et ses étapes ?")) return;
+        if (!ConfirmDelete.ToBin($"Supprimer la transition « {_selectedTransition.Title} » et ses étapes ?", "Transition", _selectedTransition.Id)) return;
 
-        _transitionRepo.Delete(_selectedTransition.Id);
         _selectedTransition = null;
         TransitionDetailPanel.Visibility = Visibility.Collapsed;
         RefreshTransitions();
@@ -778,7 +776,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     {
         if (sender is not Button { Tag: int id }) return;
 
-        _stepRepo.Delete(id);
+        new AkashicBin(new SqliteConnectionFactory()).Put("TransitionStep", id); // to the bin, without a question (one line)
         RefreshSteps();
         if (_selectedTransition is not null) RefreshTransitions(_selectedTransition.Id);
     }

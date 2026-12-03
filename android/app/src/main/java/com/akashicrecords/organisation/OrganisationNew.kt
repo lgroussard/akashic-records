@@ -293,7 +293,7 @@ private fun ProjectPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
         tasks.forEach { t ->
             CheckLine(t.Text, t.IsDone,
                 onToggle = { scope.launch { withContext(Dispatchers.IO) { db.projectTaskDao().update(t.copy(IsDone = !t.IsDone)) }; reloadTasks() } },
-                onDelete = { scope.launch { withContext(Dispatchers.IO) { db.projectTaskDao().deleteById(t.Id) }; reloadTasks() } },
+                onDelete = { scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "ProjectTask", t.Id); reloadTasks() } },
             )
         }
         AddLineNew("Nouvelle tâche") { text ->
@@ -307,13 +307,11 @@ private fun ProjectPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
         TextAction("Supprimer le projet", { confirm = true }, Modifier.padding(top = g * 3).offset(x = -g), color = s.inkMuted, size = s.base.chipText)
         Spacer(Modifier.height(g * 4))
     }
-    if (confirm) ConfirmDelete("le projet « ${p.Title} » et ses tâches", onConfirm = {
+    if (confirm) com.akashicrecords.corbeille.ConfirmToBin("le projet « ${p.Title} » et ses tâches", onConfirm = {
         confirm = false
         scope.launch {
-            withContext(Dispatchers.IO) {
-                tasks.forEach { db.projectTaskDao().deleteById(it.Id) }
-                db.personalProjectDao().deleteById(id)
-            }
+            // Its tasks stay with it in the bin (AkashicBin.purge removes them with it).
+            com.akashicrecords.corbeille.BinUndo.put(db, "PersonalProject", id)
             onBack()
         }
     }, onDismiss = { confirm = false })
@@ -408,7 +406,7 @@ private fun TransitionPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) 
         steps.forEach { st ->
             CheckLine(st.Text, st.IsDone,
                 onToggle = { scope.launch { withContext(Dispatchers.IO) { db.transitionStepDao().update(st.copy(IsDone = !st.IsDone)) }; reloadSteps() } },
-                onDelete = { scope.launch { withContext(Dispatchers.IO) { db.transitionStepDao().deleteById(st.Id) }; reloadSteps() } },
+                onDelete = { scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "TransitionStep", st.Id); reloadSteps() } },
             )
         }
         AddLineNew("Nouvelle étape") { text ->
@@ -424,13 +422,11 @@ private fun TransitionPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) 
         TextAction("Supprimer la transition", { confirm = true }, Modifier.padding(top = g * 3).offset(x = -g), color = s.inkMuted, size = s.base.chipText)
         Spacer(Modifier.height(g * 4))
     }
-    if (confirm) ConfirmDelete("la transition « ${t.Title} » et ses étapes", onConfirm = {
+    if (confirm) com.akashicrecords.corbeille.ConfirmToBin("la transition « ${t.Title} » et ses étapes", onConfirm = {
         confirm = false
         scope.launch {
-            withContext(Dispatchers.IO) {
-                steps.forEach { db.transitionStepDao().deleteById(it.Id) }
-                db.transitionDao().deleteById(id)
-            }
+            // Its steps stay with it in the bin (AkashicBin.purge removes them with it).
+            com.akashicrecords.corbeille.BinUndo.put(db, "Transition", id)
             onBack()
         }
     }, onDismiss = { confirm = false })

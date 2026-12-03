@@ -1157,35 +1157,12 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     {
         if (CurrentPhoto is not { } photo) return;
 
-        var confirm = MessageBox.Show(
-            "Supprimer définitivement cette photo ?", "Confirmation",
-            MessageBoxButton.YesNo, MessageBoxImage.Warning);
-        if (confirm != MessageBoxResult.Yes) return;
+        // To the bin: the row stays (with its file, observations and links) until it is removed for good.
+        if (!ConfirmDelete.ToBin("Supprimer cette photo ?", "Photo", photo.Id)) return;
 
         var deletedIndex = _viewerIndex;
-
-        // Release the fullscreen Image handle before touching the file. LoadImage already
-        // freezes each frame, but clearing the Source drops the last reference just in case.
         ViewerImage.Source = null;
         ViewerVideo.Close();
-
-        // Delete the FILE first: if it fails the DB row is left intact so the photo isn't orphaned.
-        try
-        {
-            MediaStorage.DeleteFile(photo.ImagePath);
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(
-                $"Impossible de supprimer le fichier image :\n{ex.Message}\n\nLa photo n'a pas été supprimée.",
-                "Erreur", MessageBoxButton.OK, MessageBoxImage.Error);
-            // Restore the image we just cleared so the viewer stays consistent.
-            ShowPhotoAt(deletedIndex);
-            return;
-        }
-
-        _photoRepo.Delete(photo.Id);
-        new ObservationRepository(new SqliteConnectionFactory()).DeleteByOwner(Observation.PhotoOwner, photo.Id);
 
         RefreshGrid();
 

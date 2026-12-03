@@ -182,7 +182,7 @@ private fun EntryPage(
         ConfirmDelete("cette photo", onConfirm = { scope.launch { ed.deletePhoto(p) } }, onDismiss = { confirmPhoto = null })
     }
     if (confirmEntry) {
-        ConfirmDelete("l'entrée du ${frenchDate(date)}", onConfirm = {
+        com.akashicrecords.corbeille.ConfirmToBin("l'entrée du ${frenchDate(date)}", onConfirm = {
             if (ed.entryId != null) scope.launch { ed.deleteEntry() }
         }, onDismiss = { confirmEntry = false })
     }
@@ -253,13 +253,8 @@ internal class EntryEditor(
 
     suspend fun deleteEntry() {
         val id = entryId ?: return
-        withContext(Dispatchers.IO) {
-            db.journalPhotoDao().forEntry(id).forEach {
-                MediaFiles.delete(context, it.ImagePath)
-                db.journalPhotoDao().deleteById(it.Id)
-            }
-            db.journalEntryDao().deleteById(id)
-        }
+        // To the Akashic bin: its photos and their files stay with it until the bin lets it go (AkashicBin.purge).
+        com.akashicrecords.corbeille.BinUndo.put(db, "JournalEntry", id)
         entryId = null
         title = ""; text = ""; tags = ""; photos = emptyList()
         onChanged()

@@ -103,6 +103,8 @@ class MainActivity : ComponentActivity() {
         if (ProfileSlot.active) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val db = AkashicDatabase.get(applicationContext)
         val config = ConfigStore(applicationContext)
+        // What has been in the Akashic bin for 30 days goes for good (the slot's bin, in a slot); the deletes travel.
+        lifecycleScope.launch { runCatching { com.akashicrecords.data.AkashicBin.purgeExpired(applicationContext, db) } }
         Reminders.schedule(applicationContext)
         // Sync with the hub, when this phone is paired (settings): steady background pace from here on.
         // (Never from a profile slot: SyncService treats this process as not paired.)
@@ -294,6 +296,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     var showUpscale by remember { mutableStateOf(false) }
     var showServer by remember { mutableStateOf(false) }
     var showTrash by remember { mutableStateOf(false) }
+    var showBin by remember { mutableStateOf(false) }
     // The full player (from the mini-player, or a link to the old Queue / Similar tabs); null = closed.
     var fullPlayer by remember { mutableStateOf<Boolean?>(null) }
     var miniCollapsed by remember { mutableStateOf(config.miniPlayerCollapsed()) }
@@ -400,6 +403,9 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         contentWindowInsets = WindowInsets.systemBars,
         bottomBar = {
             Column {
+                // « Supprimé · Annuler » after a delete: docked here, never over the page; not in Lecture (nothing is
+                // deleted there, and the page being read gets the whole screen).
+                if (section != "Lecture") com.akashicrecords.corbeille.BinUndoBar(db) { dataVersion++ }
                 // Musique switched off: no mini-player either (its tap would open a hidden section).
                 // Folded (⌄), it is a slim strip docked here: nothing floats over the page being read.
                 if (Modules.isEnabled(disabled, "Musique")) {
@@ -492,6 +498,8 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                 // The phone's own trash: normal mode only (a profile slot reads nothing of the phone's gallery).
                 if (!com.akashicrecords.slot.ProfileSlot.active)
                     MoreRow("Corbeille du téléphone", "Photos et vidéos supprimées : restaurer, relier aux Archives") { showMore = false; showTrash = true }
+                // The Akashic bin (deleted entries, notes, photos...): in a profile slot too, it then shows the slot's own bin.
+                MoreRow("Corbeille Akashic", "Ce que tu as supprimé : 30 jours pour le restaurer") { showMore = false; showBin = true }
                 MoreRow("Réglages", "Modules, widgets, import des données du PC") { showMore = false; showSettings = true }
             }
         }
@@ -500,6 +508,10 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     if (showUpscale) com.akashicrecords.sync.UpscaleScreen(onClose = { showUpscale = false })
     if (showServer) com.akashicrecords.sync.ServerScreen(onClose = { showServer = false })
     if (showTrash && !com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.archives.PhoneTrashScreen(onClose = { showTrash = false })
+    if (showBin) {
+        var changed by remember { mutableStateOf(false) }
+        com.akashicrecords.corbeille.AkashicBinScreen(db, onClose = { showBin = false; if (changed) dataVersion++ }, onChanged = { changed = true })
+    }
 
     if (showSettings) {
         SettingsDialog(

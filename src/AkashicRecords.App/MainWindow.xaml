@@ -144,6 +144,7 @@
                                 <MenuItem Header="Agrandir des images" Click="ToolsUpscale_OnClick"/>
                                 <MenuItem Header="Serveur" Click="ToolsServer_OnClick"/>
                                 <MenuItem Header="Disques de ce PC" Click="ToolsDisks_OnClick"/>
+                                <MenuItem Header="Corbeille Akashic" Click="ToolsAkashicBin_OnClick"/>
                                 <MenuItem x:Name="ToolsRecycleBin" Header="Corbeille de Windows" Click="ToolsRecycleBin_OnClick"/>
                             </ContextMenu>
                         </Button.ContextMenu>
