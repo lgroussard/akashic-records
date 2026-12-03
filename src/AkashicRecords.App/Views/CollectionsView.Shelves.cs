@@ -112,6 +112,17 @@ public partial class CollectionsView
         }
     }
 
+    // The largest size from max down to min at which the text's longest word fits the width.
+    private static double FitLongestWord(TextBlock block, double width, double max, double min)
+    {
+        var typeface = new Typeface(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch);
+        var dpi = VisualTreeHelper.GetDpi(block).PixelsPerDip;
+        var widest = block.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => new FormattedText(word, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, max, Brushes.Black, dpi).Width)
+            .DefaultIfEmpty(0).Max();
+        return widest <= width ? max : Math.Max(min, Math.Floor(max * width / widest));
+    }
+
     // A poster: the cover large, the title under it, its rating and observation count when it has some.
     private Button BuildPoster(Artwork film, IReadOnlyDictionary<int, double> ratings, IReadOnlyDictionary<int, int> observationCounts)
     {
@@ -133,13 +144,17 @@ public partial class CollectionsView
             {
                 Text = film.Title.Length > 0 ? film.Title.ToUpper(CultureInfo.CurrentCulture) : "?",
                 FontSize = 20,
-                TextWrapping = TextWrapping.Wrap,
+                // Lines break between words only; a word too long even at the smallest size ends in « … ».
+                TextWrapping = TextWrapping.WrapWithOverflow,
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 TextAlignment = TextAlignment.Center,
                 Margin = new Thickness(10),
                 VerticalAlignment = VerticalAlignment.Center,
             };
             initial.SetResourceReference(TextBlock.FontFamilyProperty, "Rd.Font.Display");
             initial.SetResourceReference(TextBlock.ForegroundProperty, "Rd.InkMuted");
+            // The font (a token) is known once in the tree: shrink until the longest word fits the poster's width.
+            initial.Loaded += (_, _) => initial.FontSize = FitLongestWord(initial, PosterWidth - 20, 20, 12);
             cover.Child = initial;
         }
 
