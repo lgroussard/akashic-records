@@ -40,9 +40,18 @@ object SlotSync {
     /** The slot's store on the hub, or null (not paired, or not started). */
     fun client(): CacheClient? = hub
 
-    /** The last pass's problem, or null (not shown anywhere for now; for checks). */
+    /** The last pass's problem in plain words, or null (shown in the slot's settings, « Synchronisation de ce profil »). */
     @Volatile var lastError: String? = null
         private set
+
+    /** The slot's sync as its settings and the bar's line show it: last success (in this process), error, offline. */
+    data class State(val lastSuccessAt: Long? = null, val error: String? = null, val offline: Boolean = false, val running: Boolean = false)
+
+    private val _state = MutableStateFlow(State())
+    val state: StateFlow<State> = _state
+
+    /** The label this phone writes in the slot's store (its device name there): how its notices name it. */
+    fun ownLabel(): String = "Téléphone ${Build.MODEL}"
 
     /** The slot's store link with this phone's pairing, even when its store is gone (« Détruire »); null when not paired. */
     @Volatile var client: CacheClient? = null
@@ -80,7 +89,7 @@ object SlotSync {
         val p = context.applicationContext.getSharedPreferences("sync", Context.MODE_PRIVATE)
         val url = p.getString("hubUrl", "").orEmpty()
         val token = p.getString("token", "").orEmpty()
-        return if (url.isNotEmpty() && token.isNotEmpty()) CacheClient(url, token, k.cacheKeys, "Téléphone ${Build.MODEL}") else null
+        return if (url.isNotEmpty() && token.isNotEmpty()) CacheClient(url, token, k.cacheKeys, ownLabel()) else null
     }
 
     /** One pass a few seconds from now (repeated requests collapse). */
@@ -116,18 +125,27 @@ object SlotSync {
                 files.error?.let { throw HubException(it, if (files.gone) 410 else null) }
                 val db = AkashicDatabase.get(app).openHelper.writableDatabase
                 val rows = SyncEngine(db, client, AkashicCatalog.tables).run()
+                // Notices of the slot stay in the slot's own database and store (this phone is named by its label there).
+                if (runCatching { com.akashicrecords.sync.SyncNotices.publish(db, ownLabel(), rows.revived) }.getOrDefault(0) > 0)
+                    SyncEngine(db, client, AkashicCatalog.tables).run()
                 if (rows.received > 0) {
                     SlotObjects.runPass() // files added elsewhere come before the rows that use them
                     SyncService.notifyDataChanged()
                 }
                 lastError = null
+                _state.value = State(System.currentTimeMillis())
             } catch (e: HubException) {
                 lastError = e.message
+                _state.value = _state.value.copy(error = e.message, offline = e.message == com.akashicrecords.sync.UNREACHABLE)
                 gone = CacheClient.isGone(e)
             } catch (e: SyncSafetyException) {
                 lastError = e.message
+                _state.value = _state.value.copy(error = e.message, offline = false)
             } catch (e: Exception) {
-                lastError = e.javaClass.simpleName
+                // Plain words on screen; the details go to logcat.
+                android.util.Log.e("SlotSync", "slot pass failed", e)
+                lastError = "la synchro de ce profil s'est arrêtée sur une erreur inattendue ; elle réessaiera au prochain passage."
+                _state.value = _state.value.copy(error = lastError, offline = false)
             }
         }
         if (gone && !halted) {

@@ -293,6 +293,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     var showUpscale by remember { mutableStateOf(false) }
     var showServer by remember { mutableStateOf(false) }
     var showTrash by remember { mutableStateOf(false) }
+    var showSync by remember { mutableStateOf(false) } // the sync screen, from the bar's sync line
     // The full player (from the mini-player, or a link to the old Queue / Similar tabs); null = closed.
     var fullPlayer by remember { mutableStateOf<Boolean?>(null) }
     var miniCollapsed by remember { mutableStateOf(config.miniPlayerCollapsed()) }
@@ -403,6 +404,8 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                         MiniPlayer(player, db, onCollapse = { miniCollapsed = true; config.saveMiniPlayerCollapsed(true) }) { fullPlayer = false }
                     }
                 }
+                // The sync in one small line, docked here (never over the page); hidden when not paired.
+                com.akashicrecords.sync.SyncLineBar { showSync = true }
                 NavigationBar(containerColor = Palette.Surface1, tonalElevation = 0.dp) {
                     navItems.forEach { item ->
                         NavigationBarItem(
@@ -493,6 +496,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
 
     if (showUpscale) com.akashicrecords.sync.UpscaleScreen(onClose = { showUpscale = false })
     if (showServer) com.akashicrecords.sync.ServerScreen(onClose = { showServer = false })
+    if (showSync) com.akashicrecords.sync.SyncScreen(onClose = { showSync = false })
     if (showTrash && !com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.archives.PhoneTrashScreen(onClose = { showTrash = false })
 
     if (showSettings) {

@@ -40,28 +40,167 @@ object SyncService {
     // PC and the phone); the files themselves are another matter.
     private val TABLES = AkashicCatalog.tables + FileSync.indexTable
 
-    data class State(val paired: Boolean, val hubUrl: String, val busy: Boolean, val text: String, val isError: Boolean)
+    /** [line]: the small sync line of the bar (null = hidden: not paired); [lineAttention]: something waits for the user. */
+    data class State(
+        val paired: Boolean, val hubUrl: String, val busy: Boolean, val text: String, val isError: Boolean,
+        val line: String? = null, val lineAttention: Boolean = false,
+        /** Sending waits for « Envoyer quand même »: days away, changes that met changes made elsewhere. */
+        val pushHold: Pair<Int, Int>? = null,
+    )
 
     private val mutex = Mutex()
     private val _state = MutableStateFlow(State(false, "", false, "", false))
     private val _dataVersion = MutableStateFlow(0)
     private val _conflicts = MutableStateFlow<List<SyncConflict>>(emptyList())
+    private val _notices = MutableStateFlow<List<SyncNotice>>(emptyList())
+    private val _failures = MutableStateFlow<List<Pair<SyncFailure, String>>>(emptyList())
 
-    /** Versions set aside by field-level conflicts, for the settings block. */
+    /** Versions set aside by field-level conflicts and not moved to the notices yet (an older run), for the settings block. */
     val conflicts: StateFlow<List<SyncConflict>> get() = _conflicts
 
-    /** Reloads [conflicts] from the database. */
+    /** What the sync did that the user should know (conflicts side by side, items kept), newest first. */
+    val notices: StateFlow<List<SyncNotice>> get() = _notices
+
+    /** Rows received that this phone refused, with their plain-words description. */
+    val failures: StateFlow<List<Pair<SyncFailure, String>>> get() = _failures
+
+    private fun plainDb(context: Context) = AkashicDatabase.default(context.applicationContext).openHelper.writableDatabase
+
+    /** Reloads [conflicts], [notices] and [failures] from the database. */
     suspend fun refreshConflicts(context: Context) {
-        _conflicts.value = withContext(Dispatchers.IO) {
-            runCatching { SyncConflicts.list(AkashicDatabase.get(context.applicationContext).openHelper.writableDatabase) }.getOrDefault(emptyList())
+        val app = context.applicationContext
+        withContext(Dispatchers.IO) {
+            val db = plainDb(app)
+            _conflicts.value = runCatching { SyncConflicts.list(db) }.getOrDefault(emptyList())
+            _notices.value = runCatching { SyncNotices.list(db) }.getOrDefault(emptyList())
+            _failures.value = runCatching { SyncNotices.failures(db).map { it to SyncNotices.describe(db, it) } }.getOrDefault(emptyList())
         }
+        toRead = _notices.value.size + _failures.value.size + _conflicts.value.size
+        publish(app, busy = _state.value.busy)
     }
 
     /** The user has read a set-aside version: forget it. */
     suspend fun dismissConflict(context: Context, id: Long) {
-        withContext(Dispatchers.IO) { SyncConflicts.dismiss(AkashicDatabase.get(context.applicationContext).openHelper.writableDatabase, id) }
+        withContext(Dispatchers.IO) { SyncConflicts.dismiss(plainDb(context), id) }
         refreshConflicts(context)
     }
+
+    /** « Lu, effacer »: gone here, and on the other devices with the next run. */
+    suspend fun dismissNotice(context: Context, id: Long) {
+        withContext(Dispatchers.IO) { SyncNotices.dismiss(plainDb(context), id) }
+        refreshConflicts(context)
+        requestSoon(context, 2)
+    }
+
+    /** « Utiliser celle-ci »: the version set aside goes into the item as an edit made here, sent at the next run. */
+    suspend fun useNotice(context: Context, notice: SyncNotice): Boolean {
+        val own = prefs(context).getString("deviceId", "").orEmpty()
+        val done = withContext(Dispatchers.IO) { runCatching { SyncNotices.use(plainDb(context), notice, own) }.getOrDefault(false) }
+        if (done) { _dataVersion.value++; requestSoon(context, 1) }
+        refreshConflicts(context)
+        return done
+    }
+
+    /** « Ne pas appliquer »: a refused change is given up on this phone. */
+    suspend fun dropFailure(context: Context, id: Long) {
+        withContext(Dispatchers.IO) { SyncNotices.dropFailure(plainDb(context), id) }
+        refreshConflicts(context)
+    }
+
+    /** « Envoyer quand même » (see [State.pushHold]): the next run sends what waited. */
+    fun sendAnyway(context: Context) {
+        sendAnyway = true
+        runNow(context)
+    }
+
+    /** A device id as a name for the reader (« ce téléphone », the hub's name of the PC, « un autre appareil »). */
+    fun nameOf(context: Context, device: String): String {
+        val p = prefs(context)
+        return SyncNotices.deviceName(device, p.getString("deviceId", "").orEmpty(), "ce téléphone", knownDevices(context))
+    }
+
+    private fun knownDevices(context: Context): Map<String, String> {
+        val json = prefs(context).getString("deviceNames", null) ?: return emptyMap()
+        return runCatching { org.json.JSONObject(json).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.getOrDefault(emptyMap())
+    }
+
+    /** This phone's name for the other devices (the one given at pairing until renamed). */
+    fun deviceName(context: Context): String = prefs(context).getString("deviceName", null) ?: "Téléphone ${Build.MODEL}"
+
+    /** « Nom de cet appareil »: kept here and given to the hub. Returns a message when the hub could not be told. */
+    suspend fun rename(context: Context, name: String): String? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return null
+        val app = context.applicationContext
+        prefs(app).edit().putString("deviceName", clean).apply()
+        val (url, token) = credentials(app) ?: return null
+        return try {
+            val told = withContext(Dispatchers.IO) { HubClient(url, token).renameDevice(clean) }
+            val own = prefs(app).getString("deviceId", "").orEmpty()
+            saveKnownDevices(app, knownDevices(app) + (own to clean))
+            if (told) null else "Nom gardé ici ; ce serveur est trop ancien pour le connaître."
+        } catch (e: HubException) {
+            "Nom gardé ici ; le serveur n'a pas pu être prévenu : ${e.message}"
+        }
+    }
+
+    private fun saveKnownDevices(context: Context, names: Map<String, String>) =
+        prefs(context).edit().putString("deviceNames", org.json.JSONObject(names).toString()).apply()
+
+    @Volatile private var sendAnyway = false
+    @Volatile private var namesFetched = false
+    @Volatile private var offline = false
+    @Volatile private var pendingChanges = 0
+    @Volatile private var toRead = 0
+    @Volatile private var filesMoving = false
+
+    /** A phone back after this long asks before sending changes that meet changes made elsewhere. */
+    private const val LONG_AWAY_MS = 7 * 86_400_000L
+
+    private fun lastSuccessAt(context: Context): Long? = prefs(context).getLong("lastSuccessAt", 0L).takeIf { it > 0 }
+
+    private fun pushHold(context: Context): Pair<Int, Int>? {
+        val p = prefs(context)
+        val days = p.getInt("pushHoldDays", -1)
+        return if (days < 0) null else days to p.getInt("pushHoldChanges", 0)
+    }
+
+    private fun setPushHold(context: Context, hold: Pair<Int, Int>?) {
+        val e = prefs(context).edit()
+        if (hold == null) e.remove("pushHoldDays").remove("pushHoldChanges") else e.putInt("pushHoldDays", hold.first).putInt("pushHoldChanges", hold.second)
+        e.apply()
+    }
+
+    private fun changes(n: Int) = if (n == 1) "1 changement" else "$n changements"
+
+    /** « Musique : 12 fichiers à envoyer » while a batch of files is moving (it goes on transfer after transfer). */
+    fun filesLine(f: FileSyncReport): String? {
+        fun files(n: Int) = if (n == 1) "1 fichier" else "$n fichiers"
+        return when {
+            f.toSend > 0 -> if (f.toSendMusic == f.toSend) "Musique : ${files(f.toSend)} à envoyer" else "Fichiers : ${f.toSend} à envoyer"
+            f.toFetch > 0 -> if (f.toFetchMusic == f.toFetch) "Musique : ${files(f.toFetch)} à recevoir" else "Fichiers : ${f.toFetch} à recevoir"
+            else -> null
+        }
+    }
+
+    /** The bar's line and whether it asks for attention; null when not paired. */
+    private fun line(context: Context, paired: Boolean): Pair<String, Boolean>? {
+        if (!paired) return null
+        val last = lastSuccessAt(context)
+        return when {
+            lastError != null && offline -> ("Hors ligne" + if (pendingChanges > 0) " · ${changes(pendingChanges)} à envoyer" else "") to false
+            lastError != null -> "Synchro arrêtée — voir" to true
+            pushHold(context) != null -> "Envoi en attente — voir" to true
+            lastFiles?.let(::filesLine) != null -> lastFiles!!.let(::filesLine)!! to false
+            pendingChanges > 0 -> "${changes(pendingChanges)} à envoyer" to false
+            last == null -> "Pas encore synchronisé" to false
+            toRead > 0 -> "Synchro ${SyncNotices.relative(last)} · $toRead à relire" to true
+            else -> "Synchro ${SyncNotices.relative(last)}" to false
+        }
+    }
+
+    /** The line again (its relative time moves on): called by the bar every minute. */
+    fun refreshLine(context: Context) = publish(context.applicationContext, busy = _state.value.busy)
 
     /** For the settings block. */
     val state: StateFlow<State> get() = _state
@@ -84,7 +223,6 @@ object SyncService {
         return if (url.isEmpty() || token.isEmpty()) null else url to token
     }
 
-    private var lastSuccess: String? = null
     private var lastWhat: String? = null
     private var lastError: String? = null
     private var lastFiles: FileSyncReport? = null
@@ -96,14 +234,23 @@ object SyncService {
         val p = prefs(context)
         val url = p.getString("hubUrl", "").orEmpty()
         val paired = url.isNotEmpty() && !p.getString("token", "").isNullOrEmpty() && !com.akashicrecords.slot.ProfileSlot.active
+        val last = lastSuccessAt(context)
+        val since = last?.let { " Dernière synchro réussie : ${SyncNotices.relative(it)}." }.orEmpty()
+        val hold = pushHold(context)
         val text = when {
             !paired -> "Non relié : ce téléphone ne synchronise rien."
             busy -> "Synchronisation…"
-            lastError != null -> "Relié avec $url. Dernier essai : $lastError"
-            lastSuccess == null -> "Relié avec $url. Pas encore synchronisé."
-            else -> "Relié avec $url. Dernière synchro à $lastSuccess : $lastWhat."
+            lastError != null && offline -> "Relié avec $url. Hors ligne : la synchro reprendra seule.$since" +
+                (if (pendingChanges > 0) " ${changes(pendingChanges)} attend(ent) d'être envoyé(s)." else "")
+            lastError != null -> "Relié avec $url. Dernier essai : $lastError$since"
+            hold != null -> "Relié avec $url. Envoi en attente : ce téléphone n'avait pas synchronisé depuis ${hold.first} jours ; " +
+                "${hold.second} de ses changements touchent des éléments modifiés depuis sur un autre appareil. Ce qui est arrivé est déjà là ; rien n'est parti."
+            last == null -> "Relié avec $url. Pas encore synchronisé."
+            else -> "Relié avec $url. Dernière synchro ${SyncNotices.relative(last)} : ${lastWhat ?: "rien à échanger"}." +
+                (if (toRead > 0) " $toRead point(s) à relire ci-dessous." else "")
         }
-        _state.value = State(paired, url, busy, text, paired && !busy && lastError != null)
+        val line = if (busy && paired && _state.value.line != null) _state.value.line?.let { it to _state.value.lineAttention } else line(context, paired)
+        _state.value = State(paired, url, busy, text, paired && !busy && lastError != null && !offline, line?.first, line?.second ?: false, if (paired) hold else null)
     }
 
     /** One sync now. Returns null when not paired or when a run is already going. */
@@ -127,34 +274,71 @@ object SyncService {
             withContext(Dispatchers.Main) { com.akashicrecords.journaux.PendingEdits.flushAll() }
             // The rows only: a second or two. The files (pictures, music: possibly large, possibly over a slow
             // link) move afterwards on their own (syncFiles), so a change made here never waits behind them.
+            val since = lastSuccessAt(app)
+            val held = pushHold(app)
+            val anyway = sendAnyway
+            var newHold: Pair<Int, Int>? = null
+            val own = p.getString("deviceId", "").orEmpty()
             report = withContext(Dispatchers.IO) {
                 val db = database.openHelper.writableDatabase
                 FileSync.ensureSchema(db)
-                SyncEngine(db, HubClient(url, token), TABLES).also { it.isHeld = SyncHold::held }.run()
+                val hub = HubClient(url, token)
+                // Sending waits while the user has not answered « Envoyer quand même » (pushHold): rows still arrive.
+                val engine = SyncEngine(db, hub, TABLES).also { it.isHeld = SyncHold::held; it.pullOnly = held != null && !anyway }
+                // Back after a long time: changes of this phone that met changes made elsewhere are not sent before the
+                // user has looked (the merge is done here; only the sending waits).
+                if (!anyway && since != null && System.currentTimeMillis() - since > LONG_AWAY_MS) {
+                    engine.confirmPush = { r ->
+                        if (r.conflicts == 0) true
+                        else { newHold = ((System.currentTimeMillis() - since) / 86_400_000L).toInt() to r.conflicts; false }
+                    }
+                }
+                val rows = engine.run()
+                // What the engine set aside or kept becomes a notice every device lists; sent at once (not while held).
+                val added = runCatching { SyncNotices.publish(db, own, rows.revived) }.getOrDefault(0)
+                if (added > 0 && !rows.pushHeld && !engine.pullOnly) SyncEngine(db, hub, TABLES).also { it.isHeld = SyncHold::held }.run()
+                if (!namesFetched) runCatching { saveKnownDevices(app, hub.deviceNames()); namesFetched = true }
+                rows.also { if (it.pushHeld || engine.pullOnly) pendingChanges = runCatching { engine.pendingCount() }.getOrDefault(0) else pendingChanges = 0 }
             }
-            lastSuccess = SimpleDateFormat("HH:mm:ss", Locale.FRANCE).format(Date())
+            when {
+                newHold != null -> setPushHold(app, newHold)
+                !report.pushHeld && (held == null || anyway) -> {
+                    setPushHold(app, null)
+                    sendAnyway = false
+                    p.edit().putLong("lastSuccessAt", System.currentTimeMillis()).apply()
+                }
+            }
             lastWhat = (if (report.nothingToDo) "rien à échanger" else "${report.pushed} envoyé(s), ${report.received} reçu(s)") +
                 (lastFiles?.takeIf { it.toSend + it.toFetch > 0 }?.let { " ; fichiers en cours : ${it.toSend} à envoyer, ${it.toFetch} à recevoir" } ?: "") +
                 (lastFiles?.takeIf { it.uploaded + it.downloaded > 0 }?.let { " ; fichiers : ${it.uploaded} envoyé(s), ${it.downloaded} reçu(s)" } ?: "") +
-                (lastFiles?.takeIf { it.failed > 0 }?.let { " ; ${it.failed} fichier(s) non écrit(s) ici, dont ${it.lastFailure}" } ?: "")
+                (lastFiles?.takeIf { it.failed > 0 }?.let { " ; ${it.failed} fichier(s) non écrit(s) ici, dont ${it.lastFailure}" } ?: "") +
+                // Rows that point at an item not here yet (sync_deferred): applied as soon as it arrives.
+                (report.waiting.takeIf { it > 0 }?.let { if (it == 1) " ; 1 élément attend un autre élément (il suivra avec lui)" else " ; $it éléments attendent un autre élément (ils suivront avec lui)" } ?: "")
             lastError = null
+            offline = false
         } catch (e: HubException) {
+            offline = e.message == UNREACHABLE
             lastError = if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(app)) OFFLINE else e.message
         } catch (e: SyncSafetyException) {
             lastError = e.message
+            offline = false
         } catch (e: Exception) {
             // Never an exception's name or English text on screen: the details go to logcat.
             android.util.Log.e("Sync", "sync run failed", e)
             lastError = "La synchro s'est arrêtée sur une erreur inattendue ; elle réessaiera plus tard."
+            offline = false
         } finally {
             mutex.unlock()
+            if (lastError != null) pendingChanges = withContext(Dispatchers.IO) {
+                runCatching { SyncEngine(database.openHelper.writableDatabase, HubClient(url, token), TABLES).pendingCount() }.getOrDefault(0)
+            }
             publish(app, busy = false)
         }
         if (report != null && report.received > 0) {
             _dataVersion.value++
             runCatching { com.akashicrecords.widgets.Widgets.refreshTicket(app) } // a ticket may have come in
         }
-        if (report != null && report.setAside > 0) refreshConflicts(app)
+        refreshConflicts(app)
         // Download requests made while the hub could not be reached: it can now.
         if (report != null) runCatching { com.akashicrecords.music.HubDownloads.send(app, database) }
         // Asked for while this run was going: once more now (never in its place, never cancelling it).
@@ -216,7 +400,7 @@ object SyncService {
         val (id, token) = withContext(Dispatchers.IO) {
             val hub = HubClient(url)
             val head = hub.health().optLong("head_seq", -1) // and a clear "unreachable" before spending the code
-            val paired = hub.pair(code, deviceId, "Téléphone ${Build.MODEL}")
+            val paired = hub.pair(code, deviceId, deviceName(app))
             // A hub behind where this phone stopped reading is a new or reset one (or restored from an old backup).
             // Pairing with it is the user's choice: the exchange starts over and everything here is sent to it.
             // Left as it was, every run would refuse ("le serveur est en retard") and nothing would ever go up.
@@ -228,7 +412,8 @@ object SyncService {
         }
         p.edit().putString("hubUrl", url).putString("deviceId", id).putString("token", token).apply()
         lastError = null
-        lastSuccess = null
+        p.edit().remove("lastSuccessAt").remove("pushHoldDays").remove("pushHoldChanges").apply()
+        namesFetched = false
         publish(app, busy = false)
         schedule(app)
         run(app)
@@ -255,7 +440,7 @@ object SyncService {
     fun unpair(context: Context) {
         prefs(context).edit().remove("hubUrl").remove("token").apply()
         lastError = null
-        lastSuccess = null
+        prefs(context).edit().remove("lastSuccessAt").remove("pushHoldDays").remove("pushHoldChanges").apply()
         publish(context, busy = false)
     }
 
