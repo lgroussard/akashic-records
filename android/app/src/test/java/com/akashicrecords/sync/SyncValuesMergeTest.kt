@@ -57,4 +57,34 @@ class SyncValuesMergeTest {
         assertEquals("Le vent\nsouffle", SyncNotices.shown(pc))
         assertEquals(mapOf("Text" to "", "RichContent" to null), SyncNotices.unpack(SyncNotices.pack(listOf("Text", "RichContent")) { null }, listOf("Text", "RichContent")))
     }
+
+    @Test
+    fun theLatestEditWinsAFieldBothChanged() {
+        val ancestor = mapOf<String, Any?>("Notes" to "a")
+        val ours = mapOf<String, Any?>("Notes" to "ours")
+        val theirs = mapOf<String, Any?>("Notes" to "theirs")
+        val t0 = SyncValues.parseUtc("2026-12-03T09:00:00.000Z")!!
+        // Theirs edited later: theirs taken, ours set aside (this device's text).
+        val later = SyncValues.merge(ours, theirs, ancestor, oursAt = t0, theirsAt = t0 + 60_000)
+        assertEquals(mapOf("Notes" to "theirs"), later.take)
+        assertEquals(SyncValues.SetAside("Notes", "theirs", "ours", lostIsOurs = true), later.setAside.single())
+        // Ours edited later: ours stays, theirs set aside.
+        val earlier = SyncValues.merge(ours, theirs, ancestor, oursAt = t0 + 60_000, theirsAt = t0)
+        assertTrue(earlier.take.isEmpty())
+        assertEquals(SyncValues.SetAside("Notes", "ours", "theirs"), earlier.setAside.single())
+        // Same time, or a time missing (an older app): today's rule, ours stays.
+        for ((a, b) in listOf(t0 to t0, null to t0, t0 to null)) {
+            val m = SyncValues.merge(ours, theirs, ancestor, oursAt = a, theirsAt = b)
+            assertTrue("$a $b", m.take.isEmpty() && !m.setAside.single().lostIsOurs)
+        }
+        // A poem: the whole group follows the latest edit.
+        val groups = listOf(listOf("Text", "RichContent"))
+        val pa = mapOf<String, Any?>("Text" to "a", "RichContent" to "<a/>")
+        val g = SyncValues.merge(mapOf("Text" to "o", "RichContent" to "<o/>"), mapOf("Text" to "t", "RichContent" to "<t/>"), pa, groups = groups, oursAt = t0, theirsAt = t0 + 1)
+        assertEquals(mapOf("RichContent" to "<t/>", "Text" to "t"), g.take)
+        assertTrue(g.setAside.single().lostIsOurs)
+        // The written time reads back the same; anything else is no time.
+        assertEquals(t0, SyncValues.parseUtc(SyncValues.isoUtc(t0)))
+        assertEquals(null, SyncValues.parseUtc("pas une date"))
+    }
 }

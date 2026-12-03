@@ -109,6 +109,14 @@ public static class SyncNotices
         return (long)cmd.ExecuteScalar()! > 0;
     }
 
+    private static bool HasColumn(SqliteConnection db, string table, string column)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = $c";
+        cmd.Parameters.AddWithValue("$c", column);
+        return (long)cmd.ExecuteScalar()! > 0;
+    }
+
     private static int Exec(SqliteConnection db, SqliteTransaction? tx, string sql, params (string Name, object? Value)[] args)
     {
         using var cmd = db.CreateCommand();
@@ -137,13 +145,15 @@ public static class SyncNotices
         {
             // lost_device = "cet appareil": this device's text was not kept (the other device's won, or its change went
             // with a parent deleted elsewhere: no kept value then).
-            added += Exec(db, tx, """
+            // kept_device (newer engines): whose version was kept then, named on the card.
+            var kept = HasColumn(db, "sync_conflict", "kept_device") ? "COALESCE(kept_device, '')" : "''";
+            added += Exec(db, tx, $"""
                 INSERT INTO SyncNotice(Kind, EntityType, EntitySyncId, Label, Field, KeptValue, LostValue, KeptDevice, LostDevice, CreatedAt)
                 SELECT CASE WHEN kept_value IS NULL AND lost_device = 'cet appareil' THEN 'lost'
                             WHEN instr(lost_value, $mark) > 0 AND instr(kept_value, $mark) > 0 THEN 'conflict-group'
                             ELSE 'conflict' END,
                        entity_type, sync_id, label, field, kept_value, lost_value,
-                       CASE WHEN lost_device = 'cet appareil' THEN '' ELSE $own END,
+                       CASE WHEN lost_device = 'cet appareil' THEN {kept} ELSE $own END,
                        CASE WHEN lost_device = 'cet appareil' THEN $own ELSE lost_device END,
                        created_at
                 FROM sync_conflict ORDER BY id

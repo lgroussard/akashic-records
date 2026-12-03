@@ -1210,6 +1210,48 @@ await Scenario("21b. Avis de conflit sur un poeme : « Utiliser celle-ci » rend
         "un texte ordinaire n'est jamais pris pour un groupe");
 });
 
+await Scenario("21c. Meme champ modifie sur deux appareils : la modification la plus recente gagne", async lab =>
+{
+    var (pc, phone) = await lab.SeededPair("Houmous", "Taboule", "Falafels");
+    SyncTable[] withNotices = [.. Lab.Tables, new("SyncNotice", "SyncNotice")];
+    foreach (var d in new[] { pc, phone }) { d.Sql(SyncNotices.CreateSql); d.UseCatalogue(withNotices); }
+    async Task SyncAndPublish(Device d)
+    {
+        var r = await d.Sync();
+        if (SyncNotices.Publish(d.DbPath, d.Name, r.Revived) > 0) await d.Sync();
+    }
+    var t0 = new DateTime(2026, 12, 3, 9, 0, 0, DateTimeKind.Utc);
+
+    // The phone edits first, offline (its 30 s count dates the edit); the PC edits later and syncs first.
+    phone.Clock = t0; phone.Edit("Houmous", notes: "cumin (telephone, 10:00)"); phone.Stamp();
+    pc.Clock = t0.AddMinutes(5); pc.Edit("Houmous", notes: "citron (PC, 10:05)"); await pc.Sync();
+    phone.Clock = t0.AddMinutes(30);
+    await SyncAndPublish(phone); await pc.Sync();
+    Check(phone.Get("Houmous")?.Notes == "citron (PC, 10:05)" && pc.Get("Houmous")?.Notes == "citron (PC, 10:05)",
+        "le telephone synchronise en dernier mais sa modification est plus ancienne : celle du PC reste partout");
+    var n = SyncNotices.List(pc.DbPath).SingleOrDefault(x => x.Kind == "conflict");
+    Check(n is { KeptValue: "citron (PC, 10:05)", LostValue: "cumin (telephone, 10:00)" } && n.KeptDevice == pc.Name && n.LostDevice == phone.Name,
+        $"la carte montre gardee (PC) et mise de cote (telephone), chacune sous son appareil [{n?.KeptDevice} / {n?.LostDevice}]");
+    Check(n is not null && SyncNotices.CanUse(n), "« Utiliser celle-ci » reste possible : rien n'est perdu");
+
+    // The newer edit is the one synced last: it wins, as before.
+    pc.Clock = t0.AddHours(1); pc.Edit("Taboule", notes: "persil (PC, 11:00)"); await pc.Sync();
+    phone.Clock = t0.AddHours(1).AddMinutes(5); phone.Edit("Taboule", notes: "menthe (telephone, 11:05)");
+    await SyncAndPublish(phone); await pc.Sync();
+    Check(phone.Get("Taboule")?.Notes == "menthe (telephone, 11:05)" && pc.Get("Taboule")?.Notes == "menthe (telephone, 11:05)",
+        "la modification la plus recente, synchronisee en dernier, gagne aussi");
+    var n2 = SyncNotices.List(pc.DbPath).SingleOrDefault(x => x.Kind == "conflict" && x.Label == "Taboule");
+    Check(n2 is { LostValue: "persil (PC, 11:00)" } && n2.KeptDevice == phone.Name && n2.LostDevice == pc.Name, "la version du PC est mise de cote, sous son nom");
+
+    // A version without an edit time (an older app): the rule of before, the device syncing last keeps its own.
+    pc.Clock = t0.AddHours(2).AddMinutes(10); pc.Edit("Falafels", notes: "feves (ancienne app)"); pc.Stamp();
+    pc.Sql("UPDATE sync_map SET edited_at = NULL WHERE entity_type = 'Recipe'");
+    await pc.Sync();
+    phone.Clock = t0.AddHours(2); phone.Edit("Falafels", notes: "pois chiches (telephone)");
+    await SyncAndPublish(phone); await pc.Sync();
+    Check(pc.Get("Falafels")?.Notes == "pois chiches (telephone)", "sans heure de modification d'un cote : comme avant, le dernier a synchroniser garde la sienne");
+});
+
 await Scenario("22. Meme seconde, deux choses differentes : jamais fusionnees", async lab =>
 {
     var pc = await lab.Device("pc");

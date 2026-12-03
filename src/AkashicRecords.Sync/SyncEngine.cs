@@ -148,6 +148,53 @@ public sealed class SyncEngine
     /// elsewhere meanwhile. Null = always send.</summary>
     public Func<SyncReport, bool>? ConfirmPush { get; set; }
 
+    /// <summary>The clock edits are dated with (UTC; the smoke test sets it).</summary>
+    public Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
+    /// <summary>
+    /// The key a row carries on the wire, beside its columns, for when this device's version was last edited (UTC,
+    /// ISO 8601). The receiving side compares it with its own: on a field both changed, the latest edit wins. Not a
+    /// column: every version (older ones included) reads only the columns it knows and ignores it. Same key on the phone.
+    /// </summary>
+    public const string EditedAtKey = "_editedAt";
+
+    private static string Iso(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+
+    private static DateTime? ParseUtc(string? s) =>
+        s is not null && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var at) ? at : null;
+
+    /// <summary>The edit time a received row carries, null when it has none (an older app, the hub's own rows).</summary>
+    private static DateTime? EditedAtOf(JsonElement? payload) =>
+        payload is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty(EditedAtKey, out var v) && v.ValueKind == JsonValueKind.String ? ParseUtc(v.GetString()) : null;
+
+    /// <summary>
+    /// Dates this device's edits: a linked row whose content differs from what was last synchronised, and from what
+    /// was last seen here, was edited since: `edited_at` = now. Run at the start of each sync and by PendingCount
+    /// (which the apps call every 30 s while the hub cannot be reached), so an edit made offline is dated when it was
+    /// made, within that delay, not when the hub comes back.
+    /// </summary>
+    private static void StampEdits(SqliteConnection db, List<TableInfo> tables, DateTime utcNow)
+    {
+        var now = Iso(utcNow);
+        using var tx = db.BeginTransaction();
+        foreach (var t in tables)
+        {
+            var known = new Dictionary<long, (string SyncId, string? Synced, string? Seen)>();
+            using (var cmd = Cmd(db, tx, "SELECT local_id, sync_id, synced_hash, seen_hash FROM sync_map WHERE entity_type = $t AND alias = 0 AND deleted = 0 AND local_id IS NOT NULL", ("$t", t.Def.EntityType)))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read()) known[r.GetInt64(0)] = (r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3));
+            foreach (var (id, values) in t.ReadAll(db, tx))
+            {
+                if (!known.TryGetValue(id, out var m)) continue;
+                var hash = Sha(TableInfo.Canonical(values));
+                if (hash == m.Synced || hash == m.Seen) continue;
+                Exec(db, tx, "UPDATE sync_map SET edited_at = $at, seen_hash = $h WHERE entity_type = $t AND sync_id = $s",
+                    ("$at", now), ("$h", hash), ("$t", t.Def.EntityType), ("$s", m.SyncId));
+            }
+        }
+        tx.Commit();
+    }
+
     public SyncEngine(string dbPath, IRowTransport hub, IReadOnlyList<SyncTable> tables)
     {
         _connectionString = SyncDatabase.ConnectionString(dbPath);
@@ -164,6 +211,7 @@ public sealed class SyncEngine
         foreach (var t in tables) { t.All = tables; t.NormalizeDecimalText(db); }
         foreach (var t in tables) BackfillAncestors(db, t);
         foreach (var t in tables) RepairTextRefs(db, t);
+        StampEdits(db, tables, UtcNow());
 
         // A database that has read nothing yet gets every type's rows from the journal itself.
         if (GetCursor(db) == 0) SetCaughtUp(db, tables);
@@ -244,6 +292,12 @@ public sealed class SyncEngine
         // The row id an entity last had here, kept after a delete (see MapEntry.LastLocalId).
         using var hasLast = Cmd(db, null, "SELECT COUNT(*) FROM pragma_table_info('sync_map') WHERE name = 'last_local_id'");
         if ((long)hasLast.ExecuteScalar()! == 0) Exec(db, null, "ALTER TABLE sync_map ADD COLUMN last_local_id INTEGER");
+        // When this device's version of a row was last edited (UTC, ISO 8601) and the row's hash then (see StampEdits).
+        using var hasEdited = Cmd(db, null, "SELECT COUNT(*) FROM pragma_table_info('sync_map') WHERE name = 'edited_at'");
+        if ((long)hasEdited.ExecuteScalar()! == 0) { Exec(db, null, "ALTER TABLE sync_map ADD COLUMN edited_at TEXT"); Exec(db, null, "ALTER TABLE sync_map ADD COLUMN seen_hash TEXT"); }
+        // The device whose version was kept when this device's own was set aside (the card names it).
+        using var hasKept = Cmd(db, null, "SELECT COUNT(*) FROM pragma_table_info('sync_conflict') WHERE name = 'kept_device'");
+        if ((long)hasKept.ExecuteScalar()! == 0) Exec(db, null, "ALTER TABLE sync_conflict ADD COLUMN kept_device TEXT");
     }
 
     /// <summary>
@@ -317,17 +371,20 @@ public sealed class SyncEngine
 
     /// <summary>
     /// How many changes of this database the next run would send (rows added, changed or deleted since they were last
-    /// synchronised), counted the way the scan sees them but without writing anything. For the sync line (« 3 changements
-    /// à envoyer ») when the hub cannot be reached. 0 for a database that never synchronised.
+    /// synchronised), counted the way the scan sees them. For the sync line (« 3 changements
+    /// à envoyer ») when the hub cannot be reached. 0 for a database that never synchronised. The only thing it writes:
+    /// the time of the edits it finds (StampEdits), so that an edit made offline keeps its own time.
     /// </summary>
-    public static int PendingCount(string dbPath, IReadOnlyList<SyncTable> tables)
+    public static int PendingCount(string dbPath, IReadOnlyList<SyncTable> tables, DateTime? utcNow = null)
     {
         using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
         using (var exists = Cmd(db, null, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sync_map'"))
             if ((long)exists.ExecuteScalar()! == 0) return 0;
+        EnsureSchema(db);
         var infos = tables.Select(t => TableInfo.Load(db, t)).Where(t => t is not null).Select(t => t!).ToList();
         foreach (var t in infos) t.All = infos;
         var count = 0;
+        StampEdits(db, infos, utcNow ?? DateTime.UtcNow);
         using var tx = db.BeginTransaction();
         foreach (var t in infos)
         {
@@ -477,7 +534,7 @@ public sealed class SyncEngine
                 ("$t", row.EntityType), ("$s", row.EntityId), ("$r", row.Rev), ("$p", row.Payload.Value.GetRawText()), ("$d", row.DeviceId));
             return;
         }
-        ApplyRemote(db, tx, t, row.EntityId, row.Rev, payload, row.DeviceId, report);
+        ApplyRemote(db, tx, t, row.EntityId, row.Rev, payload, row.DeviceId, report, EditedAtOf(row.Payload));
     }
 
     /// <summary>
@@ -538,7 +595,7 @@ public sealed class SyncEngine
                 if (!obsolete && payload is null && !orphan) continue; // still waiting
                 if (!obsolete)
                     Guarded(db, tx, w.Type, w.SyncId, w.Rev, w.Payload, w.Device, report,
-                        () => ApplyRemote(db, tx, t!, w.SyncId, w.Rev, orphan ? null : payload, w.Device, report));
+                        () => ApplyRemote(db, tx, t!, w.SyncId, w.Rev, orphan ? null : payload, w.Device, report, EditedAtOf(Parse(w.Payload))));
                 Exec(db, tx, "DELETE FROM sync_deferred WHERE id = $id", ("$id", w.Id));
                 progress = true;
             }
@@ -661,7 +718,7 @@ public sealed class SyncEngine
 
     /// <summary>Brings one entity's state on the hub (`payload` null = deleted there) into this database.</summary>
     private static void ApplyRemote(SqliteConnection db, SqliteTransaction tx, TableInfo t, string syncId, long rev,
-        SortedDictionary<string, object?>? payload, string device, SyncReport report)
+        SortedDictionary<string, object?>? payload, string device, SyncReport report, DateTime? theirsAt = null)
     {
         var type = t.Def.EntityType;
         var map = MapEntry.BySyncId(db, tx, type, syncId);
@@ -768,14 +825,17 @@ public sealed class SyncEngine
 
         // Field by field, against the version both sides started from.
         var ancestor = map.SyncedValues is null ? null : t.Project(Parse(map.SyncedValues));
-        var (take, setAside) = Merge(local, payload, ancestor, t.Def.AllMatchColumns, t.Def.FieldGroups);
+        // Each side's edit time (UTC): the latest edit wins a field both changed (see Merge).
+        var oursAt = ParseUtc(map.EditedAt);
+        var (take, setAside) = Merge(local, payload, ancestor, t.Def.AllMatchColumns, t.Def.FieldGroups, oursAt, theirsAt);
         foreach (var c in setAside)
         {
             Exec(db, tx, """
-                INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at)
-                VALUES ($t, $s, $l, $label, $f, $kept, $lost, $dev, $at)
+                INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at, kept_device)
+                VALUES ($t, $s, $l, $label, $f, $kept, $lost, $dev, $at, $keptDev)
                 """, ("$t", type), ("$s", syncId), ("$l", map.LocalId), ("$label", t.LabelOf(local)), ("$f", c.Field),
-                ("$kept", Text(c.Kept)), ("$lost", Text(c.Lost)), ("$dev", c.LostIsOurs ? "cet appareil" : device), ("$at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
+                ("$kept", Text(c.Kept)), ("$lost", Text(c.Lost)), ("$dev", c.LostIsOurs ? "cet appareil" : device), ("$at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")),
+                ("$keptDev", c.LostIsOurs ? device : null));
             report.SetAside++;
         }
         if (take.Count > 0) { t.Update(db, tx, map.LocalId!.Value, take); report.Updated++; }
@@ -785,6 +845,14 @@ public sealed class SyncEngine
         var theirRow = new SortedDictionary<string, object?>(local, StringComparer.Ordinal);
         foreach (var (field, theirs) in payload) theirRow[field] = theirs;
         MapEntry.Upsert(db, tx, type, syncId, map.LocalId, rev, TableInfo.Canonical(theirRow), false);
+        // The merged row is not a new edit of the user: it keeps the latest edit time of the two versions (so the
+        // stamp does not date it « now »), and travels with it.
+        if (t.JsonOfRow(db, tx, map.LocalId!.Value) is { } merged)
+        {
+            var at = oursAt is null ? theirsAt : theirsAt is null || oursAt >= theirsAt ? oursAt : theirsAt;
+            Exec(db, tx, "UPDATE sync_map SET seen_hash = $h, edited_at = $at WHERE entity_type = $t AND sync_id = $s",
+                ("$h", Sha(merged)), ("$at", at is null ? null : Iso(at.Value)), ("$t", type), ("$s", syncId));
+        }
         report.Conflicts++;
     }
 
@@ -876,8 +944,11 @@ public sealed class SyncEngine
     /// </summary>
     internal static (SortedDictionary<string, object?> Take, List<SetAsideField> SetAside) Merge(
         IReadOnlyDictionary<string, object?> local, IReadOnlyDictionary<string, object?> payload, IReadOnlyDictionary<string, object?>? ancestor,
-        IReadOnlyCollection<string> matchColumns, IReadOnlyList<string[]> groups)
+        IReadOnlyCollection<string> matchColumns, IReadOnlyList<string[]> groups, DateTime? oursAt = null, DateTime? theirsAt = null)
     {
+        // Both sides edited the same field since the version they started from: the latest edit wins (by when it was
+        // edited on its device, UTC). Unknown on either side (an older app) or the same time: ours, as before.
+        var theirsNewer = oursAt is { } oa && theirsAt is { } ta && ta > oa;
         var take = new SortedDictionary<string, object?>(StringComparer.Ordinal);
         var aside = new List<SetAsideField>();
         var whole = groups.Where(g => g.All(f => payload.ContainsKey(f) && local.ContainsKey(f))).ToList();
@@ -895,6 +966,7 @@ public sealed class SyncEngine
             else if (IsTimestamp(field)) { if (!Equals(PickTimestamp(field, ours, theirs), ours)) take[field] = theirs; }
             else if (!known && IsEmpty(ours)) take[field] = theirs;        // no ancestor: something beats nothing
             else if (!known && IsEmpty(theirs)) { }
+            else if (known && theirsNewer) { take[field] = theirs; aside.Add(new SetAsideField(field, theirs, ours, true)); } // both: their edit is the latest
             else
             {
                 // Both wrote something different: one stays, the other is set aside for the user.
@@ -917,7 +989,7 @@ public sealed class SyncEngine
             bool theirsWin;
             if (known && !oursChanged) theirsWin = true;           // only they touched the group
             else if (known && !theirsChanged) theirsWin = false;   // only we did
-            else if (known) { theirsWin = false; aside.Add(Aside(g, local, payload, false)); }
+            else if (known) { theirsWin = theirsNewer; aside.Add(theirsNewer ? Aside(g, payload, local, true) : Aside(g, local, payload, false)); }
             else if (IsEmpty(local[first])) theirsWin = true;
             else if (IsEmpty(payload[first])) theirsWin = false;
             else
@@ -1027,7 +1099,7 @@ public sealed class SyncEngine
 
     // ------------------------------------------------------------------ scan & push
 
-    private sealed record Pending(TableInfo Table, string SyncId, long? LocalId, long BaseRev, string? Hash, string? PayloadJson, string? WireJson = null, bool CheckOnly = false)
+    private sealed record Pending(TableInfo Table, string SyncId, long? LocalId, long BaseRev, string? Hash, string? PayloadJson, string? WireJson = null, bool CheckOnly = false, string? EditedAt = null)
     {
         public bool IsDelete => PayloadJson is null;
         // Derived from the content: sending the same change twice is the same mutation for the hub.
@@ -1065,11 +1137,11 @@ public sealed class SyncEngine
                 // New here. The id is stored before anything is sent, so a retry reuses it.
                 var syncId = Guid.NewGuid().ToString();
                 MapEntry.Upsert(db, tx, t.Def.EntityType, syncId, id, 0, null, false);
-                pending.Add(new Pending(t, syncId, id, 0, hash, json));
+                pending.Add(new Pending(t, syncId, id, 0, hash, json, EditedAt: Iso(UtcNow())));
             }
             else if (map.SyncedHash != hash)
             {
-                pending.Add(new Pending(t, map.SyncId, id, map.Rev, hash, json));
+                pending.Add(new Pending(t, map.SyncId, id, map.Rev, hash, json, EditedAt: map.EditedAt));
             }
             else if (t.Def.RequiredRefs.Length > 0)
             {
@@ -1092,7 +1164,12 @@ public sealed class SyncEngine
             switch (CheckRequired(db, tx, t, values, wire))
             {
                 case Links.Fine:
-                    if (!p.CheckOnly) ready.Add(p with { WireJson = TableInfo.Canonical(wire) });
+                    if (!p.CheckOnly)
+                    {
+                        // With the time of this device's edit, for a field another device changed too (see Merge).
+                        if (p.EditedAt is not null) wire[EditedAtKey] = p.EditedAt;
+                        ready.Add(p with { WireJson = TableInfo.Canonical(wire) });
+                    }
                     break;
                 case Links.Orphan:
                     // Changed here and not sent yet: what the user wrote is set aside rather than lost silently.
@@ -1149,7 +1226,7 @@ public sealed class SyncEngine
                             MapEntry.Upsert(db, tx, type, p.SyncId, map.LocalId, res.Current.Rev, null, false); // points at something unknown here: ours goes on top
                         else
                             Guarded(db, tx, type, p.SyncId, res.Current.Rev, gone ? null : res.Current.Payload!.Value.GetRawText(), res.Current.LastDevice, report,
-                                () => ApplyRemote(db, tx, p.Table, p.SyncId, res.Current.Rev, theirs, res.Current.LastDevice, report));
+                                () => ApplyRemote(db, tx, p.Table, p.SyncId, res.Current.Rev, theirs, res.Current.LastDevice, report, gone ? null : EditedAtOf(res.Current.Payload)));
                     }
                     conflicts++;
                 }
@@ -1164,9 +1241,9 @@ public sealed class SyncEngine
     /// <summary>`LastLocalId`: the row id this entity last had here, kept after a delete. When an edit made elsewhere
     /// brings the row back, it gets that id again, so what pointed at it here (a calendar link, a task) points at it
     /// again instead of at nothing.</summary>
-    private sealed record MapEntry(string SyncId, long? LocalId, long Rev, string? SyncedHash, string? SyncedValues, bool Deleted, long? LastLocalId = null)
+    private sealed record MapEntry(string SyncId, long? LocalId, long Rev, string? SyncedHash, string? SyncedValues, bool Deleted, long? LastLocalId = null, string? EditedAt = null)
     {
-        private const string Columns = "sync_id, local_id, rev, synced_hash, synced_values, deleted, last_local_id";
+        private const string Columns = "sync_id, local_id, rev, synced_hash, synced_values, deleted, last_local_id, edited_at";
 
         public static MapEntry? BySyncId(SqliteConnection db, SqliteTransaction tx, string type, string syncId)
         {
@@ -1205,7 +1282,7 @@ public sealed class SyncEngine
 
         private static MapEntry Read(SqliteDataReader r) => new(
             r.GetString(0), r.IsDBNull(1) ? null : r.GetInt64(1), r.GetInt64(2), r.IsDBNull(3) ? null : r.GetString(3),
-            r.IsDBNull(4) ? null : r.GetString(4), r.GetInt64(5) != 0, r.IsDBNull(6) ? null : r.GetInt64(6));
+            r.IsDBNull(4) ? null : r.GetString(4), r.GetInt64(5) != 0, r.IsDBNull(6) ? null : r.GetInt64(6), r.IsDBNull(7) ? null : r.GetString(7));
     }
 
     // ------------------------------------------------------------------ one local table

@@ -399,6 +399,53 @@ class SyncNoticesTest {
         assertEquals(null, SyncNotices.unpack("pas de groupe", listOf("Text", "RichContent")))
     }
 
+    /** Same field changed on both devices (desktop smoke test "21c"): the latest edit wins, whichever device syncs
+     * first; the other text goes to the card, which names both devices. */
+    @Test
+    fun theLatestEditWinsInBothOrders() {
+        val t0 = SyncValues.parseUtc("2026-12-03T09:00:00.000Z")!!
+        for (newerSyncsFirst in listOf(true, false)) {
+            val hub = FakeHub()
+            val pc = device()
+            val phone = device()
+            val tables = listOf(recipe, notice)
+            var clock = t0
+            fun engine(d: JvmDb, name: String) = SyncEngine(d.db, hub.client(name), tables).also { it.nowMs = { clock } }
+            fun sync(d: JvmDb, name: String) = engine(d, name).run().also { SyncNotices.publish(d.db, name, it.revived) }
+            pc.exec("INSERT INTO Recipe (Title) VALUES ('Taboule')")
+            sync(pc, "pc"); sync(phone, "phone")
+
+            clock = t0 + 60_000
+            pc.exec("UPDATE Recipe SET Notes = 'persil du PC'")
+            assertEquals(1, engine(pc, "pc").pendingCount()) // offline: the edit is dated now
+            clock = t0 + 120_000
+            phone.exec("UPDATE Recipe SET Notes = 'menthe du telephone'")
+            assertEquals(1, engine(phone, "phone").pendingCount())
+
+            clock = t0 + 600_000 // the hub comes back later: the edit times still count, not the sync times
+            val order = if (newerSyncsFirst) listOf(phone to "phone", pc to "pc") else listOf(pc to "pc", phone to "phone")
+            for ((d, name) in order + order.reversed()) sync(d, name)
+            val case = if (newerSyncsFirst) "newer synced first" else "newer synced last"
+            for (d in listOf(pc, phone)) assertEquals(case, listOf("menthe du telephone"), d.strings("SELECT Notes FROM Recipe"))
+            val n = SyncNotices.list(pc.db).single()
+            assertEquals(case, listOf("conflict", "menthe du telephone", "persil du PC", "phone", "pc"), listOf(n.kind, n.keptValue, n.lostValue, n.keptDevice, n.lostDevice))
+            assertTrue(case, SyncNotices.canUse(n))
+        }
+        // Without edit times (an older app on the other side): as before, the device syncing last keeps its text.
+        val hub = FakeHub()
+        val pc = device()
+        val phone = device()
+        fun sync(d: JvmDb, name: String) = SyncEngine(d.db, hub.client(name), listOf(recipe)).run()
+        pc.exec("INSERT INTO Recipe (Title) VALUES ('Houmous')")
+        sync(pc, "pc"); sync(phone, "phone")
+        pc.exec("UPDATE Recipe SET Notes = 'ancien'")
+        sync(pc, "pc")
+        hub.log.forEach { it.optJSONObject("payload")?.remove(SyncValues.EDITED_AT_KEY) } // as an older app sends it
+        phone.exec("UPDATE Recipe SET Notes = 'nouveau'")
+        sync(phone, "phone")
+        assertEquals(listOf("nouveau"), phone.strings("SELECT Notes FROM Recipe"))
+    }
+
     @Test
     fun theSendingWaitsWhenAskedTo() {
         val hub = FakeHub()

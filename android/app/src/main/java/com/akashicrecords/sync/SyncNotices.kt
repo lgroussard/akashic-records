@@ -90,13 +90,15 @@ object SyncNotices {
         try {
             if (hasTable(db, "sync_conflict")) {
                 added += db.query("SELECT COUNT(*) FROM sync_conflict").use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+                // kept_device (newer engines): whose version was kept then (the latest edit), named on the card.
+                val kept = if (db.query("SELECT COUNT(*) FROM pragma_table_info('sync_conflict') WHERE name = 'kept_device'").use { c -> c.moveToFirst() && c.getLong(0) > 0 }) "COALESCE(kept_device, '')" else "''"
                 // lost_device = "cet appareil": this device's text was not kept (or went with a parent deleted elsewhere).
                 db.execSQL(
                     "INSERT INTO SyncNotice(Kind, EntityType, EntitySyncId, Label, Field, KeptValue, LostValue, KeptDevice, LostDevice, CreatedAt) " +
                         "SELECT CASE WHEN kept_value IS NULL AND lost_device = 'cet appareil' THEN 'lost' " +
                         "WHEN instr(lost_value, ?) > 0 AND instr(kept_value, ?) > 0 THEN '$GROUP_KIND' ELSE 'conflict' END, " +
                         "entity_type, sync_id, label, field, kept_value, lost_value, " +
-                        "CASE WHEN lost_device = 'cet appareil' THEN '' ELSE ? END, " +
+                        "CASE WHEN lost_device = 'cet appareil' THEN $kept ELSE ? END, " +
                         "CASE WHEN lost_device = 'cet appareil' THEN ? ELSE lost_device END, created_at FROM sync_conflict ORDER BY id",
                     arrayOf<Any?>(GROUP_MARK, GROUP_MARK, ownDevice, ownDevice),
                 )
