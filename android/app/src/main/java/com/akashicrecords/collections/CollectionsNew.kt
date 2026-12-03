@@ -75,7 +75,7 @@ fun CollectionsNew(
     ProvideSectionStyle(CollectionsStyles) {
         val s = LocalSectionStyle.current
         val g = s.base.grid
-        val tonight = pickOfDay(watch, shift) { it.Priority + 1 }
+        val tonight = pickOfDay(watch, shift) { it.Priority }
         LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
             item(key = "chips") {
                 Row(
@@ -96,7 +96,7 @@ fun CollectionsNew(
             }
             if (tonight != null) {
                 item(key = "tonight") { Tonight(tonight, onOther = if (watch.size > 1) ({ shift++ }) else null) }
-                val next = (1..3).mapNotNull { pickOfDay(watch, shift + it) { w -> w.Priority + 1 } }.distinct().filter { it != tonight }
+                val next = (1..3).mapNotNull { pickOfDay(watch, shift + it) { w -> w.Priority } }.distinct().filter { it != tonight }
                 if (next.isNotEmpty()) {
                     item(key = "next") {
                         Kicker("À voir ensuite", Modifier.padding(start = s.pageInsetStart, top = g * 2.5f, bottom = g), color = s.inkFaint)

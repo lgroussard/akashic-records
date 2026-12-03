@@ -232,7 +232,7 @@ class RecipeWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 // ---- Collections: like the desktop Film du jour, one film AND one animated film from "À voir",
-// each picked in its own list (Need ×3, Want ×2, Should ×1). ↻ moves both. ----
+// each picked in its own list, weighted by Priority like the desktop (Need ×3, Want ×2, Should ×1; pickOfDay floors at 1). ↻ moves both. ----
 
 data class WatchPick(val item: WatchlistItem, val cover: Bitmap?)
 data class WatchData(val film: WatchPick?, val animation: WatchPick?)
@@ -240,7 +240,7 @@ data class WatchData(val film: WatchPick?, val animation: WatchPick?)
 class WatchlistWidget : AkashicWidget<WatchData>() {
     override suspend fun load(context: Context, shift: Int): WatchData {
         val items = runCatching { AkashicDatabase.default(context).watchlistItemDao().getAll() }.getOrDefault(emptyList())
-        fun pick(category: Int) = pickOfDay(items.filter { it.Category == category }, shift) { it.Priority + 1 }
+        fun pick(category: Int) = pickOfDay(items.filter { it.Category == category }, shift) { it.Priority }
             ?.let { WatchPick(it, cover(context, it.CoverImagePath, 240)) }
         return WatchData(pick(0), pick(1))
     }
