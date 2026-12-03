@@ -299,8 +299,16 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             return;
         }
 
+        // « BookEmpty »: a recueil with no poem, to show the empty page's hint.
+        if (pane.Equals("BookEmpty", StringComparison.OrdinalIgnoreCase))
+        {
+            var allPoems = _poemRepository.GetAll();
+            var empty = _recueilRepository.GetAll().FirstOrDefault(r => allPoems.All(p => p.RecueilId != r.Id));
+            if (empty is not null) { OpenRecueilBook(empty); return; }
+        }
+
+        // Opening a book opens its first poem too (OpenRecueilBook), as a click on the shelf does.
         OpenFirstPoetryBookForScreenshot();
-        ShowPoetryPane(PoetryPane.Book);
     }
 
     // Opens the first recueil that holds poems (falling back to any recueil, then to the standalone list)
@@ -689,6 +697,18 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         ProjectPicker.SelectedItem = toSelect;
         _suppressProjectEvent = false;
         if (toSelect is not null && _currentProject?.Id != toSelect.Id) OpenProject(toSelect);
+        UpdateArtToolbar();
+    }
+
+    // The board's tools only with a project open (there is nothing to add to otherwise): without one, a line
+    // says how to start instead. Undo / redo, on the right, belong to the board (hidden on the Fil).
+    private void UpdateArtToolbar()
+    {
+        var hasProject = _currentProject is not null;
+        CanvasToolsPanel.Visibility = hasProject && !_filMode ? Visibility.Visible : Visibility.Collapsed;
+        CanvasHistoryPanel.Visibility = hasProject && !_filMode ? Visibility.Visible : Visibility.Collapsed;
+        FilAddButton.Visibility = hasProject && _filMode ? Visibility.Visible : Visibility.Collapsed;
+        NoProjectHint.Visibility = hasProject ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void NewProjectButton_OnClick(object sender, RoutedEventArgs e)
@@ -740,6 +760,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         }
 
         if (_filMode) RefreshFil();
+        UpdateArtToolbar();
         CanvasRoot.Focus();
     }
 
@@ -2182,6 +2203,21 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         UpdateRecipeMode();
     }
 
+    /// <summary>Capture `Journaux:Recipes:Scaled`: a recipe that says its portions, the stepper two people up.</summary>
+    public void ShowScaledRecipeForScreenshot()
+    {
+        void Apply()
+        {
+            var all = _recipeRepository.GetAll();
+            _selectedRecipe = all.FirstOrDefault(r => r.Servings == 0 && RecipeReadModel.ServingsOf(r) is not null)
+                              ?? all.FirstOrDefault(r => RecipeReadModel.ServingsOf(r) is not null);
+            RefreshRecipesList();
+            StepRecipePeople(+2);
+        }
+        if (IsLoaded) Apply();
+        else Loaded += (_, _) => Dispatcher.BeginInvoke(Apply, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
     private void RecipeEditButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_selectedRecipe is null) return;
@@ -2198,20 +2234,52 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         UpdateRecipeMode();
     }
 
+    // The portions the read page shows the ingredients for (the − N pers. + stepper), and the recipe they were
+    // set for. Display only: never saved, the recipe keeps its text and its « Portions ».
+    private int _recipePeople;
+    private (int? Id, int? Servings) _recipePeopleFor;
+
+    private void RenderRecipeIngredients(Recipe? recipe)
+    {
+        var servings = RecipeReadModel.ServingsOf(recipe);
+        var factor = servings is { } b && _recipePeople > 0 ? (double)_recipePeople / b : 1.0;
+        var ingredients = RecipeReadModel.Ingredients(recipe?.Ingredients, factor);
+        RecipeIngredientList.ItemsSource = ingredients;
+        RecipeIngredientsEmpty.Visibility = recipe is not null && ingredients.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RecipeServingsText.Text = servings is not null ? $"{_recipePeople} pers." : string.Empty;
+        RecipePeopleMinus.IsEnabled = _recipePeople > 1;
+        RecipePeoplePlus.IsEnabled = _recipePeople < 99;
+        RecipePeopleMinus.Opacity = RecipePeopleMinus.IsEnabled ? 1 : 0.4;
+        RecipePeoplePlus.Opacity = RecipePeoplePlus.IsEnabled ? 1 : 0.4;
+    }
+
+    private void RecipePeopleMinus_OnClick(object sender, RoutedEventArgs e) => StepRecipePeople(-1);
+    private void RecipePeoplePlus_OnClick(object sender, RoutedEventArgs e) => StepRecipePeople(+1);
+
+    private void StepRecipePeople(int delta)
+    {
+        _recipePeople = Math.Clamp(_recipePeople + delta, 1, 99);
+        RenderRecipeIngredients(_selectedRecipe);
+    }
+
     private void RenderRecipeReadPage(Recipe? recipe)
     {
         RecipeHeroTitle.Text = recipe is null ? "Aucune recette" : recipe.Title.Length > 0 ? recipe.Title : "Sans titre";
         var kicker = new List<string>();
         if (recipe is not null) kicker.Add(recipe.Category.Length > 0 ? recipe.Category : "Sans catégorie");
-        if (recipe is { Servings: > 0 }) kicker.Add($"{recipe.Servings} portion{(recipe.Servings > 1 ? "s" : "")}");
+        // The portions as the phone says them, « pers. », from the field or a « Pour 6 … » line.
+        var servings = RecipeReadModel.ServingsOf(recipe);
+        if (servings is { } baseServings) kicker.Add($"{baseServings} pers.");
         RecipeHeroKicker.Text = string.Join("  ·  ", kicker).ToUpper(CultureInfo.CurrentCulture);
 
-        RecipeServingsPill.Visibility = recipe is { Servings: > 0 } ? Visibility.Visible : Visibility.Collapsed;
-        RecipeServingsText.Text = recipe is { Servings: > 0 } ? $"{recipe.Servings} pers." : string.Empty;
-
-        var ingredients = RecipeReadModel.Ingredients(recipe?.Ingredients);
-        RecipeIngredientList.ItemsSource = ingredients;
-        RecipeIngredientsEmpty.Visibility = recipe is not null && ingredients.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        // Another recipe (or its portions changed): the stepper starts again on what the recipe gives.
+        if (_recipePeopleFor != (recipe?.Id, servings))
+        {
+            _recipePeopleFor = (recipe?.Id, servings);
+            _recipePeople = servings ?? 0;
+        }
+        RecipeServingsPill.Visibility = servings is not null ? Visibility.Visible : Visibility.Collapsed;
+        RenderRecipeIngredients(recipe);
 
         var steps = RecipeReadModel.Steps(recipe?.Instructions);
         RecipeStepList.ItemsSource = steps;
@@ -2707,6 +2775,11 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         PoetryBookshelf.Visibility = pane == PoetryPane.Bookshelf ? Visibility.Visible : Visibility.Collapsed;
         PoetryBook.Visibility = pane == PoetryPane.Bookshelf ? Visibility.Collapsed : Visibility.Visible;
         PoemEditor.Visibility = pane == PoetryPane.Editor ? Visibility.Visible : Visibility.Collapsed;
+        // The book with no page open: say what to do rather than leave the right-hand side blank.
+        PoemPickHint.Visibility = pane == PoetryPane.Book ? Visibility.Visible : Visibility.Collapsed;
+        PoemPickHint.Text = PoemCardList.Items.Count == 0
+            ? "Pas encore de poème ici.\nÉcris le premier avec « + Nouveau poème »."
+            : "Choisis un poème";
         ClosePoetryMenu();
         SyncPoetryList();
     }
@@ -2877,6 +2950,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         ShowPoetryPane(PoetryPane.Book);
         // Remember the book so a round-trip to another section returns here, not to the shelf.
         SaveActiveItem();
+        OpenFirstPoemOf(poems);
     }
 
     // True when a click was raised by a Button anywhere under the hit element, walking up the visual
@@ -3109,6 +3183,16 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         ShowPoetryPane(PoetryPane.Book);
         // The standalone view is a destination too: persist it so returning reopens it, not the shelf.
         SaveActiveItem();
+        OpenFirstPoemOf(poems);
+    }
+
+    // A book opened with no page beside it read as a blank screen: its first poem opens with it (or the poem
+    // already open, when it is in this book — a restored page). An empty book shows the hint instead (ShowPoetryPane).
+    private void OpenFirstPoemOf(IReadOnlyList<Poem> poems)
+    {
+        if (PoemRecueilPicker.ItemsSource is null) return; // poetry not filled yet: the page could not be shown
+        var pick = poems.FirstOrDefault(p => p.Id == _selectedPoem?.Id) ?? poems.FirstOrDefault();
+        if (pick is not null) OpenPoemPage(pick);
     }
 
     private void PoemSearchInput_OnTextChanged(object sender, TextChangedEventArgs e)

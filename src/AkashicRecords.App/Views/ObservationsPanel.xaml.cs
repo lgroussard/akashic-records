@@ -130,6 +130,7 @@ public partial class ObservationsPanel : UserControl
         if (_namingProjectFor == observation.Id)
         {
             var nameInput = new TextBox { Width = 170, Margin = new Thickness(0, 0, 6, 4), Style = (Style)FindResource("DarkTextBoxStyle") };
+            TextHint.SetText(nameInput, "Nom du projet");
             nameInput.KeyDown += (_, e) =>
             {
                 if (e.Key == Key.Enter) { CreateProjectAndLink(observation.Id, nameInput.Text); e.Handled = true; }

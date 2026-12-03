@@ -77,8 +77,7 @@ public partial class JournauxView
         FilModeToggle.IsChecked = fil;
         CanvasBoard.Visibility = fil ? Visibility.Collapsed : Visibility.Visible;
         FilBoard.Visibility = fil ? Visibility.Visible : Visibility.Collapsed;
-        CanvasToolsPanel.Visibility = fil ? Visibility.Collapsed : Visibility.Visible;
-        FilAddButton.Visibility = fil ? Visibility.Visible : Visibility.Collapsed;
+        UpdateArtToolbar();
         if (fil) RefreshFil();
     }
 

@@ -102,6 +102,7 @@ public partial class ReferencesView : UserControl
                 Width = 180, Margin = new Thickness(4, 0, 0, 4), Style = (Style)FindResource("DarkTextBoxStyle"),
                 Text = _naming > 0 ? _boards.FirstOrDefault(b => b.Id == _naming)?.Title ?? "" : "",
             };
+            TextHint.SetText(input, "Nom du tableau");
             input.KeyDown += (_, e) =>
             {
                 if (e.Key == Key.Enter) CommitName(input.Text);

@@ -153,6 +153,8 @@ public partial class App : Application
             if (string.Equals(subTab, "Sync", StringComparison.OrdinalIgnoreCase)) settings.ScrollToSyncForScreenshot();
             // `Settings:Style` shows « Style de l'app » and « Thème ».
             if (string.Equals(subTab, "Style", StringComparison.OrdinalIgnoreCase)) settings.ScrollToStyleForScreenshot();
+            // `Settings:Keys` shows the TMDB / Pinterest keys and their « Enregistré ».
+            if (string.Equals(subTab, "Keys", StringComparison.OrdinalIgnoreCase)) settings.ShowKeysForScreenshot();
             var settingsSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
             settingsSettle.Tick += (_, _) =>
             {

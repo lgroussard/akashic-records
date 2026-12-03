@@ -312,7 +312,7 @@
             </Grid.RowDefinitions>
 
             <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,14">
-                <TextBox x:Name="WatchlistTitleInput" Width="220" Margin="0,0,8,0" Style="{DynamicResource DarkTextBoxStyle}"/>
+                <TextBox x:Name="WatchlistTitleInput" views:TextHint.Text="Titre à ajouter" Width="220" Margin="0,0,8,0" Style="{DynamicResource DarkTextBoxStyle}"/>
                 <ComboBox x:Name="WatchlistCategoryPicker" Width="150" SelectedIndex="0" Margin="0,0,8,0"
                           Style="{DynamicResource DarkComboBoxStyle}">
                     <ComboBoxItem Content="Film"/>

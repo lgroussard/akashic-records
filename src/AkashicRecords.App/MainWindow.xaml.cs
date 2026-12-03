@@ -1403,7 +1403,7 @@ public partial class MainWindow : Window
                 case ArchivesView arch when tab is "Documents":
                     arch.ShowDocumentsForScreenshot();
                     break;
-                case ArchivesView arch when tab is "Viewer" or "Select":
+                case ArchivesView arch when tab is "Viewer" or "ViewerSaved" or "Select":
                     arch.ShowPhotosForScreenshot(tab);
                     break;
                 case JournauxView jour when tab is "Personal" or "Recipes" or "Notes" or "Poetry" or "Artistic" or "References":
@@ -1427,6 +1427,11 @@ public partial class MainWindow : Window
                     // The open note beside the board (Nouveau) / in the editor (Classique).
                     jour.ShowTabForScreenshot("Notes");
                     jour.NotesPane.OpenFirstForScreenshot();
+                    break;
+                case JournauxView jour when tab == "Recipes:Scaled":
+                    // A recipe that gives its portions, the − N pers. + stepper moved up (quantities rescaled).
+                    jour.ShowTabForScreenshot("Recipes");
+                    jour.ShowScaledRecipeForScreenshot();
                     break;
                 case JournauxView jour when tab == "Recipes:Edit":
                     // The recipe form behind « Modifier » (Nouveau style; Classique always shows it).

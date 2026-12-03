@@ -17,6 +17,7 @@ public sealed partial class NotesView : UserControl
     private readonly QuickNoteRepository _repo = new(new SqliteConnectionFactory());
     private readonly TextBox _search = new() { Margin = new Thickness(0, 0, 0, 10) };
     private readonly StackPanel _list = new();
+    private readonly TextBox _classicQuick = new();
     private readonly Grid _editorHost = new();
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private List<QuickNote> _notes = new();
@@ -36,9 +37,23 @@ public sealed partial class NotesView : UserControl
         buttons.Children.Add(newNote);
         buttons.Children.Add(newList);
 
+        // « Une idée, vite… », as on the Nouveau board: type, Entrée, the note is in the list.
+        _classicQuick.Style = Application.Current.TryFindResource("DarkTextBoxStyle") as Style;
+        _classicQuick.Margin = new Thickness(0, 0, 0, 10);
+        _classicQuick.ToolTip = "Une note de texte, enregistrée avec Entrée";
+        TextHint.SetText(_classicQuick, "Une idée, vite…");
+        _classicQuick.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            CreateClassicQuick();
+        };
+
         var left = new DockPanel { Margin = new Thickness(14) };
+        DockPanel.SetDock(_classicQuick, Dock.Top);
         DockPanel.SetDock(buttons, Dock.Top);
 
+        left.Children.Add(_classicQuick);
         left.Children.Add(buttons);
         var searchHint = new TextBlock { Text = "Chercher…", Foreground = Brush("TextFaintBrush"), Margin = new Thickness(9, 7, 0, 0), IsHitTestVisible = false };
         _search.TextChanged += (_, _) => searchHint.Visibility = _search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -102,6 +117,23 @@ public sealed partial class NotesView : UserControl
         _open = note;
         RefreshList();
         ShowEditor(focus: true);
+    }
+
+    // The Classique quick bar: a text note added to the list; the note open on the right stays open.
+    private void CreateClassicQuick()
+    {
+        var text = _classicQuick.Text.Trim();
+        if (text.Length == 0) return;
+        SaveOpen();
+        var now = DateTime.Now;
+        var note = new QuickNote { Text = text, CreatedAt = now, UpdatedAt = now };
+        note.Id = _repo.Add(note);
+        _notes.Insert(_notes.Count(n => n.IsPinned), note);
+        _classicQuick.Clear();
+        var opened = _open is null;
+        _open ??= note;
+        RefreshList();
+        if (opened) ShowEditor();
     }
 
     private void RefreshList()
@@ -236,6 +268,7 @@ public sealed partial class NotesView : UserControl
             Background = Brush("Surface1Brush"), Foreground = Brush("TextBrush"), BorderBrush = Brush("BorderStrongBrush"),
             CaretBrush = Brush("TextBrush"),
         };
+        TextHint.SetText(box, "Écris ta note…");
         box.TextChanged += (_, _) => { note.Text = box.Text; Touch(); };
         if (focus) box.Loaded += (_, _) => { box.Focus(); box.CaretIndex = box.Text.Length; };
         return box;

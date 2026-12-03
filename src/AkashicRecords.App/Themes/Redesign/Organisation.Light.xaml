@@ -31,6 +31,7 @@
     <SolidColorBrush x:Key="Rd.Org.ReminderLine" Color="#FFC7DDCE"/>
     <SolidColorBrush x:Key="Rd.Org.ReminderInk" Color="#FF1E4A36"/>
     <SolidColorBrush x:Key="Rd.Org.Danger" Color="#FFB4432F"/>
+    <SolidColorBrush x:Key="OrgOverdueInk" Color="#FFB4432F"/>
 
     <!-- Cards: a hairline, no shadow (the mockup draws them flat). -->
     <DropShadowEffect x:Key="Rd.Shadow.Card" BlurRadius="0" ShadowDepth="0" Opacity="0" Color="#FF000000"/>

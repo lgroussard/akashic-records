@@ -16,7 +16,11 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     private sealed record StepStop(string Text, int State);
 
     // Display-only wrappers so list items carry their db Id plus pre-computed progress/status text.
-    private sealed record ProjectListItem(int Id, string Title, string StatusLabel, string SubText, double ProgressPercent);
+    private sealed record ProjectListItem(int Id, string Title, string StatusLabel, string SubText, double ProgressPercent,
+        string DeadlineText, bool IsOverdue)
+    {
+        public Visibility DeadlineVisibility => DeadlineText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
     private sealed record TransitionListItem(int Id, string Title, int ProgressPercent, string ProgressText, bool ShowOnDesktop)
     {
         public Visibility ReminderVisibility => ShowOnDesktop ? Visibility.Visible : Visibility.Collapsed;
@@ -329,10 +333,13 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
             var done = tasks.Count(t => t.IsDone);
             var progress = tasks.Count == 0 ? "Aucune tâche" : $"{done}/{tasks.Count} tâches";
             var percent = tasks.Count == 0 ? 0 : 100.0 * done / tasks.Count;
-            var subText = project.Deadline is { } deadline
-                ? $"Échéance : {deadline:dd/MM/yyyy} · {progress}"
-                : progress;
-            return new ProjectListItem(project.Id, project.Title, StatusLabelOf(project.Status), subText, percent);
+            // As the phone: the deadline as a long French date, in the warning colour once passed on an active project.
+            var deadlineText = project.Deadline is { } deadline
+                ? "Échéance : " + deadline.ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"))
+                : string.Empty;
+            var overdue = project.Deadline is { } due && due.Date < DateTime.Today && project.Status == ProjectStatus.Active;
+            var subText = deadlineText.Length > 0 ? $"{deadlineText} · {progress}" : progress;
+            return new ProjectListItem(project.Id, project.Title, StatusLabelOf(project.Status), subText, percent, deadlineText, overdue);
         }).ToList();
 
         ProjectList.ItemsSource = items;
@@ -478,25 +485,6 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     private void NewTaskInput_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (sender is TextBox { Text: "" } tb) tb.Clear();
-    }
-
-    // Placeholder behaviour for the add-task field: show the hint on focus, clear it on typing.
-    private void AddTaskPlaceholder_OnGotFocus(object sender, RoutedEventArgs e)
-    {
-        if (sender is TextBox { Text: "Ajouter une tâche" } tb)
-        {
-            tb.Text = "";
-            tb.Foreground = (SolidColorBrush)new BrushConverter().ConvertFromString("#FFECECF4");
-        }
-    }
-
-    private void AddTaskPlaceholder_OnLostFocus(object sender, RoutedEventArgs e)
-    {
-        if (sender is TextBox tb && tb.Text.Trim().Length == 0)
-        {
-            tb.Text = "Ajouter une tâche";
-            tb.Foreground = (SolidColorBrush)new BrushConverter().ConvertFromString("#FFA0A0BD");
-        }
     }
 
     private void ProjectDeadlineInput_OnSelectedDateChanged(object sender, SelectionChangedEventArgs e) {

@@ -412,14 +412,14 @@
                                 <Button x:Name="IntakeEntriesButton" Content="Importer…" Style="{DynamicResource MiniButtonStyle}"
                                         Click="IntakeEntriesButton_OnClick" Margin="14,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </StackPanel>
-                            <TextBox x:Name="EntryTitleInput" LostFocus="EntryTitleInput_OnLostFocus"
+                            <TextBox x:Name="EntryTitleInput" views:TextHint.Text="Titre (facultatif)" LostFocus="EntryTitleInput_OnLostFocus"
                                      Style="{DynamicResource JournalTitleBoxStyle}"/>
                         </DockPanel>
 
                         <TextBlock Grid.Row="2" x:Name="PageDateText" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,6,0,12"
                                    Style="{DynamicResource ClassiqueOnly}"/>
 
-                        <TextBox Grid.Row="3" x:Name="EntryTextInput" TextWrapping="Wrap" AcceptsReturn="True"
+                        <TextBox Grid.Row="3" x:Name="EntryTextInput" views:TextHint.Text="Écris ici…" TextWrapping="Wrap" AcceptsReturn="True"
                                  Style="{DynamicResource JournalBodyBoxStyle}" LostFocus="EntryTextInput_OnLostFocus"/>
 
                         <StackPanel Grid.Row="4" Margin="0,0,0,12">
@@ -664,11 +664,22 @@
 
                             <StackPanel Grid.Column="0">
                                 <DockPanel Margin="0,0,0,10" MinHeight="34">
+                                    <!-- − 4 pers. + (as the phone): the quantities below follow, on screen only — the recipe
+                                         keeps its text. Starts on the recipe's portions (or its « Pour 6 … » line). -->
                                     <Border x:Name="RecipeServingsPill" DockPanel.Dock="Right" Background="{DynamicResource Rd.Tint}"
-                                            CornerRadius="{DynamicResource Rd.Radius.Pill}" Padding="12,5" VerticalAlignment="Center"
-                                            ToolTip="Portions que donne la recette">
-                                        <TextBlock x:Name="RecipeServingsText" FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="14"
-                                                   FontWeight="SemiBold" Foreground="{DynamicResource Rd.Ink}"/>
+                                            CornerRadius="{DynamicResource Rd.Radius.Pill}" Padding="4,3" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="RecipePeopleMinus" Content="−" Style="{DynamicResource Rd.IconButton}" Width="30" Height="30"
+                                                    Background="{DynamicResource Rd.Surface}" Click="RecipePeopleMinus_OnClick"
+                                                    ToolTip="Une personne de moins" AutomationProperties.Name="Une personne de moins"/>
+                                            <TextBlock x:Name="RecipeServingsText" FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="14"
+                                                       FontWeight="SemiBold" Foreground="{DynamicResource Rd.Ink}" VerticalAlignment="Center"
+                                                       MinWidth="58" TextAlignment="Center" Margin="6,0"
+                                                       ToolTip="Les quantités suivent (à l'écran seulement : la recette garde son texte)"/>
+                                            <Button x:Name="RecipePeoplePlus" Content="+" Style="{DynamicResource Rd.IconButton}" Width="30" Height="30"
+                                                    Background="{DynamicResource Rd.Surface}" Click="RecipePeoplePlus_OnClick"
+                                                    ToolTip="Une personne de plus" AutomationProperties.Name="Une personne de plus"/>
+                                        </StackPanel>
                                     </Border>
                                     <TextBlock Text="Ingrédients" Style="{DynamicResource Rd.Heading}"/>
                                 </DockPanel>
@@ -800,7 +811,7 @@
                                  appears the moment it is committed, so the action is visible where its result lives.
                                  Same shape as the create rows in the other journals (input + one button). -->
                             <StackPanel DockPanel.Dock="Right" x:Name="ShelfNewRecueilPanel" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBox x:Name="ShelfNewRecueilInput" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Height="32"
+                                <TextBox x:Name="ShelfNewRecueilInput" views:TextHint.Text="Nom du recueil" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Height="32"
                                          Margin="0,0,8,0" VerticalContentAlignment="Center" ToolTip="Nom du nouveau recueil"
                                          PreviewKeyDown="ShelfNewRecueilInput_OnPreviewKeyDown"/>
                                 <!-- A MinWidth and explicit padding keep the label clear of the button's edges: sized to
@@ -1054,6 +1065,10 @@
                     <!-- The card keeps its full stage width — the toolbar and the organisational row need that room.
                          Only the verse itself is bounded and centred below, for legibility: the complaint was the text
                          column running too wide, not the card. -->
+                    <!-- The open book with no page beside it (an empty book, a search): what to do, not a blank. -->
+                    <TextBlock x:Name="PoemPickHint" Grid.Row="1" Grid.Column="2" Visibility="Collapsed" Text="Choisis un poème"
+                               Style="{DynamicResource ShelfSubtitleStyle}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               TextAlignment="Center" TextWrapping="Wrap" IsHitTestVisible="False"/>
                     <Grid x:Name="PoemEditor" Visibility="Collapsed" Grid.Row="1" Grid.Column="2">
                         <!-- Row 1 is the Nouveau « plumier » under the sheet (empty, so zero high, in Classique). -->
                         <Grid.RowDefinitions>
@@ -1097,7 +1112,7 @@
                                 <!-- Title, as a heading. Nouveau: the date « le 28 novembre 2026 » written in gold
                                      above it (the title style leaves it the room). -->
                                 <TextBlock Grid.Row="1" x:Name="PoemDateText" Style="{DynamicResource PoemDateStyle}" VerticalAlignment="Top"/>
-                                <TextBox Grid.Row="1" x:Name="PoemTitleInput" LostFocus="PoemField_OnLostFocus"
+                                <TextBox Grid.Row="1" x:Name="PoemTitleInput" views:TextHint.Text="Titre du poème" LostFocus="PoemField_OnLostFocus"
                                          TextChanged="PoemTitleInput_OnTextChanged" Style="{DynamicResource PoemTitleInputStyle}"/>
 
                                 <StackPanel Grid.Row="2">
@@ -1186,7 +1201,7 @@
                                         </ComboBox.ItemTemplate>
                                     </ComboBox>
                                     <TextBlock Text="Tags" Style="{DynamicResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <TextBox x:Name="PoemTagsInput" Style="{DynamicResource DarkTextBoxStyle}" Width="160" FontSize="11" LostFocus="PoemField_OnLostFocus" Margin="0,0,12,0"/>
+                                    <TextBox x:Name="PoemTagsInput" views:TextHint.Text="séparés par des virgules" Style="{DynamicResource DarkTextBoxStyle}" Width="160" FontSize="11" LostFocus="PoemField_OnLostFocus" Margin="0,0,12,0"/>
                                     <Button x:Name="PoemSetImageButton" Content="Image…" Style="{DynamicResource MiniButtonStyle}" Click="SetPoemImageButton_OnClick" FontSize="11" Margin="0,0,4,0"/>
                                     <Button x:Name="RemovePoemImageButton" Content="✕" Style="{DynamicResource MiniButtonStyle}" Click="RemovePoemImageButton_OnClick"
                                             FontSize="11" Visibility="Collapsed" Margin="0,0,12,0"/>
@@ -1303,11 +1318,11 @@
                             <TextBlock Text="CE RECUEIL OUVERT" Style="{DynamicResource FieldLabelStyle}" Margin="0,0,0,4"/>
                             <StackPanel x:Name="BookManagePanel" Orientation="Vertical">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <TextBox x:Name="BookRenameInput" Style="{DynamicResource DarkTextBoxStyle}" Width="150" Margin="0,0,6,0"
+                                    <TextBox x:Name="BookRenameInput" views:TextHint.Text="Titre du recueil" Style="{DynamicResource DarkTextBoxStyle}" Width="150" Margin="0,0,6,0"
                                              LostFocus="BookRenameInput_OnLostFocus"/>
                                     <Button Content="Renommer" Style="{DynamicResource MiniButtonStyle}" Click="BookRenameButton_OnClick"/>
                                 </StackPanel>
-                                <TextBox x:Name="BookSummaryInput" Style="{DynamicResource DarkTextBoxStyle}" Height="56" Margin="0,0,0,8"
+                                <TextBox x:Name="BookSummaryInput" views:TextHint.Text="Résumé du recueil" Style="{DynamicResource DarkTextBoxStyle}" Height="56" Margin="0,0,0,8"
                                          TextWrapping="Wrap" AcceptsReturn="True" FontFamily="Georgia" FontSize="12" FontStyle="Italic"
                                          Foreground="{DynamicResource TextBrush}" Padding="10,6"
                                          ToolTip="Résumé du recueil" LostFocus="BookSummaryInput_OnLostFocus"/>
@@ -1343,7 +1358,19 @@
                     </Grid.RowDefinitions>
 
                     <Border Grid.Row="0" Style="{DynamicResource ArtToolbarStyle}">
-                    <WrapPanel Margin="0,0,0,12">
+                    <DockPanel Margin="0,0,0,12" LastChildFill="True">
+                    <!-- Undo / redo of the board, grouped on the right as icons (canvas mode with a project open only). -->
+                    <StackPanel x:Name="CanvasHistoryPanel" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,0,0,0">
+                        <Button ToolTip="Annuler la dernière étape" Style="{DynamicResource MiniButtonStyle}" Click="UndoButton_OnClick"
+                                MinWidth="36" Height="36" Padding="0" Margin="0,0,4,4" AutomationProperties.Name="Annuler la dernière étape">
+                            <TextBlock Text="&#xE7A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
+                        </Button>
+                        <Button ToolTip="Rétablir" Style="{DynamicResource MiniButtonStyle}" Click="RedoButton_OnClick"
+                                MinWidth="36" Height="36" Padding="0" Margin="0,0,0,4" AutomationProperties.Name="Rétablir">
+                            <TextBlock Text="&#xE7A6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
+                        </Button>
+                    </StackPanel>
+                    <WrapPanel>
                         <!-- As wide as the longest project name (up to 420), the full name in the tooltip when it is cut. -->
                         <ComboBox x:Name="ProjectPicker" MinWidth="190" MaxWidth="420" Style="{DynamicResource ArtProjectPickerStyle}"
                                   ToolTip="{Binding SelectedItem.Title, RelativeSource={RelativeSource Self}}"
@@ -1355,7 +1382,7 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
-                        <TextBox x:Name="NewProjectTitleInput" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
+                        <TextBox x:Name="NewProjectTitleInput" views:TextHint.Text="Nom du projet" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
                         <Button Content="Nouveau projet" Style="{DynamicResource SecondaryButtonStyle}" Click="NewProjectButton_OnClick" Margin="0,0,16,4"/>
                         <!-- Two faces of one project: the free-form board, and the Fil — the list of everything it references. -->
                         <ToggleButton x:Name="CanvasModeToggle" Content="Tableau" IsChecked="True" Style="{DynamicResource ArtModeToggleStyle}"
@@ -1367,13 +1394,16 @@
                             <Button Content="Ajouter texte" Style="{DynamicResource SecondaryButtonStyle}" Click="AddTextNoteButton_OnClick" Margin="0,0,4,4"/>
                             <Button Content="Ajouter image" Style="{DynamicResource SecondaryButtonStyle}" Click="AddImageButton_OnClick" Margin="0,0,4,4"/>
                             <Button Content="Ajouter référence" Style="{DynamicResource SecondaryButtonStyle}" Click="AddReferenceButton_OnClick" Margin="0,0,4,4"/>
-                            <Button x:Name="DrawArrowButton" Content="Tracer une flèche" Style="{DynamicResource SecondaryButtonStyle}" Click="DrawArrowButton_OnClick" Margin="0,0,16,4"/>
-                            <Button Content="Annuler" ToolTip="Annuler la dernière étape" Style="{DynamicResource MiniButtonStyle}" Click="UndoButton_OnClick" Margin="0,0,4,4"/>
-                            <Button Content="Rétablir" ToolTip="Rétablir la dernière étape annulée" Style="{DynamicResource MiniButtonStyle}" Click="RedoButton_OnClick" Margin="0,0,4,4"/>
+                            <Button x:Name="DrawArrowButton" Content="Tracer une flèche" Style="{DynamicResource SecondaryButtonStyle}" Click="DrawArrowButton_OnClick" Margin="0,0,4,4"/>
                         </StackPanel>
                         <Button x:Name="FilAddButton" Content="＋ Ajouter une observation" Style="{DynamicResource SecondaryButtonStyle}"
                                 Click="AddReferenceButton_OnClick" Margin="0,0,4,4" Visibility="Collapsed"/>
+                        <!-- No project open (none created yet): nothing to add to, so the tools give way to what to do. -->
+                        <TextBlock x:Name="NoProjectHint" Text="Crée un projet (nom + « Nouveau projet ») pour commencer ton tableau."
+                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,0,4"
+                                   Visibility="Collapsed"/>
                     </WrapPanel>
+                    </DockPanel>
                     </Border>
 
                     <Border x:Name="CanvasBoard" Grid.Row="1" Style="{DynamicResource ArtBoardStyle}" Padding="0">

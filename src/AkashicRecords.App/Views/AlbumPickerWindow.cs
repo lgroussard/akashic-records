@@ -63,6 +63,7 @@ public sealed class AlbumPickerWindow : Window
         _newRow = new RadioButton { Content = "Nouvel album…", GroupName = "album", Foreground = Foreground, Margin = new Thickness(0, 6, 0, 4), FontSize = 13 };
         _newName = new TextBox { Margin = new Thickness(22, 0, 0, 0), IsEnabled = false, MinWidth = 220 };
         if (TryFindResource("DarkTextBoxStyle") is Style textStyle) _newName.Style = textStyle;
+        TextHint.SetText(_newName, "Nom du nouvel album");
         _newRow.Checked += (_, _) => { _newName.IsEnabled = true; _newName.Focus(); };
         _newRow.Unchecked += (_, _) => _newName.IsEnabled = false;
         _newName.GotKeyboardFocus += (_, _) => _newRow.IsChecked = true;
