@@ -32,6 +32,8 @@ data class SyncTable(
      * project). When the target is gone the row is treated as deleted, on both ends: it is never sent with an empty
      * link, and a row received with an empty link (an older version did send 0) is deleted instead of stored. */
     val requiredRefs: List<String> = emptyList(),
+    /** Columns that are one value for a merge (a poem's Text and RichContent): whichever side wins takes them all. */
+    val fieldGroups: List<List<String>> = emptyList(),
 ) {
     val allMatchColumns: List<String> get() = matchColumn?.let(::listOf) ?: matchColumns
 
@@ -483,7 +485,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
         // Field by field, against the version both sides started from.
         val ancestor = map.syncedValues?.let { t.project(JSONObject(it)) }
-        val merge = SyncValues.merge(local, payload, ancestor, t.def.allMatchColumns)
+        val merge = SyncValues.merge(local, payload, ancestor, t.def.allMatchColumns, t.def.fieldGroups)
         for (c in merge.setAside) {
             // Both wrote something different: ours stays, theirs is set aside for the user.
             db.execSQL(

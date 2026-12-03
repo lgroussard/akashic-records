@@ -40,7 +40,9 @@ public static class AkashicCatalog
         new("JournalEntry", "JournalEntry") { MatchColumn = "EntryDate", MatchPrefix = 10 }, // one entry per day
         new("Recipe", "Recipe") { MatchColumns = ["CreatedAt"] },
         new("Recueil", "Recueil") { MatchColumns = ["CreatedAt"] },
-        new("Poem", "Poem") { Refs = R(("RecueilId", "Recueil")), MatchColumns = ["CreatedAt"] },
+        // Text and RichContent are the same poem (plain and formatted): merged as one. MobileRichContent is reserved
+        // (per-word formatting on the phone), created on both sides and unused for now.
+        new("Poem", "Poem") { Refs = R(("RecueilId", "Recueil")), MatchColumns = ["CreatedAt"], FieldGroups = [["Text", "RichContent"]] },
         new("JournalPhoto", "JournalPhoto") { Refs = R(("EntryId", "JournalEntry")), RequiredRefs = ["EntryId"], MatchColumns = ["EntryId", "ImagePath"] },
 
         // ---- Collections

@@ -34,7 +34,9 @@ object AkashicCatalog {
         t("JournalEntry", matchColumn = "EntryDate", matchPrefix = 10), // one entry per day
         t("Recipe", created),
         t("Recueil", created),
-        t("Poem", created, refs = mapOf("RecueilId" to "Recueil")),
+        // Text and RichContent are the same poem (plain and formatted): merged as one. MobileRichContent is reserved
+        // (per-word formatting on the phone), created on both sides and unused for now.
+        SyncTable("Poem", "Poem", matchColumns = created, refs = mapOf("RecueilId" to "Recueil"), fieldGroups = listOf(listOf("Text", "RichContent"))),
         t("JournalPhoto", listOf("EntryId", "ImagePath"), refs = mapOf("EntryId" to "JournalEntry"), required = listOf("EntryId")),
 
         // ---- Collections

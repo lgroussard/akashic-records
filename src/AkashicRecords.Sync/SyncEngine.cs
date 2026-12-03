@@ -39,6 +39,10 @@ public sealed record SyncTable(string EntityType, string Table, params string[] 
     /// same amount would look different on two devices.</summary>
     public string[] DecimalTextColumns { get; init; } = [];
 
+    /// <summary>Columns that are one value for a merge (a poem's Text and its RichContent, the same poem in two forms):
+    /// whichever side wins takes all of them, never a mix of two versions.</summary>
+    public IReadOnlyList<string[]> FieldGroups { get; init; } = [];
+
     /// <summary>References the row cannot live without (the PC's `NOT NULL REFERENCES ... ON DELETE CASCADE`: a task
     /// without its project). When the target is gone the row is treated as deleted, on both ends: a device does not
     /// send it with an empty link, and a device that receives it with an empty link (an older version did send 0)
@@ -688,34 +692,15 @@ public sealed class SyncEngine
 
         // Field by field, against the version both sides started from.
         var ancestor = map.SyncedValues is null ? null : t.Project(Parse(map.SyncedValues));
-        var take = new SortedDictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var (field, theirs) in payload)
+        var (take, setAside) = Merge(local, payload, ancestor, t.Def.AllMatchColumns, t.Def.FieldGroups);
+        foreach (var c in setAside)
         {
-            var ours = local[field];
-            if (Equals(ours, theirs)) continue;
-            object? common = null;
-            var known = ancestor is not null && ancestor.TryGetValue(field, out common);
-            if (known && Equals(ours, common)) take[field] = theirs;       // only they changed it
-            else if (known && Equals(theirs, common)) { }                  // only we changed it
-            else if (!known && t.Def.AllMatchColumns.Contains(field)) take[field] = theirs; // joined on it: same day, another hour — not a conflict
-            else if (!known && IsEmpty(ours)) take[field] = theirs;        // no ancestor: something beats nothing
-            else if (!known && IsEmpty(theirs)) { }
-            else
-            {
-                // Both wrote something different: one stays, the other is set aside for the user.
-                // With a common ancestor, ours stays (we are the one syncing last). Without one (two
-                // devices linking rows they each already had), nobody knows which is newer: the
-                // longer text stays - the fuller version of a journal day - whichever side holds it.
-                var theirsWins = !known && theirs is string theirText && ours is string ourText && theirText.Length > ourText.Length;
-                if (theirsWins) take[field] = theirs;
-                var (kept, lost) = theirsWins ? (theirs, ours) : (ours, theirs);
-                Exec(db, tx, """
-                    INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at)
-                    VALUES ($t, $s, $l, $label, $f, $kept, $lost, $dev, $at)
-                    """, ("$t", type), ("$s", syncId), ("$l", map.LocalId), ("$label", t.LabelOf(local)), ("$f", field),
-                    ("$kept", Text(kept)), ("$lost", Text(lost)), ("$dev", theirsWins ? "cet appareil" : device), ("$at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
-                report.SetAside++;
-            }
+            Exec(db, tx, """
+                INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at)
+                VALUES ($t, $s, $l, $label, $f, $kept, $lost, $dev, $at)
+                """, ("$t", type), ("$s", syncId), ("$l", map.LocalId), ("$label", t.LabelOf(local)), ("$f", c.Field),
+                ("$kept", Text(c.Kept)), ("$lost", Text(c.Lost)), ("$dev", c.LostIsOurs ? "cet appareil" : device), ("$at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
+            report.SetAside++;
         }
         if (take.Count > 0) { t.Update(db, tx, map.LocalId!.Value, take); report.Updated++; }
 
@@ -796,6 +781,96 @@ public sealed class SyncEngine
                 """, ("$t", t.Def.EntityType), ("$s", syncId), ("$l", localId), ("$label", t.LabelOf(row)), ("$f", field),
                 ("$lost", Text(value)), ("$at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
         }
+    }
+
+    /// <summary>One field both sides changed differently: `Kept` is what the row holds after the merge, `Lost` is set
+    /// aside for the user; `LostIsOurs`: the text set aside is the one this device had.</summary>
+    internal sealed record SetAsideField(string Field, object? Kept, object? Lost, bool LostIsOurs = false);
+
+    /// <summary>
+    /// Field-by-field merge of a row changed on both sides (the phone's SyncValues.merge follows the same rules):
+    ///  - `ancestor` is the version both started from (null when unknown);
+    ///  - a field only they changed is taken (`Take` = what to write into the local row), one only we changed is kept;
+    ///  - with no ancestor, something beats nothing, and the `matchColumns` the rows were joined on follow theirs;
+    ///  - a timestamp (a column named ...At) is never a conflict: the older creation time (CreatedAt, AddedAt,
+    ///    ImportedAt), the newer of any other (UpdatedAt...), the same pick on every device;
+    ///  - the fields of one `group` (a poem's Text and RichContent) move together: whichever side wins takes them all;
+    ///  - a field both changed differently keeps ours (with an ancestor) or the longer text (without one), and the
+    ///    other version is reported in `SetAside`.
+    /// </summary>
+    internal static (SortedDictionary<string, object?> Take, List<SetAsideField> SetAside) Merge(
+        IReadOnlyDictionary<string, object?> local, IReadOnlyDictionary<string, object?> payload, IReadOnlyDictionary<string, object?>? ancestor,
+        IReadOnlyCollection<string> matchColumns, IReadOnlyList<string[]> groups)
+    {
+        var take = new SortedDictionary<string, object?>(StringComparer.Ordinal);
+        var aside = new List<SetAsideField>();
+        var whole = groups.Where(g => g.All(f => payload.ContainsKey(f) && local.ContainsKey(f))).ToList();
+        var grouped = whole.SelectMany(g => g).ToHashSet(StringComparer.Ordinal);
+        foreach (var (field, theirs) in payload)
+        {
+            if (grouped.Contains(field)) continue;
+            var ours = local.TryGetValue(field, out var o) ? o : null;
+            if (Equals(ours, theirs)) continue;
+            object? common = null;
+            var known = ancestor is not null && ancestor.TryGetValue(field, out common);
+            if (known && Equals(ours, common)) take[field] = theirs;       // only they changed it
+            else if (known && Equals(theirs, common)) { }                  // only we changed it
+            else if (!known && matchColumns.Contains(field)) take[field] = theirs; // joined on it: same day, another hour — not a conflict
+            else if (IsTimestamp(field)) { if (!Equals(PickTimestamp(field, ours, theirs), ours)) take[field] = theirs; }
+            else if (!known && IsEmpty(ours)) take[field] = theirs;        // no ancestor: something beats nothing
+            else if (!known && IsEmpty(theirs)) { }
+            else
+            {
+                // Both wrote something different: one stays, the other is set aside for the user.
+                // With a common ancestor, ours stays (we are the one syncing last). Without one (two
+                // devices linking rows they each already had), nobody knows which is newer: the
+                // longer text stays - the fuller version of a journal day - whichever side holds it.
+                var theirsWins = !known && theirs is string theirText && ours is string ourText && theirText.Length > ourText.Length;
+                if (theirsWins) take[field] = theirs;
+                aside.Add(theirsWins ? new SetAsideField(field, theirs, ours, true) : new SetAsideField(field, ours, theirs));
+            }
+        }
+        foreach (var g in whole)
+        {
+            var differs = g.Where(f => !Equals(local[f], payload[f])).ToList();
+            if (differs.Count == 0) continue;
+            var known = ancestor is not null && g.All(ancestor.ContainsKey);
+            var oursChanged = known && g.Any(f => !Equals(local[f], ancestor![f]));
+            var theirsChanged = known && g.Any(f => !Equals(payload[f], ancestor![f]));
+            var first = differs[0];
+            bool theirsWin;
+            if (known && !oursChanged) theirsWin = true;           // only they touched the group
+            else if (known && !theirsChanged) theirsWin = false;   // only we did
+            else if (known) { theirsWin = false; aside.Add(new SetAsideField(first, local[first], payload[first])); }
+            else if (IsEmpty(local[first])) theirsWin = true;
+            else if (IsEmpty(payload[first])) theirsWin = false;
+            else
+            {
+                theirsWin = payload[first] is string theirText && local[first] is string ourText && theirText.Length > ourText.Length;
+                aside.Add(theirsWin ? new SetAsideField(first, payload[first], local[first], true) : new SetAsideField(first, local[first], payload[first]));
+            }
+            if (theirsWin) foreach (var f in g) take[f] = payload[f];
+        }
+        return (take, aside);
+    }
+
+    /// <summary>A column holding a time stamp (CreatedAt, AddedAt, UpdatedAt, LastReadAt...).</summary>
+    internal static bool IsTimestamp(string field) => field.Length > 2 && field.EndsWith("At", StringComparison.Ordinal);
+
+    /// <summary>Which of two time stamps a merge keeps: the older for a creation time, the newer for any other. They are
+    /// compared on their date and time as written ("yyyy-MM-ddTHH:mm:ss", whatever the offset or the fraction), then on
+    /// the whole text, so every device picks the same one. An empty one loses.</summary>
+    internal static object? PickTimestamp(string field, object? ours, object? theirs)
+    {
+        if (IsEmpty(ours)) return theirs;
+        if (IsEmpty(theirs)) return ours;
+        static string Key(string s) => (s.Length > 10 && s[10] == ' ' ? s[..10] + "T" + s[11..] : s) is var k && k.Length > 19 ? k[..19] : k;
+        var a = Text(ours)!;
+        var b = Text(theirs)!;
+        var order = string.CompareOrdinal(Key(a), Key(b));
+        if (order == 0) order = string.CompareOrdinal(a, b);
+        var creation = field is "CreatedAt" or "AddedAt" or "ImportedAt";
+        return (order <= 0) == creation ? ours : theirs;
     }
 
     private static bool IsEmpty(object? v) => v is null or "" or 0L or 0.0;

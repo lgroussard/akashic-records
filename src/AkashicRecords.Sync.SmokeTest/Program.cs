@@ -552,6 +552,29 @@ await Scenario("16. Un parent supprime d'un cote, un enfant modifie de l'autre (
         "elle est reprise a la synchro suivante, une fois l'obstacle leve");
 });
 
+await Scenario("17. Fusion : dates de creation sans conflit, champs lies qui changent ensemble", async lab =>
+{
+    // Ingredients + Instructions stand for a poem's Text + RichContent: one value for the merge.
+    var tables = Lab.Tables.Select(t => t.EntityType == "Recipe" ? t with { FieldGroups = [["Ingredients", "Instructions"]] } : t).ToList();
+    var (pc, phone) = await lab.SeededPair("Houmous", "Taboule");
+    pc.UseCatalogue(tables); phone.UseCatalogue(tables);
+
+    pc.Set("Houmous", "CreatedAt", "2026-11-20T09:00:00.0000000+01:00");
+    phone.Set("Houmous", "CreatedAt", "2026-11-22T09:00:00");
+    await pc.Sync(); await phone.Sync(); await pc.Sync();
+    Check(pc.Field("Houmous", "CreatedAt") == "2026-11-20T09:00:00.0000000+01:00" && phone.Field("Houmous", "CreatedAt") == pc.Field("Houmous", "CreatedAt")
+          && phone.SetAside().Count == 0 && pc.SetAside().Count == 0,
+        "deux dates de creation differentes : la plus ancienne partout, sans carte de conflit");
+
+    pc.Set("Taboule", "Ingredients", "boulgour, persil (PC)");
+    phone.Set("Taboule", "Instructions", "hacher fin (telephone)");
+    await pc.Sync(); await phone.Sync(); await pc.Sync();
+    var mixed = pc.Field("Taboule", "Ingredients") == "boulgour, persil (PC)" && pc.Field("Taboule", "Instructions") == "hacher fin (telephone)";
+    Check(!mixed && pc.Field("Taboule", "Instructions") == "hacher fin (telephone)" && pc.Field("Taboule", "Ingredients") == phone.Field("Taboule", "Ingredients")
+          && phone.SetAside().Count(c => c.Field == "Ingredients" && c.LostValue == "boulgour, persil (PC)") == 1,
+        "deux champs lies modifies chacun d'un cote : une seule version gagne les deux, l'autre est mise de cote");
+});
+
 await Scenario("7. Usage melange (30 tirages aleatoires)", async lab =>
 {
     var bad = 0;
