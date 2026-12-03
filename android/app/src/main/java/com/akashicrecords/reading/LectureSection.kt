@@ -285,7 +285,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
         val b = withContext(Dispatchers.IO) { db.bookDao().getById(bookId) }
         if (b == null) { onClose(); return@LaunchedEffect }
         // Highlights and the resume chapter first, the epub last: setting it creates the page, which reads both.
-        val opened = withContext(Dispatchers.IO) { runCatching { Epub.open(ReadingStore.readable(context, b)) }.getOrElse { e -> error = e.message; null } }
+        val opened = withContext(Dispatchers.IO) { runCatching { Epub.open(ReadingStore.readable(context, b)) }.getOrElse { e -> error = bookOpenError(e); null } }
         highlights = withContext(Dispatchers.IO) { db.bookHighlightDao().forBook(b.Id) }
         chapter = ReadingStore.parseLocator(b.Locator).first.coerceIn(0, (opened?.chapters?.size ?: 1) - 1)
         book = b
@@ -349,7 +349,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
     Box(Modifier.fillMaxSize().background(Color(look.background))) {
         if (error != null) {
             Column(Modifier.padding(16.dp)) {
-                Text("Impossible d'ouvrir ce livre : $error", color = Palette.TextMuted)
+                Text(error!!, color = Palette.TextMuted)
                 TextButton(onClick = onClose) { Text("← Bibliothèque") }
             }
             return@Box
@@ -587,4 +587,11 @@ private fun HighlightDialog(
             }
         },
     )
+}
+
+/** What the reader says when a book does not open: plain words, never a path or an exception (those go to logcat). */
+internal fun bookOpenError(e: Throwable): String {
+    android.util.Log.w("Lecture", "book not opened", e)
+    val missing = generateSequence(e) { it.cause }.any { it is java.io.FileNotFoundException || it is java.nio.file.NoSuchFileException }
+    return if (missing) "Ce livre n'est pas sur ce téléphone." else "Ce livre n'a pas pu être ouvert : le fichier semble abîmé ou d'un format non pris en charge."
 }
