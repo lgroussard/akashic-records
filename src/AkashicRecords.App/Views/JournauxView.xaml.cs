@@ -1546,6 +1546,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         EntryTextInput.Text = _selectedEntry?.Text ?? string.Empty;
         EntryTagsInput.Text = _selectedEntry?.Tags ?? string.Empty;
         RefreshObservationButtons();
+        UpdateDeleteEntryButton();
         RenderEntryTags();
         RefreshEntryPhotos();
 
@@ -1762,9 +1763,15 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         var entry = new JournalEntry { Title = string.Empty, EntryDate = _currentPageDate };
         entry.Id = _journalEntryRepository.Add(entry);
         _selectedEntry = entry;
+        UpdateDeleteEntryButton();
         RefreshCalendarChips();
         return entry;
     }
+
+    // « Supprimer cette entrée » only where there is an entry: a day merely browsed has no row, and the
+    // button did nothing there.
+    private void UpdateDeleteEntryButton() =>
+        DeleteEntryButton.Visibility = _selectedEntry is null ? Visibility.Collapsed : Visibility.Visible;
 
     // What is typed on the journal page and not saved yet (the focused field has had no LostFocus).
     // A day with nothing typed still gets no row.
