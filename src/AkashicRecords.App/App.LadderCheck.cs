@@ -34,6 +34,7 @@ public partial class App
             ProfileSlotSession.Enter(key);
             new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
             Views.LadderView.Speed = speed;
+            Sync.ComfyUi.ShareRunningForCheck = true;
             report.AppendLine($"speed x{speed}");
 
             var view = new Views.LadderView(new ConfigService().Load());

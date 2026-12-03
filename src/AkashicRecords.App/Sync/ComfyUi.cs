@@ -880,6 +880,10 @@ public sealed class ComfyUi
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return false; }
     }
 
+    /// <summary>Headless Ladder check only: a ComfyUI already running (another Akashic's, started quiet) is used as it
+    /// is, never stopped by this process.</summary>
+    internal static bool ShareRunningForCheck { get; set; }
+
     // The ComfyUI this app started writes no log (it was started for profile work).
     private bool _quietRun;
 
@@ -891,7 +895,7 @@ public sealed class ComfyUi
         if (await UpAsync())
         {
             Adopt();
-            if (!quiet || _quietRun) return;
+            if (!quiet || _quietRun || ShareRunningForCheck) return;
             // Profile work needs a ComfyUI that keeps nothing: one this app started with a log is restarted quietly;
             // one started by hand (its log and records unknown) is not used.
             if (_process is not { HasExited: false })
