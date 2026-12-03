@@ -272,6 +272,8 @@ public partial class SettingsView : Window
 
     public void ScrollToStyleForScreenshot() => SyncBlock.BringIntoView();
 
+    public void ScrollToBinForScreenshot() => AkashicBinButton.BringIntoView();
+
     private void SyncUnpairButton_OnClick(object sender, RoutedEventArgs e) => Sync.SyncService.Instance.Unpair();
 
     private async void SyncResetButton_OnClick(object sender, RoutedEventArgs e)

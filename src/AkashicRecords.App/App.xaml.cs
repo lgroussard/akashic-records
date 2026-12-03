@@ -153,6 +153,8 @@ public partial class App : Application
             if (string.Equals(subTab, "Sync", StringComparison.OrdinalIgnoreCase)) settings.ScrollToSyncForScreenshot();
             // `Settings:Style` shows « Style de l'app » and « Thème ».
             if (string.Equals(subTab, "Style", StringComparison.OrdinalIgnoreCase)) settings.ScrollToStyleForScreenshot();
+            // `Settings:Bin` shows the « Corbeille Akashic » block.
+            if (string.Equals(subTab, "Bin", StringComparison.OrdinalIgnoreCase)) settings.ScrollToBinForScreenshot();
             var settingsSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
             settingsSettle.Tick += (_, _) =>
             {
@@ -162,6 +164,23 @@ public partial class App : Application
                 finally { Shutdown(); }
             };
             settingsSettle.Start();
+            return;
+        }
+
+        // The « Corbeille Akashic » window (top-level), with what the database holds in the bin.
+        if (section.Equals("CorbeilleAkashic", StringComparison.OrdinalIgnoreCase))
+        {
+            var bin = new Views.AkashicBinWindow { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+            bin.Show();
+            var binSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+            binSettle.Tick += (_, _) =>
+            {
+                binSettle.Stop();
+                try { CaptureElement((FrameworkElement)bin.Content, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { bin.Close(); Shutdown(); }
+            };
+            binSettle.Start();
             return;
         }
 

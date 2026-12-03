@@ -119,6 +119,8 @@ public sealed class AkashicBinWindow : Window
         Grid.SetRow(bar, 4);
         page.Children.Add(bar);
 
+        // The page carries the window's paper too (a capture of Content alone then shows it as on screen).
+        page.SetBinding(Panel.BackgroundProperty, new System.Windows.Data.Binding(nameof(Background)) { Source = this });
         Content = page;
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { Close(); e.Handled = true; } };
         Loaded += (_, _) => Reload();
