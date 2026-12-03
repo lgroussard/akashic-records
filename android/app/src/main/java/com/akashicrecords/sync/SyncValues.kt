@@ -139,7 +139,28 @@ internal object SyncValues {
             }
             if (theirsWin) for (f in g) take[f] = payload[f]
         }
+        keepEditOutOfBin(local, payload, ancestor, take)
         return Merge(take, aside)
+    }
+
+    /** The column that puts a row in the Akashic bin (« Corbeille Akashic »): the time it was deleted, null while it
+     * is in use. Same name in the desktop engine (SyncEngine.BinColumn). */
+    const val BIN_COLUMN = "DeletedAt"
+
+    /**
+     * An edit beats the bin, as an edit beats a delete: when one side put the row in the bin and the other changed
+     * something else in it since the version both started from, the row stays out of the bin (with both sides'
+     * changes). Without the common version nothing is decided here (the timestamp rule applies). Same as the desktop.
+     */
+    private fun keepEditOutOfBin(local: Map<String, Any?>, payload: Map<String, Any?>, ancestor: Map<String, Any?>?, take: SortedMap<String, Any?>) {
+        if (ancestor == null || !ancestor.containsKey(BIN_COLUMN) || !isEmpty(ancestor[BIN_COLUMN])) return
+        if (!local.containsKey(BIN_COLUMN) || !payload.containsKey(BIN_COLUMN)) return
+        val oursBinned = !isEmpty(local[BIN_COLUMN])
+        val theirsBinned = !isEmpty(payload[BIN_COLUMN])
+        if (oursBinned == theirsBinned) return
+        fun edited(side: Map<String, Any?>) = side.any { (k, v) -> k != BIN_COLUMN && ancestor.containsKey(k) && ancestor[k] != v }
+        if (oursBinned && edited(payload)) take[BIN_COLUMN] = null // they edited it: out of our bin
+        else if (theirsBinned && edited(local)) take.remove(BIN_COLUMN) // we edited it: their bin is not taken
     }
 
     /** A column holding a time stamp (CreatedAt, AddedAt, UpdatedAt, LastReadAt...). */
