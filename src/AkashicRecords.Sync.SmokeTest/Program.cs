@@ -1265,5 +1265,82 @@ await Scenario("22. Meme seconde, deux choses differentes : jamais fusionnees", 
     Check(pc.Get("Veloute de potimarron") is not null && phone.Get("Gaspacho") is not null, "chacun a recu la recette de l'autre");
 });
 
+await Scenario("23. Albums : ranger, ressortir, supprimer avec ses photos (corbeille)", async lab =>
+{
+    // SchemaInitializer / Room v15: PhotoAlbum.HiddenAt (« Ranger l'album ») and PhotoAlbum.DeletedAt (the bin). The PC's
+    // writes are those of PhotoAlbumRepository.SetHidden / AkashicBin.Put / Restore, the phone's those of its PhotoAlbums.kt
+    // and data/AkashicBin.kt; an app from before v15 has neither column.
+    var tables = Lab.Tables.Where(t => t.EntityType is "Recipe" or "JournalEntry")
+        .Concat(AkashicCatalog.Tables.Where(t => t.EntityType is "PhotoAlbum" or "Photo"))
+        .Append(FileSync.IndexTable).ToList();
+    const string photo = "CREATE TABLE Photo (Id INTEGER PRIMARY KEY AUTOINCREMENT, ImagePath TEXT NOT NULL, Title TEXT NOT NULL DEFAULT '', Description TEXT NOT NULL DEFAULT '', " +
+                         "TakenDate TEXT, Tags TEXT NOT NULL DEFAULT '', IsFavorite INTEGER NOT NULL DEFAULT 0, AlbumId INTEGER, ImportedAt TEXT NOT NULL, VersionOfId INTEGER, DeletedAt TEXT);";
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    var old = await lab.Device("ancien");
+    pc.Sql("DROP TABLE Photo; CREATE TABLE PhotoAlbum (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL, DeletedAt TEXT, HiddenAt TEXT);" +
+           photo.Replace("AlbumId INTEGER", "AlbumId INTEGER REFERENCES PhotoAlbum(Id) ON DELETE SET NULL"));
+    phone.Sql("DROP TABLE Photo; CREATE TABLE PhotoAlbum (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL, DeletedAt TEXT, HiddenAt TEXT);" + photo);
+    old.Sql("DROP TABLE Photo; CREATE TABLE PhotoAlbum (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL);" + photo);
+    foreach (var d in new[] { pc, phone, old }) d.UseCatalogue(tables);
+
+    pc.Sql("INSERT INTO PhotoAlbum (Name, CreatedAt) VALUES ('Atelier', '2026-12-03T09:00:00'), ('Vacances', '2026-12-03T09:00:01');" +
+           @"INSERT INTO Photo (ImagePath, Title, AlbumId, ImportedAt) VALUES ('media\archive\a1.jpg', 'a1', 1, '2026-12-03T09:10:00'), ('media\archive\a2.jpg', 'a2', 1, '2026-12-03T09:10:01'), ('media\archive\v1.jpg', 'v1', 2, '2026-12-03T09:10:02')");
+    await pc.Sync(); await phone.Sync(); await old.Sync();
+    Check(phone.Long("SELECT COUNT(*) FROM PhotoAlbum") == 2 && phone.Long("SELECT COUNT(*) FROM Photo") == 3, "(depart : les 2 albums et leurs 3 photos sont sur le telephone)");
+
+    // ---- Put away on the PC: put away on the phone; the old app gets the album as before.
+    pc.Sql("UPDATE PhotoAlbum SET HiddenAt = '2026-12-03T10:00:00' WHERE Name = 'Atelier'");
+    await pc.Sync(); await phone.Sync(); await old.Sync();
+    Check(phone.Text("SELECT HiddenAt FROM PhotoAlbum WHERE Name = 'Atelier'") == "2026-12-03T10:00:00" && phone.Text("SELECT HiddenAt FROM PhotoAlbum WHERE Name = 'Vacances'") is null,
+        "range sur le PC -> range sur le telephone (seul cet album)");
+    Check(phone.Long("SELECT COUNT(*) FROM Photo p JOIN PhotoAlbum a ON a.Id = p.AlbumId WHERE a.Name = 'Atelier'") == 2, "ses photos restent dans l'album");
+    Check(old.Long("SELECT COUNT(*) FROM PhotoAlbum") == 2 && old.Long("SELECT COUNT(*) FROM sync_failed") == 0, "une app d'avant la colonne recoit l'album sans erreur");
+
+    // ---- « Ressortir » on the phone: back in view on the PC. Put away again on the phone, edited by the old app meanwhile: stays put away.
+    phone.Sql("UPDATE PhotoAlbum SET HiddenAt = NULL WHERE Name = 'Atelier'");
+    await phone.Sync(); await pc.Sync();
+    Check(pc.Text("SELECT HiddenAt FROM PhotoAlbum WHERE Name = 'Atelier'") is null, "ressorti sur le telephone -> de retour sur le PC");
+    phone.Sql("UPDATE PhotoAlbum SET HiddenAt = '2026-12-03T10:30:00' WHERE Name = 'Atelier'");
+    await phone.Sync(); await pc.Sync(); await old.Sync();
+    old.Sql("UPDATE PhotoAlbum SET Name = 'Atelier 2026' WHERE Name = 'Atelier'");
+    await old.Sync(); await pc.Sync(); await phone.Sync();
+    Check(pc.Text("SELECT HiddenAt FROM PhotoAlbum WHERE Name = 'Atelier 2026'") == "2026-12-03T10:30:00" && phone.Text("SELECT HiddenAt FROM PhotoAlbum WHERE Name = 'Atelier 2026'") == "2026-12-03T10:30:00",
+        "renomme par l'ancienne app : le nom passe, l'album reste range (la colonne qu'elle ignore n'est pas effacee)");
+
+    // ---- Deleted on the phone (album and its photos, one stamp): in the PC's bin, files and rows still there.
+    phone.Sql("UPDATE Photo SET DeletedAt = '2026-12-03T11:00:00' WHERE AlbumId = (SELECT Id FROM PhotoAlbum WHERE Name = 'Atelier 2026') AND DeletedAt IS NULL;" +
+              "UPDATE PhotoAlbum SET DeletedAt = '2026-12-03T11:00:00' WHERE Name = 'Atelier 2026'");
+    var r = await phone.Sync();
+    Check(r.PushedDeletes == 0 && r.Pushed == 3, $"supprimer l'album envoie 3 modifications (l'album, ses 2 photos), aucune suppression [{r}]");
+    await pc.Sync();
+    Check(pc.Text("SELECT DeletedAt FROM PhotoAlbum WHERE Name = 'Atelier 2026'") == "2026-12-03T11:00:00"
+          && pc.Long("SELECT COUNT(*) FROM Photo WHERE DeletedAt = '2026-12-03T11:00:00' AND AlbumId = (SELECT Id FROM PhotoAlbum WHERE Name = 'Atelier 2026')") == 2
+          && pc.Long("SELECT COUNT(*) FROM Photo WHERE DeletedAt IS NULL") == 1,
+        "supprime sur le telephone -> l'album et ses 2 photos dans la corbeille du PC, l'autre album intact");
+
+    // ---- Restored on the PC (AkashicBin.Restore: the album, then the photos of its stamp): back on the phone.
+    pc.Sql("UPDATE Photo SET DeletedAt = NULL WHERE AlbumId = (SELECT Id FROM PhotoAlbum WHERE Name = 'Atelier 2026') AND DeletedAt = (SELECT DeletedAt FROM PhotoAlbum WHERE Name = 'Atelier 2026');" +
+           "UPDATE PhotoAlbum SET DeletedAt = NULL WHERE Name = 'Atelier 2026'");
+    await pc.Sync(); await phone.Sync();
+    Check(phone.Text("SELECT DeletedAt FROM PhotoAlbum WHERE Name = 'Atelier 2026'") is null && phone.Long("SELECT COUNT(*) FROM Photo WHERE DeletedAt IS NULL") == 3,
+        "restaure sur le PC -> l'album et ses photos de retour sur le telephone");
+
+    // ---- Deleted on the PC, removed for good on the phone (purge: the photos, then the album): gone everywhere.
+    pc.Sql("UPDATE Photo SET DeletedAt = '2026-12-03T12:00:00' WHERE AlbumId = (SELECT Id FROM PhotoAlbum WHERE Name = 'Vacances');" +
+           "UPDATE PhotoAlbum SET DeletedAt = '2026-12-03T12:00:00' WHERE Name = 'Vacances'");
+    await pc.Sync(); await phone.Sync();
+    Check(phone.Text("SELECT DeletedAt FROM PhotoAlbum WHERE Name = 'Vacances'") == "2026-12-03T12:00:00" && phone.Long("SELECT COUNT(*) FROM Photo WHERE DeletedAt IS NOT NULL") == 1,
+        "supprime sur le PC -> dans la corbeille du telephone, avec sa photo");
+    phone.Sql("DELETE FROM Photo WHERE AlbumId = (SELECT Id FROM PhotoAlbum WHERE Name = 'Vacances') AND DeletedAt IS NOT NULL; DELETE FROM PhotoAlbum WHERE Name = 'Vacances'");
+    r = await phone.Sync();
+    await pc.Sync(); await old.Sync();
+    Check(r.PushedDeletes == 2 && pc.Long("SELECT COUNT(*) FROM PhotoAlbum WHERE Name = 'Vacances'") == 0 && pc.Long("SELECT COUNT(*) FROM Photo WHERE Title = 'v1'") == 0
+          && old.Long("SELECT COUNT(*) FROM PhotoAlbum WHERE Name = 'Vacances'") == 0, $"retire pour de bon : parti de partout, avec sa photo [{r}]");
+    var quiet = new[] { await pc.Sync(), await phone.Sync(), await old.Sync(), await pc.Sync() };
+    Check(quiet.All(x => x.NothingToDo) && pc.Long("SELECT COUNT(*) FROM sync_failed") + phone.Long("SELECT COUNT(*) FROM sync_failed") + old.Long("SELECT COUNT(*) FROM sync_failed") == 0,
+        "plus rien a echanger, aucune ligne refusee");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

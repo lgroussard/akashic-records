@@ -31,7 +31,8 @@ public sealed partial class HubStore
         return cmd.ExecuteScalar() is long rev ? rev : 0;
     }
 
-    /// <summary>The id of a live entity whose text field has this value (e.g. the PhotoAlbum named "Agrandies"); null if none.</summary>
+    /// <summary>The id of a live entity whose text field has this value (e.g. the PhotoAlbum named "Agrandies"); null if none.
+    /// One in the Akashic bin (DeletedAt set) is not live: a binned « Agrandies » album is not filled again.</summary>
     public string? FindLive(string entityType, string field, string value)
     {
         using var c = Open();
@@ -39,7 +40,7 @@ public sealed partial class HubStore
         cmd.CommandText = $"""
             SELECT entity_id FROM entities
             WHERE entity_type = $t AND deleted = 0 AND payload IS NOT NULL AND json_valid(payload)
-              AND json_extract(payload, '$.{field}') = $v
+              AND json_extract(payload, '$.{field}') = $v AND COALESCE(json_extract(payload, '$.DeletedAt'), '') = ''
             ORDER BY updated_at LIMIT 1
             """;
         cmd.Parameters.AddWithValue("$t", entityType);

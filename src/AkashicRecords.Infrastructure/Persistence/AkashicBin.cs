@@ -46,6 +46,8 @@ public sealed class AkashicBin
         new("Artwork", "Œuvre", "Title", "''"),
         new("WatchlistItem", "À voir", "Title", "''"),
         new("Photo", "Photo", "CASE WHEN trim(Title) <> '' THEN Title ELSE ImagePath END", "COALESCE(substr(TakenDate, 1, 10), substr(ImportedAt, 1, 10), '')"),
+        // Since v15: an album goes to the bin with its photos (the same stamp); the bin lists it as one item.
+        new("PhotoAlbum", "Album photo", "Name", "(SELECT COUNT(*) FROM Photo p WHERE p.AlbumId = PhotoAlbum.Id AND p.DeletedAt = PhotoAlbum.DeletedAt) || ' photo(s)'"),
         new("RefImage", "Image de référence", "CASE WHEN trim(Title) <> '' THEN Title ELSE ImagePath END", "Author"),
         new("PersonalProject", "Projet", "Title", "substr(Description, 1, 120)"),
         new("ProjectTask", "Tâche", "Text", "COALESCE((SELECT 'Projet « ' || p.Title || ' »' FROM PersonalProject p WHERE p.Id = ProjectId), '')"),
@@ -54,6 +56,12 @@ public sealed class AkashicBin
     ];
 
     public static IEnumerable<string> Tables => Kinds.Select(k => k.Table);
+
+    /// <summary>The rows of a kind the bin shows on their own: a photo that went with its album (same stamp, album
+    /// still in the bin) is shown, restored and removed with the album. Same filter on the phone.</summary>
+    private static string Shown(string table) => table == "Photo"
+        ? " AND NOT EXISTS (SELECT 1 FROM PhotoAlbum a WHERE a.Id = Photo.AlbumId AND a.DeletedAt = Photo.DeletedAt)"
+        : "";
 
     public static BinKind KindOf(string table) => Kinds.FirstOrDefault(k => k.Table == table)
         ?? throw new ArgumentException($"« {table} » ne va pas dans la corbeille Akashic.", nameof(table));
@@ -71,8 +79,14 @@ public sealed class AkashicBin
     {
         KindOf(table);
         using var c = _factory.CreateOpenConnection();
-        Exec(c, null, $"UPDATE \"{table}\" SET DeletedAt = $at WHERE Id = $id AND DeletedAt IS NULL",
-            ("$at", Stamp(now ?? DateTime.Now)), ("$id", id));
+        using var tx = c.BeginTransaction();
+        var at = Stamp(now ?? DateTime.Now);
+        // An album takes its photos along, with the same stamp: restoring it brings back those, not the ones deleted before.
+        if (table == "PhotoAlbum")
+            Exec(c, tx, "UPDATE Photo SET DeletedAt = $at WHERE AlbumId = $id AND DeletedAt IS NULL AND EXISTS (SELECT 1 FROM PhotoAlbum WHERE Id = $id AND DeletedAt IS NULL)",
+                ("$at", at), ("$id", id));
+        Exec(c, tx, $"UPDATE \"{table}\" SET DeletedAt = $at WHERE Id = $id AND DeletedAt IS NULL", ("$at", at), ("$id", id));
+        tx.Commit();
     }
 
     /// <summary>
@@ -91,6 +105,12 @@ public sealed class AkashicBin
                 WHERE b.Id = $id AND o.Id <> b.Id AND o.DeletedAt IS NULL AND substr(o.EntryDate, 1, 10) = substr(b.EntryDate, 1, 10)
                 """, ("$id", id)) is not null)
             return "Une autre entrée existe déjà pour ce jour-là dans le journal. Supprime-la d'abord (elle ira dans la corbeille), puis restaure celle-ci.";
+        // An album: the photos that went with it (same stamp) come back too. A photo: its album too when that is in
+        // the bin (or the photo would stay out of sight).
+        if (table == "PhotoAlbum")
+            Exec(c, tx, "UPDATE Photo SET DeletedAt = NULL WHERE AlbumId = $id AND DeletedAt = (SELECT DeletedAt FROM PhotoAlbum WHERE Id = $id)", ("$id", id));
+        if (table == "Photo")
+            Exec(c, tx, "UPDATE PhotoAlbum SET DeletedAt = NULL WHERE Id = (SELECT AlbumId FROM Photo WHERE Id = $id)", ("$id", id));
         Exec(c, tx, $"UPDATE \"{table}\" SET DeletedAt = NULL WHERE Id = $id", ("$id", id));
         if (table == "ProjectTask")
             Exec(c, tx, "UPDATE PersonalProject SET DeletedAt = NULL WHERE Id = (SELECT ProjectId FROM ProjectTask WHERE Id = $id)", ("$id", id));
@@ -109,7 +129,7 @@ public sealed class AkashicBin
         {
             if (!HasBinColumn(c, k.Table)) continue;
             using var cmd = Command(c, null,
-                $"SELECT Id, DeletedAt, COALESCE({k.TitleSql}, ''), COALESCE({k.DetailSql}, '') FROM \"{k.Table}\" WHERE DeletedAt IS NOT NULL");
+                $"SELECT Id, DeletedAt, COALESCE({k.TitleSql}, ''), COALESCE({k.DetailSql}, '') FROM \"{k.Table}\" WHERE DeletedAt IS NOT NULL{Shown(k.Table)}");
             using var r = cmd.ExecuteReader();
             while (r.Read())
                 list.Add(new BinEntry(k.Table, r.GetInt32(0), k.Kind, LongDay(Clean(r.GetString(2))), Clean(r.GetString(3)), ParseStamp(r.GetString(1))));
@@ -128,7 +148,7 @@ public sealed class AkashicBin
         using var c = _factory.CreateOpenConnection();
         var n = 0;
         foreach (var k in Kinds)
-            if (HasBinColumn(c, k.Table) && Scalar(c, null, $"SELECT COUNT(*) FROM \"{k.Table}\" WHERE DeletedAt IS NOT NULL") is long count)
+            if (HasBinColumn(c, k.Table) && Scalar(c, null, $"SELECT COUNT(*) FROM \"{k.Table}\" WHERE DeletedAt IS NOT NULL{Shown(k.Table)}") is long count)
                 n += (int)count;
         return n;
     }
@@ -171,6 +191,14 @@ public sealed class AkashicBin
     {
         KindOf(table);
         var files = new List<string>();
+        // An album: first the photos that went to the bin with it (each removed as a photo is, files included).
+        if (table == "PhotoAlbum")
+        {
+            List<string> withIt;
+            using (var c = _factory.CreateOpenConnection())
+                withIt = Strings(c, null, "SELECT CAST(p.Id AS TEXT) FROM Photo p, PhotoAlbum a WHERE a.Id = $id AND a.DeletedAt IS NOT NULL AND p.AlbumId = a.Id AND p.DeletedAt = a.DeletedAt", ("$id", id));
+            foreach (var photo in withIt) Purge("Photo", int.Parse(photo, CultureInfo.InvariantCulture));
+        }
         using (var c = _factory.CreateOpenConnection())
         {
             using var tx = c.BeginTransaction();
@@ -229,6 +257,10 @@ public sealed class AkashicBin
                     Run("UPDATE Photo SET VersionOfId = NULL WHERE VersionOfId = $id");
                     Observations("Photo");
                     LinksTo("Photo");
+                    break;
+                case "PhotoAlbum":
+                    // Photos still in use (moved in after, or restored on their own) stay, without an album.
+                    Run("UPDATE Photo SET AlbumId = NULL WHERE AlbumId = $id");
                     break;
                 case "RefImage":
                     FilesOf("SELECT ImagePath FROM RefImage WHERE Id = $id");

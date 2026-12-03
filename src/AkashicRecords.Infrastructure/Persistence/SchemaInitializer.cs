@@ -478,6 +478,9 @@ public sealed class SchemaInitializer
         // 30 days (AkashicBin); NULL = in use. Every normal read leaves such rows out.
         foreach (var table in AkashicBin.Tables)
             AddColumnIfMissing(connection, $"\"{table}\"", AkashicBin.Column, "TEXT");
+        // Room v15 (phone): « Ranger l'album ». When an album was put away (out of the list and of « Tout », kept);
+        // NULL = in view. (Its `DeletedAt` comes with the loop above: albums go to the bin since v15 too.)
+        AddColumnIfMissing(connection, "PhotoAlbum", "HiddenAt", "TEXT");
 
         // Budget amounts written by a French Windows carry a comma ("-45,90"): rewritten with a point, the
         // one form MoneyText writes. Harmless to run again (no row matches once done).
