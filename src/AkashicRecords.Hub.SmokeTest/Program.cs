@@ -483,6 +483,12 @@ await Scenario("11. Blobs : depot et lecture par empreinte", async hub =>
         "contenu qui ne correspond pas a l'empreinte annoncee : refuse, rien n'est stocke");
 
     Check((await pc.Http.GetAsync("/media/" + new string('b', 64))).StatusCode == HttpStatusCode.NotFound, "empreinte inconnue -> 404");
+    // Which contents the hub lacks, in one question (a device stops asking for them, another sends them again).
+    var askMissing = await pc.Http.PostAsJsonAsync("/media/missing", new { hashes = new[] { hash, new string('b', 64), "pas-une-empreinte" } });
+    var lacks = (await askMissing.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("missing").EnumerateArray().Select(e => e.GetString()).ToList();
+    Check(askMissing.IsSuccessStatusCode && lacks.SequenceEqual([new string('b', 64)]), $"POST /media/missing : seul le contenu absent est cite [{string.Join(",", lacks)}]");
+    Check((await hub.Anonymous().PostAsJsonAsync("/media/missing", new { hashes = new[] { hash } })).StatusCode == HttpStatusCode.Unauthorized,
+        "POST /media/missing sans jeton -> 401");
     Check((await pc.Http.GetAsync("/media/..%2Fhub.db")).StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound,
         "empreinte mal formee (tentative de sortir du dossier) -> refusee");
 

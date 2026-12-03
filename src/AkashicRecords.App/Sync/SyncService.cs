@@ -204,6 +204,7 @@ public sealed class SyncService
             case "stopped": LastError = "Le serveur est en retard sur cet appareil."; break;
             case "pending": PendingChanges = 3; break;
             case "files": LastFiles = new FileSyncReport { ToSend = 12, ToSendMusic = 12 }; break;
+            case "missing": LastFiles = new FileSyncReport { MissingOnHub = 3 }; break;
             case "held": PushHold = (12, 5); break;
             case "toread": ToRead = 2; break;
             case "yesterday": LastSuccess = DateTime.Today.AddDays(-1).AddHours(14).AddMinutes(3); break;
@@ -246,7 +247,9 @@ public sealed class SyncService
             if (LastReport is { Waiting: > 0 } w)
                 what += w.Waiting == 1 ? " ; 1 élément attend un autre élément (il suivra avec lui)" : $" ; {w.Waiting} éléments attendent un autre élément (ils suivront avec lui)";
             var note = ToRead == 0 ? "" : $" {ToRead} point(s) à relire ci-dessous.";
-            return $"{head} Dernière synchro {SyncNotices.Relative(LastSuccess.Value, DateTime.Now)} ({LastSuccess:HH:mm}) : {what}.{note}";
+            // Files listed but missing on the hub: said once, plainly, never as a count « à recevoir » that cannot move.
+            var missing = LastFiles?.MissingLine is { } m ? " " + m : "";
+            return $"{head} Dernière synchro {SyncNotices.Relative(LastSuccess.Value, DateTime.Now)} ({LastSuccess:HH:mm}) : {what}.{note}{missing}";
         }
     }
 

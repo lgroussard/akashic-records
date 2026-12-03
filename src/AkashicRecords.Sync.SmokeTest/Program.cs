@@ -581,7 +581,7 @@ await Scenario("17. Fusion : dates de creation sans conflit, champs lies qui cha
     await pc.Sync(); await phone.Sync(); await pc.Sync();
     var mixed = pc.Field("Taboule", "Ingredients") == "boulgour, persil (PC)" && pc.Field("Taboule", "Instructions") == "hacher fin (telephone)";
     Check(!mixed && pc.Field("Taboule", "Instructions") == "hacher fin (telephone)" && pc.Field("Taboule", "Ingredients") == phone.Field("Taboule", "Ingredients")
-          && phone.SetAside().Count(c => c.Field == "Ingredients" && c.LostValue == "boulgour, persil (PC)") == 1,
+          && phone.SetAside().Count(c => c.Field == "Ingredients" && SyncNotices.Shown(c.LostValue) == "boulgour, persil (PC)") == 1,
         "deux champs lies modifies chacun d'un cote : une seule version gagne les deux, l'autre est mise de cote");
 });
 
@@ -622,6 +622,66 @@ await Scenario("19. Fichiers : le meme chemin ecrit avec une autre casse n'est l
     await pc.Sync(); await phone.Sync();
     Check(pc.Long("SELECT COUNT(*) FROM sync_file") == 1 && phone.Long("SELECT COUNT(*) FROM sync_file") == 1,
         "une seule entree d'index pour les deux ecritures du chemin");
+});
+
+await Scenario("19b. Fichiers listes mais absents du hub : ni « a recevoir » ni redemandes, renvoyes par qui les a", async lab =>
+{
+    static string Sha(byte[] b) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(b)).ToLowerInvariant();
+    byte[] a = [1, 1, 1], b = [2, 2, 2], ghost = [3, 3, 3, 3];
+    var pc = await lab.Device("pc");
+    pc.AddPhoto("media/photo/a.jpg", a, "A");
+    pc.AddPhoto("media/photo/b.jpg", b, "B");
+    // A row listed by a device that never sent its content.
+    pc.AddPhotoRow("media/photo/fantome.jpg", "Fantome");
+    pc.Sql($"INSERT INTO sync_file(Path, Hash, Size) VALUES ('media/photo/fantome.jpg', '{Sha(ghost)}', 4)");
+    await pc.Sync();
+    lab.LoseBlob(Sha(b)); // and one the server lost
+
+    var phone = await lab.Device("phone");
+    await phone.Sync();
+    Check(phone.LastFiles is { Downloaded: 1, MissingOnHub: 2, ToFetch: 0, Missing: 0 } && phone.FileBytes("media/photo/a.jpg") is not null,
+        $"le telephone recoit ce que le hub a ; 2 fichiers manquent sur le serveur, rien « a recevoir » [{phone.LastFiles}]");
+    Check(phone.LastFiles.MissingLine == "2 fichiers manquent sur le serveur : ils reviendront si un autre appareil les a encore.", "les reglages le disent simplement");
+
+    await phone.Sync();
+    Check(phone.LastFiles is { Missing: 0, MissingOnHub: 2, ToFetch: 0 }, "pas redemandes a la synchro suivante (le hub a dit qu'il ne les a pas)");
+    Check(FileSync.MissingOnHubCount(phone.DbPath) == 2, "le compte se relit entre deux lancements");
+
+    // The PC, which has b, checks once a day what the hub still holds, and sends it again.
+    await pc.Sync();
+    Check(pc.LastFiles.Resent == 0 && !lab.HubHas(Sha(b)), "le PC ne verifie qu'une fois par jour");
+    pc.FilesClock = DateTime.UtcNow.AddHours(25);
+    await pc.Sync();
+    Check(pc.LastFiles is { Resent: 1, Uploaded: 1 } && lab.HubHas(Sha(b)), $"le lendemain, le PC renvoie le fichier perdu par le serveur [{pc.LastFiles}]");
+    await phone.Sync();
+    Check(phone.FileBytes("media/photo/b.jpg") is { } got && got.SequenceEqual(b) && phone.LastFiles.MissingOnHub == 1,
+        $"le telephone le recoit des qu'il est revenu ; il n'en manque plus qu'un [{phone.LastFiles}]");
+
+    // A hub too old to say what it lacks: each missing file asked for once a day only.
+    var tablet = await lab.Device("tablette");
+    tablet.OldHub = true;
+    await tablet.Sync();
+    Check(tablet.LastFiles is { Missing: 1, MissingOnHub: 1, ToFetch: 0 }, $"ancien hub : demande une fois, puis note manquant [{tablet.LastFiles}]");
+
+    await tablet.Sync();
+    Check(tablet.LastFiles is { Missing: 0, MissingOnHub: 1 }, "ancien hub : pas redemande avant un jour");
+    tablet.FilesClock = DateTime.UtcNow.AddHours(25);
+    await tablet.Sync();
+    Check(tablet.LastFiles is { Missing: 1, MissingOnHub: 1 }, "ancien hub : redemande le lendemain");
+
+    // The listing changes (another content under that path): asked for at once.
+    pc.AddPhoto("media/photo/fantome.jpg", ghost, "Fantome vrai"); // its content finally reaches the hub (same listing)
+    await pc.Sync();
+    tablet.FilesClock = null;
+    await tablet.Sync();
+    Check(tablet.LastFiles.MissingOnHub == 1, "meme liste, meme contenu, ancien hub : on attend encore le lendemain");
+    await phone.Sync();
+    Check(phone.FileBytes("media/photo/fantome.jpg") is not null && phone.LastFiles.MissingOnHub == 0 && FileSync.MissingOnHubCount(phone.DbPath) == 0,
+        $"hub recent : le fichier envoye apres coup arrive tout de suite [{phone.LastFiles}]");
+    pc.Sql($"UPDATE sync_file SET Hash = '{Sha(a)}' WHERE Path = 'media/photo/fantome.jpg'");
+    await pc.Sync();
+    await tablet.Sync();
+    Check(tablet.FileBytes("media/photo/fantome.jpg") is { } changed && changed.SequenceEqual(a), "ancien hub : une liste qui change est redemandee tout de suite");
 });
 
 await Scenario("20. Versions de photos : une version gardee a part, deplacee d'album, l'original supprime", async lab =>
@@ -1093,6 +1153,103 @@ await Scenario("21. Avis de synchro : les deux appareils savent (conflit, elemen
     var said = SyncNotices.Describe(phone.DbPath, failure);
     Check(said == "Tâche de projet « Appeler le menuisier » : le changement venu d'un autre appareil n'a pas pu être appliqué ici, car l'élément auquel il se rattache (projet personnel) a été supprimé ici.",
         $"ligne refusee en mots simples [{said}]");
+});
+
+await Scenario("21b. Avis de conflit sur un poeme : « Utiliser celle-ci » rend le texte ET sa mise en forme", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    SyncTable[] tables = [.. Lab.Tables, .. AkashicCatalog.Tables.Where(t => t.EntityType is "Recueil" or "Poem"), new("SyncNotice", "SyncNotice")];
+    foreach (var d in new[] { pc, phone })
+    {
+        d.Sql(SyncNotices.CreateSql);
+        d.Sql("CREATE TABLE Recueil (Id INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT NOT NULL, CreatedAt TEXT NOT NULL, Summary TEXT NOT NULL DEFAULT '')");
+        d.Sql("""
+            CREATE TABLE Poem (Id INTEGER PRIMARY KEY AUTOINCREMENT, RecueilId INTEGER REFERENCES Recueil(Id) ON DELETE SET NULL,
+                Title TEXT NOT NULL, Text TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL, RichContent TEXT NOT NULL DEFAULT '')
+            """);
+        d.UseCatalogue(tables);
+    }
+    async Task SyncAndPublish(Device d)
+    {
+        var r = await d.Sync();
+        if (SyncNotices.Publish(d.DbPath, d.Name, r.Revived) > 0) await d.Sync();
+    }
+    string? Poem(Device d, string column) => d.Text($"SELECT {column} FROM Poem WHERE Title = 'Vent'");
+    pc.Sql("INSERT INTO Poem (Title, Text, CreatedAt, RichContent) VALUES ('Vent', 'Le vent', '2026-12-01T10:00:00', '<FlowDocument>Le vent</FlowDocument>')");
+    await pc.Sync(); await phone.Sync();
+    Check(Poem(phone, "RichContent") == "<FlowDocument>Le vent</FlowDocument>", "le poeme et sa mise en forme arrivent sur le telephone");
+
+    pc.Sql("UPDATE Poem SET Text = 'Le vent du PC', RichContent = '<FlowDocument><Bold>Le vent du PC</Bold></FlowDocument>'");
+    phone.Sql("UPDATE Poem SET Text = 'Le vent du telephone', RichContent = '<FlowDocument><Italic>Le vent du telephone</Italic></FlowDocument>'");
+    await pc.Sync();
+    await SyncAndPublish(phone);
+    await pc.Sync();
+    var n = SyncNotices.List(pc.DbPath).SingleOrDefault();
+    Check(n is { Kind: SyncNotices.GroupKind, Field: "Text" } && SyncNotices.Shown(n.KeptValue) == "Le vent du telephone" && SyncNotices.Shown(n.LostValue) == "Le vent du PC",
+        $"un seul avis pour le poeme : les cartes montrent les deux textes en clair [{n?.Kind} {n?.Field}]");
+    Check(n is not null && SyncNotices.CanUse(n) && SyncNotices.Use(pc.DbPath, n, pc.Name), "« Utiliser celle-ci » sur le PC");
+    Check(Poem(pc, "Text") == "Le vent du PC" && Poem(pc, "RichContent") == "<FlowDocument><Bold>Le vent du PC</Bold></FlowDocument>",
+        "la version choisie revient avec son gras (texte et mise en forme)");
+    await pc.Sync(); await phone.Sync();
+    Check(Poem(phone, "Text") == "Le vent du PC" && Poem(phone, "RichContent") == "<FlowDocument><Bold>Le vent du PC</Bold></FlowDocument>",
+        "et arrive ainsi sur le telephone");
+    var back = SyncNotices.List(phone.DbPath).Single();
+    Check(SyncNotices.Shown(back.KeptValue) == "Le vent du PC" && SyncNotices.CanUse(back) && SyncNotices.Use(phone.DbPath, back, phone.Name)
+          && Poem(phone, "RichContent") == "<FlowDocument><Italic>Le vent du telephone</Italic></FlowDocument>",
+        "l'avis inverse permet de revenir a l'autre version, italique comprise");
+
+    // A notice written by an older version: only the plain text. Same as before: the text comes back, the formatting is emptied.
+    var syncId = pc.Text("SELECT sync_id FROM sync_map WHERE entity_type = 'Poem'");
+    pc.Sql($"INSERT INTO SyncNotice(Kind, EntityType, EntitySyncId, Label, Field, KeptValue, LostValue, KeptDevice, LostDevice, CreatedAt) VALUES ('conflict', 'Poem', '{syncId}', 'Vent', 'Text', 'x', 'Ancien texte', 'a', 'b', '2026-12-01 10:00:00')");
+    var old = SyncNotices.List(pc.DbPath).Single(x => x.Kind == "conflict");
+    Check(SyncNotices.Shown(old.LostValue) == "Ancien texte" && SyncNotices.CanUse(old) && SyncNotices.Use(pc.DbPath, old, pc.Name)
+          && Poem(pc, "Text") == "Ancien texte" && Poem(pc, "RichContent") == "",
+        "un ancien avis (texte seul) marche comme avant");
+    Check(SyncNotices.Unpack("pas de groupe", ["Text", "RichContent"]) is null && SyncNotices.Shown("texte\n{pas un groupe}") == "texte\n{pas un groupe}",
+        "un texte ordinaire n'est jamais pris pour un groupe");
+});
+
+await Scenario("21c. Meme champ modifie sur deux appareils : la modification la plus recente gagne", async lab =>
+{
+    var (pc, phone) = await lab.SeededPair("Houmous", "Taboule", "Falafels");
+    SyncTable[] withNotices = [.. Lab.Tables, new("SyncNotice", "SyncNotice")];
+    foreach (var d in new[] { pc, phone }) { d.Sql(SyncNotices.CreateSql); d.UseCatalogue(withNotices); }
+    async Task SyncAndPublish(Device d)
+    {
+        var r = await d.Sync();
+        if (SyncNotices.Publish(d.DbPath, d.Name, r.Revived) > 0) await d.Sync();
+    }
+    var t0 = new DateTime(2026, 12, 3, 9, 0, 0, DateTimeKind.Utc);
+
+    // The phone edits first, offline (its 30 s count dates the edit); the PC edits later and syncs first.
+    phone.Clock = t0; phone.Edit("Houmous", notes: "cumin (telephone, 10:00)"); phone.Stamp();
+    pc.Clock = t0.AddMinutes(5); pc.Edit("Houmous", notes: "citron (PC, 10:05)"); await pc.Sync();
+    phone.Clock = t0.AddMinutes(30);
+    await SyncAndPublish(phone); await pc.Sync();
+    Check(phone.Get("Houmous")?.Notes == "citron (PC, 10:05)" && pc.Get("Houmous")?.Notes == "citron (PC, 10:05)",
+        "le telephone synchronise en dernier mais sa modification est plus ancienne : celle du PC reste partout");
+    var n = SyncNotices.List(pc.DbPath).SingleOrDefault(x => x.Kind == "conflict");
+    Check(n is { KeptValue: "citron (PC, 10:05)", LostValue: "cumin (telephone, 10:00)" } && n.KeptDevice == pc.Name && n.LostDevice == phone.Name,
+        $"la carte montre gardee (PC) et mise de cote (telephone), chacune sous son appareil [{n?.KeptDevice} / {n?.LostDevice}]");
+    Check(n is not null && SyncNotices.CanUse(n), "« Utiliser celle-ci » reste possible : rien n'est perdu");
+
+    // The newer edit is the one synced last: it wins, as before.
+    pc.Clock = t0.AddHours(1); pc.Edit("Taboule", notes: "persil (PC, 11:00)"); await pc.Sync();
+    phone.Clock = t0.AddHours(1).AddMinutes(5); phone.Edit("Taboule", notes: "menthe (telephone, 11:05)");
+    await SyncAndPublish(phone); await pc.Sync();
+    Check(phone.Get("Taboule")?.Notes == "menthe (telephone, 11:05)" && pc.Get("Taboule")?.Notes == "menthe (telephone, 11:05)",
+        "la modification la plus recente, synchronisee en dernier, gagne aussi");
+    var n2 = SyncNotices.List(pc.DbPath).SingleOrDefault(x => x.Kind == "conflict" && x.Label == "Taboule");
+    Check(n2 is { LostValue: "persil (PC, 11:00)" } && n2.KeptDevice == phone.Name && n2.LostDevice == pc.Name, "la version du PC est mise de cote, sous son nom");
+
+    // A version without an edit time (an older app): the rule of before, the device syncing last keeps its own.
+    pc.Clock = t0.AddHours(2).AddMinutes(10); pc.Edit("Falafels", notes: "feves (ancienne app)"); pc.Stamp();
+    pc.Sql("UPDATE sync_map SET edited_at = NULL WHERE entity_type = 'Recipe'");
+    await pc.Sync();
+    phone.Clock = t0.AddHours(2); phone.Edit("Falafels", notes: "pois chiches (telephone)");
+    await SyncAndPublish(phone); await pc.Sync();
+    Check(pc.Get("Falafels")?.Notes == "pois chiches (telephone)", "sans heure de modification d'un cote : comme avant, le dernier a synchroniser garde la sienne");
 });
 
 await Scenario("22. Meme seconde, deux choses differentes : jamais fusionnees", async lab =>

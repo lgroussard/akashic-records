@@ -11,6 +11,18 @@ import java.util.TreeMap
  * A row is a sorted map column -> Long / Double / String / null.
  */
 internal object SyncValues {
+    /** The key a row carries on the wire beside its columns: when this device's version was last edited (UTC, ISO 8601,
+     * « 2026-12-03T09:05:00.000Z »). Not a column: every version reads only the columns it knows. Same as the desktop's
+     * SyncEngine.EditedAtKey. */
+    const val EDITED_AT_KEY = "_editedAt"
+
+    private fun isoFormat() = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.ROOT).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+
+    fun isoUtc(millis: Long): String = isoFormat().format(java.util.Date(millis))
+
+    /** An edit time as written by either engine, null when absent or unreadable. */
+    fun parseUtc(s: String?): Long? = s?.let { runCatching { isoFormat().parse(it)?.time }.getOrNull() }
+
 
     /** One text per content: keys sorted, strings JSON-quoted. Only ever compared with itself on this device. */
     fun canonical(values: SortedMap<String, Any?>): String = buildString {
@@ -85,12 +97,16 @@ internal object SyncValues {
      *  - a timestamp (a column named ...At) is never a conflict: the older creation time (CreatedAt, AddedAt,
      *    ImportedAt), the newer of any other (UpdatedAt...), the same pick on every device;
      *  - the fields of one of the [groups] (a poem's Text and RichContent) move together: whichever side wins takes them all;
-     *  - a field both changed differently keeps ours and reports theirs in [Merge.setAside].
+     *  - a field both changed since [ancestor]: the latest edit wins ([oursAt] / [theirsAt], UTC millis, when each side
+     *    was edited on its device); unknown on either side (an older app) or the same time: ours, as before.
+     *    The other version is reported in [Merge.setAside] either way.
      */
     fun merge(
         local: Map<String, Any?>, payload: Map<String, Any?>, ancestor: Map<String, Any?>?,
         matchColumns: Collection<String> = emptyList(), groups: List<List<String>> = emptyList(),
+        oursAt: Long? = null, theirsAt: Long? = null,
     ): Merge {
+        val theirsNewer = oursAt != null && theirsAt != null && theirsAt > oursAt
         val take = TreeMap<String, Any?>()
         val aside = mutableListOf<SetAside>()
         val whole = groups.filter { g -> g.all { payload.containsKey(it) && local.containsKey(it) } }
@@ -108,6 +124,7 @@ internal object SyncValues {
                 isTimestamp(field) -> if (pickTimestamp(field, ours, theirs) != ours) take[field] = theirs
                 !known && isEmpty(ours) -> take[field] = theirs
                 !known && isEmpty(theirs) -> Unit
+                known && theirsNewer -> { take[field] = theirs; aside += SetAside(field, theirs, ours, lostIsOurs = true) } // both: their edit is the latest
                 // Both wrote something different. With a common ancestor, ours stays (we are the one syncing
                 // last). Without one (two devices linking rows they each already had), nobody knows which
                 // is newer: the longer text stays - the fuller version of a journal day - whichever side holds it.
@@ -130,11 +147,11 @@ internal object SyncValues {
             val theirsWin = when {
                 known && !oursChanged -> true    // only they touched the group
                 known && !theirsChanged -> false // only we did
-                known -> false.also { aside += SetAside(first, ours, theirs) }
+                known -> theirsNewer.also { win -> aside += if (win) groupAside(g, payload, local, true) else groupAside(g, local, payload, false) }
                 isEmpty(ours) -> true
                 isEmpty(theirs) -> false
                 else -> (theirs is String && ours is String && theirs.length > ours.length).also { win ->
-                    aside += if (win) SetAside(first, theirs, ours, lostIsOurs = true) else SetAside(first, ours, theirs)
+                    aside += if (win) groupAside(g, payload, local, true) else groupAside(g, local, payload, false)
                 }
             }
             if (theirsWin) for (f in g) take[f] = payload[f]
@@ -142,6 +159,11 @@ internal object SyncValues {
         keepEditOutOfBin(local, payload, ancestor, take)
         return Merge(take, aside)
     }
+
+    /** A group set aside whole (each side packed, see [SyncNotices.pack]), under its first field: « Utiliser celle-ci »
+     * can then put back the poem with its formatting, not only its plain text. */
+    private fun groupAside(g: List<String>, kept: Map<String, Any?>, lost: Map<String, Any?>, lostIsOurs: Boolean) =
+        SetAside(g[0], SyncNotices.pack(g) { kept[it] }, SyncNotices.pack(g) { lost[it] }, lostIsOurs)
 
     /** The column that puts a row in the Akashic bin (« Corbeille Akashic »): the time it was deleted, null while it
      * is in use. Same name in the desktop engine (SyncEngine.BinColumn). */

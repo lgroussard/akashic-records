@@ -202,6 +202,16 @@ public static class HubApp
             }
         });
 
+        // Which of these contents the hub does not hold (body {"hashes": [...]}, at most 5000): a device that holds a
+        // file listed here sends it again, and a device waiting for one stops asking for it at each sync.
+        app.MapPost("/media/missing", (MissingRequest body) =>
+        {
+            var hashes = body.Hashes ?? [];
+            if (hashes.Count > 5000) return Results.BadRequest(new { error = "at most 5000 hashes" });
+            var missing = hashes.Select(h => h.ToLowerInvariant()).Where(h => BlobStore.IsHash(h) && !blobs.Exists(h)).Distinct().ToList();
+            return Results.Ok(new { missing });
+        });
+
         app.MapMethods("/media/{hash}", new[] { "GET", "HEAD" }, (string hash, HttpContext ctx) =>
         {
             hash = hash.ToLowerInvariant();

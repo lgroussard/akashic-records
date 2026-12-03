@@ -356,6 +356,97 @@ class SyncNoticesTest {
     }
 
     @Test
+    fun usingAPoemVersionBringsBackItsFormatting() {
+        val hub = FakeHub()
+        val tables = AkashicCatalog.tables.filter { it.entityType == "Recueil" || it.entityType == "Poem" } + notice
+        val pc = device()
+        val phone = device()
+        for (d in listOf(pc, phone)) {
+            d.exec("CREATE TABLE Recueil (Id INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT NOT NULL, CreatedAt TEXT NOT NULL, Summary TEXT NOT NULL DEFAULT '')")
+            d.exec(
+                "CREATE TABLE Poem (Id INTEGER PRIMARY KEY AUTOINCREMENT, RecueilId INTEGER, Title TEXT NOT NULL, Text TEXT NOT NULL DEFAULT '', " +
+                    "CreatedAt TEXT NOT NULL, RichContent TEXT NOT NULL DEFAULT '')",
+            )
+        }
+        fun sync(d: JvmDb, name: String) = SyncEngine(d.db, hub.client(name), tables).run()
+        fun poem(d: JvmDb) = d.strings("SELECT Text || '|' || RichContent FROM Poem").single()
+        pc.exec("INSERT INTO Poem (Title, Text, CreatedAt, RichContent) VALUES ('Vent', 'Le vent', '2026-12-01T10:00:00', '<F>Le vent</F>')")
+        sync(pc, "pc"); sync(phone, "phone")
+        pc.exec("UPDATE Poem SET Text = 'Le vent du PC', RichContent = '<F><Bold>Le vent du PC</Bold></F>'")
+        phone.exec("UPDATE Poem SET Text = 'Le vent du telephone', RichContent = '<F><Italic>Le vent du telephone</Italic></F>'")
+        sync(pc, "pc")
+        val r = sync(phone, "phone")
+        assertEquals(1, SyncNotices.publish(phone.db, "phone", r.revived))
+        sync(phone, "phone")
+        val n = SyncNotices.list(phone.db).single()
+        assertEquals(SyncNotices.GROUP_KIND, n.kind)
+        assertEquals("Text", n.field)
+        val lost = SyncNotices.shown(n.lostValue)
+        val kept = SyncNotices.shown(n.keptValue)
+        assertEquals("the card shows both texts in plain words", setOf("Le vent du PC", "Le vent du telephone"), setOf(lost, kept))
+        assertTrue(SyncNotices.canUse(n) && SyncNotices.use(phone.db, n, "phone"))
+        val lostRich = SyncNotices.unpack(n.lostValue, listOf("Text", "RichContent"))!!["RichContent"]
+        assertEquals("the chosen version comes back whole", "$lost|$lostRich", poem(phone))
+        sync(phone, "phone"); sync(pc, "pc")
+        assertEquals(poem(phone), poem(pc))
+
+        // An older notice (plain text only): as before, the text comes back and the formatting is emptied.
+        val syncId = phone.strings("SELECT sync_id FROM sync_map WHERE entity_type = 'Poem'").single()
+        val old = SyncNotice(99, "conflict", "Poem", syncId, "Vent", "Text", "x", "Ancien texte", "a", "b", "2026-12-01 10:00:00")
+        assertTrue(SyncNotices.canUse(old) && SyncNotices.use(phone.db, old, "phone"))
+        assertEquals("Ancien texte|", poem(phone))
+        assertEquals("texte\n{pas un groupe}", SyncNotices.shown("texte\n{pas un groupe}"))
+        assertEquals(null, SyncNotices.unpack("pas de groupe", listOf("Text", "RichContent")))
+    }
+
+    /** Same field changed on both devices (desktop smoke test "21c"): the latest edit wins, whichever device syncs
+     * first; the other text goes to the card, which names both devices. */
+    @Test
+    fun theLatestEditWinsInBothOrders() {
+        val t0 = SyncValues.parseUtc("2026-12-03T09:00:00.000Z")!!
+        for (newerSyncsFirst in listOf(true, false)) {
+            val hub = FakeHub()
+            val pc = device()
+            val phone = device()
+            val tables = listOf(recipe, notice)
+            var clock = t0
+            fun engine(d: JvmDb, name: String) = SyncEngine(d.db, hub.client(name), tables).also { it.nowMs = { clock } }
+            fun sync(d: JvmDb, name: String) = engine(d, name).run().also { SyncNotices.publish(d.db, name, it.revived) }
+            pc.exec("INSERT INTO Recipe (Title) VALUES ('Taboule')")
+            sync(pc, "pc"); sync(phone, "phone")
+
+            clock = t0 + 60_000
+            pc.exec("UPDATE Recipe SET Notes = 'persil du PC'")
+            assertEquals(1, engine(pc, "pc").pendingCount()) // offline: the edit is dated now
+            clock = t0 + 120_000
+            phone.exec("UPDATE Recipe SET Notes = 'menthe du telephone'")
+            assertEquals(1, engine(phone, "phone").pendingCount())
+
+            clock = t0 + 600_000 // the hub comes back later: the edit times still count, not the sync times
+            val order = if (newerSyncsFirst) listOf(phone to "phone", pc to "pc") else listOf(pc to "pc", phone to "phone")
+            for ((d, name) in order + order.reversed()) sync(d, name)
+            val case = if (newerSyncsFirst) "newer synced first" else "newer synced last"
+            for (d in listOf(pc, phone)) assertEquals(case, listOf("menthe du telephone"), d.strings("SELECT Notes FROM Recipe"))
+            val n = SyncNotices.list(pc.db).single()
+            assertEquals(case, listOf("conflict", "menthe du telephone", "persil du PC", "phone", "pc"), listOf(n.kind, n.keptValue, n.lostValue, n.keptDevice, n.lostDevice))
+            assertTrue(case, SyncNotices.canUse(n))
+        }
+        // Without edit times (an older app on the other side): as before, the device syncing last keeps its text.
+        val hub = FakeHub()
+        val pc = device()
+        val phone = device()
+        fun sync(d: JvmDb, name: String) = SyncEngine(d.db, hub.client(name), listOf(recipe)).run()
+        pc.exec("INSERT INTO Recipe (Title) VALUES ('Houmous')")
+        sync(pc, "pc"); sync(phone, "phone")
+        pc.exec("UPDATE Recipe SET Notes = 'ancien'")
+        sync(pc, "pc")
+        hub.log.forEach { it.optJSONObject("payload")?.remove(SyncValues.EDITED_AT_KEY) } // as an older app sends it
+        phone.exec("UPDATE Recipe SET Notes = 'nouveau'")
+        sync(phone, "phone")
+        assertEquals(listOf("nouveau"), phone.strings("SELECT Notes FROM Recipe"))
+    }
+
+    @Test
     fun theSendingWaitsWhenAskedTo() {
         val hub = FakeHub()
         val pc = device()
