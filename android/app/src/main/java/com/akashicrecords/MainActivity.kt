@@ -229,6 +229,7 @@ data class Launch(val section: String, val tab: String?, val date: LocalDate?, v
         const val EXTRA_ITEM = "akashic.item" // a poem or recipe id, opened directly
         const val PLAYER = "Player" // section value opening the full player (music notification)
         const val TICKETS = "Billets" // section value opening the tickets on today's (shortcut)
+        const val SERVER = "Serveur" // section value opening the Serveur screen (backup warning notification)
 
         fun from(intent: Intent?): Launch? {
             val section = intent?.getStringExtra(Reminders.EXTRA_SECTION) ?: return null
@@ -323,6 +324,11 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         if (l.section == Launch.TICKETS) {
             ticketFocus = l.item
             ticketsHub = true
+            return
+        }
+        // The backup warning: the Serveur screen, over whatever screen was open.
+        if (l.section == Launch.SERVER) {
+            showServer = true
             return
         }
         // The music notification: the full player on « À suivre », over whatever screen was open.

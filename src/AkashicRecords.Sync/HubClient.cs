@@ -25,7 +25,8 @@ public sealed record HubDownloadBoard(bool Enabled, HubDownloadTool Tool, List<H
 // The "Serveur" screen (the hub's ServerStatus.cs): room, last backup, devices, the hub's own work.
 public sealed record HubServerDisk(string Path, long Total, long Free);
 public sealed record HubStorageKind(string Kind, long Files, long Bytes);
-public sealed record HubBackupStatus(string State, string? At, string? LastOkAt, string? Message, long? Bytes, long? Files, long? DiskTotal, long? DiskFree, long? Seconds);
+public sealed record HubBackupStatus(string State, string? At, string? LastOkAt, string? Message, long? Bytes, long? Files, long? DiskTotal, long? DiskFree, long? Seconds,
+    int? Days = null, bool Alert = false);
 public sealed record HubServerDevice(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub);
 public sealed record HubWork(int Queued, int Running, int Failed, int Done);
 public sealed record HubDiskFolder(string Name, long Size, long Files, bool Denied, bool Mount, bool HasChildren, string? Note = null);
@@ -169,6 +170,15 @@ public sealed class HubClient : IDisposable, IRowTransport
 
     public async Task<HubServerStatus> ServerAsync(CancellationToken ct = default) =>
         await Read<HubServerStatus>(await Send(() => _http.GetAsync("server", ct)), ct);
+
+    /// <summary>Only the last copy to the external disk (cheap, for the once-a-day check, see BackupAlert).
+    /// A hub from before the route: null.</summary>
+    public async Task<HubBackupStatus?> ServerBackupAsync(CancellationToken ct = default)
+    {
+        var resp = await Send(() => _http.GetAsync("server/backup", ct));
+        if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return null; }
+        return await Read<HubBackupStatus>(resp, ct);
+    }
 
     // ---- Shared computing.
 

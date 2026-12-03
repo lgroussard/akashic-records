@@ -168,8 +168,10 @@ public partial class ServerWindow : Window
             _ => ("Inconnue : le script de sauvegarde du mini-PC doit être mis à jour", Muted),
         };
         backup.Children.Add(Text(state, 15, color2, bold: true));
+        // The last good copy, and past 2 days without one (or never) a warning (BackupAlert; also a daily toast).
+        backup.Children.Add(Text(BackupAlert.LastLine(b), 13, Brushes.White));
+        if (BackupAlert.Warning(b) is { } warning) backup.Children.Add(Text("⚠ " + warning, 13, Warn, bold: true));
         if (b.At is not null) backup.Children.Add(Text($"Dernier passage : {When(b.At)}", 12, Muted));
-        if (b.State != "ok" && b.LastOkAt is { Length: > 0 }) backup.Children.Add(Text($"Dernière copie réussie : {When(b.LastOkAt)}", 12, Muted));
         if (!string.IsNullOrEmpty(b.Message)) backup.Children.Add(Text(b.Message, 12, Muted));
         if (b.Bytes is { } bytes) backup.Children.Add(Text($"Copie : {Size(bytes)}, {b.Files} fichiers du catalogue" + (b.Seconds is { } sec ? $", en {Duration(sec)}" : ""), 12, Muted));
         if (b.DiskTotal is { } dt && b.DiskFree is { } df)

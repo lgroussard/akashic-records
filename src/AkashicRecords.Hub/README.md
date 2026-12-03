@@ -101,6 +101,7 @@ Autres commandes (mêmes préfixes que ci-dessus) :
 | `devices` | liste les appareils appairés et leur dernière visite |
 | `revoke <device_id>` | coupe l'accès d'un appareil (téléphone perdu) |
 | `config` | affiche les réglages réellement pris en compte |
+| `status` | l'état du hub en un écran : le service répond-il (version, `head_seq`), version du programme, taille du dossier de données et place libre, dernière bonne sauvegarde, dernier problème de la boite mail (`LastProblem`), version de yt-dlp, appareils appairés et leur dernière visite. Code de sortie 1 si quelque chose demande un coup d'œil (service muet, sauvegarde de plus de 2 jours, disque presque plein) |
 
 Pour vérifier le hub depuis un autre poste :
 `http://<adresse-du-hub>:5199/health` dans un navigateur doit répondre `{"status":"ok",…}`.
@@ -140,7 +141,9 @@ bin\yt-dlp        la copie de yt-dlp du hub
 logs\hub-AAAA-MM-JJ.log   une ligne par requête (30 jours gardés)
 ```
 
-**Sauvegarde** : chaque nuit, `deploy/linux/backup.sh` copie les bases et les fichiers du hub sur le disque externe branché au mini-PC (mise en place, une fois : `sudo bash setup-backup.sh`). Détails : `GUIDE-REPRISE.md` §4.2 ; restauration : §6 (à la racine du dépôt).
+**Sauvegarde** : chaque nuit, `deploy/linux/backup.sh` copie les bases et les fichiers du hub sur le disque externe branché au mini-PC (mise en place, une fois : `sudo bash setup-backup.sh`) et écrit son résultat dans `backup-status.json` ; les applis préviennent quand la dernière bonne copie a plus de 2 jours. Détails : `GUIDE-REPRISE.md` §4.2.
+
+**Restauration**, sur une machine où `install.sh` a tourné : `sudo bash restore.sh STOCKAGE --dry-run`, puis sans `--dry-run` (le disque est lu en lecture seule ; refuse d'écraser des données déjà là sans `--force` ; saute et liste les fichiers illisibles ; compare le `head_seq` du service relancé à celui de la base remise). Détails et étapes à la main : `GUIDE-REPRISE.md` §6 (à la racine du dépôt).
 
 ## 5. API
 
@@ -149,6 +152,8 @@ Tout sauf `/health` et `/auth/pair` exige `Authorization: Bearer <token>` (sinon
 | Endpoint | Effet |
 |---|---|
 | `GET /health` | `{ status, version, head_seq, retention_days }`, sans jeton |
+| `GET /server` | l'écran « Serveur » des applis : disque, place par catégorie, dernière sauvegarde (`backup`), appareils, travaux du hub (`ServerStatus.cs`) |
+| `GET /server/backup` | seulement la dernière copie vers le disque externe, sans parcourir de dossier : `{ state, at, last_ok_at, message, bytes, files, disk_total, disk_free, seconds, days, alert }`. `alert` : pas de bonne copie depuis plus de 2 jours, ou jamais ; `days` : jours entiers depuis la dernière bonne copie. Un hub plus ancien répond `404` : les applis se taisent |
 | `POST /auth/pair` | `{ code, device_id?, device_name? }` → `{ device_id, token }` ; `403` si le code est faux, expiré ou déjà utilisé |
 | `POST /sync/push` | `{ mutations: [{ mutation_id, entity_type, entity_id, base_rev, payload, deleted }] }`. Par mutation : `accepted` (nouvelle `rev`, `seq`), `duplicate` (même `mutation_id` déjà validé : même réponse, aucune écriture) ou `conflict` (`base_rev` périmée, `current` = état du hub). L'auteur est l'appareil du jeton. |
 | `GET /sync/pull?since=<seq>&limit=n` | lignes du journal après le curseur, dans l'ordre de `seq`, tombales comprises ; `next_cursor` est le prochain `since` |

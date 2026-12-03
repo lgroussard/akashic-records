@@ -208,3 +208,10 @@ public sealed class SimDevice
         return doc.RootElement.Clone();
     }
 }
+
+/// <summary>A hub from before a route: every call answers 404.</summary>
+public sealed class NotFoundHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+}

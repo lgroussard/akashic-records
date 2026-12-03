@@ -1027,6 +1027,85 @@ await Scenario("16. Ecran Serveur : place, sauvegarde, appareils, travaux", asyn
     Check((await hub.Anonymous().GetAsync("/server")).StatusCode == HttpStatusCode.Unauthorized, "sans jeton -> 401");
 });
 
+await Scenario("16b. Alerte sauvegarde : GET /server/backup et la commande status", async hub =>
+{
+    JsonElement Json(HttpResponseMessage r) => JsonDocument.Parse(r.Content.ReadAsStringAsync().Result).RootElement;
+    var phone = await hub.Device("phone");
+    var statusFile = Path.Combine(hub.DataDir, "backup-status.json");
+    var options = new HubOptions { DataDir = hub.DataDir, Url = hub.Address.ToString().TrimEnd('/'), Downloads = false };
+    async Task<(int Code, string Text)> Status()
+    {
+        var w = new StringWriter();
+        var code = await HubStatus.RunAsync(options, w);
+        return (code, w.ToString());
+    }
+
+    var never = Json(await phone.Http.GetAsync("/server/backup"));
+    Check(never.GetProperty("state").GetString() == "unknown" && never.GetProperty("alert").GetBoolean() && never.GetProperty("days").ValueKind == JsonValueKind.Null,
+        "jamais de sauvegarde : alerte, sans nombre de jours");
+    var (code0, text0) = await Status();
+    Check(code0 == 1 && text0.Contains("aucune sauvegarde n'a jamais reussi"), "status : jamais de sauvegarde -> ATTENTION, code 1");
+
+    // What backup.sh writes before its first good copy: an empty last_ok_at.
+    await System.IO.File.WriteAllTextAsync(statusFile, $$"""{"state": "absent", "at": "{{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ}}", "last_ok_at": "", "message": "disque de sauvegarde non branche"}""");
+    var absent = Json(await phone.Http.GetAsync("/server/backup"));
+    Check(absent.GetProperty("state").GetString() == "absent" && absent.GetProperty("last_ok_at").ValueKind == JsonValueKind.Null && absent.GetProperty("alert").GetBoolean(),
+        "disque absent, aucune bonne copie (last_ok_at vide) : alerte, last_ok_at null");
+
+    var recent = DateTime.UtcNow.AddHours(-30).ToString("yyyy-MM-ddTHH:mm:ssZ");
+    await System.IO.File.WriteAllTextAsync(statusFile, $$"""{"state": "absent", "at": "{{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ}}", "last_ok_at": "{{recent}}", "message": "disque de sauvegarde non branche"}""");
+    var fine = Json(await phone.Http.GetAsync("/server/backup"));
+    Check(!fine.GetProperty("alert").GetBoolean() && fine.GetProperty("days").GetInt32() == 1 && fine.GetProperty("last_ok_at").GetString() == recent,
+        "derniere bonne copie il y a 30 h (une nuit sans disque) : pas encore d'alerte, 1 jour");
+    var (code1, text1) = await Status();
+    Check(text1.Contains("en service, version") && text1.Contains("derniere bonne copie") && text1.Contains("simule phone")
+          && text1.Contains("Boite mail   : non configuree") && text1.Contains("telechargements desactives") && text1.Contains("Donnees"),
+        "status : service, sauvegarde, boite mail, yt-dlp, donnees, appareils");
+    Check(code1 == 0 || text1.Contains("moins de 10 %"), $"status : tout va bien -> code 0 (code {code1})");
+
+    var old = DateTime.UtcNow.AddDays(-3).AddHours(-1).ToString("yyyy-MM-ddTHH:mm:ssZ");
+    await System.IO.File.WriteAllTextAsync(statusFile, $$"""{"state": "absent", "at": "{{DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ}}", "last_ok_at": "{{old}}"}""");
+    var late = Json(await phone.Http.GetAsync("/server/backup"));
+    Check(late.GetProperty("alert").GetBoolean() && late.GetProperty("days").GetInt32() == 3, "derniere bonne copie il y a 3 jours : alerte, 3 jours");
+    Check(Json(await phone.Http.GetAsync("/server")).GetProperty("backup").GetProperty("alert").GetBoolean(), "/server porte la meme alerte");
+    // The apps' side (AkashicRecords.Sync.BackupAlert, same rule on the phone).
+    using (var client = new AkashicRecords.Sync.HubClient(hub.Address.ToString(), phone.Token))
+    {
+        var b = await client.ServerBackupAsync();
+        Check(b is { Alert: true, Days: 3 } && AkashicRecords.Sync.BackupAlert.Warning(b) == "La sauvegarde du serveur n'a pas eu lieu depuis 3 jours (disque débranché ?)",
+            "appli : « La sauvegarde du serveur n'a pas eu lieu depuis 3 jours (disque débranché ?) »");
+    }
+    using (var older = new AkashicRecords.Sync.HubClient("http://hub.invalid/", "t", new NotFoundHandler()))
+        Check(await older.ServerBackupAsync() is null, "appli face a un hub plus ancien (pas de /server/backup) : rien, sans erreur");
+    {
+        var now = new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Local);
+        AkashicRecords.Sync.HubBackupStatus At(DateTime local, string state = "ok") =>
+            new(state, null, new DateTimeOffset(local).ToString("O"), null, null, null, null, null, null);
+        Check(AkashicRecords.Sync.BackupAlert.LastLine(At(new DateTime(2026, 12, 2, 3, 12, 0)), now) == "Dernière sauvegarde : hier à 03:12"
+              && AkashicRecords.Sync.BackupAlert.LastLine(At(new DateTime(2026, 12, 3, 3, 31, 0)), now) == "Dernière sauvegarde : aujourd'hui à 03:31"
+              && AkashicRecords.Sync.BackupAlert.LastLine(At(new DateTime(2026, 11, 24, 3, 30, 0)), now) == "Dernière sauvegarde : le 24/11 à 03:30"
+              && AkashicRecords.Sync.BackupAlert.LastLine(new("absent", null, null, null, null, null, null, null, null), now) == "Dernière sauvegarde : jamais",
+            "ligne « Dernière sauvegarde : hier à 03:12 » (aujourd'hui, le 24/11, jamais)");
+        Check(AkashicRecords.Sync.BackupAlert.Warning(At(new DateTime(2026, 12, 1, 11, 0, 0)), new DateTimeOffset(now)) is null
+              && AkashicRecords.Sync.BackupAlert.Warning(At(new DateTime(2026, 12, 1, 3, 0, 0), "failed"), new DateTimeOffset(now))?.EndsWith("(la copie échoue : voir l'écran Serveur)") == true
+              && AkashicRecords.Sync.BackupAlert.Warning(new("unknown", null, null, null, null, null, null, null, null), new DateTimeOffset(now)) == "La sauvegarde du serveur n'a encore jamais eu lieu (disque débranché ?)",
+            "avertissement au-dela de 2 jours seulement ; echec et jamais ont leurs mots");
+    }
+    var (code2, text2) = await Status();
+    Check(code2 == 1 && text2.Contains("pas de sauvegarde depuis 3 jours"), "status : sauvegarde de 3 jours -> ATTENTION, code 1");
+
+    // Mailbox with a problem, as MailWorker leaves it.
+    await System.IO.File.WriteAllTextAsync(Path.Combine(hub.DataDir, "mail.json"), "{}");
+    await System.IO.File.WriteAllTextAsync(Path.Combine(hub.DataDir, "mail-state.json"), """{"LastCheck":"2026-12-03T10:00:00","LastProblem":"535: Authentication failed"}""");
+    var (_, text3) = await Status();
+    Check(text3.Contains("535: Authentication failed"), "status : le dernier probleme de la boite mail");
+
+    Check((await hub.Anonymous().GetAsync("/server/backup")).StatusCode == HttpStatusCode.Unauthorized, "/server/backup sans jeton -> 401");
+    options.Url = "http://127.0.0.1:1";
+    var (code4, text4) = await Status();
+    Check(code4 == 1 && text4.Contains("NE REPOND PAS"), "status : service muet -> NE REPOND PAS, code 1");
+});
+
 await Scenario("18. Ecran Serveur : parcourir le disque dossier par dossier", async hub =>
 {
     JsonElement Json(HttpResponseMessage r) => JsonDocument.Parse(r.Content.ReadAsStringAsync().Result).RootElement;
