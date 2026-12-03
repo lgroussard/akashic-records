@@ -663,37 +663,12 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
     private void ManualTxButton_OnClick(object sender, RoutedEventArgs e)
     {
-        var window = new Window
-        {
-            Title = "Nouvelle opération", Width = 360, Height = 300, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen, Owner = Window.GetWindow(this)
-        };
-        var dateBox = new TextBox { Text = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Margin = new Thickness(0, 0, 0, 8) };
-        var labelBox = new TextBox { Margin = new Thickness(0, 0, 0, 8) };
-        var amountBox = new TextBox { Margin = new Thickness(0, 0, 0, 12) };
-        var ok = new Button { Content = "Ajouter", Width = 90, IsDefault = true };
-        ok.Click += (_, _) => window.DialogResult = true;
-        var cancel = new Button { Content = "Annuler", Width = 90, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
-
-        window.Content = new StackPanel
-        {
-            Margin = new Thickness(16),
-            Children =
-            {
-                new TextBlock { Text = "Date (AAAA-MM-JJ)", Foreground = (Brush)FindResource("TextMutedBrush"), FontSize = 11, Margin = new Thickness(0, 0, 0, 2) },
-                dateBox,
-                new TextBlock { Text = "Libellé", Foreground = (Brush)FindResource("TextMutedBrush"), FontSize = 11, Margin = new Thickness(0, 0, 0, 2) },
-                labelBox,
-                new TextBlock { Text = "Montant (négatif = dépense, ex. -45,90)", Foreground = (Brush)FindResource("TextMutedBrush"), FontSize = 11, Margin = new Thickness(0, 0, 0, 2) },
-                amountBox,
-                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } }
-            }
-        };
-        labelBox.Focus();
-        if (window.ShowDialog() != true) return;
+        var (form, datePicker, labelBox, amountBox) = NewOperationForm();
+        if (!ThemedDialog.Show(this, _styler.Applied, "Nouvelle opération", form, "Ajouter", labelBox)) return;
 
         var label = labelBox.Text.Trim();
-        if (label.Length == 0 || !TryDateIso(dateBox.Text, out var date) || !TryMoney(amountBox.Text, out var amount))
+        var date = datePicker.SelectedDate ?? DateTime.Today;
+        if (label.Length == 0 || !TryMoney(amountBox.Text, out var amount))
             return;
 
         _txnRepo.Add(new BudgetTransaction
@@ -705,6 +680,24 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         ShowTab("Transactions");
         TransactionsTab.IsChecked = true; OverviewTab.IsChecked = false; PlansTab.IsChecked = false;
         RefreshAll();
+    }
+
+    /// <summary>The « Nouvelle opération » form (date picked, label, amount), for <see cref="ThemedDialog"/>; also the capture's.</summary>
+    internal static (StackPanel Form, MiniDatePicker Date, TextBox Label, TextBox Amount) NewOperationForm()
+    {
+        var datePicker = new MiniDatePicker { SelectedDate = DateTime.Today, HorizontalAlignment = HorizontalAlignment.Left };
+        var labelBox = ThemedDialog.Field();
+        var amountBox = ThemedDialog.Field();
+        var form = new StackPanel
+        {
+            Children =
+            {
+                ThemedDialog.Label("Date"), datePicker,
+                ThemedDialog.Label("Libellé", 10), labelBox,
+                ThemedDialog.Label("Montant (négatif = dépense, ex. -45,90)", 10), amountBox,
+            }
+        };
+        return (form, datePicker, labelBox, amountBox);
     }
 
     // =================================================================== rules
@@ -942,56 +935,18 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     private static bool TryDateIso(string raw, out DateTime date) =>
         DateTime.TryParse(raw.Trim(), CultureInfo.InvariantCulture, out date);
 
-    private string? PromptForText(string title, string label, string initial)
-    {
-        var window = new Window
-        {
-            Title = title, Width = 320, Height = 150, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen, Owner = Window.GetWindow(this)
-        };
-        var textBox = new TextBox { Text = initial, Margin = new Thickness(0, 0, 0, 8) };
-        var ok = new Button { Content = "OK", Width = 80, IsDefault = true };
-        ok.Click += (_, _) => window.DialogResult = true;
-        var cancel = new Button { Content = "Annuler", Width = 80, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
-        window.Content = new StackPanel
-        {
-            Margin = new Thickness(16),
-            Children =
-            {
-                new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 6) },
-                textBox,
-                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } }
-            }
-        };
-        textBox.Focus();
-        return window.ShowDialog() == true ? textBox.Text : null;
-    }
+    private string? PromptForText(string title, string label, string initial) =>
+        ThemedDialog.AskText(this, _styler.Applied, title, label, initial);
 
     private int? ChooseCategory(string title)
     {
         var cats = _catRepo.GetAll();
         if (cats.Count == 0) return null;
-        var window = new Window
-        {
-            Title = title, Width = 320, Height = 170, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterScreen, Owner = Window.GetWindow(this)
-        };
         var names = cats.Select(c => c.Name).ToList();
-        var combo = new ComboBox { ItemsSource = names, SelectedIndex = 0, Style = (Style)FindResource("DarkComboBoxStyle"), Margin = new Thickness(0, 0, 0, 12) };
-        var ok = new Button { Content = "OK", Width = 80, IsDefault = true };
-        ok.Click += (_, _) => window.DialogResult = true;
-        var cancel = new Button { Content = "Annuler", Width = 80, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
-        window.Content = new StackPanel
-        {
-            Margin = new Thickness(16),
-            Children =
-            {
-                new TextBlock { Text = "Catégorie", Foreground = (Brush)FindResource("TextMutedBrush"), FontSize = 11, Margin = new Thickness(0, 0, 0, 4) },
-                combo,
-                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } }
-            }
-        };
-        if (window.ShowDialog() == true && combo.SelectedIndex >= 0) return cats[combo.SelectedIndex].Id;
+        var combo = new ComboBox { ItemsSource = names, SelectedIndex = 0 };
+        combo.SetResourceReference(StyleProperty, "DarkComboBoxStyle");
+        var form = new StackPanel { Children = { ThemedDialog.Label("Catégorie"), combo } };
+        if (ThemedDialog.Show(this, _styler.Applied, title, form, "OK", combo) && combo.SelectedIndex >= 0) return cats[combo.SelectedIndex].Id;
         return null;
     }
 }

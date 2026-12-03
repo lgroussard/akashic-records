@@ -363,6 +363,34 @@ public partial class App : Application
             return;
         }
 
+        // The shared code-built dialog (Views.ThemedDialog), shown without its modal loop: `Prompt:Text` (a name to type,
+        // Archives' tokens) or `Prompt:Budget` (« Nouvelle opération », Budget's tokens).
+        if (section == "Prompt")
+        {
+            var config = new ConfigService().Load();
+            var budget = subTab == "Budget";
+            var theme = Themes.RedesignTheme.IsNew(config)
+                ? Themes.RedesignTheme.Create(budget ? Themes.RedesignTheme.Section.Budget : Themes.RedesignTheme.Section.Photos, Themes.RedesignTheme.IsDark(config))
+                : null;
+            var dialog = budget
+                ? Views.ThemedDialog.Build(null, theme, "Nouvelle opération", Views.BudgetView.NewOperationForm().Form, "Ajouter")
+                : Views.ThemedDialog.BuildTextPrompt(null, theme, "Nouvel album", "Nom de l'album", "Vacances", out _);
+            dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+            dialog.Left = 0;
+            dialog.Top = 0;
+            dialog.Show();
+            var dialogSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            dialogSettle.Tick += (_, _) =>
+            {
+                dialogSettle.Stop();
+                try { CaptureElement(dialog, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { dialog.Close(); Shutdown(); }
+            };
+            dialogSettle.Start();
+            return;
+        }
+
         var window = new MainWindow(screenshotMode: true)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
