@@ -144,6 +144,21 @@ public sealed class MusicLibraryScanner
     public static bool IsOnThisDevice(MusicTrack track) =>
         File.Exists(Configuration.AppPaths.InSlot ? Configuration.AppPaths.File(track.FilePath) : Path.Combine(AppContext.BaseDirectory, track.FilePath));
 
+    // True when a track without its file here is a lost file (a "ghost"), not a track kept elsewhere: the library is
+    // not synchronised with the hub, and this is not a profile slot. Only then may the player offer to remove them.
+    public bool MissingFilesAreGhosts() => !Configuration.AppPaths.InSlot && !_trackRepository.IsSynchronised();
+
+    // Removes, on demand, the tracks whose file is no longer in the music folder: those the scan leaves on purpose
+    // when the folder holds no audio at all (see ScanAndSync). Their moods, playlist places and observations go
+    // with them. Does nothing on a synchronised library or in a slot. Returns how many were removed.
+    public int RemoveMissingTracks()
+    {
+        if (!MissingFilesAreGhosts()) return 0;
+        var missing = _trackRepository.GetAll().Where(t => !IsOnThisDevice(t)).ToList();
+        foreach (var track in missing) _trackRepository.Delete(track.Id);
+        return missing.Count;
+    }
+
     // Removes DB rows whose FilePath no longer exists under music/. The scanner only ever
     // *adds* rows, so a file deleted from disk would otherwise linger forever.
     private void PruneMissingTracks(IReadOnlyList<string> files)
