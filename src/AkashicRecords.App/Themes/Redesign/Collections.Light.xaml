@@ -26,12 +26,13 @@
     <SolidColorBrush x:Key="Rd.CardLine" Color="#FF262626"/>
     <Thickness x:Key="Rd.Card.BorderThickness">1</Thickness>
 
-    <!-- Tiers S, A, B, C, D (Nostalgie): the colour of each shelf's letter. -->
-    <SolidColorBrush x:Key="Rd.Coll.TierS" Color="#FFD93A40"/>
+    <!-- Tiers S, A, B, C, D (Nostalgie): the colour of each shelf's letter — the phone's set (CollectionsTierColors), the same
+         everywhere. On Rd.Page #0A0A0A: S 5.1, A 9.5, B 8.8, C 7.6, D 4.6 :1. -->
+    <SolidColorBrush x:Key="Rd.Coll.TierS" Color="#FFE5484D"/>
     <SolidColorBrush x:Key="Rd.Coll.TierA" Color="#FFF0A35E"/>
-    <SolidColorBrush x:Key="Rd.Coll.TierB" Color="#FFD9C27A"/>
-    <SolidColorBrush x:Key="Rd.Coll.TierC" Color="#FFA3A3A3"/>
-    <SolidColorBrush x:Key="Rd.Coll.TierD" Color="#FF8FA3B8"/>
+    <SolidColorBrush x:Key="Rd.Coll.TierB" Color="#FF6FB5E0"/>
+    <SolidColorBrush x:Key="Rd.Coll.TierC" Color="#FFA0A0A0"/>
+    <SolidColorBrush x:Key="Rd.Coll.TierD" Color="#FF7A7A7A"/>
     <!-- « Ce soir »: a deep red behind the blurred poster, faded into the page on the left. -->
     <LinearGradientBrush x:Key="Rd.Coll.HeroBg" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="#FF3A1A1A" Offset="0"/>
