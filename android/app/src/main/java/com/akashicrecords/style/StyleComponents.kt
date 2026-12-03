@@ -16,6 +16,13 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.indication
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -128,12 +135,12 @@ fun SectionStyle.displayText(size: TextUnit, italic: Boolean = false, color: and
 
 /** The section title: same place, size and font role on every redesigned screen. */
 @Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun SectionTitle(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, maxLines: Int = 2) {
     val s = LocalSectionStyle.current
     Text(
         text,
         style = s.displayText(s.base.titleSize, italic = s.displayItalic),
-        maxLines = 2,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
     )
@@ -183,6 +190,17 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 @Composable
 fun PillChip(text: String, selected: Boolean = false, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val s = LocalSectionStyle.current
+    if (onClick != null) {
+        // Tappable: the chip keeps its look, the touch area is 48 dp high.
+        TapTarget(onClick, modifier, shape = s.pillShape, visual = Modifier.background(if (selected) s.accent else s.chip).padding(horizontal = s.base.grid * 1.5f, vertical = s.base.grid * 0.75f)) {
+            Text(
+                text,
+                style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = if (selected) s.onAccent else s.chipInk),
+                maxLines = 1,
+            )
+        }
+        return
+    }
     Box(
         modifier
             .clip(s.pillShape)
@@ -209,15 +227,21 @@ fun TextAction(
     size: TextUnit = LocalSectionStyle.current.base.buttonText,
 ) {
     val s = LocalSectionStyle.current
-    Text(
-        text,
-        style = TextStyle(fontFamily = s.base.body, fontSize = size, fontWeight = FontWeight.SemiBold, color = if (enabled) color else s.inkFaint.copy(alpha = 0.5f)),
-        maxLines = 1,
-        modifier = modifier
+    // At least 48 dp high to touch (the text keeps its size, centred in it).
+    Box(
+        modifier
+            .heightIn(min = MIN_TOUCH)
             .clip(s.pillShape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = s.base.grid, vertical = s.base.grid),
-    )
+            .padding(horizontal = s.base.grid),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = TextStyle(fontFamily = s.base.body, fontSize = size, fontWeight = FontWeight.SemiBold, color = if (enabled) color else s.inkFaint.copy(alpha = 0.5f)),
+            maxLines = 1,
+        )
+    }
 }
 
 /** Card: radius 14, no border, soft shadow (in the dark: no shadow, a faint outline). */
@@ -334,5 +358,31 @@ fun StyleTabs(options: List<Pair<String, String>>, active: String, onSelect: (St
         horizontalArrangement = Arrangement.spacedBy(s.base.grid * 0.75f),
     ) {
         options.forEach { (label, tag) -> PillChip(label, selected = tag == active, onClick = { onSelect(tag) }) }
+    }
+}
+
+/** The smallest touch area of anything tappable on the phone (Material's 48 dp). */
+val MIN_TOUCH = 48.dp
+
+/**
+ * A tap target at least [MIN_TOUCH] square around a smaller [visual] (a 32 dp stepper circle, a ✕ in a field): the
+ * visual keeps its size and look, the finger gets the whole 48 dp; the press ripple stays on the visual ([shape]).
+ */
+@Composable
+fun TapTarget(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = androidx.compose.foundation.shape.CircleShape,
+    visual: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val presses = remember { MutableInteractionSource() }
+    Box(
+        modifier.sizeIn(minWidth = MIN_TOUCH, minHeight = MIN_TOUCH)
+            .clickable(interactionSource = presses, indication = null, enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.clip(shape).indication(presses, ripple()).then(visual), contentAlignment = Alignment.Center, content = content)
     }
 }

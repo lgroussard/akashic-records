@@ -480,18 +480,18 @@ private fun LibraryPage(
             Text(
                 "📁 " + folder.substringAfterLast('/').ifBlank { folder },
                 style = small,
-                modifier = Modifier.clip(s.pillShape).clickable(onClick = onEditFolder).padding(horizontal = g / 2, vertical = g / 2),
+                modifier = Modifier.heightIn(min = MIN_TOUCH).clip(s.pillShape).clickable(onClick = onEditFolder).wrapContentHeight().padding(horizontal = g / 2),
             )
             Text(
                 if (scanning) "· Scan…" else "· ⟳ Rescanner",
                 style = small.copy(color = if (scanning) s.inkFaint else s.accentInk),
-                modifier = Modifier.clip(s.pillShape).clickable(enabled = !scanning, onClick = onRescan).padding(horizontal = g / 2, vertical = g / 2),
+                modifier = Modifier.heightIn(min = MIN_TOUCH).clip(s.pillShape).clickable(enabled = !scanning, onClick = onRescan).wrapContentHeight().padding(horizontal = g / 2),
             )
             Spacer(Modifier.width(g))
             Text(
                 "Enchaîner les suggestions : " + (chainModesNew.firstOrNull { it.first == chainMode }?.second ?: "") + " ▾",
                 style = small,
-                modifier = Modifier.clip(s.pillShape).clickable(onClick = onEditChain).padding(horizontal = g / 2, vertical = g / 2),
+                modifier = Modifier.heightIn(min = MIN_TOUCH).clip(s.pillShape).clickable(onClick = onEditChain).wrapContentHeight().padding(horizontal = g / 2),
             )
         }
 
@@ -573,10 +573,7 @@ private fun LibraryPage(
 @Composable
 private fun PlayCircle(size: Dp = 36.dp, label: String = "▶", onClick: () -> Unit) {
     val s = LocalSectionStyle.current
-    Box(
-        Modifier.size(size).clip(CircleShape).background(s.accent).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
+    TapTarget(onClick, visual = Modifier.size(size).background(s.accent)) {
         Text(label, style = TextStyle(fontFamily = s.base.body, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold, color = s.onAccent))
     }
 }
@@ -604,7 +601,7 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit, placehol
                     inner()
                 }
                 if (value.isNotEmpty()) {
-                    Text("✕", style = s.bodyText(s.inkFaint), modifier = Modifier.clip(CircleShape).clickable { onValueChange("") }.padding(g / 2))
+                    TapTarget({ onValueChange("") }) { Text("✕", style = s.bodyText(s.inkFaint)) }
                 }
             }
         },
@@ -791,7 +788,7 @@ internal fun MiniPlayerNew(
     Column(Modifier.fillMaxWidth().background(s.bar)) {
         PlayheadLineNew(player, Modifier.fillMaxWidth().height(2.dp))
         Row(Modifier.fillMaxWidth().padding(end = g, top = g * 0.75f, bottom = g * 0.75f), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(g * 4, g * 5).clickable(onClick = onCollapse), contentAlignment = Alignment.Center) {
+            TapTarget(onCollapse) {
                 Text("⌄", style = TextStyle(fontFamily = s.base.body, fontSize = 18.sp, color = s.inkFaint))
             }
             Row(Modifier.weight(1f).clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
@@ -808,17 +805,13 @@ internal fun MiniPlayerNew(
                 }
             }
             if (saveUrl != null) {
-                Text(
-                    if (saved) "✓" else "⤓",
-                    style = control.copy(color = if (saved) s.inkFaint else s.ink),
-                    modifier = Modifier.clip(CircleShape).clickable(enabled = !saved, onClick = onSave).padding(g),
-                )
+                TapTarget(onSave, enabled = !saved) { Text(if (saved) "✓" else "⤓", style = control.copy(color = if (saved) s.inkFaint else s.ink)) }
             }
-            Text("⏮", style = control, modifier = Modifier.clip(CircleShape).clickable { player.previous() }.padding(g))
+            TapTarget({ player.previous() }) { Text("⏮", style = control) }
             PlayCircle(size = g * 5, label = if (ui.isPlaying) "❚❚" else "▶") { player.togglePlay() }
-            Text("⏭", style = control, modifier = Modifier.clip(CircleShape).clickable { player.next() }.padding(g))
+            TapTarget({ player.next() }) { Text("⏭", style = control) }
             // Stop listening: empties the queue, the bar disappears.
-            Text("✕", style = control.copy(fontSize = 15.sp, color = s.inkFaint), modifier = Modifier.clip(CircleShape).clickable { player.stop() }.padding(g))
+            TapTarget({ player.stop() }) { Text("✕", style = control.copy(fontSize = 15.sp, color = s.inkFaint)) }
         }
     }
 }
