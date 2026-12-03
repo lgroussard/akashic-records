@@ -62,7 +62,7 @@ internal fun ShoppingListNew(
     val g = s.base.grid
     Column(Modifier.fillMaxSize().background(s.page)) {
         Slate(
-            back = "← Recettes",
+            back = "‹ Recettes",
             onBack = onBack,
             title = "Courses",
             subtitle = "${todo.size} à prendre · ${done.size} dans le panier",
@@ -313,7 +313,7 @@ internal fun RecipePickerNew(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (
         val g = s.base.grid
         Column(Modifier.fillMaxSize().background(s.page)) {
             Slate(
-                back = "← Liste",
+                back = "‹ Liste",
                 onBack = onBack,
                 title = "Depuis des recettes",
                 subtitle = when (meals.size) {

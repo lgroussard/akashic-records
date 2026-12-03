@@ -122,7 +122,7 @@
                 <TextBlock x:Name="StatusText" Foreground="#AAAAAA" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0"/>
             </StackPanel>
 
-            <TextBlock Text="Glissez une fiche dans une zone pour l'y ranguer." Foreground="#888888" FontSize="10" Margin="0,0,0,6"/>
+            <TextBlock Text="Glisse une fiche dans une zone pour l'y ranger." Foreground="#888888" FontSize="10" Margin="0,0,0,6"/>
             <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="BoardPanel"/>
             </ScrollViewer>

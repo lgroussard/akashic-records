@@ -59,7 +59,7 @@
                 <StackPanel>
                     <TextBlock Text="Archives" FontSize="22" FontWeight="800"
                                Foreground="White" Margin="0,0,0,2"/>
-                    <TextBlock Text="Vos photos et souvenirs, retrouvables d'un coup d'œil."
+                    <TextBlock Text="Tes photos et souvenirs, retrouvables d'un coup d'œil."
                                Foreground="{DynamicResource TextMutedBrush}" FontSize="13" Margin="0,0,0,12"/>
                 </StackPanel>
             </Grid>
@@ -160,7 +160,7 @@
                                            Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"
                                            TextAlignment="Center" MaxWidth="380" Margin="0,8,0,0"
                                            HorizontalAlignment="Center"
-                                           Text="Importez vos souvenirs pour les retrouver ici."/>
+                                           Text="Importe tes souvenirs pour les retrouver ici."/>
                             </StackPanel>
                         </Border>
                     </Grid>
@@ -229,7 +229,7 @@
                 <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center"
                             Margin="0,12,0,0">
                     <Button Content="◀ Précédent" Click="PreviousButton_OnClick" Margin="0,0,8,0"/>
-                    <Button x:Name="SlideshowButton" Content="▶ Slideshow" Click="SlideshowButton_OnClick"
+                    <Button x:Name="SlideshowButton" Content="▶ Diaporama" Click="SlideshowButton_OnClick"
                             Margin="0,0,8,0"/>
                     <Button x:Name="ViewerFavoriteButton" Content="☆" Click="ViewerFavoriteButton_OnClick"
                             Margin="0,0,8,0" FontSize="14"/>

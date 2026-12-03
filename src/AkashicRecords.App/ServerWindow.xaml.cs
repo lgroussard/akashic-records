@@ -198,7 +198,7 @@ public partial class ServerWindow : Window
         var total = st.Entities.Values.Sum();
         catalogue.Children.Add(Text($"{total:N0} éléments synchronisés ({st.BlobFiles:N0} fichiers, {Size(st.BlobBytes)})", 12, Muted));
 
-        Footer.Text = $"Hub {st.Version}  ·  allumé depuis {Since(st.StartedAt)}  ·  lu à {_readAt:HH:mm}" + (_error is null ? "" : $"  ·  {_error}");
+        Footer.Text = $"Serveur {st.Version}  ·  allumé depuis {Since(st.StartedAt)}  ·  lu à {_readAt:HH:mm}" + (_error is null ? "" : $"  ·  {_error}");
     }
 
     // ------------------------------------------------------------------ the folder browser (read-only)

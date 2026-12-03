@@ -47,12 +47,12 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     // Subtitle shown under the section header, per category.
     private static readonly Dictionary<ArtworkCategory, string> CategorySubtitles = new()
     {
-        [ArtworkCategory.Film] = "Vos œuvres classées par tier — cliquez une œuvre pour sa fiche.",
-        [ArtworkCategory.FilmAnimation] = "Vos œuvres classées par tier — cliquez une œuvre pour sa fiche.",
-        [ArtworkCategory.TvSeries] = "Vos séries classées par tier — cliquez une série pour sa fiche.",
-        [ArtworkCategory.Anime] = "Vos œuvres classées par tier — cliquez une œuvre pour sa fiche.",
-        [ArtworkCategory.Livre] = "Vos œuvres classées par tier — cliquez une œuvre pour sa fiche.",
-        [ArtworkCategory.VideoGame] = "Vos jeux classées par tier — cliquez un jeu pour sa fiche."
+        [ArtworkCategory.Film] = "Tes œuvres classées par tier — clique sur une œuvre pour sa fiche.",
+        [ArtworkCategory.FilmAnimation] = "Tes œuvres classées par tier — clique sur une œuvre pour sa fiche.",
+        [ArtworkCategory.TvSeries] = "Tes séries classées par tier — clique sur une série pour sa fiche.",
+        [ArtworkCategory.Anime] = "Tes œuvres classées par tier — clique sur une œuvre pour sa fiche.",
+        [ArtworkCategory.Livre] = "Tes œuvres classées par tier — clique sur une œuvre pour sa fiche.",
+        [ArtworkCategory.VideoGame] = "Tes jeux classés par tier — clique sur un jeu pour sa fiche."
     };
 
     private ArtworkCategory _selectedCategory = ArtworkCategory.Film;
@@ -752,7 +752,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             if (result is null)
             {
                 MessageBox.Show($"Aucune couverture trouv\u00E9e pour \u00AB {film.Title} \u00BB. V\u00E9rifiez l'orthographe du titre " +
-                                "ou choisissez une couverture manuellement.",
+                                "ou choisis une couverture manuellement.",
                     "Recherche en ligne", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }

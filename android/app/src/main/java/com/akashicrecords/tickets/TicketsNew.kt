@@ -105,7 +105,7 @@ internal fun TicketsHubNew(db: AkashicDatabase, onClose: () -> Unit, openCurrent
                     Modifier.fillMaxWidth().padding(start = s.pageInsetStart - g * 1.5f, end = s.pageInsetStart - g, top = s.base.titleTop),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextAction("←", onClose, color = s.inkSoft, size = s.base.headingSize)
+                    TextAction("‹", onClose, color = s.inkSoft, size = s.base.headingSize)
                     SectionTitle("BILLETS", Modifier.weight(1f))
                     TextAction("+ Ajouter", pick, size = s.base.chipText)
                 }

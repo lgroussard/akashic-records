@@ -672,7 +672,22 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var labelBox = new TextBox { Margin = new Thickness(0, 0, 0, 8) };
         var amountBox = new TextBox { Margin = new Thickness(0, 0, 0, 12) };
         var ok = new Button { Content = "Ajouter", Width = 90, IsDefault = true };
-        ok.Click += (_, _) => window.DialogResult = true;
+        // A wrong date or amount keeps the dialog open and says why: closing it would throw away what was typed.
+        var error = new TextBlock { Foreground = OutBrush(), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
+        var label = string.Empty;
+        DateTime date = default;
+        decimal amount = 0m;
+        ok.Click += (_, _) =>
+        {
+            label = labelBox.Text.Trim();
+            var problem = label.Length == 0 ? "Il faut un libellé."
+                : !TryDateIso(dateBox.Text, out date) ? "Date illisible : écris-la AAAA-MM-JJ, par exemple 2026-12-03."
+                : !TryMoney(amountBox.Text, out amount) ? "Montant illisible : par exemple -45,90 pour une dépense."
+                : null;
+            if (problem is null) { window.DialogResult = true; return; }
+            error.Text = problem;
+            error.Visibility = Visibility.Visible;
+        };
         var cancel = new Button { Content = "Annuler", Width = 90, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
 
         window.Content = new StackPanel
@@ -686,15 +701,12 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
                 labelBox,
                 new TextBlock { Text = "Montant (négatif = dépense, ex. -45,90)", Foreground = (Brush)FindResource("TextMutedBrush"), FontSize = 11, Margin = new Thickness(0, 0, 0, 2) },
                 amountBox,
+                error,
                 new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } }
             }
         };
         labelBox.Focus();
         if (window.ShowDialog() != true) return;
-
-        var label = labelBox.Text.Trim();
-        if (label.Length == 0 || !TryDateIso(dateBox.Text, out var date) || !TryMoney(amountBox.Text, out var amount))
-            return;
 
         _txnRepo.Add(new BudgetTransaction
         {
@@ -795,7 +807,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var plan = _selectedPlanId is { } pid ? _planRepo.GetAll().FirstOrDefault(x => x.Id == pid) : null;
         if (plan is null)
         {
-            PlanDetailTitle.Text = "Choisissez un plan";
+            PlanDetailTitle.Text = "Choisis un plan";
             RenamePlanButton.Visibility = DeletePlanButton.Visibility = Visibility.Collapsed;
             PlanLinesEmptyText.Visibility = Visibility.Collapsed;
             return;
@@ -822,7 +834,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
             var input = new TextBox
             {
-                Text = amount == 0 ? string.Empty : amount.ToString("0.00", CultureInfo.InvariantCulture),
+                Text = amount == 0 ? string.Empty : amount.ToString("0.00", CultureInfo.InvariantCulture).Replace('.', ','),
                 Width = 110, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(input, 1);
@@ -848,7 +860,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         if (_selectedPlanId is not { } pid) return;
         var plan = _planRepo.GetAll().FirstOrDefault(x => x.Id == pid);
         if (plan is null) return;
-        var name = PromptForText("Renomer le plan", "Nom du plan", plan.Name);
+        var name = PromptForText("Renommer le plan", "Nom du plan", plan.Name);
         if (string.IsNullOrWhiteSpace(name)) return;
         _planRepo.Update(pid, name.Trim(), plan.Notes);
         RefreshPlans();
@@ -899,14 +911,15 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         return new SolidColorBrush(Color.FromRgb(0x5B, 0x8C, 0xFF));
     }
 
-    // Invariant culture on purpose (machine is fr-BE). Thousands grouped with a narrow nbsp.
+    // French display (12,50 €) built by hand from the invariant digits, so the machine culture never matters.
+    // Thousands grouped with a narrow nbsp. TryMoney reads it back, as it reads a point too.
     private static string Money(decimal v)
     {
         var sign = v < 0 ? "−" : string.Empty;
         var abs = Math.Abs(v).ToString("0.00", CultureInfo.InvariantCulture);
         var dot = abs.LastIndexOf('.');
         var intPart = dot >= 0 ? abs[..dot] : abs;
-        var frac = dot >= 0 ? abs[dot..] : string.Empty;
+        var frac = dot >= 0 ? "," + abs[(dot + 1)..] : string.Empty;
         var grouped = new StringBuilder();
         var count = 0;
         for (var i = intPart.Length - 1; i >= 0; i--)

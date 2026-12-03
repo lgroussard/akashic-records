@@ -180,7 +180,7 @@ internal fun ReferencesJournalNew(db: AkashicDatabase) {
         )
     }
     naming?.let { b ->
-        NameDialog(if (b.Id == 0) "Nouveau tableau" else "Renommer le tableau", b.Title, onDismiss = { naming = null }) { title ->
+        NameDialog(if (b.Id == 0) "Nouveau tableau" else "Renommer le tableau", b.Title, onDismiss = { naming = null }, confirm = if (b.Id == 0) "Créer" else "Renommer") { title ->
             naming = null
             scope.launch {
                 withContext(Dispatchers.IO) {

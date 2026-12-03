@@ -396,7 +396,7 @@ private fun PoemPageNew(db: AkashicDatabase, original: Poem, recueils: List<Recu
                     visualTransformation = HashTags,
                     modifier = Modifier.fillMaxWidth(),
                     decorationBox = { inner ->
-                        if (p.Tags.isEmpty()) Text("+ tags", style = handStyle.copy(color = s.inkFaint))
+                        if (p.Tags.isEmpty()) Text("+ Tags", style = handStyle.copy(color = s.inkFaint))
                         inner()
                     },
                 )

@@ -101,7 +101,7 @@ public partial class UpscaleWindow : Window
         var b = _board;
         if (!SyncService.Instance.Settings.IsPaired)
         {
-            StatusText.Text = "Cet ordinateur n'est pas appairé au serveur : rien à faire ici (Réglages → Synchronisation).";
+            StatusText.Text = "Cet ordinateur n'est pas relié au serveur : rien à faire ici (Réglages → Synchronisation).";
             StatusText.Foreground = Warn;
             GoButton.IsEnabled = false;
             return;

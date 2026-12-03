@@ -134,7 +134,7 @@ fun SlotSpaceScreen(onClose: () -> Unit) {
                         busy = true
                         scope.launch {
                             val (files, bytes) = withContext(Dispatchers.IO) { SlotSpace.clearCache() }
-                            status = if (files == 0) "Cache vidé." else "Cache vidé ; $files copie(s) locale(s) déjà sur le hub supprimée(s) (${size(bytes)})."
+                            status = if (files == 0) "Cache vidé." else "Cache vidé ; $files copie(s) locale(s) déjà sur le serveur supprimée(s) (${size(bytes)})."
                             reload()
                             busy = false
                         }
@@ -152,7 +152,7 @@ fun SlotSpaceScreen(onClose: () -> Unit) {
             title = { Text("Supprimer définitivement ?") },
             text = {
                 Text(
-                    "${chosen.size} élément(s), ${size(chosen.sumOf { it.bytes })}. Ils disparaissent de ce téléphone, du hub et de " +
+                    "${chosen.size} élément(s), ${size(chosen.sumOf { it.bytes })}. Ils disparaissent de ce téléphone, du serveur et de " +
                         "l'autre appareil. Cette action est irréversible.",
                 )
             },
@@ -170,9 +170,9 @@ fun SlotSpaceScreen(onClose: () -> Unit) {
                             selected.removeAll(doomed.map { it.kind to it.id })
                             com.akashicrecords.sync.SyncService.notifyDataChanged()
                             // At once: the hub's copies and the other device's rows follow now rather than at the next pace.
-                            status = "$removed supprimé(s). Envoi au hub…"
+                            status = "$removed supprimé(s). Envoi au serveur…"
                             withContext(Dispatchers.IO) { SlotSync.runOnce(context) }
-                            status = if (SlotObjects.offline) "$removed supprimé(s) ici ; le hub suivra dès qu'il sera joignable." else "$removed supprimé(s)."
+                            status = if (SlotObjects.offline) "$removed supprimé(s) ici ; le serveur suivra dès qu'il sera joignable." else "$removed supprimé(s)."
                         }
                         reload()
                         busy = false
@@ -214,7 +214,7 @@ private fun DestroyDialog(onDismiss: () -> Unit, onBusy: (Boolean) -> Unit) {
             }
             val client = SlotSync.client
             if (client == null && !withContext(Dispatchers.IO) { SlotSpace.hubGone(context) }) {
-                message = "Aucun hub relié : rien n'a été effacé."
+                message = "Aucun serveur relié : rien n'a été effacé."
                 working = false; onBusy(false)
                 return@launch
             }
@@ -228,8 +228,8 @@ private fun DestroyDialog(onDismiss: () -> Unit, onBusy: (Boolean) -> Unit) {
             if (failure != null) {
                 // Nothing was touched: the slot goes on as before, its passes too.
                 SlotSync.resume()
-                message = if (failure.status == null) "Hub injoignable : rien n'a été effacé. Réessayez quand il le sera."
-                else "Le hub a refusé (${failure.status}) : rien n'a été effacé."
+                message = if (failure.status == null) "Serveur injoignable : rien n'a été effacé. Réessaie quand il le sera."
+                else "Le serveur a refusé (${failure.status}) : rien n'a été effacé."
                 understood = false
                 working = false; onBusy(false)
                 return@launch
@@ -244,8 +244,8 @@ private fun DestroyDialog(onDismiss: () -> Unit, onBusy: (Boolean) -> Unit) {
         text = {
             Column {
                 Text(
-                    "Efface tout ce profil, irréversiblement : ce qui est sur le hub, puis ce qui est sur ce téléphone. Le hub doit être " +
-                        "joignable. Retapez la phrase de ce profil pour confirmer.",
+                    "Efface tout ce profil, irréversiblement : ce qui est sur le serveur, puis ce qui est sur ce téléphone. Le serveur doit être " +
+                        "joignable. Retape la phrase de ce profil pour confirmer.",
                     fontSize = 13.sp,
                 )
                 OutlinedTextField(
@@ -258,7 +258,7 @@ private fun DestroyDialog(onDismiss: () -> Unit, onBusy: (Boolean) -> Unit) {
                     Checkbox(checked = understood, onCheckedChange = null)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        "J'ai compris : tout ce profil est effacé, sur ce téléphone, sur le hub et sur l'autre appareil. Rien ne pourra être récupéré.",
+                        "J'ai compris : tout ce profil est effacé, sur ce téléphone, sur le serveur et sur l'autre appareil. Rien ne pourra être récupéré.",
                         fontSize = 12.sp,
                     )
                 }
@@ -276,7 +276,7 @@ private fun summary(u: SlotSpace.Usage): String {
     val lines = ArrayList<String>()
     for (k in u.kinds) {
         if (k.onHub + k.waiting == 0) continue
-        var line = "${kindName(k.kind)} : ${k.onHub} sur le hub (${size(k.hubBytes)})"
+        var line = "${kindName(k.kind)} : ${k.onHub} sur le serveur (${size(k.hubBytes)})"
         if (k.waiting > 0) line += ", ${k.waiting} en attente ici (${size(k.waitingBytes)})"
         lines += line
     }
@@ -284,10 +284,10 @@ private fun summary(u: SlotSpace.Usage): String {
     lines += "Sur ce téléphone : ${size(u.folderBytes)}, dont la base ${size(u.databaseBytes)}."
     lines += "En mémoire : ${u.memoryObjects} fichier(s), ${size(u.memoryBytes)}."
     lines += when {
-        SlotSync.client != null && SlotObjects.hubClient == null -> "Hub : ce profil n'y est plus, tout reste sur ce téléphone."
-        SlotSync.client == null -> "Hub : non relié, les fichiers attendent ici."
-        SlotObjects.offline -> "Hub : injoignable pour l'instant."
-        else -> "Hub : relié."
+        SlotSync.client != null && SlotObjects.hubClient == null -> "Serveur : ce profil n'y est plus, tout reste sur ce téléphone."
+        SlotSync.client == null -> "Serveur : non relié, les fichiers attendent ici."
+        SlotObjects.offline -> "Serveur : injoignable pour l'instant."
+        else -> "Serveur : relié."
     }
     return lines.joinToString("\n")
 }

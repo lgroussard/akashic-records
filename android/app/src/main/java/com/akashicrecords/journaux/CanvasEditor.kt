@@ -352,7 +352,7 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
             when {
                 arrowMode -> {
                     Text(
-                        if (arrowFrom == null) "Flèche : touchez le départ" else "Flèche : touchez l'arrivée",
+                        if (arrowFrom == null) "Flèche : touche le départ" else "Flèche : touche l'arrivée",
                         fontSize = 13.sp, color = look.accent2, modifier = Modifier.padding(horizontal = 8.dp),
                     )
                     Tool("Annuler la flèche") { arrowMode = false; arrowFrom = null }
@@ -424,7 +424,7 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
         ) {
             if (!loaded) return@Box
             if (elements.isEmpty()) {
-                Text("Toile vide : ajoutez une note, une image ou une référence.", color = look.muted, modifier = Modifier.padding(16.dp))
+                Text("Toile vide : ajoute une note, une image ou une référence.", color = look.muted, modifier = Modifier.padding(16.dp))
             }
             val s = scale ?: return@Box
             val boxes = elements.associate { e ->

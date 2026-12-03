@@ -205,7 +205,7 @@ public sealed partial class NotesView : UserControl
 
     private void DeleteNote(QuickNote note)
     {
-        if (MessageBox.Show(Window.GetWindow(this), "Supprimer cette note ?", "Notes", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        if (!ConfirmDelete.Ask("Supprimer cette note ?")) return;
         _repo.Delete(note.Id);
         _dirty = false;
         _notes.Remove(note);

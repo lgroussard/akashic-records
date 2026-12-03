@@ -49,7 +49,7 @@
         <StackPanel Margin="0,0,0,4">
             <TextBlock x:Name="CategoryHeaderText" Text="COLLECTIONS — FILMS" FontSize="20" FontWeight="Bold"
                        Foreground="{DynamicResource TextBrush}"/>
-            <TextBlock x:Name="CategorySubText" Text="Vos œuvres classées par tier — cliquez une œuvre pour sa fiche."
+            <TextBlock x:Name="CategorySubText" Text="Tes œuvres classées par tier — clique sur une œuvre pour sa fiche."
                        Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
         </StackPanel>
 
@@ -57,7 +57,7 @@
         <StackPanel x:Name="WatchlistHeader" Visibility="Collapsed" Margin="0,0,0,4">
             <TextBlock Text="À VOIR" FontSize="20" FontWeight="Bold"
                        Foreground="{DynamicResource TextBrush}"/>
-            <TextBlock Text="Films et séries à découvrir — ajoutez-les ici pour les retrouver plus tard."
+            <TextBlock Text="Films et séries à découvrir — ajoute-les ici pour les retrouver plus tard."
                        Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
         </StackPanel>
         </Grid>
@@ -360,7 +360,7 @@
                             <StackPanel Margin="20,16">
                                 <TextBlock Text="TITRE" Style="{DynamicResource PanelSectionHeaderStyle}"/>
                                 <TextBox x:Name="AddTitleInput" Style="{DynamicResource DarkTextBoxStyle}" Margin="0,8,0,4"/>
-                                <TextBlock Text="La couverture sera cherchée automatiquement (TMDB / Wikipédia / MangaDex) si vous n'en choisissez pas une."
+                                <TextBlock Text="La couverture sera cherchée automatiquement (TMDB / Wikipédia / MangaDex) si tu n'en choisis pas une."
                                            Foreground="{DynamicResource TextFaintBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,16"/>
 
                                 <TextBlock Text="TIER" Style="{DynamicResource PanelSectionHeaderStyle}"/>

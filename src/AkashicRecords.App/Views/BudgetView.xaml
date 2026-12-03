@@ -73,7 +73,7 @@
         <!-- Title + subtitle -->
         <StackPanel Grid.Row="0" Margin="0,0,0,2" Style="{DynamicResource ClassiqueOnly}">
             <TextBlock Text="Budget" FontSize="22" FontWeight="800" Foreground="{DynamicResource BudgetTitleInk}" Margin="0,0,0,2"/>
-            <TextBlock Text="Vos opérations importées, vos catégories, vos enveloppes mensuelles."
+            <TextBlock Text="Tes opérations importées, tes catégories, tes enveloppes mensuelles."
                        Foreground="{DynamicResource TextMutedBrush}" FontSize="13" Margin="0,0,0,12"/>
         </StackPanel>
 
@@ -195,7 +195,7 @@
                                     Style="{DynamicResource SecondaryButtonStyle}" Padding="10,4" Margin="8,0,0,0" Click="AutoClassifyButton_OnClick"/>
                         </Grid>
                         <StackPanel x:Name="CategoryBarsPanel"/>
-                        <TextBlock x:Name="OverviewEmptyText" Text="Aucune opération pour cette période. Importez un relevé ou ajoutez-en une à la main."
+                        <TextBlock x:Name="OverviewEmptyText" Text="Aucune opération pour cette période. Importe un relevé ou ajoutes-en une à la main."
                                    Foreground="{DynamicResource TextFaintBrush}" FontSize="12" FontStyle="Italic" Visibility="Collapsed"/>
                     </StackPanel>
                 </Border>
@@ -320,7 +320,7 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
                         <StackPanel>
                             <StackPanel x:Name="PlanListPanel"/>
-                            <TextBlock x:Name="PlanEmptyText" Text="Aucun plan. Créez-en un pour definir vos enveloppes."
+                            <TextBlock x:Name="PlanEmptyText" Text="Aucun plan. Crée-en un pour définir tes enveloppes."
                                        Foreground="{DynamicResource TextFaintBrush}" FontSize="12" FontStyle="Italic" Margin="0,4,0,0"/>
                         </StackPanel>
                     </ScrollViewer>
@@ -336,7 +336,7 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="PlanDetailTitle" Grid.Column="0" Text="Choisissez un plan" FontSize="14" FontWeight="Bold"
+                        <TextBlock x:Name="PlanDetailTitle" Grid.Column="0" Text="Choisis un plan" FontSize="14" FontWeight="Bold"
                                    Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                         <Button x:Name="RenamePlanButton" Grid.Column="1" Content="Renomer" Style="{DynamicResource SecondaryButtonStyle}"
                                 Padding="10,4" Margin="8,0,0,0" Visibility="Collapsed" Click="RenamePlanButton_OnClick"/>

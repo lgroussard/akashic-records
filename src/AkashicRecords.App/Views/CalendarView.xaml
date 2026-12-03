@@ -149,7 +149,7 @@
         <!-- Title + subtitle -->
         <StackPanel Grid.Row="0" Margin="0,0,0,2" Style="{DynamicResource ClassiqueOnly}">
             <TextBlock Text="Calendrier" FontSize="22" FontWeight="800" Foreground="White" Margin="0,0,0,2"/>
-            <TextBlock Text="Vos échéances de projets, les anniversaires de vos proches et vos sorties, au même endroit."
+            <TextBlock Text="Tes échéances de projets, les anniversaires de tes proches et tes sorties, au même endroit."
                        Foreground="{StaticResource TextMutedBrush}" FontSize="13" Margin="0,0,0,12"/>
         </StackPanel>
 
@@ -312,7 +312,7 @@
                             <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
                                 <StackPanel>
                                     <StackPanel x:Name="DayItemsPanel"/>
-                                    <TextBlock x:Name="DayEmptyText" Text="Rien ce jour-là. Ajoutez un anniversaire ou un événement."
+                                    <TextBlock x:Name="DayEmptyText" Text="Rien ce jour-là. Ajoute un anniversaire ou un événement."
                                                Foreground="{DynamicResource TextFaintBrush}" FontSize="12.5" Margin="0,4,0,0"
                                                Visibility="Collapsed"/>
                                 </StackPanel>
@@ -407,7 +407,7 @@
                                 </StackPanel>
                                 <ToggleButton x:Name="EventSameDurationToggle" Grid.Column="1" Content="Même durée que le dernier créé"
                                               Style="{DynamicResource CheckChipStyle}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                                              ToolTip="Reprend le nombre de jours de votre dernier événement" Click="SameDuration_OnClick"/>
+                                              ToolTip="Reprend le nombre de jours de ton dernier événement" Click="SameDuration_OnClick"/>
                             </Grid>
                             <TextBlock Text="Lieu (optionnel)" Style="{DynamicResource CalLabelStyle}"/>
                             <TextBox x:Name="EventLocationInput" Style="{DynamicResource DarkTextBoxStyle}" Margin="0,0,0,12"/>
@@ -484,7 +484,7 @@
                         <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                             <Button Content="Enregistrer" Style="{DynamicResource PrimaryButtonStyle}"
                                     Click="SaveSettingsButton_OnClick" Margin="0,0,8,0"/>
-                            <Button Content="Fermer" Style="{DynamicResource SecondaryButtonStyle}"
+                            <Button Content="Annuler" Style="{DynamicResource SecondaryButtonStyle}"
                                     Click="CancelSettingsButton_OnClick"/>
                         </StackPanel>
                     </StackPanel>

@@ -173,7 +173,7 @@ private fun CanvasPage(db: AkashicDatabase, project: ArtisticProject, onBack: ()
             Text(project.Title, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = !fil, onClick = { fil = false }, label = { Text("Canvas") })
+            FilterChip(selected = !fil, onClick = { fil = false }, label = { Text("Tableau") })
             Spacer(Modifier.width(6.dp))
             FilterChip(selected = fil, onClick = { fil = true }, label = { Text("Fil") })
         }

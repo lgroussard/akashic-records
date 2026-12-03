@@ -41,8 +41,8 @@ fun SyncSettingsBlock() {
     Text("Synchronisation", fontSize = 15.sp)
     Spacer(Modifier.height(4.dp))
     Text(
-        "Relie ce téléphone au hub de la maison pour que les recettes suivent entre le PC et le téléphone. " +
-            "L'adresse et le code s'obtiennent sur le hub ; le code ne sert qu'une fois. Fonctionne sur le Wi-Fi de la maison.",
+        "Relie ce téléphone au serveur de la maison pour que les recettes suivent entre le PC et le téléphone. " +
+            "L'adresse et le code s'obtiennent sur le serveur ; le code ne sert qu'une fois. Fonctionne sur le Wi-Fi de la maison.",
         fontSize = 12.sp,
         color = Palette.TextMuted,
     )
@@ -71,7 +71,7 @@ fun SyncSettingsBlock() {
 
     OutlinedTextField(
         url, { url = it },
-        label = { Text("Adresse du hub") },
+        label = { Text("Adresse du serveur") },
         placeholder = { Text("http://192.168.1.200:5199") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -79,7 +79,7 @@ fun SyncSettingsBlock() {
     )
     OutlinedTextField(
         code, { code = it },
-        label = { Text("Code d'appairage") },
+        label = { Text("Code de liaison") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.fillMaxWidth(),
@@ -91,25 +91,25 @@ fun SyncSettingsBlock() {
             enabled = !pairing && !state.busy,
             onClick = {
                 if (url.isBlank() || code.isBlank()) {
-                    message = "Il faut l'adresse du hub et le code affiché par le hub."
+                    message = "Il faut l'adresse du serveur et le code affiché par le serveur."
                     return@Button
                 }
                 pairing = true
-                message = "Appairage en cours…"
+                message = "Liaison en cours…"
                 scope.launch {
                     message = try {
                         SyncService.pair(context, url, code)
                         code = "" // used up
                         null
                     } catch (e: HubException) {
-                        "Appairage impossible : ${e.message}"
+                        "Liaison impossible : ${e.message}"
                     } catch (e: Exception) {
-                        "Appairage impossible : ${e.javaClass.simpleName} ${e.message.orEmpty()}"
+                        "Liaison impossible : ${e.javaClass.simpleName} ${e.message.orEmpty()}"
                     }
                     pairing = false
                 }
             },
-        ) { Text(if (state.paired) "Appairer à nouveau" else "Appairer") }
+        ) { Text(if (state.paired) "Relier à nouveau" else "Relier") }
         if (state.paired) {
             Row {
                 TextButton(enabled = !state.busy, onClick = { message = null; scope.launch { SyncService.run(context) } }) { Text("Synchroniser maintenant") }

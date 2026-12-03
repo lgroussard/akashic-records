@@ -151,7 +151,7 @@ object HubCompute {
      */
     suspend fun requestFrom(context: Context, table: String, localId: Long): String? = withContext(Dispatchers.IO) {
         if (table !in inPlaceKinds) return@withContext "Ce type d'image ne peut pas être agrandi."
-        val hub = hub(context) ?: return@withContext "Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation)."
+        val hub = hub(context) ?: return@withContext "Ce téléphone n'est pas relié au serveur (Réglages → Synchronisation)."
         var syncId = syncIdOf(context, table, localId)
         if (syncId == null) {
             SyncService.run(context) // just added here: it goes to the hub first, with its file
@@ -188,7 +188,7 @@ object HubCompute {
         tries: Int = 1, engine: String = "kontext", hide: Bitmap? = null, keepColors: Boolean = false,
     ): String? = withContext(Dispatchers.IO) {
         if (table !in inPlaceKinds) return@withContext "Ce type d'image ne peut pas être modifié par l'IA."
-        val hub = hub(context) ?: return@withContext "Ce téléphone n'est pas appairé au serveur (Réglages → Synchronisation)."
+        val hub = hub(context) ?: return@withContext "Ce téléphone n'est pas relié au serveur (Réglages → Synchronisation)."
         var syncId = syncIdOf(context, table, localId)
         if (syncId == null) {
             SyncService.run(context)
@@ -229,7 +229,7 @@ object HubCompute {
     suspend fun local(context: Context, hash: String, ext: String): File = withContext(Dispatchers.IO) {
         val target = File(dir(context), "$hash.$ext")
         if (target.exists()) return@withContext target
-        val hub = hub(context) ?: throw HubException("Ce téléphone n'est pas appairé.")
+        val hub = hub(context) ?: throw HubException("Ce téléphone n'est pas relié au serveur.")
         if (!hub.downloadFile(hash, target)) throw HubException("Cette image n'est plus sur le serveur.")
         target
     }

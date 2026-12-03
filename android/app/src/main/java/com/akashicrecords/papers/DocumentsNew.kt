@@ -346,7 +346,7 @@ private fun DocumentPageNew(store: PapersStore, doc: PaperDoc, onBack: () -> Uni
         if (bytes == null) { problem = "Ce document n'est ni sur ce téléphone ni joignable sur le serveur pour l'instant."; return@LaunchedEffect }
         content = bytes
         if (doc.isPdf) pages = withContext(Dispatchers.IO) { runCatching { PdfPages(context.noBackupFilesDir, bytes) }.getOrNull() }
-            .also { if (it == null) problem = "Ce PDF ne s'ouvre pas ici. « Copie » le donne à une autre appli." }
+            .also { if (it == null) problem = "Ce PDF ne s'ouvre pas ici. « Copie » le donne à une autre app." }
         else image = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
             .also { if (it == null) problem = "Cette image ne s'ouvre pas ici." }
     }

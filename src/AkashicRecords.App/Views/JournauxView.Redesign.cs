@@ -27,10 +27,10 @@ public partial class JournauxView
         return (T)_artTokens[key];
     }
 
-    // The style changed: the open board is redrawn in the other look; the mode toggle takes its Nouveau name.
+    // The style changed: the open board is redrawn in the other look; the mode toggle reads « Tableau » in both looks.
     private void SyncArtBoardLook(bool isNew)
     {
-        CanvasModeToggle.Content = isNew ? "Tableau" : "Canvas";
+        CanvasModeToggle.Content = "Tableau";
         if (_currentProject is not { } project || _artBoardLookNew == isNew) return;
         // A note being typed on the board (the switch comes from Settings, another window) saves on LostFocus: commit
         // it before the board is rebuilt from the database.
