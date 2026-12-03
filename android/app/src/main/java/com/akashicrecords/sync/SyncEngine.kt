@@ -105,6 +105,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         val infos = tables.mapNotNull { TableInfo.load(db, it) }
         infos.forEach { it.normalizeDecimalText(db) }
         infos.forEach(::backfillAncestors)
+        infos.forEach(::repairTextRefs)
 
         // A database that has read nothing yet gets every type's rows from the journal itself.
         if (cursor() == 0L) setCaughtUp(infos)
@@ -510,6 +511,27 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         report.conflicts++
     }
 
+    /** A reference column holding a sync id as text instead of a row id: what an older version stored when another
+     * device sent a link of a kind it did not translate yet (calendar links to a project, a track... before
+     * 2026-12-03). Turned back into this database's row id when the target is known here (same as the desktop engine). */
+    private fun repairTextRefs(t: TableInfo) = transaction {
+        for (column in t.integerRefColumns()) {
+            for ((id, values) in t.readWhere(db, "typeof(`$column`) = 'text'")) {
+                val syncId = values[column] as? String ?: continue
+                val target = t.def.targetOf(column, values) ?: continue
+                val localId = db.query(
+                    "SELECT local_id FROM sync_map WHERE entity_type = ? AND sync_id = ? AND deleted = 0 AND local_id IS NOT NULL",
+                    arrayOf<Any?>(target, syncId),
+                ).use { c -> if (c.moveToFirst()) c.getLong(0) else null } ?: continue
+                val map = db.query("SELECT $MAP_COLUMNS FROM sync_map WHERE entity_type = ? AND local_id = ? AND deleted = 0 AND alias = 0", arrayOf<Any?>(t.def.entityType, id))
+                    .use { c -> if (c.moveToFirst()) readMap(c) else null }
+                val clean = map != null && map.syncedHash == SyncValues.sha(SyncValues.canonical(values))
+                t.update(db, id, TreeMap<String, Any?>().apply { put(column, localId) })
+                if (clean) upsertMap(t.def.entityType, map!!.syncId, id, map.rev, t.jsonOfRow(db, id), false)
+            }
+        }
+    }
+
     /** Rows linked before `synced_values` existed only have a hash. While such a row is untouched, its content
      * IS the last synchronised version: write it down as the ancestor. */
     private fun backfillAncestors(t: TableInfo) = transaction {
@@ -727,6 +749,13 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
         fun readAll(db: SupportSQLiteDatabase): List<Pair<Long, SortedMap<String, Any?>>> =
             db.query("SELECT `$pk`, $columnList FROM `${def.table}`").use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to values(c)) } }
+
+        /** The integer columns that hold a reference (fixed or by kind). */
+        fun integerRefColumns(): List<String> =
+            columns.filter { c -> "INT" in c.type && (def.refs.containsKey(c.name) || def.kindRefs.any { it.idColumn == c.name }) }.map { it.name }
+
+        fun readWhere(db: SupportSQLiteDatabase, condition: String): List<Pair<Long, SortedMap<String, Any?>>> =
+            db.query("SELECT `$pk`, $columnList FROM `${def.table}` WHERE $condition").use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to values(c)) } }
 
         fun readRow(db: SupportSQLiteDatabase, id: Long): SortedMap<String, Any?>? =
             db.query("SELECT `$pk`, $columnList FROM `${def.table}` WHERE `$pk` = ?", arrayOf<Any?>(id))

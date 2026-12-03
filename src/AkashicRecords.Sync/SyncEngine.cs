@@ -150,6 +150,7 @@ public sealed class SyncEngine
         var tables = _tables.Select(t => TableInfo.Load(db, t)).Where(t => t is not null).Select(t => t!).ToList();
         foreach (var t in tables) { t.All = tables; t.NormalizeDecimalText(db); }
         foreach (var t in tables) BackfillAncestors(db, t);
+        foreach (var t in tables) RepairTextRefs(db, t);
 
         // A database that has read nothing yet gets every type's rows from the journal itself.
         if (GetCursor(db) == 0) SetCaughtUp(db, tables);
@@ -877,6 +878,34 @@ public sealed class SyncEngine
 
     private static string? Text(object? v) => v is null ? null : Convert.ToString(v, CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// A reference column holding a sync id as text instead of a row id: what an older version stored when another
+    /// device sent a link of a kind it did not translate yet (calendar links to a project, a track... before
+    /// 2026-12-03). Turned back into this database's row id when the target is known here; a row that was in step
+    /// stays in step (its text was what the hub holds, now written the way this version reads it).
+    /// </summary>
+    private static void RepairTextRefs(SqliteConnection db, TableInfo t)
+    {
+        var columns = t.IntegerRefColumns();
+        if (columns.Count == 0) return;
+        using var tx = db.BeginTransaction();
+        foreach (var column in columns)
+        {
+            foreach (var (id, values) in t.ReadWhere(db, tx, $"typeof(\"{column}\") = 'text'").ToList())
+            {
+                if (values[column] is not string syncId || t.Def.TargetOf(column, values) is not { } target) continue;
+                using var find = Cmd(db, tx, "SELECT local_id FROM sync_map WHERE entity_type = $t AND sync_id = $s AND deleted = 0 AND local_id IS NOT NULL",
+                    ("$t", target), ("$s", syncId));
+                if (find.ExecuteScalar() is not long localId) continue;
+                var map = MapEntry.ByLocal(db, tx, t.Def.EntityType, id);
+                var clean = map is not null && map.SyncedHash == Sha(TableInfo.Canonical(values));
+                t.Update(db, tx, id, new SortedDictionary<string, object?>(StringComparer.Ordinal) { [column] = localId });
+                if (clean) MapEntry.Upsert(db, tx, t.Def.EntityType, map!.SyncId, id, map.Rev, t.JsonOfRow(db, tx, id), false);
+            }
+        }
+        tx.Commit();
+    }
+
     /// <summary>Rows linked before `synced_values` existed only have a hash. While such a row is
     /// untouched, its content IS the last synchronised version: write it down as the ancestor.</summary>
     private static void BackfillAncestors(SqliteConnection db, TableInfo t)
@@ -1121,6 +1150,18 @@ public sealed class SyncEngine
         public IEnumerable<(long Id, SortedDictionary<string, object?> Values)> ReadAll(SqliteConnection db, SqliteTransaction tx)
         {
             using var cmd = Cmd(db, tx, $"SELECT \"{_pk}\", {ColumnList} FROM \"{Def.Table}\"");
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) yield return (r.GetInt64(0), ReadValues(r));
+        }
+
+        /// <summary>The integer columns that hold a reference (fixed or by kind).</summary>
+        public List<string> IntegerRefColumns() => _columns
+            .Where(c => c.Type.Contains("INT") && (Def.Refs.ContainsKey(c.Name) || Def.KindRefs.Any(k => k.IdColumn == c.Name)))
+            .Select(c => c.Name).ToList();
+
+        public IEnumerable<(long Id, SortedDictionary<string, object?> Values)> ReadWhere(SqliteConnection db, SqliteTransaction tx, string condition)
+        {
+            using var cmd = Cmd(db, tx, $"SELECT \"{_pk}\", {ColumnList} FROM \"{Def.Table}\" WHERE {condition}");
             using var r = cmd.ExecuteReader();
             while (r.Read()) yield return (r.GetInt64(0), ReadValues(r));
         }

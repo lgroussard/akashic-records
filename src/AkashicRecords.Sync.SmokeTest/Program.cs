@@ -575,6 +575,31 @@ await Scenario("17. Fusion : dates de creation sans conflit, champs lies qui cha
         "deux champs lies modifies chacun d'un cote : une seule version gagne les deux, l'autre est mise de cote");
 });
 
+await Scenario("18. Liens d'agenda : identifiants traduits, et reparation de ceux qu'une ancienne version a stockes", async lab =>
+{
+    var tables = Lab.Tables.Append(new SyncTable("Link", "Link")
+    {
+        KindRefs = [new KindRef("PrimaryId", "Kind", new Dictionary<string, string> { ["Recipe"] = "Recipe" })],
+        MatchColumns = ["Kind", "PrimaryId"],
+    }).ToList();
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    foreach (var d in new[] { pc, phone }) { d.Sql("CREATE TABLE Link (Id INTEGER PRIMARY KEY AUTOINCREMENT, Kind TEXT NOT NULL, PrimaryId INTEGER NOT NULL)"); d.UseCatalogue(tables); }
+    phone.Add("Bouche-trou"); phone.Add("Autre"); await phone.Sync(); // the phone's row ids differ from the PC's
+    pc.Add("Houmous");
+    pc.Sql("INSERT INTO Link (Kind, PrimaryId) VALUES ('Recipe', (SELECT Id FROM Recipe WHERE Title = 'Houmous'))");
+    await pc.Sync(); await phone.Sync();
+    var houmous = phone.Long("SELECT Id FROM Recipe WHERE Title = 'Houmous'");
+    Check(phone.Long("SELECT PrimaryId FROM Link") == houmous, "le lien pointe sur la recette du telephone (identifiant traduit)");
+
+    // What an older version stored: the sync id itself, as text.
+    var syncId = phone.Field("Houmous", "(SELECT sync_id FROM sync_map WHERE entity_type = 'Recipe' AND local_id = Recipe.Id)");
+    phone.Sql($"UPDATE Link SET PrimaryId = '{syncId}'");
+    var r = await phone.Sync();
+    Check(phone.Long("SELECT PrimaryId FROM Link") == houmous && phone.Long("SELECT typeof(PrimaryId) = 'integer' FROM Link") == 1,
+        $"un lien stocke en texte par une ancienne version est repare [{r}]");
+});
+
 await Scenario("7. Usage melange (30 tirages aleatoires)", async lab =>
 {
     var bad = 0;

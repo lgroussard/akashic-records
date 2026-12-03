@@ -100,6 +100,9 @@ public static class AkashicCatalog
                 {
                     ["Artwork"] = "Artwork", ["JournalEntry"] = "JournalEntry", ["Poem"] = "Poem", ["Recipe"] = "Recipe",
                     ["Photo"] = "Photo", ["Recueil"] = "Recueil", ["Observation"] = "Artwork",
+                    // The other kinds of the search (SearchResultKind names, stored by CalendarView as Kind.ToString()).
+                    ["ArtisticProject"] = "ArtisticProject", ["PersonalProject"] = "PersonalProject", ["Transition"] = "Transition",
+                    ["MusicTrack"] = "MusicTrack", ["BudgetTransaction"] = "BudgetTransaction", ["RefImage"] = "RefImage",
                 }),
                 new KindRef("SecondaryId", "Kind", new Dictionary<string, string> { ["Observation"] = "Observation" }),
             ],

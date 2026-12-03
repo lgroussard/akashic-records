@@ -92,6 +92,9 @@ object AkashicCatalog {
                     mapOf(
                         "Artwork" to "Artwork", "JournalEntry" to "JournalEntry", "Poem" to "Poem", "Recipe" to "Recipe",
                         "Photo" to "Photo", "Recueil" to "Recueil", "Observation" to "Artwork",
+                        // The other kinds of the search (SearchResultKind names, as the PC stores them).
+                        "ArtisticProject" to "ArtisticProject", "PersonalProject" to "PersonalProject", "Transition" to "Transition",
+                        "MusicTrack" to "MusicTrack", "BudgetTransaction" to "BudgetTransaction", "RefImage" to "RefImage",
                     ),
                 ),
                 KindRef("SecondaryId", "Kind", mapOf("Observation" to "Observation")),
