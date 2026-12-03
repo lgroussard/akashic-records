@@ -28,7 +28,6 @@ import com.akashicrecords.data.WatchlistItem
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
 import com.akashicrecords.style.*
-import com.akashicrecords.widgets.pickOfDay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,7 +102,7 @@ fun CollectionsNew(
             }
             return@ProvideSectionStyle
         }
-        val tonight = pickOfDay(watch, shift) { it.Priority }
+        val tonight = TonightPick.pick(watch, shift = shift)
         LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
             item(key = "chips") { chips() }
             item(key = "title") {
@@ -117,7 +116,7 @@ fun CollectionsNew(
             }
             if (tonight != null) {
                 item(key = "tonight") { Tonight(tonight, onOther = if (watch.size > 1) ({ shift++ }) else null) }
-                val next = (1..3).mapNotNull { pickOfDay(watch, shift + it) { w -> w.Priority } }.distinct().filter { it != tonight }
+                val next = (1..3).mapNotNull { TonightPick.pick(watch, shift = shift + it) }.distinct().filter { it != tonight }
                 if (next.isNotEmpty()) {
                     item(key = "next") {
                         Kicker("À voir ensuite", Modifier.padding(start = s.pageInsetStart, top = g * 2.5f, bottom = g), color = s.inkFaint)

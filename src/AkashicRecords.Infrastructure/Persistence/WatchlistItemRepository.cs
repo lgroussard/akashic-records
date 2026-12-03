@@ -99,7 +99,8 @@ public sealed class WatchlistItemRepository
                 Category = (WatchlistCategory)reader.GetInt32(2),
                 Priority = (WatchPriority)reader.GetInt32(3),
                 CoverImagePath = reader.IsDBNull(4) ? null : reader.GetString(4),
-                AddedAt = DateTime.Parse(reader.GetString(5))
+                AddedAt = DateTime.Parse(reader.GetString(5)),
+                AddedAtText = reader.GetString(5)
             });
         }
         return results;
