@@ -126,8 +126,9 @@ fun ImageEditor(
     source: suspend () -> File?,
     onClose: () -> Unit,
     onChanged: (String) -> Unit,
-    // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done).
-    onKeptApart: ((String) -> Unit)? = null,
+    // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done, and the new
+    // photo's id).
+    onKeptApart: ((String, Int) -> Unit)? = null,
     // The calling screen's section style: opened from a redesigned screen (Nouveau), the editor takes its paper, ink
     // and accent; from a classic one (none provided), the classic Palette.
     look: SectionStyle? = LocalProvidedSectionStyle.current,
@@ -158,8 +159,9 @@ private fun ImageEditorBody(
     source: suspend () -> File?,
     onClose: () -> Unit,
     onChanged: (String) -> Unit,
-    // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done).
-    onKeptApart: ((String) -> Unit)? = null,
+    // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done, and the new
+    // photo's id).
+    onKeptApart: ((String, Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val ink = LocalEditorInk.current
@@ -371,9 +373,9 @@ private fun ImageEditorBody(
                 message = "Copie de la version…"
                 scope.launch {
                     ImageEdits.keepApart(context, id, version, choice.id)
-                        .onSuccess {
+                        .onSuccess { newId ->
                             val where = if (choice.id == null) "sans album" else "dans « ${choice.name} »"
-                            onKeptApart?.invoke("Version gardée comme photo à part, $where.")
+                            onKeptApart?.invoke("Version gardée comme photo à part, $where.", newId)
                             onClose()
                         }
                         .onFailure { message = it.message; busy = false }

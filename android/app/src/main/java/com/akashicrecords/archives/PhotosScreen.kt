@@ -347,7 +347,20 @@ internal fun Viewer(
             onChanged = { path -> replacePath(p.Id, path) },
             // The viewer is shared by both looks and opens outside the Photos style: its tokens are handed over here.
             look = com.akashicrecords.style.rememberSectionStyle(com.akashicrecords.style.PhotosStyles),
-            onKeptApart = { text -> note = text; reload++; onChanged() },
+            // The new photo joins the viewer's list right after this one (the counter « 3 / 11 » counts it at once),
+            // as a linked photo opened from « Autres versions » does.
+            onKeptApart = { text, newId ->
+                note = text
+                scope.launch {
+                    val added = withContext(Dispatchers.IO) { db.photoDao().getById(newId) }
+                    if (added != null && list.none { it.Id == added.Id }) {
+                        val at = list.indexOfFirst { it.Id == p.Id }.let { if (it >= 0) it + 1 else list.size }
+                        list = list.take(at) + added + list.drop(at)
+                    }
+                    reload++
+                    onChanged()
+                }
+            },
         )
     }
     // The viewer is shared by both looks: in Nouveau the picker takes the Photos section's colours, as the editor does.
