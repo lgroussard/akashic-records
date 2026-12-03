@@ -418,6 +418,42 @@ public sealed class SchemaInitializer
                     UpdatedAt TEXT NOT NULL
                 );
 
+                -- Ladder (profile slot only, empty elsewhere): see AkashicRecords.Domain.Ladder / LadderRepository.
+                CREATE TABLE IF NOT EXISTS LadderGame (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Subject TEXT NOT NULL,
+                    ToolTheme TEXT NOT NULL,
+                    Currency TEXT NOT NULL,
+                    State TEXT NOT NULL,
+                    IsCurrent INTEGER NOT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS LadderStage (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    GameId INTEGER NOT NULL REFERENCES LadderGame(Id) ON DELETE CASCADE,
+                    Position INTEGER NOT NULL,
+                    Name TEXT NOT NULL,
+                    Picture TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS LadderTool (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    GameId INTEGER NOT NULL REFERENCES LadderGame(Id) ON DELETE CASCADE,
+                    Tier INTEGER NOT NULL,
+                    Position INTEGER NOT NULL,
+                    Name TEXT NOT NULL,
+                    Icon TEXT NOT NULL,
+                    IconPath TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS LadderShot (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    GameId INTEGER NOT NULL REFERENCES LadderGame(Id) ON DELETE CASCADE,
+                    Round INTEGER NOT NULL,
+                    Stage INTEGER NOT NULL,
+                    ImagePath TEXT NOT NULL,
+                    CreatedAt TEXT NOT NULL
+                );
+
                 -- Notes rapides (Room v10): free text or a checklist ("[ ] item" / "[x] item" lines), pinned first.
                 CREATE TABLE IF NOT EXISTS QuickNote (
                     Id INTEGER PRIMARY KEY AUTOINCREMENT,

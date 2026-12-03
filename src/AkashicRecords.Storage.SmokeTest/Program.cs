@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using AkashicRecords.Domain;
 using AkashicRecords.Infrastructure.Configuration;
 using AkashicRecords.Infrastructure.Persistence;
 using AkashicRecords.Infrastructure.Storage;
@@ -166,6 +167,66 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
     Check(Throws<CryptographicException>(() => SlotFile.ReadAllBytes(path, RandomNumberGenerator.GetBytes(32))), "slot file: another key is refused");
 }
 
+// ---- Ladder: the game's arithmetic (LadderMath, pure; the phone's LadderMath.kt must give the same numbers) ----
+{
+    Check(LadderMath.Cost(0, 0) == 15 && LadderMath.Cost(1, 0) == 150 && Math.Abs(LadderMath.Cost(0, 1) - 17.25) < 1e-9
+          && LadderMath.Output(0) == 0.5 && LadderMath.Output(2) == 50, "ladder: costs x1.15 per unit owned, each tool x10 in cost and output");
+    var t0 = new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc);
+    var idle = LadderState.New(t0);
+    LadderMath.Advance(idle, 0, 10);
+    Check(Math.Abs(idle.Balance - 10) < 1e-9 && idle.AsOf == t0.AddSeconds(10), "ladder: base income 1 per second, AsOf moves with the time played");
+    var one = LadderState.New(t0);
+    var bought = LadderMath.Advance(one, 5, 20);
+    Check(bought == 1 && one.OwnedOf(0) == 1 && Math.Abs(one.Balance - (20 - 15 + 5 * 0.5)) < 1e-9,
+        "ladder: auto-buy takes the first tool the second it is affordable (15 s), its output counts from then");
+    var whole = LadderState.New(t0);
+    LadderMath.Advance(whole, 5, 3600);
+    var steps = LadderState.New(t0);
+    for (var i = 0; i < 18000; i++) LadderMath.Advance(steps, 5, 0.2);
+    Check(whole.Owned.SequenceEqual(steps.Owned) && Math.Abs(whole.Earned - steps.Earned) / whole.Earned < 1e-9,
+        $"ladder: one hour in one step = the same hour in 0.2 s ticks (earned {LadderMath.Format(whole.Earned)}, owned {string.Join(",", whole.Owned)})");
+    var cheapest = LadderMath.Cheapest(whole, 5);
+    Check(Enumerable.Range(0, 5).All(i => LadderMath.Cost(i, whole.OwnedOf(i)) >= cheapest.Cost), "ladder: the next purchase is the cheapest one");
+    var away = LadderState.New(t0);
+    Check(Math.Abs(LadderMath.CatchUp(away, 5, t0.AddDays(3)) - LadderMath.OfflineCap) < 1e-6 && away.AsOf == t0.AddDays(3),
+        "ladder: offline progress counts 24 h at most");
+    var ahead = LadderState.New(t0.AddHours(1));
+    Check(LadderMath.CatchUp(ahead, 5, t0) == 0 && ahead.Balance == 0, "ladder: a clock behind the state's time plays nothing");
+    // Two devices open the same synced state at the same moment: the same result, byte for byte.
+    var json = whole.ToJson();
+    var pc = LadderState.FromJson(json, t0);
+    var phone = LadderState.FromJson(json, t0);
+    LadderMath.CatchUp(pc, 5, whole.AsOf.AddMinutes(30));
+    LadderMath.CatchUp(phone, 5, whole.AsOf.AddMinutes(30));
+    Check(pc.ToJson() == phone.ToJson() && LadderState.FromJson(json, t0).ToJson() == json, "ladder: same state + same time = same result; JSON reads back as written");
+    Check(LadderState.FromJson("{broken", t0).Balance == 0 && LadderState.FromJson(null, t0).AsOf == t0, "ladder: an unreadable state starts afresh");
+    var stage = LadderState.New(t0);
+    Check(LadderMath.StageReached(stage) == 1, "ladder: stage 1 at once");
+    stage.RoundEarned = LadderMath.Threshold(0, 5);
+    Check(LadderMath.StageReached(stage) == 5 && LadderMath.Threshold(1, 5) == LadderMath.Threshold(0, 5) * LadderMath.RoundStep, "ladder: stages by round earnings, each round harder");
+    Check(LadderMath.ShownStage(stage, new HashSet<int> { 1, 2, 4, 5 }) == 2 && LadderMath.NextPictureToMake(stage, new HashSet<int> { 1, 2, 4, 5 }) == 3,
+        "ladder: a picture shows only with the whole chain before it; the missing link is made first");
+    stage.RoundEarned = LadderMath.Threshold(0, LadderMath.Stages) * 1.21;
+    stage.Balance = 1234;
+    Check(!LadderMath.RoundComplete(stage, false) && LadderMath.RoundComplete(stage, true), "ladder: a round ends when its last stage is reached and its picture is there");
+    var gain = LadderMath.CloseRound(stage);
+    Check(gain == 11 && stage.Memoire == 11 && stage.Round == 1 && stage.RoundEarned == 0 && stage.Balance == 1234
+          && Math.Abs(LadderMath.Multiplier(stage) - 1.22) < 1e-9 && LadderMath.TiersWanted(stage) == 2,
+        "ladder: closing a round gives Mémoire (x income), keeps the score and tools, asks for a new tier of tools");
+    var clicked = LadderState.New(t0);
+    Check(LadderMath.Click(clicked, 0) == 1.05 && clicked.Clicks == 1, "ladder: a click adds 1 + 5 % of the income per second");
+    var stagesAnswer = "```json\n{\"scene\":\"Studio shot.\",\"stages\":[" + string.Join(",", Enumerable.Range(1, 16).Select(i => $"{{\"name\":\"Étape {i}\",\"picture\":\"Thing {i}.\"}}")) + "]}\n```";
+    var parsedStages = LadderPrompts.ParseStages(stagesAnswer);
+    Check(parsedStages is { Count: 15 } && parsedStages[0].Picture == "Thing 1. Studio shot." && parsedStages[14].Name == "Étape 15",
+        "ladder: 15 stages read from a fenced answer, the scene put in stage 1");
+    Check(LadderPrompts.ParseStages("{\"stages\":[{\"name\":\"a\",\"picture\":\"b\"}]}") is null && LadderPrompts.ParseStages("no json") is null, "ladder: a short or missing answer is refused");
+    var toolsAnswer = "Here: {\"currency\":\"Miettes\",\"tools\":[{\"name\":\"Cuillère\",\"icon\":\"a spoon\"},{\"name\":\"cuillère\",\"icon\":\"x\"}," +
+                      string.Join(",", Enumerable.Range(2, 5).Select(i => $"{{\"name\":\"Outil {i}\",\"icon\":\"tool {i}\"}}")) + ",]}";
+    var parsedTools = LadderPrompts.ParseTools(toolsAnswer);
+    Check(parsedTools is { } pt && pt.Tools.Count == LadderMath.TierSize && pt.Currency == "Miettes" && pt.Tools.Count(t => t.Name.Equals("cuillère", StringComparison.OrdinalIgnoreCase)) == 1,
+        "ladder: a tier of tools read (repeats dropped, trailing comma tolerated) with the proposed currency");
+}
+
 // ---- Default mode: plain database on e_sqlite3 ----
 var defaultDb = Path.Combine(baseDir, "data", "akashic.db");
 if (File.Exists(defaultDb)) File.Delete(defaultDb);
@@ -178,6 +239,10 @@ SqliteConnection.ClearAllPools();
 Check(Contains(File.ReadAllBytes(defaultDb), markerBytes), "default mode: database file is plain, as before");
 Check(AppPaths.DatabasePath == defaultDb && MediaStorage.ResolveFullPath(@"media\covers\a.jpg") == Path.Combine(baseDir, @"media\covers\a.jpg"),
     "default mode: paths as before");
+
+Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteConnectionFactory()).StartGame("a", "b", "c", LadderState.New(DateTime.UtcNow)))
+      && Throws<InvalidOperationException>(() => LadderRepository.StorePicture(markerBytes)) && new LadderRepository(new SqliteConnectionFactory()).Current() is null,
+    "default mode: the Ladder writes nothing outside a profile slot");
 
 // ---- « Corbeille Akashic » (AkashicBin) in default mode: to the bin, restore, remove for good ----
 {
@@ -363,6 +428,40 @@ config.Save(settings);
 config.Save(settings); // second save: replace with backup
 Check(new ConfigService().Load().TmdbApiKey == marker, "slot: settings read back");
 Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no default config written");
+
+// Ladder: rows in the slot's database, pictures as slot files only.
+{
+    var ladder = new LadderRepository(new SqliteConnectionFactory());
+    var t0 = new DateTime(2026, 12, 3, 10, 0, 0, DateTimeKind.Utc);
+    var gameId = ladder.StartGame(marker, "outils", "", LadderState.New(t0));
+    var second = ladder.StartGame("autre", "outils", "Pièces", LadderState.New(t0));
+    Check(ladder.Current()?.Id == second && ladder.Games().Count == 2, "slot ladder: a new game becomes the current one, the old one stays");
+    ladder.AddStages(second, Enumerable.Range(1, 15).Select(i => ($"É{i}", $"p{i}")).ToList());
+    ladder.AddStages(second, Enumerable.Range(1, 15).Select(i => ("x", "y")).ToList());
+    ladder.AddTier(second, 0, Enumerable.Range(0, 5).Select(i => ($"T{i}", $"i{i}")).ToList());
+    var tools = ladder.Tools(second);
+    Check(ladder.Stages(second).Count == 15 && ladder.Stages(second)[0].Name == "É1" && LadderRepository.ToolCount(tools) == 5, "slot ladder: stages and a tier written once");
+    var shotBytes = RandomNumberGenerator.GetBytes(40_000).Concat(markerBytes).ToArray();
+    var shotPath = LadderRepository.StorePicture(shotBytes);
+    var shotFull = MediaStorage.ResolveFullPath(shotPath);
+    Check(shotPath.StartsWith(LadderRepository.Folder) && shotFull.StartsWith(slotFolder) && SlotFile.HasHeader(shotFull)
+          && !Contains(File.ReadAllBytes(shotFull), markerBytes) && !Path.GetFileName(shotFull).Contains('.')
+          && MediaStorage.ReadAllBytes(shotPath).AsSpan().SequenceEqual(shotBytes), "slot ladder: a picture is a keyed SlotFile, nothing in clear");
+    Check(ladder.AddShot(second, 0, 1, shotPath), "slot ladder: picture recorded");
+    var twin = LadderRepository.StorePicture(shotBytes);
+    Check(!ladder.AddShot(second, 0, 1, twin) && !File.Exists(MediaStorage.ResolveFullPath(twin)) && ladder.Shots(second, 0).Count == 1,
+        "slot ladder: a stage that already has its picture keeps it, the extra file is removed");
+    ladder.SetIcon(tools[0].Id, LadderRepository.StorePicture(shotBytes));
+    ladder.SetCurrency(second, "Grains");
+    var state = LadderState.New(t0);
+    LadderMath.Advance(state, 5, 600);
+    ladder.SaveState(second, state);
+    Check(ladder.Current() is { Currency: "Grains" } g && LadderState.FromJson(g.State, t0).ToJson() == state.ToJson() && ladder.Tools(second)[0].IconPath.Length > 0,
+        "slot ladder: state, currency and icon read back");
+    Check(ladder.Gallery().Count == 1, "slot ladder: the gallery lists games that have pictures");
+    var dbAll = File.ReadAllBytes(AppPaths.DatabasePath);
+    Check(!Contains(dbAll, markerBytes), "slot ladder: the subject is not in clear in the database file");
+}
 
 // ---- Intake: photos and journal entries carried from a default root into the slot ----
 var normalRoot = Path.Combine(Path.GetTempPath(), "akashic-intake-smoke-" + Guid.NewGuid().ToString("N"));
