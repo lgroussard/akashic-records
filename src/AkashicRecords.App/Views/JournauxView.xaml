@@ -1356,7 +1356,7 @@
                         <TextBox x:Name="NewProjectTitleInput" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
                         <Button Content="Nouveau projet" Style="{DynamicResource SecondaryButtonStyle}" Click="NewProjectButton_OnClick" Margin="0,0,16,4"/>
                         <!-- Two faces of one project: the free-form board, and the Fil — the list of everything it references. -->
-                        <ToggleButton x:Name="CanvasModeToggle" Content="Canvas" IsChecked="True" Style="{DynamicResource ArtModeToggleStyle}"
+                        <ToggleButton x:Name="CanvasModeToggle" Content="Tableau" IsChecked="True" Style="{DynamicResource ArtModeToggleStyle}"
                                       Click="ProjectModeToggle_OnClick" Margin="0,0,4,4"/>
                         <ToggleButton x:Name="FilModeToggle" Content="Fil" Style="{DynamicResource ArtModeToggleStyle}"
                                       Click="ProjectModeToggle_OnClick" Margin="0,0,16,4"
@@ -1366,8 +1366,8 @@
                             <Button Content="Ajouter image" Style="{DynamicResource SecondaryButtonStyle}" Click="AddImageButton_OnClick" Margin="0,0,4,4"/>
                             <Button Content="Ajouter référence" Style="{DynamicResource SecondaryButtonStyle}" Click="AddReferenceButton_OnClick" Margin="0,0,4,4"/>
                             <Button x:Name="DrawArrowButton" Content="Tracer une flèche" Style="{DynamicResource SecondaryButtonStyle}" Click="DrawArrowButton_OnClick" Margin="0,0,16,4"/>
-                            <Button Content="Annuler" Style="{DynamicResource MiniButtonStyle}" Click="UndoButton_OnClick" Margin="0,0,4,4"/>
-                            <Button Content="Rétablir" Style="{DynamicResource MiniButtonStyle}" Click="RedoButton_OnClick" Margin="0,0,4,4"/>
+                            <Button Content="Annuler" ToolTip="Annuler la dernière étape" Style="{DynamicResource MiniButtonStyle}" Click="UndoButton_OnClick" Margin="0,0,4,4"/>
+                            <Button Content="Rétablir" ToolTip="Rétablir la dernière étape annulée" Style="{DynamicResource MiniButtonStyle}" Click="RedoButton_OnClick" Margin="0,0,4,4"/>
                         </StackPanel>
                         <Button x:Name="FilAddButton" Content="＋ Ajouter une observation" Style="{DynamicResource SecondaryButtonStyle}"
                                 Click="AddReferenceButton_OnClick" Margin="0,0,4,4" Visibility="Collapsed"/>

@@ -321,7 +321,7 @@ internal fun HitPreview(db: AkashicDatabase, hit: ImageHit, boards: List<RefBoar
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     hit.pageUrl?.let { url -> TextButton(onClick = { open(context, url) }) { Text("Source ↗") } }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) { Text("Fermer") }
+                    TextButton(onClick = onDismiss) { Text("Annuler") }
                     Button(enabled = !saving, onClick = {
                         saving = true
                         scope.launch {
