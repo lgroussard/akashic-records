@@ -96,11 +96,11 @@ object SyncService {
         val url = p.getString("hubUrl", "").orEmpty()
         val paired = url.isNotEmpty() && !p.getString("token", "").isNullOrEmpty() && !com.akashicrecords.slot.ProfileSlot.active
         val text = when {
-            !paired -> "Non appairé : ce téléphone ne synchronise rien."
+            !paired -> "Non relié : ce téléphone ne synchronise rien."
             busy -> "Synchronisation…"
-            lastError != null -> "Appairé avec $url. Dernier essai : $lastError"
-            lastSuccess == null -> "Appairé avec $url. Pas encore synchronisé."
-            else -> "Appairé avec $url. Dernière synchro à $lastSuccess : $lastWhat."
+            lastError != null -> "Relié avec $url. Dernier essai : $lastError"
+            lastSuccess == null -> "Relié avec $url. Pas encore synchronisé."
+            else -> "Relié avec $url. Dernière synchro à $lastSuccess : $lastWhat."
         }
         _state.value = State(paired, url, busy, text, paired && !busy && lastError != null)
     }

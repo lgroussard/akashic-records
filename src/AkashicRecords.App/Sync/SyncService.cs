@@ -103,8 +103,8 @@ public sealed class SyncService
     {
         get
         {
-            if (!Settings.IsPaired) return "Non appairé : cet ordinateur ne synchronise rien.";
-            var head = $"Appairé avec {Settings.HubUrl}.";
+            if (!Settings.IsPaired) return "Non relié : cet ordinateur ne synchronise rien.";
+            var head = $"Relié avec {Settings.HubUrl}.";
             if (LastError is not null) return $"{head} Dernier essai en échec : {LastError}";
             if (LastSuccess is null) return $"{head} Pas encore synchronisé.";
             var what = LastReport is null || LastReport.NothingToDo

@@ -323,7 +323,7 @@ public sealed class ComputeService
     {
         if (!InPlaceKinds.Contains(table)) throw new HubException("Ce type d'image ne peut pas être agrandi.");
         var s = SyncService.Instance.Settings;
-        if (!s.IsPaired) throw new HubException("Cet ordinateur n'est pas appairé au serveur (Réglages → Synchronisation).");
+        if (!s.IsPaired) throw new HubException("Cet ordinateur n'est pas relié au serveur (Réglages → Synchronisation).");
         var syncId = SyncIdOf(table, localId);
         if (syncId is null)
         {
@@ -345,7 +345,7 @@ public sealed class ComputeService
     {
         if (!InPlaceKinds.Contains(table)) throw new HubException("Ce type d'image ne peut pas être modifié par l'IA.");
         var s = SyncService.Instance.Settings;
-        if (!s.IsPaired) throw new HubException("Cet ordinateur n'est pas appairé au serveur (Réglages → Synchronisation).");
+        if (!s.IsPaired) throw new HubException("Cet ordinateur n'est pas relié au serveur (Réglages → Synchronisation).");
         var syncId = SyncIdOf(table, localId);
         if (syncId is null)
         {

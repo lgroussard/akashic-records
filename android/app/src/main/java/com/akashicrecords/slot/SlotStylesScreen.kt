@@ -57,7 +57,7 @@ fun SlotStylesScreen(onClose: () -> Unit) {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                     if (styles?.isEmpty() == true) item {
                         Text(
-                            "Aucun style. Ajoute-les depuis le PC (Paramètres › Profil › Styles).",
+                            "Aucun style. Ajoute-les depuis le PC (Réglages › Profil › Styles).",
                             color = Palette.TextMuted, modifier = Modifier.padding(vertical = 12.dp),
                         )
                     }

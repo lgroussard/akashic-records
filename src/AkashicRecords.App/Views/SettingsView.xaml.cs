@@ -165,7 +165,7 @@ public partial class SettingsView : Window
             ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xCC, 0xCC, 0xCC))
             : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xB0, 0x7F));
         var paired = sync.Settings.IsPaired;
-        SyncPairButton.Content = paired ? "Appairer à nouveau" : "Appairer";
+        SyncPairButton.Content = paired ? "Relier à nouveau" : "Relier";
         SyncNowButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
         SyncUnpairButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
         RefreshSetAside();
@@ -216,12 +216,12 @@ public partial class SettingsView : Window
         var code = SyncCodeInput.Text.Trim();
         if (url.Length == 0 || code.Length == 0)
         {
-            SyncStatusText.Text = "Il faut l'adresse du hub (par exemple http://192.168.1.200:5199) et le code affiché par le hub.";
+            SyncStatusText.Text = "Il faut l'adresse du serveur (par exemple http://192.168.1.200:5199) et le code affiché par le serveur.";
             return;
         }
 
         SyncPairButton.IsEnabled = false;
-        SyncStatusText.Text = "Appairage en cours…";
+        SyncStatusText.Text = "Liaison en cours…";
         try
         {
             await Sync.SyncService.Instance.PairAsync(url, code);
@@ -230,7 +230,7 @@ public partial class SettingsView : Window
         }
         catch (Exception ex)
         {
-            SyncStatusText.Text = "Appairage impossible : " + ex.Message;
+            SyncStatusText.Text = "Liaison impossible : " + ex.Message;
         }
         finally
         {

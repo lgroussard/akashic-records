@@ -169,8 +169,8 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             val page = hub.pull(cursor, PULL_PAGE)
             if (page.getLong("head_seq") < cursor) {
                 throw SyncSafetyException(
-                    "Le hub est en retard sur ce téléphone (hub : ${page.getLong("head_seq")}, ici : $cursor). " +
-                        "Ce n'est pas le même hub, ou il a été réinitialisé. Rien n'a été modifié.",
+                    "Le serveur est en retard sur ce téléphone (serveur : ${page.getLong("head_seq")}, ici : $cursor). " +
+                        "Ce n'est pas le même serveur, ou il a été réinitialisé. Rien n'a été modifié.",
                 )
             }
             val rows = page.getJSONArray("rows")
@@ -483,7 +483,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         if (scanDeleted > minDeletesForBrake && scanDeleted > scanLinked * maxDeleteShare) {
             throw SyncSafetyException(
                 "$scanDeleted lignes sur $scanLinked ont disparu de ce téléphone depuis la dernière synchro. " +
-                    "Cela ressemble à une base remplacée plutôt qu'à des suppressions voulues : rien n'a été envoyé au hub.",
+                    "Cela ressemble à une base remplacée plutôt qu'à des suppressions voulues : rien n'a été envoyé au serveur.",
             )
         }
     }

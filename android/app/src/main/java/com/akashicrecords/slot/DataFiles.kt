@@ -26,7 +26,7 @@ object DataFiles {
     fun openRead(file: File): InputStream {
         val k = fileKey
         if (k != null && SlotFile.hasHeader(file)) return SlotFile.openRead(file, k)
-        if (remote(file)) return SlotObjects.openRemote(file) ?: throw java.io.FileNotFoundException("Fichier indisponible pour l'instant (hub injoignable).")
+        if (remote(file)) return SlotObjects.openRemote(file) ?: throw java.io.FileNotFoundException("Fichier indisponible pour l'instant (serveur injoignable).")
         return FileInputStream(file)
     }
 
