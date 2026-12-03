@@ -416,10 +416,9 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
     }
 
     if (confirm) {
-        ConfirmDelete("« ${r.Title} »", onConfirm = {
+        com.akashicrecords.bin.ConfirmToBin("« ${r.Title} »", onConfirm = {
             AppScope.launch {
-                MediaFiles.delete(context, r.CoverImagePath)
-                db.recipeDao().deleteById(r.Id)
+                com.akashicrecords.bin.BinUndo.put(db, "Recipe", r.Id)
                 withContext(Dispatchers.Main) { onDeleted() }
             }
         }, onDismiss = { confirm = false })

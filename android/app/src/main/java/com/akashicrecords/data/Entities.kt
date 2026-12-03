@@ -21,6 +21,8 @@ data class Artwork(
     val CreatedAt: String,
     val CoverImagePath: String?,
     val WatchPriority: Int,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "EvaluationAxis")
@@ -66,6 +68,8 @@ data class JournalEntry(
     val Text: String,
     val EntryDate: String,
     val Tags: String,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "JournalPhoto")
@@ -89,6 +93,8 @@ data class Recipe(
     // Portions (one person, one meal) the recipe gives as written; 0 = not said (schema v8). The shopping
     // list scales the ingredients from it.
     @ColumnInfo(defaultValue = "0") val Servings: Int = 0,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "Recueil")
@@ -97,6 +103,8 @@ data class Recueil(
     val Title: String,
     val CreatedAt: String,
     val Summary: String,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "Poem")
@@ -125,6 +133,8 @@ data class Poem(
     val MobileBold: Boolean? = null,
     val MobileItalic: Boolean? = null,
     val MobileRichContent: String? = null,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 // ---- Canvas / artistic projects ----
@@ -173,6 +183,8 @@ data class PersonalProject(
     val Status: Int,
     val Deadline: String?,
     val CreatedAt: String,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "ProjectTask")
@@ -182,6 +194,8 @@ data class ProjectTask(
     val Text: String,
     val IsDone: Boolean,
     val SortOrder: Int,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "Transition")
@@ -196,6 +210,8 @@ data class Transition(
     val ReminderText: String,
     val ShowOnDesktop: Boolean,
     val CreatedAt: String,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "TransitionStep")
@@ -205,6 +221,8 @@ data class TransitionStep(
     val Text: String,
     val IsDone: Boolean,
     val SortOrder: Int,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 // ---- Archives (photos) ----
@@ -229,6 +247,8 @@ data class Photo(
     // The picture this one came from (a version kept apart, a ×4 copy), or null (schema v12). Deleting that picture
     // empties the link (archives.deletePhoto), never deletes this one.
     val VersionOfId: Int? = null,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 // ---- Music ----
@@ -300,6 +320,8 @@ data class WatchlistItem(
     val Priority: Int,
     val CoverImagePath: String?,
     val AddedAt: String,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "BudgetCategory")
@@ -354,6 +376,8 @@ data class Birthday(
     val Day: Int,
     val BirthYear: Int?,
     val Notes: String,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "CalendarEvent")
@@ -369,6 +393,8 @@ data class CalendarEvent(
     val Location: String,
     val Notes: String,
     val CreatedAt: String,
+    // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "CalendarEventLink")

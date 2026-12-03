@@ -327,19 +327,11 @@ private fun NoteEditorNew(db: AkashicDatabase, start: QuickNote, onClose: () -> 
             }
         }
     }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        text = { Text("Supprimer cette note ?") },
-        confirmButton = {
-            TextButton(onClick = {
-                confirmDelete = false
-                dirty = false
-                val n = note
-                scope.launch { withContext(Dispatchers.IO) { db.quickNoteDao().delete(n) }; onClose() }
-            }) { Text("Supprimer") }
-        },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
-    )
+    if (confirmDelete) com.akashicrecords.bin.ConfirmToBin("cette note", onConfirm = {
+        dirty = false
+        val n = note
+        scope.launch { com.akashicrecords.bin.BinUndo.put(db, "QuickNote", n.Id); onClose() }
+    }, onDismiss = { confirmDelete = false })
 }
 
 @Composable

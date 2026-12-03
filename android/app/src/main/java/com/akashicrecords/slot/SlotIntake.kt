@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.akashicrecords.data.AkashicBin
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.media.MediaFiles
 import com.akashicrecords.sync.HubClient
@@ -117,7 +118,7 @@ object SlotIntake {
     fun photos(context: Context): List<PhotoChoice> = openNormal(context).use { db ->
         if (!hasTable(db, "Photo")) return emptyList()
         val hashes = fileHashIndex(db)
-        db.rawQuery("SELECT Id, AlbumId, Title, ImagePath, TakenDate, ImportedAt FROM Photo ORDER BY COALESCE(TakenDate, ImportedAt) DESC", null).use { c ->
+        db.rawQuery("SELECT Id, AlbumId, Title, ImagePath, TakenDate, ImportedAt FROM Photo" + live(db, "Photo", " WHERE ") + " ORDER BY COALESCE(TakenDate, ImportedAt) DESC", null).use { c ->
             buildList {
                 while (c.moveToNext()) {
                     val path = c.getString(3)
@@ -131,7 +132,7 @@ object SlotIntake {
     fun entries(context: Context): List<EntryChoice> = openNormal(context).use { db ->
         if (!hasTable(db, "JournalEntry")) return emptyList()
         db.rawQuery(
-            "SELECT e.Id, e.EntryDate, e.Title, e.Text, (SELECT COUNT(*) FROM JournalPhoto p WHERE p.EntryId = e.Id) FROM JournalEntry e ORDER BY e.EntryDate DESC, e.Id DESC",
+            "SELECT e.Id, e.EntryDate, e.Title, e.Text, (SELECT COUNT(*) FROM JournalPhoto p WHERE p.EntryId = e.Id) FROM JournalEntry e" + live(db, "JournalEntry", " WHERE e.") + " ORDER BY e.EntryDate DESC, e.Id DESC",
             null,
         ).use { c ->
             buildList { while (c.moveToNext()) add(EntryChoice(c.getInt(0), c.getString(1), c.getString(2).orEmpty(), IntakeRules.firstLine(c.getString(3).orEmpty()), c.getInt(4))) }
@@ -548,6 +549,10 @@ object SlotIntake {
 
     private fun hasTable(db: SQLiteDatabase, table: String): Boolean =
         db.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", arrayOf(table)).use { it.moveToFirst() && it.getLong(0) > 0 }
+
+    // Items in the Akashic bin are not offered (data/AkashicBin.kt); a database from before v13 has no such column.
+    private fun live(db: SQLiteDatabase, table: String, prefix: String): String =
+        if (hasColumn(db, table, AkashicBin.COLUMN)) "$prefix${AkashicBin.COLUMN} IS NULL" else ""
 
     private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean =
         db.rawQuery("SELECT COUNT(*) FROM pragma_table_info('$table') WHERE name = ?", arrayOf(column)).use { it.moveToFirst() && it.getLong(0) > 0 }

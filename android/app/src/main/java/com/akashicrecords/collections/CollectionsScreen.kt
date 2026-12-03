@@ -316,16 +316,11 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
         TextButton(onClick = { confirm = true }, modifier = Modifier.padding(top = 16.dp)) { Text("Supprimer l'œuvre", color = Palette.TextMuted) }
         Spacer(Modifier.height(32.dp))
     }
-    if (confirm) ConfirmDelete("« ${w.Title} », ses notes et ses observations", onConfirm = {
+    if (confirm) com.akashicrecords.bin.ConfirmToBin("« ${w.Title} »", onConfirm = {
         confirm = false
         scope.launch {
-            withContext(Dispatchers.IO) {
-                observations.forEach { db.observationDao().deleteById(it.Id) }
-                db.artworkEvaluationDao().forArtwork(id).forEach { db.artworkEvaluationDao().deleteById(it.Id) }
-                db.artworkDao().deleteById(id)
-                // As the desktop: the cover goes with the work (MediaFiles handles the profile slot's files).
-                MediaFiles.delete(context, w.CoverImagePath)
-            }
+            // To the Akashic bin with its notes, observations and cover (removed together by AkashicBin.purge).
+            com.akashicrecords.bin.BinUndo.put(db, "Artwork", id)
             onBack()
         }
     }, onDismiss = { confirm = false })

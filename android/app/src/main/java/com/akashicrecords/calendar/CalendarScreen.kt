@@ -455,21 +455,12 @@ internal fun EventEditor(
     }
 
     if (confirmDelete && existing != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Supprimer « ${existing.Title} » ?") },
-            text = { Text("Cette suppression est définitive.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    scope.launch {
-                        withContext(Dispatchers.IO) { db.calendarEventDao().deleteById(existing.Id) }
-                        onDone()
-                    }
-                }) { Text("Supprimer") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
-        )
+        com.akashicrecords.bin.ConfirmToBin("« ${existing.Title} »", onConfirm = {
+            scope.launch {
+                com.akashicrecords.bin.BinUndo.put(db, "CalendarEvent", existing.Id)
+                onDone()
+            }
+        }, onDismiss = { confirmDelete = false })
     }
 }
 
@@ -521,20 +512,11 @@ internal fun BirthdayEditor(db: AkashicDatabase, existing: Birthday?, day: Local
     }
 
     if (confirmDelete && existing != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Supprimer l'anniversaire de ${existing.Name} ?") },
-            text = { Text("Cette suppression est définitive.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    scope.launch {
-                        withContext(Dispatchers.IO) { db.birthdayDao().deleteById(existing.Id) }
-                        onDone()
-                    }
-                }) { Text("Supprimer") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
-        )
+        com.akashicrecords.bin.ConfirmToBin("l'anniversaire de ${existing.Name}", onConfirm = {
+            scope.launch {
+                com.akashicrecords.bin.BinUndo.put(db, "Birthday", existing.Id)
+                onDone()
+            }
+        }, onDismiss = { confirmDelete = false })
     }
 }
