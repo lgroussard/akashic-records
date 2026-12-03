@@ -25,6 +25,10 @@ object DesktopImport {
     // Artwork/Observation, which the import does refill, are repaired right after (ReadingLinks.relinkAfterImport).
     private val PHONE_ONLY = setOf("Book", "BookHighlight", "RefBoard", "RefImage", "CrosswordGame", "Ticket", "ShoppingItem")
 
+    // The sync bookkeeping (sync_map, sync_state, sync_file, sync_keep, sync_conflict...) and the file index belong to
+    // each device: the PC's copy would make this phone believe it holds what the PC holds. Never imported.
+    private fun isDeviceOwn(table: String) = table.startsWith("sync_") || table == "file_index"
+
     // The phone database as it was before each import, the two latest kept: what was written on the phone only
     // is replaced by an import, and this is the way back (undo() below).
     private fun backupDir(context: Context) = File(context.filesDir, "backups")
@@ -51,6 +55,12 @@ object DesktopImport {
 
     fun run(context: Context, source: Uri, db: AkashicDatabase, keepBackup: Boolean = true): Result {
         check(!com.akashicrecords.slot.ProfileSlot.active) { "indisponible" } // works on the default akashic.db only
+        // A paired phone takes the PC's data through the sync: replacing its tables under the sync engine would send
+        // every difference back to the hub as edits and deletes of this phone.
+        check(com.akashicrecords.sync.SyncService.credentials(context) == null) {
+            "Ce téléphone est appairé au hub : ses données arrivent déjà par la synchronisation. " +
+                "Désappairer d'abord pour importer une base du PC, rien n'a été modifié."
+        }
         val work = File(context.cacheDir, "import").apply { deleteRecursively(); mkdirs() }
         val dbFile = File(work, "akashic.db")
         var media = 0
@@ -80,13 +90,13 @@ object DesktopImport {
                 .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
 
             // Some other SQLite file (or an empty one) would otherwise "import" nothing and report a success.
-            require(destTables.any { it in srcTables && it !in PHONE_ONLY }) { "Ce fichier n'est pas une base Akashic." }
+            require(destTables.any { it in srcTables && it !in PHONE_ONLY && !isDeviceOwn(it) }) { "Ce fichier n'est pas une base Akashic." }
             if (keepBackup) backup(context, db)
 
             dest.beginTransaction()
             try {
                 for (table in destTables) {
-                    if (table !in srcTables || table in PHONE_ONLY) continue
+                    if (table !in srcTables || table in PHONE_ONLY || isDeviceOwn(table)) continue
                     val destCols = dest.query("PRAGMA table_info(`$table`)").use(::columns)
                     val srcCols = src.rawQuery("PRAGMA table_info(`$table`)", null).use(::columns)
                     val shared = destCols.keys.filter { it in srcCols.keys }
