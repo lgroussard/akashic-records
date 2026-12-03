@@ -209,7 +209,8 @@ public sealed class StatementImporter
             else { skipped++; continue; }
 
             if (!TryDate(dateText, out var date)) { skipped++; continue; }
-            if (amount == 0 && !dualColumns) { skipped++; continue; }
+            // A zero row (an empty credit "0,00" and no debit in a Débit/Crédit export) is no operation, in either layout.
+            if (amount == 0) { skipped++; continue; }
 
             var label = string.IsNullOrWhiteSpace(labelText) ? date.ToString("dd/MM") + " — montant " + amount.ToString("0.00") : labelText.Trim();
             rows.Add(new ParsedRow(date, label, amount));
