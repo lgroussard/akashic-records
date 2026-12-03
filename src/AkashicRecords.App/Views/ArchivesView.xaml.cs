@@ -82,7 +82,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     {
         InitializeComponent();
         _config = config;
-        _styler = new Themes.SectionStyler(StyleRoot, Themes.RedesignTheme.Section.Photos, config, ("ArchTitleInk", "Rd.Ink"));
+        _styler = new Themes.SectionStyler(StyleRoot, Themes.RedesignTheme.Section.Photos, config, ("ArchTitleInk", "Rd.Ink"), ("ArchViewerPanel", "Rd.Surface"));
         if (AppPaths.InSlot) IntakePhotosButton.Visibility = Visibility.Visible;
 
         _slideshowTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
