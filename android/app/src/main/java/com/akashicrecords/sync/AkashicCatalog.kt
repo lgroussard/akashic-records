@@ -25,6 +25,9 @@ object AkashicCatalog {
         "Recipe" to "CoverImagePath", "Artwork" to "CoverImagePath", "WatchlistItem" to "CoverImagePath",
         "Poem" to "ImagePath", "JournalPhoto" to "ImagePath", "Photo" to "ImagePath", "CanvasElement" to "ImagePath",
         "RefImage" to "ImagePath", "Book" to "FilePath", "Book" to "CoverPath", "Ticket" to "FilePath",
+        // Same as the PC and the hub. A track's audio (music/...) is never sent from this list: publish() skips music
+        // paths and sends only the phone's own music folder, under its own rules; its cover goes like any picture.
+        "MusicTrack" to "FilePath", "MusicTrack" to "CoverImagePath",
     )
 
     private val created = listOf("CreatedAt")
