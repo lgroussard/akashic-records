@@ -664,12 +664,12 @@ private fun TierPill(tier: Int) {
     val color = Palette.tierColors.getOrElse(tier) { Palette.Accent }
     Text(
         label,
-        color = color,
+        color = Palette.TierInk,
         fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(Palette.Surface3)
+            .background(color)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }

@@ -28,14 +28,16 @@ object Palette {
     val Accent2 = Color(0xFF9B7BFF)
     val AccentSoft = Color(0x295B8CFF)
 
-    // Tier pills, keyed by the Artwork.Tier ordinal (0..4).
+    // Tier colours, keyed by the Artwork.Tier ordinal (0..4): the same set as « Nouveau » (CollectionsTierColors) and the
+    // PC, in every look. Text ON a tier colour uses TierInk (S 5.1, A 9.5, B 8.8, C 7.6, D 4.6 :1).
     val tierColors = listOf(
-        Color(0xFF60A5FA), // S
-        Color(0xFFA78BFA), // A
-        Color(0xFF22D3EE), // B
-        Color(0xFF94A3B8), // C
-        Color(0xFF64748B), // D
+        Color(0xFFE5484D), // S
+        Color(0xFFF0A35E), // A
+        Color(0xFF6FB5E0), // B
+        Color(0xFFA0A0A0), // C
+        Color(0xFF7A7A7A), // D
     )
+    val TierInk = Color(0xFF0A0A0A)
 }
 
 val AkashicColorScheme: ColorScheme = darkColorScheme(

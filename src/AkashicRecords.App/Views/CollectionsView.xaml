@@ -96,7 +96,8 @@
             <Button x:Name="AddWorkButton" Grid.Column="1" Content="＋ Ajouter une œuvre" Style="{DynamicResource PrimaryPillButtonStyle}"
                     VerticalAlignment="Center" Click="OpenAddModalButton_OnClick"/>
         </Grid>
-        <!-- Tier list: one band per tier (S at top), works shown as chips within their band -->
+        <!-- Tier list: one band per tier (S at top), works shown as chips within their band. Classique: each band starts
+             with a block in its tier colour (the phone's set), the letter in dark ink (TierInkBrush, >= 4.6:1 on all five). -->
         <Grid x:Name="ListRoot" Grid.Row="2">
             <!-- Nouveau: one shelf per tier, posters in a row (RenderShelves). -->
             <ScrollViewer x:Name="ShelvesScroll" Style="{DynamicResource NouveauOnly}" VerticalScrollBarVisibility="Auto"
@@ -121,9 +122,9 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <!-- S tier -->
-                    <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource Surface2Brush}"
+                    <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource TierSBrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Margin="0,0,8,4">
-                        <TextBlock Text="S" Foreground="{DynamicResource TierSBrush}" FontWeight="Bold" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Text="S" Foreground="{DynamicResource TierInkBrush}" FontWeight="Bold" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <Border Grid.Row="0" Grid.Column="1" Background="{DynamicResource SurfaceFaintBrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Margin="0,0,0,4">
@@ -133,9 +134,9 @@
                         </ScrollViewer>
                     </Border>
                     <!-- A tier -->
-                    <Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource Surface2Brush}"
+                    <Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource TierABrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Margin="0,0,8,4">
-                        <TextBlock Text="A" Foreground="{DynamicResource TierABrush}" FontWeight="Bold" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Text="A" Foreground="{DynamicResource TierInkBrush}" FontWeight="Bold" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <Border Grid.Row="1" Grid.Column="1" Background="{DynamicResource SurfaceFaintBrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Margin="0,0,0,4">
@@ -145,9 +146,9 @@
                         </ScrollViewer>
                     </Border>
                     <!-- B tier -->
-                    <Border Grid.Row="2" Grid.Column="0" Background="{DynamicResource Surface2Brush}"
+                    <Border Grid.Row="2" Grid.Column="0" Background="{DynamicResource TierBBrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Margin="0,0,8,4">
-                        <TextBlock Text="B" Foreground="{DynamicResource TierBBrush}" FontWeight="Bold" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Text="B" Foreground="{DynamicResource TierInkBrush}" FontWeight="Bold" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <Border Grid.Row="2" Grid.Column="1" Background="{DynamicResource SurfaceFaintBrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Margin="0,0,0,4">
@@ -157,9 +158,9 @@
                         </ScrollViewer>
                     </Border>
                     <!-- C tier -->
-                    <Border Grid.Row="3" Grid.Column="0" Background="{DynamicResource Surface2Brush}"
+                    <Border Grid.Row="3" Grid.Column="0" Background="{DynamicResource TierCBrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Margin="0,0,8,4">
-                        <TextBlock Text="C" Foreground="{DynamicResource TierCBrush}" FontWeight="Bold" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Text="C" Foreground="{DynamicResource TierInkBrush}" FontWeight="Bold" FontSize="28" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <Border Grid.Row="3" Grid.Column="1" Background="{DynamicResource SurfaceFaintBrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Margin="0,0,0,4">
@@ -169,11 +170,11 @@
                         </ScrollViewer>
                     </Border>
                     <!-- D tier -->
-                    <Border Grid.Row="4" Grid.Column="0" Background="{DynamicResource Surface2Brush}"
+                    <Border Grid.Row="4" Grid.Column="0" Background="{DynamicResource TierDBrush}"
                             BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Margin="0,0,8,0">
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="D" Foreground="{DynamicResource TierDBrush}" FontWeight="Bold" FontSize="28" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Nostalgie" Foreground="{DynamicResource TierDBrush}" FontWeight="SemiBold" FontSize="11" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            <TextBlock Text="D" Foreground="{DynamicResource TierInkBrush}" FontWeight="Bold" FontSize="28" HorizontalAlignment="Center"/>
+                            <TextBlock Text="Nostalgie" Foreground="{DynamicResource TierInkBrush}" FontWeight="SemiBold" FontSize="12" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Border>
                     <Border Grid.Row="4" Grid.Column="1" Background="{DynamicResource SurfaceFaintBrush}"

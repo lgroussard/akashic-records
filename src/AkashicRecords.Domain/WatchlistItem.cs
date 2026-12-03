@@ -17,4 +17,6 @@ public sealed class WatchlistItem
     public WatchPriority Priority { get; set; } = WatchPriority.WantToWatch;
     public string? CoverImagePath { get; set; }
     public DateTime AddedAt { get; set; }
+    // AddedAt exactly as stored (and synced): the stable key « Ce soir » sorts by (TonightPick), the same on the phone.
+    public string AddedAtText { get; set; } = string.Empty;
 }
