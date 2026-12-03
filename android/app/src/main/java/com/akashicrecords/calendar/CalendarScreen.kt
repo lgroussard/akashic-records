@@ -498,7 +498,7 @@ internal fun BirthdayEditor(db: AkashicDatabase, existing: Birthday?, day: Local
                         withContext(Dispatchers.IO) {
                             val row = Birthday(
                                 Id = existing?.Id ?: 0, Name = n, Month = monthDay.monthValue, Day = monthDay.dayOfMonth,
-                                BirthYear = year.toIntOrNull()?.takeIf { it in 1900..2100 }, Notes = notes.trim(),
+                                BirthYear = year.toIntOrNull()?.takeIf { it in 1900..LocalDate.now().year }, Notes = notes.trim(),
                             )
                             if (existing == null) db.birthdayDao().add(row) else db.birthdayDao().update(row)
                         }
