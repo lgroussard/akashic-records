@@ -2922,10 +2922,10 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
         var poemsInRecueil = _poemRepository.GetAll().Where(p => p.RecueilId == _openRecueil.Id).ToList();
         var message = poemsInRecueil.Count == 0
-            ? $"Supprimer le recueil « {_openRecueil.Title} » ? Cette action est irréversible."
+            ? $"Supprimer le recueil « {_openRecueil.Title} » ?"
             : $"Supprimer le recueil « {_openRecueil.Title} » ? Ses {poemsInRecueil.Count} poème(s) seront conservés mais désassignés.";
 
-        if (MessageBox.Show(message, "Supprimer le recueil", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (!ConfirmDelete.Ask(message)) return;
 
         // Keep the poems, just unassign them from the deleted recueil.
         _poemRepository.ClearRecueilForRecueilId(_openRecueil.Id);
@@ -2947,10 +2947,10 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
         var poemsInRecueil = _poemRepository.GetAll().Where(p => p.RecueilId == recueil.Id).ToList();
         var message = poemsInRecueil.Count == 0
-            ? $"Supprimer le recueil « {recueil.Title} » ? Cette action est irréversible."
+            ? $"Supprimer le recueil « {recueil.Title} » ?"
             : $"Supprimer le recueil « {recueil.Title} » ? Ses {poemsInRecueil.Count} poème(s) seront conservés mais désassignés.";
 
-        if (MessageBox.Show(message, "Supprimer le recueil", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (!ConfirmDelete.Ask(message)) return;
 
         _poemRepository.ClearRecueilForRecueilId(recueil.Id);
         _recueilRepository.Delete(recueil.Id);

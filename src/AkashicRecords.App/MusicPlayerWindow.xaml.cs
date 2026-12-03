@@ -1464,8 +1464,7 @@ public partial class MusicPlayerWindow : Window
             };
             trash.Click += (_, _) =>
             {
-                if (MessageBox.Show($"Supprimer l'ambiance « {mood.Name} » ?", "Musique",
-                        MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                if (!Views.ConfirmDelete.Ask($"Supprimer l'ambiance « {mood.Name} » ?")) return;
                 _moodRepository.Delete(mood.Id);
                 if (_selectedMoodId == mood.Id) _selectedMoodId = null;
                 RefreshMoods();

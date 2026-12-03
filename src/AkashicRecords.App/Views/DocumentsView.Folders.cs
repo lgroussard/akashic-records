@@ -183,8 +183,7 @@ public sealed partial class DocumentsView
         actions.Children.Add(save);
         actions.Children.Add(Link("Supprimer…", async () =>
         {
-            if (MessageBox.Show(Window.GetWindow(this), $"Supprimer « {d.Title} » sur tous les appareils ?\n\nIl ne pourra pas être récupéré.", "Documents",
-                    MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (!ConfirmDelete.Ask($"Supprimer « {d.Title} » sur tous les appareils ?")) return;
             await store.DeleteAsync(d.Id);
             _selected = null;
             RefreshList();

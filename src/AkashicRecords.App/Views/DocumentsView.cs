@@ -332,8 +332,7 @@ public sealed partial class DocumentsView : UserControl
         actions.Children.Add(save);
         var delete = Pill("Supprimer…", "SecondaryPillButtonStyle", async () =>
         {
-            if (MessageBox.Show(Window.GetWindow(this), $"Supprimer « {d.Title} » sur tous les appareils ?\n\nIl ne pourra pas être récupéré.", "Documents",
-                    MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+            if (!ConfirmDelete.Ask($"Supprimer « {d.Title} » sur tous les appareils ?")) return;
             await store.DeleteAsync(d.Id);
             _selected = null;
             RefreshList();
