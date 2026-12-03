@@ -112,10 +112,16 @@ public sealed class AkashicBin
                 $"SELECT Id, DeletedAt, COALESCE({k.TitleSql}, ''), COALESCE({k.DetailSql}, '') FROM \"{k.Table}\" WHERE DeletedAt IS NOT NULL");
             using var r = cmd.ExecuteReader();
             while (r.Read())
-                list.Add(new BinEntry(k.Table, r.GetInt32(0), k.Kind, Clean(r.GetString(2)), Clean(r.GetString(3)), ParseStamp(r.GetString(1))));
+                list.Add(new BinEntry(k.Table, r.GetInt32(0), k.Kind, LongDay(Clean(r.GetString(2))), Clean(r.GetString(3)), ParseStamp(r.GetString(1))));
         }
         return list.OrderByDescending(e => e.DeletedAt).ThenBy(e => e.Kind).ToList();
     }
+
+    // « Journal du 2026-11-26 » (an untitled entry) reads « Journal du 26 novembre 2026 ».
+    private static string LongDay(string title) =>
+        title.StartsWith("Journal du ", StringComparison.Ordinal) && DateTime.TryParseExact(title["Journal du ".Length..], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+            ? "Journal du " + day.ToString("d MMMM yyyy", CultureInfo.GetCultureInfo("fr-FR"))
+            : title;
 
     public int Count()
     {

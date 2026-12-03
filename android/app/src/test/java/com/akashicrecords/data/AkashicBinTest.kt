@@ -95,7 +95,7 @@ class AkashicBinTest {
         jvm.exec("INSERT INTO JournalEntry (Id, EntryDate, Text) VALUES (2, '2026-12-01T00:00:00', 'nouvelle')")
         assertNotNull(AkashicBin.restore(s, "JournalEntry", 1))
         assertEquals(1, AkashicBin.list(s).size)
-        assertEquals("Journal du 2026-12-01", AkashicBin.list(s).single().title)
+        assertEquals("Journal du 1 décembre 2026", AkashicBin.list(s).single().title)
     }
 
     @Test

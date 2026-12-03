@@ -918,6 +918,14 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
          * [SyncTable.matchColumn]). Null when the table has none or nothing matches. */
         fun findUnmappedByKey(db: SupportSQLiteDatabase, payload: Map<String, Any?>): Long? = findByKey(db, payload, mapped = false)
 
+        // Joined on a creation time alone, two different things made in the same second on two devices would become
+        // one: their title / name / text must agree too (both empty counts as agreeing). Same rule in the desktop engine.
+        private fun sameContent(local: Map<String, Any?>, payload: Map<String, Any?>): Boolean {
+            if (def.allMatchColumns.none { it == "CreatedAt" || it == "AddedAt" }) return true
+            fun norm(v: Any?): String = (v?.toString() ?: "").replace("\r\n", "\n").trim()
+            return listOf("Title", "Name", "Text").all { c -> !local.containsKey(c) || !payload.containsKey(c) || norm(local[c]) == norm(payload[c]) }
+        }
+
         /** Same lookup among the rows already linked ([mapped]: to a live, non-alias entity) or not linked. */
         fun findByKey(db: SupportSQLiteDatabase, payload: Map<String, Any?>, mapped: Boolean): Long? {
             val keys = def.allMatchColumns
@@ -939,6 +947,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                 while (c.moveToNext()) {
                     val local = values(c)
                     if (!keys.all { k -> key(local[k]) == key(payload[k]) }) continue
+                    if (!sameContent(local, payload)) continue
                     // Several candidates (rows created in one batch share a timestamp): the closest one.
                     val score = payload.count { (k, v) -> local[k] == v }
                     if (score > bestScore) {

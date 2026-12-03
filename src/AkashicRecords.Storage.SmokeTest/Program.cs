@@ -179,7 +179,7 @@ Check(AppPaths.DatabasePath == defaultDb && MediaStorage.ResolveFullPath(@"media
     Check(Count("SELECT COUNT(*) FROM JournalPhoto WHERE EntryId = 1") == 2 && File.Exists(MediaStorage.ResolveFullPath(@"media\journal\bin-a.jpg"))
           && Count("SELECT COUNT(*) FROM Observation WHERE OwnerKind = 'JournalEntry'") == 1, "bin: its photos, files and observations stay as they are");
     Check(new ObservationRepository(factory).GetAllWithOwner().All(o => o.OwnerKind != "JournalEntry"), "bin: its observations are out of the observation lists");
-    Check(bin.List() is [{ Table: "JournalEntry", Kind: "Entrée de journal", Title: "Journal du 2026-12-01" } e] && e.GoesAt.Date == e.DeletedAt.Date.AddDays(30) && bin.Count() == 1,
+    Check(bin.List() is [{ Table: "JournalEntry", Kind: "Entrée de journal", Title: "Journal du 1 décembre 2026" } e] && e.GoesAt.Date == e.DeletedAt.Date.AddDays(30) && bin.Count() == 1,
         "bin: listed with its kind, title and the day it goes");
     using (var c = factory.CreateOpenConnection()) Run(c, "INSERT INTO JournalEntry (Title, Text, EntryDate, Tags) VALUES ('', 'Autre texte.', '2026-12-01T08:00:00', '')");
     Check(bin.Restore("JournalEntry", 1) is { Length: > 0 } && entries.GetAll().Count == 1, "bin: not restored over another entry of the same day (said why)");

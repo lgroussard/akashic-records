@@ -1095,5 +1095,18 @@ await Scenario("21. Avis de synchro : les deux appareils savent (conflit, elemen
         $"ligne refusee en mots simples [{said}]");
 });
 
+await Scenario("22. Meme seconde, deux choses differentes : jamais fusionnees", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    // The lab gives every recipe the same CreatedAt: two devices not linked yet, each with its own recipe.
+    pc.Add("Gaspacho"); pc.Add("Houmous");
+    phone.Add("Veloute de potimarron"); phone.Add("Houmous");
+    await pc.Sync(); var r = await phone.Sync(); await pc.Sync();
+    Check(r.Adopted == 1, $"seul « Houmous » (meme titre) est reconnu comme le meme [{r}]");
+    Check(pc.Count() == 3 && phone.Count() == 3 && lab.HubRows() == 3, "3 recettes partout : le gaspacho et le veloute restent deux recettes");
+    Check(pc.Get("Veloute de potimarron") is not null && phone.Get("Gaspacho") is not null, "chacun a recu la recette de l'autre");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

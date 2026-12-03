@@ -9,7 +9,7 @@ namespace AkashicRecords.App.Views;
 internal static class ConfirmDelete
 {
     /// <summary>The line under every question whose item goes to the bin (the phone shows the same one).</summary>
-    public const string BinLine = "Il ira dans la corbeille Akashic (30 jours).";
+    public const string BinLine = "Direction la corbeille Akashic (récupérable 30 jours).";
 
     public static bool Ask(string question) =>
         MessageBox.Show(question + "\n\nCette action est définitive.", "Supprimer",

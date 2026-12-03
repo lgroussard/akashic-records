@@ -1312,11 +1312,23 @@ public sealed class SyncEngine
             {
                 var local = ReadValues(r);
                 if (!keys.All(k => Equals(Key(local[k]), Key(payload[k])))) continue;
+                if (!SameContent(local, payload)) continue;
                 // Several candidates (rows created in one batch share a timestamp): the closest one.
                 var score = payload.Count(kv => Equals(local[kv.Key], kv.Value));
                 if (score > bestScore) { best = r.GetInt64(0); bestScore = score; }
             }
             return best;
+        }
+
+        // Joined on a creation time alone, two different things made in the same second on two devices would become
+        // one: their title / name / text must agree too (both empty counts as agreeing). Same rule in the phone engine.
+        private static readonly string[] ContentColumns = ["Title", "Name", "Text"];
+
+        private bool SameContent(SortedDictionary<string, object?> local, SortedDictionary<string, object?> payload)
+        {
+            if (!Def.AllMatchColumns.Any(k => k is "CreatedAt" or "AddedAt")) return true;
+            static string Norm(object? v) => (Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? "").Replace("\r\n", "\n").Trim();
+            return ContentColumns.All(c => !local.ContainsKey(c) || !payload.ContainsKey(c) || Norm(local[c]) == Norm(payload[c]));
         }
 
         private SortedDictionary<string, object?> ReadValues(SqliteDataReader r)

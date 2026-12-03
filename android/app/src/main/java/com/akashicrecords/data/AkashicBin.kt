@@ -30,7 +30,7 @@ object AkashicBin {
     const val COLUMN = "DeletedAt"
 
     /** The line under every question whose item goes to the bin (the desktop shows the same one). */
-    const val BIN_LINE = "Il ira dans la corbeille Akashic (30 jours)."
+    const val BIN_LINE = "Direction la corbeille Akashic (récupérable 30 jours)."
 
     /** What the bin knows of one kind of item: its table, its French name, the SQL of its title and of a short line. */
     data class Kind(val table: String, val name: String, val titleSql: String, val detailSql: String)
@@ -122,10 +122,17 @@ object AkashicBin {
         val out = mutableListOf<Entry>()
         for (k in KINDS) {
             s.query("SELECT Id, DeletedAt, COALESCE(${k.titleSql}, ''), COALESCE(${k.detailSql}, '') FROM `${k.table}` WHERE DeletedAt IS NOT NULL").use { c ->
-                while (c.moveToNext()) out += Entry(k.table, c.getInt(0), k.name, clean(c.getString(2)), clean(c.getString(3)), c.getString(1))
+                while (c.moveToNext()) out += Entry(k.table, c.getInt(0), k.name, longDay(clean(c.getString(2))), clean(c.getString(3)), c.getString(1))
             }
         }
         return out.sortedWith(compareByDescending<Entry> { it.deletedAt }.thenBy { it.kind })
+    }
+
+    // « Journal du 2026-11-26 » (an untitled entry) reads « Journal du 26 novembre 2026 ».
+    private fun longDay(title: String): String {
+        if (!title.startsWith("Journal du ")) return title
+        val day = runCatching { LocalDate.parse(title.removePrefix("Journal du ")) }.getOrNull() ?: return title
+        return "Journal du " + day.format(DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH))
     }
 
     suspend fun count(db: AkashicDatabase): Int = withContext(Dispatchers.IO) {
