@@ -201,6 +201,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             var photo = _filteredPhotos.FirstOrDefault(p => p.VersionOfId is not null && PhotoRepository.Linked(all, p.Id).Count > 1)
                         ?? _filteredPhotos.FirstOrDefault(p => PhotoRepository.Linked(all, p.Id).Count > 0) ?? _filteredPhotos.FirstOrDefault();
             if (photo is not null) OpenViewer(photo);
+            if (what == "ViewerSaved") FlashViewerSaved(); // the « ✓ Enregistré » a field shows once left
         };
 
     /// <summary>Headless capture (App --screenshot Archives:Documents): the Documents tab, as a click would open it.</summary>
@@ -961,16 +962,16 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
 
     // The viewer's text fields, written to the photo when they differ from it. The grid is rebuilt
     // once, when the viewer closes.
-    private void SaveViewerFields()
+    private bool SaveViewerFields()
     {
-        if (CurrentPhoto is not { } photo) return;
+        if (CurrentPhoto is not { } photo) return false;
 
         var title = ViewerTitleInput.Text.Trim();
         var description = ViewerDescriptionInput.Text.Trim();
         var tags = ViewerTagsInput.Text.Trim();
         var taken = ViewerDatePicker.SelectedDate;
         if ((photo.Title ?? string.Empty) == title && (photo.Description ?? string.Empty) == description
-            && (photo.Tags ?? string.Empty) == tags && photo.TakenDate == taken) return;
+            && (photo.Tags ?? string.Empty) == tags && photo.TakenDate == taken) return false;
 
         photo.Title = title;
         photo.Description = description;
@@ -978,6 +979,33 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         photo.TakenDate = taken;
         _photoRepo.UpdateMetadata(photo.Id, photo.Title, photo.Description, photo.TakenDate, photo.Tags);
         _viewerFieldsSaved = true;
+        return true;
+    }
+
+    // Leaving a field saves it (no « Enregistrer » to remember), with a brief « ✓ Enregistré ».
+    private void ViewerField_OnLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (SaveViewerFields()) FlashViewerSaved();
+    }
+
+    private void ViewerDatePicker_OnSelectedDateChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_isRebuildingCombos) return; // filled from the photo, not picked
+        if (SaveViewerFields()) FlashViewerSaved();
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _viewerSavedTimer;
+
+    private void FlashViewerSaved()
+    {
+        ViewerSavedText.Visibility = Visibility.Visible;
+        if (_viewerSavedTimer is null)
+        {
+            _viewerSavedTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _viewerSavedTimer.Tick += (_, _) => { _viewerSavedTimer.Stop(); ViewerSavedText.Visibility = Visibility.Hidden; };
+        }
+        _viewerSavedTimer.Stop();
+        _viewerSavedTimer.Start();
     }
 
     private bool _viewerFieldsSaved;
@@ -1046,20 +1074,6 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             RefreshGrid();
             ShowPhotoAt(_viewerIndex);
         }
-    }
-
-    private void SaveMetadataButton_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (CurrentPhoto is not { } photo) return;
-
-        photo.Title = ViewerTitleInput.Text.Trim();
-        photo.Description = ViewerDescriptionInput.Text.Trim();
-        photo.TakenDate = ViewerDatePicker.SelectedDate;
-        photo.Tags = ViewerTagsInput.Text.Trim();
-
-        _photoRepo.UpdateMetadata(photo.Id, photo.Title, photo.Description, photo.TakenDate, photo.Tags);
-        ViewerCounterText.Text = $"{_viewerIndex + 1} / {_filteredPhotos.Count}";
-        RefreshGrid();
     }
 
     private void ViewerAlbumCombo_OnSelectionChanged(object sender, SelectionChangedEventArgs e)

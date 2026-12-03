@@ -257,20 +257,23 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <TextBlock Text="TITRE" Style="{DynamicResource FieldLabelStyle}"/>
-                        <TextBox x:Name="ViewerTitleInput" Margin="0,0,0,12" Style="{DynamicResource DarkTextBoxStyle}"/>
+                        <TextBox x:Name="ViewerTitleInput" Margin="0,0,0,12" Style="{DynamicResource DarkTextBoxStyle}" LostFocus="ViewerField_OnLostFocus"/>
 
                         <TextBlock Text="DESCRIPTION" Style="{DynamicResource FieldLabelStyle}"/>
                         <TextBox x:Name="ViewerDescriptionInput" Style="{DynamicResource DarkTextBoxStyle}" Height="70" TextWrapping="Wrap"
-                                 AcceptsReturn="True" Margin="0,0,0,12"/>
+                                 AcceptsReturn="True" Margin="0,0,0,12" LostFocus="ViewerField_OnLostFocus"/>
 
                         <TextBlock Text="DATE" Style="{DynamicResource FieldLabelStyle}"/>
-                        <DatePicker x:Name="ViewerDatePicker" Margin="0,0,0,12" Style="{DynamicResource DarkDatePickerStyle}"/>
+                        <DatePicker x:Name="ViewerDatePicker" Margin="0,0,0,12" Style="{DynamicResource DarkDatePickerStyle}"
+                                    SelectedDateChanged="ViewerDatePicker_OnSelectedDateChanged"/>
 
                         <TextBlock Text="TAGS" Style="{DynamicResource FieldLabelStyle}"/>
-                        <TextBox x:Name="ViewerTagsInput" Margin="0,0,0,12" Style="{DynamicResource DarkTextBoxStyle}"/>
+                        <TextBox x:Name="ViewerTagsInput" Margin="0,0,0,12" Style="{DynamicResource DarkTextBoxStyle}" LostFocus="ViewerField_OnLostFocus"/>
 
-                        <Button Content="Enregistrer" Click="SaveMetadataButton_OnClick" Style="{DynamicResource PrimaryButtonStyle}"
-                                HorizontalAlignment="Left" Margin="0,0,0,16"/>
+                        <!-- Title, description, date and tags save when their field is left (like the album below);
+                             this line says so for a moment. Hidden, not collapsed, so nothing below jumps. -->
+                        <TextBlock x:Name="ViewerSavedText" Text="✓ Enregistré" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
+                                   Margin="0,-4,0,12" Visibility="Hidden"/>
 
                         <TextBlock Text="ALBUM" Style="{DynamicResource FieldLabelStyle}"/>
                         <ComboBox x:Name="ViewerAlbumCombo" Margin="0,0,0,20" Style="{DynamicResource DarkComboBoxStyle}"
