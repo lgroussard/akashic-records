@@ -63,6 +63,21 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     Check(StoredDate.AsWritten("2026-12-03T23:30:00Z") is { Day: 3, Hour: 23, Kind: DateTimeKind.Utc }, "stored UTC date: as written");
 }
 
+// ---- Wipe: a file another program holds open keeps its own name (the next sweep finds it), then goes ----
+{
+    var dir = Path.Combine(Path.GetTempPath(), "akashic-wipe-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    var f = Path.Combine(dir, "~tbusy.safetensors");
+    File.WriteAllBytes(f, new byte[300_000]);
+    using (var held = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read)) // like ComfyUI's mapping
+    {
+        var gone = AkashicRecords.Infrastructure.Storage.Wipe.File(f);
+        Check(!gone && File.Exists(f) && Directory.GetFiles(dir).Length == 1, "wipe of a busy file: fails, nothing renamed, the file keeps its name");
+    }
+    Check(AkashicRecords.Infrastructure.Storage.Wipe.File(f) && Directory.GetFiles(dir).Length == 0, "wipe once released: gone, nothing left under another name");
+    Directory.Delete(dir, true);
+}
+
 // ---- Windows Recycle Bin records ($I) and restore / delete, on a made-up bin folder (never the real one) ----
 {
     var at = new DateTime(2026, 11, 20, 14, 30, 5, DateTimeKind.Local);
