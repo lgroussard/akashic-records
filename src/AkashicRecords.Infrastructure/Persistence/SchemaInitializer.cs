@@ -187,7 +187,8 @@ public sealed class SchemaInitializer
                     Tags TEXT NOT NULL DEFAULT '',
                     IsFavorite INTEGER NOT NULL DEFAULT 0,
                     AlbumId INTEGER REFERENCES PhotoAlbum(Id) ON DELETE SET NULL,
-                    ImportedAt TEXT NOT NULL
+                    ImportedAt TEXT NOT NULL,
+                    VersionOfId INTEGER REFERENCES Photo(Id) ON DELETE SET NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS MusicTrack (
@@ -460,6 +461,9 @@ public sealed class SchemaInitializer
         // Download items now sit in a placement zone (DownloadFolder.Id); null = the "Unfiled" bucket.
         AddColumnIfMissing(connection, "DownloadItem", "FolderId", "INTEGER");
         AddColumnIfMissing(connection, "CalendarEvent", "EndDate", "TEXT");
+        // Room v12 (phone): the picture a photo came from (a version kept apart, a ×4 copy). Deleting that picture
+        // leaves the link empty, never deletes this one.
+        AddColumnIfMissing(connection, "Photo", "VersionOfId", "INTEGER REFERENCES Photo(Id) ON DELETE SET NULL");
         MigrateCalendarEventLinkOwner(connection);
         MigrateObservationOwner(connection);
 

@@ -235,7 +235,7 @@ using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSour
     Run(n, $"""
         CREATE TABLE PhotoAlbum (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL);
         CREATE TABLE Photo (Id INTEGER PRIMARY KEY AUTOINCREMENT, ImagePath TEXT NOT NULL, Title TEXT NOT NULL DEFAULT '', Description TEXT NOT NULL DEFAULT '',
-            TakenDate TEXT, Tags TEXT NOT NULL DEFAULT '', IsFavorite INTEGER NOT NULL DEFAULT 0, AlbumId INTEGER, ImportedAt TEXT NOT NULL);
+            TakenDate TEXT, Tags TEXT NOT NULL DEFAULT '', IsFavorite INTEGER NOT NULL DEFAULT 0, AlbumId INTEGER, ImportedAt TEXT NOT NULL, VersionOfId INTEGER);
         CREATE TABLE Observation (Id INTEGER PRIMARY KEY AUTOINCREMENT, ArtworkId INTEGER NOT NULL DEFAULT 0, Subject TEXT NOT NULL, Content TEXT NOT NULL,
             CreatedAt TEXT NOT NULL, OwnerKind TEXT NOT NULL DEFAULT 'Artwork', OwnerId INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE Reference (Id INTEGER PRIMARY KEY AUTOINCREMENT, ObservationId INTEGER NOT NULL, ProjectId INTEGER NOT NULL);
@@ -248,8 +248,8 @@ using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSour
         CREATE TABLE sync_file (Id INTEGER PRIMARY KEY AUTOINCREMENT, Path TEXT NOT NULL UNIQUE, Hash TEXT NOT NULL, Size INTEGER NOT NULL);
         CREATE TABLE sync_file_local (path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL, hash TEXT NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0);
         INSERT INTO PhotoAlbum (Name, CreatedAt) VALUES ('Été', '2026-01-01T00:00:00');
-        INSERT INTO Photo (ImagePath, Title, Description, TakenDate, Tags, IsFavorite, AlbumId, ImportedAt)
-            VALUES ('media\archive\a.jpg.edit-1a2b3c4d.jpg', 'Plage {marker}', 'desc', '2026-07-14T10:00:00', 'mer', 1, 1, '2026-07-15T00:00:00');
+        INSERT INTO Photo (ImagePath, Title, Description, TakenDate, Tags, IsFavorite, AlbumId, ImportedAt, VersionOfId)
+            VALUES ('media\archive\a.jpg.edit-1a2b3c4d.jpg', 'Plage {marker}', 'desc', '2026-07-14T10:00:00', 'mer', 1, 1, '2026-07-15T00:00:00', 2);
         INSERT INTO Photo (ImagePath, Title, ImportedAt) VALUES ('media\archive\k.jpg', 'Autre', '2026-07-16T00:00:00');
         INSERT INTO Observation (Subject, Content, CreatedAt, OwnerKind, OwnerId) VALUES ('Lumière', 'note {marker}', '2026-07-15', 'Photo', 1);
         INSERT INTO Observation (Subject, Content, CreatedAt, OwnerKind, OwnerId) VALUES ('Autre', 'reste', '2026-07-16', 'Photo', 2);
@@ -303,6 +303,8 @@ using (var c = new SqliteConnectionFactory().CreateOpenConnection())
         "intake: the picture shown (the edit) is in the slot, keyed and readable");
     Check(Scalar(c, $"SELECT COUNT(*) FROM Observation WHERE OwnerKind = 'Photo' AND OwnerId = {slotId} AND Content = 'note {marker}'") is 1L,
         "intake: its observation came along");
+    Check(Scalar(c, $"SELECT COUNT(*) FROM Photo WHERE Id = {slotId} AND VersionOfId IS NULL") is 1L,
+        "intake: its link to the picture it came from (a default-root id) is not carried into the slot");
 }
 using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = normalDb, Pooling = false }.ToString()))
 {

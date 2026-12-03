@@ -104,6 +104,19 @@
             </Grid>
             </Border>
 
+            <!-- Photos picked with Ctrl+click: how many, and where to move them (shown only while some are picked). -->
+            <Border Grid.Row="2" x:Name="SelectionBar" Visibility="Collapsed" Margin="0,0,0,10" Padding="12,8"
+                    CornerRadius="8" Background="{DynamicResource Surface2Brush}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Tout désélectionner" Click="ClearSelectionButton_OnClick"
+                            Style="{DynamicResource SecondaryPillButtonStyle}" Margin="8,0,0,0"/>
+                    <Button DockPanel.Dock="Right" Content="Déplacer vers…" Click="MoveSelectionButton_OnClick"
+                            Style="{DynamicResource PrimaryPillButtonStyle}"/>
+                    <TextBlock x:Name="SelectionText" VerticalAlignment="Center" FontSize="13"
+                               Foreground="{DynamicResource TextBrush}"/>
+                </DockPanel>
+            </Border>
+
             <!-- Photos tab: pinned to the stretching row (index 3), not the Auto row 2, so the
                  album rail and the gallery fill the whole height instead of stopping after the header. -->
             <Grid x:Name="PhotosRoot" Grid.Row="3">
@@ -280,6 +293,13 @@
                             <Button x:Name="ViewerFinalButton" Style="{DynamicResource SecondaryButtonStyle}" Content="Rendre définitif" Click="ViewerFinalButton_OnClick"
                                     Padding="10,6" Cursor="Hand" Margin="6,0,0,0" Visibility="Collapsed"
                                     ToolTip="Garde cette version et supprime de cet ordinateur l'original et les versions précédentes"/>
+                        </StackPanel>
+
+                        <!-- The photos linked to this one (the one it came from, the versions kept apart, the ×4 copies):
+                             a click opens it. Filled by ShowLinkedVersions; collapsed when there are none. -->
+                        <StackPanel x:Name="ViewerLinkedPanel" Visibility="Collapsed" Margin="0,8,0,12">
+                            <TextBlock x:Name="ViewerLinkedHeader" Style="{DynamicResource FieldLabelStyle}" Margin="0,0,0,6"/>
+                            <WrapPanel x:Name="ViewerLinkedList"/>
                         </StackPanel>
 
                         <Button x:Name="ViewerUpscaleButton" Style="{DynamicResource SecondaryButtonStyle}" Content="Agrandir ×4" Click="ViewerUpscaleButton_OnClick"

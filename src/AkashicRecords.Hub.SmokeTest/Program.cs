@@ -749,6 +749,8 @@ await Scenario("16. Agrandir une image de l'app : le resultat se range a cote de
     Check(photos.Count == 2 && added.GetProperty("AlbumId").GetString() == album && added.GetProperty("Title").GetString() == "Plage"
           && added.GetProperty("ImagePath").GetString() == @"media\archive\plage-x4.jpg" && added.GetProperty("ImportedAt").GetString() != "2026-11-20T10:00:00.0000000",
         "une 2e photo dans le meme album, l'original intact");
+    Check(added.TryGetProperty("VersionOfId", out var versionOf) && versionOf.GetString() == photo,
+        "la copie x4 est liee a sa photo d'origine (VersionOfId = son identifiant de synchro)");
     var file = hub.Store.Snapshot("MediaFile", null, null, 50).Entities.Select(e => e.Payload!.Value)
         .Single(p => p.GetProperty("Path").GetString() == "media/archive/plage-x4.jpg");
     var jpeg = await phone.Http.GetByteArrayAsync("/media/" + file.GetProperty("Hash").GetString());

@@ -438,7 +438,10 @@ object SlotJobs {
         values.put("ImagePath", newPath)
         val now = com.akashicrecords.journaux.nowIso()
         when (table) {
-            "Photo" -> if ("ImportedAt" in columns) values.put("ImportedAt", now)
+            "Photo" -> {
+                if ("ImportedAt" in columns) values.put("ImportedAt", now)
+                if ("VersionOfId" in columns) values.put("VersionOfId", id) // linked to the photo it came from (« Autres versions »)
+            }
             "RefImage" -> {
                 if ("CreatedAt" in columns) values.put("CreatedAt", now)
                 values.getAsLong("Width")?.let { values.put("Width", it * 4) }

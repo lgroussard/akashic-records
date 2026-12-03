@@ -226,6 +226,9 @@ data class Photo(
     val IsFavorite: Boolean,
     val AlbumId: Int?,
     val ImportedAt: String,
+    // The picture this one came from (a version kept apart, a ×4 copy), or null (schema v12). Deleting that picture
+    // empties the link (archives.deletePhoto), never deletes this one.
+    val VersionOfId: Int? = null,
 )
 
 // ---- Music ----

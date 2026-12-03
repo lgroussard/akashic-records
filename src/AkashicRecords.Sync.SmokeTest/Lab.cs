@@ -174,6 +174,7 @@ public sealed class Device : IDisposable
     /// <summary>Runs statements on this device's database (tables of a test, edits as the app would make them).</summary>
     public void Sql(string sql) => Exec(sql);
     public long Long(string sql) => Convert.ToInt64(Scalar(sql) ?? 0L);
+    public string? Text(string sql) => Scalar(sql) as string;
 
     public void DeleteDay(string day) => Exec("DELETE FROM JournalEntry WHERE substr(EntryDate, 1, 10) = $d", ("$d", day));
     public long DayCount() => (long)Scalar("SELECT COUNT(*) FROM JournalEntry")!;

@@ -193,6 +193,8 @@ public sealed class ComputeAttach(HubStore store, BlobStore blobs, HubOptions op
         {
             case "Photo":
                 row["ImportedAt"] = now;
+                // Linked to the photo it came from (« Autres versions » in the apps); its sync id on the wire.
+                row["VersionOfId"] = entityId;
                 break;
             case "RefImage":
                 row["CreatedAt"] = now;

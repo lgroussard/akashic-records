@@ -151,6 +151,7 @@ object SlotSpace {
                     Kind.Photos, Kind.Videos -> {
                         val path = db.query("SELECT ImagePath FROM Photo WHERE Id = ?", arrayOf<Any?>(item.id)).use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: continue
                         files += path
+                        db.execSQL("UPDATE Photo SET VersionOfId = NULL WHERE VersionOfId = ?", arrayOf<Any?>(item.id)) // the ones that came from it stay
                         db.execSQL("DELETE FROM Photo WHERE Id = ?", arrayOf<Any?>(item.id))
                         dropOwned(db, "Photo", item.id)
                     }

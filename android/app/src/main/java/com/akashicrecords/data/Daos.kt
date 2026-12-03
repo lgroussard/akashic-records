@@ -324,6 +324,15 @@ interface PhotoDao {
     @Query("DELETE FROM Photo WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
+    // The photos that came from [id] keep living: their link goes empty (the desktop's ON DELETE SET NULL). Called
+    // with deleteById in one transaction: archives.deletePhoto.
+    @Query("UPDATE Photo SET VersionOfId = NULL WHERE VersionOfId = :id")
+    suspend fun clearVersionOf(id: Int)
+
+    // « Album » / « Déplacer vers… »: into an album, or out of any (null).
+    @Query("UPDATE Photo SET AlbumId = :albumId WHERE Id IN (:ids)")
+    suspend fun setAlbum(ids: List<Int>, albumId: Int?)
+
     // A picture edited or put back to its original (media/ImageEdits).
     @Query("UPDATE Photo SET ImagePath = :path WHERE Id = :id")
     suspend fun setImagePath(id: Int, path: String)

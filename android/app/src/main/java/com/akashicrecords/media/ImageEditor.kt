@@ -74,6 +74,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.akashicrecords.Palette
+import com.akashicrecords.archives.AlbumPickerDialog
+import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.slot.ProfileSlot
 import com.akashicrecords.sync.HubCompute
 import kotlinx.coroutines.Dispatchers
@@ -122,14 +124,16 @@ fun ImageEditor(
     onChanged: (String) -> Unit,
     // The calling screen's section style: opened from a redesigned screen (Nouveau), the editor takes its paper, ink
     // and accent; from a classic one (none provided), the classic Palette.
+    // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done).
+    onKeptApart: ((String) -> Unit)? = null,
     look: SectionStyle? = LocalProvidedSectionStyle.current,
 ) {
     val s = look?.takeIf { isNewLook() }
     if (s != null) ProvideSectionStyle(s) {
         CompositionLocalProvider(LocalEditorInk provides EditorInk(s.page, s.card, s.chip, s.ink, s.inkMuted, s.inkFaint, s.accentInk)) {
-            ImageEditorBody(table, id, currentPath, source, onClose, onChanged)
+            ImageEditorBody(table, id, currentPath, source, onClose, onChanged, onKeptApart)
         }
-    } else ClassicMaterial { ImageEditorBody(table, id, currentPath, source, onClose, onChanged) }
+    } else ClassicMaterial { ImageEditorBody(table, id, currentPath, source, onClose, onChanged, onKeptApart) }
 }
 
 /** The editor's colours: the classic [Palette], or the calling section's tokens in the Nouveau style. */
@@ -150,6 +154,8 @@ private fun ImageEditorBody(
     source: suspend () -> File?,
     onClose: () -> Unit,
     onChanged: (String) -> Unit,
+    // An Archives photo only: « Garder comme photo à part » in « Versions » (the text says what was done).
+    onKeptApart: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val ink = LocalEditorInk.current
@@ -332,6 +338,14 @@ private fun ImageEditorBody(
     // « Versions »: every version kept of this picture (ImageEdits.versions); a tap makes one the current picture.
     var versions by remember { mutableStateOf<List<ImageEdits.Version>>(emptyList()) }
     var showVersions by remember { mutableStateOf(false) }
+    // « Garder à part… » under the strip: the chosen version becomes a photo of its own (ImageEdits.keepApart).
+    val canKeepApart = table == "Photo" && onKeptApart != null
+    var selectedVersion by remember { mutableStateOf<String?>(null) } // the version chosen in the strip (null = the current one)
+    var keepingApart by remember { mutableStateOf<String?>(null) } // the version waiting for its album
+    var photoAlbum by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(id, canKeepApart) {
+        if (canKeepApart) photoAlbum = withContext(Dispatchers.IO) { AkashicDatabase.get(context).photoDao().getById(id)?.AlbumId }
+    }
     LaunchedEffect(currentPath) { versions = runCatching { ImageEdits.versions(context, currentPath) }.getOrDefault(emptyList()) }
 
     fun useVersion(path: String) {
@@ -341,6 +355,28 @@ private fun ImageEditorBody(
                 .onSuccess { onChanged(it); onClose() }
                 .onFailure { message = it.message; busy = false }
         }
+    }
+
+    keepingApart?.let { version ->
+        AlbumPickerDialog(
+            AkashicDatabase.get(context), title = ImageEdits.KEEP_APART, current = photoAlbum, confirm = "Garder",
+            question = "La version choisie devient une photo à part (une copie), dans l'album choisi. La photo actuelle ne change pas.",
+            onPicked = { choice ->
+                keepingApart = null
+                busy = true
+                message = "Copie de la version…"
+                scope.launch {
+                    ImageEdits.keepApart(context, id, version, choice.id)
+                        .onSuccess {
+                            val where = if (choice.id == null) "sans album" else "dans « ${choice.name} »"
+                            onKeptApart?.invoke("Version gardée comme photo à part, $where.")
+                            onClose()
+                        }
+                        .onFailure { message = it.message; busy = false }
+                }
+            },
+            onDismiss = { keepingApart = null },
+        )
     }
 
     fun undo() {
@@ -675,7 +711,24 @@ private fun ImageEditorBody(
                         Text(if (showVersions) "✓ Versions" else "Versions", color = if (showVersions) ink.accent else ink.text)
                     }
                 }
-                if (showVersions && versions.size > 1) VersionStrip(versions, enabled = !busy) { useVersion(it.path) }
+                if (showVersions && versions.size > 1) {
+                    Text(
+                        if (canKeepApart) "Touche une version pour la choisir, puis « Reprendre cette version » ou « Garder à part… » (une nouvelle photo, une copie, dans l'album de ton choix)."
+                        else "Touche une version pour la reprendre.",
+                        fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    // An Archives photo: a tap selects (the bordered one, the current one at first); the actions under the strip act on it.
+                    val chosen = versions.firstOrNull { it.path == selectedVersion } ?: versions.firstOrNull { it.current }
+                    VersionStrip(versions, enabled = !busy, allowCurrent = canKeepApart, selected = if (canKeepApart) chosen?.path else null) { v ->
+                        if (canKeepApart) selectedVersion = v.path else useVersion(v.path)
+                    }
+                    if (canKeepApart) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(enabled = !busy && chosen != null && !chosen.current, onClick = { chosen?.let { useVersion(it.path) } }) {
+                            Text("Reprendre cette version")
+                        }
+                        TextButton(enabled = !busy && chosen != null, onClick = { keepingApart = chosen?.path }) { Text("Garder à part…") }
+                    }
+                }
             }
         }
     }

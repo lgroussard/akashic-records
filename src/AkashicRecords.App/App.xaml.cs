@@ -329,6 +329,34 @@ public partial class App : Application
             return;
         }
 
+        // The editor of an Archives photo, its « Versions » with « Garder comme photo à part »: `EditeurPhoto:<stored path>`.
+        // `Albums`: the album chooser of « Déplacer vers… ».
+        if (section is "EditeurPhoto" or "Albums")
+        {
+            Window shown;
+            if (section == "Albums") shown = Views.AlbumPickerWindow.ForScreenshot("Déplacer vers…", "Dans quel album ranger ces 3 photos ?");
+            else
+            {
+                using var photo = Views.ImageEditing.DecodeOriented(Infrastructure.Persistence.MediaStorage.ResolveFullPath(subTab ?? ""))
+                                  ?? throw new ArgumentException("image illisible : " + subTab);
+                shown = new Views.ImageEditWindow(photo.Copy(), subTab!, aiAvailable: false, canKeepApart: true) { Width = 1400, Height = 950 };
+            }
+            shown.WindowStartupLocation = WindowStartupLocation.Manual;
+            shown.Left = 0;
+            shown.Top = 0;
+            shown.Show();
+            var shownSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            shownSettle.Tick += (_, _) =>
+            {
+                shownSettle.Stop();
+                try { CaptureElement((FrameworkElement)shown.Content, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { shown.Close(); Shutdown(); }
+            };
+            shownSettle.Start();
+            return;
+        }
+
         // The image upscaler (needs this copy paired with a hub: config\sync.json).
         if (section == "Agrandir")
         {

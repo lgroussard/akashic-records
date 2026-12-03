@@ -6,7 +6,7 @@ namespace AkashicRecords.Infrastructure.Persistence;
 public sealed class PhotoRepository
 {
     private const string SelectColumns =
-        "SELECT Id, ImagePath, Title, Description, TakenDate, Tags, IsFavorite, AlbumId, ImportedAt FROM Photo";
+        "SELECT Id, ImagePath, Title, Description, TakenDate, Tags, IsFavorite, AlbumId, ImportedAt, VersionOfId FROM Photo";
 
     private readonly SqliteConnectionFactory _connectionFactory;
 
@@ -21,8 +21,8 @@ public sealed class PhotoRepository
         using var command = connection.CreateCommand();
         command.CommandText =
             """
-            INSERT INTO Photo (ImagePath, Title, Description, TakenDate, Tags, IsFavorite, AlbumId, ImportedAt)
-            VALUES ($imagePath, $title, $description, $takenDate, $tags, $isFavorite, $albumId, $importedAt);
+            INSERT INTO Photo (ImagePath, Title, Description, TakenDate, Tags, IsFavorite, AlbumId, ImportedAt, VersionOfId)
+            VALUES ($imagePath, $title, $description, $takenDate, $tags, $isFavorite, $albumId, $importedAt, $versionOf);
             SELECT last_insert_rowid();
             """;
         command.Parameters.AddWithValue("$imagePath", photo.ImagePath);
@@ -33,6 +33,7 @@ public sealed class PhotoRepository
         command.Parameters.AddWithValue("$isFavorite", photo.IsFavorite ? 1 : 0);
         command.Parameters.AddWithValue("$albumId", (object?)photo.AlbumId ?? DBNull.Value);
         command.Parameters.AddWithValue("$importedAt", photo.ImportedAt.ToString("O"));
+        command.Parameters.AddWithValue("$versionOf", (object?)photo.VersionOfId ?? DBNull.Value);
         return Convert.ToInt32((long)command.ExecuteScalar()!);
     }
 
@@ -118,13 +119,70 @@ public sealed class PhotoRepository
         command.ExecuteNonQuery();
     }
 
+    /// <summary>« Déplacer vers… »: several photos into one album (null = « Sans album »), in one go.</summary>
+    public void SetAlbum(IReadOnlyCollection<int> ids, int? albumId)
+    {
+        if (ids.Count == 0) return;
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var transaction = connection.BeginTransaction();
+        foreach (var id in ids)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE Photo SET AlbumId = $albumId WHERE Id = $id;";
+            command.Parameters.AddWithValue("$albumId", (object?)albumId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$id", id);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    // The pictures that came from this one keep living: their link goes empty (the column's ON DELETE SET NULL,
+    // written out as well so it holds whatever the connection's foreign-key setting).
     public void Delete(int id)
     {
         using var connection = _connectionFactory.CreateOpenConnection();
-        using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM Photo WHERE Id = $id;";
-        command.Parameters.AddWithValue("$id", id);
-        command.ExecuteNonQuery();
+        using var transaction = connection.BeginTransaction();
+        using (var unlink = connection.CreateCommand())
+        {
+            unlink.Transaction = transaction;
+            unlink.CommandText = "UPDATE Photo SET VersionOfId = NULL WHERE VersionOfId = $id;";
+            unlink.Parameters.AddWithValue("$id", id);
+            unlink.ExecuteNonQuery();
+        }
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM Photo WHERE Id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// « Autres versions »: every photo linked to this one through VersionOfId, whichever way (the picture it came
+    /// from, the versions kept apart from it, its ×4 copies, and theirs), without this one. Oldest first.
+    /// </summary>
+    public IReadOnlyList<Photo> GetLinked(int id) => Linked(GetAll(), id);
+
+    /// <summary>Same as <see cref="GetLinked"/>, over photos already loaded.</summary>
+    public static IReadOnlyList<Photo> Linked(IReadOnlyList<Photo> all, int id)
+    {
+        var byId = all.ToDictionary(p => p.Id);
+        if (!byId.ContainsKey(id)) return [];
+        var children = all.Where(p => p.VersionOfId is not null).ToLookup(p => p.VersionOfId!.Value);
+        var seen = new HashSet<int> { id };
+        var queue = new Queue<int>([id]);
+        while (queue.Count > 0)
+        {
+            var at = queue.Dequeue();
+            if (byId[at].VersionOfId is int up && byId.ContainsKey(up) && seen.Add(up)) queue.Enqueue(up);
+            foreach (var child in children[at])
+                if (seen.Add(child.Id)) queue.Enqueue(child.Id);
+        }
+        seen.Remove(id);
+        return all.Where(p => seen.Contains(p.Id)).OrderBy(p => p.ImportedAt).ThenBy(p => p.Id).ToList();
     }
 
     private static IReadOnlyList<Photo> ReadAll(SqliteCommand command)
@@ -148,6 +206,7 @@ public sealed class PhotoRepository
         Tags = reader.GetString(5),
         IsFavorite = reader.GetInt32(6) != 0,
         AlbumId = reader.IsDBNull(7) ? null : reader.GetInt32(7),
-        ImportedAt = DateTime.Parse(reader.GetString(8))
+        ImportedAt = DateTime.Parse(reader.GetString(8)),
+        VersionOfId = reader.IsDBNull(9) ? null : reader.GetInt32(9),
     };
 }

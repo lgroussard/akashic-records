@@ -53,7 +53,9 @@ public static class AkashicCatalog
 
         // ---- Archives
         new("PhotoAlbum", "PhotoAlbum") { MatchColumns = ["CreatedAt"] },
-        new("Photo", "Photo") { Refs = R(("AlbumId", "PhotoAlbum")), MatchColumns = ["ImagePath"] },
+        // VersionOfId: the picture a photo came from (a version kept apart, a ×4 copy). Optional: when that picture goes the
+        // link goes empty (ON DELETE SET NULL on the PC), the photo stays.
+        new("Photo", "Photo") { Refs = R(("AlbumId", "PhotoAlbum"), ("VersionOfId", "Photo")), MatchColumns = ["ImagePath"] },
 
         // ---- Lecture, references (written on the phone)
         new("Book", "Book") { Refs = R(("ArtworkId", "Artwork")), MatchColumns = ["AddedAt"] },

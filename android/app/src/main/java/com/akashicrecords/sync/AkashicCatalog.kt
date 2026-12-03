@@ -50,7 +50,9 @@ object AkashicCatalog {
 
         // ---- Archives
         t("PhotoAlbum", created),
-        t("Photo", listOf("ImagePath"), refs = mapOf("AlbumId" to "PhotoAlbum")),
+        // VersionOfId: the picture a photo came from (a version kept apart, a ×4 copy). Optional: when that picture goes
+        // the link goes empty, the photo stays (same as the desktop).
+        t("Photo", listOf("ImagePath"), refs = mapOf("AlbumId" to "PhotoAlbum", "VersionOfId" to "Photo")),
 
         // ---- Lecture, references (written on the phone)
         t("Book", listOf("AddedAt"), refs = mapOf("ArtworkId" to "Artwork")),
