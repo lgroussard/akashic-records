@@ -76,7 +76,9 @@ public partial class App
                     waitingCaptured = true;
                 }
                 if (shots >= 4 && reached >= 4 && icons == tools && tools > 0) break;
-                if (Sync.LadderWorker.Instance.Error is { } error) report.AppendLine($"{watch.Elapsed:mm\\:ss} {error}");
+                var w = Sync.LadderWorker.Instance;
+                File.AppendAllText(Path.Combine(outDir, "progress.txt"),
+                    $"{watch.Elapsed:mm\\:ss} reached {reached} pictures {shots} tools {tools} icons {icons} running {w.Running} | {w.Status} | {w.Error}\n");
             }
             await Task.Delay(1500);
             CaptureElement(desk, Path.Combine(outDir, "ladder-game.png"));
