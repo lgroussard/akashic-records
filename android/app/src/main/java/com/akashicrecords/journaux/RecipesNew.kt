@@ -57,6 +57,9 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     var category by rememberSaveable { mutableStateOf<String?>(null) }
     var openId by rememberSaveable { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING }) }
     var shopping by rememberSaveable { mutableStateOf(initialOpen == OPEN_SHOPPING) }
+    // The recipe « + Nouvelle recette » just created: removed if left as it came (see dropRecipeIfUntouched).
+    var fresh by rememberSaveable { mutableStateOf<Int?>(null) }
+    com.akashicrecords.collections.DropUntouchedOnLeave({ fresh }) { dropRecipeIfUntouched(db, it) }
     // Kept across a rotation (and the app sent to the back): the cooking page, its step and timer stay where they were.
     var cooking by rememberSaveable(stateSaver = CookingSessionSaver) { mutableStateOf<CookingSession?>(null) }
 
@@ -64,6 +67,13 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
         recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }.sortedByFrench { it.Title }
     }
     LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(openId) {
+        val f = fresh ?: return@LaunchedEffect
+        if (openId == f) return@LaunchedEffect
+        fresh = null
+        dropRecipeIfUntouched(db, f)
+        reload()
+    }
     val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
     LaunchedEffect(synced) { if (synced > 0) reload() }
 
@@ -127,13 +137,14 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                         val id = withContext(Dispatchers.IO) {
                             db.recipeDao().add(
                                 Recipe(
-                                    Title = "Nouvelle recette", Category = category ?: "", Ingredients = "", Instructions = "",
+                                    Title = NEW_RECIPE_TITLE, Category = category ?: "", Ingredients = "", Instructions = "",
                                     Notes = "", Tags = "", CoverImagePath = null, CreatedAt = nowIso(),
                                 ),
                             ).toInt()
                         }
                         reload()
                         search = ""
+                        fresh = id
                         openId = id
                     }
                 },
@@ -512,6 +523,20 @@ internal fun StyledObservations(observations: List<Observation>) {
         }
     }
 }
+
+/** A recipe just created with « + Nouvelle recette » and left as it came (title, nothing written, no photo, portions or
+ * observation) is removed once its page has closed, so backing out adds nothing (same as Collections). */
+internal suspend fun dropRecipeIfUntouched(db: AkashicDatabase, id: Int) {
+    awaitPendingWrites()
+    withContext(Dispatchers.IO) {
+        val r = db.recipeDao().getById(id) ?: return@withContext
+        val untouched = r.Title == NEW_RECIPE_TITLE && r.Ingredients.isBlank() && r.Instructions.isBlank() && r.Notes.isBlank() &&
+            r.Tags.isBlank() && r.CoverImagePath == null && r.Servings == 0 && db.observationDao().forOwner("Recipe", id).isEmpty()
+        if (untouched) db.recipeDao().deleteById(id)
+    }
+}
+
+internal const val NEW_RECIPE_TITLE = "Nouvelle recette"
 
 internal data class CookingSession(val title: String, val steps: List<String>, val ingredients: List<RecipeText.Ingredient>, val start: Int)
 

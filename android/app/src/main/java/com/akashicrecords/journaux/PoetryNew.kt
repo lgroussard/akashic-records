@@ -99,6 +99,9 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     var recueilFilter by rememberSaveable { mutableStateOf<Int?>(null) }
     var openId by rememberSaveable { mutableStateOf(initialOpen) }
     var newRecueil by remember { mutableStateOf(false) }
+    // The poem « + Nouveau poème » just created: removed if left as it came (see dropPoemIfUntouched).
+    var fresh by rememberSaveable { mutableStateOf<Int?>(null) }
+    com.akashicrecords.collections.DropUntouchedOnLeave({ fresh }) { dropPoemIfUntouched(db, it) }
     var showFormat by remember { mutableStateOf(false) }
 
     suspend fun reload() {
@@ -108,6 +111,13 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
         }
     }
     LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(openId) {
+        val f = fresh ?: return@LaunchedEffect
+        if (openId == f) return@LaunchedEffect
+        fresh = null
+        dropPoemIfUntouched(db, f)
+        reload()
+    }
 
     fun inBook(p: Poem, book: Int?) =
         (book == null || p.RecueilId == book) &&
@@ -178,7 +188,7 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                         val id = withContext(Dispatchers.IO) {
                             db.poemDao().add(
                                 Poem(
-                                    RecueilId = recueilFilter, Title = "Sans titre", Text = "", Tags = "", ImagePath = null,
+                                    RecueilId = recueilFilter, Title = NEW_POEM_TITLE, Text = "", Tags = "", ImagePath = null,
                                     CreatedAt = nowIso(), TextAlignment = "Left", Margin = 0.0, FontSize = 19.0,
                                     FontFamily = "Georgia", Bold = false, Italic = true, RichContent = "", EditorWidth = 900.0,
                                 ),
@@ -186,6 +196,7 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                         }
                         reload()
                         search = ""
+                        fresh = id
                         openId = id
                     }
                 })
@@ -271,6 +282,20 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                 dismissButton = { TextButton(onClick = { newRecueil = false }) { Text("Annuler") } },
             )
         }
+    }
+}
+
+internal const val NEW_POEM_TITLE = "Sans titre"
+
+/** A poem just created with « + Nouveau poème » and left as it came (title, no text, tags, picture or observation) is
+ * removed once its page has closed, so backing out adds nothing (same as Collections). */
+internal suspend fun dropPoemIfUntouched(db: AkashicDatabase, id: Int) {
+    awaitPendingWrites()
+    withContext(Dispatchers.IO) {
+        val p = db.poemDao().getById(id) ?: return@withContext
+        val untouched = p.Title == NEW_POEM_TITLE && p.Text.isBlank() && p.Tags.isBlank() && p.ImagePath == null &&
+            db.observationDao().forOwner("Poem", id).isEmpty()
+        if (untouched) db.poemDao().deleteById(id)
     }
 }
 
