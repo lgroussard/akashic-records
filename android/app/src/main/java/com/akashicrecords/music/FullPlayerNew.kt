@@ -139,7 +139,7 @@ internal fun FullPlayerNew(db: AkashicDatabase, player: PlayerConnection, startO
                     }
                     Box(
                         Modifier.fillMaxWidth().weight(1f).padding(start = g * 3, end = g * 3, top = g, bottom = g * 2)
-                            .clip(s.cardShape).background(s.card.copy(alpha = 0.6f)),
+                            .clip(s.cardShape).background(s.card), // solid: no see-through panels on the phone
                     ) {
                         if (section == "Queue") QueueListNew(player)
                         else Column(Modifier.fillMaxSize()) {

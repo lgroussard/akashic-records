@@ -424,13 +424,13 @@
 
                         <StackPanel Grid.Row="4" Margin="0,0,0,12">
                             <TextBlock Text="Tags" Style="{DynamicResource PanelSectionHeaderStyle}" Margin="0,0,0,8"/>
-                            <StackPanel x:Name="EntryTagsPanel" Style="{DynamicResource ClassiqueOnly}"/>
+                            <WrapPanel x:Name="EntryTagsPanel" Style="{DynamicResource ClassiqueOnly}"/>
                             <Grid>
                                 <TextBox x:Name="EntryTagsInput" LostFocus="EntryTagsInput_OnLostFocus"
                                          Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}"
                                          CaretBrush="{DynamicResource TextBrush}"
                                          FontSize="12.5" Padding="2,4" TextChanged="EntryTagsInput_OnTextChanged"/>
-                                <TextBlock x:Name="EntryTagsPlaceholder" Text="+ tag" Foreground="{DynamicResource TextFaintBrush}"
+                                <TextBlock x:Name="EntryTagsPlaceholder" Text="+ ajouter un tag" Foreground="{DynamicResource TextFaintBrush}"
                                            IsHitTestVisible="False" VerticalAlignment="Center" Margin="4,4,0,0"
                                            Visibility="Collapsed"/>
                             </Grid>
@@ -1344,12 +1344,14 @@
 
                     <Border Grid.Row="0" Style="{DynamicResource ArtToolbarStyle}">
                     <WrapPanel Margin="0,0,0,12">
-                        <ComboBox x:Name="ProjectPicker" Width="190" Style="{DynamicResource ArtProjectPickerStyle}"
+                        <!-- As wide as the longest project name (up to 420), the full name in the tooltip when it is cut. -->
+                        <ComboBox x:Name="ProjectPicker" MinWidth="190" MaxWidth="420" Style="{DynamicResource ArtProjectPickerStyle}"
+                                  ToolTip="{Binding SelectedItem.Title, RelativeSource={RelativeSource Self}}"
                                   SelectionChanged="ProjectPicker_OnSelectionChanged" VerticalAlignment="Center" Margin="0,0,8,4">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
                                     <!-- Explicit template: this ComboBox's custom style does not honour DisplayMemberPath on the closed box -->
-                                    <TextBlock Text="{Binding Title}"/>
+                                    <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>

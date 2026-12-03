@@ -144,7 +144,7 @@ private fun CoverTile(w: Artwork, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun ArtworkPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
+internal fun ArtworkPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) = com.akashicrecords.ClassicMaterial {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -164,7 +164,7 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
         }
         reloadObservations()
     }
-    val w = work ?: return
+    val w = work ?: return@ClassicMaterial
     AutoSave(w) { v -> withContext(Dispatchers.IO) { db.artworkDao().update(v) } }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {

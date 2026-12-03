@@ -56,7 +56,7 @@ internal fun PhotoViewer(
     table: String? = null, ids: List<Int>? = null,
     // Told after « Modifier » or « Revenir à l'original » changed a row's picture, so the screen behind reloads.
     onChanged: () -> Unit = {},
-) {
+) = com.akashicrecords.ClassicMaterial {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Local copy: an edited picture (a new path) shows here at once.

@@ -61,7 +61,7 @@ internal suspend fun addRecipeToList(db: AkashicDatabase, recipe: Recipe, factor
 }
 
 @Composable
-internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: () -> Unit) {
+internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: () -> Unit) = com.akashicrecords.ClassicMaterial {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<ShoppingItem>>(emptyList()) }
     var picking by remember { mutableStateOf(false) }
@@ -99,7 +99,7 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
         }
         if (newLook) RecipePickerNew(recipes, onBack = { picking = false }, onAdd = onAddChosen)
         else RecipePicker(recipes, onBack = { picking = false }, onAdd = onAddChosen)
-        return
+        return@ClassicMaterial
     }
 
     BackHandler(onBack = onBack)

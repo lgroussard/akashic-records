@@ -40,6 +40,8 @@
         </Style>
         <Style x:Key="ArchDocumentsStyle" TargetType="Grid"/>
         <SolidColorBrush x:Key="ArchTitleInk" Color="White"/>
+        <!-- The photo viewer's side panel (classic value; the Photos surface in Nouveau, see ArchivesView.xaml.cs). -->
+        <SolidColorBrush x:Key="ArchViewerPanel" Color="#2A2A45"/>
     </UserControl.Resources>
 
     <!-- StyleRoot carries the open tab's dictionary in the Nouveau style (see ApplyAppStyle). -->
@@ -228,62 +230,62 @@
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center"
                             Margin="0,12,0,0">
-                    <Button Content="◀ Précédent" Click="PreviousButton_OnClick" Margin="0,0,8,0"/>
-                    <Button x:Name="SlideshowButton" Content="▶ Diaporama" Click="SlideshowButton_OnClick"
+                    <Button Content="◀ Précédent" Click="PreviousButton_OnClick" Margin="0,0,8,0" Style="{DynamicResource SecondaryButtonStyle}"/>
+                    <Button x:Name="SlideshowButton" Content="▶ Diaporama" Click="SlideshowButton_OnClick" Style="{DynamicResource SecondaryButtonStyle}"
                             Margin="0,0,8,0"/>
-                    <Button x:Name="ViewerFavoriteButton" Content="☆" Click="ViewerFavoriteButton_OnClick"
+                    <Button x:Name="ViewerFavoriteButton" Content="☆" Click="ViewerFavoriteButton_OnClick" Style="{DynamicResource SecondaryButtonStyle}"
                             Margin="0,0,8,0" FontSize="14"/>
-                    <Button Content="Suivant ▶" Click="NextButton_OnClick"/>
+                    <Button Content="Suivant ▶" Click="NextButton_OnClick" Style="{DynamicResource SecondaryButtonStyle}"/>
                 </StackPanel>
             </Grid>
 
             <!-- Metadata panel -->
-            <Border Grid.Column="1" Background="#2A2A45" CornerRadius="6" Margin="0,16,16,16" Padding="16">
+            <Border Grid.Column="1" Background="{DynamicResource ArchViewerPanel}" CornerRadius="6" Margin="0,16,16,16" Padding="16">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
-                        <TextBlock Text="TITRE" FontSize="10" Foreground="#888888" Margin="0,0,0,4"/>
-                        <TextBox x:Name="ViewerTitleInput" Margin="0,0,0,12"/>
+                        <TextBlock Text="TITRE" Style="{DynamicResource FieldLabelStyle}"/>
+                        <TextBox x:Name="ViewerTitleInput" Margin="0,0,0,12" Style="{DynamicResource DarkTextBoxStyle}"/>
 
-                        <TextBlock Text="DESCRIPTION" FontSize="10" Foreground="#888888" Margin="0,0,0,4"/>
-                        <TextBox x:Name="ViewerDescriptionInput" Height="70" TextWrapping="Wrap"
+                        <TextBlock Text="DESCRIPTION" Style="{DynamicResource FieldLabelStyle}"/>
+                        <TextBox x:Name="ViewerDescriptionInput" Style="{DynamicResource DarkTextBoxStyle}" Height="70" TextWrapping="Wrap"
                                  AcceptsReturn="True" Margin="0,0,0,12"/>
 
-                        <TextBlock Text="DATE" FontSize="10" Foreground="#888888" Margin="0,0,0,4"/>
-                        <DatePicker x:Name="ViewerDatePicker" Margin="0,0,0,12"/>
+                        <TextBlock Text="DATE" Style="{DynamicResource FieldLabelStyle}"/>
+                        <DatePicker x:Name="ViewerDatePicker" Margin="0,0,0,12" Style="{DynamicResource DarkDatePickerStyle}"/>
 
-                        <TextBlock Text="TAGS" FontSize="10" Foreground="#888888" Margin="0,0,0,4"/>
-                        <TextBox x:Name="ViewerTagsInput" Margin="0,0,0,12"/>
+                        <TextBlock Text="TAGS" Style="{DynamicResource FieldLabelStyle}"/>
+                        <TextBox x:Name="ViewerTagsInput" Margin="0,0,0,12" Style="{DynamicResource DarkTextBoxStyle}"/>
 
-                        <Button Content="Enregistrer" Click="SaveMetadataButton_OnClick"
+                        <Button Content="Enregistrer" Click="SaveMetadataButton_OnClick" Style="{DynamicResource PrimaryButtonStyle}"
                                 HorizontalAlignment="Left" Margin="0,0,0,16"/>
 
-                        <TextBlock Text="ALBUM" FontSize="10" Foreground="#888888" Margin="0,0,0,4"/>
-                        <ComboBox x:Name="ViewerAlbumCombo" Margin="0,0,0,20"
+                        <TextBlock Text="ALBUM" Style="{DynamicResource FieldLabelStyle}"/>
+                        <ComboBox x:Name="ViewerAlbumCombo" Margin="0,0,0,20" Style="{DynamicResource DarkComboBoxStyle}"
                                   SelectionChanged="ViewerAlbumCombo_OnSelectionChanged"/>
 
-                        <Button x:Name="ViewerObservationsButton" Content="✎ Observations" Click="ViewerObservationsButton_OnClick"
+                        <Button x:Name="ViewerObservationsButton" Style="{DynamicResource SecondaryButtonStyle}" Content="✎ Observations" Click="ViewerObservationsButton_OnClick"
                                 Padding="10,6" HorizontalAlignment="Left" Cursor="Hand" Margin="0,0,0,12"
                                 ToolTip="Ce que cette photo représente — et la lier à un projet artistique"/>
 
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <Button x:Name="ViewerEditButton" Content="Modifier" Click="ViewerEditButton_OnClick"
+                            <Button x:Name="ViewerEditButton" Style="{DynamicResource SecondaryButtonStyle}" Content="Modifier" Click="ViewerEditButton_OnClick"
                                     Padding="10,6" Cursor="Hand"
                                     ToolTip="Tourner, recadrer, régler le contraste et la saturation (l'original est gardé)"/>
-                            <Button x:Name="ViewerUndoButton" Content="Annuler la dernière étape" Click="ViewerUndoButton_OnClick"
+                            <Button x:Name="ViewerUndoButton" Style="{DynamicResource SecondaryButtonStyle}" Content="Annuler la dernière étape" Click="ViewerUndoButton_OnClick"
                                     Padding="10,6" Cursor="Hand" Margin="6,0,0,0" Visibility="Collapsed"
                                     ToolTip="Remet la version d'avant la dernière modification (pas l'original)"/>
-                            <Button x:Name="ViewerRevertButton" Content="Revenir à l'original" Click="ViewerRevertButton_OnClick"
+                            <Button x:Name="ViewerRevertButton" Style="{DynamicResource SecondaryButtonStyle}" Content="Revenir à l'original" Click="ViewerRevertButton_OnClick"
                                     Padding="10,6" Cursor="Hand" Margin="6,0,0,0" Visibility="Collapsed"
                                     ToolTip="Remet la photo d'avant les modifications"/>
-                            <Button x:Name="ViewerFinalButton" Content="Rendre définitif" Click="ViewerFinalButton_OnClick"
+                            <Button x:Name="ViewerFinalButton" Style="{DynamicResource SecondaryButtonStyle}" Content="Rendre définitif" Click="ViewerFinalButton_OnClick"
                                     Padding="10,6" Cursor="Hand" Margin="6,0,0,0" Visibility="Collapsed"
                                     ToolTip="Garde cette version et supprime de cet ordinateur l'original et les versions précédentes"/>
                         </StackPanel>
 
-                        <Button x:Name="ViewerUpscaleButton" Content="Agrandir ×4" Click="ViewerUpscaleButton_OnClick"
+                        <Button x:Name="ViewerUpscaleButton" Style="{DynamicResource SecondaryButtonStyle}" Content="Agrandir ×4" Click="ViewerUpscaleButton_OnClick"
                                 Padding="10,6" HorizontalAlignment="Left" Cursor="Hand" Margin="0,0,0,4"
                                 ToolTip="Demande au serveur une version 4 fois plus grande, ajoutée à côté de l'originale"/>
-                        <TextBlock x:Name="ViewerUpscaleStatus" FontSize="11" Foreground="#AAAAAA" TextWrapping="Wrap"
+                        <TextBlock x:Name="ViewerUpscaleStatus" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"
                                    Margin="0,0,0,12" Visibility="Collapsed"/>
 
                         <Button Content="Supprimer la photo" Click="DeletePhotoButton_OnClick"

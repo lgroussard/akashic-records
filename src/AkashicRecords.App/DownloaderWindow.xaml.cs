@@ -405,34 +405,8 @@ public partial class DownloaderWindow : Window
     }
 
     // Small modal text prompt; returns null on cancel.
-    private string? PromptForText(string title, string label, string initial)
-    {
-        var window = new Window
-        {
-            Title = title, Width = 320, Height = 160, ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this
-        };
-        var textBox = new TextBox { Text = initial, Margin = new Thickness(0, 0, 0, 8) };
-        var ok = new Button { Content = "OK", Width = 80, IsDefault = true };
-        ok.Click += (_, _) => window.DialogResult = true;
-        var cancel = new Button { Content = "Annuler", Width = 80, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
-        window.Content = new StackPanel
-        {
-            Margin = new Thickness(16),
-            Children =
-            {
-                new Emoji.Wpf.TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 6) },
-                textBox,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { ok, cancel }
-                }
-            }
-        };
-        textBox.Focus();
-        return window.ShowDialog() == true ? textBox.Text : null;
-    }
+    private string? PromptForText(string title, string label, string initial) =>
+        Views.ThemedDialog.AskText(this, null, title, label, initial);
 
     // --- Tool settings -------------------------------------------------------
 

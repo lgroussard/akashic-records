@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -141,7 +142,7 @@ fun SettingsDialog(
                     HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
                     Text("Espace", fontSize = 15.sp)
                     Spacer(Modifier.height(4.dp))
-                    Text("Ce qui est gardé, sur le hub et sur ce téléphone ; suppressions, cache.", fontSize = 12.sp, color = Palette.TextMuted)
+                    Text("Ce qui est gardé, sur le serveur et sur ce téléphone ; suppressions, cache.", fontSize = 12.sp, color = Palette.TextMuted)
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = { showSpace = true }) { Text("Espace…") }
                     HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
@@ -327,7 +328,7 @@ private fun WidgetSwitches() {
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(e.label, fontSize = 14.sp)
-                Text(e.description, fontSize = 11.sp, color = Palette.TextFaint)
+                Text(e.description, fontSize = 12.sp, color = Palette.TextMuted)
             }
             Switch(checked = on, onCheckedChange = {
                 on = it
@@ -347,7 +348,7 @@ private fun WidgetStyleChoice() {
     val scope = rememberCoroutineScope()
     var style by remember { mutableStateOf(ConfigStore.widgetStyle(context)) }
     Spacer(Modifier.height(8.dp))
-    Text("Style des widgets", fontSize = 14.sp)
+    Text("Style des widgets", fontSize = 15.sp)
     listOf(
         ConfigStore.WIDGET_STYLE_OBJECTS to "Nouveau",
         ConfigStore.WIDGET_STYLE_CLASSIC to "Classique",
@@ -359,7 +360,7 @@ private fun WidgetStyleChoice() {
                     ConfigStore.saveWidgetStyle(context, key)
                     scope.launch(NonCancellable) { com.akashicrecords.widgets.Widgets.restyleAll(context.applicationContext) }
                 }
-            }.padding(vertical = 2.dp),
+            }.heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.material3.RadioButton(selected = style == key, onClick = null)
@@ -369,16 +370,15 @@ private fun WidgetStyleChoice() {
     }
 }
 
-// « Style de l'app » of this phone (never synced): « Nouveau » (the redesigned sections; for now Recettes and the
-// personal journal) or « Classique » (the screens as they were). The open screens follow at once (AppStyle).
+// « Style de l'app » of this phone (never synced): « Nouveau » (every section redesigned) or « Classique »
+// (the screens as they were). The open screens follow at once (AppStyle).
 @Composable
 private fun AppStyleChoice() {
     val context = LocalContext.current
     val style = com.akashicrecords.style.AppStyle.current(context)
     Text("Style de l'app", fontSize = 15.sp)
     Text(
-        "Nouveau : Recettes et Journal personnel redessinés (les autres sections ne changent pas encore). " +
-            "Classique : l'apparence d'avant. Propre à ce téléphone.",
+        "Nouveau : toutes les sections redessinées. Classique : les écrans d'avant.",
         fontSize = 12.sp,
         color = Palette.TextMuted,
     )
@@ -389,7 +389,7 @@ private fun AppStyleChoice() {
         Row(
             Modifier.fillMaxWidth().clickable {
                 if (style != key) com.akashicrecords.style.AppStyle.save(context, key)
-            }.padding(vertical = 2.dp),
+            }.heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.material3.RadioButton(selected = style == key, onClick = null)
@@ -424,7 +424,7 @@ private fun AppThemeChoice() {
                     com.akashicrecords.style.AppTheme.save(context, key)
                     scope.launch(NonCancellable) { com.akashicrecords.widgets.Widgets.restyleAll(context.applicationContext) }
                 }
-            }.padding(vertical = 2.dp),
+            }.heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.material3.RadioButton(selected = theme == key, onClick = null)
@@ -453,7 +453,7 @@ private fun HomeIconButtons() {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(icon.label, fontSize = 14.sp)
-                Text(icon.description, fontSize = 11.sp, color = Palette.TextFaint)
+                Text(icon.description, fontSize = 12.sp, color = Palette.TextMuted)
             }
             TextButton(onClick = {
                 message = if (HomeIcons.pin(context, icon)) null else "Ton écran d'accueil ne permet pas d'ajouter des icônes."

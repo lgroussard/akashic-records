@@ -355,7 +355,7 @@ private fun pickDate(initial: LocalDate, onPicked: (LocalDate) -> Unit): () -> U
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EventEditor(db: AkashicDatabase, existing: CalendarEvent?, day: LocalDate, onDone: () -> Unit, initialTitle: String = "") {
+internal fun EventEditor(db: AkashicDatabase, existing: CalendarEvent?, day: LocalDate, onDone: () -> Unit, initialTitle: String = "") = com.akashicrecords.ClassicMaterial {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf(existing?.Title ?: initialTitle) }
@@ -464,7 +464,7 @@ internal fun EventEditor(db: AkashicDatabase, existing: CalendarEvent?, day: Loc
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BirthdayEditor(db: AkashicDatabase, existing: Birthday?, day: LocalDate, onDone: () -> Unit) {
+internal fun BirthdayEditor(db: AkashicDatabase, existing: Birthday?, day: LocalDate, onDone: () -> Unit) = com.akashicrecords.ClassicMaterial {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(existing?.Name ?: "") }
     var monthDay by remember { mutableStateOf(existing?.let { Agenda.safeDate(2024, it.Month, it.Day) } ?: day.withYear(2024)) }

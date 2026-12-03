@@ -151,6 +151,8 @@ public partial class App : Application
             settings.Show();
             // `Settings:Sync` scrolls to the synchronisation block, which is below the fold.
             if (string.Equals(subTab, "Sync", StringComparison.OrdinalIgnoreCase)) settings.ScrollToSyncForScreenshot();
+            // `Settings:Style` shows « Style de l'app » and « Thème ».
+            if (string.Equals(subTab, "Style", StringComparison.OrdinalIgnoreCase)) settings.ScrollToStyleForScreenshot();
             var settingsSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
             settingsSettle.Tick += (_, _) =>
             {
@@ -205,6 +207,8 @@ public partial class App : Application
             if (subTab != "Pill")
             {
                 player.ExpandForCapture();
+                // « Musique:Moods » / « Musique:Library »: that part of the open player (Nouveau shows one at a time).
+                if (subTab is "Moods" or "Library") player.ShowTabForCapture(subTab);
                 if (Themes.RedesignTheme.IsNew(new ConfigService().Load()) is false) player.Height = 560;
             }
             var playerSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
@@ -361,6 +365,34 @@ public partial class App : Application
             return;
         }
 
+        // The shared code-built dialog (Views.ThemedDialog), shown without its modal loop: `Prompt:Text` (a name to type,
+        // Archives' tokens) or `Prompt:Budget` (« Nouvelle opération », Budget's tokens).
+        if (section == "Prompt")
+        {
+            var config = new ConfigService().Load();
+            var budget = subTab == "Budget";
+            var theme = Themes.RedesignTheme.IsNew(config)
+                ? Themes.RedesignTheme.Create(budget ? Themes.RedesignTheme.Section.Budget : Themes.RedesignTheme.Section.Photos, Themes.RedesignTheme.IsDark(config))
+                : null;
+            var dialog = budget
+                ? Views.ThemedDialog.Build(null, theme, "Nouvelle opération", Views.BudgetView.NewOperationForm().Form, "Ajouter")
+                : Views.ThemedDialog.BuildTextPrompt(null, theme, "Nouvel album", "Nom de l'album", "Vacances", out _);
+            dialog.WindowStartupLocation = WindowStartupLocation.Manual;
+            dialog.Left = 0;
+            dialog.Top = 0;
+            dialog.Show();
+            var dialogSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            dialogSettle.Tick += (_, _) =>
+            {
+                dialogSettle.Stop();
+                try { CaptureElement(dialog, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { dialog.Close(); Shutdown(); }
+            };
+            dialogSettle.Start();
+            return;
+        }
+
         var window = new MainWindow(screenshotMode: true)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
@@ -372,9 +404,23 @@ public partial class App : Application
 
         // Give layout + repository loads time to settle before rendering, then capture and exit.
         var settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        FrameworkElement? searchCard = null;
         settle.Tick += (_, _) =>
         {
+            // `Search:<query>`: the global search's results popup (its own visual tree), one more tick to lay out.
+            if (section == "Search" && searchCard is null)
+            {
+                searchCard = window.SearchPopupForScreenshot(subTab ?? "a");
+                return;
+            }
             settle.Stop();
+            if (searchCard is not null)
+            {
+                try { CaptureElement(searchCard, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { Shutdown(); }
+                return;
+            }
             try
             {
                 // The calendar link picker renders in a detached popup visual (its own PopupRoot),

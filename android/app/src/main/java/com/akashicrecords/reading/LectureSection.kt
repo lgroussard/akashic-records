@@ -68,8 +68,8 @@ fun LectureSection(db: AkashicDatabase, config: ConfigStore) {
         val tabs = listOf("Ma bibliothèque" to "Shelf", "Trouver des livres" to "Find")
         var tab by rememberSaveable { mutableStateOf("Shelf") }
         Column(Modifier.fillMaxSize()) {
-            // New look: on the library, the tabs sit on its paper (« Trouver des livres » keeps the classic look for now).
-            if (com.akashicrecords.style.isNewLook() && tab == "Shelf") com.akashicrecords.style.ProvideSectionStyle(com.akashicrecords.style.LectureStyles) {
+            // New look: the tabs sit on the Lecture paper, on both tabs (« Trouver des livres » takes its tokens too).
+            if (com.akashicrecords.style.isNewLook()) com.akashicrecords.style.ProvideSectionStyle(com.akashicrecords.style.LectureStyles) {
                 com.akashicrecords.style.StyleTabs(tabs, tab) { tab = it }
             } else SubTabs(tabs, tab) { tab = it }
             SwipePages(
@@ -80,6 +80,8 @@ fun LectureSection(db: AkashicDatabase, config: ConfigStore) {
             ) { page ->
                 if (tabs[page].second == "Shelf") key(tab) {
                     if (com.akashicrecords.style.isNewLook()) ShelfNew(db, openBook) else Shelf(db, openBook)
+                } else if (com.akashicrecords.style.isNewLook()) com.akashicrecords.style.ProvideSectionStyle(com.akashicrecords.style.LectureStyles) {
+                    FindBooks(db, config, openBook)
                 } else FindBooks(db, config, openBook)
             }
         }
@@ -168,7 +170,7 @@ private fun BookCover(b: Book, modifier: Modifier) {
 // Long press on a book: its Collections fiche (create, link to another, tier) and deletion.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BookSheet(db: AkashicDatabase, initial: Book, onDismiss: () -> Unit) {
+internal fun BookSheet(db: AkashicDatabase, initial: Book, onDismiss: () -> Unit) = com.akashicrecords.ClassicMaterial {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var book by remember { mutableStateOf(initial) }

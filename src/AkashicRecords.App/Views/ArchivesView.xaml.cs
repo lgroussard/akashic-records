@@ -82,7 +82,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     {
         InitializeComponent();
         _config = config;
-        _styler = new Themes.SectionStyler(StyleRoot, Themes.RedesignTheme.Section.Photos, config, ("ArchTitleInk", "Rd.Ink"));
+        _styler = new Themes.SectionStyler(StyleRoot, Themes.RedesignTheme.Section.Photos, config, ("ArchTitleInk", "Rd.Ink"), ("ArchViewerPanel", "Rd.Surface"));
         if (AppPaths.InSlot) IntakePhotosButton.Visibility = Visibility.Visible;
 
         _slideshowTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -194,6 +194,14 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             }
             SubTab_OnClick(DocumentsTab, new RoutedEventArgs());
         };
+
+    /// <summary>Headless capture (App --screenshot Archives:Viewer): the first photo of the grid in the viewer.</summary>
+    public void OpenFirstPhotoForScreenshot() =>
+        Loaded += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (_filteredPhotos.Count > 0) OpenViewer(_filteredPhotos[0]);
+            else ViewerOverlay.Visibility = Visibility.Visible; // no photo: the empty viewer, for its panel
+        },System.Windows.Threading.DispatcherPriority.Background);
 
     // Reopens the exact photo the user last viewed, restoring the sub-tab, filters, and viewer.
     private void RestoreActiveItem()
@@ -464,39 +472,8 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     private static readonly SolidColorBrush BorderStrong = new(Color.FromRgb(0x24, 0x2A, 0x45));
 
     // Small modal text prompt; returns null if cancelled.
-    private string? PromptForText(string title, string label, string initial)
-    {
-        var window = new Window
-        {
-            Title = title,
-            Width = 320,
-            Height = 160,
-            ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Owner = Window.GetWindow(this)
-        };
-        var textBox = new TextBox { Text = initial, Margin = new Thickness(0, 0, 0, 8) };
-        var okButton = new Button { Content = "OK", Width = 80, IsDefault = true };
-        okButton.Click += (_, _) => window.DialogResult = true;
-        var cancelButton = new Button { Content = "Annuler", Width = 80, Margin = new Thickness(8, 0, 0, 0), IsCancel = true };
-        window.Content = new StackPanel
-        {
-            Margin = new Thickness(16),
-            Children =
-            {
-                new Emoji.Wpf.TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 6) },
-                textBox,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { okButton, cancelButton }
-                }
-            }
-        };
-        textBox.Focus();
-        return window.ShowDialog() == true ? textBox.Text : null;
-    }
+    private string? PromptForText(string title, string label, string initial) =>
+        ThemedDialog.AskText(this, _styler.Applied, title, label, initial);
 
     private void SearchInput_OnTextChanged(object sender, TextChangedEventArgs e)
     {

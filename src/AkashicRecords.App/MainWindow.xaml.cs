@@ -1389,6 +1389,9 @@ public partial class MainWindow : Window
                 case ArchivesView arch when tab is "Documents":
                     arch.ShowDocumentsForScreenshot();
                     break;
+                case ArchivesView arch when tab is "Viewer":
+                    arch.OpenFirstPhotoForScreenshot();
+                    break;
                 case JournauxView jour when tab is "Personal" or "Recipes" or "Notes" or "Poetry" or "Artistic" or "References":
                     jour.ShowTabForScreenshot(tab);
                     break;
@@ -1430,6 +1433,14 @@ public partial class MainWindow : Window
     // so App.RunScreenshot grabs this element instead of the window content (see App.xaml.cs).
     public FrameworkElement? CalendarPickerElementForScreenshot() =>
         SectionContent.Content is CalendarView cal ? cal.PickerElementForScreenshot() : null;
+
+    // Headless capture of the global search: runs the query and returns the popup's card (its own visual tree).
+    public FrameworkElement SearchPopupForScreenshot(string query)
+    {
+        SearchBox.Text = query;
+        RunSearch();
+        return (FrameworkElement)SearchPopup.Child;
+    }
 
     // Same trick for the link hover-preview card (see CalendarView.PreviewCardForScreenshot).
     public FrameworkElement? CalendarPreviewCardForScreenshot() =>

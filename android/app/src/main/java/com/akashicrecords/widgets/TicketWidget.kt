@@ -238,7 +238,7 @@ class TicketWidget : AkashicWidget<NextTicket.State>() {
             ) {
                 Column(GlanceModifier.defaultWeight()) {
                     Text(t.Title, style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-                    if (t.EventTitle.isNotBlank()) Text(t.EventTitle, style = TextStyle(color = W.muted, fontSize = 11.sp), maxLines = 1)
+                    if (t.EventTitle.isNotBlank()) Text(t.EventTitle, style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1)
                 }
                 if (t.timeText.isNotEmpty()) {
                     Spacer(GlanceModifier.width(8.dp))
