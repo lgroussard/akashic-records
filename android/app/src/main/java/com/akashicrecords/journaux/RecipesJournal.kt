@@ -106,7 +106,8 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     // List pages: "Toutes" then one per category — the chips and a swipe move between them.
     val pagesByCategory: List<String?> = listOf<String?>(null) + categories
 
-    Column(Modifier.fillMaxSize()) {
+    // The search, « + », 🛒 and the chips; sideways they stand at the left and the list takes the full height at the right.
+    val header: @Composable () -> Unit = {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 search, { search = it },
@@ -142,11 +143,13 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
                 }
             }
         }
+    }
+    val list: @Composable (Modifier) -> Unit = { modifier ->
         SwipePages(
             count = pagesByCategory.size,
             page = pagesByCategory.indexOf(category).coerceAtLeast(0),
             onPageChange = { category = pagesByCategory[it] },
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = modifier,
         ) { page ->
             val shown = recipes.filter { inCategory(it, pagesByCategory[page]) }
             LazyColumn(Modifier.fillMaxSize()) {
@@ -167,6 +170,17 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
                     }
                 }
             }
+        }
+    }
+    if (com.akashicrecords.isLandscape()) {
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(0.4f).fillMaxHeight().verticalScroll(rememberScrollState())) { header() }
+            list(Modifier.weight(0.6f).fillMaxHeight())
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            header()
+            list(Modifier.fillMaxWidth().weight(1f))
         }
     }
 }
