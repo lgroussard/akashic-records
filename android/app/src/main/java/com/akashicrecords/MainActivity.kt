@@ -409,7 +409,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                                 if (item.iconRes != 0) Icon(androidx.compose.ui.res.painterResource(item.iconRes), contentDescription = item.label)
                                 else Icon(item.icon!!, contentDescription = item.label)
                             },
-                            label = { Text(item.label, fontSize = 11.sp, maxLines = 1) },
+                            label = { Text(item.label, fontSize = 12.sp, maxLines = 1) },
                             colors = navColors(),
                         )
                     }
@@ -417,7 +417,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                         selected = section in moreItems,
                         onClick = { showMore = true },
                         icon = { Icon(Icons.Filled.Menu, contentDescription = "Plus") },
-                        label = { Text(if (section in moreItems) SECTION_LABELS[section] ?: section else "Plus", fontSize = 11.sp, maxLines = 1) },
+                        label = { Text(if (section in moreItems) SECTION_LABELS[section] ?: section else "Plus", fontSize = 12.sp, maxLines = 1) },
                         colors = navColors(),
                     )
                 }
