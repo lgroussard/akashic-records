@@ -68,7 +68,7 @@ private val Late = Color(0xFFFBBF24)
 private val Warn = Color(0xFFF87171)
 
 @Composable
-fun ServerScreen(onClose: () -> Unit) {
+fun ServerScreen(onClose: () -> Unit, onPhoneTrash: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<JSONObject?>(null) }
@@ -94,7 +94,7 @@ fun ServerScreen(onClose: () -> Unit) {
     // « Ce téléphone »: this phone's own storage, same browser (null = the mini-PC's overview).
     var phonePath by remember { mutableStateOf<String?>(null) }
     phonePath?.let { path ->
-        DiskBrowser(path, onPath = { phonePath = it }, onClose = onClose, phone = true)
+        DiskBrowser(path, onPath = { phonePath = it }, onClose = onClose, phone = true, onPhoneTrash = onPhoneTrash)
         return
     }
 
@@ -102,7 +102,7 @@ fun ServerScreen(onClose: () -> Unit) {
         Column(Modifier.fillMaxSize().background(Palette.AppBg)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onClose) { Text("Fermer") }
-                Text("Serveur", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                Text("Appareils", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                 TextButton(onClick = { scope.launch { refresh() } }) { Text("↻") }
             }
             // Which storage: the mini-PC (this screen) or this phone.

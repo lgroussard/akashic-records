@@ -34,6 +34,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -232,6 +233,7 @@ data class Launch(val section: String, val tab: String?, val date: LocalDate?, v
         const val PLAYER = "Player" // section value opening the full player (music notification)
         const val TICKETS = "Billets" // section value opening the tickets on today's (shortcut)
         const val SERVER = "Serveur" // section value opening the Serveur screen (backup warning notification)
+        const val UPSCALE = "Agrandir" // section value opening « Agrandir » (home icon): pick phone photos, follow the jobs
 
         fun from(intent: Intent?): Launch? {
             val section = intent?.getStringExtra(Reminders.EXTRA_SECTION) ?: return null
@@ -328,6 +330,11 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         if (l.section == Launch.TICKETS) {
             ticketFocus = l.item
             ticketsHub = true
+            return
+        }
+        // The « Agrandir » home icon: pick photos of the phone to upscale, over whatever screen was open.
+        if (l.section == Launch.UPSCALE) {
+            showUpscale = true
             return
         }
         // The backup warning: the Serveur screen, over whatever screen was open.
@@ -498,28 +505,25 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     }
 
     if (showMore) {
-        ModalBottomSheet(onDismissRequest = { showMore = false }, containerColor = Palette.Surface1) {
-            Column(Modifier.padding(bottom = 24.dp)) {
+        // Opens fully at once: the last rows (Appareils, Réglages) never sit below the screen.
+        ModalBottomSheet(onDismissRequest = { showMore = false }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Surface1) {
+            // Scrolls: with many sections in « Plus » the list is taller than the screen, and every row must stay reachable.
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 moreItems.forEach { s -> MoreRow(SECTION_LABELS[s] ?: s, MORE_SUBTITLES[s] ?: "") { showMore = false; go(s) } }
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 6.dp))
-                // Upscaling is done by the PC or the server: only offered when this phone is paired with the hub.
-                if (com.akashicrecords.sync.SyncService.credentials(context) != null)
-                    MoreRow(if (com.akashicrecords.slot.ProfileSlot.active) "Agrandir et IA" else "Agrandir",
-                        if (com.akashicrecords.slot.ProfileSlot.active) "Agrandissements et modifications par IA : suivi, choix des versions" else "Agrandissements : suivi") { showMore = false; showUpscale = true }
-                if (com.akashicrecords.sync.SyncService.credentials(context) != null)
-                    MoreRow("Serveur", "Place, sauvegarde, appareils reliés") { showMore = false; showServer = true }
-                // The phone's own trash: normal mode only (a profile slot reads nothing of the phone's gallery).
-                if (!com.akashicrecords.slot.ProfileSlot.active)
-                    MoreRow("Corbeille du téléphone", "Photos et vidéos supprimées : restaurer, relier aux Archives") { showMore = false; showTrash = true }
-                // The Akashic bin (deleted entries, notes, photos...): in a profile slot too, it then shows the slot's own bin.
-                MoreRow("Corbeille Akashic", "Ce que tu as supprimé : 30 jours pour le restaurer") { showMore = false; showBin = true }
-                MoreRow("Réglages", "Modules, widgets, import des données du PC") { showMore = false; showSettings = true }
+                // In a profile slot the AI jobs (upscales, edits) are followed here; outside, « Agrandir » is a home icon (Réglages).
+                if (com.akashicrecords.slot.ProfileSlot.active)
+                    MoreRow("Agrandir et IA", "Agrandissements et modifications par IA : suivi, choix des versions") { showMore = false; showUpscale = true }
+                // « Appareils »: the server (when paired) and this phone, with the phone's own trash (not in a profile slot).
+                if (com.akashicrecords.sync.SyncService.credentials(context) != null || !com.akashicrecords.slot.ProfileSlot.active)
+                    MoreRow("Appareils", "Serveur, ce téléphone et sa corbeille") { showMore = false; showServer = true }
+                MoreRow("Réglages", "Modules, icônes, widgets, import des données du PC") { showMore = false; showSettings = true }
             }
         }
     }
 
     if (showUpscale) com.akashicrecords.sync.UpscaleScreen(onClose = { showUpscale = false })
-    if (showServer) com.akashicrecords.sync.ServerScreen(onClose = { showServer = false })
+    if (showServer) com.akashicrecords.sync.ServerScreen(onClose = { showServer = false }, onPhoneTrash = if (com.akashicrecords.slot.ProfileSlot.active) null else ({ showTrash = true }))
     if (showSync) com.akashicrecords.sync.SyncScreen(onClose = { showSync = false })
     if (showTrash && !com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.archives.PhoneTrashScreen(onClose = { showTrash = false })
     if (showBin) {
@@ -535,6 +539,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             onBarChanged = { bar = it; config.saveBarSections(it) },
             onDismiss = { showSettings = false },
             onImported = { dataVersion++ },
+            onOpenBin = { showSettings = false; showBin = true },
         )
     }
 }
