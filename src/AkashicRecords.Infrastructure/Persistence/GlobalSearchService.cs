@@ -178,28 +178,47 @@ public sealed class GlobalSearchService
         return null;
     }
 
-    // The matched field (title preferred), collapsed to one line and clipped to ~80 chars.
+    // The matched field (title preferred), collapsed to one line and clipped to ~80 chars around the match.
     private static string Snippet(string query, string? title, params string?[] body)
     {
         var t = title ?? string.Empty;
         if (t.Length > 0 && TextFold.Fold(t).Contains(query, StringComparison.Ordinal))
         {
-            return Clip(t);
+            return Clip(t, query);
         }
         foreach (var field in body)
         {
             if (!string.IsNullOrEmpty(field) && TextFold.Fold(field).Contains(query, StringComparison.Ordinal))
             {
-                return Clip(field);
+                return Clip(field, query);
             }
         }
-        return Clip(t);
+        return Clip(t, query);
     }
 
-    private static string Clip(string text)
+    private const int SnippetLength = 80;
+
+    // One line of ~80 chars. A long text is cut around the first match (centred on it, starting at a word when
+    // possible), with "…" on the side(s) cut away, so the words searched for are always in view.
+    private static string Clip(string text, string query)
     {
         var normalized = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        return normalized.Length <= 80 ? normalized : normalized[..80] + "…";
+        if (normalized.Length <= SnippetLength) return normalized;
+
+        var at = TextFold.IndexOf(normalized, query);
+        if (at < 0) return normalized[..SnippetLength] + "…";
+
+        var start = Math.Max(0, at - (SnippetLength - query.Length) / 2);
+        start = Math.Min(start, normalized.Length - SnippetLength);
+        if (start > 0)
+        {
+            // Begin at the next word rather than in the middle of one, if that still keeps the match in view.
+            var space = normalized.IndexOf(' ', start);
+            if (space >= 0 && space < at) start = space + 1;
+        }
+        var end = Math.Min(normalized.Length, start + SnippetLength);
+        var excerpt = normalized[start..end].Trim();
+        return (start > 0 ? "…" : string.Empty) + excerpt + (end < normalized.Length ? "…" : string.Empty);
     }
 
     /// <summary>
