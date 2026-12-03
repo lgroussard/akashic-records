@@ -161,23 +161,26 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
         return
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0E0E12)).onSizeChanged { size = it }) {
-        pagesView()
-
+    // Classique: opaque bars in the layout above and below the page (never over it); a tap hides them and the page
+    // takes the whole height.
+    Column(Modifier.fillMaxSize().background(Color(0xFF0E0E12))) {
         if (chrome && d != null) {
             Row(
-                Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Palette.Surface1.copy(alpha = 0.94f)).padding(horizontal = 4.dp),
+                Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = onClose) { Text("←") }
                 Text(book.Title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
-            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Palette.Surface1.copy(alpha = 0.94f)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        }
+        Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { size = it }) { pagesView() }
+        if (chrome && d != null) {
+            Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 val overall = if (d.pageCount > 1) page.toFloat() / (d.pageCount - 1) else 1f
                 LinearProgressIndicator(progress = { overall }, Modifier.fillMaxWidth().height(3.dp), color = Palette.Accent)
                 Text(
                     "Page ${page + 1}/${d.pageCount} · ${(overall * 100).toInt()} % · double tap ou deux doigts pour zoomer",
-                    fontSize = 11.sp, color = Palette.TextMuted, modifier = Modifier.padding(top = 4.dp),
+                    fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(top = 4.dp),
                 )
             }
         }

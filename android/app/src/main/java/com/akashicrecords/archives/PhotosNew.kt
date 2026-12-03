@@ -1,5 +1,8 @@
 package com.akashicrecords.archives
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -169,14 +172,15 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
                         SectionTitle("Photos", Modifier.weight(1f))
                         TextAction("+ Ajouter", { add.launch(arrayOf("image/*", "video/*")) }, size = s.base.chipText)
                     }
+                    val chipRow = rememberChipRowState()
                     Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        Modifier.fillMaxWidth().chipRowScroll(chipRow)
                             .padding(start = s.pageInsetStart - 3.dp, end = s.pageInsetStart - 3.dp, top = g, bottom = g),
                         horizontalArrangement = Arrangement.spacedBy(g),
                     ) {
-                        PillChip("Toutes · ${visible.size}", selected = filter == ALL, onClick = { filter = ALL })
-                        PillChip("★ Favoris", selected = filter == FAVORITES, onClick = { filter = FAVORITES })
-                        albums.forEach { a -> PillChip(a.Name, selected = filter == a.Id, onClick = { filter = a.Id }) }
+                        PillChip("Toutes · ${visible.size}", selected = filter == ALL, modifier = Modifier.keepInView(chipRow, filter == ALL), onClick = { filter = ALL })
+                        PillChip("★ Favoris", selected = filter == FAVORITES, modifier = Modifier.keepInView(chipRow, filter == FAVORITES), onClick = { filter = FAVORITES })
+                        albums.forEach { a -> PillChip(a.Name, selected = filter == a.Id, modifier = Modifier.keepInView(chipRow, filter == a.Id), onClick = { filter = a.Id }) }
                         if (com.akashicrecords.slot.ProfileSlot.active) PillChip("Importer…", onClick = { intake = true })
                     }
                     // One line under the chips: keeping the open album, freeing the phone, or why some photos are hidden.

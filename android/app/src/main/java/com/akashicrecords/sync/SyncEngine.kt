@@ -120,6 +120,9 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
     /** Receive only: nothing is sent this run (a hold waiting for « Envoyer quand même »). */
     var pullOnly = false
+
+    /** The clock edits are dated with (UTC millis; the unit tests set it). */
+    var nowMs: () -> Long = System::currentTimeMillis
     private var heldThisRun = HashSet<String>()
 
     fun run(): SyncReport {
@@ -129,6 +132,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         infos.forEach { it.normalizeDecimalText(db) }
         infos.forEach(::backfillAncestors)
         infos.forEach(::repairTextRefs)
+        stampEdits(infos)
 
         // A database that has read nothing yet gets every type's rows from the journal itself.
         if (cursor() == 0L) setCaughtUp(infos)
@@ -160,6 +164,8 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
     fun pendingCount(): Int {
         val hasMap = db.query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sync_map'").use { c -> c.moveToFirst() && c.getLong(0) > 0 }
         if (!hasMap) return 0
+        ensureSchema()
+        stampEdits(tables.mapNotNull { TableInfo.load(db, it) })
         var count = 0
         for (t in tables.mapNotNull { TableInfo.load(db, it) }) {
             val byLocal = allMaps(t.def.entityType).filter { it.localId != null && !it.deleted }.associateBy { it.localId!! }
@@ -197,6 +203,32 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         }
     }
 
+    /** The edit time a received row carries, null when it has none (an older app, the hub's own rows). */
+    private fun editedAtOf(payload: JSONObject?): Long? = SyncValues.parseUtc(payload?.optString(SyncValues.EDITED_AT_KEY)?.takeIf { it.isNotEmpty() })
+
+    /**
+     * Dates this phone's edits: a linked row whose content differs from what was last synchronised, and from what was
+     * last seen here, was edited since: `edited_at` = now. Run at the start of each sync and by [pendingCount] (called
+     * after a run that could not reach the hub), so an edit made offline is dated close to when it was made, not when
+     * the hub comes back. Same as the desktop's StampEdits.
+     */
+    private fun stampEdits(infos: List<TableInfo>) = transaction {
+        val now = SyncValues.isoUtc(nowMs())
+        for (t in infos) {
+            class Known(val syncId: String, val synced: String?, val seen: String?)
+            val known = db.query(
+                "SELECT local_id, sync_id, synced_hash, seen_hash FROM sync_map WHERE entity_type = ? AND alias = 0 AND deleted = 0 AND local_id IS NOT NULL",
+                arrayOf<Any?>(t.def.entityType),
+            ).use { c -> buildMap { while (c.moveToNext()) put(c.getLong(0), Known(c.getString(1), if (c.isNull(2)) null else c.getString(2), if (c.isNull(3)) null else c.getString(3))) } }
+            for ((id, values) in t.readAll(db)) {
+                val m = known[id] ?: continue
+                val hash = SyncValues.sha(SyncValues.canonical(values))
+                if (hash == m.synced || hash == m.seen) continue
+                db.execSQL("UPDATE sync_map SET edited_at = ?, seen_hash = ? WHERE entity_type = ? AND sync_id = ?", arrayOf<Any?>(now, hash, t.def.entityType, m.syncId))
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ schema & state
 
     private fun ensureSchema() {
@@ -226,6 +258,12 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         // The row id an entity last had here, kept after a delete (see MapEntry.lastLocalId).
         val hasLast = db.query("SELECT COUNT(*) FROM pragma_table_info('sync_map') WHERE name = 'last_local_id'").use { c -> c.moveToFirst() && c.getLong(0) > 0 }
         if (!hasLast) db.execSQL("ALTER TABLE sync_map ADD COLUMN last_local_id INTEGER")
+        // When this phone's version of a row was last edited (UTC, ISO 8601) and the row's hash then (see stampEdits).
+        val hasEdited = db.query("SELECT COUNT(*) FROM pragma_table_info('sync_map') WHERE name = 'edited_at'").use { c -> c.moveToFirst() && c.getLong(0) > 0 }
+        if (!hasEdited) { db.execSQL("ALTER TABLE sync_map ADD COLUMN edited_at TEXT"); db.execSQL("ALTER TABLE sync_map ADD COLUMN seen_hash TEXT") }
+        // The device whose version was kept when this phone's own was set aside (the card names it).
+        val hasKept = db.query("SELECT COUNT(*) FROM pragma_table_info('sync_conflict') WHERE name = 'kept_device'").use { c -> c.moveToFirst() && c.getLong(0) > 0 }
+        if (!hasKept) db.execSQL("ALTER TABLE sync_conflict ADD COLUMN kept_device TEXT")
     }
 
     private fun cursor(): Long =
@@ -360,7 +398,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             return
         }
         // A link it cannot live without points at nothing (its parent was deleted): it is deleted too.
-        applyRemote(t, syncId, rev, if (resolved.orphan) null else resolved.values, device, report)
+        applyRemote(t, syncId, rev, if (resolved.orphan) null else resolved.values, device, report, editedAtOf(row.optJSONObject("payload")))
     }
 
     private class Deferred(val id: Long, val type: String, val syncId: String, val rev: Long, val payload: String, val device: String)
@@ -379,7 +417,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                 val obsolete = t == null || (known != null && known.rev >= w.rev)
                 val resolved = if (obsolete) null else fromWire(t!!, t.project(JSONObject(w.payload)))
                 if (!obsolete && resolved == null) continue // still waiting
-                if (!obsolete) guarded(w.type, w.syncId, w.rev, w.payload, w.device) { applyRemote(t!!, w.syncId, w.rev, if (resolved!!.orphan) null else resolved.values, w.device, report) }
+                if (!obsolete) guarded(w.type, w.syncId, w.rev, w.payload, w.device) { applyRemote(t!!, w.syncId, w.rev, if (resolved!!.orphan) null else resolved.values, w.device, report, editedAtOf(JSONObject(w.payload))) }
                 db.execSQL("DELETE FROM sync_deferred WHERE id = ?", arrayOf<Any?>(w.id))
                 progress = true
             }
@@ -524,7 +562,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
     }
 
     /** Brings one entity's state on the hub ([payload] null = deleted there) into this database. */
-    private fun applyRemote(t: TableInfo, syncId: String, rev: Long, payload: SortedMap<String, Any?>?, device: String, report: SyncReport) {
+    private fun applyRemote(t: TableInfo, syncId: String, rev: Long, payload: SortedMap<String, Any?>?, device: String, report: SyncReport, theirsAt: Long? = null) {
         val type = t.def.entityType
         var map = mapBySyncId(type, syncId)
 
@@ -621,15 +659,18 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
         // Field by field, against the version both sides started from.
         val ancestor = map.syncedValues?.let { t.project(JSONObject(it)) }
-        val merge = SyncValues.merge(local, payload, ancestor, t.def.allMatchColumns, t.def.fieldGroups)
+        // Each side's edit time: the latest edit wins a field both changed (see SyncValues.merge).
+        val oursAt = SyncValues.parseUtc(map.editedAt)
+        val merge = SyncValues.merge(local, payload, ancestor, t.def.allMatchColumns, t.def.fieldGroups, oursAt, theirsAt)
         for (c in merge.setAside) {
-            // Both wrote something different: ours stays, theirs is set aside for the user.
+            // Both wrote something different: the latest edit stays (ours on a tie), the other is set aside for the user.
             db.execSQL(
-                "INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at, kept_device) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 arrayOf<Any?>(
                     type, syncId, localId, t.labelOf(local), c.field, c.kept?.toString(), c.lost?.toString(), if (c.lostIsOurs) "cet appareil" else device,
                     java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()),
+                    if (c.lostIsOurs) device else null,
                 ),
             )
             report.setAside++
@@ -643,6 +684,12 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         // from it wherever we kept our own value, so the scan pushes the merged result.
         val theirRow = TreeMap(local).apply { putAll(payload) }
         upsertMap(type, syncId, localId, rev, SyncValues.canonical(theirRow), false)
+        // The merged row is not a new edit of the user: it keeps the latest edit time of the two versions (so the stamp
+        // does not date it « now »), and travels with it.
+        t.jsonOfRow(db, localId!!)?.let { merged ->
+            val at = listOfNotNull(oursAt, theirsAt).maxOrNull()
+            db.execSQL("UPDATE sync_map SET seen_hash = ?, edited_at = ? WHERE entity_type = ? AND sync_id = ?", arrayOf<Any?>(SyncValues.sha(merged), at?.let(SyncValues::isoUtc), type, syncId))
+        }
         report.conflicts++
     }
 
@@ -679,7 +726,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
     // ------------------------------------------------------------------ scan & push
 
-    private class Pending(val table: TableInfo, val syncId: String, val localId: Long?, val baseRev: Long, val hash: String?, val values: SortedMap<String, Any?>?, val checkOnly: Boolean = false) {
+    private class Pending(val table: TableInfo, val syncId: String, val localId: Long?, val baseRev: Long, val hash: String?, val values: SortedMap<String, Any?>?, val checkOnly: Boolean = false, val editedAt: String? = null) {
         var wire: JSONObject? = null // the row as it travels (references as sync ids)
         val isDelete get() = values == null
         val mutationId get() = SyncValues.mutationId(table.def.entityType, syncId, baseRev, hash)
@@ -717,9 +764,9 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                 // New here. The id is stored before anything is sent, so a retry reuses it.
                 val syncId = UUID.randomUUID().toString()
                 upsertMap(type, syncId, id, 0, null, false)
-                pending += Pending(t, syncId, id, 0, hash, values)
+                pending += Pending(t, syncId, id, 0, hash, values, editedAt = SyncValues.isoUtc(nowMs()))
             } else if (map.syncedHash != hash) {
-                pending += Pending(t, map.syncId, id, map.rev, hash, values)
+                pending += Pending(t, map.syncId, id, map.rev, hash, values, editedAt = map.editedAt)
             } else if (t.def.requiredRefs.isNotEmpty()) {
                 // Unchanged, but its required link may point at a row deleted since (an orphan is deleted, see below).
                 pending += Pending(t, map.syncId, id, map.rev, hash, values, checkOnly = true)
@@ -736,7 +783,10 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         for (p in pending) {
             val wire = toWireValues(t, p.values!!)
             when (checkRequired(t, p.values, wire)) {
-                Links.FINE -> if (!p.checkOnly) ready += p.also { it.wire = SyncValues.toPayload(wire) }
+                Links.FINE -> if (!p.checkOnly) ready += p.also {
+                    // With the time of this phone's edit, for a field another device changed too (see SyncValues.merge).
+                    it.wire = SyncValues.toPayload(wire).apply { p.editedAt?.let { at -> put(SyncValues.EDITED_AT_KEY, at) } }
+                }
                 Links.ORPHAN -> {
                     // Changed here and not sent yet: what the user wrote is set aside rather than lost silently.
                     if (!p.checkOnly) recordLost(t, p.syncId, p.localId!!, p.values, mapBySyncId(type, p.syncId)?.syncedValues)
@@ -814,7 +864,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                                     // points at something unknown here: ours goes on top
                                     upsertMap(type, p.syncId, map.localId, current.getLong("rev"), null, false)
                                 } else {
-                                    applyRemote(p.table, p.syncId, current.getLong("rev"), theirs, current.optString("last_device", "?"), report)
+                                    applyRemote(p.table, p.syncId, current.getLong("rev"), theirs, current.optString("last_device", "?"), report, if (gone) null else editedAtOf(current.optJSONObject("payload")))
                                 }
                             }
                             conflicts++
@@ -830,11 +880,11 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
     /** [lastLocalId]: the row id this entity last had here, kept after a delete. When an edit made elsewhere brings the
      * row back it gets that id again, so what pointed at it here points at it again (same as the desktop engine). */
-    private class MapEntry(val syncId: String, val localId: Long?, val rev: Long, val syncedHash: String?, val syncedValues: String?, val deleted: Boolean, val lastLocalId: Long? = null)
+    private class MapEntry(val syncId: String, val localId: Long?, val rev: Long, val syncedHash: String?, val syncedValues: String?, val deleted: Boolean, val lastLocalId: Long? = null, val editedAt: String? = null)
 
     private fun readMap(c: Cursor) = MapEntry(
         c.getString(0), if (c.isNull(1)) null else c.getLong(1), c.getLong(2), if (c.isNull(3)) null else c.getString(3),
-        if (c.isNull(4)) null else c.getString(4), c.getLong(5) != 0L, if (c.isNull(6)) null else c.getLong(6),
+        if (c.isNull(4)) null else c.getString(4), c.getLong(5) != 0L, if (c.isNull(6)) null else c.getLong(6), if (c.isNull(7)) null else c.getString(7),
     )
 
     private fun mapBySyncId(type: String, syncId: String): MapEntry? =
@@ -1067,7 +1117,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
     private companion object {
         const val PULL_PAGE = 500
-        const val MAP_COLUMNS = "sync_id, local_id, rev, synced_hash, synced_values, deleted, last_local_id"
+        const val MAP_COLUMNS = "sync_id, local_id, rev, synced_hash, synced_values, deleted, last_local_id, edited_at"
         const val PUSH_BATCH = 200
         const val CAUGHT_UP_KEY = "caught_up"
     }

@@ -1,5 +1,8 @@
 package com.akashicrecords.music
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import com.akashicrecords.sortedByFrench
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -232,11 +235,12 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
             }
 
             val tabs = listOf("Bibliothèque" to "Library", "Rechercher" to "Search", "Hors ligne" to "Server")
+            val chipRow = rememberChipRowState()
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = g * 2, vertical = g * 1.5f),
+                Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = g * 2, vertical = g * 1.5f),
                 horizontalArrangement = Arrangement.spacedBy(g / 2),
             ) {
-                tabs.forEach { (label, tag) -> TabPill(label, tag == tab) { tab = tag } }
+                tabs.forEach { (label, tag) -> TabPill(label, tag == tab, Modifier.keepInView(chipRow, tag == tab)) { tab = tag } }
             }
 
             SwipePages(
@@ -381,13 +385,13 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
 
 /** A tab as a pill: the open one white with plum ink. */
 @Composable
-private fun TabPill(label: String, on: Boolean, onClick: () -> Unit) {
+private fun TabPill(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     Text(
         label,
         style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, fontWeight = FontWeight.SemiBold, color = if (on) s.onAccent else s.inkSoft),
-        modifier = Modifier.clip(s.pillShape).background(if (on) s.accent else Color.Transparent)
+        modifier = modifier.clip(s.pillShape).background(if (on) s.accent else Color.Transparent)
             .clickable(onClick = onClick).padding(horizontal = g * 1.5f, vertical = g),
     )
 }

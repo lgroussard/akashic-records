@@ -250,7 +250,9 @@ object SyncService {
             hold != null -> "Relié avec $url. Envoi en attente : rien n'est parti, voir ci-dessous."
             last == null -> "Relié avec $url. Pas encore synchronisé."
             else -> "Relié avec $url. Dernière synchro ${SyncNotices.relative(last)} : ${lastWhat ?: "rien à échanger"}." +
-                (if (toRead > 0) " $toRead point(s) à relire ci-dessous." else "")
+                (if (toRead > 0) " $toRead point(s) à relire ci-dessous." else "") +
+                // Files listed but missing on the hub: said plainly, never as a count « à recevoir » that cannot move.
+                (lastFiles?.missingLine?.let { " $it" } ?: "")
         }
         val line = if (busy && paired && _state.value.line != null) _state.value.line?.let { it to _state.value.lineAttention } else line(context, paired)
         _state.value = State(paired, url, busy, text, paired && !busy && lastError != null && !offline, line?.first, line?.second ?: false, if (paired) hold else null)

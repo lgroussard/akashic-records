@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -79,10 +80,15 @@ fun CollectionGrid(db: AkashicDatabase, category: Int, categoryLabel: String = "
                 val inTier = works.filter { it.Tier == tier }.sortedByFrench { it.Title }
                 if (inTier.isEmpty()) return@forEachIndexed
                 item(span = { GridItemSpan(maxLineSpan) }, key = "tier$tier") {
-                    Text(
-                        "${if (name == "D") "D Nostalgie" else name} · ${inTier.size}", fontWeight = FontWeight.Bold,
-                        color = Palette.tierColors.getOrElse(tier) { Palette.Accent }, modifier = Modifier.padding(top = 10.dp, start = 2.dp),
-                    )
+                    // The tier as a badge in its colour, dark ink on it (>= 4.6:1 for all five; the greys fail as text on the navy page).
+                    Row(Modifier.padding(top = 10.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (name == "D") "D Nostalgie" else name, fontWeight = FontWeight.Bold, color = Palette.TierInk,
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Palette.tierColors.getOrElse(tier) { Palette.Accent })
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                        Text("· ${inTier.size}", fontWeight = FontWeight.Bold, color = Palette.TextMuted, modifier = Modifier.padding(start = 8.dp))
+                    }
                 }
                 items(inTier, key = { it.Id }) { w -> CoverTile(w) { open = w.Id } }
             }
@@ -258,11 +264,15 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
                             Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).clickable { work = w.copy(Tier = i) },
                             contentAlignment = Alignment.Center,
                         ) {
+                            // Chosen: filled with the tier colour, dark ink. Others: ringed in their colour, light ink
+                            // (the S and D colours fall under 4.5:1 as text on Surface3).
+                            val chosen = w.Tier == i
                             Box(
                                 Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
-                                    .background(if (w.Tier == i) color.copy(alpha = 0.35f) else Palette.Surface3),
+                                    .background(if (chosen) color else Palette.Surface3)
+                                    .border(2.dp, color, RoundedCornerShape(8.dp)),
                                 contentAlignment = Alignment.Center,
-                            ) { Text(name, fontWeight = FontWeight.Bold, color = color) }
+                            ) { Text(name, fontWeight = FontWeight.Bold, color = if (chosen) Palette.TierInk else Palette.Text) }
                         }
                     }
                 }

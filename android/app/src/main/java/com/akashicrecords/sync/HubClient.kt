@@ -257,6 +257,23 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
      *  {entity, sync_id} of a row and/or {hash} of a content. */
     fun purge(items: JSONArray): JSONObject = call("POST", "/media/purge", JSONObject().put("items", items))
 
+    /** Which of these contents the hub does not hold (asked by batches of 5000); null when the hub is older and does
+     * not know the question. Same as the desktop's HubClient.MissingFilesAsync. */
+    fun missingFiles(hashes: Collection<String>): Set<String>? {
+        val missing = HashSet<String>()
+        for (batch in hashes.chunked(5000)) {
+            val answer = try {
+                call("POST", "/media/missing", JSONObject().put("hashes", JSONArray(batch)))
+            } catch (e: HubException) {
+                if (e.status == 404 || e.status == 405) return null
+                throw e
+            }
+            val list = answer.optJSONArray("missing") ?: continue
+            for (i in 0 until list.length()) missing += list.getString(i)
+        }
+        return missing
+    }
+
     /** A content streamed to [read] (its length, -1 when unknown, and the body); null when the hub does not have it.
      *  The caller checks the hash of what it read. */
     fun <T> readStream(hash: String, read: (Long, java.io.InputStream) -> T): T? = transfer {

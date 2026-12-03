@@ -352,12 +352,13 @@ fun TokenTextField(
 @Composable
 fun StyleTabs(options: List<Pair<String, String>>, active: String, onSelect: (String) -> Unit) {
     val s = LocalSectionStyle.current
+    val chipRow = rememberChipRowState()
     Row(
-        Modifier.fillMaxWidth().background(s.page).horizontalScroll(rememberScrollState())
+        Modifier.fillMaxWidth().background(s.page).chipRowScroll(chipRow)
             .padding(horizontal = s.base.grid * 2, vertical = s.base.grid),
         horizontalArrangement = Arrangement.spacedBy(s.base.grid * 0.75f),
     ) {
-        options.forEach { (label, tag) -> PillChip(label, selected = tag == active, onClick = { onSelect(tag) }) }
+        options.forEach { (label, tag) -> PillChip(label, selected = tag == active, modifier = Modifier.keepInView(chipRow, tag == active), onClick = { onSelect(tag) }) }
     }
 }
 

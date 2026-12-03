@@ -1,5 +1,8 @@
 package com.akashicrecords.collections
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import com.akashicrecords.sortedByFrench
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,7 +31,6 @@ import com.akashicrecords.data.WatchlistItem
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
 import com.akashicrecords.style.*
-import com.akashicrecords.widgets.pickOfDay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,11 +90,12 @@ fun CollectionsNew(
         val s = LocalSectionStyle.current
         val g = s.base.grid
         val chips: @Composable () -> Unit = {
+            val chipRow = rememberChipRowState()
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = g * 2, vertical = g),
+                Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = g * 2, vertical = g),
                 horizontalArrangement = Arrangement.spacedBy(g),
             ) {
-                categories.forEach { (label, ord) -> PillChip(label, selected = ord == category, onClick = { onCategory(ord) }) }
+                categories.forEach { (label, ord) -> PillChip(label, selected = ord == category, modifier = Modifier.keepInView(chipRow, ord == category), onClick = { onCategory(ord) }) }
             }
         }
         if (category == WATCHLIST_TAB) {
@@ -103,7 +106,7 @@ fun CollectionsNew(
             }
             return@ProvideSectionStyle
         }
-        val tonight = pickOfDay(watch, shift) { it.Priority }
+        val tonight = TonightPick.pick(watch, shift = shift)
         LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
             item(key = "chips") { chips() }
             item(key = "title") {
@@ -117,7 +120,7 @@ fun CollectionsNew(
             }
             if (tonight != null) {
                 item(key = "tonight") { Tonight(tonight, onOther = if (watch.size > 1) ({ shift++ }) else null) }
-                val next = (1..3).mapNotNull { pickOfDay(watch, shift + it) { w -> w.Priority } }.distinct().filter { it != tonight }
+                val next = (1..3).mapNotNull { TonightPick.pick(watch, shift = shift + it) }.distinct().filter { it != tonight }
                 if (next.isNotEmpty()) {
                     item(key = "next") {
                         Kicker("À voir ensuite", Modifier.padding(start = s.pageInsetStart, top = g * 2.5f, bottom = g), color = s.inkFaint)

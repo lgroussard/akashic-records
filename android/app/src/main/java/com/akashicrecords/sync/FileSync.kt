@@ -10,7 +10,9 @@ class FileSyncReport {
     var uploaded = 0
     var downloaded = 0
     var downloadedMusic = 0
-    var missing = 0  // listed, wanted, but the hub does not have the content yet
+    var missing = 0  // listed, wanted, asked for at this run and answered « not found »
+    var missingOnHub = 0 // listed, wanted, but the hub does not hold the content: not « à recevoir », not asked for each run
+    var resent = 0   // files of this phone sent again because the hub had lost them
     var toSend = 0   // left for the next run (time budget reached)
     var toFetch = 0
     var toSendMusic = 0 // of those, music tracks (« Musique : 12 fichiers à envoyer »)
@@ -18,6 +20,14 @@ class FileSyncReport {
     var failed = 0   // could not be written here (see lastFailure); the others still move
     var lastFailure: String? = null
     var listed = 0   // files of this phone newly listed (their content already on the hub)
+
+    /** « 3 fichiers manquent sur le serveur » for the settings, null when none (same words as the desktop). */
+    val missingLine: String?
+        get() = when (missingOnHub) {
+            0 -> null
+            1 -> "1 fichier manque sur le serveur : il reviendra si un autre appareil l'a encore."
+            else -> "$missingOnHub fichiers manquent sur le serveur : ils reviendront si un autre appareil les a encore."
+        }
 }
 
 /**
@@ -46,6 +56,7 @@ class FileSync(
     private val columns: List<Pair<String, String>>,
     private val music: MusicFiles?,
     private val budgetMs: Long = 25_000,
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private fun file(normalized: String) = File(baseDir, normalized)
 
@@ -54,6 +65,7 @@ class FileSync(
     /** Hashes, sends and lists the files that are here. Run BEFORE the row engine. */
     fun publish(report: FileSyncReport) {
         val start = SystemClock.elapsedRealtime()
+        val resend = auditSent()
         val done = db.query("SELECT l.path FROM sync_file_local l JOIN sync_file f ON f.Path = l.path WHERE l.uploaded = 1")
             .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
 
@@ -93,6 +105,7 @@ class FileSync(
                 if (!hub.hasFile(known)) {
                     hub.uploadStream(c.size, known, c.open)
                     report.uploaded++
+                    if (known.lowercase() in resend) report.resent++
                 }
                 db.execSQL("UPDATE sync_file_local SET uploaded = 1 WHERE path = ?", arrayOf<Any?>(c.path))
             }
@@ -100,6 +113,28 @@ class FileSync(
             val listed = db.query("SELECT COUNT(*) FROM sync_file WHERE lower(Path) = ?", arrayOf<Any?>(c.path.lowercase())).use { cur -> cur.moveToFirst() && cur.getLong(0) > 0 }
             if (!listed) { db.execSQL("INSERT OR IGNORE INTO sync_file(Path, Hash, Size) VALUES (?, ?, ?)", arrayOf<Any?>(c.path, known, c.size)); report.listed++ }
         }
+    }
+
+    private fun state(key: String): String? =
+        db.query("SELECT value FROM sync_state WHERE key = ?", arrayOf<Any?>(key)).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
+    /**
+     * Once a day, the files this phone sent (or received) are checked against the hub, in one question: a content the
+     * hub no longer holds is marked « not sent » here, so this run sends it again. Nothing happens with a hub too old
+     * to answer. Same as the desktop's FileSync.AuditSentAsync. Returns the contents found lost.
+     */
+    private fun auditSent(): Set<String> {
+        val now = nowMs()
+        val last = state("files_audit_at")?.toLongOrNull()
+        if (last != null && now - last * 1000 < MISSING_RETRY_MS) return emptySet()
+        val hashes = db.query("SELECT DISTINCT hash FROM sync_file_local WHERE uploaded = 1").use { c -> buildSet { while (c.moveToNext()) add(c.getString(0).lowercase()) } }
+        val lost = if (hashes.isEmpty()) emptySet() else hub.missingFiles(hashes).orEmpty()
+        for (h in lost) db.execSQL("UPDATE sync_file_local SET uploaded = 0 WHERE lower(hash) = ?", arrayOf<Any?>(h))
+        db.execSQL(
+            "INSERT INTO sync_state(key, value) VALUES ('files_audit_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            arrayOf<Any?>((now / 1000).toString()),
+        )
+        return lost
     }
 
     /** Fetches the listed files that are missing here and wanted here. Run AFTER the row engine. */
@@ -149,10 +184,26 @@ class FileSync(
             wanted += Listed(path, l.hash.lowercase(), l.wasHere, l.keep)
         }
 
-        for ((i, w) in wanted.sortedBy { isMusic(it.path) }.withIndex()) {
+        // Files the hub does not hold: not « à recevoir », not asked for at each run (see [planMissing]).
+        val nowSec = nowMs() / 1000
+        val marks = db.query("SELECT path, hash, checked_at FROM sync_file_missing").use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1) to c.getLong(2)) }
+        }
+        val lacking = if (wanted.isEmpty()) emptySet() else hub.missingFiles(wanted.map { it.hash }.distinct())
+        val plan = planMissing(wanted.map { it.path to it.hash }, marks, lacking, nowSec)
+        for (p in plan.unmark) db.execSQL("DELETE FROM sync_file_missing WHERE path = ?", arrayOf<Any?>(p))
+        fun mark(path: String, hash: String) = db.execSQL(
+            "INSERT INTO sync_file_missing(path, hash, checked_at) VALUES (?, ?, ?) ON CONFLICT(path) DO UPDATE SET hash = excluded.hash, checked_at = excluded.checked_at",
+            arrayOf<Any?>(path, hash, nowSec),
+        )
+        for ((p, h) in plan.mark) mark(p, h)
+        report.missingOnHub += plan.skip.size
+        val asked = wanted.filter { it.path !in plan.skip }.sortedBy { isMusic(it.path) }
+
+        for ((i, w) in asked.withIndex()) {
             if (i > 0 && SystemClock.elapsedRealtime() - start > budgetMs) {
-                report.toFetch += wanted.size - i
-                report.toFetchMusic += wanted.sortedBy { isMusic(it.path) }.drop(i).count { isMusic(it.path) }
+                report.toFetch += asked.size - i
+                report.toFetchMusic += asked.drop(i).count { isMusic(it.path) }
                 return
             }
             try {
@@ -160,13 +211,14 @@ class FileSync(
                 val temp = File(cacheDir, "sync-music-${w.hash}.part")
                 try {
                     if (!hub.downloadFile(w.hash, temp)) {
-                        report.missing++
+                        mark(w.path, w.hash); report.missing++; report.missingOnHub++
                         continue
                     }
                     music!!.save(w.path, temp)
                     db.execSQL("INSERT OR REPLACE INTO sync_file_local(path, size, modified, hash, uploaded) VALUES (?, ?, 0, ?, 1)", arrayOf<Any?>(w.path, temp.length(), w.hash))
                     report.downloaded++
                     report.downloadedMusic++
+                    db.execSQL("DELETE FROM sync_file_missing WHERE path = ?", arrayOf<Any?>(w.path))
                 } finally {
                     temp.delete()
                 }
@@ -179,8 +231,10 @@ class FileSync(
                         arrayOf<Any?>(w.path, target.length(), target.lastModified(), w.hash),
                     )
                     report.downloaded++
+                    db.execSQL("DELETE FROM sync_file_missing WHERE path = ?", arrayOf<Any?>(w.path))
                 } else {
-                    report.missing++ // listed by a device that has not sent the content yet
+                    // Not on the hub: said in the settings, asked for again later (see [planMissing]).
+                    mark(w.path, w.hash); report.missing++; report.missingOnHub++
                 }
             }
             } catch (e: HubException) {
@@ -245,9 +299,43 @@ class FileSync(
         /** Only these top folders hold synchronised files. */
         private val roots = listOf("media/", "books/", "references/", "music/")
 
+        /** How often a file the hub does not hold is asked for again by download when the hub is too old to say which
+         * contents it holds, and how often this phone checks that the hub still holds what it sent (the desktop's
+         * FileSync.MissingRetry). */
+        const val MISSING_RETRY_MS = 24 * 3_600_000L
+
+        /** What [planMissing] decides: the wanted files not asked for at this run ([skip]), the marks to drop and
+         * the marks to write (path to hash). */
+        class MissingPlan(val skip: Set<String>, val unmark: Set<String>, val mark: Map<String, String>)
+
+        /**
+         * Files the hub does not hold (a device listed them and never sent the content, or the server lost it) are not
+         * counted as « à recevoir » and not asked for at each run, which would keep the count up forever. [lacking] is
+         * the hub's answer to « which of these do you lack? » (null: a hub too old to answer, then a marked file is
+         * asked for again once a day). A mark whose listing changed (another content) or that is no longer wanted goes:
+         * a new content is asked for at once. [marks]: path to (hash, checked at, Unix seconds). Same rules as the
+         * desktop's FileSync.FetchAsync.
+         */
+        fun planMissing(wanted: List<Pair<String, String>>, marks: Map<String, Pair<String, Long>>, lacking: Set<String>?, nowSec: Long): MissingPlan {
+            val stillMarked = wanted.filter { (p, h) -> marks[p]?.first == h }.map { it.first }.toSet()
+            val skip = HashSet<String>()
+            val mark = HashMap<String, String>()
+            for ((p, h) in wanted) {
+                val marked = p in stillMarked
+                val lacks = if (lacking != null) h in lacking else marked && nowSec - marks.getValue(p).second < MISSING_RETRY_MS / 1000
+                if (!lacks) continue
+                skip += p
+                if (!marked) mark[p] = h
+            }
+            return MissingPlan(skip, marks.keys - stillMarked, mark)
+        }
+
         /** Creates `sync_file` and this phone's own tables. Call before the row engine loads its tables. */
         fun ensureSchema(db: SupportSQLiteDatabase) {
             db.execSQL("CREATE TABLE IF NOT EXISTS sync_file(Id INTEGER PRIMARY KEY AUTOINCREMENT, Path TEXT NOT NULL UNIQUE, Hash TEXT NOT NULL, Size INTEGER NOT NULL)")
+            // This phone only: listed files the hub said it does not hold (checked_at: Unix seconds, UTC).
+            db.execSQL("CREATE TABLE IF NOT EXISTS sync_file_missing(path TEXT PRIMARY KEY, hash TEXT NOT NULL, checked_at INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS sync_state(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             db.execSQL(
                 "CREATE TABLE IF NOT EXISTS sync_file_local(path TEXT PRIMARY KEY, size INTEGER NOT NULL, modified INTEGER NOT NULL, " +
                     "hash TEXT NOT NULL, uploaded INTEGER NOT NULL DEFAULT 0)",

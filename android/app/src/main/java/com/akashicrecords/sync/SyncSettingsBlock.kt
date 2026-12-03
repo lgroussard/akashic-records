@@ -5,10 +5,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
@@ -56,7 +55,7 @@ fun SyncSettingsBlock() {
     Spacer(Modifier.height(6.dp))
     // A fixed height (the text scrolls inside when longer): the fields and buttons below no longer move when the text
     // changes (« Synchronisation… » → a long report), so a tap cannot land on « Relier à nouveau » by surprise.
-    Box(Modifier.fillMaxWidth().height(84.dp).verticalScroll(rememberScrollState())) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 84.dp)) {
         Text(message ?: state.text, fontSize = 12.sp, color = if (message == null && !state.isError) Palette.Text else Palette.TextMuted)
     }
     Spacer(Modifier.height(6.dp))
@@ -81,7 +80,7 @@ fun SyncSettingsBlock() {
         // A row without a title is labelled by its type (« QuickNote »): the French name alone then.
         val what = if (label.isBlank() || label == c.entityType) kind else "$kind « $label »"
         Text("$what, $field : $whose (${c.createdAt})", fontSize = 12.sp, color = Palette.TextMuted)
-        SelectionContainer { Text(c.lostValue.orEmpty(), fontSize = 12.sp, maxLines = 8) }
+        SelectionContainer { Text(SyncNotices.shown(c.lostValue), fontSize = 12.sp, maxLines = 8) }
         TextButton(onClick = { scope.launch { SyncService.dismissConflict(context, c.id) } }) { Text("Lu, effacer") }
     }
 
@@ -238,7 +237,7 @@ fun SyncReadingList(state: SyncService.State) {
                         "Le texte est gardé ici pour toi (${n.createdAt}).",
                     fontSize = 12.sp, color = SyncWarm,
                 )
-                SelectionContainer { Text(n.lostValue.orEmpty(), fontSize = 12.sp, maxLines = 8, color = Palette.Text) }
+                SelectionContainer { Text(SyncNotices.shown(n.lostValue), fontSize = 12.sp, maxLines = 8, color = Palette.Text) }
             }
             else -> {
                 Text("$what, $field : modifié sur deux appareils (${SyncNotices.whenText(n.createdAt)}).", fontSize = 12.sp, color = SyncWarm)
@@ -246,12 +245,12 @@ fun SyncReadingList(state: SyncService.State) {
                 Row(Modifier.fillMaxWidth()) {
                     androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
                         Text("Gardée — " + if (n.keptDevice.isEmpty()) "l'autre appareil" else SyncService.nameOf(context, n.keptDevice), fontSize = 12.sp, color = Palette.TextMuted)
-                        SelectionContainer { Text(n.keptValue.orEmpty(), fontSize = 12.sp, maxLines = 8, color = Palette.Text) }
+                        SelectionContainer { Text(SyncNotices.shown(n.keptValue), fontSize = 12.sp, maxLines = 8, color = Palette.Text) }
                     }
                     Spacer(Modifier.width(10.dp))
                     androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
                         Text("Mise de côté — " + SyncService.nameOf(context, n.lostDevice), fontSize = 12.sp, color = Palette.TextMuted)
-                        SelectionContainer { Text(n.lostValue.orEmpty(), fontSize = 12.sp, maxLines = 8, color = Palette.Text) }
+                        SelectionContainer { Text(SyncNotices.shown(n.lostValue), fontSize = 12.sp, maxLines = 8, color = Palette.Text) }
                         if (SyncNotices.canUse(n)) TextButton(onClick = { scope.launch { SyncService.useNotice(context, n) } }) { Text("Utiliser celle-ci") }
                     }
                 }
@@ -292,7 +291,7 @@ fun SlotSyncBlock() {
         val line = if (n.kind == "revived") SyncNotices.revivedLine(n, ::nameOf)
         else "${SyncNotices.what(n.entityType, n.label)}, ${SyncNotices.fieldName(n.field)} : version de ${nameOf(n.lostDevice)} mise de côté (${n.createdAt})."
         Text(line, fontSize = 12.sp, color = if (n.kind == "revived") Palette.Text else SyncWarm)
-        if (n.kind != "revived") SelectionContainer { Text(n.lostValue.orEmpty(), fontSize = 12.sp, maxLines = 6, color = Palette.Text) }
+        if (n.kind != "revived") SelectionContainer { Text(SyncNotices.shown(n.lostValue), fontSize = 12.sp, maxLines = 6, color = Palette.Text) }
         TextButton(onClick = {
             scope.launch {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

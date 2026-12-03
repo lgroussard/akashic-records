@@ -36,6 +36,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import com.akashicrecords.Launch
+import com.akashicrecords.collections.TonightPick
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.Poem
 import com.akashicrecords.data.Recipe
@@ -232,7 +233,8 @@ class RecipeWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 // ---- Collections: like the desktop Film du jour, one film AND one animated film from "À voir",
-// each picked in its own list, weighted by Priority like the desktop (Need ×3, Want ×2, Should ×1; pickOfDay floors at 1). ↻ moves both. ----
+// each picked in its own list, weighted by Priority (Need ×3, Want ×2, Should ×1): TonightPick, the same rule as the desktop, so both show
+// the same films tonight. ↻ moves both, on this phone only. ----
 
 data class WatchPick(val item: WatchlistItem, val cover: Bitmap?)
 data class WatchData(val film: WatchPick?, val animation: WatchPick?)
@@ -240,7 +242,7 @@ data class WatchData(val film: WatchPick?, val animation: WatchPick?)
 class WatchlistWidget : AkashicWidget<WatchData>() {
     override suspend fun load(context: Context, shift: Int): WatchData {
         val items = runCatching { AkashicDatabase.default(context).watchlistItemDao().getAll() }.getOrDefault(emptyList())
-        fun pick(category: Int) = pickOfDay(items.filter { it.Category == category }, shift) { it.Priority }
+        fun pick(category: Int) = TonightPick.pick(items.filter { it.Category == category }, shift = shift)
             ?.let { WatchPick(it, cover(context, it.CoverImagePath, 240)) }
         return WatchData(pick(0), pick(1))
     }

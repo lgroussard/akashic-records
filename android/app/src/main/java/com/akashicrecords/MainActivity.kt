@@ -1,5 +1,8 @@
 package com.akashicrecords
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -34,6 +37,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -232,6 +237,7 @@ data class Launch(val section: String, val tab: String?, val date: LocalDate?, v
         const val PLAYER = "Player" // section value opening the full player (music notification)
         const val TICKETS = "Billets" // section value opening the tickets on today's (shortcut)
         const val SERVER = "Serveur" // section value opening the Serveur screen (backup warning notification)
+        const val UPSCALE = "Agrandir" // section value opening « Agrandir » (home icon): pick phone photos, follow the jobs
 
         fun from(intent: Intent?): Launch? {
             val section = intent?.getStringExtra(Reminders.EXTRA_SECTION) ?: return null
@@ -328,6 +334,11 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         if (l.section == Launch.TICKETS) {
             ticketFocus = l.item
             ticketsHub = true
+            return
+        }
+        // The « Agrandir » home icon: pick photos of the phone to upscale, over whatever screen was open.
+        if (l.section == Launch.UPSCALE) {
+            showUpscale = true
             return
         }
         // The backup warning: the Serveur screen, over whatever screen was open.
@@ -429,7 +440,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                 }
                 // The sync in one small line, docked here (never over the page); hidden when not paired, and with the bar.
                 if (showNav) com.akashicrecords.sync.SyncLineBar(barSet) { showSync = true }
-                if (showNav) NavigationBar(containerColor = barSet?.let(::navBarColor) ?: Palette.Surface1, tonalElevation = 0.dp) {
+                if (showNav) AkashicNavBar(containerColor = barSet?.let(::navBarColor) ?: Palette.Surface1) {
                     navItems.forEach { item ->
                         NavigationBarItem(
                             selected = section == item.section,
@@ -438,7 +449,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                                 if (item.iconRes != 0) Icon(androidx.compose.ui.res.painterResource(item.iconRes), contentDescription = item.label)
                                 else Icon(item.icon!!, contentDescription = item.label)
                             },
-                            label = { Text(item.label, fontSize = 12.sp, maxLines = 1) },
+                            label = { NavLabel(item.label) },
                             colors = navColors(barSet),
                         )
                     }
@@ -446,7 +457,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                         selected = section in moreItems,
                         onClick = { showMore = true },
                         icon = { Icon(Icons.Filled.Menu, contentDescription = "Plus") },
-                        label = { Text(if (section in moreItems) SECTION_LABELS[section] ?: section else "Plus", fontSize = 12.sp, maxLines = 1) },
+                        label = { NavLabel(if (section in moreItems) SECTION_LABELS[section] ?: section else "Plus") },
                         colors = navColors(barSet),
                     )
                 }
@@ -498,28 +509,25 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     }
 
     if (showMore) {
-        ModalBottomSheet(onDismissRequest = { showMore = false }, containerColor = Palette.Surface1) {
-            Column(Modifier.padding(bottom = 24.dp)) {
+        // Opens fully at once: the last rows (Appareils, Réglages) never sit below the screen.
+        ModalBottomSheet(onDismissRequest = { showMore = false }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Surface1) {
+            // Scrolls: with many sections in « Plus » the list is taller than the screen, and every row must stay reachable.
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 moreItems.forEach { s -> MoreRow(SECTION_LABELS[s] ?: s, MORE_SUBTITLES[s] ?: "") { showMore = false; go(s) } }
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 6.dp))
-                // Upscaling is done by the PC or the server: only offered when this phone is paired with the hub.
-                if (com.akashicrecords.sync.SyncService.credentials(context) != null)
-                    MoreRow(if (com.akashicrecords.slot.ProfileSlot.active) "Agrandir et IA" else "Agrandir",
-                        if (com.akashicrecords.slot.ProfileSlot.active) "Agrandissements et modifications par IA : suivi, choix des versions" else "Agrandissements : suivi") { showMore = false; showUpscale = true }
-                if (com.akashicrecords.sync.SyncService.credentials(context) != null)
-                    MoreRow("Serveur", "Place, sauvegarde, appareils reliés") { showMore = false; showServer = true }
-                // The phone's own trash: normal mode only (a profile slot reads nothing of the phone's gallery).
-                if (!com.akashicrecords.slot.ProfileSlot.active)
-                    MoreRow("Corbeille du téléphone", "Photos et vidéos supprimées : restaurer, relier aux Archives") { showMore = false; showTrash = true }
-                // The Akashic bin (deleted entries, notes, photos...): in a profile slot too, it then shows the slot's own bin.
-                MoreRow("Corbeille Akashic", "Ce que tu as supprimé : 30 jours pour le restaurer") { showMore = false; showBin = true }
-                MoreRow("Réglages", "Modules, widgets, import des données du PC") { showMore = false; showSettings = true }
+                // In a profile slot the AI jobs (upscales, edits) are followed here; outside, « Agrandir » is a home icon (Réglages).
+                if (com.akashicrecords.slot.ProfileSlot.active)
+                    MoreRow("Agrandir et IA", "Agrandissements et modifications par IA : suivi, choix des versions") { showMore = false; showUpscale = true }
+                // « Appareils »: the server (when paired) and this phone, with the phone's own trash (not in a profile slot).
+                if (com.akashicrecords.sync.SyncService.credentials(context) != null || !com.akashicrecords.slot.ProfileSlot.active)
+                    MoreRow("Appareils", "Serveur, ce téléphone et sa corbeille") { showMore = false; showServer = true }
+                MoreRow("Réglages", "Modules, icônes, widgets, import des données du PC") { showMore = false; showSettings = true }
             }
         }
     }
 
     if (showUpscale) com.akashicrecords.sync.UpscaleScreen(onClose = { showUpscale = false })
-    if (showServer) com.akashicrecords.sync.ServerScreen(onClose = { showServer = false })
+    if (showServer) com.akashicrecords.sync.ServerScreen(onClose = { showServer = false }, onPhoneTrash = if (com.akashicrecords.slot.ProfileSlot.active) null else ({ showTrash = true }))
     if (showSync) com.akashicrecords.sync.SyncScreen(onClose = { showSync = false })
     if (showTrash && !com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.archives.PhoneTrashScreen(onClose = { showTrash = false })
     if (showBin) {
@@ -535,8 +543,45 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             onBarChanged = { bar = it; config.saveBarSections(it) },
             onDismiss = { showSettings = false },
             onImported = { dataVersion++ },
+            onOpenBin = { showSettings = false; showBin = true },
         )
     }
+}
+
+/**
+ * The bottom bar: Material's NavigationBar without its 8 dp gaps between items, so each of the five items gets a
+ * full fifth of the width (72 dp on a 360 dp phone) and « Organisation » or « Collections » fit at 12 sp.
+ */
+@Composable
+private fun AkashicNavBar(containerColor: androidx.compose.ui.graphics.Color, content: @Composable RowScope.() -> Unit) {
+    Surface(color = containerColor, tonalElevation = 0.dp) {
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets)
+                .defaultMinSize(minHeight = 80.dp).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
+
+/**
+ * A bottom-bar label: 12 sp, never smaller, never cut. No extra letter spacing; if a name is still too wide (large
+ * font setting, narrow phone) it goes on two lines, hyphenated in French, instead of being clipped.
+ */
+@Composable
+private fun NavLabel(text: String) {
+    Text(
+        text,
+        fontSize = 12.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.sp,
+        maxLines = 2,
+        textAlign = TextAlign.Center,
+        style = LocalTextStyle.current.copy(
+            hyphens = androidx.compose.ui.text.style.Hyphens.Auto,
+            localeList = androidx.compose.ui.text.intl.LocaleList("fr-FR"),
+        ),
+    )
 }
 
 // Classique (set = null): the navy bar as always. New look: the page's bar colour, its ink, the open item on a chip.
@@ -582,9 +627,10 @@ private fun MoreRow(title: String, subtitle: String, onClick: () -> Unit) {
 // Sub-section switcher (desktop sub-tabs), kept to one compact scrollable row.
 @Composable
 internal fun SubTabs(options: List<Pair<String, String>>, active: String, onSelect: (String) -> Unit) {
+    val chipRow = com.akashicrecords.style.rememberChipRowState()
     Row(
         Modifier.fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .chipRowScroll(chipRow)
             .padding(horizontal = 12.dp),
     ) {
         options.forEach { (label, tag) ->
@@ -593,6 +639,7 @@ internal fun SubTabs(options: List<Pair<String, String>>, active: String, onSele
                 selected = tag == active,
                 onClick = { onSelect(tag) },
                 label = { Text(label, maxLines = 1) },
+                modifier = Modifier.keepInView(chipRow, tag == active),
             )
         }
     }
@@ -617,12 +664,12 @@ private fun TierPill(tier: Int) {
     val color = Palette.tierColors.getOrElse(tier) { Palette.Accent }
     Text(
         label,
-        color = color,
+        color = Palette.TierInk,
         fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(Palette.Surface3)
+            .background(color)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
@@ -679,9 +726,10 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
         ) { cat = it; config.saveCollectionsCategory(it.toString()) }
         return
     }
+    val chipRow = com.akashicrecords.style.rememberChipRowState()
     Row(
         Modifier.fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .chipRowScroll(chipRow)
             .padding(horizontal = 12.dp),
     ) {
         shown.forEach { (label, ord) ->
@@ -690,6 +738,7 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
                 selected = ord == cat,
                 onClick = { cat = ord; config.saveCollectionsCategory(ord.toString()) },
                 label = { Text(label, maxLines = 1) },
+                modifier = Modifier.keepInView(chipRow, ord == cat),
             )
         }
     }

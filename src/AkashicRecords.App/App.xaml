@@ -55,12 +55,14 @@
             <GradientStop Color="#FF9B7BFF" Offset="1"/>
         </LinearGradientBrush>
 
-        <!-- Tiers -->
-        <SolidColorBrush x:Key="TierSBrush" Color="#FF60A5FA"/>
-        <SolidColorBrush x:Key="TierABrush" Color="#FFA78BFA"/>
-        <SolidColorBrush x:Key="TierBBrush" Color="#FF22D3EE"/>
-        <SolidColorBrush x:Key="TierCBrush" Color="#FF94A3B8"/>
-        <SolidColorBrush x:Key="TierDBrush" Color="#FF64748B"/>
+        <!-- Tiers: the phone's set (S red, A amber, B blue, C and D greys), the same in every look. Text ON a tier
+             colour uses TierInkBrush: S 5.1, A 9.5, B 8.8, C 7.6, D 4.6 :1. -->
+        <SolidColorBrush x:Key="TierSBrush" Color="#FFE5484D"/>
+        <SolidColorBrush x:Key="TierABrush" Color="#FFF0A35E"/>
+        <SolidColorBrush x:Key="TierBBrush" Color="#FF6FB5E0"/>
+        <SolidColorBrush x:Key="TierCBrush" Color="#FFA0A0A0"/>
+        <SolidColorBrush x:Key="TierDBrush" Color="#FF7A7A7A"/>
+        <SolidColorBrush x:Key="TierInkBrush" Color="#FF0A0A0A"/>
 
         <!-- Segmented/pill tab button (header nav + view sub-tabs) -->
         <Style x:Key="NavButtonStyle" TargetType="ToggleButton">

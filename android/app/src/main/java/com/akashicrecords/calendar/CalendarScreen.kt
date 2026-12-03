@@ -1,5 +1,8 @@
 package com.akashicrecords.calendar
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.BorderStroke
@@ -431,13 +434,15 @@ internal fun EventEditor(
                     }) { Text("Appliquer") }
                 }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+            val chipRow = rememberChipRowState()
+            Row(Modifier.chipRowScroll(chipRow).padding(vertical = 6.dp)) {
                 EventKind.entries.forEach { k ->
                     FilterChip(
                         selected = k == kind,
                         onClick = { kind = k },
                         label = { Text(k.label) },
                         leadingIcon = { Box(Modifier.size(8.dp).clip(CircleShape).background(k.color)) },
+                        modifier = Modifier.keepInView(chipRow, k == kind),
                     )
                     Spacer(Modifier.width(4.dp))
                 }

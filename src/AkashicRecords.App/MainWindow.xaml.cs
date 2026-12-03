@@ -327,20 +327,12 @@ public partial class MainWindow : Window
         if (_config.ShowDesktopReminders && reminders.Count > 0) ShowReminderWidget(reminders);
     }
 
-    // Resolves today's two picks (film + animated film) and persists them when they change.
+    // Resolves today's two picks (film + animated film): TonightPick's rule, the same as the phone, so nothing
+    // is stored (the old FilmOfTheDay*Id settings are no longer read).
     private void ComputeTodaysFilms()
     {
-        var film = _filmOfTheDayService.PickForDay(AkashicRecords.Domain.WatchlistCategory.Film, _config.FilmOfTheDayFilmId, _config.FilmOfTheDayDate);
-        var anim = _filmOfTheDayService.PickForDay(AkashicRecords.Domain.WatchlistCategory.FilmAnimation, _config.FilmOfTheDayAnimationId, _config.FilmOfTheDayDate);
-
-        var changed = false;
-        if (_config.FilmOfTheDayFilmId != film?.Id) { _config.FilmOfTheDayFilmId = film?.Id; changed = true; }
-        if (_config.FilmOfTheDayAnimationId != anim?.Id) { _config.FilmOfTheDayAnimationId = anim?.Id; changed = true; }
-        if (_config.FilmOfTheDayDate?.Date != DateTime.Today) { _config.FilmOfTheDayDate = DateTime.Today; changed = true; }
-        if (changed) _configService.Save(_config);
-
-        _todaysFilmPick = film;
-        _todaysAnimPick = anim;
+        _todaysFilmPick = _filmOfTheDayService.PickForDay(AkashicRecords.Domain.WatchlistCategory.Film);
+        _todaysAnimPick = _filmOfTheDayService.PickForDay(AkashicRecords.Domain.WatchlistCategory.FilmAnimation);
     }
 
     private static string? ResolveCover(AkashicRecords.Domain.WatchlistItem? item)

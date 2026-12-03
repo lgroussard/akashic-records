@@ -78,6 +78,8 @@ public sealed class AppConfig
     public bool ShowFilmOfTheDay { get; set; } = true;
     public bool ShowDesktopReminders { get; set; } = true;
     public int? FilmOfTheDayArtworkId { get; set; }
+    // FilmOfTheDayFilmId / AnimationId / Date: no longer read or written (the pick is TonightPick's rule, shared with
+    // the phone); kept so older settings files and older app versions still load.
     public int? FilmOfTheDayFilmId { get; set; }
     public int? FilmOfTheDayAnimationId { get; set; }
     public DateTime? FilmOfTheDayDate { get; set; }

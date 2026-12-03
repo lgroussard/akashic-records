@@ -22,6 +22,39 @@ var baseDir = AppPaths.Base;
 var marker = "plaintext-marker-" + Guid.NewGuid().ToString("N");
 var markerBytes = Encoding.UTF8.GetBytes(marker);
 
+// ---- « Ce soir »: the PC and the phone pick the same film on the same evening (TonightPick). The SAME fixture and
+// answers are in android app/src/test/.../collections/TonightPickTest.kt — change both together. ----
+{
+    var fixture = new[]
+    {
+        new WatchlistItemFx("2026-11-12T09:00:00", "Persepolis", 2),
+        new WatchlistItemFx("2026-10-01T20:15:00.0000000+02:00", "Le Voyage de Chihiro", 3),
+        new WatchlistItemFx("2026-11-30T22:41:07.1234567+01:00", "Caramel", 1),
+        new WatchlistItemFx("2026-10-01T20:15:00.0000000+02:00", "Amélie", 1),
+        new WatchlistItemFx("2026-09-30T18:00:00.0000000+02:00", "Wadjda", 0),
+    };
+    (string Day, int Shift, string Expected)[] cases =
+    [
+        ("2026-12-03", 0, "Persepolis"), ("2026-12-04", 0, "Le Voyage de Chihiro"), ("2026-12-25", 0, "Le Voyage de Chihiro"), ("2027-01-01", 0, "Persepolis"),
+        ("2026-06-15", 0, "Persepolis"), ("2026-12-05", 0, "Le Voyage de Chihiro"), ("2026-12-06", 0, "Persepolis"), ("2026-12-07", 0, "Le Voyage de Chihiro"), ("2026-12-08", 0, "Amélie"), ("2026-12-09", 0, "Le Voyage de Chihiro"), ("1970-01-01", 0, "Caramel"),
+        ("2026-12-03", 1, "Caramel"), ("2026-12-03", 2, "Wadjda"), ("2026-12-03", -1, "Le Voyage de Chihiro"),
+    ];
+    foreach (var (dayText, shift, expected) in cases)
+    {
+        var day = DateOnly.ParseExact(dayText, "yyyy-MM-dd");
+        var epochDay = day.DayNumber - new DateOnly(1970, 1, 1).DayNumber;
+        string? PickOf(IEnumerable<WatchlistItemFx> items) =>
+            AkashicRecords.Domain.TonightPick.Pick(items, w => w.AddedAt, w => w.Title, w => w.Priority, epochDay, shift)?.Title;
+        var got = PickOf(fixture);
+        Console.WriteLine($"     tonight {dayText} shift {shift}: {got}");
+        Check(got == expected, $"ce soir: {dayText} shift {shift} picks {expected}");
+        Check(PickOf(fixture.Reverse()) == got, $"ce soir: {dayText} shift {shift} whatever the list order");
+    }
+    Check(AkashicRecords.Domain.TonightPick.Pick(Array.Empty<WatchlistItemFx>(), w => w.AddedAt, w => w.Title, w => w.Priority, 20_000) is null, "ce soir: empty list, no pick");
+    var real = new AkashicRecords.Domain.WatchlistItem { Title = "Caramel", AddedAtText = "2026-11-30T22:41:07.1234567+01:00", Priority = AkashicRecords.Domain.WatchPriority.WantToWatch };
+    Check(AkashicRecords.Domain.TonightPick.Pick([real], new DateOnly(2026, 12, 3)) == real, "ce soir: a single film is always the pick");
+}
+
 // ---- Stored dates read back as written (a journal day written at midnight +01:00 stays that day in any zone) ----
 {
     var day = StoredDate.AsWritten("2026-12-03T00:00:00.0000000-11:00"); // far from any zone this runs in
@@ -908,3 +941,6 @@ static void Exec(SqliteConnection c, string sql, string value)
     cmd.Parameters.AddWithValue("$v", value);
     cmd.ExecuteNonQuery();
 }
+
+// A « À voir » row as the « Ce soir » fixture needs it (the synced values only).
+sealed record WatchlistItemFx(string AddedAt, string Title, int Priority);

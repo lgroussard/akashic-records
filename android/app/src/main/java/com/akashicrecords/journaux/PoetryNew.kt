@@ -1,5 +1,8 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import com.akashicrecords.sortedByFrench
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -205,13 +208,14 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
             }
             if (recueils.isNotEmpty()) {
                 Spacer(Modifier.height(g * 1.5f))
+                val chipRow = rememberChipRowState()
                 Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = s.base.gutter),
+                    Modifier.chipRowScroll(chipRow).padding(horizontal = s.base.gutter),
                     horizontalArrangement = Arrangement.spacedBy(g * 0.75f),
                 ) {
-                    PillChip("Tous", selected = recueilFilter == null, onClick = { recueilFilter = null })
+                    PillChip("Tous", selected = recueilFilter == null, modifier = Modifier.keepInView(chipRow, recueilFilter == null), onClick = { recueilFilter = null })
                     recueils.forEach { r ->
-                        PillChip(r.Title, selected = recueilFilter == r.Id, onClick = { recueilFilter = if (recueilFilter == r.Id) null else r.Id })
+                        PillChip(r.Title, selected = recueilFilter == r.Id, modifier = Modifier.keepInView(chipRow, recueilFilter == r.Id), onClick = { recueilFilter = if (recueilFilter == r.Id) null else r.Id })
                     }
                 }
             }

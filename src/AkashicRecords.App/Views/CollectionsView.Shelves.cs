@@ -250,16 +250,9 @@ public partial class CollectionsView
 
     // ------------------------------------------------------------------ « Ce soir »
 
-    // The day's pick: the one the Film du jour widget chose today when it did, else the most wanted of the list.
-    private WatchlistItem? TonightsPick(WatchlistCategory category)
-    {
-        var candidates = _watchlistRepository.GetByCategory(category);
-        if (candidates.Count == 0) return null;
-        var chosenId = category == WatchlistCategory.Film ? _config.FilmOfTheDayFilmId : _config.FilmOfTheDayAnimationId;
-        if (chosenId is { } id && _config.FilmOfTheDayDate?.Date == DateTime.Today && candidates.FirstOrDefault(c => c.Id == id) is { } chosen)
-            return chosen;
-        return candidates.OrderByDescending(c => (int)c.Priority).ThenBy(c => c.AddedAt).First();
-    }
+    // The day's pick: the same rule as the Film du jour widget and the phone's « Ce soir » (TonightPick).
+    private WatchlistItem? TonightsPick(WatchlistCategory category) =>
+        TonightPick.Pick(_watchlistRepository.GetByCategory(category), DateOnly.FromDateTime(DateTime.Today));
 
     private void RenderHero()
     {
