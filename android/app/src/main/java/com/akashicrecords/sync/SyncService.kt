@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -210,14 +211,38 @@ object SyncService {
         val deviceId = p.getString("deviceId", null) ?: UUID.randomUUID().toString()
         val (id, token) = withContext(Dispatchers.IO) {
             val hub = HubClient(url)
-            hub.health() // a clear "unreachable" before spending the code
-            hub.pair(code, deviceId, "Téléphone ${Build.MODEL}")
+            val head = hub.health().optLong("head_seq", -1) // and a clear "unreachable" before spending the code
+            val paired = hub.pair(code, deviceId, "Téléphone ${Build.MODEL}")
+            // A hub behind where this phone stopped reading is a new or reset one (or restored from an old backup).
+            // Pairing with it is the user's choice: the exchange starts over and everything here is sent to it.
+            // Left as it was, every run would refuse ("le serveur est en retard") and nothing would ever go up.
+            if (head >= 0) mutex.withLock {
+                val engine = SyncEngine(AkashicDatabase.default(app).openHelper.writableDatabase, hub, TABLES)
+                if (head < engine.localCursor()) engine.resetForHub()
+            }
+            paired
         }
         p.edit().putString("hubUrl", url).putString("deviceId", id).putString("token", token).apply()
         lastError = null
         lastSuccess = null
         publish(app, busy = false)
         schedule(app)
+        run(app)
+    }
+
+    /**
+     * « Réinitialiser la synchro »: the way out when the hub is behind this phone (a new or reset hub, or one
+     * restored from an old backup) and every run refuses. The hub's journal is read again from the start and every
+     * row of this phone is sent again, merged with what the hub holds. Nothing is deleted. Then syncs once.
+     */
+    suspend fun resetSync(context: Context) {
+        val app = context.applicationContext
+        val (url, token) = credentials(app) ?: return
+        withContext(Dispatchers.IO) {
+            mutex.withLock { SyncEngine(AkashicDatabase.default(app).openHelper.writableDatabase, HubClient(url, token), TABLES).resetForHub() }
+        }
+        lastError = null
+        publish(app, busy = false)
         run(app)
     }
 

@@ -252,6 +252,33 @@ public sealed class SyncEngine
         return lines;
     }
 
+    /// <summary>Where this database stopped reading the hub's journal (0 = never read).</summary>
+    public static long LocalCursor(string dbPath)
+    {
+        using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
+        EnsureSchema(db);
+        return GetCursor(db);
+    }
+
+    /// <summary>
+    /// Starts the exchange over with the hub as it is now (a new or reset hub, or one restored from an old backup):
+    /// the journal is read again from the start and every row of this database is sent again, on top of whatever
+    /// the hub holds (merged field by field where it changed there too). Sync ids are kept, so a hub that still
+    /// knows a row recognises it instead of getting a copy. Nothing is deleted, here or on the hub. Same as the phone.
+    /// </summary>
+    public static void ResetForHub(string dbPath)
+    {
+        using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
+        EnsureSchema(db);
+        using var tx = db.BeginTransaction();
+        // "Not sent as it is": the next scan sends every live row again (its rev as the base; a hub that does not
+        // know the row answers with its own revision and the next round goes on top of it).
+        Exec(db, tx, "UPDATE sync_map SET synced_hash = NULL WHERE deleted = 0 AND local_id IS NOT NULL");
+        Exec(db, tx, "DELETE FROM sync_state WHERE key IN ('cursor', $k)", ("$k", CaughtUpKey));
+        Exec(db, tx, "DELETE FROM sync_deferred");
+        tx.Commit();
+    }
+
     /// <summary>The versions set aside by field-level conflicts, newest first.</summary>
     public static List<SyncConflict> Conflicts(string dbPath)
     {
@@ -294,8 +321,9 @@ public sealed class SyncEngine
             var page = await _hub.PullAsync(cursor, PullPage, ct);
             if (page.HeadSeq < cursor)
                 throw new SyncSafetyException(
-                    $"Le hub est en retard sur cet appareil (hub : {page.HeadSeq}, ici : {cursor}). " +
-                    "Ce n'est pas le meme hub, ou il a ete reinitialise. Rien n'a ete modifie.");
+                    $"Le serveur est en retard sur cet appareil (serveur : {page.HeadSeq}, ici : {cursor}). " +
+                    "Ce n'est pas le même serveur, ou il a été réinitialisé. Rien n'a été modifié. " +
+                    "Si c'est voulu : « Réinitialiser la synchro » dans les réglages de synchro.");
 
             using (var tx = db.BeginTransaction())
             {

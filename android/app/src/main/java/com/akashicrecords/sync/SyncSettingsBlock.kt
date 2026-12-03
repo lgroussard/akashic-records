@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -37,6 +38,7 @@ fun SyncSettingsBlock() {
     var code by remember { mutableStateOf("") }
     var pairing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var confirmReset by remember { mutableStateOf(false) }
 
     Text("Synchronisation", fontSize = 15.sp)
     Spacer(Modifier.height(4.dp))
@@ -116,6 +118,30 @@ fun SyncSettingsBlock() {
                 Spacer(Modifier.width(8.dp))
                 TextButton(enabled = !state.busy, onClick = { message = null; SyncService.unpair(context) }) { Text("Dissocier") }
             }
+            TextButton(enabled = !state.busy, onClick = { confirmReset = true }) { Text("Réinitialiser la synchro") }
         }
+    }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Réinitialiser la synchro ?") },
+            text = {
+                Text(
+                    "À faire si le serveur est nouveau, a été remis à zéro ou restauré depuis une ancienne sauvegarde " +
+                        "(la synchro dit alors « le serveur est en retard »).\n\n" +
+                        "Le téléphone relit tout ce que le serveur contient, puis lui renvoie tout ce qu'il a. " +
+                        "Rien n'est supprimé, ni ici ni sur le serveur. Si un même texte a changé des deux côtés, " +
+                        "la version écartée reste lisible ici.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    message = null
+                    scope.launch { SyncService.resetSync(context) }
+                }) { Text("Réinitialiser") }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Annuler") } },
+        )
     }
 }

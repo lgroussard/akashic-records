@@ -82,6 +82,8 @@
                             Style="{StaticResource MiniButtonStyle}" Click="SyncNowButton_OnClick"/>
                     <Button x:Name="SyncUnpairButton" Content="Dissocier" Margin="8,0,0,0"
                             Style="{StaticResource MiniButtonStyle}" Click="SyncUnpairButton_OnClick"/>
+                    <Button x:Name="SyncResetButton" Content="Réinitialiser la synchro" Margin="8,0,0,0"
+                            Style="{StaticResource MiniButtonStyle}" Click="SyncResetButton_OnClick"/>
                 </StackPanel>
                 </StackPanel>
 

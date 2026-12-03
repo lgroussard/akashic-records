@@ -168,6 +168,7 @@ public partial class SettingsView : Window
         SyncPairButton.Content = paired ? "Relier à nouveau" : "Relier";
         SyncNowButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
         SyncUnpairButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
+        SyncResetButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
         RefreshSetAside();
     }
 
@@ -259,6 +260,25 @@ public partial class SettingsView : Window
     public void ScrollToSyncForScreenshot() => SyncUnpairButton.BringIntoView();
 
     private void SyncUnpairButton_OnClick(object sender, RoutedEventArgs e) => Sync.SyncService.Instance.Unpair();
+
+    private async void SyncResetButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var ok = MessageBox.Show(
+            "À faire si le serveur est nouveau, a été remis à zéro ou restauré depuis une ancienne sauvegarde " +
+            "(la synchro dit alors « le serveur est en retard »).\n\n" +
+            "Cet ordinateur relit tout ce que le serveur contient, puis lui renvoie tout ce qu'il a. " +
+            "Rien n'est supprimé, ni ici ni sur le serveur. Si un même texte a changé des deux côtés, la version écartée reste lisible ici.",
+            "Réinitialiser la synchro", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        if (!ok) return;
+        SyncResetButton.IsEnabled = false;
+        SyncStatusText.Text = "Synchronisation…";
+        try { await Sync.SyncService.Instance.ResetSyncAsync(); }
+        finally
+        {
+            SyncResetButton.IsEnabled = true;
+            RefreshSyncStatus();
+        }
+    }
 
     // Raised after a module is switched on/off (already saved), so MainWindow re-lays out the header.
     public event Action? ModulesChanged;
