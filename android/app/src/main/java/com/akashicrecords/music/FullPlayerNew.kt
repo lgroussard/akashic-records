@@ -13,6 +13,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +48,8 @@ internal fun FullPlayerNew(db: AkashicDatabase, player: PlayerConnection, startO
         value = withContext(Dispatchers.IO) { db.musicTrackDao().getAll() }.filter { library.uriFor(it) != null }
     }
     var section by remember { mutableStateOf(if (startOnSimilar) "Similar" else "Queue") }
+    // The list open: the cover folds into a small row so « À suivre » / « Similaires » get the screen, not one line.
+    var listOpen by rememberSaveable { mutableStateOf(startOnSimilar) }
     val saveUrl = ui.suggestionTitle?.let { Downloader.searchQuery(it, ui.suggestionArtist ?: "") }
     var saved by remember(saveUrl) { mutableStateOf(false) }
     LaunchedEffect(saveUrl) {
@@ -76,28 +79,55 @@ internal fun FullPlayerNew(db: AkashicDatabase, player: PlayerConnection, startO
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).padding(start = g),
                         )
-                        TextAction("File (${ui.queue.size})", { section = "Queue" }, color = s.inkMuted, size = s.base.chipText)
-                    }
-                    Box(
-                        Modifier.padding(top = g * 2).size(art).align(Alignment.CenterHorizontally)
-                            .shadow(g * 3, s.cardShape, clip = false).clip(s.cardShape)
-                            .background(Brush.linearGradient(MusicArtGradient)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            ui.title.trim().take(1).uppercase(),
-                            style = s.displayText(s.base.titleSize * 2.4f, color = s.onPhoto.copy(alpha = 0.55f)),
+                        TextAction(
+                            if (listOpen) "Pochette" else "File (${ui.queue.size})",
+                            { if (listOpen) listOpen = false else { section = "Queue"; listOpen = true } },
+                            color = s.inkMuted, size = s.base.chipText,
                         )
                     }
-                    Column(Modifier.padding(start = s.pageInsetStart, end = s.pageInsetStart, top = g * 3)) {
-                        Text(
-                            ui.title.ifBlank { "Aucune piste" },
-                            style = s.displayText(s.base.titleSize),
-                            maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                        val sub = listOf(ui.artist, ui.album).filter { it.isNotBlank() }.joinToString(" · ")
-                        if (sub.isNotEmpty()) {
-                            Text(sub, style = s.bodyText(s.inkSoft), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = g / 2))
+                    val sub = listOf(ui.artist, ui.album).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (!listOpen) {
+                        Box(
+                            Modifier.padding(top = g * 2).size(art).align(Alignment.CenterHorizontally)
+                                .shadow(g * 3, s.cardShape, clip = false).clip(s.cardShape)
+                                .background(Brush.linearGradient(MusicArtGradient)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                ui.title.trim().take(1).uppercase(),
+                                style = s.displayText(s.base.titleSize * 2.4f, color = s.onPhoto.copy(alpha = 0.55f)),
+                            )
+                        }
+                    }
+                    Column(Modifier.padding(start = s.pageInsetStart, end = s.pageInsetStart, top = if (listOpen) g else g * 3)) {
+                        if (listOpen) {
+                            // Folded: a small cover (tap: the big one back), the title on one line.
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier.size(g * 7).clip(s.cardShape).background(Brush.linearGradient(MusicArtGradient))
+                                        .clickable { listOpen = false },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(ui.title.trim().take(1).uppercase(), style = s.displayText(s.base.headingSize, color = s.onPhoto.copy(alpha = 0.7f)))
+                                }
+                                Column(Modifier.weight(1f).padding(start = g * 2)) {
+                                    Text(
+                                        ui.title.ifBlank { "Aucune piste" },
+                                        style = TextStyle(fontFamily = s.base.body, fontSize = s.base.bodySize, fontWeight = FontWeight.SemiBold, color = s.ink),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (sub.isNotEmpty()) Text(sub, style = s.bodyText(s.inkSoft), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        } else {
+                            Text(
+                                ui.title.ifBlank { "Aucune piste" },
+                                style = s.displayText(s.base.titleSize),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            )
+                            if (sub.isNotEmpty()) {
+                                Text(sub, style = s.bodyText(s.inkSoft), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = g / 2))
+                            }
                         }
                         PositionBar(player)
                     }
@@ -132,8 +162,8 @@ internal fun FullPlayerNew(db: AkashicDatabase, player: PlayerConnection, startO
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(g),
                     ) {
-                        PillChip("À suivre (${ui.queue.size})", selected = section == "Queue", onClick = { section = "Queue" })
-                        PillChip("Similaires", selected = section == "Similar", onClick = { section = "Similar" })
+                        PillChip("À suivre (${ui.queue.size})", selected = section == "Queue", onClick = { section = "Queue"; listOpen = true })
+                        PillChip("Similaires", selected = section == "Similar", onClick = { section = "Similar"; listOpen = true })
                         Spacer(Modifier.weight(1f))
                         TextAction("■ Arrêter", { player.stop(); onClose() }, color = s.inkMuted, size = s.base.chipText)
                     }
