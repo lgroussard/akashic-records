@@ -16,7 +16,7 @@ namespace AkashicRecords.App.Views;
 // stays in Organisation), birthdays of loved ones (new) and outings/plans (new), over a month
 // grid with per-source colored dots. Lead-time notifications are configured here but fired by
 // MainWindow (the view owns presentation, not scheduling).
-public partial class CalendarView : UserControl, Themes.IStyledSection
+public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyledSection
 {
     private readonly BirthdayRepository _birthdayRepo = new(new SqliteConnectionFactory());
     private readonly CalendarEventRepository _eventRepo = new(new SqliteConnectionFactory());
@@ -96,7 +96,42 @@ public partial class CalendarView : UserControl, Themes.IStyledSection
                 else if (pane == "Hover") ShowHoverForScreenshot();
                 else PopulateEventFormForScreenshot();
             }
+            if (_pendingSearchResult is { } result)
+            {
+                _pendingSearchResult = null;
+                ApplySearchResult(result);
+            }
         };
+    }
+
+    // =================================================================== global search deep-link
+
+    private SearchResult? _pendingSearchResult;
+
+    public void NavigateToSearchResult(SearchResult result)
+    {
+        if (IsLoaded) ApplySearchResult(result);
+        else _pendingSearchResult = result;
+    }
+
+    // An event or a birthday found by the global search: its day (the next one for what repeats every year)
+    // is shown, and its form opened, as a click on it in the calendar would.
+    private void ApplySearchResult(SearchResult result)
+    {
+        if (result.Kind == SearchResultKind.CalendarEvent && _eventRepo.GetById(result.PrimaryId) is { } calendarEvent)
+        {
+            var date = calendarEvent.RecurringYearly
+                ? _calendarService.NextOccurrenceOnMonthDay(calendarEvent.Date.Month, calendarEvent.Date.Day) ?? calendarEvent.Date
+                : calendarEvent.Date;
+            NavigateToDay(date);
+            OpenEditForm(new AgendaItem { Date = date.Date, Title = calendarEvent.Title, Source = AgendaSource.Event, RefId = calendarEvent.Id });
+        }
+        else if (result.Kind == SearchResultKind.Birthday && _birthdayRepo.GetAll().FirstOrDefault(b => b.Id == result.PrimaryId) is { } birthday)
+        {
+            var date = _calendarService.NextOccurrenceOnMonthDay(birthday.Month, birthday.Day) ?? DateTime.Today;
+            NavigateToDay(date);
+            OpenEditForm(new AgendaItem { Date = date, Title = birthday.Name, Source = AgendaSource.Birthday, RefId = birthday.Id });
+        }
     }
 
     // =================================================================== calendar
@@ -1268,9 +1303,11 @@ public partial class CalendarView : UserControl, Themes.IStyledSection
 
     private void LinkSearchInput_OnTextChanged(object sender, TextChangedEventArgs e)
     {
-        var results = LinkSearchInput.Text.Trim().Length == 0
+        // Calendar entries are left out: a link goes from an entry of the calendar to something elsewhere.
+        IReadOnlyList<SearchResult> results = LinkSearchInput.Text.Trim().Length == 0
             ? Array.Empty<SearchResult>()
-            : _searchService.Search(LinkSearchInput.Text, 12);
+            : _searchService.Search(LinkSearchInput.Text, 24)
+                .Where(hit => hit.Kind is not (SearchResultKind.CalendarEvent or SearchResultKind.Birthday)).Take(12).ToList();
         LinkResultsList.ItemsSource = results.Select(hit =>
         {
             var preview = _searchService.GetPreview(hit.Kind, hit.PrimaryId, hit.SecondaryId);

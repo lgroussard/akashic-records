@@ -1020,6 +1020,9 @@ public partial class MainWindow : Window
         SearchResultKind.MusicTrack => "Musique",
         SearchResultKind.BudgetTransaction => "Budget.Transactions",
         SearchResultKind.RefImage => "Journaux.References",
+        SearchResultKind.QuickNote => "Journaux.Notes",
+        SearchResultKind.WatchlistItem => "Collections.Watchlist",
+        SearchResultKind.CalendarEvent or SearchResultKind.Birthday => "Calendrier",
         _ => result.Section,
     };
 

@@ -228,6 +228,11 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                 SwitchJournalTab(ReferencesJournalTab, "References");
                 ReferencesPane.OpenImage(result.PrimaryId);
                 break;
+
+            case SearchResultKind.QuickNote:
+                SwitchJournalTab(NotesJournalTab, "Notes");
+                NotesPane.OpenNote(result.PrimaryId);
+                break;
         }
     }
 

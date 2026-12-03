@@ -185,6 +185,13 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
     private void ApplySearchResult(SearchResult result)
     {
+        // An "À voir" item: its tab (the id is a watchlist id, never an artwork's).
+        if (result.Kind == SearchResultKind.WatchlistItem)
+        {
+            CategoryTab_OnClick(WatchlistTab, new RoutedEventArgs());
+            return;
+        }
+
         if (result.Category is int categoryInt)
         {
             var category = (ArtworkCategory)categoryInt;

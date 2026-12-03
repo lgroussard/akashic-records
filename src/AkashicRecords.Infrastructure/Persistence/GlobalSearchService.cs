@@ -21,6 +21,10 @@ public sealed class GlobalSearchService
     private readonly MusicTrackRepository _musicTrackRepository;
     private readonly BudgetTransactionRepository _budgetTxRepository;
     private readonly RefImageRepository _refImageRepository;
+    private readonly QuickNoteRepository _quickNoteRepository;
+    private readonly CalendarEventRepository _calendarEventRepository;
+    private readonly BirthdayRepository _birthdayRepository;
+    private readonly WatchlistItemRepository _watchlistRepository;
 
     public GlobalSearchService(SqliteConnectionFactory connectionFactory)
     {
@@ -36,6 +40,10 @@ public sealed class GlobalSearchService
         _musicTrackRepository = new MusicTrackRepository(connectionFactory);
         _budgetTxRepository = new BudgetTransactionRepository(connectionFactory);
         _refImageRepository = new RefImageRepository(connectionFactory);
+        _quickNoteRepository = new QuickNoteRepository(connectionFactory);
+        _calendarEventRepository = new CalendarEventRepository(connectionFactory);
+        _birthdayRepository = new BirthdayRepository(connectionFactory);
+        _watchlistRepository = new WatchlistItemRepository(connectionFactory);
     }
 
     private static readonly System.Globalization.CultureInfo French = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
@@ -62,6 +70,14 @@ public sealed class GlobalSearchService
                     SearchResultKind.Artwork, "Collections", art.Title, Snippet(q, art.Title),
                     art.Id, null, (int)art.Category));
             }
+        }
+
+        // The "À voir" list (Collections tab of its own, not an ArtworkCategory: Category stays null).
+        foreach (var item in _watchlistRepository.GetAll())
+        {
+            Add(Rank(q, item.Title), () => new SearchResult(
+                SearchResultKind.WatchlistItem, "Collections", item.Title, Snippet(q, item.Title),
+                item.Id, null, null));
         }
 
         // Observations on any kind of item; a hit opens the item that owns the observation.
@@ -109,6 +125,31 @@ public sealed class GlobalSearchService
             Add(Rank(q, poem.Title, poem.Text, poem.Tags), () => new SearchResult(
                 SearchResultKind.Poem, "Journaux", poem.Title, Snippet(q, poem.Title, poem.Text, poem.Tags),
                 poem.Id, null, null));
+        }
+
+        // --- Journaux: quick notes (named by their first line, checkbox marks left out) ---
+        foreach (var note in _quickNoteRepository.GetAll())
+        {
+            var title = NoteTitle(note.Text);
+            Add(Rank(q, title, note.Text), () => new SearchResult(
+                SearchResultKind.QuickNote, "Journaux", title.Length > 0 ? title : "(note vide)", Snippet(q, title, note.Text),
+                note.Id, null, null));
+        }
+
+        // --- Calendrier: events and birthdays ---
+        foreach (var calendarEvent in _calendarEventRepository.GetAll())
+        {
+            Add(Rank(q, calendarEvent.Title, calendarEvent.Location, calendarEvent.Notes), () => new SearchResult(
+                SearchResultKind.CalendarEvent, "Calendrier", calendarEvent.Title,
+                Snippet(q, calendarEvent.Title, calendarEvent.Location, calendarEvent.Notes),
+                calendarEvent.Id, null, null));
+        }
+
+        foreach (var birthday in _birthdayRepository.GetAll())
+        {
+            Add(Rank(q, birthday.Name, birthday.Notes), () => new SearchResult(
+                SearchResultKind.Birthday, "Calendrier", CalendarService.BirthdayTitle(birthday.Name),
+                Snippet(q, birthday.Name, birthday.Notes), birthday.Id, null, null));
         }
 
         // --- Archives: photos ---
@@ -256,8 +297,31 @@ public sealed class GlobalSearchService
                 t => (null, $"{t.Label} · {t.Date:dd/MM/yyyy} · {t.Amount:0.00}")),
             SearchResultKind.RefImage => Pick(_refImageRepository.GetAll().FirstOrDefault(i => i.Id == primaryId),
                 i => (i.ImagePath, FirstText(i.Note, i.Author))),
+            SearchResultKind.QuickNote => Pick(_quickNoteRepository.GetAll().FirstOrDefault(n => n.Id == primaryId), n => (null, n.Text)),
+            SearchResultKind.CalendarEvent => Pick(_calendarEventRepository.GetById(primaryId),
+                e => (null, FirstText(string.Join(" · ", new[] { e.Date.ToString("d MMMM yyyy", French), e.Location }.Where(s => s.Length > 0)), e.Notes))),
+            SearchResultKind.Birthday => Pick(_birthdayRepository.GetAll().FirstOrDefault(b => b.Id == primaryId),
+                b => (null, FirstText(BirthdayDateText(b), b.Notes))),
+            SearchResultKind.WatchlistItem => Pick(_watchlistRepository.GetAll().FirstOrDefault(w => w.Id == primaryId), w => (w.CoverImagePath, null)),
             _ => null, // ArtisticProject carries nothing but a title — the chip shows the title alone.
         };
+    }
+
+    // « 8 décembre 1995 », or « 8 décembre » without a birth year (2000 is a leap year: 29 February fits).
+    private static string BirthdayDateText(Birthday birthday)
+    {
+        var month = Math.Clamp(birthday.Month, 1, 12);
+        var day = Math.Clamp(birthday.Day, 1, DateTime.DaysInMonth(2000, month));
+        var text = new DateTime(2000, month, day).ToString("d MMMM", French);
+        return birthday.BirthYear is int year ? $"{text} {year}" : text;
+    }
+
+    // A quick note's name: its first non-empty line, without a checklist's "[ ]" / "[x]" mark.
+    private static string NoteTitle(string text)
+    {
+        var first = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? string.Empty;
+        if (first.StartsWith("[ ]") || first.StartsWith("[x]", StringComparison.OrdinalIgnoreCase)) first = first[3..].TrimStart();
+        return first;
     }
 
     private static SearchPreview? Pick<T>(T? item, Func<T, (string? Image, string? Body)> project) where T : class
