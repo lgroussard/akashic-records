@@ -41,6 +41,7 @@ import com.akashicrecords.journaux.nowIso
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -63,7 +64,7 @@ fun CollectionGrid(db: AkashicDatabase, category: Int) {
         works = withContext(Dispatchers.IO) { db.artworkDao().getAll() }.filter { it.Category == category }
     }
 
-    open?.let { id -> ArtworkPage(db, id, onBack = { open = null; version++ }); return }
+    open?.let { id -> ArtworkPage(db, id, autoCover = id == fresh, onBack = { open = null; version++ }); return }
 
     Box(Modifier.fillMaxSize()) {
         if (works.isEmpty()) Text("Rien dans cette catégorie. Touche + pour ajouter une œuvre.", color = Palette.TextMuted, modifier = Modifier.padding(16.dp))
@@ -149,7 +150,7 @@ private fun CoverTile(w: Artwork, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun ArtworkPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) = com.akashicrecords.ClassicMaterial {
+internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = false, onBack: () -> Unit) = com.akashicrecords.ClassicMaterial {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -159,6 +160,14 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) = com
     var confirm by remember { mutableStateOf(false) }
     var subject by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
+    // Online cover: [autoPath] is the cover the automatic lookup put there (replaced if the title changes; one the user
+    // chose never is), [tried] the titles already looked up, [alive] false once the fiche has left.
+    var autoPath by remember { mutableStateOf<String?>(null) }
+    val tried = remember { mutableSetOf<String>() }
+    var searching by remember { mutableStateOf(false) }
+    val current by rememberUpdatedState(work)
+    val alive = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+    DisposableEffect(Unit) { onDispose { alive.set(false) } }
 
     suspend fun reloadObservations() { observations = withContext(Dispatchers.IO) { db.observationDao().forArtwork(id) } }
     LaunchedEffect(id) {
@@ -171,6 +180,44 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) = com
     }
     val w = work ?: return@ClassicMaterial
     AutoSave(w) { v -> withContext(Dispatchers.IO) { db.artworkDao().update(v) } }
+    // A cover found for [title] (on the main thread): taken while the fiche is open and the work still has that title and
+    // no cover of the user's; once the fiche has left, written to the work directly (after its last save), same rule.
+    fun applyFoundCover(title: String, path: String, replaceable: String?) {
+        val cur = current
+        if (alive.get() && cur != null) {
+            val old = cur.CoverImagePath
+            if ((old == null || old == replaceable) && cur.Title.trim() == title) {
+                work = cur.copy(CoverImagePath = path)
+                autoPath = path
+                if (old != null) AppScope.launch { MediaFiles.delete(context, old) }
+            } else AppScope.launch { MediaFiles.delete(context, path) }
+            return
+        }
+        AppScope.launch {
+            awaitPendingWrites()
+            val row = db.artworkDao().getById(id)
+            val old = row?.CoverImagePath
+            if (row != null && (old == null || old == replaceable) && row.Title.trim() == title) {
+                db.artworkDao().update(row.copy(CoverImagePath = path))
+                if (old != null) MediaFiles.delete(context, old)
+            } else MediaFiles.delete(context, path)
+        }
+    }
+    // A work just added with « + »: once its title is typed (left alone a moment, not the placeholder), its cover is looked
+    // up online, as the desktop does on « Ajouter ». Offline or nothing found: nothing happens.
+    if (autoCover) LaunchedEffect(w.Title) {
+        val title = w.Title.trim()
+        if (title.isEmpty() || title == NEW_ARTWORK_TITLE) return@LaunchedEffect
+        if (w.CoverImagePath != null && w.CoverImagePath != autoPath) return@LaunchedEffect
+        delay(1500)
+        if (!tried.add(title.lowercase())) return@LaunchedEffect
+        val replaceable = autoPath
+        val appContext = context.applicationContext
+        AppScope.launch {
+            val path = CoverSearch.findAndStore(appContext, title, w.Category) ?: return@launch
+            withContext(Dispatchers.Main) { applyFoundCover(title, path, replaceable) }
+        }
+    }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             val path = withContext(Dispatchers.IO) { runCatching { MediaFiles.import(context, uri, "covers") }.getOrNull() }
@@ -208,6 +255,28 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) = com
                         ) { Text(name, fontWeight = FontWeight.Bold, color = color) }
                     }
                 }
+                // As the desktop's « Chercher en ligne »: looks the cover up again and replaces the current one.
+                TextButton(
+                    enabled = !searching && w.Title.isNotBlank() && w.Title != NEW_ARTWORK_TITLE,
+                    onClick = {
+                        val title = w.Title.trim()
+                        searching = true
+                        scope.launch {
+                            val path = CoverSearch.findAndStore(context, title, w.Category)
+                            searching = false
+                            val cur = current
+                            if (path == null || cur == null || !alive.get()) {
+                                if (path == null) android.widget.Toast.makeText(context, "Aucune couverture trouvée pour « $title ». Vérifie l'orthographe ou la connexion.", android.widget.Toast.LENGTH_LONG).show()
+                                else AppScope.launch { MediaFiles.delete(context, path) }
+                                return@launch
+                            }
+                            val old = cur.CoverImagePath
+                            work = cur.copy(CoverImagePath = path)
+                            autoPath = null
+                            if (old != null) AppScope.launch { MediaFiles.delete(context, old) }
+                        }
+                    },
+                ) { Text(if (searching) "Recherche…" else "Chercher en ligne", fontSize = 12.sp) }
                 if (w.CoverImagePath != null) TextButton(onClick = { work = w.copy(CoverImagePath = null) }) { Text("Retirer la couverture", fontSize = 12.sp, color = Palette.TextMuted) }
             }
         }
