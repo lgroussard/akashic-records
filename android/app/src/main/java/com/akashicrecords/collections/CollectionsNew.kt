@@ -66,7 +66,7 @@ fun CollectionsNew(
         }
     }
 
-    open?.let { id -> ArtworkPage(db, id, onBack = { open = null; version++ }); return }
+    open?.let { id -> ArtworkPage(db, id, autoCover = id == fresh, onBack = { open = null; version++ }); return }
 
     fun add() {
         scope.launch {
