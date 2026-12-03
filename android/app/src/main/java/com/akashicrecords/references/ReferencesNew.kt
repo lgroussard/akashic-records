@@ -152,56 +152,59 @@ internal fun ReferencesJournalNew(db: AkashicDatabase) {
         }
     }
 
-    viewing?.let { img ->
-        ImageViewer(
-            db, img, boards,
-            onMove = { board ->
+    // The viewer and the board dialogs open over the page, outside its block: in the section's style as well.
+    ProvideSectionStyle(ReferencesStyles) {
+        viewing?.let { img ->
+            ImageViewer(
+                db, img, boards,
+                onMove = { board ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) { db.refImageDao().update(img.copy(BoardId = board)) }
+                        viewing = img.copy(BoardId = board)
+                        version++
+                    }
+                },
+                onNewBoard = { naming = RefBoard(Title = "", CreatedAt = nowIso()) },
+                onDelete = {
+                    scope.launch {
+                        ReferenceStore.delete(context, db, img)
+                        viewing = null
+                        version++
+                    }
+                },
+                onEdited = {
+                    scope.launch {
+                        viewing = withContext(Dispatchers.IO) { db.refImageDao().getById(img.Id) }
+                        version++
+                    }
+                },
+                onClose = { viewing = null },
+            )
+        }
+        naming?.let { b ->
+            NameDialog(if (b.Id == 0) "Nouveau tableau" else "Renommer le tableau", b.Title, onDismiss = { naming = null }) { title ->
+                naming = null
                 scope.launch {
-                    withContext(Dispatchers.IO) { db.refImageDao().update(img.copy(BoardId = board)) }
-                    viewing = img.copy(BoardId = board)
+                    withContext(Dispatchers.IO) {
+                        if (b.Id == 0) db.refBoardDao().add(b.copy(Title = title)) else db.refBoardDao().update(b.copy(Title = title))
+                    }
                     version++
                 }
-            },
-            onNewBoard = { naming = RefBoard(Title = "", CreatedAt = nowIso()) },
-            onDelete = {
-                scope.launch {
-                    ReferenceStore.delete(context, db, img)
-                    viewing = null
-                    version++
-                }
-            },
-            onEdited = {
-                scope.launch {
-                    viewing = withContext(Dispatchers.IO) { db.refImageDao().getById(img.Id) }
-                    version++
-                }
-            },
-            onClose = { viewing = null },
-        )
-    }
-    naming?.let { b ->
-        NameDialog(if (b.Id == 0) "Nouveau tableau" else "Renommer le tableau", b.Title, onDismiss = { naming = null }) { title ->
-            naming = null
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    if (b.Id == 0) db.refBoardDao().add(b.copy(Title = title)) else db.refBoardDao().update(b.copy(Title = title))
-                }
-                version++
             }
         }
-    }
-    deleting?.let { b ->
-        ConfirmDelete("le tableau « ${b.Title} » (ses images vont dans À trier)", onConfirm = {
-            deleting = null
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    db.refImageDao().unfileBoard(b.Id)
-                    db.refBoardDao().deleteById(b.Id)
+        deleting?.let { b ->
+            ConfirmDelete("le tableau « ${b.Title} » (ses images vont dans À trier)", onConfirm = {
+                deleting = null
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        db.refImageDao().unfileBoard(b.Id)
+                        db.refBoardDao().deleteById(b.Id)
+                    }
+                    filter = UNSORTED
+                    version++
                 }
-                filter = UNSORTED
-                version++
-            }
-        }, onDismiss = { deleting = null })
+            }, onDismiss = { deleting = null })
+        }
     }
 }
 
