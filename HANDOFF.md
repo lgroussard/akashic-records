@@ -13,7 +13,14 @@ AkashicRecords.sln
 ├── src/AkashicRecords.Domain          (plain POCOs, no dependencies)
 ├── src/AkashicRecords.Infrastructure  (SQLite persistence, Windows integration, config)
 └── src/AkashicRecords.App             (WPF UI)
-Phase0/                                (throwaway early prototype — safe to delete)
+Outside the .sln (built on their own):
+src/AkashicRecords.Sync                (sync with the hub, shared catalogue of synced types)
+src/AkashicRecords.Hub                 (the home server: sync, files, downloads, compute; see its README)
+src/AkashicRecords.Hub.SmokeTest       (automated checks of the hub)
+src/AkashicRecords.Sync.SmokeTest      (automated checks of the sync, PC + hub)
+src/AkashicRecords.Storage.SmokeTest   (automated checks of storage / files)
+tools/                                 (AddRecipe, CrosswordWords, MergePhone: small console tools; merge-phone.ps1 drives MergePhone)
+android/                               (the phone app, Kotlin; built with build-mobile.ps1)
 ```
 
 - **Domain**: no WPF/SQLite references, just data classes and enums.
@@ -89,7 +96,7 @@ Domain: `ArtisticProject`, `CanvasElement` (+ `CanvasElementType`, includes `Wid
 2. **Custom drag-to-move via `PreviewMouseLeftButtonDown` + `CaptureMouse`**: checking `e.OriginalSource is TextBox`/`is Button` directly is **not enough** — `OriginalSource` for a click inside a `TextBox`/`Button` is often an internal template part, not the control itself. Must walk up the visual tree (`VisualTreeHelper.GetParent`) checking for `TextBoxBase`/`ButtonBase` ancestors (see `ShouldSkipDrag` in `JournauxView`). Symptom if wrong: nested text boxes appear "not editable," nested buttons "don't respond to clicks," because the container's drag capture steals the mouse first.
 3. **`FrameworkElement.ActualWidth`/`ActualHeight` are 0 until a layout pass runs**, which doesn't happen synchronously on adding to the visual tree. If you need an element's size immediately after creating it (e.g. computing connector-arrow endpoints right when a project loads), use the *explicitly-set* `Width`/`Height` properties instead — otherwise things render wrong on first load and "fix themselves" the moment any interaction triggers a layout pass, which is a very confusing bug to chase.
 4. **Full-screen-window layout trap**: any "page"-style content (journal entry, poem, recipe) must be wrapped in a bounded container (fixed `MaxWidth`/`MaxHeight` `Border`), never left to size via `Height="*"` — this app's window spans the whole screen, so unbounded rows can silently stretch to 900+ pixels of invisible empty space.
-5. **Dev workflow**: `dotnet` is not on PATH in the project's terminal — always call `& "C:\Program Files\dotnet\dotnet.exe"` explicitly. Before rebuilding, always kill any terminal running `dotnet run` for this app — the running `.exe` locks its own DLLs and the build fails with `MSB3026` file-lock errors otherwise.
+5. **Dev workflow**: `dotnet` is not on PATH in the project's terminal — always call `& "C:\Program Files\dotnet\dotnet.exe"` explicitly. Before rebuilding, always kill any terminal running `dotnet run` for this app — the running `.exe` locks its own DLLs and the build fails with `MSB3027` file-lock errors otherwise.
 
 ---
 
@@ -100,8 +107,7 @@ Domain: `ArtisticProject`, `CanvasElement` (+ `CanvasElementType`, includes `Wid
 - **Musique** (mood-tagged library, floating player, separate from Collections).
 - **Music downloader** (YouTube-link queue; must respect ToS, no DRM circumvention).
 - **Widgets** (ambient desktop projections of existing data, e.g. tier-weighted "film of the day" — a *view* over existing data, not a new data source).
-- `Phase0/` prototype folder still exists, unused — candidate for deletion whenever confirmed safe.
-- No automated tests exist; all verification so far has been manual (build + run + click through).
+- ~~No automated tests exist~~ (true at the time): there are now three console smoke tests (`src/AkashicRecords.Hub.SmokeTest`, `src/AkashicRecords.Sync.SmokeTest`, `src/AkashicRecords.Storage.SmokeTest`, run with `dotnet run --project …`); the WPF UI itself is still checked by hand.
 
 - The header/reservation alignment fix (step 6 above) needs verification.
 
@@ -120,7 +126,7 @@ All four nav sections now have real content; several ambient/utility windows add
 - **Collections** — existing tier lists + **new "À voir" watchlist tab** (`WatchlistItem`/`WatchlistItemRepository`; Film/FilmAnimation only; priority Should/Want/Need; optional cover). Separate from the watched tier lists; feeds Film du jour.
 - **Ambient widgets** (tray-toggled): `FilmOfTheDayWidget` shows TWO daily picks (one Film + one FilmAnimation) from À voir — **animation shown by default, click poster flips to film**; weighted Need=3/Want=2/Should=1, same per day (persisted `FilmOfTheDayFilmId/AnimationId/Date`), **auto-refresh at midnight** (DispatcherTimer). `DesktopReminderWidget` shows `ShowOnDesktop` transitions. `FilmOfTheDayService.PickForDay(category,...)`.
 - **Recherche globale** — header search box + `Popup`; `GlobalSearchService` (in-memory over repos); `ISearchNavigable` on all 4 views deep-links to the exact item; music hits open+play in the player.
-- **Téléchargements** (tray) — queue-only + drives a **USER-installed yt-dlp** (dual-use; app does NOT bundle/circumvent). `ExternalDownloader` shells out; `AppConfig.DownloaderToolPath/DownloaderArguments/DownloaderAutoMode`; `setup-tools.ps1` (copied to output) installs yt-dlp+ffmpeg into `<exe>/tools/`; resolution: config path → `tools/yt-dlp.exe` → PATH; "Téléchargement auto" toggle + "Télécharger maintenant"; saves into `music/` then auto-rescans (`MusicPlayerWindow.ReloadLibrary()`); also open-in-browser / mark done / copy queued.
+- **Téléchargements** (header, « Outils ▾ » menu; no longer in the tray) — queue-only + drives a **USER-installed yt-dlp** (dual-use; app does NOT bundle/circumvent). `ExternalDownloader` shells out; `AppConfig.DownloaderToolPath/DownloaderArguments/DownloaderAutoMode`; `setup-tools.ps1` (copied to output) installs yt-dlp+ffmpeg into `<exe>/tools/`; resolution: config path → `tools/yt-dlp.exe` → PATH; "Téléchargement auto" toggle + "Télécharger maintenant"; saves into `music/` then auto-rescans (`MusicPlayerWindow.ReloadLibrary()`); also open-in-browser / mark done / copy queued.
 
 ### 7.2 New architecture facts & gotchas (important)
 - **`ShutdownMode="OnExplicitShutdown"`** (App.xaml): ONLY the tray Exit quits. Every top-level window (player, both widgets, downloader) MUST hide-on-close (`Closing`→`Cancel`+`Hide`) and expose `ForceClose()` called from `MainWindow.ExitApplication`. MainWindow owns them as lazily-created nullable fields. **Any new window must follow this pattern.**
@@ -135,7 +141,7 @@ All four nav sections now have real content; several ambient/utility windows add
 - `CollectionsView.RemoveCoverImageButton_OnClick` → `MediaStorage.DeleteCover` throws `IOException` (cover file locked) — swallowed by the global handler, so "Remove cover" silently does nothing. Fix per gotcha #1 (load covers `OnLoad`+`Freeze`, and/or clear the `Image.Source` before deleting).
 
 ### 7.4 Still TODO
-- Fix the cover-removal file-lock bug (7.3); remove dead code (7.2); give global search a proper review pass; family-blog archive scraper (needs the real site); optional: enable PRAGMA foreign_keys. No automated tests yet.
+- Fix the cover-removal file-lock bug (7.3); remove dead code (7.2); give global search a proper review pass; family-blog archive scraper (needs the real site); optional: enable PRAGMA foreign_keys. (No automated tests at the time; smoke tests exist now, see §1.)
 
 ### 7.5 Fixed bug: track auto-advance cascading through the queue
 Root cause: `PlayAt()` didn't reset `PositionSlider` before opening the next track. Old `Value` (e.g. 199s) stayed while `MediaOpened` lowered `Maximum` to the new (shorter) track's duration — WPF auto-clamps `Value` to the new `Maximum`, firing `ValueChanged`, which the handler mistook for a user seek and did `_mediaPlayer.Position = TimeSpan.FromSeconds(clampedValue)` — seeking the new track to near its end, instantly re-firing `MediaEnded` and cascading forward through several tracks. Fix: reset `PositionSlider.Value=0`/`Maximum=1` (guarded by `_updatingPositionFromTimer`) at the start of `PlayAt()`, before `_mediaPlayer.Open(...)`.

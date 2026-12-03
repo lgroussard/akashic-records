@@ -33,7 +33,7 @@ The app is portable — on first run it creates, next to the built exe (`src\Aka
 - The app runs as a **transparent full-screen overlay** with just a header bar — the rest of your screen stays click-through until you open a section.
 - **Global hotkey**: `Ctrl+Alt+Space` shows/hides the whole window.
 - **Header nav**: Organisation / Journaux / Collections / Archives, plus a search box and a `♪` button (floating music player).
-- **System tray icon** (bottom-right, may be under the `^` "show hidden icons" chevron): right-click for Show/Hide, **Film du jour**, **Rappels bureau**, **Téléchargements**, Start with Windows, and **Exit** (the only thing that actually quits the app — closing windows just hides them).
+- **System tray icon** (bottom-right, may be under the `^` "show hidden icons" chevron): right-click for Show / Hide, **Film du jour**, **Plats de la semaine**, **Rappels bureau**, Start with Windows, and **Exit** (the only thing that actually quits the app — closing windows just hides them). **Téléchargements** is in the header, under « Outils ▾ ».
 
 ## Building / rebuilding
 Always stop the running app first — its own `.exe` locks its DLLs, causing an `MSB3027` file-lock build error otherwise:
