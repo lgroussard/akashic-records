@@ -1,5 +1,6 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.sortedByFrench
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,7 +54,7 @@ internal fun ArtisticJournalNew(db: AkashicDatabase, onOpenItem: (String, Int, I
     val scope = rememberCoroutineScope()
     LaunchedEffect(db, refresh) {
         withContext(Dispatchers.IO) {
-            projects = db.artisticProjectDao().getAll()
+            projects = db.artisticProjectDao().getAll().sortedByFrench { it.Title }
             counts = projects.associate { it.Id to db.canvasElementDao().forProject(it.Id).size }
             filCounts = projects.associate { it.Id to db.referenceDao().forProject(it.Id).map { r -> r.ObservationId }.distinct().size }
         }

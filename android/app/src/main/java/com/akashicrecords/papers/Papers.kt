@@ -62,7 +62,7 @@ class PapersStore(private val folder: File, private val keys: CacheKeys, private
     }
 
     /** The documents (not deleted), by category then title. */
-    val docs: List<PaperDoc> get() = all.filter { !it.deleted }.sortedWith(compareBy({ it.category }, { it.title.lowercase() }))
+    val docs: List<PaperDoc> get() = all.filter { !it.deleted }.sortedWith(compareBy<PaperDoc> { it.category }.thenBy(com.akashicrecords.frenchOrder) { it.title })
 
     private val indexName get() = keys.keyed("index")
     private val indexFile get() = File(folder, indexName)

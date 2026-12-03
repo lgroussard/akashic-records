@@ -38,7 +38,7 @@ public sealed class RecipeRepository
         {
             results.Add(ReadRecipe(reader));
         }
-        return results;
+        return results.OrderBy(r => r.Title, FrenchOrder.Comparer).ToList();
     }
 
     public Recipe? GetById(int id) => GetAll().FirstOrDefault(r => r.Id == id);

@@ -1,5 +1,6 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.sortedByFrench
 import android.media.AudioManager
 import android.media.ToneGenerator
 import androidx.activity.compose.BackHandler
@@ -58,15 +59,15 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     var cooking by remember { mutableStateOf<CookingSession?>(null) }
 
     suspend fun reload() {
-        recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }
+        recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }.sortedByFrench { it.Title }
     }
     LaunchedEffect(Unit) { reload() }
     val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
     LaunchedEffect(synced) { if (synced > 0) reload() }
 
-    val categories = recipes.map { it.Category.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+    val categories = recipeCategories(recipes)
     fun inCategory(r: Recipe, c: String?) =
-        (c == null || r.Category.trim() == c) &&
+        (c == null || sameCategory(r.Category, c)) &&
             (search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients).any { it.contains(search, true) })
     val filtered = recipes.filter { inCategory(it, category) }
     val closePage = { openId = null; scope.launch { reload() }; Unit }

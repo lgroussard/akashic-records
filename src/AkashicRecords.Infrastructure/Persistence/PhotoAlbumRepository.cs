@@ -39,7 +39,7 @@ public sealed class PhotoAlbumRepository
         {
             results.Add(ReadAlbum(reader));
         }
-        return results;
+        return results.OrderBy(a => a.Name, FrenchOrder.Comparer).ToList();
     }
 
     public void Delete(int id)

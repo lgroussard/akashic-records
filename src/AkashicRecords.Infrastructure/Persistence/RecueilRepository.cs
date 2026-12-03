@@ -44,7 +44,7 @@ public sealed class RecueilRepository
                 Summary = reader.IsDBNull(3) ? string.Empty : reader.GetString(3)
             });
         }
-        return results;
+        return results.OrderBy(r => r.Title, FrenchOrder.Comparer).ToList();
     }
 
     public void Update(int id, string title)

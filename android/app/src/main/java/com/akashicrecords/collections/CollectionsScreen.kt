@@ -1,5 +1,6 @@
 package com.akashicrecords.collections
 
+import com.akashicrecords.sortedByFrench
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,7 +33,9 @@ import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.Artwork
 import com.akashicrecords.data.ArtworkEvaluation
 import com.akashicrecords.data.Observation
+import com.akashicrecords.journaux.AppScope
 import com.akashicrecords.journaux.AutoSave
+import com.akashicrecords.journaux.awaitPendingWrites
 import com.akashicrecords.journaux.ConfirmDelete
 import com.akashicrecords.journaux.nowIso
 import com.akashicrecords.media.LocalImage
@@ -52,8 +55,12 @@ fun CollectionGrid(db: AkashicDatabase, category: Int) {
     var open by remember { mutableStateOf<Int?>(null) }
     var works by remember { mutableStateOf<List<Artwork>>(emptyList()) }
     var version by remember { mutableStateOf(0) }
+    var fresh by remember { mutableStateOf<Int?>(null) }
+    DropUntouchedOnLeave(db) { fresh }
     LaunchedEffect(version, open, category) {
-        if (open == null) works = withContext(Dispatchers.IO) { db.artworkDao().getAll() }.filter { it.Category == category }
+        if (open != null) return@LaunchedEffect
+        fresh?.let { dropIfUntouched(db, it); fresh = null }
+        works = withContext(Dispatchers.IO) { db.artworkDao().getAll() }.filter { it.Category == category }
     }
 
     open?.let { id -> ArtworkPage(db, id, onBack = { open = null; version++ }); return }
@@ -68,7 +75,7 @@ fun CollectionGrid(db: AkashicDatabase, category: Int) {
             modifier = Modifier.fillMaxSize(),
         ) {
             TIERS.forEachIndexed { tier, name ->
-                val inTier = works.filter { it.Tier == tier }.sortedBy { it.Title.lowercase() }
+                val inTier = works.filter { it.Tier == tier }.sortedByFrench { it.Title }
                 if (inTier.isEmpty()) return@forEachIndexed
                 item(span = { GridItemSpan(maxLineSpan) }, key = "tier$tier") {
                     Text(
@@ -82,14 +89,42 @@ fun CollectionGrid(db: AkashicDatabase, category: Int) {
         FloatingActionButton(
             onClick = {
                 scope.launch {
-                    open = withContext(Dispatchers.IO) {
-                        db.artworkDao().add(Artwork(Title = "Nouvelle œuvre", Category = category, Tier = 2, CreatedAt = nowIso(), CoverImagePath = null, WatchPriority = 0)).toInt()
-                    }
+                    val id = withContext(Dispatchers.IO) { db.artworkDao().add(newArtwork(category)).toInt() }
+                    fresh = id
+                    open = id
                 }
             },
             containerColor = Palette.Accent,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         ) { Text("+", fontSize = 24.sp) }
+    }
+}
+
+// What « + » adds: a work to fill in from its fiche.
+internal const val NEW_ARTWORK_TITLE = "Nouvelle œuvre"
+internal fun newArtwork(category: Int) =
+    Artwork(Title = NEW_ARTWORK_TITLE, Category = category, Tier = 2, CreatedAt = nowIso(), CoverImagePath = null, WatchPriority = 0)
+
+// A work just added with « + » and left as it came (same title and tier, no cover, scores or observations) is removed
+// when its fiche closes, so opening « + » and backing out adds nothing. Called from the list once the fiche has left,
+// after its last auto-save has landed.
+internal suspend fun dropIfUntouched(db: AkashicDatabase, id: Int) {
+    awaitPendingWrites()
+    withContext(Dispatchers.IO) {
+        val w = db.artworkDao().getById(id) ?: return@withContext
+        val untouched = w.Title == NEW_ARTWORK_TITLE && w.Tier == 2 && w.CoverImagePath == null && w.WatchPriority == 0 &&
+            db.observationDao().forArtwork(id).isEmpty() && db.artworkEvaluationDao().forArtwork(id).isEmpty()
+        if (untouched) db.artworkDao().deleteById(id)
+    }
+}
+
+// The list side of [dropIfUntouched]: [fresh] is the work « + » just added. Leaving Collections while its fiche is
+// open cleans up the same way (on the main thread, so after the fiche's own last save is under way).
+@Composable
+internal fun DropUntouchedOnLeave(db: AkashicDatabase, fresh: () -> Int?) {
+    val latest by rememberUpdatedState(fresh)
+    DisposableEffect(db) {
+        onDispose { latest()?.let { id -> AppScope.launch(Dispatchers.Main) { dropIfUntouched(db, id) } } }
     }
 }
 
@@ -214,6 +249,8 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
                 observations.forEach { db.observationDao().deleteById(it.Id) }
                 db.artworkEvaluationDao().forArtwork(id).forEach { db.artworkEvaluationDao().deleteById(it.Id) }
                 db.artworkDao().deleteById(id)
+                // As the desktop: the cover goes with the work (MediaFiles handles the profile slot's files).
+                MediaFiles.delete(context, w.CoverImagePath)
             }
             onBack()
         }

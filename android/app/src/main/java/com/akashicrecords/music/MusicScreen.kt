@@ -1,5 +1,7 @@
 package com.akashicrecords.music
 
+import com.akashicrecords.frenchOrder
+import com.akashicrecords.sortedByFrench
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -89,7 +91,7 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
     var confirmDeleteMood by remember { mutableStateOf<Mood?>(null) }
 
     suspend fun reloadMoods() {
-        moods = withContext(Dispatchers.IO) { db.moodDao().getAll() }
+        moods = withContext(Dispatchers.IO) { db.moodDao().getAll() }.sortedByFrench { it.Name }
         if (selectedMood != null && moods.none { it.Id == selectedMood }) selectedMood = null
     }
 
@@ -635,11 +637,11 @@ class MusicLists(
             val filtered = playable
                 .filter { mood == null || it.Id in moodTrackIds }
                 .filter { search.isBlank() || it.Title.contains(search, true) || it.Artist.contains(search, true) || it.Album.contains(search, true) }
-                .sortedBy { it.Title.lowercase() }
+                .sortedByFrench { it.Title }
             // Albums, each with its tracks in order (the library's default view).
             val albums = playable.groupBy { it.Album }
-                .toSortedMap(compareBy { if (it.isEmpty()) "￿" else it.lowercase() })
-                .mapValues { (_, list) -> list.sortedBy { it.Title.lowercase() } }
+                .toSortedMap(compareBy<String> { it.isEmpty() }.then(frenchOrder).then(naturalOrder()))
+                .mapValues { (_, list) -> list.sortedByFrench { it.Title } }
             return MusicLists(playable, everything.any { !library.isLocal(it) }, filtered, albums)
         }
     }

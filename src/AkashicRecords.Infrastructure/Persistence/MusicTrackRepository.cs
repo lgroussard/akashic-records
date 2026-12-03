@@ -37,7 +37,7 @@ public sealed class MusicTrackRepository
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT Id, FilePath, Title, Artist, DurationSeconds, CoverImagePath, AddedAt, Album FROM MusicTrack ORDER BY Title;";
-        return ReadAll(command);
+        return ReadAll(command).OrderBy(t => t.Title, FrenchOrder.Comparer).ToList();
     }
 
     public MusicTrack? GetById(int id)
@@ -74,7 +74,7 @@ public sealed class MusicTrackRepository
             ORDER BY t.Title;
             """;
         command.Parameters.AddWithValue("$moodId", moodId);
-        return ReadAll(command);
+        return ReadAll(command).OrderBy(t => t.Title, FrenchOrder.Comparer).ToList();
     }
 
     public void UpdateMetadata(int id, string title, string artist)

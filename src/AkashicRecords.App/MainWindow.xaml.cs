@@ -642,11 +642,13 @@ public partial class MainWindow : Window
 
         var due = new List<AkashicRecords.Domain.AgendaItem>();
         foreach (var item in _calendarService.GetRange(now.Date, now.Date.AddDays(35)))
+        foreach (var (when, n) in ReminderFireTimes(item).Select((w, i) => (w, i)))
         {
-            if (item.IsSpanContinuation) continue; // a multi-day event pings once, on its first day
-            if (ReminderFireTime(item) is not { } when) continue;
-            var key = item.NotificationKey;
+            var key = item.NotifiedKey(when);
             if (_config.CalendarNotifiedKeys.Contains(key)) continue;
+            // NotificationKey: what was stored before the reminder time became part of the key. It stands for the
+            // first reminder only (as on the phone), so an upgrade never re-announces what already went out.
+            if (n == 0 && _config.CalendarNotifiedKeys.Contains(item.NotificationKey)) continue;
             if (when > now) continue;
 
             // Already surfaced by today's morning toast AND due before that toast showed: the
@@ -664,7 +666,7 @@ public partial class MainWindow : Window
                 continue;
             }
 
-            due.Add(item);
+            if (!due.Contains(item)) due.Add(item);
             _config.CalendarNotifiedKeys.Add(key);
             changed = true;
         }
@@ -702,6 +704,20 @@ public partial class MainWindow : Window
         return reference.AddMinutes(-lead);
     }
 
+    // A timed event announced a day or more ahead (a trip, a week before) reminds once more this close to its hour.
+    private const int NearLeadMinutes = 60;
+
+    // Every moment an item reminds at (as the phone): ReminderFireTime, and for a timed event whose reminder comes a
+    // day or more ahead, once more an hour before it starts — "Voyage, dans une semaine" says nothing on the day.
+    private List<DateTime> ReminderFireTimes(AkashicRecords.Domain.AgendaItem item)
+    {
+        if (item.IsSpanContinuation) return []; // a multi-day event pings once, on its first day
+        if (ReminderFireTime(item) is not { } first) return [];
+        if (item.Source != AkashicRecords.Domain.AgendaSource.Event || item.Hour is not int h) return [first];
+        var start = item.Date.Date.AddHours(h).AddMinutes(item.Minute ?? 0);
+        return first <= start.AddDays(-1) ? [first, start.AddMinutes(-NearLeadMinutes)] : [first];
+    }
+
     // Drop keys older than two days so the persisted list can't grow forever.
     private bool PruneNotifiedKeys()
     {
@@ -728,9 +744,8 @@ public partial class MainWindow : Window
 
         var now = DateTime.Now;
         var anyFuture = _calendarService.GetRange(now.Date, now.Date.AddDays(35))
-            .Any(item => !item.IsSpanContinuation
-                         && !_config.CalendarNotifiedKeys.Contains(item.NotificationKey)
-                         && ReminderFireTime(item) is { } when && when > now);
+            .Any(item => ReminderFireTimes(item)
+                .Any(when => when > now && !_config.CalendarNotifiedKeys.Contains(item.NotifiedKey(when))));
 
         if (!anyFuture)
         {

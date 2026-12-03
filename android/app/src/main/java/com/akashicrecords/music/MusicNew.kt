@@ -1,5 +1,6 @@
 package com.akashicrecords.music
 
+import com.akashicrecords.sortedByFrench
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -162,7 +163,7 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
     var confirmDeleteMood by remember { mutableStateOf<Mood?>(null) }
 
     suspend fun reloadMoods() {
-        moods = withContext(Dispatchers.IO) { db.moodDao().getAll() }
+        moods = withContext(Dispatchers.IO) { db.moodDao().getAll() }.sortedByFrench { it.Name }
         if (selectedMood != null && moods.none { it.Id == selectedMood }) selectedMood = null
     }
 

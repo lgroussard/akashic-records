@@ -33,6 +33,12 @@ public sealed class AgendaItem
     public string NotificationKey =>
         $"{Source}:{RefId}:{Date:yyyy-MM-dd}";
 
+    // What the reminder check remembers as "already notified" (same as the phone): the occurrence and the moment its
+    // reminder was due, so an event moved to another hour after its reminder went out rings again, and the second
+    // reminder close to the hour has its own key. The date stays last: old keys are pruned on it.
+    public string NotifiedKey(DateTime at) =>
+        $"{Source}:{RefId}:{at.ToString("yyyy-MM-dd'T'HH':'mm", System.Globalization.CultureInfo.InvariantCulture)}:{Date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}";
+
     public string TimeText =>
         Hour is int h ? $"{h:D2}:{(Minute ?? 0):D2}" : string.Empty;
 }

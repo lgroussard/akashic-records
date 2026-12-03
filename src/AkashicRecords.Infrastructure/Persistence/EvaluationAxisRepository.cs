@@ -37,7 +37,7 @@ public sealed class EvaluationAxisRepository
         {
             results.Add(new EvaluationAxis { Id = reader.GetInt32(0), Name = reader.GetString(1) });
         }
-        return results;
+        return results.OrderBy(a => a.Name, FrenchOrder.Comparer).ToList();
     }
 
     public void Delete(int id)

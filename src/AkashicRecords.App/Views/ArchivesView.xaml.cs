@@ -534,7 +534,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     {
         AlbumList.Children.Clear();
 
-        var albums = _albumRepo.GetAll().OrderBy(a => a.Name).ToList();
+        var albums = _albumRepo.GetAll().OrderBy(a => a.Name, FrenchOrder.Comparer).ToList();
         var allPhotos = _photoRepo.GetAll().ToList();
 
         // "Tout" row (no album filter).
@@ -825,7 +825,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     {
         ViewerAlbumCombo.Items.Clear();
         ViewerAlbumCombo.Items.Add(new ComboBoxItem { Content = "Aucun album", Tag = (int?)null });
-        foreach (var album in _albumRepo.GetAll().OrderBy(a => a.Name))
+        foreach (var album in _albumRepo.GetAll().OrderBy(a => a.Name, FrenchOrder.Comparer))
         {
             ViewerAlbumCombo.Items.Add(new ComboBoxItem { Content = album.Name, Tag = (int?)album.Id });
         }

@@ -36,7 +36,7 @@ public sealed class MoodRepository
         {
             results.Add(ReadMood(reader));
         }
-        return results;
+        return results.OrderBy(m => m.Name, FrenchOrder.Comparer).ToList();
     }
 
     // Cascade isn't enforced at the DB level in this app, so clean up the join rows manually.

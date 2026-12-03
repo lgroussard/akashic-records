@@ -75,7 +75,7 @@ private fun ProjectsTabClassic(db: AkashicDatabase) {
     LaunchedEffect(version, open) {
         if (open != null) return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            projects = db.personalProjectDao().getAll().sortedWith(compareBy({ it.Status }, { it.Deadline ?: "9999" }, { it.Title.lowercase() }))
+            projects = db.personalProjectDao().getAll().sortedWith(compareBy<PersonalProject>({ it.Status }, { it.Deadline ?: "9999" }).thenBy(com.akashicrecords.frenchOrder) { it.Title })
             tasks = projects.associate { it.Id to db.projectTaskDao().forProject(it.Id) }
         }
     }
@@ -198,7 +198,7 @@ private fun TransitionsTabClassic(db: AkashicDatabase) {
     LaunchedEffect(version, open) {
         if (open != null) return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            transitions = db.transitionDao().getAll()
+            transitions = db.transitionDao().getAll().sortedWith(compareByDescending<Transition> { it.ShowOnDesktop }.thenBy(com.akashicrecords.frenchOrder) { it.Title })
             steps = transitions.associate { it.Id to db.transitionStepDao().forTransition(it.Id) }
         }
     }

@@ -474,8 +474,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
     private void DeleteItem(Artwork film)
     {
-        if (MessageBox.Show($"Supprimer « {film.Title} » ? Cette action est irreversible.", "Supprimer une oeuvre",
-                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (!ConfirmDelete.Ask($"Supprimer l'œuvre « {film.Title} » ?")) return;
 
         if (film.CoverImagePath is { } path) MediaStorage.DeleteFile(path);
         _artworkRepository.Delete(film.Id);

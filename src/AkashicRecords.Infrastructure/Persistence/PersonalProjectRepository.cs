@@ -34,7 +34,7 @@ public sealed class PersonalProjectRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Description, Status, Deadline, CreatedAt FROM PersonalProject ORDER BY Status, Title;";
+        command.CommandText = "SELECT Id, Title, Description, Status, Deadline, CreatedAt FROM PersonalProject ORDER BY Status;";
 
         var results = new List<PersonalProject>();
         using var reader = command.ExecuteReader();
@@ -42,7 +42,13 @@ public sealed class PersonalProjectRepository
         {
             results.Add(ReadProject(reader));
         }
-        return results;
+        // As the phone: by status, then the nearest deadline (none last), then title in French order.
+        return results
+            .OrderBy(p => (int)p.Status)
+            .ThenBy(p => p.Deadline is null)
+            .ThenBy(p => p.Deadline)
+            .ThenBy(p => p.Title, FrenchOrder.Comparer)
+            .ToList();
     }
 
     public PersonalProject? GetById(int id)
