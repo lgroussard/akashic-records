@@ -639,15 +639,20 @@ private val COLLECTION_CATEGORIES = listOf(
 private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
     val restored = remember { config.load().collectionsActiveCategory }
     val disabled = remember { config.disabledModules() }
+    // The categories by ordinal, then « À voir » (the watchlist, -1) as on the PC's last tab.
+    val watch = com.akashicrecords.collections.WATCHLIST_TAB
+    fun keyOf(ord: Int) = if (ord == watch) "Watchlist" else Modules.COLLECTION_KEYS.getOrNull(ord)
+    fun ordOf(key: String) = if (key == "Watchlist") watch else Modules.COLLECTION_KEYS.indexOf(key).coerceAtLeast(0)
     var cat by remember {
-        val saved = restored?.toIntOrNull()?.let { Modules.COLLECTION_KEYS.getOrNull(it) }
-        mutableStateOf(Modules.COLLECTION_KEYS.indexOf(Modules.pickTab(disabled, "Collections", saved, "Film")).coerceAtLeast(0))
+        val saved = restored?.toIntOrNull()?.let(::keyOf)
+        mutableStateOf(ordOf(Modules.pickTab(disabled, "Collections", saved, "Film")))
     }
+    val shown = (COLLECTION_CATEGORIES + ("À voir" to watch)).filter { (_, ord) -> Modules.isEnabled(disabled, "Collections", keyOf(ord)!!) }
     // « Style de l'app »: Nouveau = collections/CollectionsNew.kt (its own chips), Classique = the chips and grid below.
     if (com.akashicrecords.style.isNewLook()) {
         com.akashicrecords.collections.CollectionsNew(
             db,
-            COLLECTION_CATEGORIES.filter { (_, ord) -> Modules.isEnabled(disabled, "Collections", Modules.COLLECTION_KEYS[ord]) },
+            shown,
             cat,
         ) { cat = it; config.saveCollectionsCategory(it.toString()) }
         return
@@ -657,7 +662,7 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 12.dp),
     ) {
-        COLLECTION_CATEGORIES.filter { (_, ord) -> Modules.isEnabled(disabled, "Collections", Modules.COLLECTION_KEYS[ord]) }.forEach { (label, ord) ->
+        shown.forEach { (label, ord) ->
             Spacer(Modifier.width(4.dp))
             FilterChip(
                 selected = ord == cat,
@@ -666,8 +671,9 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
             )
         }
     }
-    // Covers grouped by tier, a fiche per work, + to add one (collections/CollectionsScreen.kt).
-    com.akashicrecords.collections.CollectionGrid(db, cat)
+    // Covers grouped by tier, a fiche per work, + to add one (collections/CollectionsScreen.kt); « À voir »: its list.
+    if (cat == watch) com.akashicrecords.collections.WatchlistScreen(db)
+    else com.akashicrecords.collections.CollectionGrid(db, cat, COLLECTION_CATEGORIES.firstOrNull { it.second == cat }?.first ?: "Collections")
 }
 
 // ---- Archives ----

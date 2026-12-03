@@ -1,0 +1,274 @@
+package com.akashicrecords.collections
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.akashicrecords.Palette
+import com.akashicrecords.sortedByFrench
+import com.akashicrecords.data.AkashicDatabase
+import com.akashicrecords.data.WatchlistItem
+import com.akashicrecords.journaux.AppScope
+import com.akashicrecords.journaux.ConfirmDelete
+import com.akashicrecords.journaux.nowIso
+import com.akashicrecords.media.LocalImage
+import com.akashicrecords.media.MediaFiles
+import com.akashicrecords.style.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** The « À voir » chip among the categories (not an Artwork category: the WatchlistItem table). */
+internal const val WATCHLIST_TAB = -1
+
+// The desktop's WatchPriority: the phone offers the two that matter when adding (« À voir un jour » = 1 stays
+// readable, shown as « Envie »).
+private const val PRIORITY_WANT = 2   // Envie de voir
+private const val PRIORITY_NEED = 3   // À voir absolument
+
+private fun priorityLabel(p: Int) = if (p >= PRIORITY_NEED) "Absolument" else "Envie"
+private fun watchCategoryLabel(c: Int) = if (c == 1) "Film d'animation" else "Film"
+
+private val TIER_LETTERS = listOf("S", "A", "B", "C", "D")
+
+/**
+ * Adding a work: its title first (and its tier, B unless said otherwise), then the fiche opens on a real work — no
+ * « Nouvelle œuvre » to rename — and its cover is looked up at once. [onAdd] gets the title and the tier.
+ */
+@Composable
+internal fun AddWorkDialog(categoryLabel: String, initialTier: Int = 2, onDismiss: () -> Unit, onAdd: (String, Int) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var tier by remember { mutableStateOf(initialTier) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    fun confirm() { if (title.isNotBlank()) onAdd(title.trim(), tier) }
+    if (isNewLook()) ProvideSectionStyle(CollectionsStyles) {
+        val s = LocalSectionStyle.current
+        val g = s.base.grid
+        Dialog(onDismissRequest = onDismiss) {
+            Column(Modifier.fillMaxWidth().clip(s.cardShape).background(s.card).padding(g * 2.5f)) {
+                Text("Ajouter — $categoryLabel", style = s.displayText(s.base.headingSize))
+                Spacer(Modifier.height(g * 2))
+                TokenTextField(title, { title = it }, Modifier.focusRequester(focus), label = "Titre", placeholder = "Le titre de l'œuvre", singleLine = true)
+                Spacer(Modifier.height(g * 2))
+                Kicker("Tier", color = s.inkMuted)
+                Row(horizontalArrangement = Arrangement.spacedBy(g / 2)) {
+                    TIER_LETTERS.forEachIndexed { i, name -> PillChip(name, selected = tier == i, onClick = { tier = i }) }
+                }
+                Text("La couverture est cherchée en ligne dès l'ajout.", style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted), modifier = Modifier.padding(top = g))
+                Spacer(Modifier.height(g * 2))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    TextAction("Annuler", onDismiss, color = s.inkMuted)
+                    Spacer(Modifier.width(g))
+                    PillButton("Ajouter", ::confirm, enabled = title.isNotBlank())
+                }
+            }
+        }
+    } else com.akashicrecords.ClassicMaterial {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Ajouter — $categoryLabel") },
+            text = {
+                Column {
+                    OutlinedTextField(title, { title = it }, label = { Text("Titre") }, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(focus))
+                    Text("TIER", fontSize = 11.sp, color = Palette.TextFaint, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                    Row {
+                        TIER_LETTERS.forEachIndexed { i, name ->
+                            FilterChip(selected = tier == i, onClick = { tier = i }, label = { Text(name, fontWeight = FontWeight.Bold) }, modifier = Modifier.padding(end = 4.dp))
+                        }
+                    }
+                    Text("La couverture est cherchée en ligne dès l'ajout.", fontSize = 12.sp, color = Palette.TextMuted)
+                }
+            },
+            confirmButton = { TextButton(onClick = ::confirm, enabled = title.isNotBlank()) { Text("Ajouter") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+        )
+    }
+}
+
+/** Adds the work and returns its id (on the caller's scope). */
+internal suspend fun addWork(db: AkashicDatabase, category: Int, title: String, tier: Int): Int =
+    withContext(Dispatchers.IO) { db.artworkDao().add(newArtwork(category).copy(Title = title, Tier = tier)).toInt() }
+
+/**
+ * « À voir » on the phone, like the PC's tab: films and animated films to watch (they feed « Ce soir » and the
+ * widget). Add a title (Film / Film d'animation, Envie / Absolument; its poster is looked up online at once), change
+ * its priority, give it a poster from the phone, remove it. Same table as the PC (WatchlistItem), synchronised.
+ */
+@Composable
+internal fun WatchlistScreen(db: AkashicDatabase) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var items by remember { mutableStateOf<List<WatchlistItem>>(emptyList()) }
+    var version by remember { mutableStateOf(0) }
+    var title by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(0) }
+    var priority by remember { mutableStateOf(PRIORITY_WANT) }
+    var removing by remember { mutableStateOf<WatchlistItem?>(null) }
+    var coverFor by remember { mutableStateOf<WatchlistItem?>(null) }
+    var looking by remember { mutableStateOf(setOf<Int>()) }
+    LaunchedEffect(version) {
+        items = withContext(Dispatchers.IO) { db.watchlistItemDao().getAll() }
+            .sortedByFrench { it.Title }.sortedByDescending { it.Priority } // as the PC: priority first, then the title
+    }
+    fun add() {
+        val t = title.trim()
+        if (t.isEmpty()) return
+        val cat = category
+        val prio = priority
+        title = ""
+        scope.launch {
+            val id = withContext(Dispatchers.IO) {
+                db.watchlistItemDao().add(WatchlistItem(Title = t, Category = cat, Priority = prio, CoverImagePath = null, AddedAt = nowIso())).toInt()
+            }
+            version++
+            // Its poster, as the PC does on « Ajouter » (best effort; offline: nothing).
+            looking = looking + id
+            val app = context.applicationContext
+            AppScope.launch {
+                val path = CoverSearch.findAndStore(app, t, cat)
+                withContext(Dispatchers.IO) {
+                    val row = db.watchlistItemDao().getAll().firstOrNull { it.Id == id }
+                    if (path != null && row != null && row.CoverImagePath == null) db.watchlistItemDao().update(row.copy(CoverImagePath = path))
+                    else if (path != null) MediaFiles.delete(app, path)
+                }
+                withContext(Dispatchers.Main) { looking = looking - id; version++ }
+            }
+        }
+    }
+    fun update(item: WatchlistItem) = scope.launch { withContext(Dispatchers.IO) { db.watchlistItemDao().update(item) }; version++ }
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val item = coverFor
+        coverFor = null
+        if (uri != null && item != null) scope.launch {
+            val path = withContext(Dispatchers.IO) { runCatching { MediaFiles.import(context, uri, "covers") }.getOrNull() } ?: return@launch
+            withContext(Dispatchers.IO) {
+                db.watchlistItemDao().update(item.copy(CoverImagePath = path))
+                MediaFiles.delete(context, item.CoverImagePath) // only after the row points at the new file
+            }
+            version++
+        }
+    }
+
+    if (isNewLook()) ProvideSectionStyle(CollectionsStyles) {
+        val s = LocalSectionStyle.current
+        val g = s.base.grid
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = s.pageInsetStart, end = s.base.gutter, bottom = g * 3)) {
+            item(key = "add") {
+                Column {
+                    TokenTextField(title, { title = it }, label = "Ajouter à voir", placeholder = "Titre du film", singleLine = true)
+                    Spacer(Modifier.height(g))
+                    Row(horizontalArrangement = Arrangement.spacedBy(g / 2), verticalAlignment = Alignment.CenterVertically) {
+                        PillChip("Film", selected = category == 0, onClick = { category = 0 })
+                        PillChip("Animation", selected = category == 1, onClick = { category = 1 })
+                        Spacer(Modifier.width(g))
+                        PillChip("Envie", selected = priority == PRIORITY_WANT, onClick = { priority = PRIORITY_WANT })
+                        PillChip("Absolument", selected = priority == PRIORITY_NEED, onClick = { priority = PRIORITY_NEED })
+                    }
+                    PillButton("Ajouter", ::add, Modifier.padding(top = g), enabled = title.isNotBlank())
+                    Spacer(Modifier.height(g * 2))
+                    Kicker(if (items.size == 1) "1 titre à voir" else "${items.size} titres à voir", color = s.inkFaint)
+                    Spacer(Modifier.height(g))
+                }
+            }
+            if (items.isEmpty()) item(key = "empty") {
+                Text("Rien à voir pour l'instant : ajoute un titre ci-dessus.", style = s.bodyText(s.inkMuted))
+            }
+            items(items, key = { it.Id }) { w ->
+                Row(Modifier.fillMaxWidth().padding(vertical = g), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(56.dp).aspectRatio(2f / 3f).clip(s.photoShape).background(s.card).clickable { coverFor = w; pickCover.launch("image/*") }, contentAlignment = Alignment.Center) {
+                        WatchCover(w, looking = w.Id in looking, small = true)
+                    }
+                    Spacer(Modifier.width(g * 1.5f))
+                    Column(Modifier.weight(1f)) {
+                        Text(w.Title, style = s.bodyText(s.ink).copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(watchCategoryLabel(w.Category), style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted))
+                    }
+                    PillChip(priorityLabel(w.Priority), selected = w.Priority >= PRIORITY_NEED, onClick = {
+                        update(w.copy(Priority = if (w.Priority >= PRIORITY_NEED) PRIORITY_WANT else PRIORITY_NEED))
+                    })
+                    TapTarget({ removing = w }) { Text("✕", style = s.bodyText(s.inkMuted)) }
+                }
+            }
+        }
+    } else {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
+            item(key = "add") {
+                Column(Modifier.padding(top = 4.dp)) {
+                    OutlinedTextField(title, { title = it }, label = { Text("Ajouter à voir (titre)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(selected = category == 0, onClick = { category = 0 }, label = { Text("Film") }, modifier = Modifier.padding(end = 4.dp))
+                        FilterChip(selected = category == 1, onClick = { category = 1 }, label = { Text("Animation") }, modifier = Modifier.padding(end = 12.dp))
+                        FilterChip(selected = priority == PRIORITY_WANT, onClick = { priority = PRIORITY_WANT }, label = { Text("Envie") }, modifier = Modifier.padding(end = 4.dp))
+                        FilterChip(selected = priority == PRIORITY_NEED, onClick = { priority = PRIORITY_NEED }, label = { Text("Absolument") })
+                    }
+                    Button(onClick = ::add, enabled = title.isNotBlank()) { Text("Ajouter") }
+                    Text(if (items.size == 1) "1 TITRE À VOIR" else "${items.size} TITRES À VOIR", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Palette.TextFaint, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+                }
+            }
+            if (items.isEmpty()) item(key = "empty") { Text("Rien à voir pour l'instant : ajoute un titre ci-dessus.", color = Palette.TextMuted) }
+            items(items, key = { it.Id }) { w ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(52.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(Palette.Surface2).clickable { coverFor = w; pickCover.launch("image/*") }, contentAlignment = Alignment.Center) {
+                        WatchCover(w, looking = w.Id in looking, small = true)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(w.Title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(watchCategoryLabel(w.Category), fontSize = 12.sp, color = Palette.TextMuted)
+                    }
+                    FilterChip(selected = w.Priority >= PRIORITY_NEED, onClick = {
+                        update(w.copy(Priority = if (w.Priority >= PRIORITY_NEED) PRIORITY_WANT else PRIORITY_NEED))
+                    }, label = { Text(priorityLabel(w.Priority)) })
+                    TextButton(onClick = { removing = w }) { Text("✕", color = Palette.TextMuted) }
+                }
+            }
+        }
+    }
+
+    removing?.let { w ->
+        ConfirmDelete("« ${w.Title} » de la liste À voir", onConfirm = {
+            removing = null
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    db.watchlistItemDao().deleteById(w.Id)
+                    MediaFiles.delete(context, w.CoverImagePath) // as the PC: the poster goes with it
+                }
+                version++
+            }
+        }, onDismiss = { removing = null })
+    }
+}
+
+/** The poster of a title to watch, « … » while it is looked up, « + affiche » when there is none (a tap picks one). */
+@Composable
+private fun WatchCover(w: WatchlistItem, looking: Boolean, small: Boolean) {
+    val context = LocalContext.current
+    val newLook = isNewLook()
+    val muted = if (newLook) LocalSectionStyle.current.inkMuted else Palette.TextMuted
+    val here = remember(w.CoverImagePath) { MediaFiles.resolve(context, w.CoverImagePath)?.let { com.akashicrecords.slot.DataFiles.exists(it) } == true }
+    when {
+        here || w.CoverImagePath != null -> LocalImage(w.CoverImagePath, Modifier.fillMaxSize(), maxSide = if (small) 200 else 600)
+        looking -> Text("…", color = muted, fontSize = 12.sp)
+        else -> Text("+ affiche", color = muted, fontSize = 12.sp, textAlign = TextAlign.Center, lineHeight = 14.sp)
+    }
+}
