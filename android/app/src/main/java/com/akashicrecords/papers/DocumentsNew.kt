@@ -67,6 +67,7 @@ internal fun DocumentsScreenNew() {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer); PapersSession.lock() }
     }
+    com.akashicrecords.TintBottomBar(DocumentsStyles)
     ProvideSectionStyle(DocumentsStyles) {
         key(version) {
             val store = PapersSession.store

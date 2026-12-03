@@ -39,6 +39,7 @@ private fun TabbedJournals(
     Column(Modifier.fillMaxSize()) {
         val styles = if (com.akashicrecords.style.isNewLook()) newLookOf(tab) else null
         if (styles != null) {
+            com.akashicrecords.TintBottomBar(styles) // the bottom bar in the open tab's colours
             // New look: the tabs sit on the open tab's own paper, as pills of its tokens (no strip of the app's
             // background between them and the page).
             com.akashicrecords.style.ProvideSectionStyle(styles) { com.akashicrecords.style.StyleTabs(Modules.visibleTabs(disabled, section, tabs), tab) { tab = it; save(it) } }

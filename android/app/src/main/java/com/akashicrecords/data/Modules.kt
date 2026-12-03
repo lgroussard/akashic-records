@@ -41,6 +41,8 @@ object Modules {
             AppModule("Collections.Livre", "Livres"),
             AppModule("Collections.VideoGame", "Jeux vidéo"),
             AppModule("Collections.TvSeries", "Séries"),
+            // The watchlist (WatchlistItem), as the PC's « À voir » tab.
+            AppModule("Collections.Watchlist", "À voir"),
         )),
         AppModule("Organisation", "Organisation", listOf(
             AppModule("Organisation.Projets", "Projets"),

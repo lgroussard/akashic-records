@@ -264,6 +264,33 @@ private fun ReaderFrame(
     val s = LocalSectionStyle.current
     val c = LocalReaderChrome.current
     val g = s.base.grid
+    if (com.akashicrecords.isLandscape()) {
+        // Sideways: one bar at the top (‹ title, passages, status, actions) and the progress line under it, so the
+        // page keeps nearly the whole height instead of a few lines between two bars.
+        Column(Modifier.fillMaxSize().background(c.page)) {
+            if (showBars) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = g * 6).padding(horizontal = g),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(g),
+                ) {
+                    ReaderBarAction("‹", onClick = onBack)
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = TextStyle(fontFamily = s.base.body, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (subtitle != null) Text(subtitle, style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, color = c.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    bottomStart()
+                    Text(status, style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, color = c.muted), maxLines = 1)
+                    actions()
+                }
+                Box(Modifier.fillMaxWidth().height(2.dp).background(c.divider)) {
+                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(s.accentInk))
+                }
+            }
+            Box(Modifier.fillMaxWidth().weight(1f)) { content() }
+        }
+        return
+    }
     Column(Modifier.fillMaxSize().background(c.page)) {
         if (showBars) {
             Row(Modifier.fillMaxWidth().heightIn(min = g * 6.75f).padding(horizontal = g), verticalAlignment = Alignment.CenterVertically) {
@@ -302,7 +329,7 @@ internal fun ReaderBarAction(label: String, onClick: () -> Unit) {
     Text(
         label,
         style = TextStyle(fontFamily = s.base.body, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = c.muted),
-        modifier = Modifier.clip(s.pillShape).clickable(onClick = onClick).padding(horizontal = s.base.grid * 1.5f, vertical = s.base.grid),
+        modifier = Modifier.sizeIn(minWidth = MIN_TOUCH, minHeight = MIN_TOUCH).clip(s.pillShape).clickable(onClick = onClick).wrapContentSize().padding(horizontal = s.base.grid * 1.5f),
     )
 }
 
@@ -314,7 +341,7 @@ internal fun ReaderPassagesChip(count: Int, onClick: () -> Unit) {
         if (count == 0) "Passages" else "Passages · $count",
         style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, fontStyle = FontStyle.Normal, color = s.ink),
         maxLines = 1,
-        modifier = Modifier.clip(RoundedCornerShape(s.base.grid)).background(s.accentSoft).clickable(onClick = onClick)
-            .padding(horizontal = s.base.grid * 1.5f, vertical = s.base.grid * 0.875f),
+        modifier = Modifier.heightIn(min = MIN_TOUCH).clickable(onClick = onClick).wrapContentHeight()
+            .clip(RoundedCornerShape(s.base.grid)).background(s.accentSoft).padding(horizontal = s.base.grid * 1.5f, vertical = s.base.grid * 0.875f),
     )
 }

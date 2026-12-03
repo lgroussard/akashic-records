@@ -58,6 +58,7 @@ internal fun ShoppingListNew(
     onRemoveDone: () -> Unit,
     onClear: () -> Unit,
 ) = ProvideSectionStyle(CoursesStyles) {
+    com.akashicrecords.TintBottomBar(CoursesStyles)
     val s = LocalSectionStyle.current
     val g = s.base.grid
     Column(Modifier.fillMaxSize().background(s.page)) {
@@ -125,7 +126,7 @@ private fun Slate(back: String, onBack: () -> Unit, title: String, subtitle: Str
         Text(
             back,
             style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.deepMuted),
-            modifier = Modifier.clip(s.pillShape).clickable(onClick = onBack).padding(vertical = g / 2, horizontal = 2.dp),
+            modifier = Modifier.heightIn(min = MIN_TOUCH).clip(s.pillShape).clickable(onClick = onBack).wrapContentHeight().padding(horizontal = 2.dp),
         )
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f).padding(end = g * 1.25f)) {
@@ -275,10 +276,7 @@ private fun RoundStepper(value: Int, min: Int, onChange: (Int) -> Unit) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     @Composable
-    fun button(label: String, enabled: Boolean, onClick: () -> Unit) = Box(
-        Modifier.size(g * 4).clip(CircleShape).background(s.chip).clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
+    fun button(label: String, enabled: Boolean, onClick: () -> Unit) = TapTarget(onClick, enabled = enabled, visual = Modifier.size(g * 4).background(s.chip)) {
         Text(label, style = TextStyle(fontFamily = s.base.body, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) s.ink else s.inkFaint))
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -309,6 +307,7 @@ internal fun RecipePickerNew(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (
         return (meals[r.Id] ?: 1) * people / servings.toDouble()
     }
 
+    com.akashicrecords.TintBottomBar(CoursesStyles)
     ProvideSectionStyle(CoursesStyles) {
         val s = LocalSectionStyle.current
         val g = s.base.grid

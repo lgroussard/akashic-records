@@ -51,7 +51,7 @@ private val TIERS = listOf("S", "A", "B", "C", "D")
 // (cover, title, tier, scores, observations); + adds a work. (Same tables as the PC: a PC import replaces them,
 // until the server syncs both ways.)
 @Composable
-fun CollectionGrid(db: AkashicDatabase, category: Int) {
+fun CollectionGrid(db: AkashicDatabase, category: Int, categoryLabel: String = "Collections") {
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf<Int?>(null) }
     var works by remember { mutableStateOf<List<Artwork>>(emptyList()) }
@@ -87,14 +87,18 @@ fun CollectionGrid(db: AkashicDatabase, category: Int) {
                 items(inTier, key = { it.Id }) { w -> CoverTile(w) { open = w.Id } }
             }
         }
+        // The title (and tier) first, in a small dialog; then the fiche of a real work.
+        var adding by remember { mutableStateOf(false) }
+        if (adding) AddWorkDialog(categoryLabel, onDismiss = { adding = false }) { title, tier ->
+            adding = false
+            scope.launch {
+                val id = addWork(db, category, title, tier)
+                fresh = id
+                open = id
+            }
+        }
         FloatingActionButton(
-            onClick = {
-                scope.launch {
-                    val id = withContext(Dispatchers.IO) { db.artworkDao().add(newArtwork(category)).toInt() }
-                    fresh = id
-                    open = id
-                }
-            },
+            onClick = { adding = true },
             containerColor = Palette.Accent,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         ) { Text("+", fontSize = 24.sp) }
@@ -203,13 +207,15 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
             } else MediaFiles.delete(context, path)
         }
     }
-    // A work just added with « + »: once its title is typed (left alone a moment, not the placeholder), its cover is looked
-    // up online, as the desktop does on « Ajouter ». Offline or nothing found: nothing happens.
+    // A work just added: its cover is looked up online at once with the title it was added with (as the desktop does on
+    // « Ajouter »), and again once a changed title is left alone a moment. Offline or nothing found: nothing happens.
+    val firstLookup = remember { booleanArrayOf(true) }
     if (autoCover) LaunchedEffect(w.Title) {
         val title = w.Title.trim()
         if (title.isEmpty() || title == NEW_ARTWORK_TITLE) return@LaunchedEffect
         if (w.CoverImagePath != null && w.CoverImagePath != autoPath) return@LaunchedEffect
-        delay(1500)
+        if (!firstLookup[0]) delay(1500)
+        firstLookup[0] = false
         if (!tried.add(title.lowercase())) return@LaunchedEffect
         val replaceable = autoPath
         val appContext = context.applicationContext
@@ -247,12 +253,17 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
                 Row {
                     TIERS.forEachIndexed { i, name ->
                         val color = Palette.tierColors.getOrElse(i) { Palette.Accent }
+                        // 36 dp to see, 48 dp to touch.
                         Box(
-                            Modifier.padding(end = 6.dp, top = 4.dp).size(36.dp).clip(RoundedCornerShape(8.dp))
-                                .background(if (w.Tier == i) color.copy(alpha = 0.35f) else Palette.Surface3)
-                                .clickable { work = w.copy(Tier = i) },
+                            Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).clickable { work = w.copy(Tier = i) },
                             contentAlignment = Alignment.Center,
-                        ) { Text(name, fontWeight = FontWeight.Bold, color = color) }
+                        ) {
+                            Box(
+                                Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
+                                    .background(if (w.Tier == i) color.copy(alpha = 0.35f) else Palette.Surface3),
+                                contentAlignment = Alignment.Center,
+                            ) { Text(name, fontWeight = FontWeight.Bold, color = color) }
+                        }
                     }
                 }
                 // As the desktop's « Chercher en ligne »: looks the cover up again and replaces the current one.

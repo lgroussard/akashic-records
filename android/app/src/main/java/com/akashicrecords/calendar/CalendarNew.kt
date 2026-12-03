@@ -85,6 +85,7 @@ internal fun CalendarSectionNew(
     var version by remember { mutableStateOf(0) }
     var editing by remember { mutableStateOf<Editing?>(null) }
     var addMenu by remember { mutableStateOf(false) }
+    var remindersPanel by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var links by remember { mutableStateOf<Map<String, List<CalendarEventLink>>>(emptyMap()) }
     var tickets by remember { mutableStateOf<List<Ticket>>(emptyList()) }
@@ -147,7 +148,10 @@ internal fun CalendarSectionNew(
     fun addEvent() {
         // The field lets go of the keyboard: otherwise it takes it back as soon as the sheet closes.
         focus.clearFocus()
-        editing = Editing.Event(null, selected, draft.trim())
+        // « ven 19h30 dîner », « demain 8h », « 12/12 anniversaire Léa »: the day and time it names go in the editor.
+        val typed = QuickAdd.parse(draft)
+        editing = if (typed.understood) Editing.Event(null, typed.date ?: selected, typed.title, typed.hour, typed.minute)
+        else Editing.Event(null, selected, draft.trim())
         draft = ""
     }
 
@@ -168,6 +172,7 @@ internal fun CalendarSectionNew(
                         )
                         // All the tickets, coming up and past.
                         TextAction("Billets", onOpenTickets, size = s.base.chipText)
+                        TextAction("Rappels", { remindersPanel = true }, size = s.base.chipText)
                     }
                     // « Semaine | Mois », always in sight; the arrows move by a week or a month, the text says which.
                     Row(
@@ -257,6 +262,8 @@ internal fun CalendarSectionNew(
             db, e.event, e.day,
             onDone = { editing = null; version++; Reminders.checkNow(context) },
             initialTitle = e.title,
+            initialHour = e.hour,
+            initialMinute = e.minute,
             // A new event closed without saving: what was typed goes back to the add field instead of being lost.
             onCancel = { typed -> editing = null; if (e.event == null && draft.isBlank()) draft = typed.trim() },
         )
@@ -264,6 +271,7 @@ internal fun CalendarSectionNew(
         null -> {}
     }
     viewingTickets?.let { (list, i) -> TicketViewer(db, list, i, onClose = { viewingTickets = null }) }
+    if (remindersPanel) RemindersPanel { remindersPanel = false }
     addingTickets?.let { items -> AttachTicketsSheet(db, items, day = selected) { addingTickets = null } }
 }
 
@@ -288,7 +296,7 @@ private fun AddField(value: String, onValueChange: (String) -> Unit, onDone: () 
                     .padding(horizontal = s.base.grid * 2),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (value.isEmpty()) Text("Écrire un événement…", style = s.bodyText(s.inkMuted), maxLines = 1)
+                if (value.isEmpty()) Text("Écrire un événement… (ven 19h30 dîner)", style = s.bodyText(s.inkMuted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 inner()
             }
         },
@@ -475,16 +483,16 @@ private fun ItemExtras(links: List<CalendarEventLink>, onOpenLink: (CalendarEven
             "↗ " + link.Title.ifBlank { link.Kind },
             style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.accentInk),
             maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = g / 2).clip(s.pillShape).clickable { onOpenLink(link) }
-                .background(s.accentSoft).padding(horizontal = g, vertical = 2.dp),
+            modifier = Modifier.heightIn(min = MIN_TOUCH).clickable { onOpenLink(link) }.wrapContentHeight()
+                .clip(s.pillShape).background(s.accentSoft).padding(horizontal = g, vertical = 2.dp),
         )
     }
     if (ticketCount > 0) {
         Text(
             ticketLabel(ticketCount),
             style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.accentInk),
-            modifier = Modifier.padding(top = g / 2).clip(s.pillShape).clickable(onClick = onOpenTickets)
-                .background(s.accentSoft).padding(horizontal = g, vertical = 2.dp),
+            modifier = Modifier.heightIn(min = MIN_TOUCH).clickable(onClick = onOpenTickets).wrapContentHeight()
+                .clip(s.pillShape).background(s.accentSoft).padding(horizontal = g, vertical = 2.dp),
         )
     }
 }
