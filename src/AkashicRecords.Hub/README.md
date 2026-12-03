@@ -5,7 +5,7 @@ leurs modifications et lui tirent celles des autres. Il tourne sur le mini-PC, e
 
 Il est autonome : aucune référence vers l'app de bureau, rien à installer sur le mini-PC (pas de .NET).
 
-**État** : le serveur est prêt. Les apps PC et téléphone ne lui parlent pas encore (pas 1, 2 et 4 du design).
+**État** : en service sur le mini-PC. Les apps PC et téléphone s'y synchronisent, et on le joint aussi hors de la maison par Tailscale.
 
 ---
 
@@ -102,7 +102,7 @@ Autres commandes (mêmes préfixes que ci-dessus) :
 | `revoke <device_id>` | coupe l'accès d'un appareil (téléphone perdu) |
 | `config` | affiche les réglages réellement pris en compte |
 
-Tant que les apps ne sont pas branchées, on peut vérifier le hub depuis un autre poste :
+Pour vérifier le hub depuis un autre poste :
 `http://<adresse-du-hub>:5199/health` dans un navigateur doit répondre `{"status":"ok",…}`.
 
 ## 4. Réglages
@@ -140,7 +140,7 @@ bin\yt-dlp        la copie de yt-dlp du hub
 logs\hub-AAAA-MM-JJ.log   une ligne par requête (30 jours gardés)
 ```
 
-**Sauvegarde** : tant que le job Drive n'existe pas, copier ce dossier (service arrêté) est la sauvegarde.
+**Sauvegarde** : chaque nuit, `deploy/linux/backup.sh` copie les bases et les fichiers du hub sur le disque externe branché au mini-PC (mise en place, une fois : `sudo bash setup-backup.sh`). Détails : `GUIDE-REPRISE.md` §4.2 ; restauration : §6 (à la racine du dépôt).
 
 ## 5. API
 
@@ -181,10 +181,8 @@ de requêtes. Code de sortie 0 si tout passe.
 
 ## 8. Ce qui manque encore, volontairement
 
-- Brancher l'app PC et l'app téléphone sur le hub.
-- HTTPS : le hub parle HTTP en clair. Sur le réseau de la maison le jeton protège l'accès mais circule en clair ; à régler en même temps que l'accès depuis l'extérieur (tunnel).
-- Accès hors de la maison (tunnel type WireGuard/Tailscale).
-- Purge des tombales et des blobs orphelins, archives vers Drive.
+- HTTPS : le hub parle HTTP en clair. Sur le réseau de la maison le jeton protège l'accès mais circule en clair ; par Tailscale (l'accès hors de la maison, en place), c'est chiffré.
+- Purge des tombales (`RetentionDays` n'est pas appliqué). Les fichiers que plus rien n'utilise, eux, sont déjà effacés après `DeleteAfterDays` jours (`BlobCleaner.cs`).
 - Refus d'un curseur trop ancien (`pull` → « repars du snapshot ») : inutile tant qu'aucune purge n'existe.
 
 ## Écarts par rapport au design
@@ -235,6 +233,7 @@ de voiture, concert, invitations .ics, train annulé, newsletter sans données).
 |---|---|
 | Lire les mails ici, sans rien envoyer ni ajouter | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub mail-test` |
 | Les déposer aussi dans la boite (IMAP, rien n'est envoyé à personne) | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub mail-test deposer` |
+| Les envoyer vraiment, de cette adresse à elle-même (SMTP Infomaniak, mot de passe tapé sur place, jamais gardé) | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub mail-test envoyer <adresse>` |
 
 Attendu : 10 événements, 2 billets. Au passage suivant du hub (10 min au plus) ils apparaissent dans le calendrier de
 tous les appareils ; `mail-state.json` doit montrer `LastProblem: null`. Les événements de test se suppriment ensuite à la
