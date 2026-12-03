@@ -803,7 +803,7 @@ public partial class MainWindow : Window
     }
 
     private System.Windows.Controls.Primitives.ToggleButton[] NavButtons =>
-        new System.Windows.Controls.Primitives.ToggleButton[] { OrganisationNav, JournauxNav, ArtNav, CollectionsNav, ArchivesNav, BudgetNav, CalendarNav };
+        new System.Windows.Controls.Primitives.ToggleButton[] { OrganisationNav, JournauxNav, ArtNav, CollectionsNav, ArchivesNav, BudgetNav, JeuxNav, CalendarNav };
 
     private System.Windows.Controls.Primitives.ToggleButton? NavButtonFor(string section) => section switch
     {
@@ -813,6 +813,7 @@ public partial class MainWindow : Window
         "Collections" => CollectionsNav,
         "Archives" => ArchivesNav,
         "Budget" => BudgetNav,
+        "Jeux" => JeuxNav,
         "Calendrier" => CalendarNav,
         _ => null
     };
@@ -1043,6 +1044,8 @@ public partial class MainWindow : Window
         // The split of Journaux: each of its two buttons shows while one of its own tabs is on.
         JournauxNav.Visibility = _config.IsEnabled("Journaux", "Personal") || _config.IsEnabled("Journaux", "Recipes") || _config.IsEnabled("Journaux", "Notes") ? Visibility.Visible : Visibility.Collapsed;
         ArtNav.Visibility = Views.JournauxView.ArtTabs.Any(t => _config.IsEnabled("Journaux", t)) ? Visibility.Visible : Visibility.Collapsed;
+        // « Jeux »: only in a profile slot, whatever the module switches say (the PC has no other game).
+        JeuxNav.Visibility = AppPaths.InSlot ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnModulesChanged()
@@ -1053,10 +1056,10 @@ public partial class MainWindow : Window
         if (_config.ShowRecipeOfTheWeek) ShowRecipeWidget();
         if (_activeSection is null) return;
 
-        if (!_config.IsEnabled(_activeSection))
+        if (_activeSection != "Jeux" && !_config.IsEnabled(_activeSection))
         {
             // The open section was just switched off: close it, as Escape would.
-            foreach (var button in new[] { OrganisationNav, JournauxNav, ArtNav, CollectionsNav, ArchivesNav, BudgetNav, CalendarNav })
+            foreach (var button in new[] { OrganisationNav, JournauxNav, ArtNav, CollectionsNav, ArchivesNav, BudgetNav, JeuxNav, CalendarNav })
             {
                 button.IsChecked = false;
             }
@@ -1156,7 +1159,7 @@ public partial class MainWindow : Window
     private void NavButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (sender is not ToggleButton clicked || clicked.Tag is not string sectionName) return;
-        foreach (var button in new[] { OrganisationNav, JournauxNav, ArtNav, CollectionsNav, ArchivesNav, BudgetNav, CalendarNav })
+        foreach (var button in new[] { OrganisationNav, JournauxNav, ArtNav, CollectionsNav, ArchivesNav, BudgetNav, JeuxNav, CalendarNav })
         {
             if (button != clicked) button.IsChecked = false;
         }
@@ -1299,7 +1302,7 @@ public partial class MainWindow : Window
     {
         if (e.Key != Key.Escape || _activeSection is null) return;
 
-        foreach (var button in new[] { OrganisationNav, JournauxNav, ArtNav, CollectionsNav, ArchivesNav, BudgetNav, CalendarNav })
+        foreach (var button in new[] { OrganisationNav, JournauxNav, ArtNav, CollectionsNav, ArchivesNav, BudgetNav, JeuxNav, CalendarNav })
         {
             button.IsChecked = false;
         }
@@ -1370,6 +1373,7 @@ public partial class MainWindow : Window
             "Collections" => new CollectionsView(_config),
             "Archives" => new ArchivesView(_config),
             "Budget" => new BudgetView(_config),
+            "Jeux" when AppPaths.InSlot => new LadderView(_config),
             "Calendrier" => new CalendarView(_config, RescheduleCalendarNotifications),
             _ => null
         };
@@ -1407,6 +1411,7 @@ public partial class MainWindow : Window
             "Collections" => CollectionsNav,
             "Archives" => ArchivesNav,
             "Budget" => BudgetNav,
+            "Jeux" => JeuxNav,
             "Calendrier" => CalendarNav,
             _ => null
         };

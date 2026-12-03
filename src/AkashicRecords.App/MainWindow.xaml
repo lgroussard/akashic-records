@@ -80,6 +80,10 @@
                     <ToggleButton x:Name="BudgetNav" Content="Budget"
                                   Style="{StaticResource NavButtonStyle}"
                                   Click="NavButton_OnClick" Tag="Budget"/>
+                    <!-- Profile slot only (ApplyModuleVisibility). -->
+                    <ToggleButton x:Name="JeuxNav" Content="Jeux" Visibility="Collapsed"
+                                  Style="{StaticResource NavButtonStyle}"
+                                  Click="NavButton_OnClick" Tag="Jeux"/>
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal"

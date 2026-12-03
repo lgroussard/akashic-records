@@ -57,6 +57,19 @@ public partial class App : Application
             return;
         }
 
+        // Headless Ladder check: `--ladder-check <outDir> [speed]` (see App.LadderCheck.cs).
+        var ladderIdx = Array.IndexOf(e.Args, "--ladder-check");
+        if (ladderIdx >= 0 && ladderIdx + 1 <= e.Args.Length - 1)
+        {
+            Headless = true;
+            StyleOverride = "Nouveau";
+            ThemeOverride = AppConfig.LightAppTheme;
+            var speed = ladderIdx + 2 < e.Args.Length && double.TryParse(e.Args[ladderIdx + 2], System.Globalization.CultureInfo.InvariantCulture, out var s) ? s : 20;
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            RunLadderCheck(e.Args[ladderIdx + 1], speed);
+            return;
+        }
+
         // Headless sync: `--sync-once <reportPath>` runs one synchronisation with the hub this computer
         // is paired with, writes what happened to the given file and exits. For scripts and checks;
         // like the captures above it runs beside the normal app.

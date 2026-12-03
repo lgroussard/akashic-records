@@ -27,6 +27,7 @@ public static class AkashicCatalog
         ("Poem", "ImagePath"), ("JournalPhoto", "ImagePath"), ("Photo", "ImagePath"), ("CanvasElement", "ImagePath"),
         ("RefImage", "ImagePath"), ("Book", "FilePath"), ("Book", "CoverPath"), ("Ticket", "FilePath"),
         ("MusicTrack", "FilePath"), ("MusicTrack", "CoverImagePath"),
+        ("LadderTool", "IconPath"), ("LadderShot", "ImagePath"),
     ];
 
     /// <summary>Everything the engine synchronises: the tables below, plus the index of their files.</summary>
@@ -129,6 +130,12 @@ public static class AkashicCatalog
 
         // ---- Profile slot only (empty elsewhere): the styles of the Qwen image engine; their files are media\styles\...
         new("Style", "Style") { MatchColumns = ["CreatedAt"] },
+        // Ladder: the game (its economy is one JSON value, State), the stages of its subject, its tools, the pictures of
+        // each round. Files under media\ladder\.
+        new("LadderGame", "LadderGame") { MatchColumns = ["CreatedAt"] },
+        new("LadderStage", "LadderStage") { Refs = R(("GameId", "LadderGame")), RequiredRefs = ["GameId"], MatchColumns = ["GameId", "Position"] },
+        new("LadderTool", "LadderTool") { Refs = R(("GameId", "LadderGame")), RequiredRefs = ["GameId"], MatchColumns = ["GameId", "Tier", "Position"] },
+        new("LadderShot", "LadderShot") { Refs = R(("GameId", "LadderGame")), RequiredRefs = ["GameId"], MatchColumns = ["GameId", "Round", "Stage"] },
 
         // ---- The sync's own notices (conflicts, items kept by edit-beats-delete), so every device lists them (SyncNotices).
         new("SyncNotice", "SyncNotice"),
@@ -153,7 +160,8 @@ public static class AkashicCatalog
         ["Ticket"] = "Billet", ["BudgetCategory"] = "Catégorie de budget", ["BudgetPlan"] = "Budget prévu",
         ["BudgetPlanLine"] = "Ligne de budget", ["BudgetRule"] = "Règle de budget", ["BudgetTransaction"] = "Opération bancaire",
         ["CrosswordGame"] = "Mots croisés", ["ShoppingItem"] = "Article de courses", ["QuickNote"] = "Note rapide",
-        ["Style"] = "Style", ["SyncNotice"] = "Avis de synchro",
+        ["Style"] = "Style", ["LadderGame"] = "Partie", ["LadderStage"] = "Étape", ["LadderTool"] = "Outil", ["LadderShot"] = "Image de partie",
+        ["SyncNotice"] = "Avis de synchro",
     };
 
     /// <summary>The French name of <paramref name="entityType"/>'s items (the type itself if unknown).</summary>
