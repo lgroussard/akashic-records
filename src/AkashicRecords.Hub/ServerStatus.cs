@@ -18,7 +18,13 @@ public static class ServerStatus
 
     public sealed record Disk(string Path, long Total, long Free);
     public sealed record StorageKind(string Kind, long Files, long Bytes);
-    public sealed record Backup(string State, string? At, string? LastOkAt, string? Message, long? Bytes, long? Files, long? DiskTotal, long? DiskFree, long? Seconds);
+    /// <summary>Days: whole days since the last good copy (null: never). Alert: no good copy for more than
+    /// <see cref="BackupAlertAfter"/>, or never one (the apps warn, and notify once a day: BackupAlert in the clients).</summary>
+    public sealed record Backup(string State, string? At, string? LastOkAt, string? Message, long? Bytes, long? Files, long? DiskTotal, long? DiskFree, long? Seconds,
+        int? Days = null, bool Alert = false);
+
+    /// <summary>Beyond this without a good copy, the apps say so loudly (GUIDE-REPRISE.md §7, risk 15).</summary>
+    public static readonly TimeSpan BackupAlertAfter = TimeSpan.FromDays(2);
     public sealed record Device(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub);
     public sealed record Work(int Queued, int Running, int Failed, int Done);
     public sealed record Status(
@@ -29,6 +35,8 @@ public static class ServerStatus
     public static void Map(WebApplication app, HubStore store, DownloadStore downloads, ComputeStore compute, HubOptions options, BlobStore blobs)
     {
         app.MapGet("/server", () => Results.Ok(Build(store, downloads, compute, options)));
+        // Only the last copy to the external disk: cheap (no folder walked), for the apps' once-a-day check.
+        app.MapGet("/server/backup", () => Results.Ok(ReadBackup(options)));
         // The disk folder by folder (DiskIndex.cs): measured apart, as root; the hub only reads it and asks again.
         app.MapGet("/server/disk", (string? path) => Results.Ok(DiskIndex.Browse(options, path, store, compute)));
         app.MapPost("/server/disk/refresh", () => { DiskIndex.RequestRefresh(options); return Results.Ok(DiskIndex.Browse(options, null, store, compute)); });
@@ -78,7 +86,7 @@ public static class ServerStatus
         catch (Exception) { return null; }
     }
 
-    private static Disk? DiskOf(string path)
+    internal static Disk? DiskOf(string path)
     {
         try
         {
@@ -115,7 +123,7 @@ public static class ServerStatus
         }
     }
 
-    private static (long Bytes, long Files) Walk(string dir)
+    internal static (long Bytes, long Files) Walk(string dir)
     {
         if (!Directory.Exists(dir)) return (0, 0);
         long bytes = 0, files = 0;
@@ -133,26 +141,35 @@ public static class ServerStatus
 
     /// <summary>backup.sh writes DataDir/backup-status.json at the end of every run (done, disk absent, failed).
     /// No file: the backup was never set up (or not run since it learnt to write it).</summary>
-    private static Backup ReadBackup(HubOptions options)
+    public static Backup ReadBackup(HubOptions options)
     {
         var file = Path.Combine(options.DataDir, "backup-status.json");
-        if (!File.Exists(file)) return new Backup("unknown", null, null, null, null, null, null, null, null);
+        if (!File.Exists(file)) return new Backup("unknown", null, null, null, null, null, null, null, null, null, true);
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(file));
             var r = doc.RootElement;
-            string? S(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            // backup.sh writes "" for a value it does not have (last_ok_at before the first good copy).
+            string? S(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } t ? t : null;
             long? L(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : null;
             var state = S("state") ?? "unknown";
             var at = S("at");
             var lastOk = S("last_ok_at") ?? (state == "ok" ? at : null);
             // A night missed is worth saying: the timer runs every night, a copy older than ~1.5 day means it did not.
             if (state == "ok" && DateTimeOffset.TryParse(at, out var when) && DateTimeOffset.UtcNow - when > TimeSpan.FromHours(36)) state = "late";
-            return new Backup(state, at, lastOk, S("message"), L("bytes"), L("files"), L("disk_total"), L("disk_free"), L("seconds"));
+            int? days = null;
+            var alert = true;
+            if (DateTimeOffset.TryParse(lastOk, out var good))
+            {
+                var age = DateTimeOffset.UtcNow - good;
+                days = (int)Math.Max(0, Math.Floor(age.TotalDays));
+                alert = age > BackupAlertAfter;
+            }
+            return new Backup(state, at, lastOk, S("message"), L("bytes"), L("files"), L("disk_total"), L("disk_free"), L("seconds"), days, alert);
         }
         catch (Exception e)
         {
-            return new Backup("unknown", null, null, e.Message, null, null, null, null, null);
+            return new Backup("unknown", null, null, e.Message, null, null, null, null, null, null, true);
         }
     }
 }
