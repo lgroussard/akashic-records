@@ -356,6 +356,50 @@ class SyncNoticesTest {
     }
 
     @Test
+    fun usingAPoemVersionBringsBackItsFormatting() {
+        val hub = FakeHub()
+        val tables = AkashicCatalog.tables.filter { it.entityType == "Recueil" || it.entityType == "Poem" } + notice
+        val pc = device()
+        val phone = device()
+        for (d in listOf(pc, phone)) {
+            d.exec("CREATE TABLE Recueil (Id INTEGER PRIMARY KEY AUTOINCREMENT, Title TEXT NOT NULL, CreatedAt TEXT NOT NULL, Summary TEXT NOT NULL DEFAULT '')")
+            d.exec(
+                "CREATE TABLE Poem (Id INTEGER PRIMARY KEY AUTOINCREMENT, RecueilId INTEGER, Title TEXT NOT NULL, Text TEXT NOT NULL DEFAULT '', " +
+                    "CreatedAt TEXT NOT NULL, RichContent TEXT NOT NULL DEFAULT '')",
+            )
+        }
+        fun sync(d: JvmDb, name: String) = SyncEngine(d.db, hub.client(name), tables).run()
+        fun poem(d: JvmDb) = d.strings("SELECT Text || '|' || RichContent FROM Poem").single()
+        pc.exec("INSERT INTO Poem (Title, Text, CreatedAt, RichContent) VALUES ('Vent', 'Le vent', '2026-12-01T10:00:00', '<F>Le vent</F>')")
+        sync(pc, "pc"); sync(phone, "phone")
+        pc.exec("UPDATE Poem SET Text = 'Le vent du PC', RichContent = '<F><Bold>Le vent du PC</Bold></F>'")
+        phone.exec("UPDATE Poem SET Text = 'Le vent du telephone', RichContent = '<F><Italic>Le vent du telephone</Italic></F>'")
+        sync(pc, "pc")
+        val r = sync(phone, "phone")
+        assertEquals(1, SyncNotices.publish(phone.db, "phone", r.revived))
+        sync(phone, "phone")
+        val n = SyncNotices.list(phone.db).single()
+        assertEquals(SyncNotices.GROUP_KIND, n.kind)
+        assertEquals("Text", n.field)
+        val lost = SyncNotices.shown(n.lostValue)
+        val kept = SyncNotices.shown(n.keptValue)
+        assertEquals("the card shows both texts in plain words", setOf("Le vent du PC", "Le vent du telephone"), setOf(lost, kept))
+        assertTrue(SyncNotices.canUse(n) && SyncNotices.use(phone.db, n, "phone"))
+        val lostRich = SyncNotices.unpack(n.lostValue, listOf("Text", "RichContent"))!!["RichContent"]
+        assertEquals("the chosen version comes back whole", "$lost|$lostRich", poem(phone))
+        sync(phone, "phone"); sync(pc, "pc")
+        assertEquals(poem(phone), poem(pc))
+
+        // An older notice (plain text only): as before, the text comes back and the formatting is emptied.
+        val syncId = phone.strings("SELECT sync_id FROM sync_map WHERE entity_type = 'Poem'").single()
+        val old = SyncNotice(99, "conflict", "Poem", syncId, "Vent", "Text", "x", "Ancien texte", "a", "b", "2026-12-01 10:00:00")
+        assertTrue(SyncNotices.canUse(old) && SyncNotices.use(phone.db, old, "phone"))
+        assertEquals("Ancien texte|", poem(phone))
+        assertEquals("texte\n{pas un groupe}", SyncNotices.shown("texte\n{pas un groupe}"))
+        assertEquals(null, SyncNotices.unpack("pas de groupe", listOf("Text", "RichContent")))
+    }
+
+    @Test
     fun theSendingWaitsWhenAskedTo() {
         val hub = FakeHub()
         val pc = device()

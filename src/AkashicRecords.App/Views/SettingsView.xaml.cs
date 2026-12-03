@@ -294,7 +294,7 @@ public partial class SettingsView : Window
                 case "lost":
                     card.Children.Add(Line($"{what}, {field} : écrit sur {sync.NameOf(n.LostDevice)} avant que l'élément soit supprimé sur un autre appareil. " +
                         $"Le texte est gardé ici pour toi ({n.CreatedAt}).", "SetWarn"));
-                    card.Children.Add(Version(n.LostValue));
+                    card.Children.Add(Version(global::AkashicRecords.Sync.SyncNotices.Shown(n.LostValue)));
                     card.Children.Add(Buttons(dismiss));
                     break;
                 default:
@@ -307,10 +307,10 @@ public partial class SettingsView : Window
                     grid.ColumnDefinitions.Add(new ColumnDefinition());
                     var kept = new StackPanel();
                     kept.Children.Add(Line($"Gardée — {(n.KeptDevice.Length == 0 ? "l'autre appareil" : sync.NameOf(n.KeptDevice))}", "SetHelp"));
-                    kept.Children.Add(Version(n.KeptValue));
+                    kept.Children.Add(Version(global::AkashicRecords.Sync.SyncNotices.Shown(n.KeptValue)));
                     var lost = new StackPanel();
                     lost.Children.Add(Line($"Mise de côté — {sync.NameOf(n.LostDevice)}", "SetHelp"));
-                    lost.Children.Add(Version(n.LostValue));
+                    lost.Children.Add(Version(global::AkashicRecords.Sync.SyncNotices.Shown(n.LostValue)));
                     if (global::AkashicRecords.Sync.SyncNotices.CanUse(n))
                         lost.Children.Add(Mini("Utiliser celle-ci", () =>
                         {
@@ -353,7 +353,7 @@ public partial class SettingsView : Window
             card.Children.Add(heading);
             card.Children.Add(new TextBox
             {
-                Text = c.LostValue ?? string.Empty, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
+                Text = global::AkashicRecords.Sync.SyncNotices.Shown(c.LostValue), IsReadOnly = true, TextWrapping = TextWrapping.Wrap, AcceptsReturn = true,
                 MaxHeight = 110, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 4, 0, 4),
                 FontSize = 12, Style = (Style)FindResource("SetField"),
             });

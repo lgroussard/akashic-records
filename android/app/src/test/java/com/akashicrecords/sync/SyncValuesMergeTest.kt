@@ -42,5 +42,19 @@ class SyncValuesMergeTest {
         val none = SyncValues.merge(mapOf("Text" to "court", "RichContent" to "<c/>"), mapOf("Text" to "bien plus long", "RichContent" to "<l/>"), null, groups = groups)
         assertEquals(mapOf("RichContent" to "<l/>", "Text" to "bien plus long"), none.take)
         assertTrue(none.setAside.single().lostIsOurs)
+        // The group is set aside whole, under its first field, so « Utiliser celle-ci » can put it all back.
+        val aside = both.setAside.single()
+        assertEquals("Text", aside.field)
+        assertEquals(mapOf("Text" to "a", "RichContent" to "<theirs/>"), SyncNotices.unpack(aside.lost as String, groups[0]))
+        assertEquals("ours", SyncNotices.shown(aside.kept as String))
+    }
+
+    @Test
+    fun aGroupPackedOnThePcReadsOnThePhone() {
+        // What the desktop's SyncNotices.Pack writes (System.Text.Json, relaxed escaping).
+        val pc = "Le vent\nsouffle\n⁣{\"RichContent\":\"<FlowDocument xmlns=\\\"x\\\">é</FlowDocument>\"}"
+        assertEquals(mapOf("Text" to "Le vent\nsouffle", "RichContent" to "<FlowDocument xmlns=\"x\">é</FlowDocument>"), SyncNotices.unpack(pc, listOf("Text", "RichContent")))
+        assertEquals("Le vent\nsouffle", SyncNotices.shown(pc))
+        assertEquals(mapOf("Text" to "", "RichContent" to null), SyncNotices.unpack(SyncNotices.pack(listOf("Text", "RichContent")) { null }, listOf("Text", "RichContent")))
     }
 }

@@ -9,7 +9,11 @@ namespace AkashicRecords.Sync;
 /// device lists it (the one whose version lost learns it too), and « Lu, effacer » on one clears it everywhere:
 ///  - "conflict": the same field changed on two devices; `KeptValue` is what the item holds, `LostValue` the other version;
 ///  - "lost": a change made on one device went with its parent, deleted on the other one (`LostValue`, no kept value);
-///  - "revived": deleted on one device (`LostDevice`) and edited on another (`KeptDevice`): kept.
+///  - "revived": deleted on one device (`LostDevice`) and edited on another (`KeptDevice`): kept;
+///  - "conflict-group": a conflict on fields that move together (a poem's Text and RichContent). `Field` is the first
+///    of the group and each value holds the whole group of its version (<see cref="SyncNotices.Pack"/>): the plain text
+///    first, so the card (and an older app, which shows it as an ordinary conflict without « Utiliser celle-ci ») reads
+///    it as text, then the other fields after <see cref="SyncNotices.GroupMark"/> as a small JSON object.
 /// Devices are hub device ids (or, in a profile slot, the device labels the slot's store carries).
 /// </summary>
 public sealed record SyncNotice(long Id, string Kind, string EntityType, string EntitySyncId, string Label, string Field,
@@ -44,6 +48,56 @@ public static class SyncNotices
             CreatedAt TEXT NOT NULL DEFAULT ''
         )
         """;
+
+    /// <summary>A conflict on a group of fields (see <see cref="Pack"/>). An older app does not know this kind: it shows
+    /// the card as a conflict without the button, so it never writes the packed value into the item.</summary>
+    public const string GroupKind = "conflict-group";
+
+    /// <summary>Between the plain text of a packed group and the JSON of its other fields: a new line and an invisible
+    /// separator (U+2063), which nobody types.</summary>
+    public const string GroupMark = "\n⁣";
+
+    private static readonly JsonSerializerOptions PackJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>One version of a group of fields as one value: the first field as text, then <see cref="GroupMark"/>
+    /// and the other fields as JSON (« Le vent… », the mark, « {"RichContent":"&lt;FlowDocument…"} »). Same format on the phone.</summary>
+    public static string Pack(IReadOnlyList<string> group, Func<string, object?> valueOf)
+    {
+        var rest = new SortedDictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var f in group.Skip(1)) rest[f] = valueOf(f) is { } v ? Convert.ToString(v, CultureInfo.InvariantCulture) : null;
+        var first = valueOf(group[0]) is { } t ? Convert.ToString(t, CultureInfo.InvariantCulture) : null;
+        return (first ?? "") + GroupMark + JsonSerializer.Serialize(rest, PackJson);
+    }
+
+    /// <summary>A packed group back as its fields (the first one under its name too), or null when the value is plain text.</summary>
+    public static Dictionary<string, string?>? Unpack(string? value, IReadOnlyList<string> group)
+    {
+        if (value is null || group.Count == 0) return null;
+        var at = value.LastIndexOf(GroupMark, StringComparison.Ordinal);
+        if (at < 0) return null;
+        try
+        {
+            var rest = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(value[(at + GroupMark.Length)..]);
+            if (rest is null) return null;
+            var fields = new Dictionary<string, string?>(StringComparer.Ordinal) { [group[0]] = value[..at] };
+            foreach (var (k, v) in rest)
+            {
+                if (v.ValueKind == JsonValueKind.String) fields[k] = v.GetString();
+                else if (v.ValueKind == JsonValueKind.Null) fields[k] = null;
+                else return null;
+            }
+            return fields;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>What a card shows of a value: the plain text of a packed group, the value itself otherwise.</summary>
+    public static string Shown(string? value)
+    {
+        if (value is null) return "";
+        var at = value.LastIndexOf(GroupMark, StringComparison.Ordinal);
+        return at >= 0 && value.AsSpan(at + GroupMark.Length).StartsWith("{") ? value[..at] : value;
+    }
 
     private static SqliteConnection Open(string dbPath) => SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
 
@@ -85,13 +139,15 @@ public static class SyncNotices
             // with a parent deleted elsewhere: no kept value then).
             added += Exec(db, tx, """
                 INSERT INTO SyncNotice(Kind, EntityType, EntitySyncId, Label, Field, KeptValue, LostValue, KeptDevice, LostDevice, CreatedAt)
-                SELECT CASE WHEN kept_value IS NULL AND lost_device = 'cet appareil' THEN 'lost' ELSE 'conflict' END,
+                SELECT CASE WHEN kept_value IS NULL AND lost_device = 'cet appareil' THEN 'lost'
+                            WHEN instr(lost_value, $mark) > 0 AND instr(kept_value, $mark) > 0 THEN 'conflict-group'
+                            ELSE 'conflict' END,
                        entity_type, sync_id, label, field, kept_value, lost_value,
                        CASE WHEN lost_device = 'cet appareil' THEN '' ELSE $own END,
                        CASE WHEN lost_device = 'cet appareil' THEN $own ELSE lost_device END,
                        created_at
                 FROM sync_conflict ORDER BY id
-                """, ("$own", ownDevice));
+                """, ("$own", ownDevice), ("$mark", GroupMark));
             Exec(db, tx, "DELETE FROM sync_conflict");
         }
         foreach (var r in revived)
@@ -134,15 +190,17 @@ public static class SyncNotices
 
     /// <summary>
     /// True when « Utiliser celle-ci » can put the other version back: a conflict on a plain field (not a link to
-    /// another item, whose value means nothing on another device), and for fields that move together (a poem's Text
-    /// and RichContent) only the first one, the others being emptied.
+    /// another item, whose value means nothing on another device). For fields that move together (a poem's Text and
+    /// RichContent) a "conflict-group" notice carries the whole group and puts it all back; an older "conflict" notice
+    /// only has the first field's plain text, which goes back alone (the others emptied), as before.
     /// </summary>
     public static bool CanUse(SyncNotice n)
     {
-        if (n.Kind != "conflict" || n.EntitySyncId.Length == 0 || n.Field.Length == 0) return false;
+        if (n.Kind is not ("conflict" or GroupKind) || n.EntitySyncId.Length == 0 || n.Field.Length == 0) return false;
         if (Def(n.EntityType) is not { } def) return false;
         if (def.Refs.ContainsKey(n.Field) || def.KindRefs.Any(k => k.IdColumn == n.Field || k.KindColumn == n.Field)) return false;
         var group = def.FieldGroups.FirstOrDefault(g => g.Contains(n.Field));
+        if (n.Kind == GroupKind) return group is not null && group[0] == n.Field && Unpack(n.LostValue, group) is not null;
         return group is null || group[0] == n.Field;
     }
 
@@ -175,11 +233,29 @@ public static class SyncNotices
             while (r.Read()) columns.Add(r.GetString(0));
         }
         if (!columns.Contains(n.Field)) return false;
-        var sets = new List<string> { $"\"{n.Field}\" = $v" };
-        // The other fields of its group (formatted text) belonged to the version kept: emptied, the plain text is the truth.
-        foreach (var other in def.FieldGroups.FirstOrDefault(g => g.Contains(n.Field)) ?? [])
-            if (other != n.Field && columns.Contains(other)) sets.Add($"\"{other}\" = ''");
-        if (Exec(db, tx, $"UPDATE \"{def.Table}\" SET {string.Join(", ", sets)} WHERE rowid = $id", ("$v", n.LostValue), ("$id", localId)) == 0) return false;
+        var group = def.FieldGroups.FirstOrDefault(g => g.Contains(n.Field)) ?? [];
+        var sets = new List<string>();
+        var args = new List<(string Name, object? Value)>();
+        if (n.Kind == GroupKind && Unpack(n.LostValue, group) is { } whole)
+        {
+            // The whole version set aside: each field of the group as it was (a poem keeps its bold and italics).
+            foreach (var f in group.Where(columns.Contains))
+            {
+                sets.Add($"\"{f}\" = $v{args.Count}");
+                args.Add(($"$v{args.Count}", whole.TryGetValue(f, out var v) ? v ?? "" : ""));
+            }
+        }
+        else
+        {
+            sets.Add($"\"{n.Field}\" = $v0");
+            args.Add(("$v0", n.LostValue));
+            // An older notice only kept the plain text: the other fields of its group (formatted text) belonged to the
+            // version kept and are emptied, the plain text is the truth.
+            foreach (var other in group)
+                if (other != n.Field && columns.Contains(other)) sets.Add($"\"{other}\" = ''");
+        }
+        args.Add(("$id", localId));
+        if (Exec(db, tx, $"UPDATE \"{def.Table}\" SET {string.Join(", ", sets)} WHERE rowid = $id", [.. args]) == 0) return false;
         Exec(db, tx, "UPDATE SyncNotice SET KeptValue = $k, LostValue = $l, KeptDevice = $kd, LostDevice = $ld WHERE Id = $id",
             ("$k", n.LostValue), ("$l", n.KeptValue), ("$kd", n.LostDevice), ("$ld", n.KeptDevice), ("$id", n.Id));
         tx.Commit();

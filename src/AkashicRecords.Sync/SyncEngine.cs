@@ -917,18 +917,23 @@ public sealed class SyncEngine
             bool theirsWin;
             if (known && !oursChanged) theirsWin = true;           // only they touched the group
             else if (known && !theirsChanged) theirsWin = false;   // only we did
-            else if (known) { theirsWin = false; aside.Add(new SetAsideField(first, local[first], payload[first])); }
+            else if (known) { theirsWin = false; aside.Add(Aside(g, local, payload, false)); }
             else if (IsEmpty(local[first])) theirsWin = true;
             else if (IsEmpty(payload[first])) theirsWin = false;
             else
             {
                 theirsWin = payload[first] is string theirText && local[first] is string ourText && theirText.Length > ourText.Length;
-                aside.Add(theirsWin ? new SetAsideField(first, payload[first], local[first], true) : new SetAsideField(first, local[first], payload[first]));
+                aside.Add(theirsWin ? Aside(g, payload, local, true) : Aside(g, local, payload, false));
             }
             if (theirsWin) foreach (var f in g) take[f] = payload[f];
         }
         KeepEditOutOfBin(local, payload, ancestor, take);
         return (take, aside);
+
+        // A group set aside whole (each side packed, see SyncNotices.Pack), under its first field: « Utiliser
+        // celle-ci » can then put back the poem with its formatting, not only its plain text.
+        static SetAsideField Aside(string[] g, IReadOnlyDictionary<string, object?> kept, IReadOnlyDictionary<string, object?> lost, bool lostIsOurs) =>
+            new(g[0], SyncNotices.Pack(g, f => kept[f]), SyncNotices.Pack(g, f => lost[f]), lostIsOurs);
     }
 
     /// <summary>The column that puts a row in the Akashic bin (« Corbeille Akashic »): the time it was deleted, NULL

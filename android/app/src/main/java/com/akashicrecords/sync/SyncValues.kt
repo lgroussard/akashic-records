@@ -130,11 +130,11 @@ internal object SyncValues {
             val theirsWin = when {
                 known && !oursChanged -> true    // only they touched the group
                 known && !theirsChanged -> false // only we did
-                known -> false.also { aside += SetAside(first, ours, theirs) }
+                known -> false.also { aside += groupAside(g, local, payload, false) }
                 isEmpty(ours) -> true
                 isEmpty(theirs) -> false
                 else -> (theirs is String && ours is String && theirs.length > ours.length).also { win ->
-                    aside += if (win) SetAside(first, theirs, ours, lostIsOurs = true) else SetAside(first, ours, theirs)
+                    aside += if (win) groupAside(g, payload, local, true) else groupAside(g, local, payload, false)
                 }
             }
             if (theirsWin) for (f in g) take[f] = payload[f]
@@ -142,6 +142,11 @@ internal object SyncValues {
         keepEditOutOfBin(local, payload, ancestor, take)
         return Merge(take, aside)
     }
+
+    /** A group set aside whole (each side packed, see [SyncNotices.pack]), under its first field: « Utiliser celle-ci »
+     * can then put back the poem with its formatting, not only its plain text. */
+    private fun groupAside(g: List<String>, kept: Map<String, Any?>, lost: Map<String, Any?>, lostIsOurs: Boolean) =
+        SetAside(g[0], SyncNotices.pack(g) { kept[it] }, SyncNotices.pack(g) { lost[it] }, lostIsOurs)
 
     /** The column that puts a row in the Akashic bin (« Corbeille Akashic »): the time it was deleted, null while it
      * is in use. Same name in the desktop engine (SyncEngine.BinColumn). */
