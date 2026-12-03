@@ -100,7 +100,7 @@ public sealed partial class NotesView : UserControl
         }
         _list.Children.Clear();
         var query = _search.Text.Trim();
-        var shown = query.Length == 0 ? _notes : _notes.Where(n => n.Text.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        var shown = query.Length == 0 ? _notes : _notes.Where(n => TextFold.Contains(n.Text, query)).ToList();
         if (shown.Count == 0)
         {
             _list.Children.Add(new TextBlock

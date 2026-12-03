@@ -1959,9 +1959,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         return recipes.Where(recipe =>
             (_selectedRecipeCategoryFilter is null || string.Equals(recipe.Category, _selectedRecipeCategoryFilter, StringComparison.OrdinalIgnoreCase)) &&
             (search.Length == 0 ||
-             recipe.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-             recipe.Tags.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-             recipe.Ingredients.Contains(search, StringComparison.OrdinalIgnoreCase))).ToList();
+             TextFold.Contains(recipe.Title, search) ||
+             TextFold.Contains(recipe.Tags, search) ||
+             TextFold.Contains(recipe.Ingredients, search))).ToList();
     }
 
     private void RefreshRecipesList()
@@ -2551,9 +2551,9 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
         poems = poems.Where(poem =>
             search.Length == 0 ||
-            poem.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            poem.Tags.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            poem.Text.Contains(search, StringComparison.OrdinalIgnoreCase));
+            TextFold.Contains(poem.Title, search) ||
+            TextFold.Contains(poem.Tags, search) ||
+            TextFold.Contains(poem.Text, search));
         return poems.ToList();
     }
 

@@ -161,7 +161,7 @@ public sealed partial class NotesView
         }
 
         var query = _boardSearch.Text.Trim();
-        var shown = query.Length == 0 ? _notes : _notes.Where(n => n.Text.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        var shown = query.Length == 0 ? _notes : _notes.Where(n => TextFold.Contains(n.Text, query)).ToList();
         if (shown.Count == 0)
         {
             var empty = Text(_notes.Count == 0 ? "Aucune note. Écris une idée dans la barre ci-dessus, puis Entrée." : "Rien ne correspond.", "Rd.Notes.Empty");

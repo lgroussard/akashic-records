@@ -4,7 +4,7 @@ namespace AkashicRecords.Infrastructure.Persistence;
 
 /// <summary>
 /// Cross-section global search (spec §48/§51). Queries every content repository via its GetAll-style
-/// method and filters in memory (case-insensitive Contains) - fine at personal scale, no indexing needed.
+/// method and filters in memory (case- and accent-insensitive Contains, see TextFold) - fine at personal scale, no indexing needed.
 /// Results are ranked title-exact &gt; title-prefix &gt; title-contains &gt; body-contains and capped.
 /// </summary>
 public sealed class GlobalSearchService
@@ -40,7 +40,8 @@ public sealed class GlobalSearchService
 
     public IReadOnlyList<SearchResult> Search(string query, int maxResults = 60)
     {
-        var q = query?.Trim().ToLowerInvariant() ?? string.Empty;
+        // Folded once (lowercase, no accents): "creme" finds "Crème brûlée", "CRÈME" too.
+        var q = TextFold.Fold(query?.Trim());
         if (q.Length == 0) return Array.Empty<SearchResult>();
 
         var scored = new List<(int Rank, SearchResult Result)>();
@@ -160,7 +161,7 @@ public sealed class GlobalSearchService
     // 0 = title exact, 1 = title prefix, 2 = title contains, 3 = a body field contains; null = no match.
     private static int? Rank(string query, string? title, params string?[] body)
     {
-        var t = (title ?? string.Empty).ToLowerInvariant();
+        var t = TextFold.Fold(title);
         if (t.Length > 0)
         {
             if (t == query) return 0;
@@ -169,7 +170,7 @@ public sealed class GlobalSearchService
         }
         foreach (var field in body)
         {
-            if (!string.IsNullOrEmpty(field) && field.ToLowerInvariant().Contains(query, StringComparison.Ordinal))
+            if (!string.IsNullOrEmpty(field) && TextFold.Fold(field).Contains(query, StringComparison.Ordinal))
             {
                 return 3;
             }
@@ -181,13 +182,13 @@ public sealed class GlobalSearchService
     private static string Snippet(string query, string? title, params string?[] body)
     {
         var t = title ?? string.Empty;
-        if (t.Length > 0 && t.ToLowerInvariant().Contains(query, StringComparison.Ordinal))
+        if (t.Length > 0 && TextFold.Fold(t).Contains(query, StringComparison.Ordinal))
         {
             return Clip(t);
         }
         foreach (var field in body)
         {
-            if (!string.IsNullOrEmpty(field) && field.ToLowerInvariant().Contains(query, StringComparison.Ordinal))
+            if (!string.IsNullOrEmpty(field) && TextFold.Fold(field).Contains(query, StringComparison.Ordinal))
             {
                 return Clip(field);
             }
