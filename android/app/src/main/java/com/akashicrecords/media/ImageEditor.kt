@@ -33,6 +33,13 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.akashicrecords.ClassicMaterial
+import com.akashicrecords.style.LocalProvidedSectionStyle
+import com.akashicrecords.style.ProvideSectionStyle
+import com.akashicrecords.style.SectionStyle
+import com.akashicrecords.style.isNewLook
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -113,8 +120,39 @@ fun ImageEditor(
     source: suspend () -> File?,
     onClose: () -> Unit,
     onChanged: (String) -> Unit,
+    // The calling screen's section style: opened from a redesigned screen (Nouveau), the editor takes its paper, ink
+    // and accent; from a classic one (none provided), the classic Palette.
+    look: SectionStyle? = LocalProvidedSectionStyle.current,
+) {
+    val s = look?.takeIf { isNewLook() }
+    if (s != null) ProvideSectionStyle(s) {
+        CompositionLocalProvider(LocalEditorInk provides EditorInk(s.page, s.card, s.chip, s.ink, s.inkMuted, s.inkFaint, s.accentInk)) {
+            ImageEditorBody(table, id, currentPath, source, onClose, onChanged)
+        }
+    } else ClassicMaterial { ImageEditorBody(table, id, currentPath, source, onClose, onChanged) }
+}
+
+/** The editor's colours: the classic [Palette], or the calling section's tokens in the Nouveau style. */
+private data class EditorInk(
+    val page: Color, val panel: Color, val track: Color,
+    val text: Color, val muted: Color, val faint: Color, val accent: Color,
+)
+
+private val LocalEditorInk = staticCompositionLocalOf {
+    EditorInk(Palette.AppBg, Palette.Surface1, Palette.Surface3, Palette.Text, Palette.TextMuted, Palette.TextFaint, Palette.Accent)
+}
+
+@Composable
+private fun ImageEditorBody(
+    table: String,
+    id: Int,
+    currentPath: String,
+    source: suspend () -> File?,
+    onClose: () -> Unit,
+    onChanged: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val ink = LocalEditorInk.current
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<File?>(null) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
@@ -339,14 +377,14 @@ fun ImageEditor(
     )
 
     Dialog(onDismissRequest = { if (!busy) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Palette.AppBg)) {
+        Column(Modifier.fillMaxSize().background(ink.page)) {
             // Top bar: leave, what is going on, save.
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(enabled = !busy, onClick = onClose) { Text("Annuler") }
                 Text(
                     message ?: "Modifier l'image",
                     fontSize = 13.sp,
-                    color = Palette.TextMuted,
+                    color = ink.muted,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -359,7 +397,7 @@ fun ImageEditor(
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
                 val img = shown
                 if (img == null) {
-                    if (message == "Chargement…") CircularProgressIndicator(color = Palette.Accent)
+                    if (message == "Chargement…") CircularProgressIndicator(color = ink.accent)
                     return@BoxWithConstraints
                 }
                 val boxW = constraints.maxWidth.toFloat()
@@ -508,10 +546,10 @@ fun ImageEditor(
                         drawRect(shade, Offset(ox, t), Size(l - ox, b - t))
                         drawRect(shade, Offset(r, t), Size(ox + dw - r, b - t))
                         if (cropping) {
-                            drawRect(Palette.Accent, Offset(l, t), Size(r - l, b - t), style = Stroke(line))
+                            drawRect(ink.accent, Offset(l, t), Size(r - l, b - t), style = Stroke(line))
                             for (p in listOf(Offset(l, t), Offset(r, t), Offset(r, b), Offset(l, b))) {
-                                drawCircle(Palette.Accent, handle, p)
-                                drawCircle(Palette.AppBg, handle - line, p)
+                                drawCircle(ink.accent, handle, p)
+                                drawCircle(ink.page, handle - line, p)
                             }
                         }
                     }
@@ -519,28 +557,28 @@ fun ImageEditor(
             }
 
             // Bottom bars: turning and cropping, then the two sliders; or, in « IA » mode, the AI request.
-            if (aiMode) Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            if (aiMode) Column(Modifier.fillMaxWidth().background(ink.panel).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 if (painting) {
                     // Painting: only the brush, so the picture gets the screen (two fingers zoom in on it).
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { brushing = 0 }) { Text("✓ Terminé", color = Palette.Accent) }
+                        TextButton(onClick = { brushing = 0 }) { Text("✓ Terminé", color = ink.accent) }
                         TextButton(enabled = strokes.any { it.hide == (brushing == 2) }, onClick = { strokes.removeAt(strokes.indexOfLast { it.hide == (brushing == 2) }) }) { Text("Annuler le trait") }
                         if (brushing == 1) TextButton(enabled = strokes.any { !it.hide }, onClick = { strokes.removeAll { !it.hide } }) { Text("Effacer la zone") }
                         else TextButton(enabled = strokes.any { it.hide }, onClick = { strokes.removeAll { it.hide } }) { Text("Tout montrer") }
                         TextButton(enabled = zoom > 1f, onClick = { wholeView() }) { Text("Image entière") }
                     }
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Pinceau", fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.width(72.dp))
+                        Text("Pinceau", fontSize = 13.sp, color = ink.muted, modifier = Modifier.width(72.dp))
                         Slider(
                             value = brush, onValueChange = { brush = it }, valueRange = 0.01f..0.2f,
-                            colors = SliderDefaults.colors(thumbColor = Palette.Accent, activeTrackColor = Palette.Accent, inactiveTrackColor = Palette.Surface3),
+                            colors = SliderDefaults.colors(thumbColor = ink.accent, activeTrackColor = ink.accent, inactiveTrackColor = ink.track),
                             modifier = Modifier.weight(1f),
                         )
                     }
                     Text(
                         if (brushing == 2) "Noircis ce que l'IA ne doit pas voir. Deux doigts pour zoomer et te déplacer."
                         else "Peins la zone à changer. Deux doigts pour zoomer et te déplacer.",
-                        fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        fontSize = 12.sp, color = ink.muted, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 } else {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -556,7 +594,7 @@ fun ImageEditor(
                 }
                 if (strokes.any { it.hide }) Text(
                     "Les parties noircies sont cachées à l'IA : elle ne voit que le reste, et elles reviennent telles quelles.",
-                    fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 8.dp),
+                    fontSize = 12.sp, color = ink.muted, modifier = Modifier.padding(horizontal = 8.dp),
                 )
                 OutlinedTextField(
                     prompt, { prompt = it }, enabled = !busy, minLines = 2, maxLines = 3,
@@ -571,9 +609,9 @@ fun ImageEditor(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         for (s in calledStyles) Text(
-                            "✓ ${s.Name}", fontSize = 13.sp, color = Palette.Accent,
+                            "✓ ${s.Name}", fontSize = 13.sp, color = ink.accent,
                             modifier = Modifier.padding(end = 6.dp)
-                                .background(Palette.Accent.copy(alpha = 0.12f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                .background(ink.accent.copy(alpha = 0.12f), androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                         )
                     }
@@ -586,32 +624,32 @@ fun ImageEditor(
                 // How many versions (kept one in the computing screen), and which engine.
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     // In a profile slot the PC does one version, put in place by itself: no choosing.
-                    if (!ProfileSlot.active) Text("Essais", fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.padding(start = 8.dp))
+                    if (!ProfileSlot.active) Text("Essais", fontSize = 13.sp, color = ink.muted, modifier = Modifier.padding(start = 8.dp))
                     if (!ProfileSlot.active) for (n in listOf(1, 2, 4)) TextButton(enabled = !busy, onClick = { tries = n }) {
-                        Text(if (tries == n) "✓$n" else "$n", color = if (tries == n) Palette.Accent else Palette.Text)
+                        Text(if (tries == n) "✓$n" else "$n", color = if (tries == n) ink.accent else ink.text)
                     }
                     // A tap goes to the next engine: FLUX Kontext → RealVisXL → Qwen Image 2.1.
                     TextButton(enabled = !busy, onClick = { engine = when (engine) { "kontext" -> "sdxl"; "sdxl" -> "qwen"; else -> "kontext" } }) {
                         Text(when (engine) { "sdxl" -> "Moteur : RealVisXL (zone)"; "qwen" -> "Moteur : Qwen Image 2.1"; else -> "Moteur : FLUX Kontext" })
                     }
                     TextButton(enabled = !busy, onClick = { keepColors = !keepColors }) {
-                        Text(if (keepColors) "Couleurs : celles de l'IA" else "Couleurs : corrigées", color = if (keepColors) Palette.Accent else Palette.Text)
+                        Text(if (keepColors) "Couleurs : celles de l'IA" else "Couleurs : corrigées", color = if (keepColors) ink.accent else ink.text)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(eraseFirst, { eraseFirst = it }, enabled = !busy, colors = CheckboxDefaults.colors(checkedColor = Palette.Accent))
-                    Text("Effacer d'abord la zone", fontSize = 13.sp, color = Palette.Text, modifier = Modifier.weight(1f))
+                    Checkbox(eraseFirst, { eraseFirst = it }, enabled = !busy, colors = CheckboxDefaults.colors(checkedColor = ink.accent))
+                    Text("Effacer d'abord la zone", fontSize = 13.sp, color = ink.text, modifier = Modifier.weight(1f))
                     TextButton(enabled = !busy && shown != null, onClick = { sendToAi("edit") }) { Text("Envoyer à l'IA") }
                 }
                 }
-            } else Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 8.dp, vertical = 4.dp)) {
+            } else Column(Modifier.fillMaxWidth().background(ink.panel).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     if (aiAvailable) TextButton(enabled = shown != null && !busy, onClick = { aiMode = true; cropping = false }) { Text("IA") }
                     // A turn drops the AI zone: it is painted on the stored picture's orientation.
                     TextButton(enabled = shown != null && !busy, onClick = { crop = crop.turnedLeft(); turns = (turns + 3) % 4; strokes.clear(); wholeView() }) { Text("⟲", fontSize = 20.sp) }
                     TextButton(enabled = shown != null && !busy, onClick = { crop = crop.turnedRight(); turns = (turns + 1) % 4; strokes.clear(); wholeView() }) { Text("⟳", fontSize = 20.sp) }
                     TextButton(enabled = shown != null && !busy, onClick = { cropping = !cropping; wholeView() }) {
-                        Text(if (cropping) "✓ Recadrer" else "Recadrer", color = if (cropping) Palette.Accent else Palette.Text)
+                        Text(if (cropping) "✓ Recadrer" else "Recadrer", color = if (cropping) ink.accent else ink.text)
                     }
                     TextButton(enabled = !crop.full && !busy, onClick = { crop = FULL }) { Text("Sans recadrage") }
                     TextButton(enabled = !busy, onClick = {
@@ -621,20 +659,20 @@ fun ImageEditor(
                 AdjustRow("Contraste", contrast, enabled = shown != null && !busy) { contrast = it }
                 AdjustRow("Saturation", saturation, enabled = shown != null && !busy) { saturation = it }
                 if (edited) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Image déjà modifiée", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    Text("Image déjà modifiée", fontSize = 12.sp, color = ink.faint, modifier = Modifier.weight(1f).padding(start = 8.dp))
                     if (ImageEdits.hasPreviousStep(currentPath)) TextButton(enabled = !busy, onClick = { undo() }) { Text("Étape précédente") }
                     TextButton(enabled = !busy, onClick = { revert() }) { Text("Revenir à l'original") }
                     TextButton(enabled = !busy, onClick = { confirmFinal = true }) { Text("Rendre définitif") }
                 }
                 if (ProfileSlot.active) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Couleurs abîmées par l'IA ?", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.padding(start = 8.dp))
+                    Text("Couleurs abîmées par l'IA ?", fontSize = 12.sp, color = ink.faint, modifier = Modifier.padding(start = 8.dp))
                     if (edited) TextButton(enabled = !busy, onClick = { fixColors() }) { Text("Rattraper les couleurs") }
                     TextButton(enabled = !busy, onClick = { choosingOriginal = true }) { Text("Avec mon original…") }
                 }
                 if (versions.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${versions.size} versions gardées", fontSize = 12.sp, color = Palette.TextFaint, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    Text("${versions.size} versions gardées", fontSize = 12.sp, color = ink.faint, modifier = Modifier.weight(1f).padding(start = 8.dp))
                     TextButton(enabled = !busy, onClick = { showVersions = !showVersions }) {
-                        Text(if (showVersions) "✓ Versions" else "Versions", color = if (showVersions) Palette.Accent else Palette.Text)
+                        Text(if (showVersions) "✓ Versions" else "Versions", color = if (showVersions) ink.accent else ink.text)
                     }
                 }
                 if (showVersions && versions.size > 1) VersionStrip(versions, enabled = !busy) { useVersion(it.path) }
@@ -656,18 +694,19 @@ fun ConfirmMakeFinal(onConfirm: () -> Unit, onDismiss: () -> Unit) {
 
 @Composable
 private fun AdjustRow(label: String, value: Float, enabled: Boolean, onChange: (Float) -> Unit) {
+    val ink = LocalEditorInk.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.width(84.dp))
+        Text(label, fontSize = 13.sp, color = ink.muted, modifier = Modifier.width(84.dp))
         Slider(
             value = value,
             onValueChange = { onChange(if (abs(it) < 2f) 0f else it) }, // a little stickiness at 0 (unchanged)
             valueRange = -100f..100f,
             enabled = enabled,
-            colors = SliderDefaults.colors(thumbColor = Palette.Accent, activeTrackColor = Palette.Accent, inactiveTrackColor = Palette.Surface3),
+            colors = SliderDefaults.colors(thumbColor = ink.accent, activeTrackColor = ink.accent, inactiveTrackColor = ink.track),
             modifier = Modifier.weight(1f),
         )
         Box(Modifier.width(44.dp), contentAlignment = Alignment.CenterEnd) {
-            Text(value.roundToInt().let { if (it > 0) "+$it" else "$it" }, fontSize = 12.sp, color = Palette.Text)
+            Text(value.roundToInt().let { if (it > 0) "+$it" else "$it" }, fontSize = 12.sp, color = ink.text)
         }
     }
 }

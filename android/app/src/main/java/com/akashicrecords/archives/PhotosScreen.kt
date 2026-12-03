@@ -299,6 +299,8 @@ internal fun Viewer(
             source = { HubPhotos.original(context, p, state.hashes[HubPhotos.key(p)]) },
             onClose = { editing = null },
             onChanged = { path -> replacePath(p.Id, path) },
+            // The viewer is shared by both looks and opens outside the Photos style: its tokens are handed over here.
+            look = com.akashicrecords.style.rememberSectionStyle(com.akashicrecords.style.PhotosStyles),
         )
     }
 

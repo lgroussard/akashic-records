@@ -24,7 +24,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.TextUnit
 import com.akashicrecords.Palette
+import com.akashicrecords.style.LocalProvidedSectionStyle
+import com.akashicrecords.style.isNewLook
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.ConfigStore
 import com.akashicrecords.music.RemoteImage
@@ -39,6 +44,25 @@ import kotlinx.coroutines.withContext
 // sources on/off, adds or removes catalogues, browses them, and takes a direct link to an .epub.
 @Composable
 fun FindBooks(db: AkashicDatabase, config: ConfigStore, onOpen: (Int) -> Unit) {
+    // Opened from the redesigned Lecture (Nouveau), the finder takes its paper, ink and accent; else the classic look.
+    val s = LocalProvidedSectionStyle.current?.takeIf { isNewLook() }
+    if (s == null) { FindBooksBody(db, config, onOpen); return }
+    CompositionLocalProvider(
+        LocalContentColor provides s.ink,
+        LocalFindInk provides FindInk(muted = s.inkMuted, faint = s.inkFaint, small = s.base.smallSize, tiny = s.base.smallSize),
+    ) {
+        Box(Modifier.fillMaxSize().background(s.page)) { FindBooksBody(db, config, onOpen) }
+    }
+}
+
+/** The finder's secondary text: the classic [Palette] and sizes, or the Lecture tokens (12 sp at least) in Nouveau. */
+private data class FindInk(val muted: Color, val faint: Color, val small: TextUnit, val tiny: TextUnit)
+
+private val LocalFindInk = staticCompositionLocalOf { FindInk(Palette.TextMuted, Palette.TextFaint, 11.sp, 10.sp) }
+
+@Composable
+private fun FindBooksBody(db: AkashicDatabase, config: ConfigStore, onOpen: (Int) -> Unit) {
+    val ink = LocalFindInk.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -118,12 +142,12 @@ fun FindBooks(db: AkashicDatabase, config: ConfigStore, onOpen: (Int) -> Unit) {
                 Text(b.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOfNotNull(b.author.takeIf { it.isNotBlank() }, b.language?.uppercase(), b.source).joinToString(" · "),
-                    fontSize = 11.sp, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = ink.small, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             when {
                 added[key] != null -> TextButton(onClick = { onOpen(added.getValue(key)) }) { Text("Lire") }
-                key in downloading -> Text("…", modifier = Modifier.padding(12.dp), color = Palette.TextMuted)
+                key in downloading -> Text("…", modifier = Modifier.padding(12.dp), color = ink.muted)
                 else -> TextButton(onClick = { download(b) }) { Text("⤓", fontSize = 18.sp) }
             }
         }
@@ -145,11 +169,11 @@ fun FindBooks(db: AkashicDatabase, config: ConfigStore, onOpen: (Int) -> Unit) {
                 TextButton(onClick = { browsing = if (stack.size > 1) catalog to stack.dropLast(1) else null }) { Text("←") }
                 Text(page?.title?.ifBlank { null } ?: catalog.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            message?.let { Text(it, fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 12.dp)) }
+            message?.let { Text(it, fontSize = 12.sp, color = ink.muted, modifier = Modifier.padding(horizontal = 12.dp)) }
             val p = page
             when {
-                failed -> Text("Ce catalogue ne répond pas (adresse, réseau ou connexion requise).", color = Palette.TextMuted, modifier = Modifier.padding(12.dp))
-                p == null -> Text("Chargement…", color = Palette.TextMuted, modifier = Modifier.padding(12.dp))
+                failed -> Text("Ce catalogue ne répond pas (adresse, réseau ou connexion requise).", color = ink.muted, modifier = Modifier.padding(12.dp))
+                p == null -> Text("Chargement…", color = ink.muted, modifier = Modifier.padding(12.dp))
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(p.sections) { (title, url) ->
                         Text(
@@ -159,7 +183,7 @@ fun FindBooks(db: AkashicDatabase, config: ConfigStore, onOpen: (Int) -> Unit) {
                     }
                     items(p.books, key = { keyOf(it) }) { BookRow(it) }
                     p.next?.let { next -> item { TextButton(onClick = { browsing = catalog to (stack + next) }, modifier = Modifier.padding(8.dp)) { Text("Page suivante ›") } } }
-                    if (p.sections.isEmpty() && p.books.isEmpty()) item { Text("Page vide.", color = Palette.TextMuted, modifier = Modifier.padding(12.dp)) }
+                    if (p.sections.isEmpty() && p.books.isEmpty()) item { Text("Page vide.", color = ink.muted, modifier = Modifier.padding(12.dp)) }
                 }
             }
         }
@@ -184,7 +208,7 @@ fun FindBooks(db: AkashicDatabase, config: ConfigStore, onOpen: (Int) -> Unit) {
             listOf(SearchMode.ALL to "Tout", SearchMode.TITLE to "Titre", SearchMode.AUTHOR to "Auteur").forEach { (m, label) ->
                 FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(label) }, modifier = Modifier.padding(end = 6.dp))
             }
-            Text("·", color = Palette.TextFaint, modifier = Modifier.padding(horizontal = 4.dp))
+            Text("·", color = ink.faint, modifier = Modifier.padding(horizontal = 4.dp))
             listOf(null to "Toutes langues", "fr" to "Français", "en" to "English").forEach { (l, label) ->
                 FilterChip(selected = language == l, onClick = { language = l }, label = { Text(label) }, modifier = Modifier.padding(end = 6.dp))
             }
@@ -199,12 +223,12 @@ fun FindBooks(db: AkashicDatabase, config: ConfigStore, onOpen: (Int) -> Unit) {
                 )
             }
         }
-        message?.let { Text(it, fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
+        message?.let { Text(it, fontSize = 12.sp, color = ink.muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) }
         if (query.trim().length < 3) {
             Text(
                 "Cherche un titre ou un auteur dans les bibliothèques libres (Project Gutenberg, Wikisource, Internet Archive) " +
                     "et dans tes propres catalogues (« Sources »). ⤓ ajoute le livre à ta bibliothèque.",
-                color = Palette.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(12.dp),
+                color = ink.muted, fontSize = 13.sp, modifier = Modifier.padding(12.dp),
             )
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
@@ -212,7 +236,7 @@ fun FindBooks(db: AkashicDatabase, config: ConfigStore, onOpen: (Int) -> Unit) {
                 item(key = "h|$source") {
                     Text(
                         source.uppercase() + when { books == null -> "  · recherche…"; books.isEmpty() -> "  · rien"; else -> "" },
-                        fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Palette.TextFaint,
+                        fontSize = ink.small, fontWeight = FontWeight.Bold, color = ink.faint,
                         modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 2.dp),
                     )
                 }
@@ -230,7 +254,7 @@ fun FindBooks(db: AkashicDatabase, config: ConfigStore, onOpen: (Int) -> Unit) {
                     "Rien trouvé dans ces sources. Gutenberg et Wikisource n'ont que le domaine public (en France, les " +
                         "auteurs morts depuis plus de 70 ans) ; Internet Archive a aussi des dépôts plus récents, mais pas " +
                         "tout. Un livre acheté en epub (souvent sans DRM) s'importe avec « + » dans Ma bibliothèque.",
-                    color = Palette.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(12.dp),
+                    color = ink.muted, fontSize = 13.sp, modifier = Modifier.padding(12.dp),
                 )
             }
             item { Spacer(Modifier.height(24.dp)) }
@@ -260,6 +284,7 @@ private fun SourcesDialog(
     onDirectLink: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val ink = LocalFindInk.current
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var link by remember { mutableStateOf("") }
@@ -270,22 +295,22 @@ private fun SourcesDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "Intégrées : Project Gutenberg, Wikisource (français) et Internet Archive — des livres libres de droits.",
-                    fontSize = 12.sp, color = Palette.TextMuted,
+                    fontSize = 12.sp, color = ink.muted,
                 )
                 Text("Mes catalogues (OPDS)", fontSize = 15.sp, modifier = Modifier.padding(top = 12.dp))
                 Text(
                     "L'adresse d'un catalogue OPDS : serveur Calibre, bibliothèque, éditeur, compte d'abonnement… " +
                         "La recherche les inclut s'ils en proposent une ; « Parcourir » les ouvre rubrique par rubrique.",
-                    fontSize = 11.sp, color = Palette.TextFaint,
+                    fontSize = ink.small, color = ink.faint,
                 )
                 catalogs.forEach { c ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(c.name)
-                            Text(c.url, fontSize = 10.sp, color = Palette.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(c.url, fontSize = ink.tiny, color = ink.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         TextButton(onClick = { onBrowse(c) }) { Text("Parcourir") }
-                        TextButton(onClick = { onCatalogs(catalogs - c) }) { Text("✕", color = Palette.TextMuted) }
+                        TextButton(onClick = { onCatalogs(catalogs - c) }) { Text("✕", color = ink.muted) }
                     }
                 }
                 OutlinedTextField(name, { name = it }, label = { Text("Nom") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -301,7 +326,7 @@ private fun SourcesDialog(
                 ) { Text("Ajouter le catalogue") }
 
                 Text("Lien direct", fontSize = 15.sp, modifier = Modifier.padding(top = 12.dp))
-                Text("L'adresse d'un fichier .epub : il est téléchargé dans ta bibliothèque.", fontSize = 11.sp, color = Palette.TextFaint)
+                Text("L'adresse d'un fichier .epub : il est téléchargé dans ta bibliothèque.", fontSize = ink.small, color = ink.faint)
                 OutlinedTextField(link, { link = it }, label = { Text("https://…/livre.epub") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 TextButton(onClick = { onDirectLink(link.trim()) }, enabled = link.trim().startsWith("http")) { Text("Télécharger") }
             }
