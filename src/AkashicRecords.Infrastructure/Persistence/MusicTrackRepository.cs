@@ -128,7 +128,34 @@ public sealed class MusicTrackRepository
         return (long)command.ExecuteScalar()! > 0;
     }
 
-    // Cascade isn't enforced at the DB level in this app, so clean up the join rows manually.
+    // A file moved or renamed under music/: the row (its id, sync id, moods, playlists, observations, typed title
+    // and artist, cover, duration) follows the file instead of being replaced by a new one.
+    public void UpdatePath(int id, string filePath, string album)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE MusicTrack SET FilePath = $filePath, Album = $album WHERE Id = $id;";
+        command.Parameters.AddWithValue("$filePath", filePath);
+        command.Parameters.AddWithValue("$album", album);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    // Size in bytes of the file this device held at that path, as the file sync recorded it when it hashed or
+    // fetched it. Null when the database is not synchronised, or the file was never on this device.
+    public long? KnownLocalFileSize(string filePath)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sync_file_local';";
+        if ((long)command.ExecuteScalar()! == 0) return null;
+        command.CommandText = "SELECT size FROM sync_file_local WHERE path = $path;";
+        command.Parameters.AddWithValue("$path", filePath.Replace('\\', '/'));
+        return command.ExecuteScalar() is long size ? size : null;
+    }
+
+    // Cascade isn't enforced at the DB level in this app, so clean up the join rows (and the track's observations,
+    // which would otherwise stay behind pointing at nothing) manually.
     public void Delete(int id)
     {
         using var connection = _connectionFactory.CreateOpenConnection();
@@ -137,6 +164,9 @@ public sealed class MusicTrackRepository
             """
             DELETE FROM TrackMood WHERE TrackId = $id;
             DELETE FROM PlaylistTrack WHERE TrackId = $id;
+            DELETE FROM Reference WHERE ObservationId IN
+                (SELECT Id FROM Observation WHERE OwnerKind = 'MusicTrack' AND OwnerId = $id);
+            DELETE FROM Observation WHERE OwnerKind = 'MusicTrack' AND OwnerId = $id;
             DELETE FROM MusicTrack WHERE Id = $id;
             """;
         command.Parameters.AddWithValue("$id", id);
