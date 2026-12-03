@@ -146,9 +146,9 @@ private data class EditorInk(
     val text: Color, val muted: Color, val faint: Color, val accent: Color,
 )
 
-private val LocalEditorInk = staticCompositionLocalOf {
-    EditorInk(Palette.AppBg, Palette.Surface1, Palette.Surface3, Palette.Text, Palette.TextMuted, Palette.TextFaint, Palette.Accent)
-}
+private val ClassicInk = EditorInk(Palette.AppBg, Palette.Surface1, Palette.Surface3, Palette.Text, Palette.TextMuted, Palette.TextFaint, Palette.Accent)
+
+private val LocalEditorInk = staticCompositionLocalOf { ClassicInk }
 
 @Composable
 private fun ImageEditorBody(
@@ -732,7 +732,12 @@ private fun ImageEditorBody(
                     )
                     // An Archives photo: a tap selects (the bordered one, the current one at first); the actions under the strip act on it.
                     val chosen = versions.firstOrNull { it.path == selectedVersion } ?: versions.firstOrNull { it.current }
-                    VersionStrip(versions, enabled = !busy, allowCurrent = canKeepApart, selected = if (canKeepApart) chosen?.path else null) { v ->
+                    VersionStrip(
+                        versions, enabled = !busy, allowCurrent = canKeepApart, selected = if (canKeepApart) chosen?.path else null,
+                        // Classique keeps the strip's own Palette colours; Nouveau takes the section's ink.
+                        colors = if (ink == ClassicInk) VersionStripColors()
+                        else VersionStripColors(accent = ink.accent, tile = ink.track, muted = ink.muted, faint = ink.faint),
+                    ) { v ->
                         if (canKeepApart) selectedVersion = v.path else useVersion(v.path)
                     }
                     if (canKeepApart) Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {

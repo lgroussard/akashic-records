@@ -65,8 +65,9 @@ internal data class AlbumChoice(val id: Int?, val name: String)
 
 /**
  * Choosing an album, as the PC's AlbumPickerWindow: « Sans album », each album, or « Nouvel album… » (named here,
- * created on confirm, or the existing one of that name). [current] is selected at first. Same look in both styles
- * (a plain dialog, like the other confirmations).
+ * created on confirm, or the existing one of that name). [current] is selected at first. A plain dialog, like the
+ * other confirmations: inside a [com.akashicrecords.style.ProvideSectionStyle] (Nouveau) it takes the section's
+ * Material scheme and ink, otherwise the classic one.
  */
 @Composable
 internal fun AlbumPickerDialog(
@@ -88,6 +89,7 @@ internal fun AlbumPickerDialog(
     var newName by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val muted = com.akashicrecords.style.LocalProvidedSectionStyle.current?.inkMuted ?: Palette.TextMuted
 
     @Composable
     fun AlbumRow(label: String, value: Int?) {
@@ -105,7 +107,7 @@ internal fun AlbumPickerDialog(
         title = { Text(title) },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                question?.let { Text(it, fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.padding(bottom = 8.dp)) }
+                question?.let { Text(it, fontSize = 13.sp, color = muted, modifier = Modifier.padding(bottom = 8.dp)) }
                 AlbumRow("Sans album", null)
                 albums.forEach { AlbumRow(it.Name, it.Id) }
                 AlbumRow("Nouvel album…", NEW)
@@ -114,7 +116,7 @@ internal fun AlbumPickerDialog(
                     label = { Text("Nom du nouvel album") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(start = 8.dp, top = 4.dp),
                 )
-                error?.let { Text(it, fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(top = 6.dp)) }
+                error?.let { Text(it, fontSize = 12.sp, color = muted, modifier = Modifier.padding(top = 6.dp)) }
             }
         },
         confirmButton = {

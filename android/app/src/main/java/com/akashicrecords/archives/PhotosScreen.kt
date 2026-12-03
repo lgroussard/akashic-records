@@ -350,8 +350,13 @@ internal fun Viewer(
             onKeptApart = { text -> note = text; reload++; onChanged() },
         )
     }
+    // The viewer is shared by both looks: in Nouveau the picker takes the Photos section's colours, as the editor does.
+    val newLook = com.akashicrecords.style.isNewLook()
     choosingAlbum?.let { p ->
-        AlbumPickerDialog(
+        @Composable
+        fun inLook(content: @Composable () -> Unit) =
+            if (newLook) com.akashicrecords.style.ProvideSectionStyle(com.akashicrecords.style.PhotosStyles, content) else content()
+        inLook { AlbumPickerDialog(
             db, title = "Album de la photo", current = p.AlbumId, confirm = "Choisir",
             onPicked = { choice ->
                 choosingAlbum = null
@@ -365,7 +370,7 @@ internal fun Viewer(
                 }
             },
             onDismiss = { choosingAlbum = null },
-        )
+        ) }
     }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF07070A))) {
