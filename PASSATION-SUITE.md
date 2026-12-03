@@ -76,7 +76,8 @@
   si un lecteur de films (Jellyfin) arrive un jour ; la musique (11,6 Go) tient largement.
 - **En plus** : un disque externe pour les sauvegardes ; **Tailscale** (gratuit) pour joindre le serveur hors de chez soi
   sans ouvrir le réseau à Internet.
-- **Rôle** : `MOBILITE-SYNC.md` a déjà tranché (le serveur est la seule référence, Drive ne reçoit que des archives froides).
+- **Rôle** : `MOBILITE-SYNC.md` a déjà tranché (le serveur est la seule référence). La sauvegarde, elle, n'est pas
+  passée par Drive : c'est une copie de nuit sur le disque externe du mini-PC (voir `GUIDE-REPRISE.md` §4.2 et §6).
   Il prendrait les téléchargements, suggestions et recherches → apps plus légères.
 - **Ordre** : pas de synchro tout de suite, mais concevoir chaque nouvelle fonction en pensant qu'elle passera un jour par lui.
   L'achat ne bloque rien.
@@ -166,7 +167,7 @@ Le serveur peut être acheté à tout moment.
   `android\.gradle\tmp`). `build-mobile.ps1` le fait déjà.
 - **Émulateur** : l'AVD `Medium_Phone` (Android 17) fonctionne ; `akashic` est cassé (image Android 34 absente).
   En Git Bash, `export MSYS_NO_PATHCONV=1` avant `adb push/shell` avec des chemins `/sdcard/…`.
-- **Base Room** en version 2 : toute nouvelle colonne = nouvelle `Migration` dans `AkashicDatabase.kt`
+- **Base Room** (version 11 en décembre 2026) : toute nouvelle colonne = nouvelle `Migration` dans `AkashicDatabase.kt`
   **et** l'équivalent `AddColumnIfMissing` dans `SchemaInitializer.cs` côté PC (les deux schémas doivent rester alignés
   pour l'import et la future synchro).
 - **Clés étrangères** : contrairement à ce que disait `HANDOFF.md`, elles sont **actives** côté PC
