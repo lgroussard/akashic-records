@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -129,7 +130,7 @@ object SyncService {
             report = withContext(Dispatchers.IO) {
                 val db = database.openHelper.writableDatabase
                 FileSync.ensureSchema(db)
-                SyncEngine(db, HubClient(url, token), TABLES).run()
+                SyncEngine(db, HubClient(url, token), TABLES).also { it.isHeld = SyncHold::held }.run()
             }
             lastSuccess = SimpleDateFormat("HH:mm:ss", Locale.FRANCE).format(Date())
             lastWhat = (if (report.nothingToDo) "rien à échanger" else "${report.pushed} envoyé(s), ${report.received} reçu(s)") +
@@ -138,11 +139,13 @@ object SyncService {
                 (lastFiles?.takeIf { it.failed > 0 }?.let { " ; ${it.failed} fichier(s) non écrit(s) ici, dont ${it.lastFailure}" } ?: "")
             lastError = null
         } catch (e: HubException) {
-            lastError = e.message
+            lastError = if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(app)) OFFLINE else e.message
         } catch (e: SyncSafetyException) {
             lastError = e.message
         } catch (e: Exception) {
-            lastError = "${e.javaClass.simpleName} : ${e.message}"
+            // Never an exception's name or English text on screen: the details go to logcat.
+            android.util.Log.e("Sync", "sync run failed", e)
+            lastError = "La synchro s'est arrêtée sur une erreur inattendue ; elle réessaiera plus tard."
         } finally {
             mutex.unlock()
             publish(app, busy = false)
@@ -156,6 +159,8 @@ object SyncService {
         if (report != null) runCatching { com.akashicrecords.music.HubDownloads.send(app, database) }
         // Asked for while this run was going: once more now (never in its place, never cancelling it).
         if (again) { again = false; requestSoon(app, 1) }
+        // Rows left out because they were being edited: once more when their editor has been quiet long enough.
+        else if (report != null && report.held > 0) requestSoon(app, SyncHold.QUIET_MS / 1000 + 2)
         // Then the files, apart (never holding up the next run of rows).
         if (report != null) scope.launch { syncFiles(app, url, token) }
         return report
@@ -180,7 +185,7 @@ object SyncService {
                 val fileSync = FileSync(db, app.filesDir, app.cacheDir, hub, AkashicCatalog.fileColumns, music)
                 fileSync.publish(files)
                 // Newly listed files go to the hub with the rows, without waiting for the fetch.
-                if (files.uploaded > 0 || files.listed > 0) runCatching { if (mutex.tryLock()) try { SyncEngine(db, hub, TABLES).run() } finally { mutex.unlock() } }
+                if (files.uploaded > 0 || files.listed > 0) runCatching { if (mutex.tryLock()) try { SyncEngine(db, hub, TABLES).also { it.isHeld = SyncHold::held }.run() } finally { mutex.unlock() } }
                 fileSync.fetch(files)
             }
         } catch (e: Exception) {
@@ -210,14 +215,38 @@ object SyncService {
         val deviceId = p.getString("deviceId", null) ?: UUID.randomUUID().toString()
         val (id, token) = withContext(Dispatchers.IO) {
             val hub = HubClient(url)
-            hub.health() // a clear "unreachable" before spending the code
-            hub.pair(code, deviceId, "Téléphone ${Build.MODEL}")
+            val head = hub.health().optLong("head_seq", -1) // and a clear "unreachable" before spending the code
+            val paired = hub.pair(code, deviceId, "Téléphone ${Build.MODEL}")
+            // A hub behind where this phone stopped reading is a new or reset one (or restored from an old backup).
+            // Pairing with it is the user's choice: the exchange starts over and everything here is sent to it.
+            // Left as it was, every run would refuse ("le serveur est en retard") and nothing would ever go up.
+            if (head >= 0) mutex.withLock {
+                val engine = SyncEngine(AkashicDatabase.default(app).openHelper.writableDatabase, hub, TABLES)
+                if (head < engine.localCursor()) engine.resetForHub()
+            }
+            paired
         }
         p.edit().putString("hubUrl", url).putString("deviceId", id).putString("token", token).apply()
         lastError = null
         lastSuccess = null
         publish(app, busy = false)
         schedule(app)
+        run(app)
+    }
+
+    /**
+     * « Réinitialiser la synchro »: the way out when the hub is behind this phone (a new or reset hub, or one
+     * restored from an old backup) and every run refuses. The hub's journal is read again from the start and every
+     * row of this phone is sent again, merged with what the hub holds. Nothing is deleted. Then syncs once.
+     */
+    suspend fun resetSync(context: Context) {
+        val app = context.applicationContext
+        val (url, token) = credentials(app) ?: return
+        withContext(Dispatchers.IO) {
+            mutex.withLock { SyncEngine(AkashicDatabase.default(app).openHelper.writableDatabase, HubClient(url, token), TABLES).resetForHub() }
+        }
+        lastError = null
+        publish(app, busy = false)
         run(app)
     }
 

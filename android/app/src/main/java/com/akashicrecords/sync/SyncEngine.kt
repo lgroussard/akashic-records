@@ -62,6 +62,8 @@ class SyncReport {
     var adopted = 0
     var pushed = 0
     var pushedDeletes = 0
+    /** Rows left out of this run because they are being edited (see [SyncEngine.isHeld]). */
+    var held = 0
     var conflicts = 0   // entities changed on both sides since the last sync (merged field by field)
     var setAside = 0    // fields both sides wrote differently: ours kept, theirs saved in sync_conflict
     var waiting = 0     // rows waiting for an item they point at that has not arrived yet
@@ -99,6 +101,11 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
     var maxDeleteShare = 0.90
     var minDeletesForBrake = 5
 
+    /** A row being edited right now (entity type, row id): left out of this run, neither sent nor taken for deleted
+     * (SyncHold). Nothing is held by default. */
+    var isHeld: (String, Long) -> Boolean = { _, _ -> false }
+    private var heldThisRun = HashSet<String>()
+
     fun run(): SyncReport {
         val report = SyncReport()
         ensureSchema()
@@ -122,7 +129,31 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             if (conflicts == 0) break // otherwise: rebased on the hub's revision, send again
         }
         report.cursor = cursor()
+        report.held = heldThisRun.size
         return report
+    }
+
+    /** Where this database stopped reading the hub's journal (0 = never read). */
+    fun localCursor(): Long {
+        ensureSchema()
+        return cursor()
+    }
+
+    /**
+     * Starts the exchange over with the hub as it is now (a new or reset hub, or one restored from an old backup):
+     * the journal is read again from the start and every row of this database is sent again, on top of whatever
+     * the hub holds (merged field by field where it changed there too). Sync ids are kept, so a hub that still
+     * knows a row recognises it instead of getting a copy. Nothing is deleted, here or on the hub.
+     */
+    fun resetForHub() {
+        ensureSchema()
+        transaction {
+            // "not sent as it is": the next scan sends every live row again (its rev as the base; a hub that does
+            // not know the row answers with its own revision and the next round goes on top of it).
+            db.execSQL("UPDATE sync_map SET synced_hash = NULL WHERE deleted = 0 AND local_id IS NOT NULL")
+            db.execSQL("DELETE FROM sync_state WHERE key IN ('cursor', ?)", arrayOf<Any?>(CAUGHT_UP_KEY))
+            db.execSQL("DELETE FROM sync_deferred")
+        }
     }
 
     // ------------------------------------------------------------------ schema & state
@@ -180,7 +211,8 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             if (page.getLong("head_seq") < cursor) {
                 throw SyncSafetyException(
                     "Le serveur est en retard sur ce téléphone (serveur : ${page.getLong("head_seq")}, ici : $cursor). " +
-                        "Ce n'est pas le même serveur, ou il a été réinitialisé. Rien n'a été modifié.",
+                        "Ce n'est pas le même serveur, ou il a été réinitialisé. Rien n'a été modifié. " +
+                        "Si c'est voulu : « Réinitialiser la synchro » dans les réglages de synchro.",
                 )
             }
             val rows = page.getJSONArray("rows")
@@ -575,6 +607,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
         for ((id, values) in t.readAll(db)) {
             seen += id
+            if (isHeld(type, id)) { heldThisRun += "$type:$id"; continue } // sent once its editor has been quiet a while
             val hash = SyncValues.sha(SyncValues.canonical(values))
             val map = byLocal[id]
             if (map == null) {

@@ -2,6 +2,7 @@ package com.akashicrecords.slot
 
 import com.akashicrecords.sync.HubException
 import com.akashicrecords.sync.RowTransport
+import com.akashicrecords.sync.unreachable
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -130,7 +131,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             conn.outputStream.use { it.write(bytes) }
             check(conn)
         } catch (e: IOException) {
-            throw HubException("Serveur injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }
@@ -148,7 +149,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             file.inputStream().use { input -> conn.outputStream.use { input.copyTo(it, 64 * 1024) } }
             check(conn)
         } catch (e: IOException) {
-            throw HubException("Serveur injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }
@@ -177,7 +178,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             }
             return out
         } catch (e: IOException) {
-            throw HubException("Serveur injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }
@@ -207,7 +208,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             return true
         } catch (e: IOException) {
             target.delete()
-            throw HubException("Serveur injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }
@@ -357,7 +358,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             setRequestProperty("X-Cache-Key", keys.proof)
         }
     } catch (e: IOException) {
-        throw HubException("Serveur injoignable (${e.message ?: e.javaClass.simpleName}).")
+        throw unreachable(e)
     } catch (e: IllegalArgumentException) {
         throw HubException("Adresse du serveur invalide.")
     }
@@ -377,7 +378,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             check(conn)
             return read(conn)
         } catch (e: IOException) {
-            throw HubException("Serveur injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }
@@ -396,7 +397,7 @@ class CacheClient(hubUrl: String, private val token: String, val keys: CacheKeys
             val text = conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
             return try { JSONObject(text) } catch (e: org.json.JSONException) { throw HubException("Réponse illisible du serveur.") }
         } catch (e: IOException) {
-            throw HubException("Serveur injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } finally {
             conn.disconnect()
         }

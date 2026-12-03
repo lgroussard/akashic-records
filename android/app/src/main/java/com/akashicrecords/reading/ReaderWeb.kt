@@ -144,8 +144,9 @@ class ReaderWeb(context: Context, private val epub: Epub, private val events: Re
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = original.onPrepareActionMode(mode, menu)
         override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
             if (item.itemId != HIGHLIGHT_ITEM) return original.onActionItemClicked(mode, item)
-            evaluateJavascript("window.AK && AK.captureSelection()", null)
-            mode.finish()
+            // Closed once the script has read the selection: finishing the toolbar first clears the selection,
+            // and the script then found nothing to highlight.
+            evaluateJavascript("window.AK && AK.captureSelection()") { mode.finish() }
             return true
         }
         override fun onDestroyActionMode(mode: ActionMode) = original.onDestroyActionMode(mode)

@@ -7,16 +7,36 @@ import kotlin.math.roundToLong
 // plain unit test.
 //
 // One ingredient per line. A line that starts with a number is an amount ("200 g de lentilles", "3 gros
-// oignons", "1/2 citron", "800 g à 1 kg de champignons" — a range keeps its upper bound) and can be scaled
-// and added up; any other line ("Sel, poivre") is kept as it is. Remarks after a dash, a comma, a "+" or in
+// oignons", "1/2 citron", "800 g à 1 kg de champignons" — a range keeps both bounds, scaled alike) and can be
+// scaled and added up; units are kept as written (« c. à soupe » stays « c. à soupe »), weights and volumes aside; any other line ("Sel, poivre") is kept as it is. Remarks after a dash, a comma, a "+" or in
 // brackets are dropped. Blank lines, the "Pour 4 personnes" line and section titles ("Crèmes", "Gelée") are
 // not ingredients.
 internal object ShoppingParser {
 
-    // quantity is in the base unit: grams for "g", millilitres for "ml", otherwise the count as written.
-    data class Line(val name: String, val quantity: Double?, val unit: String)
+    // quantity is in the base unit: grams for "g", millilitres for "ml", otherwise the count as written. [low]: the
+    // lower bound of a range (« 5 à 6 »), in the same unit; quantity is then the upper one.
+    data class Line(val name: String, val quantity: Double?, val unit: String, val low: Double? = null)
 
-    private const val QTY = """(\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?)"""
+    /** The line as the shopping list shows it, its amounts multiplied by [factor]: « 10 à 12 c. à soupe d'huile ». */
+    fun text(line: Line, factor: Double = 1.0): String {
+        val hi = line.quantity?.times(factor)
+        val lo = line.low?.times(factor) ?: return display(line.name, hi, line.unit)
+        return low(lo, hi ?: lo, line.unit) + " à " + display(line.name, hi, line.unit)
+    }
+
+    // The lower bound as display writes amounts, its unit only when it is not the upper bound's (« 800 g à 1 kg »,
+    // « 400 à 500 g », « 5 à 6 c. à soupe »).
+    private fun low(q: Double, hi: Double, unit: String): String = when (unit) {
+        "g", "ml" -> {
+            val big = if (unit == "g") "kg" else "l"
+            val n = if (q >= 1000) decimal(q / 1000) else whole(q)
+            val u = if (q >= 1000) big else unit
+            if ((q >= 1000) == (hi >= 1000)) n else "$n $u"
+        }
+        else -> half(q)
+    }
+
+    private const val QTY = """(\d+(?:[.,]\d+)?(?:\s*/\s*\d+)?|[½¼¾])"""
     private const val UNIT =
         """(kg|g|ml|cl|dl|l|c\.?\s*à\s*(?:soupe|café|s\.?|c\.?)|cuillères?\s+à\s+(?:soupe|café))(?=\s|$)"""
     private val AMOUNT = Regex(
@@ -54,7 +74,9 @@ internal object ShoppingParser {
             if (name.isEmpty()) return@forEachIndexed
             val qty = number(q2.ifEmpty { q1 })
             val (factor, unit) = baseUnit(u2.ifEmpty { u1 })
-            out += Line(name, qty * factor, unit)
+            // « 800 g à 1 kg »: each bound in its own unit; « 5 à 6 c. à soupe »: the unit written once, at the end.
+            val low = if (q2.isEmpty()) null else number(q1) * baseUnit(u1.ifEmpty { u2 }).first
+            out += Line(name, qty * factor, unit, low)
         }
         return out
     }
@@ -63,6 +85,7 @@ internal object ShoppingParser {
     private fun skipped(line: String) = line.isEmpty() || SERVINGS.containsMatchIn(line) || line.endsWith(":")
 
     private fun number(text: String): Double {
+        when (text) { "½" -> return 0.5; "¼" -> return 0.25; "¾" -> return 0.75 }
         val parts = text.replace(',', '.').split('/').map { it.trim().toDouble() }
         return if (parts.size == 2 && parts[1] != 0.0) parts[0] / parts[1] else parts[0]
     }
@@ -78,8 +101,8 @@ internal object ShoppingParser {
             u == "dl" -> 100.0 to "ml"
             u == "cl" -> 10.0 to "ml"
             u == "ml" -> 1.0 to "ml"
-            u.endsWith("soupe") || u.endsWith("s") || u.endsWith("s.") -> 1.0 to "c. à s."
-            else -> 1.0 to "c. à c."
+            // Spoons: as written (« c. à soupe », « c. à s. », « cuillère à café »).
+            else -> 1.0 to written.trim().replace(Regex(" {2,}"), " ")
         }
     }
 

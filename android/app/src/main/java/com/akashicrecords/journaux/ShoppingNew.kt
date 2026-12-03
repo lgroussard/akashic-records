@@ -294,7 +294,7 @@ private fun RoundStepper(value: Int, min: Int, onChange: (Int) -> Unit) {
 }
 
 // Pick the recipes to shop for (same rules as the classic picker): « Personnes » for all of them, « Repas » per ticked
-// recipe, starting at what the recipe gives as written; the factor is shown. A recipe that does not say its portions
+// recipe, starting at one (quantities × people × meals ÷ portions); the factor is shown. A recipe that does not say its portions
 // goes in unchanged.
 @Composable
 internal fun RecipePickerNew(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (List<Pair<Recipe, Double>>) -> Unit) {
@@ -305,6 +305,7 @@ internal fun RecipePickerNew(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (
 
     fun factorOf(r: Recipe): Double {
         val servings = servingsOf(r) ?: return 1.0
+        // Applied once: the people to feed, times the meals, over the portions the recipe gives as written.
         return (meals[r.Id] ?: 1) * people / servings.toDouble()
     }
 
@@ -348,8 +349,9 @@ internal fun RecipePickerNew(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (
                     val servings = servingsOf(r)
                     val chosen = r.Id in meals
                     fun toggle() {
-                        // Starts at the number of meals the recipe gives these people as written, so nothing is scaled.
-                        meals = if (chosen) meals - r.Id else meals + (r.Id to ((servings ?: 1).toDouble() / people).roundToInt().coerceAtLeast(1))
+                        // One meal to start with, whatever « Personnes » says (it used to start at portions ÷ people, so the
+                        // quantities depended on whether « Personnes » was set before or after ticking: counted twice).
+                        meals = if (chosen) meals - r.Id else meals + (r.Id to 1)
                     }
                     CardSegment(i, recipes.size) {
                         Row(

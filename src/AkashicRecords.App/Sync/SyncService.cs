@@ -258,11 +258,40 @@ public sealed class SyncService
     {
         if (AppPaths.InSlot) throw new HubException("Indisponible ici.");
         var current = Settings;
-        Settings = await Task.Run(() => SyncSettings.PairAsync(current, hubUrl, code, Environment.MachineName));
+        var paired = await Task.Run(() => SyncSettings.PairAsync(current, hubUrl, code, Environment.MachineName));
+        // A hub behind where this computer stopped reading is a new or reset one (or restored from an old backup).
+        // Pairing with it is the user's choice: the exchange starts over and everything here is sent to it. Left as
+        // it was, every pass would refuse (« le serveur est en retard ») and nothing would ever go up. Same as the phone.
+        await _gate.WaitAsync();
+        try
+        {
+            await Task.Run(async () =>
+            {
+                using var hub = new HubClient(paired.HubUrl, paired.Token);
+                var head = (await hub.HealthAsync()).HeadSeq;
+                if (File.Exists(_dbPath) && head < SyncEngine.LocalCursor(_dbPath)) SyncEngine.ResetForHub(_dbPath);
+            });
+        }
+        finally { _gate.Release(); }
+        Settings = paired;
         Settings.Save(_settingsPath);
         LastError = null;
         LastSuccess = null;
         LastReport = null;
+        StateChanged?.Invoke();
+        await RunAsync();
+    }
+
+    /// <summary>« Réinitialiser la synchro »: the way out when the hub is behind this computer (a new or reset hub, or
+    /// one restored from an old backup) and every pass refuses. The hub's journal is read again from the start and
+    /// every row here is sent again, merged with what the hub holds. Nothing is deleted. Then syncs once.</summary>
+    public async Task ResetSyncAsync()
+    {
+        if (AppPaths.InSlot || !Settings.IsPaired) return;
+        await _gate.WaitAsync();
+        try { await Task.Run(() => { if (File.Exists(_dbPath)) SyncEngine.ResetForHub(_dbPath); }); }
+        finally { _gate.Release(); }
+        LastError = null;
         StateChanged?.Invoke();
         await RunAsync();
     }

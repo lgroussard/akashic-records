@@ -7,7 +7,7 @@ import org.junit.Test
 class ShoppingParserTest {
 
     private fun shown(ingredients: String, factor: Double = 1.0): List<String> =
-        ShoppingParser.parse(ingredients).map { ShoppingParser.display(it.name, it.quantity?.times(factor), it.unit) }
+        ShoppingParser.parse(ingredients).map { ShoppingParser.text(it, factor) }
 
     @Test
     fun readsAmountsUnitsAndRemarks() {
@@ -24,8 +24,8 @@ class ShoppingParserTest {
             listOf(
                 "200 g de lentilles vertes ou brunes",
                 "3 gros oignons jaunes",
-                "6 c. à s. d'huile d'olive",
-                "1 c. à c. de cumin moulu",
+                "5 à 6 c. à soupe d'huile d'olive",
+                "1 c. à café de cumin moulu",
                 "Sel, poivre",
             ),
             shown(text),
@@ -49,7 +49,7 @@ class ShoppingParserTest {
         """.trimIndent()
         assertEquals(
             listOf(
-                "1 kg de champignons de Paris",
+                "800 g à 1 kg de champignons de Paris",
                 "2 gousses d'ail",
                 "20 g de margarine",
                 "1 l de bouillon de légumes",
@@ -99,6 +99,25 @@ class ShoppingParserTest {
         val text = "200 g de lentilles\n3 gros oignons\n1,5 L de bouillon\nSel"
         assertEquals(listOf("400 g de lentilles", "6 gros oignons", "3 l de bouillon", "Sel"), shown(text, 2.0))
         assertEquals(listOf("65 g de lentilles", "1 gros oignons", "500 ml de bouillon", "Sel"), shown(text, 1.0 / 3))
+    }
+
+    // A range stays a range, both bounds scaled; units as written (the tester's « 5 à 6 » became 18, « c. à soupe »
+    // « c. à s. »).
+    @Test
+    fun scalesRangesAndKeepsUnits() {
+        val text = "5 à 6 c. à soupe d'huile d'olive\n800 g à 1 kg de champignons\n2 à 3 citrons"
+        assertEquals(
+            listOf("2,5 à 3 c. à soupe d'huile d'olive", "400 à 500 g de champignons", "1 à 1,5 citrons"),
+            shown(text, 0.5),
+        )
+        assertEquals(listOf("10 à 12 c. à soupe d'huile d'olive", "1,6 à 2 kg de champignons", "4 à 6 citrons"), shown(text, 2.0))
+    }
+
+    // ½ ¼ ¾ are amounts (they were taken as part of the name, never scaled); ’ reads like '.
+    @Test
+    fun readsVulgarFractions() {
+        assertEquals(listOf("1 gousse d’ail", "1,5 c. à café de sel"), shown("½ gousse d’ail\n¾ c. à café de sel", 2.0))
+        assertEquals(ShoppingParser.parse("½ gousse d'ail").map { it.name }, ShoppingParser.parse("½ gousse d’ail").map { it.name.replace('’', '\'') })
     }
 
     @Test

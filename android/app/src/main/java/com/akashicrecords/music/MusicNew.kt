@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -195,7 +196,7 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
     val albums = lists.albums
 
     fun play(list: List<MusicTrack>, index: Int) {
-        player.playQueue(list.mapNotNull { t -> library.uriFor(t)?.let { t to it } }, index)
+        player.playFrom(context, library, list, index)
     }
 
     ProvideMusicLook {
@@ -508,7 +509,7 @@ private fun LibraryPage(
 
         val showAlbums = selectedMood == null && search.isBlank()
         var expandedAlbum by remember { mutableStateOf<String?>(null) }
-        var openTrack by remember { mutableStateOf<Int?>(null) }
+        var openTrack by rememberSaveable { mutableStateOf<Int?>(null) }
         val ui = player.ui
         val trackRow: @Composable (MusicTrack, List<MusicTrack>, Int) -> Unit = { t, list, i ->
             TrackRowNew(

@@ -202,6 +202,16 @@ await Scenario("5. Garde-fous", async lab =>
     var refused = false;
     try { await lost.Sync(); } catch (SyncSafetyException) { refused = true; }
     Check(refused && other.HubRows() == 0, "base deja synchronisee branchee sur un autre hub : refus, rien n'est envoye");
+
+    // « Réinitialiser la synchro » (or pairing with that hub): everything here goes to it, and the other devices that
+    // join it get those rows, without a copy of what they already have.
+    SyncEngine.ResetForHub(lost.DbPath);
+    await lost.Sync();
+    var joined = await other.Device("tel-rejoint");
+    await joined.Sync();
+    var again = await lost.Sync();
+    Check(other.HubRows() > 0 && joined.Count() == pc2.Count() && lost.Count() == pc2.Count() && again.Pushed == 0,
+        $"apres reinitialisation : tout part vers le nouveau hub, un autre appareil le recoit, sans doublon [{again}]");
 });
 
 await Scenario("6. Versions differentes de l'app", async lab =>

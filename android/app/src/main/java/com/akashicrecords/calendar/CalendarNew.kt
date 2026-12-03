@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -142,7 +143,10 @@ internal fun CalendarSectionNew(
         val m = month.plusMonths(by)
         select(m.atDay(selected.dayOfMonth.coerceAtMost(m.lengthOfMonth())))
     }
+    val focus = LocalFocusManager.current
     fun addEvent() {
+        // The field lets go of the keyboard: otherwise it takes it back as soon as the sheet closes.
+        focus.clearFocus()
         editing = Editing.Event(null, selected, draft.trim())
         draft = ""
     }
@@ -249,7 +253,13 @@ internal fun CalendarSectionNew(
     }
 
     when (val e = editing) {
-        is Editing.Event -> EventEditor(db, e.event, e.day, onDone = { editing = null; version++; Reminders.checkNow(context) }, initialTitle = e.title)
+        is Editing.Event -> EventEditor(
+            db, e.event, e.day,
+            onDone = { editing = null; version++; Reminders.checkNow(context) },
+            initialTitle = e.title,
+            // A new event closed without saving: what was typed goes back to the add field instead of being lost.
+            onCancel = { typed -> editing = null; if (e.event == null && draft.isBlank()) draft = typed.trim() },
+        )
         is Editing.Bday -> BirthdayEditor(db, e.birthday, e.day, onDone = { editing = null; version++; Reminders.checkNow(context) })
         null -> {}
     }

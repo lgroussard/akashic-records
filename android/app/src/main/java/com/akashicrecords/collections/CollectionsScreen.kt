@@ -121,10 +121,15 @@ internal suspend fun dropIfUntouched(db: AkashicDatabase, id: Int) {
 // The list side of [dropIfUntouched]: [fresh] is the work « + » just added. Leaving Collections while its fiche is
 // open cleans up the same way (on the main thread, so after the fiche's own last save is under way).
 @Composable
-internal fun DropUntouchedOnLeave(db: AkashicDatabase, fresh: () -> Int?) {
+internal fun DropUntouchedOnLeave(db: AkashicDatabase, fresh: () -> Int?) = DropUntouchedOnLeave(fresh) { dropIfUntouched(db, it) }
+
+// The same for any screen whose « + » creates a row at once (recipes, poems): [drop] removes it if still as created.
+@Composable
+internal fun DropUntouchedOnLeave(fresh: () -> Int?, drop: suspend (Int) -> Unit) {
     val latest by rememberUpdatedState(fresh)
-    DisposableEffect(db) {
-        onDispose { latest()?.let { id -> AppScope.launch(Dispatchers.Main) { dropIfUntouched(db, id) } } }
+    val dropLatest by rememberUpdatedState(drop)
+    DisposableEffect(Unit) {
+        onDispose { latest()?.let { id -> AppScope.launch(Dispatchers.Main) { dropLatest(id) } } }
     }
 }
 

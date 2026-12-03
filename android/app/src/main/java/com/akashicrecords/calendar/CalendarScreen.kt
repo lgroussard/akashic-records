@@ -355,7 +355,16 @@ private fun pickDate(initial: LocalDate, onPicked: (LocalDate) -> Unit): () -> U
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EventEditor(db: AkashicDatabase, existing: CalendarEvent?, day: LocalDate, onDone: () -> Unit, initialTitle: String = "") = com.akashicrecords.ClassicMaterial {
+internal fun EventEditor(
+    db: AkashicDatabase,
+    existing: CalendarEvent?,
+    day: LocalDate,
+    onDone: () -> Unit,
+    initialTitle: String = "",
+    // Closed without saving (swiped down, tapped outside, « Annuler »): gets the title as typed, so a new event's
+    // text is not lost.
+    onCancel: (title: String) -> Unit = { onDone() },
+) = com.akashicrecords.ClassicMaterial {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf(existing?.Title ?: initialTitle) }
@@ -372,9 +381,37 @@ internal fun EventEditor(db: AkashicDatabase, existing: CalendarEvent?, day: Loc
     val chooseDate = pickDate(date) { date = it; if (endDate != null && endDate!! < it) endDate = it }
     val chooseEnd = pickDate(endDate ?: date) { endDate = if (it > date) it else null }
 
-    ModalBottomSheet(onDismissRequest = onDone, containerColor = Palette.Surface1) {
+    fun save() {
+        val t = title.trim().ifEmpty { kind.label }
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                val row = CalendarEvent(
+                    Id = existing?.Id ?: 0,
+                    Title = t,
+                    Kind = kind.ordinal,
+                    Date = dateIso(date),
+                    EndDate = endDate?.let { dateIso(it) },
+                    StartHour = hour,
+                    StartMinute = if (hour != null) minute ?: 0 else null,
+                    RecurringYearly = yearly,
+                    Location = location.trim(),
+                    Notes = notes.trim(),
+                    CreatedAt = existing?.CreatedAt ?: nowIso(),
+                )
+                if (existing == null) db.calendarEventDao().add(row) else db.calendarEventDao().update(row)
+            }
+            onDone()
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = { onCancel(title) }, containerColor = Palette.Surface1) {
+        // « Annuler » and « Enregistrer » at the top, in sight with the keyboard open (the fields scroll below).
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (existing == null) "Nouvel événement" else "Événement", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onCancel(title) }) { Text("Annuler") }
+            Button(onClick = ::save) { Text("Enregistrer") }
+        }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            Text(if (existing == null) "Nouvel événement" else "Événement", fontWeight = FontWeight.Bold, fontSize = 17.sp)
             OutlinedTextField(title, { title = it }, label = { Text("Titre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
                 EventKind.entries.forEach { k ->
@@ -413,33 +450,7 @@ internal fun EventEditor(db: AkashicDatabase, existing: CalendarEvent?, day: Loc
             OutlinedTextField(location, { location = it }, label = { Text("Lieu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, minLines = 2, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(10.dp))
-            Row {
-                if (existing != null) TextButton(onClick = { confirmDelete = true }) { Text("Supprimer", color = Palette.TextMuted) }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDone) { Text("Annuler") }
-                Button(onClick = {
-                    val t = title.trim().ifEmpty { kind.label }
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            val row = CalendarEvent(
-                                Id = existing?.Id ?: 0,
-                                Title = t,
-                                Kind = kind.ordinal,
-                                Date = dateIso(date),
-                                EndDate = endDate?.let { dateIso(it) },
-                                StartHour = hour,
-                                StartMinute = if (hour != null) minute ?: 0 else null,
-                                RecurringYearly = yearly,
-                                Location = location.trim(),
-                                Notes = notes.trim(),
-                                CreatedAt = existing?.CreatedAt ?: nowIso(),
-                            )
-                            if (existing == null) db.calendarEventDao().add(row) else db.calendarEventDao().update(row)
-                        }
-                        onDone()
-                    }
-                }) { Text("Enregistrer") }
-            }
+            if (existing != null) TextButton(onClick = { confirmDelete = true }) { Text("Supprimer", color = Palette.TextMuted) }
         }
     }
 

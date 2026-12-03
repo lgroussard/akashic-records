@@ -1,11 +1,15 @@
 package com.akashicrecords.sync
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -37,6 +41,8 @@ fun SyncSettingsBlock() {
     var code by remember { mutableStateOf("") }
     var pairing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var confirmReset by remember { mutableStateOf(false) }
+    var confirmRepair by remember { mutableStateOf(false) }
 
     Text("Synchronisation", fontSize = 15.sp)
     Spacer(Modifier.height(4.dp))
@@ -47,7 +53,11 @@ fun SyncSettingsBlock() {
         color = Palette.TextMuted,
     )
     Spacer(Modifier.height(6.dp))
-    Text(message ?: state.text, fontSize = 12.sp, color = if (message == null && !state.isError) Palette.Text else Palette.TextMuted)
+    // A fixed height (the text scrolls inside when longer): the fields and buttons below no longer move when the text
+    // changes (« Synchronisation… » → a long report), so a tap cannot land on « Relier à nouveau » by surprise.
+    Box(Modifier.fillMaxWidth().height(84.dp).verticalScroll(rememberScrollState())) {
+        Text(message ?: state.text, fontSize = 12.sp, color = if (message == null && !state.isError) Palette.Text else Palette.TextMuted)
+    }
     Spacer(Modifier.height(6.dp))
 
     // Versions set aside by a conflict (same field changed here and on another device): readable, selectable to
@@ -86,6 +96,23 @@ fun SyncSettingsBlock() {
     )
     Spacer(Modifier.height(8.dp))
     // Two lines: three buttons side by side do not fit the dialog's width.
+    fun pair() {
+        pairing = true
+        message = "Liaison en cours…"
+        scope.launch {
+            message = try {
+                SyncService.pair(context, url, code)
+                code = "" // used up
+                null
+            } catch (e: HubException) {
+                "Liaison impossible : " + if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(context)) OFFLINE else e.message
+            } catch (e: Exception) {
+                android.util.Log.e("Sync", "pairing failed", e)
+                "Liaison impossible : erreur inattendue. Vérifie l'adresse et réessaie."
+            }
+            pairing = false
+        }
+    }
     run {
         Button(
             enabled = !pairing && !state.busy,
@@ -94,20 +121,8 @@ fun SyncSettingsBlock() {
                     message = "Il faut l'adresse du serveur et le code affiché par le serveur."
                     return@Button
                 }
-                pairing = true
-                message = "Liaison en cours…"
-                scope.launch {
-                    message = try {
-                        SyncService.pair(context, url, code)
-                        code = "" // used up
-                        null
-                    } catch (e: HubException) {
-                        "Liaison impossible : ${e.message}"
-                    } catch (e: Exception) {
-                        "Liaison impossible : ${e.javaClass.simpleName} ${e.message.orEmpty()}"
-                    }
-                    pairing = false
-                }
+                // Already paired: asked first (it replaces the pairing in use).
+                if (state.paired) confirmRepair = true else pair()
             },
         ) { Text(if (state.paired) "Relier à nouveau" else "Relier") }
         if (state.paired) {
@@ -116,6 +131,44 @@ fun SyncSettingsBlock() {
                 Spacer(Modifier.width(8.dp))
                 TextButton(enabled = !state.busy, onClick = { message = null; SyncService.unpair(context) }) { Text("Dissocier") }
             }
+            TextButton(enabled = !state.busy, onClick = { confirmReset = true }) { Text("Réinitialiser la synchro") }
         }
+    }
+    if (confirmRepair) {
+        AlertDialog(
+            onDismissRequest = { confirmRepair = false },
+            title = { Text("Relier à nouveau ?") },
+            text = {
+                Text(
+                    "Ce téléphone est déjà relié à ${state.hubUrl}. La liaison actuelle sera remplacée par celle du " +
+                        "serveur ${url.trim()} avec le code saisi. Rien n'est supprimé.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirmRepair = false; pair() }) { Text("Relier") } },
+            dismissButton = { TextButton(onClick = { confirmRepair = false }) { Text("Annuler") } },
+        )
+    }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Réinitialiser la synchro ?") },
+            text = {
+                Text(
+                    "À faire si le serveur est nouveau, a été remis à zéro ou restauré depuis une ancienne sauvegarde " +
+                        "(la synchro dit alors « le serveur est en retard »).\n\n" +
+                        "Le téléphone relit tout ce que le serveur contient, puis lui renvoie tout ce qu'il a. " +
+                        "Rien n'est supprimé, ni ici ni sur le serveur. Si un même texte a changé des deux côtés, " +
+                        "la version écartée reste lisible ici.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    message = null
+                    scope.launch { SyncService.resetSync(context) }
+                }) { Text("Réinitialiser") }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Annuler") } },
+        )
     }
 }

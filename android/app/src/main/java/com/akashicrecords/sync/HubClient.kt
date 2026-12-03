@@ -9,6 +9,18 @@ import java.net.URL
 /** A failure worth showing to the user as it is (French, no stack trace). */
 class HubException(message: String, val status: Int? = null) : Exception(message)
 
+/** The hub could not be reached: a plain French message for the screen, the technical cause (« Failed to connect to
+ * /10.0.2.2:5299 », in English) in logcat only. */
+internal fun unreachable(e: Exception): HubException {
+    android.util.Log.w("Sync", "hub unreachable", e)
+    return HubException(UNREACHABLE)
+}
+
+const val UNREACHABLE = "Serveur injoignable."
+
+/** Said instead of [UNREACHABLE] when the phone has no network at all (airplane mode, no Wi-Fi nor data). */
+const val OFFLINE = "Hors ligne — la synchro reprendra à la reconnexion."
+
 /**
  * Talks to the sync hub over HTTP (same contract as the desktop's AkashicRecords.Sync.HubClient).
  * Blocking calls: always used from Dispatchers.IO.
@@ -151,7 +163,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
         try {
             block()
         } catch (e: IOException) {
-            throw HubException("Serveur injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         }
 
     /** Does the hub already hold this content? */
@@ -276,7 +288,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
                 }
             }
         } catch (e: IOException) {
-            throw HubException("Serveur injoignable (${e.message ?: e.javaClass.simpleName}).")
+            throw unreachable(e)
         } catch (e: IllegalArgumentException) {
             throw HubException("Adresse du serveur invalide.")
         }
@@ -285,7 +297,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
             val status = try {
                 conn.responseCode
             } catch (e: IOException) {
-                throw HubException("Serveur injoignable (${e.message ?: e.javaClass.simpleName}).")
+                throw unreachable(e)
             }
             if (status == 401) throw HubException("Le serveur refuse ce jeton : appareil non relié ou révoqué.", 401)
             val text = (if (status in 200..299) conn.inputStream else conn.errorStream)
