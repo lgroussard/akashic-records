@@ -410,27 +410,31 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
             ) { pageView(Modifier.fillMaxSize()) }
             return@Box
         }
-        pageView(Modifier.fillMaxSize())
-        if (chrome) {
-            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Palette.Surface1.copy(alpha = 0.96f))) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Classique: the same bars, opaque and in the layout above and below the page (never over the text). A tap
+        // hides them and the page takes the whole height.
+        Column(Modifier.fillMaxSize()) {
+            if (chrome) {
+                Row(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onClose) { Text("←") }
                     Column(Modifier.weight(1f)) {
                         Text(b.Title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(chapterTitle, fontSize = 11.sp, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(chapterTitle, fontSize = 12.sp, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     TextButton(onClick = { sheet = "toc" }) { Text("☰") }
                     TextButton(onClick = { sheet = "marks" }) { Text("✎") }
                     TextButton(onClick = { sheet = "look" }) { Text("Aa") }
                 }
             }
-            Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(Palette.Surface1.copy(alpha = 0.96f)).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                // The whole book, chapters weighted by their length (not one equal slice per chapter).
-                val overall = e.overall(chapter, if (pages > 1) page.toDouble() / (pages - 1) else 0.0).toFloat()
-                LinearProgressIndicator(progress = { overall }, Modifier.fillMaxWidth().height(4.dp), color = Palette.Accent)
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    Text("${(overall * 100).toInt()} % du livre", fontSize = 12.sp, color = Palette.Text, modifier = Modifier.weight(1f))
-                    Text("chapitre ${chapter + 1}/${e.chapters.size}", fontSize = 11.sp, color = Palette.TextMuted)
+            pageView(Modifier.fillMaxWidth().weight(1f))
+            if (chrome) {
+                Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    // The whole book, chapters weighted by their length (not one equal slice per chapter).
+                    val overall = e.overall(chapter, if (pages > 1) page.toDouble() / (pages - 1) else 0.0).toFloat()
+                    LinearProgressIndicator(progress = { overall }, Modifier.fillMaxWidth().height(4.dp), color = Palette.Accent)
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                        Text("${(overall * 100).toInt()} % du livre", fontSize = 12.sp, color = Palette.Text, modifier = Modifier.weight(1f))
+                        Text("chapitre ${chapter + 1}/${e.chapters.size}", fontSize = 12.sp, color = Palette.TextMuted)
+                    }
                 }
             }
         }
