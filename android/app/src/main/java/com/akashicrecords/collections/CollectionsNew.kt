@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.Artwork
 import com.akashicrecords.data.WatchlistItem
-import com.akashicrecords.journaux.nowIso
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
 import com.akashicrecords.style.*
@@ -55,8 +54,12 @@ fun CollectionsNew(
     var watch by remember { mutableStateOf<List<WatchlistItem>>(emptyList()) }
     var shift by remember { mutableStateOf(0) }
     var version by remember { mutableStateOf(0) }
+    var fresh by remember { mutableStateOf<Int?>(null) }
+    DropUntouchedOnLeave(db) { fresh }
     LaunchedEffect(version, open, category) {
-        if (open == null) withContext(Dispatchers.IO) {
+        if (open != null) return@LaunchedEffect
+        fresh?.let { dropIfUntouched(db, it); fresh = null }
+        withContext(Dispatchers.IO) {
             works = db.artworkDao().getAll().filter { it.Category == category }
             // « À voir » holds films (0) and animated films (1), the same ordinals as these two categories.
             watch = if (category <= 1) runCatching { db.watchlistItemDao().getAll() }.getOrDefault(emptyList()).filter { it.Category == category } else emptyList()
@@ -67,9 +70,9 @@ fun CollectionsNew(
 
     fun add() {
         scope.launch {
-            open = withContext(Dispatchers.IO) {
-                db.artworkDao().add(Artwork(Title = "Nouvelle œuvre", Category = category, Tier = 2, CreatedAt = nowIso(), CoverImagePath = null, WatchPriority = 0)).toInt()
-            }
+            val id = withContext(Dispatchers.IO) { db.artworkDao().add(newArtwork(category)).toInt() }
+            fresh = id
+            open = id
         }
     }
 
