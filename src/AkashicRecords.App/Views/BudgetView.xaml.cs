@@ -286,7 +286,11 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         head.Children.Add(amountText);
         outer.Children.Add(head);
 
-        var ratio = max > 0 ? (double)Math.Min(1m, Math.Max(0m, spent / max)) : 0d;
+        // The bar reads like its label (spent / envelope): with an envelope it fills against that envelope, full when
+        // reached or exceeded, as the Nouveau look does; without one it stays relative to the largest category.
+        var ratio = cap is { } envelope && envelope > 0
+            ? (double)Math.Min(1m, Math.Max(0m, spent / envelope))
+            : max > 0 ? (double)Math.Min(1m, Math.Max(0m, spent / max)) : 0d;
         var track = new Grid { Height = 7, Margin = new Thickness(0, 4, 0, 0) };
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio <= 0 ? 0.0001 : ratio, GridUnitType.Star) });
         track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio >= 1 ? 0.0001 : 1 - ratio, GridUnitType.Star) });
