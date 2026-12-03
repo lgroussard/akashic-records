@@ -1389,6 +1389,9 @@ public partial class MainWindow : Window
                 case ArchivesView arch when tab is "Documents":
                     arch.ShowDocumentsForScreenshot();
                     break;
+                case ArchivesView arch when tab is "Viewer" or "Select":
+                    arch.ShowPhotosForScreenshot(tab);
+                    break;
                 case JournauxView jour when tab is "Personal" or "Recipes" or "Notes" or "Poetry" or "Artistic" or "References":
                     jour.ShowTabForScreenshot(tab);
                     break;

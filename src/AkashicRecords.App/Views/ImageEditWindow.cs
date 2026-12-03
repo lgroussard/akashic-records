@@ -57,6 +57,9 @@ public sealed class ImageEditWindow : Window
     /// <summary>The version chosen in « Versions » (a stored path), or null: see ImageEditing.UseVersion.</summary>
     public string? ChosenVersion { get; private set; }
 
+    /// <summary>The version chosen for « Garder comme photo à part » (a stored path), or null: see ImageEditing.KeepApart.</summary>
+    public string? KeepApartVersion { get; private set; }
+
     // The AI zone and the parts hidden from the AI: brush strokes in preview pixels (only on the unturned picture: the
     // masks match the stored picture).
     private readonly List<(List<Point> Points, double Size, bool Hide)> _strokes = new();
@@ -93,7 +96,7 @@ public sealed class ImageEditWindow : Window
     private List<Point>? _currentStroke;
 
     /// <summary>`oriented` is the upright full picture; the window keeps a scaled copy and disposes it.</summary>
-    public ImageEditWindow(SKBitmap oriented, string storedPath, bool aiAvailable = false)
+    public ImageEditWindow(SKBitmap oriented, string storedPath, bool aiAvailable = false, bool canKeepApart = false)
     {
         _fullWidth = oriented.Width;
         _fullHeight = oriented.Height;
@@ -191,7 +194,7 @@ public sealed class ImageEditWindow : Window
         colours.Children.Add(withOriginal);
         if (AppPaths.InSlot) panel.Children.Add(colours);
 
-        AddVersions(panel, storedPath);
+        AddVersions(panel, storedPath, canKeepApart);
 
         if (aiAvailable) AddAiPart(panel);
 
@@ -255,7 +258,7 @@ public sealed class ImageEditWindow : Window
     /// (numbered), then the other tries. A click makes that version the current one (nothing is deleted). Thumbnails
     /// are drawn in the background.
     /// </summary>
-    private void AddVersions(StackPanel panel, string storedPath)
+    private void AddVersions(StackPanel panel, string storedPath, bool canKeepApart)
     {
         List<ImageEditing.ImageVersion> versions;
         try { versions = ImageEditing.Versions(storedPath); }
@@ -266,7 +269,8 @@ public sealed class ImageEditWindow : Window
         panel.Children.Add(header);
         panel.Children.Add(new TextBlock
         {
-            Text = "De l'original à l'image actuelle, puis les autres essais. Un clic reprend cette version (rien n'est supprimé).",
+            Text = "De l'original à l'image actuelle, puis les autres essais. Un clic reprend cette version (rien n'est supprimé)." +
+                (canKeepApart ? " Clic droit : « " + PhotoVersions.KeepApartLabel + " », pour en faire une nouvelle photo, sans rien changer à celle-ci." : ""),
             TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 6),
         });
         var wrap = new WrapPanel();
@@ -302,6 +306,21 @@ public sealed class ImageEditWindow : Window
             };
             if (!v.Current)
                 tile.MouseLeftButtonUp += (_, _) => { ChosenVersion = v.Path; DialogResult = true; };
+            if (canKeepApart)
+            {
+                // Right click: the same choice, and making the version a photo of its own (the row here stays as it is).
+                var menu = new ContextMenu();
+                if (!v.Current)
+                {
+                    var use = new MenuItem { Header = "Reprendre cette version" };
+                    use.Click += (_, _) => { ChosenVersion = v.Path; DialogResult = true; };
+                    menu.Items.Add(use);
+                }
+                var apart = new MenuItem { Header = PhotoVersions.KeepApartLabel + "…" };
+                apart.Click += (_, _) => { KeepApartVersion = v.Path; DialogResult = true; };
+                menu.Items.Add(apart);
+                tile.ContextMenu = menu;
+            }
             wrap.Children.Add(tile);
             if (!v.Here)
             {

@@ -165,6 +165,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         // The photo filters and import belong to the photos.
         PhotoFilters.Visibility = ImportPhotosButton.Visibility = tab == "Documents" ? Visibility.Collapsed : Visibility.Visible;
         if (!toDocuments) ApplySectionStyle();
+        UpdateSelectionBar();
 
         // Documents always reopen locked: Archives comes back on Photos rather than on a lock screen.
         _config.ArchivesActiveTab = tab == "Documents" ? "Photos" : tab;
@@ -181,6 +182,26 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     }
 
     public void CaptureViewState() => SaveActiveItem();
+
+    /// <summary>Headless capture: « Archives:Viewer » opens the viewer on the first photo that has other versions
+    /// (« Autres versions »), « Archives:Select » picks the first three photos (the « Déplacer vers… » bar).</summary>
+    public void ShowPhotosForScreenshot(string what) =>
+        Loaded += (_, _) =>
+        {
+            _albumFilterId = null;
+            _favoritesOnly = false;
+            RefreshGrid();
+            if (what == "Select")
+            {
+                foreach (var p in _filteredPhotos.Take(3)) _selected.Add(p.Id);
+                RefreshGrid();
+                return;
+            }
+            var all = _photoRepo.GetAll();
+            var photo = _filteredPhotos.FirstOrDefault(p => p.VersionOfId is not null && PhotoRepository.Linked(all, p.Id).Count > 1)
+                        ?? _filteredPhotos.FirstOrDefault(p => PhotoRepository.Linked(all, p.Id).Count > 0) ?? _filteredPhotos.FirstOrDefault();
+            if (photo is not null) OpenViewer(photo);
+        };
 
     /// <summary>Headless capture (App --screenshot Archives:Documents): the Documents tab, as a click would open it.</summary>
     /// With AKASHIC_TEST_PAPERS_PHRASE set (a throw-away test folder only), opened with it, on its first document.
@@ -279,6 +300,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         _filteredPhotos = GetFilteredPhotos();
         _gridGeneration++;
         _selected.IntersectWith(_filteredPhotos.Select(p => p.Id));
+        UpdateSelectionBar();
 
         ThumbnailPanel.Children.Clear();
         if (_styler.IsNew) RenderPhotoGroups();
@@ -359,7 +381,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             BorderBrush = BorderStrong,
             BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
-            ToolTip = "Clic : ouvrir · Ctrl+clic : sélectionner · glisser sur un album pour l'y ranger",
+            ToolTip = "Clic : ouvrir · Ctrl+clic : sélectionner (puis « Déplacer vers… ») · glisser sur un album pour l'y ranger",
         };
         if (_styler.IsNew) StyleTile(button);
         ShowSelected(button, photo.Id);
@@ -386,6 +408,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             {
                 if (!_selected.Remove(photo.Id)) _selected.Add(photo.Id);
                 ShowSelected(button, photo.Id);
+                UpdateSelectionBar();
                 return;
             }
             OpenViewer(photo);
@@ -457,6 +480,34 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             RefreshGrid();
             e.Handled = true;
         };
+    }
+
+    // The bar above the grid while photos are picked: how many, « Déplacer vers… », « Tout désélectionner ».
+    private void UpdateSelectionBar()
+    {
+        SelectionBar.Visibility = _selected.Count > 0 && PhotosRoot.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        SelectionText.Text = _selected.Count == 1 ? "1 photo sélectionnée" : $"{_selected.Count} photos sélectionnées";
+    }
+
+    private void MoveSelectionButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selected.Count == 0) return;
+        var ids = _selected.ToList();
+        var albums = _filteredPhotos.Where(p => _selected.Contains(p.Id)).Select(p => p.AlbumId).Distinct().ToList();
+        var choice = AlbumPickerWindow.Pick(this, "Déplacer vers…",
+            ids.Count == 1 ? "Dans quel album ranger cette photo ?" : $"Dans quel album ranger ces {ids.Count} photos ?",
+            albums.Count == 1 ? albums[0] : _albumFilterId);
+        if (choice is null) return;
+        _photoRepo.SetAlbum(ids, choice.AlbumId);
+        _selected.Clear();
+        BuildAlbumList();
+        RefreshGrid();
+    }
+
+    private void ClearSelectionButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        _selected.Clear();
+        RefreshGrid();
     }
 
     // Dark card outline. The old value (0x24,0xFF,0xFF) painted a near-white cyan frame on every
@@ -804,6 +855,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         ViewerRevertButton.Visibility = !isVideo && ImageEditing.IsEdited(photo.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
         ViewerUndoButton.Visibility = !isVideo && ImageEditing.HasPreviousStep(photo.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
         ViewerFinalButton.Visibility = ViewerRevertButton.Visibility;
+        ShowLinkedVersions(photo);
 
         _isRebuildingCombos = true;
         RebuildViewerAlbums();
@@ -824,11 +876,76 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     private void RebuildViewerAlbums()
     {
         ViewerAlbumCombo.Items.Clear();
-        ViewerAlbumCombo.Items.Add(new ComboBoxItem { Content = "Aucun album", Tag = (int?)null });
+        ViewerAlbumCombo.Items.Add(new ComboBoxItem { Content = "Sans album", Tag = (int?)null });
         foreach (var album in _albumRepo.GetAll().OrderBy(a => a.Name, FrenchOrder.Comparer))
         {
             ViewerAlbumCombo.Items.Add(new ComboBoxItem { Content = album.Name, Tag = (int?)album.Id });
         }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex UpscaledName =
+        new(@"-x4(-\d+)?\.jpg$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    // « Autres versions (N) »: the photos linked to this one (PhotoRepository.GetLinked), as small pictures; a click
+    // opens that one. Nothing when there are none.
+    private void ShowLinkedVersions(Photo photo)
+    {
+        ViewerLinkedList.Children.Clear();
+        IReadOnlyList<Photo> linked = MediaKinds.IsVideo(photo.ImagePath) ? [] : _photoRepo.GetLinked(photo.Id);
+        ViewerLinkedPanel.Visibility = linked.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (linked.Count == 0) return;
+        ViewerLinkedHeader.Text = $"AUTRES VERSIONS ({linked.Count})";
+        var albums = _albumRepo.GetAll().ToDictionary(a => a.Id, a => a.Name);
+        const double side = 64;
+        foreach (var other in linked)
+        {
+            var image = new Image { Width = side, Height = side, Stretch = Stretch.UniformToFill };
+            var full = MediaStorage.ResolveFullPath(other.ImagePath);
+            lock (ThumbCache) { if (ThumbCache.TryGetValue(full, out var cached)) image.Source = cached; }
+            if (image.Source is null)
+                _ = Task.Run(() => LoadImage(full, ThumbnailDecodeWidth)).ContinueWith(t =>
+                {
+                    if (t.Result is { } source) image.Source = source;
+                }, TaskScheduler.FromCurrentSynchronizationContext());
+            var kind = other.Id == photo.VersionOfId ? "Origine" : UpscaledName.IsMatch(other.ImagePath) ? "×4" : "Version";
+            var label = new TextBlock { Text = kind, FontSize = 10.5, Foreground = new SolidColorBrush(Color.FromRgb(0xAA, 0xAA, 0xAA)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
+            var stack = new StackPanel();
+            stack.Children.Add(new Border { Width = side, Height = side, ClipToBounds = true, Background = new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x34)), Child = image });
+            stack.Children.Add(label);
+            var where = other.AlbumId is int a && albums.TryGetValue(a, out var name) ? $"album « {name} »" : "sans album";
+            var tile = new Button
+            {
+                Content = stack, Padding = new Thickness(2), Margin = new Thickness(0, 0, 6, 6), Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
+                ToolTip = (other.Title.Length > 0 ? other.Title + " · " : "") + where + " · clic : l'ouvrir",
+            };
+            var target = other;
+            tile.Click += (_, _) => OpenLinked(target);
+            ViewerLinkedList.Children.Add(tile);
+        }
+    }
+
+    // Opens a linked photo in the viewer. When the current filter hides it (another album, not a favourite, the
+    // search), the grid goes back to every photo first.
+    private void OpenLinked(Photo other)
+    {
+        SaveViewerFields();
+        var index = _filteredPhotos.FindIndex(p => p.Id == other.Id);
+        if (index < 0)
+        {
+            _albumFilterId = null;
+            _config.ArchivesAlbumFilterId = null;
+            _favoritesOnly = false;
+            _config.ArchivesFavoritesOnly = false;
+            FavoritesToggle.IsChecked = false;
+            AllPhotosToggle.IsChecked = true;
+            SearchInput.Text = string.Empty;
+            BuildAlbumList();
+            RefreshGrid();
+            index = _filteredPhotos.FindIndex(p => p.Id == other.Id);
+            if (index < 0) return;
+        }
+        ShowPhotoAt(index);
     }
 
     private Photo? CurrentPhoto =>
