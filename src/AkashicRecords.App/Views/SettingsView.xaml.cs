@@ -185,21 +185,24 @@ public partial class SettingsView : Window
         SyncAsidePanel.Children.Clear();
         foreach (var c in Sync.SyncService.Instance.SetAside().Take(20))
         {
-            var kind = c.EntityType switch { "Recipe" => "Recette", "JournalEntry" => "Journal", _ => c.EntityType };
+            var kind = global::AkashicRecords.Sync.AkashicCatalog.FrenchName(c.EntityType);
             var field = c.Field switch
             {
                 "Text" => "texte", "Title" => "titre", "Notes" => "notes", "Ingredients" => "ingrédients",
                 "Instructions" => "étapes", "Tags" => "étiquettes", "Category" => "catégorie", "Servings" => "portions",
+                "Name" => "nom", "Description" => "description", "Content" => "contenu",
                 _ => c.Field,
             };
             var label = c.Label.Length > 10 && c.Label[4] == '-' && c.Label[7] == '-' ? c.Label[..10] : c.Label; // a journal day
+            // A row without a title is labelled by its type (« QuickNote »): the French name alone then.
+            var what = string.IsNullOrWhiteSpace(label) || label == c.EntityType ? kind : $"{kind} « {label} »";
             var card = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
             var heading = new TextBlock
             {
                 // lost_device says whose text was not kept: this device's ("cet appareil") or another one's.
                 Text = c.LostDevice == "cet appareil"
-                    ? $"{kind} « {label} », {field} : ta version (cet appareil) n'a pas été retenue ({c.CreatedAt})"
-                    : $"{kind} « {label} », {field} : version d'un autre appareil non retenue ({c.CreatedAt})",
+                    ? $"{what}, {field} : ta version (cet appareil) n'a pas été retenue ({c.CreatedAt})"
+                    : $"{what}, {field} : version d'un autre appareil non retenue ({c.CreatedAt})",
                 FontSize = 12, TextWrapping = TextWrapping.Wrap,
             };
             heading.SetResourceReference(TextBlock.ForegroundProperty, "SetWarn");

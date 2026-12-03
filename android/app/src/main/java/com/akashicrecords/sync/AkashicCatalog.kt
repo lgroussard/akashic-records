@@ -122,4 +122,28 @@ object AkashicCatalog {
         t("QuickNote", created),
         t("Style", created), // profile slot, managed on the PC
     )
+
+    /**
+     * What to call each table's items in French, for the sync conflicts shown in the settings. Every table above has
+     * one (AkashicCatalogTest checks it). Same names as the desktop's AkashicCatalog.FrenchNames.
+     */
+    val frenchNames: Map<String, String> = mapOf(
+        "JournalEntry" to "Journal", "Recipe" to "Recette", "Recueil" to "Recueil", "Poem" to "Poème",
+        "JournalPhoto" to "Photo du journal", "Artwork" to "Œuvre", "EvaluationAxis" to "Critère d'évaluation",
+        "ArtworkEvaluation" to "Évaluation d'œuvre", "WatchlistItem" to "À voir", "PhotoAlbum" to "Album photo",
+        "Photo" to "Photo", "Book" to "Livre", "RefBoard" to "Planche de références", "RefImage" to "Image de référence",
+        "Observation" to "Observation", "BookHighlight" to "Passage surligné", "ArtisticProject" to "Projet artistique",
+        "CanvasElement" to "Élément de toile", "CanvasConnector" to "Lien de toile", "Reference" to "Référence",
+        "PersonalProject" to "Projet personnel", "ProjectTask" to "Tâche de projet", "Transition" to "Transition",
+        "TransitionStep" to "Étape de transition", "Mood" to "Humeur", "MusicTrack" to "Morceau",
+        "TrackMood" to "Humeur d'un morceau", "Playlist" to "Playlist", "PlaylistTrack" to "Morceau de playlist",
+        "Birthday" to "Anniversaire", "CalendarEvent" to "Événement", "CalendarEventLink" to "Lien d'événement",
+        "Ticket" to "Billet", "BudgetCategory" to "Catégorie de budget", "BudgetPlan" to "Budget prévu",
+        "BudgetPlanLine" to "Ligne de budget", "BudgetRule" to "Règle de budget", "BudgetTransaction" to "Opération bancaire",
+        "CrosswordGame" to "Mots croisés", "ShoppingItem" to "Article de courses", "QuickNote" to "Note rapide",
+        "Style" to "Style",
+    )
+
+    /** The French name of [entityType]'s items (the type itself if unknown). */
+    fun frenchName(entityType: String): String = frenchNames[entityType] ?: entityType
 }

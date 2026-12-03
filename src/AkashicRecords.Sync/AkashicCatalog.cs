@@ -130,4 +130,29 @@ public static class AkashicCatalog
         // ---- Profile slot only (empty elsewhere): the styles of the Qwen image engine; their files are media\styles\...
         new("Style", "Style") { MatchColumns = ["CreatedAt"] },
     ];
+
+    /// <summary>
+    /// What to call each table's items in French, for the sync conflicts shown in the settings. Same names as the
+    /// phone's AkashicCatalog.frenchNames.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> FrenchNames = new Dictionary<string, string>
+    {
+        ["JournalEntry"] = "Journal", ["Recipe"] = "Recette", ["Recueil"] = "Recueil", ["Poem"] = "Poème",
+        ["JournalPhoto"] = "Photo du journal", ["Artwork"] = "Œuvre", ["EvaluationAxis"] = "Critère d'évaluation",
+        ["ArtworkEvaluation"] = "Évaluation d'œuvre", ["WatchlistItem"] = "À voir", ["PhotoAlbum"] = "Album photo",
+        ["Photo"] = "Photo", ["Book"] = "Livre", ["RefBoard"] = "Planche de références", ["RefImage"] = "Image de référence",
+        ["Observation"] = "Observation", ["BookHighlight"] = "Passage surligné", ["ArtisticProject"] = "Projet artistique",
+        ["CanvasElement"] = "Élément de toile", ["CanvasConnector"] = "Lien de toile", ["Reference"] = "Référence",
+        ["PersonalProject"] = "Projet personnel", ["ProjectTask"] = "Tâche de projet", ["Transition"] = "Transition",
+        ["TransitionStep"] = "Étape de transition", ["Mood"] = "Humeur", ["MusicTrack"] = "Morceau",
+        ["TrackMood"] = "Humeur d'un morceau", ["Playlist"] = "Playlist", ["PlaylistTrack"] = "Morceau de playlist",
+        ["Birthday"] = "Anniversaire", ["CalendarEvent"] = "Événement", ["CalendarEventLink"] = "Lien d'événement",
+        ["Ticket"] = "Billet", ["BudgetCategory"] = "Catégorie de budget", ["BudgetPlan"] = "Budget prévu",
+        ["BudgetPlanLine"] = "Ligne de budget", ["BudgetRule"] = "Règle de budget", ["BudgetTransaction"] = "Opération bancaire",
+        ["CrosswordGame"] = "Mots croisés", ["ShoppingItem"] = "Article de courses", ["QuickNote"] = "Note rapide",
+        ["Style"] = "Style",
+    };
+
+    /// <summary>The French name of <paramref name="entityType"/>'s items (the type itself if unknown).</summary>
+    public static string FrenchName(string entityType) => FrenchNames.TryGetValue(entityType, out var name) ? name : entityType;
 }
