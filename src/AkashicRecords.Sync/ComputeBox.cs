@@ -31,6 +31,8 @@ namespace AkashicRecords.Sync;
 ///            result JSON {"error": null | message}; data = the result, JPEG
 ///                        (generate: {"error","sizes": [n, ...]}; data = the pictures one after the other, JPEG, n bytes each)
 /// offer      also "styles": true and "generate": true from the computers that take those jobs
+///            and "ask": true from the computers that answer {"kind": "ask","prompt","max_length"}; data empty;
+///            result {"error": null | message,"text": the answer}; data empty
 /// </code>
 /// The computer writes the result, then deletes the job; a job it cannot open (locked for another computer) stays.
 /// </remarks>
@@ -158,6 +160,8 @@ public static class ComputeBox
         // box only when the offer says so, else they wait for a computer opened on its data root.
         ["styles"] = true,
         ["generate"] = true,
+        // And "ask" jobs: a text answer from the language model ({"kind":"ask","prompt","max_length"} → {"error","text"}).
+        ["ask"] = true,
         ["at"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
     }.ToJsonString());
 }
