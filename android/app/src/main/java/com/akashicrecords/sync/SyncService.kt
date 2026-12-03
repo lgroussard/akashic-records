@@ -282,6 +282,34 @@ object SyncService {
         scope.launch { run(app) }
     }
 
+    private var foregroundLoop: kotlinx.coroutines.Job? = null
+
+    /**
+     * While the app is on screen: a light sync every [FOREGROUND_PERIOD_MS] (like the PC's 30 s timer), so what the
+     * PC writes arrives without leaving and coming back. Only when paired, online and no run is going; nothing in a
+     * profile slot. Stopped by [stopForegroundLoop] when the app leaves the screen (the background keeps WorkManager's
+     * 15-minute pace), so it costs no battery once the app is closed.
+     */
+    fun startForegroundLoop(context: Context) {
+        val app = context.applicationContext
+        foregroundLoop?.cancel()
+        foregroundLoop = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(FOREGROUND_PERIOD_MS)
+                if (!_state.value.paired || _state.value.busy || com.akashicrecords.slot.ProfileSlot.active) continue
+                if (!com.akashicrecords.music.MusicLibrary.online(app)) continue
+                run(app)
+            }
+        }
+    }
+
+    fun stopForegroundLoop() {
+        foregroundLoop?.cancel()
+        foregroundLoop = null
+    }
+
+    private const val FOREGROUND_PERIOD_MS = 30_000L
+
     /** A sync soon, outside the periodic pace: app brought to the front (no delay) or left (what was just
      * written, a few seconds later so the last auto-save has landed). Collapses repeated requests. */
     fun requestSoon(context: Context, delaySeconds: Long = 0) {

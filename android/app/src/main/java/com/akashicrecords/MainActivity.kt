@@ -158,6 +158,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         ProfileSlotSession.onStart(this)
         com.akashicrecords.sync.SyncService.runNow(applicationContext)
+        // And every 30 s while it stays on screen (stopped in onStop).
+        com.akashicrecords.sync.SyncService.startForegroundLoop(applicationContext)
         if (ProfileSlot.active) com.akashicrecords.slot.SlotSync.requestSoon(applicationContext)
     }
 
@@ -176,6 +178,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         ProfileSlotSession.onStop(this)
+        com.akashicrecords.sync.SyncService.stopForegroundLoop()
         if (!ProfileSlot.active) lifecycleScope.launch { Widgets.refreshAll(applicationContext) }
         // What is typed and not auto-saved yet is written now, before Android may kill the process; then the
         // sync is queued (WorkManager: it runs even once the app is closed).
