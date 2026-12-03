@@ -62,6 +62,8 @@ class CoverTitleMatchTest {
         assertEquals(1, CoverTitleMatch.kindRank("Dune", CoverSearch.Kind.Book))
         assertTrue(CoverTitleMatch.mentionsKind("Hacksaw Ridge is a 2016 biographical war <span>film</span>", CoverSearch.Kind.Film))
         assertFalse(CoverTitleMatch.mentionsKind("Le Jardin des morts est un roman", CoverSearch.Kind.AnimatedFilm))
+        assertTrue(CoverTitleMatch.namedIn("La légende de Klaus", "<span>Klaus</span>, parfois intitulé La Légende de Klaus, est", "Klaus (film)"))
+        assertFalse(CoverTitleMatch.namedIn("Klaus", "Klaus, parfois intitulé La Légende de Klaus", "Klaus (film)"))
     }
 
     @Test

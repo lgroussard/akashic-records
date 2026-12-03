@@ -105,7 +105,7 @@ object CoverSearch {
     // Wikimedia throttles anonymous clients to about one request every couple of seconds (more and it answers 429 for a
     // while): its requests are spaced, across every lookup.
     private val wikimediaGate = Mutex()
-    private var wikimediaNext = 0L
+    @Volatile private var wikimediaNext = 0L
     private const val WIKIMEDIA_SPACING_MS = 2000L
 
     private fun isWikimedia(url: String) = runCatching { URL(url).host.lowercase() }.getOrNull()
@@ -140,6 +140,7 @@ object CoverSearch {
                     if (code == 429 || code >= 500) {
                         last = IOException("HTTP $code")
                         retryAfterMs = (c.getHeaderField("Retry-After")?.toLongOrNull() ?: 0L) * 1000
+                        if (wikimedia) wikimediaNext = System.currentTimeMillis() + maxOf(retryAfterMs, 5000L) // the throttle refills slowly
                     } else if (code !in 200..299) {
                         return null
                     } else {
@@ -309,11 +310,14 @@ object CoverSearch {
             if (CoverTitleMatch.isJunkArticle(article) || !CoverTitleMatch.qualifierFits(article)) return@mapIndexedNotNull null
             var score = CoverTitleMatch.score(title, article)
             h.str("redirecttitle")?.let { score = maxOf(score, CoverTitleMatch.score(title, it)) }
+            // Another title of the work, named in its description ("Klaus, parfois intitulé La Légende de Klaus").
+            if (score < 2 && CoverTitleMatch.namedIn(title, h.str("snippet") ?: "", article)) score = 2
             val kindRank = CoverTitleMatch.kindRank(article, kind)
             when {
                 score < CoverTitleMatch.MIN_SCORE -> null
-                // A near match must at least be described as this kind of work ("… est un film d'animation").
-                score < CoverTitleMatch.EXACT_SCORE && kindRank != 0 && !CoverTitleMatch.mentionsKind(h.str("snippet") ?: "", kind) -> null
+                // The article must be about this kind of work: its "(…)" says so, or its description — « Contrevent » the
+                // shutter is not the novel.
+                kindRank != 0 && !CoverTitleMatch.mentionsKind(h.str("snippet") ?: "", kind) -> null
                 else -> Candidate(article, score, kindRank, i)
             }
         }
@@ -526,6 +530,17 @@ internal object CoverTitleMatch {
         }
         if (words.any { it in wanted }) return 0
         return if (words.all { it.length == 4 && it.all(Char::isDigit) }) 1 else 2
+    }
+
+    // True when a description quotes the whole title (at least two words) and the article shares a word with it:
+    // « Klaus (film) » for "La Légende de Klaus".
+    fun namedIn(title: String, description: String, article: String): Boolean {
+        val q = normalize(title)
+        if (q.split(' ').size < 2 || q.length < 8) return false
+        val text = " " + normalize(description.replace(Regex("<[^>]*>"), " ")) + " "
+        if (!text.contains(" $q ")) return false
+        val articleWords = key(stripQualifier(article)).split(' ')
+        return key(title).split(' ').any { it.length >= 3 && it in articleWords }
     }
 
     // True when a description (a search snippet) names this kind of work: "film d'animation", "novel", "jeu vidéo"…

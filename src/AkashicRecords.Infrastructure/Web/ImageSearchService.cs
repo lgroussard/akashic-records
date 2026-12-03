@@ -311,6 +311,13 @@ public sealed class ImageSearchService
         (u.Host.EndsWith(".wikipedia.org", StringComparison.OrdinalIgnoreCase) ||
          u.Host.EndsWith(".wikimedia.org", StringComparison.OrdinalIgnoreCase));
 
+    // After a 429 every Wikimedia request of the app waits (the throttle refills slowly).
+    private static void WikimediaBackOff(TimeSpan? retryAfter)
+    {
+        var pause = retryAfter is { } r && r > TimeSpan.FromSeconds(5) ? r : TimeSpan.FromSeconds(5);
+        lock (WikimediaGate) _wikimediaNext = DateTime.UtcNow + pause;
+    }
+
     private static async Task WikimediaPaceAsync(CancellationToken ct)
     {
         await WikimediaGate.WaitAsync(ct);
@@ -350,6 +357,7 @@ public sealed class ImageSearchService
                 {
                     lastError = $"HTTP {code}";
                     wait = response.Headers.RetryAfter?.Delta;
+                    if (wikimedia) WikimediaBackOff(wait);
                 }
                 else if (!response.IsSuccessStatusCode)
                 {
@@ -663,9 +671,12 @@ public sealed class ImageSearchService
                 if (article is null || CoverTitleMatch.IsJunkArticle(article) || !CoverTitleMatch.QualifierFits(article)) continue;
                 var score = CoverTitleMatch.Score(title, article);
                 if (Str(hit, "redirecttitle") is { } redirect) score = Math.Max(score, CoverTitleMatch.Score(title, redirect));
+                // Another title of the work, named in its description ("Klaus, parfois intitulé La Légende de Klaus").
+                if (score < 2 && CoverTitleMatch.NamedIn(title, Str(hit, "snippet") ?? "", article)) score = 2;
                 if (score < CoverTitleMatch.MinScore) continue;
-                // A near match must at least be described as this kind of work ("… est un film d'animation").
-                if (score < CoverTitleMatch.ExactScore && CoverTitleMatch.KindRank(article, kind) != 0 &&
+                // The article must be about this kind of work: its "(…)" says so, or its description
+                // ("… est un film d'animation") — « Contrevent » the shutter is not the novel.
+                if (CoverTitleMatch.KindRank(article, kind) != 0 &&
                     !CoverTitleMatch.MentionsKind(Str(hit, "snippet") ?? "", kind)) continue;
                 candidates.Add((article, score, CoverTitleMatch.KindRank(article, kind), index));
             }
@@ -961,6 +972,18 @@ public static class CoverTitleMatch
         };
         if (words.Any(w => wanted.Contains(w))) return 0;
         return words.All(w => w.Length == 4 && w.All(char.IsDigit)) ? 1 : 2;
+    }
+
+    // True when a description quotes the whole title (at least two words) and the article shares a
+    // word with it: « Klaus (film) » for "La Légende de Klaus", "parfois intitulé La Légende de Klaus".
+    public static bool NamedIn(string title, string description, string articleTitle)
+    {
+        var q = Normalize(title);
+        if (q.Split(' ').Length < 2 || q.Length < 8) return false;
+        var text = " " + Normalize(System.Text.RegularExpressions.Regex.Replace(description, "<[^>]*>", " ")) + " ";
+        if (!text.Contains(" " + q + " ", StringComparison.Ordinal)) return false;
+        var articleWords = Key(StripQualifier(articleTitle)).Split(' ');
+        return Key(title).Split(' ').Any(w => w.Length >= 3 && articleWords.Contains(w));
     }
 
     // True when a description (a search snippet) names this kind of work: "film d'animation",
