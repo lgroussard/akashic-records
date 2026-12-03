@@ -2300,6 +2300,15 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     {
         if (_selectedRecipe is null) return;
 
+        // A title another recipe already carries: asked once, when the title is left. « Non » puts the old title back.
+        var title = RecipeTitleInput.Text.Trim();
+        if (ReferenceEquals(sender, RecipeTitleInput) && !ConfirmDuplicate.SameName(title, _selectedRecipe.Title)
+            && !ConfirmDuplicate.Allows(_recipeRepository.GetAll().Where(r => r.Id != _selectedRecipe.Id).Select(r => r.Title), title,
+                $"Une recette « {title} » existe déjà. La garder sous ce titre quand même ?"))
+        {
+            RecipeTitleInput.Text = _selectedRecipe.Title;
+        }
+
         SaveRecipeFields();
         RefreshRecipesList();
     }
@@ -3146,6 +3155,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             ShelfNewRecueilInput.SelectAll();
             return;
         }
+        if (!ConfirmDuplicate.Allows(_recueilRepository.GetAll().Select(r => r.Title), title,
+                $"Un recueil « {title} » existe déjà. Le créer quand même ?")) return;
 
         _recueilRepository.Add(new Recueil { Title = title, CreatedAt = DateTime.Now });
         ShelfNewRecueilInput.Clear();
@@ -3207,6 +3218,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             ShelfRenameInput.SelectAll();
             return;
         }
+        if (!ConfirmDuplicate.Allows(_recueilRepository.GetAll().Where(r => r.Id != id).Select(r => r.Title), title,
+                $"Un recueil « {title} » existe déjà. Le renommer ainsi quand même ?")) return;
 
         _recueilRepository.Update(id, title);
 

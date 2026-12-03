@@ -583,6 +583,8 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     {
         var title = AddTitleInput.Text.Trim();
         if (title.Length == 0) return;
+        if (!ConfirmDuplicate.Allows(_artworkRepository.GetByCategory(_selectedCategory).Select(a => a.Title), title,
+                $"Une œuvre « {title} » existe déjà. L'ajouter quand même ?")) return;
 
         var artwork = new Artwork { Title = title, Category = _selectedCategory, Tier = _pendingAddTier, CreatedAt = DateTime.Now };
         artwork.Id = _artworkRepository.Add(artwork);
