@@ -44,7 +44,7 @@ public sealed class ArtworkRepository
         {
             results.Add(ReadArtwork(reader));
         }
-        return results;
+        return results.OrderBy(a => a.Title, FrenchOrder.Comparer).ToList();
     }
 
     public Artwork? GetById(int id)
@@ -112,7 +112,7 @@ public sealed class ArtworkRepository
         {
             results.Add(ReadArtwork(reader));
         }
-        return results;
+        return results.OrderBy(a => a.Title, FrenchOrder.Comparer).ToList();
     }
 
     public void Delete(int id)

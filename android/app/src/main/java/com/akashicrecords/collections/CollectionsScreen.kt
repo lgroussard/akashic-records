@@ -1,5 +1,6 @@
 package com.akashicrecords.collections
 
+import com.akashicrecords.sortedByFrench
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -68,7 +69,7 @@ fun CollectionGrid(db: AkashicDatabase, category: Int) {
             modifier = Modifier.fillMaxSize(),
         ) {
             TIERS.forEachIndexed { tier, name ->
-                val inTier = works.filter { it.Tier == tier }.sortedBy { it.Title.lowercase() }
+                val inTier = works.filter { it.Tier == tier }.sortedByFrench { it.Title }
                 if (inTier.isEmpty()) return@forEachIndexed
                 item(span = { GridItemSpan(maxLineSpan) }, key = "tier$tier") {
                     Text(

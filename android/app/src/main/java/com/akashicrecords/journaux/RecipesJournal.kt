@@ -1,5 +1,6 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.sortedByFrench
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -53,7 +54,7 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     var shopping by remember { mutableStateOf(initialOpen == OPEN_SHOPPING) }
 
     suspend fun reload() {
-        recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }
+        recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }.sortedByFrench { it.Title }
     }
     LaunchedEffect(Unit) { reload() }
     // A sync wrote recipes coming from another device: the list follows (and the open page, see RecipeLoader).

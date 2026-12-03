@@ -72,6 +72,6 @@ public sealed class TrackMoodRepository
         {
             results.Add(new Mood { Id = reader.GetInt32(0), Name = reader.GetString(1) });
         }
-        return results;
+        return results.OrderBy(m => m.Name, FrenchOrder.Comparer).ToList();
     }
 }

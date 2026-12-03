@@ -1,5 +1,6 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.sortedByFrench
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -101,8 +102,8 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
 
     suspend fun reload() {
         withContext(Dispatchers.IO) {
-            poems = db.poemDao().getAll()
-            recueils = db.recueilDao().getAll()
+            poems = db.poemDao().getAll().sortedByFrench { it.Title }
+            recueils = db.recueilDao().getAll().sortedByFrench { it.Title }
         }
     }
     LaunchedEffect(Unit) { reload() }

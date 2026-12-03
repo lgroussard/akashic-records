@@ -43,7 +43,7 @@ public sealed class BirthdayRepository
         {
             results.Add(ReadBirthday(reader));
         }
-        return results;
+        return results.OrderBy(b => b.Month).ThenBy(b => b.Day).ThenBy(b => b.Name, FrenchOrder.Comparer).ToList();
     }
 
     public void Update(int id, string name, int month, int day, int? birthYear, string notes)

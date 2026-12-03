@@ -1,5 +1,6 @@
 package com.akashicrecords.collections
 
+import com.akashicrecords.sortedByFrench
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -116,7 +117,7 @@ fun CollectionsNew(
                 }
             }
             TIER_NAMES.forEachIndexed { tier, name ->
-                val inTier = works.filter { it.Tier == tier }.sortedBy { it.Title.lowercase() }
+                val inTier = works.filter { it.Tier == tier }.sortedByFrench { it.Title }
                 if (inTier.isEmpty()) return@forEachIndexed
                 item(key = "tier$tier") {
                     Row(Modifier.padding(start = s.pageInsetStart, top = g * 3, bottom = g), verticalAlignment = Alignment.Bottom) {

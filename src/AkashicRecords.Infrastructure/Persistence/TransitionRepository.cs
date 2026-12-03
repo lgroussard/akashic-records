@@ -46,7 +46,7 @@ public sealed class TransitionRepository
         {
             results.Add(ReadTransition(reader));
         }
-        return results;
+        return results.OrderByDescending(t => t.ShowOnDesktop).ThenBy(t => t.Title, FrenchOrder.Comparer).ToList();
     }
 
     public Transition? GetById(int id)
@@ -95,7 +95,7 @@ public sealed class TransitionRepository
         {
             results.Add(ReadTransition(reader));
         }
-        return results;
+        return results.OrderBy(t => t.Title, FrenchOrder.Comparer).ToList();
     }
 
     public void Delete(int id)

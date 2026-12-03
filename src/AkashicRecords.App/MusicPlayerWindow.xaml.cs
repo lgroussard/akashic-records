@@ -1228,9 +1228,9 @@ public partial class MusicPlayerWindow : Window
         {
             foreach (var group in AllTracks()
                          .GroupBy(t => t.Album)
-                         .OrderBy(g => string.IsNullOrEmpty(g.Key) ? "\uFFFF" : g.Key))
+                         .OrderBy(g => string.IsNullOrEmpty(g.Key)).ThenBy(g => g.Key ?? string.Empty, FrenchOrder.Comparer))
             {
-                var albumTracks = group.OrderBy(t => t.Title).ToList();
+                var albumTracks = group.OrderBy(t => t.Title, FrenchOrder.Comparer).ToList();
                 var album = group.Key ?? string.Empty;
 
                 var header = new StackPanel { Orientation = Orientation.Horizontal };
