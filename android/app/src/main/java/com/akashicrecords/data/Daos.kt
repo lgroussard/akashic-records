@@ -275,7 +275,8 @@ interface TransitionDao {
     @Query("DELETE FROM Transition WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM Transition ORDER BY CreatedAt")
+    // As the desktop: those shown on the desktop first, then by title (the screens refine it to French order).
+    @Query("SELECT * FROM Transition ORDER BY ShowOnDesktop DESC, Title")
     suspend fun getAll(): List<Transition>
 
     @Query("SELECT * FROM Transition WHERE Id = :id")

@@ -330,7 +330,7 @@ internal fun TransitionsTabNew(db: AkashicDatabase) {
     LaunchedEffect(version, open) {
         if (open != null) return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            transitions = db.transitionDao().getAll()
+            transitions = db.transitionDao().getAll().sortedWith(compareByDescending<Transition> { it.ShowOnDesktop }.thenBy(com.akashicrecords.frenchOrder) { it.Title })
             steps = transitions.associate { it.Id to db.transitionStepDao().forTransition(it.Id) }
         }
     }
