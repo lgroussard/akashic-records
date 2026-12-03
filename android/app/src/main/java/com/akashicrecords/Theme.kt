@@ -21,7 +21,9 @@ object Palette {
     val BorderStrong = Color(0x24FFFFFF)
     val Text = Color(0xFFECECF4)
     val TextMuted = Color(0xFFA0A0BD)
-    val TextFaint = Color(0xFF6F6F8C)
+    // Lightened from #6F6F8C (3.95:1 on AppBg, 3.66:1 on Surface1) to pass 4.5:1: 5.73:1 on AppBg, 5.31:1 on Surface1,
+    // 4.97:1 on Surface2, 4.52:1 on Surface3.
+    val TextFaint = Color(0xFF8A8AA8)
     val Accent = Color(0xFF5B8CFF)
     val Accent2 = Color(0xFF9B7BFF)
     val AccentSoft = Color(0x295B8CFF)
