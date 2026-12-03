@@ -390,9 +390,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private void FollowSectionTheme(ContextMenu menu) => _styler.Follow(menu);
 
     // The native calendar paints its weekday initials (L M M J V S D) in a fixed dark grey, unreadable on a dark page:
-    // in Nouveau they take the section's muted ink; in Classique they keep the native colour, as before.
-    private Brush? _nativeDayTitleBrush;
-
+    // in Nouveau they take the section's muted ink, in Classique the app's muted text.
     private void RecolorCalendarDayTitles()
     {
         if (FindChildByName(EntryCalendar, "PART_MonthView") is not Grid monthView) return;
@@ -400,9 +398,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         {
             var text = title as TextBlock ?? FindVisualChild<TextBlock>(title);
             if (text is null) continue;
-            _nativeDayTitleBrush ??= text.Foreground;
-            if (_styler.Applied is not null) text.SetResourceReference(TextBlock.ForegroundProperty, "Rd.InkMuted");
-            else text.Foreground = _nativeDayTitleBrush;
+            text.SetResourceReference(TextBlock.ForegroundProperty, _styler.Applied is not null ? "Rd.InkMuted" : "TextMutedBrush");
         }
     }
 
@@ -1539,7 +1535,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         UpdateJournalMemory(entries);
         EntryTitleInput.Text = _selectedEntry?.Title ?? string.Empty;
         EntryTextInput.Text = _selectedEntry?.Text ?? string.Empty;
-        EntryTagsInput.Text = _selectedEntry?.Tags ?? string.Empty;
+        EntryTagsInput.Text = string.Empty; // the field adds tags; the chips show them
         RefreshObservationButtons();
         RenderEntryTags();
         RefreshEntryPhotos();
@@ -1659,8 +1655,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         UpdateMonthHeader();
     }
 
-    // Renders the entry's tags as rounded chips, with a "+ tag" hint. The text box below is the
-    // live editor: its placeholder mirrors the current tags so the field reads as a tag input.
+    // Renders the entry's tags as chips (a click removes one). The text box below only adds tags (comma-separated),
+    // so the tags are shown once: chips under the text in Classique, beside the date in Nouveau.
     private void RenderEntryTags()
     {
         EntryTagsPanel.Children.Clear();
@@ -1681,7 +1677,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                     Content = tag,
                     Cursor = Cursors.Hand,
                     Margin = panel == EntryTagsPanel ? new Thickness(0, 0, 6, 6) : new Thickness(8, 0, 0, 0),
-                    ToolTip = panel == EntryTagsPanel ? null : "Retirer ce tag"
+                    ToolTip = "Retirer ce tag"
                 };
                 chip.SetResourceReference(StyleProperty, "ChipButtonStyle");
                 chip.SetResourceReference(BackgroundProperty, "Surface3Brush");
@@ -1697,7 +1693,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private void UpdateEntryTagsInputPlaceholder()
     {
         // WPF TextBox has no native PlaceholderText, so we toggle an overlay TextBlock.
-        EntryTagsPlaceholder.Visibility = EntryTagsPanel.Children.Count > 0
+        EntryTagsPlaceholder.Visibility = EntryTagsInput.Text.Length > 0
             ? Visibility.Collapsed
             : Visibility.Visible;
     }
@@ -1767,7 +1763,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     {
         var title = EntryTitleInput.Text.Trim();
         var text = EntryTextInput.Text;
-        var tags = EntryTagsInput.Text.Trim();
+        var typedTags = EntryTagsInput.Text.Trim();
+        var tags = typedTags.Length == 0 ? _selectedEntry?.Tags ?? string.Empty : MergedTags(typedTags);
 
         if (_selectedEntry is null)
         {
@@ -1807,12 +1804,24 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
     private void EntryTagsInput_OnLostFocus(object sender, RoutedEventArgs e)
     {
-        var tags = EntryTagsInput.Text.Trim();
-        if (_selectedEntry is null && tags.Length == 0) return;
+        var typed = EntryTagsInput.Text.Trim();
+        if (typed.Length == 0) return;
 
         var entry = EnsureSelectedEntryExists();
-        entry.Tags = tags;
+        entry.Tags = MergedTags(typed);
         _journalEntryRepository.Update(entry.Id, entry.Title, entry.Text, entry.EntryDate, entry.Tags);
+        EntryTagsInput.Text = string.Empty;
+        RenderEntryTags();
+    }
+
+    // The entry's tags plus the ones typed (comma-separated), each once.
+    private string MergedTags(string typed)
+    {
+        var split = new[] { ',' };
+        var all = (_selectedEntry?.Tags ?? string.Empty).Split(split, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Concat(typed.Split(split, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        return string.Join(", ", all);
     }
 
     private void RefreshEntryPhotos()
