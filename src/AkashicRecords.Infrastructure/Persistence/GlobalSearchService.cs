@@ -38,6 +38,8 @@ public sealed class GlobalSearchService
         _refImageRepository = new RefImageRepository(connectionFactory);
     }
 
+    private static readonly System.Globalization.CultureInfo French = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
+
     public IReadOnlyList<SearchResult> Search(string query, int maxResults = 60)
     {
         // Folded once (lowercase, no accents): "creme" finds "Crème brûlée", "CRÈME" too.
@@ -87,7 +89,8 @@ public sealed class GlobalSearchService
 
         foreach (var entry in _journalEntryRepository.GetAll())
         {
-            var title = entry.Title.Length > 0 ? entry.Title : entry.EntryDate.ToString("yyyy-MM-dd");
+            // An untitled page is named by its day, the way the journal itself shows it: « 29 mars 2026 ».
+            var title = entry.Title.Length > 0 ? entry.Title : entry.EntryDate.ToString("d MMMM yyyy", French);
             Add(Rank(q, entry.Title, entry.Text, entry.Tags), () => new SearchResult(
                 SearchResultKind.JournalEntry, "Journaux", title, Snippet(q, entry.Title, entry.Text, entry.Tags),
                 entry.Id, null, null));
