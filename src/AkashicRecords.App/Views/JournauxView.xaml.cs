@@ -299,8 +299,16 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             return;
         }
 
+        // « BookEmpty »: a recueil with no poem, to show the empty page's hint.
+        if (pane.Equals("BookEmpty", StringComparison.OrdinalIgnoreCase))
+        {
+            var allPoems = _poemRepository.GetAll();
+            var empty = _recueilRepository.GetAll().FirstOrDefault(r => allPoems.All(p => p.RecueilId != r.Id));
+            if (empty is not null) { OpenRecueilBook(empty); return; }
+        }
+
+        // Opening a book opens its first poem too (OpenRecueilBook), as a click on the shelf does.
         OpenFirstPoetryBookForScreenshot();
-        ShowPoetryPane(PoetryPane.Book);
     }
 
     // Opens the first recueil that holds poems (falling back to any recueil, then to the standalone list)
@@ -2707,6 +2715,11 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         PoetryBookshelf.Visibility = pane == PoetryPane.Bookshelf ? Visibility.Visible : Visibility.Collapsed;
         PoetryBook.Visibility = pane == PoetryPane.Bookshelf ? Visibility.Collapsed : Visibility.Visible;
         PoemEditor.Visibility = pane == PoetryPane.Editor ? Visibility.Visible : Visibility.Collapsed;
+        // The book with no page open: say what to do rather than leave the right-hand side blank.
+        PoemPickHint.Visibility = pane == PoetryPane.Book ? Visibility.Visible : Visibility.Collapsed;
+        PoemPickHint.Text = PoemCardList.Items.Count == 0
+            ? "Pas encore de poème ici.\nÉcris le premier avec « + Nouveau poème »."
+            : "Choisis un poème";
         ClosePoetryMenu();
         SyncPoetryList();
     }
@@ -2877,6 +2890,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         ShowPoetryPane(PoetryPane.Book);
         // Remember the book so a round-trip to another section returns here, not to the shelf.
         SaveActiveItem();
+        OpenFirstPoemOf(poems);
     }
 
     // True when a click was raised by a Button anywhere under the hit element, walking up the visual
@@ -3109,6 +3123,16 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         ShowPoetryPane(PoetryPane.Book);
         // The standalone view is a destination too: persist it so returning reopens it, not the shelf.
         SaveActiveItem();
+        OpenFirstPoemOf(poems);
+    }
+
+    // A book opened with no page beside it read as a blank screen: its first poem opens with it (or the poem
+    // already open, when it is in this book — a restored page). An empty book shows the hint instead (ShowPoetryPane).
+    private void OpenFirstPoemOf(IReadOnlyList<Poem> poems)
+    {
+        if (PoemRecueilPicker.ItemsSource is null) return; // poetry not filled yet: the page could not be shown
+        var pick = poems.FirstOrDefault(p => p.Id == _selectedPoem?.Id) ?? poems.FirstOrDefault();
+        if (pick is not null) OpenPoemPage(pick);
     }
 
     private void PoemSearchInput_OnTextChanged(object sender, TextChangedEventArgs e)
