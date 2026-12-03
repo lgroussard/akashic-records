@@ -384,7 +384,7 @@ internal fun ImageViewer(
             }
         }
     }
-    if (confirm) com.akashicrecords.bin.ConfirmToBin("cette image", onConfirm = { confirm = false; onDelete() }, onDismiss = { confirm = false })
+    if (confirm) com.akashicrecords.corbeille.ConfirmToBin("cette image", onConfirm = { confirm = false; onDelete() }, onDismiss = { confirm = false })
     if (editing) ImageEditor(
         table = "RefImage", id = img.Id, currentPath = img.ImagePath,
         source = { MediaFiles.resolve(context, img.ImagePath) },

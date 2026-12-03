@@ -73,7 +73,7 @@ object ReferenceStore {
     /** To the Akashic bin; its file stays until the bin lets it go (AkashicBin.purge, which also unregisters a slot file). */
     @Suppress("UNUSED_PARAMETER")
     suspend fun delete(context: Context, db: AkashicDatabase, img: RefImage) {
-        com.akashicrecords.bin.BinUndo.put(db, "RefImage", img.Id)
+        com.akashicrecords.corbeille.BinUndo.put(db, "RefImage", img.Id)
         changes++
     }
 

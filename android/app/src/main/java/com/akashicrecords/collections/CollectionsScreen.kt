@@ -316,11 +316,11 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
         TextButton(onClick = { confirm = true }, modifier = Modifier.padding(top = 16.dp)) { Text("Supprimer l'œuvre", color = Palette.TextMuted) }
         Spacer(Modifier.height(32.dp))
     }
-    if (confirm) com.akashicrecords.bin.ConfirmToBin("« ${w.Title} »", onConfirm = {
+    if (confirm) com.akashicrecords.corbeille.ConfirmToBin("« ${w.Title} »", onConfirm = {
         confirm = false
         scope.launch {
             // To the Akashic bin with its notes, observations and cover (removed together by AkashicBin.purge).
-            com.akashicrecords.bin.BinUndo.put(db, "Artwork", id)
+            com.akashicrecords.corbeille.BinUndo.put(db, "Artwork", id)
             onBack()
         }
     }, onDismiss = { confirm = false })

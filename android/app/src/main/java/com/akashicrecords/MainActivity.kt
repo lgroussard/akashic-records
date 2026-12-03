@@ -399,7 +399,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             Column {
                 // « Supprimé · Annuler » after a delete: docked here, never over the page; not in Lecture (nothing is
                 // deleted there, and the page being read gets the whole screen).
-                if (section != "Lecture") com.akashicrecords.bin.BinUndoBar(db) { dataVersion++ }
+                if (section != "Lecture") com.akashicrecords.corbeille.BinUndoBar(db) { dataVersion++ }
                 // Musique switched off: no mini-player either (its tap would open a hidden section).
                 // Folded (⌄), it is a slim strip docked here: nothing floats over the page being read.
                 if (Modules.isEnabled(disabled, "Musique")) {
@@ -504,7 +504,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     if (showTrash && !com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.archives.PhoneTrashScreen(onClose = { showTrash = false })
     if (showBin) {
         var changed by remember { mutableStateOf(false) }
-        com.akashicrecords.bin.AkashicBinScreen(db, onClose = { showBin = false; if (changed) dataVersion++ }, onChanged = { changed = true })
+        com.akashicrecords.corbeille.AkashicBinScreen(db, onClose = { showBin = false; if (changed) dataVersion++ }, onChanged = { changed = true })
     }
 
     if (showSettings) {

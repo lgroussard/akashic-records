@@ -327,10 +327,10 @@ private fun NoteEditorNew(db: AkashicDatabase, start: QuickNote, onClose: () -> 
             }
         }
     }
-    if (confirmDelete) com.akashicrecords.bin.ConfirmToBin("cette note", onConfirm = {
+    if (confirmDelete) com.akashicrecords.corbeille.ConfirmToBin("cette note", onConfirm = {
         dirty = false
         val n = note
-        scope.launch { com.akashicrecords.bin.BinUndo.put(db, "QuickNote", n.Id); onClose() }
+        scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "QuickNote", n.Id); onClose() }
     }, onDismiss = { confirmDelete = false })
 }
 

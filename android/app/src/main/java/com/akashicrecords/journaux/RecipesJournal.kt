@@ -229,9 +229,9 @@ private fun RecipePage(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> Uni
     }
 
     if (confirm) {
-        com.akashicrecords.bin.ConfirmToBin("« ${r.Title} »", onConfirm = {
+        com.akashicrecords.corbeille.ConfirmToBin("« ${r.Title} »", onConfirm = {
             AppScope.launch {
-                com.akashicrecords.bin.BinUndo.put(db, "Recipe", r.Id)
+                com.akashicrecords.corbeille.BinUndo.put(db, "Recipe", r.Id)
                 withContext(Dispatchers.Main) { onDeleted() }
             }
         }, onDismiss = { confirm = false })

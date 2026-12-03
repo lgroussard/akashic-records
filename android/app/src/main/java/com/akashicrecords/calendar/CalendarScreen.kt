@@ -455,9 +455,9 @@ internal fun EventEditor(
     }
 
     if (confirmDelete && existing != null) {
-        com.akashicrecords.bin.ConfirmToBin("« ${existing.Title} »", onConfirm = {
+        com.akashicrecords.corbeille.ConfirmToBin("« ${existing.Title} »", onConfirm = {
             scope.launch {
-                com.akashicrecords.bin.BinUndo.put(db, "CalendarEvent", existing.Id)
+                com.akashicrecords.corbeille.BinUndo.put(db, "CalendarEvent", existing.Id)
                 onDone()
             }
         }, onDismiss = { confirmDelete = false })
@@ -512,9 +512,9 @@ internal fun BirthdayEditor(db: AkashicDatabase, existing: Birthday?, day: Local
     }
 
     if (confirmDelete && existing != null) {
-        com.akashicrecords.bin.ConfirmToBin("l'anniversaire de ${existing.Name}", onConfirm = {
+        com.akashicrecords.corbeille.ConfirmToBin("l'anniversaire de ${existing.Name}", onConfirm = {
             scope.launch {
-                com.akashicrecords.bin.BinUndo.put(db, "Birthday", existing.Id)
+                com.akashicrecords.corbeille.BinUndo.put(db, "Birthday", existing.Id)
                 onDone()
             }
         }, onDismiss = { confirmDelete = false })

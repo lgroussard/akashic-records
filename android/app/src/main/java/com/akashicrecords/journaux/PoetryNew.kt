@@ -464,9 +464,9 @@ private fun PoemPageNew(db: AkashicDatabase, original: Poem, recueils: List<Recu
     }
 
     if (confirm) {
-        com.akashicrecords.bin.ConfirmToBin("« ${p.Title} »", onConfirm = {
+        com.akashicrecords.corbeille.ConfirmToBin("« ${p.Title} »", onConfirm = {
             AppScope.launch {
-                com.akashicrecords.bin.BinUndo.put(db, "Poem", p.Id)
+                com.akashicrecords.corbeille.BinUndo.put(db, "Poem", p.Id)
                 withContext(Dispatchers.Main) { onDeleted() }
             }
         }, onDismiss = { confirm = false })
