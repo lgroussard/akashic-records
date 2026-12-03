@@ -56,10 +56,7 @@ public partial class MainWindow
         _backupToast ??= new CalendarToast { Title = "Serveur" };
         _backupToast.ItemClicked -= OnBackupToastClicked;
         _backupToast.ItemClicked += OnBackupToastClicked;
-        _backupToast.SetItems("Serveur", new[]
-        {
-            new CalendarToast.ToastLine(Color.FromRgb(0xF8, 0x71, 0x71), "", warning, "Clique pour ouvrir l'écran Serveur", "server-backup"),
-        });
+        _backupToast.SetItems("Serveur", BackupToastLines(warning));
         if (!_backupToast.IsVisible) _backupToast.Show();
         _backupToast.UpdateLayout();
         // Bottom-right like the calendar card, above it when both are up.
@@ -67,6 +64,12 @@ public partial class MainWindow
         _backupToast.Left = SystemParameters.PrimaryScreenWidth - _backupToast.ActualWidth - 24;
         _backupToast.Top = SystemParameters.PrimaryScreenHeight - _backupToast.ActualHeight - 360 - above;
     }
+
+    /// <summary>The card's one line (also used by the --screenshot BackupToast capture).</summary>
+    internal static CalendarToast.ToastLine[] BackupToastLines(string warning) =>
+    [
+        new(Color.FromRgb(0xF8, 0x71, 0x71), "", warning, "Clique pour ouvrir l'écran Serveur", "server-backup"),
+    ];
 
     private void OnBackupToastClicked(string _)
     {

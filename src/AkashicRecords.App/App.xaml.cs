@@ -242,6 +242,37 @@ public partial class App : Application
             return;
         }
 
+        // The hub's backup warning card (MainWindow.BackupWatch): from the paired hub when it has something to say,
+        // else the 3-day example.
+        if (section.Equals("BackupToast", StringComparison.OrdinalIgnoreCase))
+        {
+            string? warning = null;
+            var s = Sync.SyncService.Instance.Settings;
+            if (s.IsPaired)
+            {
+                try
+                {
+                    using var hub = new AkashicRecords.Sync.HubClient(s.HubUrl, s.Token);
+                    // Off the UI thread: waiting on it here would deadlock the dispatcher.
+                    if (Task.Run(() => hub.ServerBackupAsync()).GetAwaiter().GetResult() is { } b) warning = AkashicRecords.Sync.BackupAlert.Warning(b);
+                }
+                catch (Exception) { }
+            }
+            var card = new CalendarToast { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+            card.SetItems("Serveur", AkashicRecords.App.MainWindow.BackupToastLines(warning ?? "La sauvegarde du serveur n'a pas eu lieu depuis 3 jours (disque débranché ?)"));
+            card.Show();
+            var cardSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            cardSettle.Tick += (_, _) =>
+            {
+                cardSettle.Stop();
+                try { CaptureElement((FrameworkElement)card.Content, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { card.ForceClose(); Shutdown(); }
+            };
+            cardSettle.Start();
+            return;
+        }
+
         // Same reasoning for the calendar toast: standalone window, fed with the real agenda so the
         // capture shows what the user would actually see today.
         if (section.Equals("CalendarToast", StringComparison.OrdinalIgnoreCase))
