@@ -150,7 +150,7 @@ fun UpscaleScreen(onClose: () -> Unit) {
                 ) { Text(if (sending > 0) "Envoi… ($sending)" else "Choisir des photos") }
 
                 val status = when {
-                    error != null && b == null -> "Serveur injoignable : $error"
+                    error != null && b == null -> error.orEmpty()
                     b == null -> "Lecture de la liste…"
                     !b.enabled -> "Le calcul partagé est coupé sur le serveur."
                     b.models.isEmpty() -> "Le serveur n'a encore aucun modèle."

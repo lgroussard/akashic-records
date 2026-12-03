@@ -92,7 +92,7 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
                 hub.serverDisk(p)
             }
         }.onSuccess { view = it; error = null; if (it.optString("path") != p) onPath(it.optString("path")) }
-            .onFailure { error = "Serveur injoignable : ${it.message}" }
+            .onFailure { error = (it as? HubException)?.message ?: UNREACHABLE }
     }
     // The file opened full screen (its place among this folder's files: a swipe goes to the next one).
     var openFile by remember(path) { mutableStateOf<Int?>(null) }

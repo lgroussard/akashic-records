@@ -139,11 +139,13 @@ object SyncService {
                 (lastFiles?.takeIf { it.failed > 0 }?.let { " ; ${it.failed} fichier(s) non écrit(s) ici, dont ${it.lastFailure}" } ?: "")
             lastError = null
         } catch (e: HubException) {
-            lastError = e.message
+            lastError = if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(app)) OFFLINE else e.message
         } catch (e: SyncSafetyException) {
             lastError = e.message
         } catch (e: Exception) {
-            lastError = "${e.javaClass.simpleName} : ${e.message}"
+            // Never an exception's name or English text on screen: the details go to logcat.
+            android.util.Log.e("Sync", "sync run failed", e)
+            lastError = "La synchro s'est arrêtée sur une erreur inattendue ; elle réessaiera plus tard."
         } finally {
             mutex.unlock()
             publish(app, busy = false)

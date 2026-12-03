@@ -104,9 +104,10 @@ fun SyncSettingsBlock() {
                         code = "" // used up
                         null
                     } catch (e: HubException) {
-                        "Liaison impossible : ${e.message}"
+                        "Liaison impossible : " + if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(context)) OFFLINE else e.message
                     } catch (e: Exception) {
-                        "Liaison impossible : ${e.javaClass.simpleName} ${e.message.orEmpty()}"
+                        android.util.Log.e("Sync", "pairing failed", e)
+                        "Liaison impossible : erreur inattendue. Vérifie l'adresse et réessaie."
                     }
                     pairing = false
                 }

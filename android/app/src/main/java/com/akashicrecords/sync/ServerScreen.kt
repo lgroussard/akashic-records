@@ -81,7 +81,7 @@ fun ServerScreen(onClose: () -> Unit) {
         if (creds == null) { error = "Ce téléphone n'est pas relié au serveur."; return }
         runCatching { withContext(Dispatchers.IO) { HubClient(creds.first, creds.second).server() } }
             .onSuccess { status = it; error = null; readAt = Instant.now() }
-            .onFailure { error = "Serveur injoignable : ${it.message}" }
+            .onFailure { error = (it as? HubException)?.message ?: UNREACHABLE }
     }
     LaunchedEffect(Unit) { while (true) { refresh(); delay(30_000) } }
 
