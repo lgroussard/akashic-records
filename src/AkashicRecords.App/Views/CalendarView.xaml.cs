@@ -657,6 +657,24 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
             _screenshotPreviewCard = BuildPreviewCard(link, preview);
             return;
         }
+
+        // No calendar entry carries a live link (a fresh or seeded database): the card of the first searchable item
+        // with something to preview is shown instead, through an unsaved link, rather than falling back to the bare
+        // edit form. Poems first (the richest card), then whatever comes. Nothing is written.
+        var hits = "aeiou".SelectMany(vowel => _searchService.Search(vowel.ToString(), 60))
+            .Where(hit => hit.Kind is not (SearchResultKind.CalendarEvent or SearchResultKind.Birthday))
+            .OrderBy(hit => hit.Kind == SearchResultKind.Poem ? 0 : 1);
+        foreach (var hit in hits)
+        {
+            if (_searchService.GetPreview(hit.Kind, hit.PrimaryId, hit.SecondaryId) is not { } preview) continue;
+            var sample = new CalendarEventLink
+            {
+                Kind = hit.Kind.ToString(), Section = hit.Section, Title = hit.Title,
+                PrimaryId = hit.PrimaryId, SecondaryId = hit.SecondaryId, Category = hit.Category,
+            };
+            _screenshotPreviewCard = BuildPreviewCard(sample, preview);
+            return;
+        }
     }
 
     public FrameworkElement? PreviewCardForScreenshot()
