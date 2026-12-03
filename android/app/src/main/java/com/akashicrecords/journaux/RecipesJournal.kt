@@ -1,5 +1,8 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import com.akashicrecords.sortedByFrench
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -135,11 +138,12 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
             OutlinedButton(onClick = { shopping = true }) { Text("🛒") }
         }
         if (categories.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-                FilterChip(selected = category == null, onClick = { category = null }, label = { Text("Toutes") })
+            val chipRow = rememberChipRowState()
+            Row(Modifier.chipRowScroll(chipRow).padding(horizontal = 12.dp)) {
+                FilterChip(selected = category == null, onClick = { category = null }, label = { Text("Toutes") }, modifier = Modifier.keepInView(chipRow, category == null))
                 categories.forEach { c ->
                     Spacer(Modifier.width(4.dp))
-                    FilterChip(selected = category == c, onClick = { category = if (category == c) null else c }, label = { Text(c) })
+                    FilterChip(selected = category == c, onClick = { category = if (category == c) null else c }, label = { Text(c) }, modifier = Modifier.keepInView(chipRow, category == c))
                 }
             }
         }

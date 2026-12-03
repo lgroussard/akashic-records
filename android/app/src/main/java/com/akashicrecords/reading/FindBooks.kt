@@ -1,5 +1,8 @@
 package com.akashicrecords.reading
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -204,13 +207,14 @@ private fun FindBooksBody(db: AkashicDatabase, config: ConfigStore, onOpen: (Int
             TextButton(onClick = { showSources = true }) { Text("Sources") }
         }
         // What to search for, and in which language.
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        val chipRow = rememberChipRowState()
+        Row(Modifier.chipRowScroll(chipRow).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf(SearchMode.ALL to "Tout", SearchMode.TITLE to "Titre", SearchMode.AUTHOR to "Auteur").forEach { (m, label) ->
-                FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(label) }, modifier = Modifier.padding(end = 6.dp))
+                FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(label) }, modifier = Modifier.keepInView(chipRow, mode == m).padding(end = 6.dp))
             }
             Text("·", color = ink.faint, modifier = Modifier.padding(horizontal = 4.dp))
             listOf(null to "Toutes langues", "fr" to "Français", "en" to "English").forEach { (l, label) ->
-                FilterChip(selected = language == l, onClick = { language = l }, label = { Text(label) }, modifier = Modifier.padding(end = 6.dp))
+                FilterChip(selected = language == l, onClick = { language = l }, label = { Text(label) }, modifier = Modifier.keepInView(chipRow, language == l).padding(end = 6.dp))
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {

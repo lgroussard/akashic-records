@@ -1,5 +1,8 @@
 package com.akashicrecords.references
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -111,13 +114,14 @@ private fun ReferencesJournalClassic(db: AkashicDatabase) {
             return@Column
         }
 
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp)) {
-            FilterChip(selected = filter == ALL, onClick = { filter = ALL }, label = { Text("Tout · ${images.size}") })
+        val chipRow = rememberChipRowState()
+        Row(Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = 12.dp, vertical = 6.dp)) {
+            FilterChip(selected = filter == ALL, onClick = { filter = ALL }, label = { Text("Tout · ${images.size}") }, modifier = Modifier.keepInView(chipRow, filter == ALL))
             Spacer(Modifier.width(6.dp))
-            FilterChip(selected = filter == UNSORTED, onClick = { filter = UNSORTED }, label = { Text("À trier · ${images.count { it.BoardId == null }}") })
+            FilterChip(selected = filter == UNSORTED, onClick = { filter = UNSORTED }, label = { Text("À trier · ${images.count { it.BoardId == null }}") }, modifier = Modifier.keepInView(chipRow, filter == UNSORTED))
             boards.forEach { b ->
                 Spacer(Modifier.width(6.dp))
-                FilterChip(selected = filter == b.Id, onClick = { filter = b.Id }, label = { Text("${b.Title} · ${images.count { it.BoardId == b.Id }}") })
+                FilterChip(selected = filter == b.Id, onClick = { filter = b.Id }, label = { Text("${b.Title} · ${images.count { it.BoardId == b.Id }}") }, modifier = Modifier.keepInView(chipRow, filter == b.Id))
             }
             Spacer(Modifier.width(6.dp))
             TextButton(onClick = { naming = RefBoard(Title = "", CreatedAt = nowIso()) }) { Text("+ Tableau") }

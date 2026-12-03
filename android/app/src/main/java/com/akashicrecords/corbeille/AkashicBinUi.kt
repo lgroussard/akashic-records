@@ -1,5 +1,8 @@
 package com.akashicrecords.corbeille
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -177,12 +180,13 @@ fun AkashicBinScreen(db: AkashicDatabase, onClose: () -> Unit, onChanged: () -> 
                     "sur tous tes appareils reliés.",
                 fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
+            val chipRow = rememberChipRowState()
             if (kinds.size > 1) Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                KindChip("Tout (${all.size})", kind == null, c) { kind = null }
-                kinds.forEach { k -> KindChip("$k (${all.count { it.kind == k }})", kind == k, c) { kind = k } }
+                KindChip("Tout (${all.size})", kind == null, c, Modifier.keepInView(chipRow, kind == null)) { kind = null }
+                kinds.forEach { k -> KindChip("$k (${all.count { it.kind == k }})", kind == k, c, Modifier.keepInView(chipRow, kind == k)) { kind = k } }
             }
             when {
                 items == null -> {}
@@ -251,9 +255,9 @@ private fun dayLabel(d: LocalDate): String = when (d) {
 }
 
 @Composable
-private fun KindChip(label: String, on: Boolean, c: BinColors, onClick: () -> Unit) {
+private fun KindChip(label: String, on: Boolean, c: BinColors, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = 48.dp).clickable(onClick = onClick),
+        modifier.heightIn(min = 48.dp).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(

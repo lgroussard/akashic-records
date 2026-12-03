@@ -1,5 +1,8 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import com.akashicrecords.sortedByFrench
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -202,12 +205,13 @@ private fun RecipeList(
         }
         if (categories.isNotEmpty()) {
             Spacer(Modifier.height(g * 1.5f))
+            val chipRow = rememberChipRowState()
             Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = s.base.gutter),
+                Modifier.chipRowScroll(chipRow).padding(horizontal = s.base.gutter),
                 horizontalArrangement = Arrangement.spacedBy(g * 0.75f),
             ) {
-                PillChip("Toutes", selected = category == null, onClick = { onCategory(null) })
-                categories.forEach { c -> PillChip(c, selected = category == c, onClick = { onCategory(if (category == c) null else c) }) }
+                PillChip("Toutes", selected = category == null, modifier = Modifier.keepInView(chipRow, category == null), onClick = { onCategory(null) })
+                categories.forEach { c -> PillChip(c, selected = category == c, modifier = Modifier.keepInView(chipRow, category == c), onClick = { onCategory(if (category == c) null else c) }) }
             }
         }
     }

@@ -1,5 +1,8 @@
 package com.akashicrecords.organisation
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -275,8 +278,9 @@ private fun ProjectPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
         TextAction("‹ Projets", onBack, Modifier.padding(top = g).offset(x = -g), color = s.inkSoft, size = s.base.chipText)
         MonoLabel("Projet", s.inkFaint, Modifier.padding(top = g))
         PageTitleField(p.Title) { project = p.copy(Title = it) }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = g), horizontalArrangement = Arrangement.spacedBy(g)) {
-            STATUSES.forEachIndexed { i, label -> PillChip(label, selected = p.Status == i, onClick = { project = p.copy(Status = i) }) }
+        val chipRow = rememberChipRowState()
+        Row(Modifier.chipRowScroll(chipRow).padding(vertical = g), horizontalArrangement = Arrangement.spacedBy(g)) {
+            STATUSES.forEachIndexed { i, label -> PillChip(label, selected = p.Status == i, modifier = Modifier.keepInView(chipRow, p.Status == i), onClick = { project = p.copy(Status = i) }) }
         }
         val deadline = p.Deadline?.let(::datePart)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.offset(x = -g)) {

@@ -1,5 +1,8 @@
 package com.akashicrecords.papers
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import android.app.Activity
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -250,12 +253,13 @@ private fun OpenedNew(store: PapersStore, onLocked: () -> Unit) {
             val present = PapersStore.CATEGORIES.filter { c -> docs.any { it.category == c } }
             // A chosen category can empty out (its last paper moved or deleted): the chips stay, so « Tout » is reachable.
             if (present.size > 1 || category != null) {
+                val chipRow = rememberChipRowState()
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = s.pageInsetStart - g / 2, vertical = g * 1.5f),
+                    Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = s.pageInsetStart - g / 2, vertical = g * 1.5f),
                     horizontalArrangement = Arrangement.spacedBy(g),
                 ) {
-                    PillChip("Tout", selected = category == null, onClick = { category = null })
-                    present.forEach { c -> PillChip(c, selected = category == c, onClick = { category = if (category == c) null else c }) }
+                    PillChip("Tout", selected = category == null, modifier = Modifier.keepInView(chipRow, category == null), onClick = { category = null })
+                    present.forEach { c -> PillChip(c, selected = category == c, modifier = Modifier.keepInView(chipRow, category == c), onClick = { category = if (category == c) null else c }) }
                 }
             } else Spacer(Modifier.height(g * 2))
             val shown = docs.filter { category == null || it.category == category }
