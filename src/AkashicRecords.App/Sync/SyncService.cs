@@ -166,13 +166,16 @@ public sealed class SyncService
                     ? ("Hors ligne" + (PendingChanges > 0 ? $" · {Changes(PendingChanges)} à envoyer" : ""), false, tip + " Le serveur ne répond pas ; la synchro reprendra seule.")
                     : ("Synchro arrêtée — voir", true, tip);
             if (PushHold is not null) return ("Envoi en attente — voir", true, tip);
-            if (LastFiles is { } f && FilesLine(f) is { } files) return (files, false, tip);
-            if (PendingChanges > 0) return ($"{Changes(PendingChanges)} à envoyer", false, tip);
+            if (LastFiles is { } f && FilesLine(f) is { } files) return Reading(files, tip);
+            if (PendingChanges > 0) return Reading($"{Changes(PendingChanges)} à envoyer", tip);
             if (last is null) return ("Pas encore synchronisé", false, tip);
             var text = "Synchro " + SyncNotices.Relative(last.Value, DateTime.Now);
             return ToRead > 0 ? ($"{text} · {ToRead} à relire", true, tip) : (text, false, tip);
         }
     }
+
+    /// <summary>A line with the notices still to read added (« … · 2 à relire »), which then asks for attention.</summary>
+    private (string, bool, string) Reading(string text, string tip) => ToRead > 0 ? ($"{text} · {ToRead} à relire", true, tip) : (text, false, tip);
 
     private static string Changes(int n) => n == 1 ? "1 changement" : $"{n} changements";
 
@@ -229,8 +232,8 @@ public sealed class SyncService
             if (LastError is not null && Offline) return $"{head} Hors ligne : le serveur ne répond pas, la synchro reprendra seule.{since}" +
                 (PendingChanges > 0 ? $" {Changes(PendingChanges)} attend(ent) d'être envoyé(s)." : "");
             if (LastError is not null) return $"{head} Dernier essai en échec : {LastError}{since}";
-            if (PushHold is { } hold) return $"{head} Envoi en attente : cet ordinateur n'avait pas synchronisé depuis {hold.Days} jours ; " +
-                $"{hold.Changes} de ses changements touchent des éléments modifiés depuis sur un autre appareil. Ce qui est arrivé est déjà là ; rien n'est parti.";
+            // The card below says why and offers « Envoyer quand même ».
+            if (PushHold is not null) return $"{head} Envoi en attente : rien n'est parti, voir ci-dessous.";
             if (LastSuccess is null) return $"{head} Pas encore synchronisé.";
             var what = LastReport is null || LastReport.NothingToDo
                 ? "rien à échanger"

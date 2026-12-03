@@ -106,7 +106,7 @@ object SyncNotices {
     }
 
     /** « Utiliser celle-ci »: the version set aside goes into the item as an ordinary edit made here (sent by the next
-     * run), and the notice shows the two versions the other way round. False when the item is no longer here. */
+     * run), and the notice shows the two versions the other way round (each under the device that wrote it). False when the item is no longer here. */
     fun use(db: SupportSQLiteDatabase, n: SyncNotice, ownDevice: String): Boolean {
         if (!canUse(n)) return false
         val d = def(n.entityType) ?: return false
@@ -121,7 +121,7 @@ object SyncNotices {
             db.execSQL("UPDATE \"${d.table}\" SET ${sets.joinToString(", ")} WHERE rowid = ?", arrayOf<Any?>(n.lostValue, localId))
             db.execSQL(
                 "UPDATE SyncNotice SET KeptValue = ?, LostValue = ?, KeptDevice = ?, LostDevice = ? WHERE Id = ?",
-                arrayOf<Any?>(n.lostValue, n.keptValue, ownDevice, n.keptDevice, n.id),
+                arrayOf<Any?>(n.lostValue, n.keptValue, n.lostDevice, n.keptDevice, n.id),
             )
             db.setTransactionSuccessful()
         } finally {
@@ -218,6 +218,10 @@ object SyncNotices {
         known[device]?.takeIf { it.isNotEmpty() }?.let { return it }
         return if (device == "?" || runCatching { UUID.fromString(device) }.isSuccess) "un autre appareil" else device
     }
+
+    /** A stored local time (« yyyy-MM-dd HH:mm:ss ») read as « il y a 3 h »; the text itself when it does not parse. */
+    fun whenText(stored: String): String =
+        runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).parse(stored)!!.time }.map { relative(it) }.getOrDefault(stored)
 
     /** « à l'instant », « il y a 2 min », « il y a 3 h », « hier à 14:03 », « lundi à 09:12 », « le 28/11 à 09:12 ». */
     fun relative(atMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {

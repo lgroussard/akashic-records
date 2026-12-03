@@ -148,7 +148,7 @@ public static class SyncNotices
 
     /// <summary>
     /// « Utiliser celle-ci »: the version set aside goes into the item, as an ordinary edit made here (so the next run
-    /// sends it to the other devices), and the notice now shows the two versions the other way round. False when the
+    /// sends it to the other devices), and the notice now shows the two versions the other way round (each still under the device that wrote it). False when the
     /// item is no longer here.
     /// </summary>
     public static bool Use(string dbPath, SyncNotice n, string ownDevice)
@@ -181,7 +181,7 @@ public static class SyncNotices
             if (other != n.Field && columns.Contains(other)) sets.Add($"\"{other}\" = ''");
         if (Exec(db, tx, $"UPDATE \"{def.Table}\" SET {string.Join(", ", sets)} WHERE rowid = $id", ("$v", n.LostValue), ("$id", localId)) == 0) return false;
         Exec(db, tx, "UPDATE SyncNotice SET KeptValue = $k, LostValue = $l, KeptDevice = $kd, LostDevice = $ld WHERE Id = $id",
-            ("$k", n.LostValue), ("$l", n.KeptValue), ("$kd", ownDevice), ("$ld", n.KeptDevice), ("$id", n.Id));
+            ("$k", n.LostValue), ("$l", n.KeptValue), ("$kd", n.LostDevice), ("$ld", n.KeptDevice), ("$id", n.Id));
         tx.Commit();
         return true;
     }
@@ -295,6 +295,11 @@ public static class SyncNotices
 
     public static void SetLastSuccess(string dbPath, DateTime at) =>
         SetState(dbPath, "last_success", at.ToString("o", CultureInfo.InvariantCulture));
+
+    /// <summary>A stored local time (« yyyy-MM-dd HH:mm:ss ») read as « il y a 3 h »; the text itself when it does not parse.</summary>
+    public static string When(string stored) =>
+        DateTime.TryParseExact(stored, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+            ? Relative(at, DateTime.Now) : stored;
 
     /// <summary>« Il y a 2 min », « il y a 3 h », « hier à 14:03 », « le 28/11 à 09:12 ».</summary>
     public static string Relative(DateTime at, DateTime now)

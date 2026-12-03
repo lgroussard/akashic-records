@@ -258,7 +258,7 @@ public partial class SettingsView : Window
         if (sync.PushHold is { } hold)
         {
             var card = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-            card.Children.Add(Line($"Cet ordinateur n'a pas synchronisé depuis {hold.Days} jours ; {hold.Changes} de ses changements touchent " +
+            card.Children.Add(Line($"Cet ordinateur n'a pas synchronisé depuis {hold.Days} jours ; {(hold.Changes == 1 ? "1 de ses changements touche" : $"{hold.Changes} de ses changements touchent")} " +
                 "des éléments modifiés depuis sur un autre appareil. Ce qui est arrivé est déjà là ; ses changements à lui n'ont pas encore été envoyés.", "SetWarn"));
             card.Children.Add(Buttons(
                 Mini("Envoyer quand même", () => _ = sync.SendAnyway()),
@@ -294,7 +294,7 @@ public partial class SettingsView : Window
                     break;
                 default:
                 {
-                    card.Children.Add(Line($"{what}, {field} : modifié sur deux appareils ({n.CreatedAt}).", "SetWarn"));
+                    card.Children.Add(Line($"{what}, {field} : modifié sur deux appareils ({(global::AkashicRecords.Sync.SyncNotices.When(n.CreatedAt))}).", "SetWarn"));
                     // Both versions side by side: the one the item holds, the one set aside.
                     var grid = new Grid();
                     grid.ColumnDefinitions.Add(new ColumnDefinition());

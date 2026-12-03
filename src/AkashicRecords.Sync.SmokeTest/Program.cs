@@ -969,7 +969,7 @@ await Scenario("21. Avis de synchro : les deux appareils savent (conflit, elemen
     Check(SyncEngine.PendingCount(pc.DbPath, withNotices) == 2, "2 changements a envoyer (la recette et l'avis)");
     await pc.Sync(); await phone.Sync();
     Check(phone.Get("Houmous")?.Notes == "citron" && pc.Get("Houmous")?.Notes == "citron", "la version choisie arrive sur le telephone");
-    Check(SyncNotices.List(phone.DbPath).Single(n => n.Kind == "conflict") is { KeptValue: "citron", LostValue: "cumin" }, "l'avis montre les versions inversees partout");
+    Check(SyncNotices.List(phone.DbPath).Single(n => n.Kind == "conflict") is { KeptValue: "citron", LostValue: "cumin" } c2 && c2.KeptDevice == pc.Name && c2.LostDevice == phone.Name, "l'avis montre les versions inversees partout, chacune sous son appareil");
     Check(SyncEngine.PendingCount(pc.DbPath, withNotices) == 0, "plus rien a envoyer");
 
     // « Lu, effacer » on one device clears it on the other.

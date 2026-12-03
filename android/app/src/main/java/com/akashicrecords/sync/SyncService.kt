@@ -183,6 +183,9 @@ object SyncService {
         }
     }
 
+    /** A line with the notices still to read added (« … · 2 à relire »), which then asks for attention. */
+    private fun reading(text: String): Pair<String, Boolean> = if (toRead > 0) "$text · $toRead à relire" to true else text to false
+
     /** The bar's line and whether it asks for attention; null when not paired. */
     private fun line(context: Context, paired: Boolean): Pair<String, Boolean>? {
         if (!paired) return null
@@ -191,8 +194,8 @@ object SyncService {
             lastError != null && offline -> ("Hors ligne" + if (pendingChanges > 0) " · ${changes(pendingChanges)} à envoyer" else "") to false
             lastError != null -> "Synchro arrêtée — voir" to true
             pushHold(context) != null -> "Envoi en attente — voir" to true
-            lastFiles?.let(::filesLine) != null -> lastFiles!!.let(::filesLine)!! to false
-            pendingChanges > 0 -> "${changes(pendingChanges)} à envoyer" to false
+            lastFiles?.let(::filesLine) != null -> reading(lastFiles!!.let(::filesLine)!!)
+            pendingChanges > 0 -> reading("${changes(pendingChanges)} à envoyer")
             last == null -> "Pas encore synchronisé" to false
             toRead > 0 -> "Synchro ${SyncNotices.relative(last)} · $toRead à relire" to true
             else -> "Synchro ${SyncNotices.relative(last)}" to false
@@ -243,8 +246,8 @@ object SyncService {
             lastError != null && offline -> "Relié avec $url. Hors ligne : la synchro reprendra seule.$since" +
                 (if (pendingChanges > 0) " ${changes(pendingChanges)} attend(ent) d'être envoyé(s)." else "")
             lastError != null -> "Relié avec $url. Dernier essai : $lastError$since"
-            hold != null -> "Relié avec $url. Envoi en attente : ce téléphone n'avait pas synchronisé depuis ${hold.first} jours ; " +
-                "${hold.second} de ses changements touchent des éléments modifiés depuis sur un autre appareil. Ce qui est arrivé est déjà là ; rien n'est parti."
+            // The card below says why and offers « Envoyer quand même ».
+            hold != null -> "Relié avec $url. Envoi en attente : rien n'est parti, voir ci-dessous."
             last == null -> "Relié avec $url. Pas encore synchronisé."
             else -> "Relié avec $url. Dernière synchro ${SyncNotices.relative(last)} : ${lastWhat ?: "rien à échanger"}." +
                 (if (toRead > 0) " $toRead point(s) à relire ci-dessous." else "")

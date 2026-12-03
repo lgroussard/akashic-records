@@ -210,7 +210,7 @@ fun SyncReadingList(state: SyncService.State) {
     val failures by SyncService.failures.collectAsState()
     state.pushHold?.let { (days, changes) ->
         Text(
-            "Ce téléphone n'a pas synchronisé depuis $days jours ; $changes de ses changements touchent des éléments modifiés depuis " +
+            "Ce téléphone n'a pas synchronisé depuis $days jours ; ${if (changes == 1) "1 de ses changements touche" else "$changes de ses changements touchent"} des éléments modifiés depuis " +
                 "sur un autre appareil. Ce qui est arrivé est déjà là ; ses changements à lui n'ont pas encore été envoyés.",
             fontSize = 12.sp, color = SyncWarm,
         )
@@ -241,7 +241,7 @@ fun SyncReadingList(state: SyncService.State) {
                 SelectionContainer { Text(n.lostValue.orEmpty(), fontSize = 12.sp, maxLines = 8, color = Palette.Text) }
             }
             else -> {
-                Text("$what, $field : modifié sur deux appareils (${n.createdAt}).", fontSize = 12.sp, color = SyncWarm)
+                Text("$what, $field : modifié sur deux appareils (${SyncNotices.whenText(n.createdAt)}).", fontSize = 12.sp, color = SyncWarm)
                 // Both versions side by side: the one the item holds, the one set aside.
                 Row(Modifier.fillMaxWidth()) {
                     androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
