@@ -51,10 +51,20 @@ object AkashicBin {
         Kind("ProjectTask", "Tâche", "Text", "COALESCE((SELECT 'Projet « ' || p.Title || ' »' FROM PersonalProject p WHERE p.Id = ProjectId), '')"),
         Kind("Transition", "Transition", "Title", "substr(Description, 1, 120)"),
         Kind("TransitionStep", "Étape", "Text", "COALESCE((SELECT 'Transition « ' || t.Title || ' »' FROM `Transition` t WHERE t.Id = TransitionId), '')"),
+        // Since v15: an album goes to the bin with its photos (the same stamp); the bin lists it as one item.
+        Kind("PhotoAlbum", "Album photo", "Name", "(SELECT COUNT(*) FROM Photo p WHERE p.AlbumId = PhotoAlbum.Id AND p.DeletedAt = PhotoAlbum.DeletedAt) || ' photo(s)'"),
     )
 
-    /** The tables carrying `DeletedAt` (schema v13; the desktop's SchemaInitializer adds the same). */
+    /** The tables carrying `DeletedAt` (the desktop's SchemaInitializer adds the same). */
     val TABLES: List<String> = KINDS.map { it.table }
+
+    /** The tables given `DeletedAt` by the v13 migration (PhotoAlbum got it in v15). Fixed: migrations never change. */
+    val V13_TABLES: List<String> = TABLES - "PhotoAlbum"
+
+    /** The rows of a kind the bin shows on their own: a photo that went with its album (same stamp, album still in
+     * the bin) is shown, restored and removed with the album. Same filter on the desktop. */
+    private fun shown(table: String) =
+        if (table == "Photo") " AND NOT EXISTS (SELECT 1 FROM PhotoAlbum a WHERE a.Id = Photo.AlbumId AND a.DeletedAt = Photo.DeletedAt)" else ""
 
     /** One item in the bin. [deletedAt] as stored ("yyyy-MM-ddTHH:mm:ss", local time). */
     data class Entry(val table: String, val id: Int, val kind: String, val title: String, val detail: String, val deletedAt: String) {
@@ -82,7 +92,19 @@ object AkashicBin {
     }
 
     internal fun put(s: SupportSQLiteDatabase, table: String, id: Int, at: String) {
-        s.execSQL("UPDATE `$table` SET DeletedAt = ? WHERE Id = ? AND DeletedAt IS NULL", arrayOf<Any?>(at, id))
+        s.beginTransaction()
+        try {
+            // An album takes its photos along, with the same stamp: restoring it brings back those, not the ones deleted before.
+            if (table == "PhotoAlbum")
+                s.execSQL(
+                    "UPDATE Photo SET DeletedAt = ? WHERE AlbumId = ? AND DeletedAt IS NULL AND EXISTS (SELECT 1 FROM PhotoAlbum WHERE Id = ? AND DeletedAt IS NULL)",
+                    arrayOf<Any?>(at, id, id),
+                )
+            s.execSQL("UPDATE `$table` SET DeletedAt = ? WHERE Id = ? AND DeletedAt IS NULL", arrayOf<Any?>(at, id))
+            s.setTransactionSuccessful()
+        } finally {
+            s.endTransaction()
+        }
     }
 
     /**
@@ -103,6 +125,12 @@ object AkashicBin {
         ) return "Une autre entrée existe déjà pour ce jour-là dans le journal. Supprime-la d'abord (elle ira dans la corbeille), puis restaure celle-ci."
         s.beginTransaction()
         try {
+            // An album: the photos that went with it (same stamp) come back too. A photo: its album too when that is in
+            // the bin (or the photo would stay out of sight).
+            if (table == "PhotoAlbum")
+                s.execSQL("UPDATE Photo SET DeletedAt = NULL WHERE AlbumId = ? AND DeletedAt = (SELECT DeletedAt FROM PhotoAlbum WHERE Id = ?)", arrayOf<Any?>(id, id))
+            if (table == "Photo")
+                s.execSQL("UPDATE PhotoAlbum SET DeletedAt = NULL WHERE Id = (SELECT AlbumId FROM Photo WHERE Id = ?) AND DeletedAt IS NOT NULL", arrayOf<Any?>(id))
             s.execSQL("UPDATE `$table` SET DeletedAt = NULL WHERE Id = ?", arrayOf<Any?>(id))
             if (table == "ProjectTask")
                 s.execSQL("UPDATE PersonalProject SET DeletedAt = NULL WHERE Id = (SELECT ProjectId FROM ProjectTask WHERE Id = ?)", arrayOf<Any?>(id))
@@ -121,7 +149,7 @@ object AkashicBin {
     internal fun list(s: SupportSQLiteDatabase): List<Entry> {
         val out = mutableListOf<Entry>()
         for (k in KINDS) {
-            s.query("SELECT Id, DeletedAt, COALESCE(${k.titleSql}, ''), COALESCE(${k.detailSql}, '') FROM `${k.table}` WHERE DeletedAt IS NOT NULL").use { c ->
+            s.query("SELECT Id, DeletedAt, COALESCE(${k.titleSql}, ''), COALESCE(${k.detailSql}, '') FROM `${k.table}` WHERE DeletedAt IS NOT NULL${shown(k.table)}").use { c ->
                 while (c.moveToNext()) out += Entry(k.table, c.getInt(0), k.name, longDay(clean(c.getString(2))), clean(c.getString(3)), c.getString(1))
             }
         }
@@ -137,7 +165,7 @@ object AkashicBin {
 
     suspend fun count(db: AkashicDatabase): Int = withContext(Dispatchers.IO) {
         val s = sql(db)
-        KINDS.sumOf { k -> s.query("SELECT COUNT(*) FROM `${k.table}` WHERE DeletedAt IS NOT NULL").use { c -> if (c.moveToFirst()) c.getInt(0) else 0 } }
+        KINDS.sumOf { k -> s.query("SELECT COUNT(*) FROM `${k.table}` WHERE DeletedAt IS NOT NULL${shown(k.table)}").use { c -> if (c.moveToFirst()) c.getInt(0) else 0 } }
     }
 
     /** Removes for good what has been in the bin for [KEEP_DAYS] days. Returns how many items went. */
@@ -185,6 +213,13 @@ object AkashicBin {
     internal fun purge(s: SupportSQLiteDatabase, table: String, id: Int, files: MutableList<String>) {
         val binned = s.query("SELECT DeletedAt FROM `$table` WHERE Id = ?", arrayOf<Any?>(id)).use { c -> c.moveToFirst() && !c.isNull(0) }
         if (!binned) return
+        // An album: first the photos that went to the bin with it (each removed as a photo is, files included).
+        if (table == "PhotoAlbum") {
+            val withIt = s.query(
+                "SELECT p.Id FROM Photo p, PhotoAlbum a WHERE a.Id = ? AND p.AlbumId = a.Id AND p.DeletedAt = a.DeletedAt", arrayOf<Any?>(id),
+            ).use { c -> buildList { while (c.moveToNext()) add(c.getInt(0)) } }
+            withIt.forEach { purge(s, "Photo", it, files) }
+        }
         fun filesOf(q: String) = s.query(q, arrayOf<Any?>(id)).use { c -> while (c.moveToNext()) if (!c.isNull(0)) files += c.getString(0) }
         fun run(q: String) = s.execSQL(q, arrayOf<Any?>(id))
         fun observations(owner: String) {
@@ -217,6 +252,8 @@ object AkashicBin {
                     run("UPDATE Photo SET VersionOfId = NULL WHERE VersionOfId = ?")
                     observations("Photo"); linksTo("Photo")
                 }
+                // Photos still in use (moved in after, or restored on their own) stay, without an album.
+                "PhotoAlbum" -> run("UPDATE Photo SET AlbumId = NULL WHERE AlbumId = ?")
                 "RefImage" -> { filesOf("SELECT ImagePath FROM RefImage WHERE Id = ?"); observations("RefImage"); linksTo("RefImage") }
                 "PersonalProject" -> { run("DELETE FROM ProjectTask WHERE ProjectId = ?"); linksTo("PersonalProject") }
                 "Transition" -> { run("DELETE FROM TransitionStep WHERE TransitionId = ?"); linksTo("Transition") }

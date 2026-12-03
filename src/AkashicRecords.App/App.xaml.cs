@@ -563,7 +563,17 @@ public partial class App : Application
                 searchCard = window.SearchPopupForScreenshot(subTab ?? "a");
                 return;
             }
+            // `Archives:AlbumDelete`: the delete question is open (captured from outside); the window after it.
+            if (Views.ArchivesView.ScreenshotHold) return;
             settle.Stop();
+            // `Archives:AlbumMenu`: the album menu (a popup of its own when right-clicked) drawn under its row.
+            if (Views.ArchivesView.ScreenshotMenu is { } menu && Views.ArchivesView.ScreenshotMenuAnchor is { } anchor && window.Content is FrameworkElement page)
+            {
+                try { CaptureWithOverlay(page, menu, anchor.TranslatePoint(new Point(90, anchor.ActualHeight - 4), page), outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { Shutdown(); }
+                return;
+            }
             if (searchCard is not null)
             {
                 try { CaptureElement(searchCard, outputPath); }
@@ -594,6 +604,34 @@ public partial class App : Application
             }
         };
         settle.Start();
+    }
+
+    // The page, with a popup's content (a context menu, laid out on its own here) drawn at `at` over it.
+    private static void CaptureWithOverlay(FrameworkElement page, FrameworkElement overlay, Point at, string outputPath)
+    {
+        int W(double v) => (int)Math.Ceiling(v);
+        var pageShot = new RenderTargetBitmap(W(page.ActualWidth), W(page.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        pageShot.Render(page);
+        overlay.ApplyTemplate();
+        overlay.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        overlay.Arrange(new Rect(overlay.DesiredSize));
+        overlay.UpdateLayout();
+        var overlayShot = new RenderTargetBitmap(Math.Max(1, W(overlay.ActualWidth)), Math.Max(1, W(overlay.ActualHeight)), 96, 96, PixelFormats.Pbgra32);
+        overlayShot.Render(overlay);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawImage(pageShot, new Rect(0, 0, pageShot.Width, pageShot.Height));
+            dc.DrawImage(overlayShot, new Rect(at.X, at.Y, overlayShot.Width, overlayShot.Height));
+        }
+        var final = new RenderTargetBitmap(pageShot.PixelWidth, pageShot.PixelHeight, 96, 96, PixelFormats.Pbgra32);
+        final.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(final));
+        var dir = Path.GetDirectoryName(outputPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        using var stream = File.Create(outputPath);
+        encoder.Save(stream);
     }
 
     private static void CaptureElement(FrameworkElement element, string outputPath)

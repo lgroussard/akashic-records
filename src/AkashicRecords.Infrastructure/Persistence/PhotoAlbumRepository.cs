@@ -31,7 +31,8 @@ public sealed class PhotoAlbumRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Name, CreatedAt FROM PhotoAlbum ORDER BY Name;";
+        // An album in the Akashic bin (DeletedAt) is left out; a put-away one (HiddenAt) is listed, IsHidden set.
+        command.CommandText = "SELECT Id, Name, CreatedAt, HiddenAt FROM PhotoAlbum WHERE DeletedAt IS NULL ORDER BY Name;";
 
         var results = new List<PhotoAlbum>();
         using var reader = command.ExecuteReader();
@@ -40,6 +41,18 @@ public sealed class PhotoAlbumRepository
             results.Add(ReadAlbum(reader));
         }
         return results.OrderBy(a => a.Name, FrenchOrder.Comparer).ToList();
+    }
+
+    /// <summary>« Ranger l'album » (true) / « Ressortir » (false). The album and its photos stay as they are; the column
+    /// travels like any other (the phone has the same).</summary>
+    public void SetHidden(int id, bool hidden)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE PhotoAlbum SET HiddenAt = $at WHERE Id = $id;";
+        command.Parameters.AddWithValue("$at", hidden ? AkashicBin.Stamp(DateTime.Now) : DBNull.Value);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
     }
 
     public void Delete(int id)
@@ -55,6 +68,7 @@ public sealed class PhotoAlbumRepository
     {
         Id = reader.GetInt32(0),
         Name = reader.GetString(1),
-        CreatedAt = DateTime.Parse(reader.GetString(2))
+        CreatedAt = DateTime.Parse(reader.GetString(2)),
+        HiddenAt = reader.IsDBNull(3) ? null : AkashicBin.ParseStamp(reader.GetString(3)),
     };
 }

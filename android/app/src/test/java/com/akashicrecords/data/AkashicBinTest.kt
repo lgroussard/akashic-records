@@ -32,7 +32,8 @@ class AkashicBinTest {
             "Poem (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Text TEXT NOT NULL DEFAULT '', ImagePath TEXT, RecueilId INTEGER, DeletedAt TEXT)",
             "Artwork (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', CoverImagePath TEXT, DeletedAt TEXT)",
             "WatchlistItem (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', CoverImagePath TEXT, DeletedAt TEXT)",
-            "Photo (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', ImagePath TEXT NOT NULL DEFAULT '', TakenDate TEXT, ImportedAt TEXT, VersionOfId INTEGER, DeletedAt TEXT)",
+            "Photo (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', ImagePath TEXT NOT NULL DEFAULT '', TakenDate TEXT, ImportedAt TEXT, AlbumId INTEGER, VersionOfId INTEGER, DeletedAt TEXT)",
+            "PhotoAlbum (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL DEFAULT '', DeletedAt TEXT, HiddenAt TEXT)",
             "RefImage (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', ImagePath TEXT NOT NULL DEFAULT '', Author TEXT, DeletedAt TEXT)",
             "PersonalProject (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Description TEXT, DeletedAt TEXT)",
             "ProjectTask (Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
@@ -56,7 +57,8 @@ class AkashicBinTest {
     fun everyKindOfTheBinHasItsTableAndColumn() {
         // list() reads every kind: one query per table, all of them valid on this schema.
         assertTrue(AkashicBin.list(s).isEmpty())
-        assertEquals(15, AkashicBin.TABLES.size)
+        assertEquals(16, AkashicBin.TABLES.size)
+        assertEquals(15, AkashicBin.V13_TABLES.size)
     }
 
     @Test
@@ -86,6 +88,39 @@ class AkashicBinTest {
         assertEquals("Projet « Déménager »", AkashicBin.list(s).first { it.table == "ProjectTask" }.detail)
         AkashicBin.restore(s, "ProjectTask", 1)
         assertTrue(AkashicBin.list(s).isEmpty())
+    }
+
+    @Test
+    fun anAlbumGoesWithItsPhotosAndComesBackWithThem() {
+        jvm.exec("INSERT INTO PhotoAlbum (Id, Name) VALUES (1, 'Atelier')")
+        jvm.exec("INSERT INTO Photo (Id, Title, ImagePath, AlbumId) VALUES (1, 'un', 'archive/1.jpg', 1), (2, 'deux', 'archive/2.jpg', 1), (3, 'trois', 'archive/3.jpg', 1)")
+        AkashicBin.put(s, "Photo", 3, at(1)) // deleted before, on its own
+        AkashicBin.put(s, "PhotoAlbum", 1, at(0))
+        // One item for the album (its 2 photos with it), the photo deleted before on its own.
+        val listed = AkashicBin.list(s)
+        assertEquals(2, listed.size)
+        assertEquals("2 photo(s)", listed.single { it.table == "PhotoAlbum" }.detail)
+        assertEquals(3, listed.single { it.table == "Photo" }.id)
+        assertEquals(0, count("SELECT COUNT(*) FROM Photo WHERE DeletedAt IS NULL"))
+        assertNull(AkashicBin.restore(s, "PhotoAlbum", 1))
+        assertEquals(listOf("1", "2"), jvm.strings("SELECT Id FROM Photo WHERE DeletedAt IS NULL ORDER BY Id"))
+        assertEquals(1, AkashicBin.list(s).size)
+        // Removed for good: its photos and their files; the photo deleted before stays in the bin, without an album.
+        AkashicBin.put(s, "PhotoAlbum", 1, at(0))
+        val files = mutableListOf<String>()
+        AkashicBin.purge(s, "PhotoAlbum", 1, files)
+        assertEquals(listOf("archive/1.jpg", "archive/2.jpg"), files.sorted())
+        assertEquals(listOf("3"), jvm.strings("SELECT Id FROM Photo WHERE AlbumId IS NULL AND DeletedAt IS NOT NULL"))
+        assertEquals(0, count("SELECT COUNT(*) FROM PhotoAlbum"))
+    }
+
+    @Test
+    fun aPhotoComesBackWithItsAlbum() {
+        jvm.exec("INSERT INTO PhotoAlbum (Id, Name) VALUES (1, 'Atelier')")
+        jvm.exec("INSERT INTO Photo (Id, Title, ImagePath, AlbumId) VALUES (1, 'un', 'archive/1.jpg', 1)")
+        AkashicBin.put(s, "PhotoAlbum", 1, at(0))
+        AkashicBin.restore(s, "Photo", 1)
+        assertEquals(0, count("SELECT COUNT(*) FROM PhotoAlbum WHERE DeletedAt IS NOT NULL"))
     }
 
     @Test

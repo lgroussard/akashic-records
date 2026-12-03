@@ -110,7 +110,7 @@ object SlotIntake {
 
     fun albums(context: Context): List<AlbumChoice> = openNormal(context).use { db ->
         if (!hasTable(db, "PhotoAlbum")) return emptyList()
-        db.rawQuery("SELECT Id, Name FROM PhotoAlbum ORDER BY Name COLLATE NOCASE", null).use { c ->
+        db.rawQuery("SELECT Id, Name FROM PhotoAlbum" + live(db, "PhotoAlbum", " WHERE ") + " ORDER BY Name COLLATE NOCASE", null).use { c ->
             buildList { while (c.moveToNext()) add(AlbumChoice(c.getInt(0), c.getString(1))) }
         }
     }
@@ -337,6 +337,7 @@ object SlotIntake {
         val album = readRow(normal, "SELECT * FROM PhotoAlbum WHERE Id = ?", normalAlbumId) ?: return null
         val name = album["Name"] as? String ?: return null
         slot.query("SELECT Id FROM PhotoAlbum WHERE Name = ? ORDER BY Id LIMIT 1", arrayOf<Any?>(name)).use { c -> if (c.moveToFirst()) return c.getLong(0) }
+        album.remove("HiddenAt"); album.remove("DeletedAt") // a new album of the slot, in view
         return insert(slot, "PhotoAlbum", album)
     }
 

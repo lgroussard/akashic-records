@@ -191,6 +191,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             _albumFilterId = null;
             _favoritesOnly = false;
             RefreshGrid();
+            if (what.StartsWith("Album", StringComparison.Ordinal)) { AlbumsForScreenshot(what); return; }
             if (what == "Select")
             {
                 foreach (var p in _filteredPhotos.Take(3)) _selected.Add(p.Id);
@@ -275,6 +276,12 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         if (_albumFilterId is int albumId)
         {
             photos = photos.Where(p => p.AlbumId == albumId);
+        }
+        else
+        {
+            // « Tout » and the favourites leave out the photos of the put-away albums (« Albums rangés »).
+            var hidden = _albumRepo.GetAll().Where(a => a.IsHidden).Select(a => a.Id).ToHashSet();
+            if (hidden.Count > 0) photos = photos.Where(p => p.AlbumId is not int a || !hidden.Contains(a));
         }
         if (_favoritesOnly)
         {
@@ -565,31 +572,49 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
 
         var albums = _albumRepo.GetAll().OrderBy(a => a.Name, FrenchOrder.Comparer).ToList();
         var allPhotos = _photoRepo.GetAll().ToList();
+        // « Ranger l'album »: put-away albums leave the list (and their photos leave « Tout »), listed under the
+        // collapsed row « Albums rangés (N) » at the bottom. The open one shows its row (the section opens for it).
+        var hidden = albums.Where(a => a.IsHidden).ToList();
+        var hiddenIds = hidden.Select(a => a.Id).ToHashSet();
+        if (_albumFilterId is int open && hiddenIds.Contains(open)) _showHiddenAlbums = true;
 
         // "Tout" row (no album filter).
-        var allRow = BuildAlbumRow("Tout", allPhotos.Count, null);
+        var allRow = BuildAlbumRow("Tout", allPhotos.Count(p => p.AlbumId is not int a || !hiddenIds.Contains(a)), null);
         allRow.IsChecked = _albumFilterId is null && !_favoritesOnly;
         AlbumList.Children.Add(allRow);
 
-        foreach (var album in albums)
+        foreach (var album in albums.Where(a => !a.IsHidden)) AlbumList.Children.Add(AlbumRowWithMenu(album, allPhotos));
+
+        if (hidden.Count == 0) return;
+        AlbumList.Children.Add(BuildHiddenAlbumsHeader(hidden.Count));
+        if (_showHiddenAlbums)
+            foreach (var album in hidden) AlbumList.Children.Add(AlbumRowWithMenu(album, allPhotos));
+    }
+
+    private ToggleButton AlbumRowWithMenu(PhotoAlbum album, List<Photo> allPhotos)
+    {
+        var row = BuildAlbumRow(album.Name, allPhotos.Count(p => p.AlbumId == album.Id), album.Id);
+        row.IsChecked = _albumFilterId == album.Id && !_favoritesOnly;
+        if (album.IsHidden) row.Margin = new Thickness(12, 0, 0, 2); // under « Albums rangés »
+        var menu = new ContextMenu();
+        if (AppPaths.InSlot)
         {
-            var count = allPhotos.Count(p => p.AlbumId == album.Id);
-            var row = BuildAlbumRow(album.Name, count, album.Id);
-            row.IsChecked = _albumFilterId == album.Id && !_favoritesOnly;
-            if (AppPaths.InSlot)
-            {
-                var albumId = album.Id;
-                var item = new MenuItem { Header = "Importer un dossier…" };
-                item.Click += (_, _) => ImportFolderIntoAlbum(albumId);
-                var albumName = album.Name;
-                var style = new MenuItem { Header = "Créer un style…" };
-                style.Click += (_, _) => { if (Window.GetWindow(this) is { } owner) CreateStyleWindow.Open(owner, albumId, albumName); };
-                var generate = new MenuItem { Header = "Générer une image…" };
-                generate.Click += (_, _) => { if (Window.GetWindow(this) is { } owner) GenerateImageWindow.Open(owner, albumId, albumName); };
-                row.ContextMenu = new ContextMenu { Items = { generate, item, style } };
-            }
-            AlbumList.Children.Add(row);
+            var albumId = album.Id;
+            var item = new MenuItem { Header = "Importer un dossier…" };
+            item.Click += (_, _) => ImportFolderIntoAlbum(albumId);
+            var albumName = album.Name;
+            var style = new MenuItem { Header = "Créer un style…" };
+            style.Click += (_, _) => { if (Window.GetWindow(this) is { } owner) CreateStyleWindow.Open(owner, albumId, albumName); };
+            var generate = new MenuItem { Header = "Générer une image…" };
+            generate.Click += (_, _) => { if (Window.GetWindow(this) is { } owner) GenerateImageWindow.Open(owner, albumId, albumName); };
+            menu.Items.Add(generate);
+            menu.Items.Add(item);
+            menu.Items.Add(style);
+            menu.Items.Add(new Separator());
         }
+        AddAlbumActions(menu, album);
+        row.ContextMenu = menu;
+        return row;
     }
 
     private static readonly LinearGradientBrush AlbumSwatchBrush = new(

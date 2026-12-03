@@ -85,7 +85,7 @@ public sealed class SlotIntake
         using var c = OpenNormal();
         if (!HasTable(c, "PhotoAlbum")) return [];
         var list = new List<AlbumChoice>();
-        using var r = Query(c, null, "SELECT Id, Name FROM PhotoAlbum ORDER BY Name COLLATE NOCASE");
+        using var r = Query(c, null, "SELECT Id, Name FROM PhotoAlbum" + Live(c, "PhotoAlbum") + " ORDER BY Name COLLATE NOCASE");
         while (r.Read()) list.Add(new AlbumChoice(r.GetInt32(0), r.GetString(1)));
         return list;
     }
@@ -309,6 +309,7 @@ public sealed class SlotIntake
         if (album?["Name"] is not string name) return null;
         using (var find = Command(slot, tx, "SELECT Id FROM PhotoAlbum WHERE Name = $n ORDER BY Id LIMIT 1", ("$n", name)))
             if (find.ExecuteScalar() is long existing) return existing;
+        album.Remove("HiddenAt"); album.Remove("DeletedAt"); // a new album of the slot, in view
         return Insert(slot, tx, "PhotoAlbum", album);
     }
 

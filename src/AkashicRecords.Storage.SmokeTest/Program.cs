@@ -249,6 +249,37 @@ Check(AppPaths.DatabasePath == defaultDb && MediaStorage.ResolveFullPath(@"media
     Check(Count("SELECT COUNT(*) FROM PersonalProject") == 1 && bin.Count() == 1, "bin: what has waited 29 days stays");
     Check(bin.Empty() == 1 && Count("SELECT COUNT(*) FROM PersonalProject") == 0 && Count("SELECT COUNT(*) FROM ProjectTask") == 0 && bin.Count() == 0,
         "bin: « Vider la corbeille » removes the project and its tasks");
+
+    // An album: « Ranger » keeps it out of view; « Supprimer » takes its photos along, restore brings them back.
+    var albums = new PhotoAlbumRepository(factory);
+    var photos = new PhotoRepository(factory);
+    var albumId = albums.Add(new AkashicRecords.Domain.PhotoAlbum { Name = "Atelier", CreatedAt = new DateTime(2026, 12, 3, 9, 0, 0) });
+    foreach (var f in new[] { @"media\archive\bin-p1.jpg", @"media\archive\bin-p2.jpg", @"media\archive\bin-p3.jpg" }) Put(f);
+    using (var c = factory.CreateOpenConnection())
+        Run(c, $"""
+            INSERT INTO Photo (ImagePath, Title, Description, Tags, IsFavorite, AlbumId, ImportedAt) VALUES
+              ('media\archive\bin-p1.jpg', 'un', '', '', 0, {albumId}, '2026-12-03T09:00:00'),
+              ('media\archive\bin-p2.jpg', 'deux', '', '', 0, {albumId}, '2026-12-03T09:00:01'),
+              ('media\archive\bin-p3.jpg', 'trois', '', '', 0, {albumId}, '2026-12-03T09:00:02');
+            """);
+    albums.SetHidden(albumId, true);
+    Check(albums.GetAll().Single(a => a.Id == albumId).IsHidden && photos.GetAll().Count(p => p.AlbumId == albumId) == 3, "album: put away, still listed (IsHidden) with its photos");
+    albums.SetHidden(albumId, false);
+    Check(!albums.GetAll().Single(a => a.Id == albumId).IsHidden, "album: « Ressortir » brings it back in view");
+    bin.Put("Photo", photos.GetAll().Single(p => p.Title == "trois").Id, DateTime.Now.AddMinutes(-5)); // deleted before, on its own
+    bin.Put("PhotoAlbum", albumId);
+    Check(albums.GetAll().All(a => a.Id != albumId) && photos.GetAll().All(p => p.AlbumId != albumId), "album: in the bin, with its photos");
+    Check(bin.List() is var listed && listed.Count(e => e.Table == "PhotoAlbum" && e.Title == "Atelier" && e.Detail == "2 photo(s)") == 1
+          && listed.Count(e => e.Table == "Photo") == 1 && bin.Count() == 2, "album: one item in the bin (2 photos with it), the photo deleted before on its own");
+    bin.Restore("PhotoAlbum", albumId);
+    Check(albums.GetAll().Any(a => a.Id == albumId) && photos.GetAll().Count(p => p.AlbumId == albumId) == 2 && bin.Count() == 1,
+        "album: restored with the photos that went with it (not the one deleted before)");
+    bin.Put("PhotoAlbum", albumId);
+    bin.Purge("PhotoAlbum", albumId);
+    Check(Count($"SELECT COUNT(*) FROM PhotoAlbum WHERE Id = {albumId}") == 0 && Count("SELECT COUNT(*) FROM Photo WHERE Title IN ('un', 'deux')") == 0
+          && !File.Exists(MediaStorage.ResolveFullPath(@"media\archive\bin-p1.jpg")) && Count("SELECT COUNT(*) FROM Photo WHERE Title = 'trois' AND AlbumId IS NULL") == 1,
+        "album: removed for good with its photos and files; the photo deleted before stays in the bin, without an album");
+    bin.Empty();
     SqliteConnection.ClearAllPools(); // pooled on the plain engine: closed before the slot switches engines
 }
 

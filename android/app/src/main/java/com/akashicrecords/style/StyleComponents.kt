@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -188,11 +189,11 @@ fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 
 /** Filter chip / tag: pill, 13 sp. */
 @Composable
-fun PillChip(text: String, selected: Boolean = false, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun PillChip(text: String, selected: Boolean = false, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
     val s = LocalSectionStyle.current
     if (onClick != null) {
         // Tappable: the chip keeps its look, the touch area is 48 dp high.
-        TapTarget(onClick, modifier, shape = s.pillShape, visual = Modifier.background(if (selected) s.accent else s.chip).padding(horizontal = s.base.grid * 1.5f, vertical = s.base.grid * 0.75f)) {
+        TapTarget(onClick, modifier, shape = s.pillShape, onLongClick = onLongClick, visual = Modifier.background(if (selected) s.accent else s.chip).padding(horizontal = s.base.grid * 1.5f, vertical = s.base.grid * 0.75f)) {
             Text(
                 text,
                 style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = if (selected) s.onAccent else s.chipInk),
@@ -370,18 +371,23 @@ val MIN_TOUCH = 48.dp
  * visual keeps its size and look, the finger gets the whole 48 dp; the press ripple stays on the visual ([shape]).
  */
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun TapTarget(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: Shape = androidx.compose.foundation.shape.CircleShape,
     visual: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null, // a long press (an album chip: its actions)
     content: @Composable BoxScope.() -> Unit,
 ) {
     val presses = remember { MutableInteractionSource() }
     Box(
         modifier.sizeIn(minWidth = MIN_TOUCH, minHeight = MIN_TOUCH)
-            .clickable(interactionSource = presses, indication = null, enabled = enabled, onClick = onClick),
+            .then(
+                if (onLongClick == null) Modifier.clickable(interactionSource = presses, indication = null, enabled = enabled, onClick = onClick)
+                else Modifier.combinedClickable(interactionSource = presses, indication = null, enabled = enabled, onLongClick = onLongClick, onClick = onClick),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.clip(shape).indication(presses, ripple()).then(visual), contentAlignment = Alignment.Center, content = content)
