@@ -122,6 +122,7 @@ internal fun GameListNew(db: AkashicDatabase, onOpen: (Int) -> Unit, onExit: () 
         }
     }
 
+    com.akashicrecords.TintBottomBar(CrosswordStyles) // the bottom bar in the crossword's colours
     ProvideSectionStyle(CrosswordStyles) {
         val s = LocalSectionStyle.current
         val g = s.base.grid
@@ -298,6 +299,7 @@ internal fun PlayingNew(db: AkashicDatabase, game: CrosswordGame, puzzle: Puzzle
         cells.getOrNull(i - 1)?.let { (r, c) -> row = r; col = c; letters[r * cols + c] = '.' }
     }
 
+    com.akashicrecords.TintBottomBar(CrosswordStyles) // the bottom bar in the crossword's colours
     ProvideSectionStyle(CrosswordStyles) {
         val s = LocalSectionStyle.current
         val g = s.base.grid

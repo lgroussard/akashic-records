@@ -389,6 +389,17 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         }
     }
 
+    // The keyboard's real height on screen (isImeVisible stays true on some phones once it has been opened).
+    val keyboardOpen = rememberKeyboardOpen()
+    val landscape = isLandscape()
+    // The bottom bar steps aside while typing and while a book is open: the page gets the height. Sideways, the
+    // reader also folds the mini-player away (a few lines are all the height there is).
+    val showNav = !keyboardOpen && !AppChrome.reading
+    val showMini = !(AppChrome.reading && landscape)
+    // New look: the bar in the colours of the page on screen (its own when a sub-page says so); Classique: navy.
+    val barStyles = if (com.akashicrecords.style.isNewLook()) AppChrome.barStyles ?: sectionBarStyles(section) else null
+    val barSet = barStyles?.let { com.akashicrecords.style.rememberSectionStyle(it) }
+
     Scaffold(
         containerColor = Palette.AppBg,
         contentWindowInsets = WindowInsets.systemBars,
@@ -396,14 +407,14 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             Column {
                 // Musique switched off: no mini-player either (its tap would open a hidden section).
                 // Folded (⌄), it is a slim strip docked here: nothing floats over the page being read.
-                if (Modules.isEnabled(disabled, "Musique")) {
+                if (Modules.isEnabled(disabled, "Musique") && showMini) {
                     if (miniCollapsed) {
                         com.akashicrecords.music.MiniStrip(player) { miniCollapsed = false; config.saveMiniPlayerCollapsed(false) }
                     } else {
                         MiniPlayer(player, db, onCollapse = { miniCollapsed = true; config.saveMiniPlayerCollapsed(true) }) { fullPlayer = false }
                     }
                 }
-                NavigationBar(containerColor = Palette.Surface1, tonalElevation = 0.dp) {
+                if (showNav) NavigationBar(containerColor = barSet?.let(::navBarColor) ?: Palette.Surface1, tonalElevation = 0.dp) {
                     navItems.forEach { item ->
                         NavigationBarItem(
                             selected = section == item.section,
@@ -413,7 +424,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                                 else Icon(item.icon!!, contentDescription = item.label)
                             },
                             label = { Text(item.label, fontSize = 12.sp, maxLines = 1) },
-                            colors = navColors(),
+                            colors = navColors(barSet),
                         )
                     }
                     NavigationBarItem(
@@ -421,7 +432,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                         onClick = { showMore = true },
                         icon = { Icon(Icons.Filled.Menu, contentDescription = "Plus") },
                         label = { Text(if (section in moreItems) SECTION_LABELS[section] ?: section else "Plus", fontSize = 12.sp, maxLines = 1) },
-                        colors = navColors(),
+                        colors = navColors(barSet),
                     )
                 }
                 // A profile slot: a tiny dot in the bar's corner, nothing else.
@@ -438,8 +449,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         // and the music reload themselves; reading and games keep their place). Not while the keyboard is open:
         // what is being typed is never thrown away, the reload waits until it closes.
         val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
-        // The keyboard's real height on screen (isImeVisible stays true on some phones once it has been opened).
-        val typing = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+        val typing = keyboardOpen
         var shownSync by remember { mutableStateOf(synced) }
         LaunchedEffect(synced, typing) { if (!typing) shownSync = synced }
         val syncKey = if (section in setOf("Organisation", "Calendrier", "Collections", "Archives")) shownSync else 0
@@ -507,14 +517,35 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     }
 }
 
+// Classique (set = null): the navy bar as always. New look: the page's bar colour, its ink, the open item on a chip.
 @Composable
-private fun navColors() = NavigationBarItemDefaults.colors(
+private fun navColors(set: com.akashicrecords.style.SectionStyle? = null) = if (set == null) NavigationBarItemDefaults.colors(
     selectedIconColor = Palette.Text,
     selectedTextColor = Palette.Text,
     indicatorColor = Palette.AccentSoft,
     unselectedIconColor = Palette.TextMuted,
     unselectedTextColor = Palette.TextMuted,
+) else NavigationBarItemDefaults.colors(
+    selectedIconColor = set.chipInk,
+    selectedTextColor = set.ink,
+    indicatorColor = set.chip,
+    unselectedIconColor = set.inkMuted,
+    unselectedTextColor = set.inkMuted,
 )
+
+/** The colours the bottom bar wears in the new look for [section] (sub-pages with their own say so: TintBottomBar). */
+private fun sectionBarStyles(section: String): com.akashicrecords.style.SectionStyles? = when (section) {
+    "Journaux" -> com.akashicrecords.style.JournalStyles
+    "Art" -> com.akashicrecords.style.PoetryStyles
+    "Musique" -> com.akashicrecords.style.MusicStyles
+    "Calendrier" -> com.akashicrecords.style.CalendarStyles
+    "Collections" -> com.akashicrecords.style.CollectionsStyles
+    "Lecture" -> com.akashicrecords.style.LectureStyles
+    "Archives" -> com.akashicrecords.style.PhotosStyles
+    "Organisation" -> com.akashicrecords.style.OrganisationStyles
+    // Jeux: its menu keeps the frame's navy; the crossword itself tints the bar (TintBottomBar).
+    else -> null
+}
 
 @Composable
 private fun MoreRow(title: String, subtitle: String, onClick: () -> Unit) {
