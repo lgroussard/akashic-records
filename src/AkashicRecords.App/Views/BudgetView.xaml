@@ -117,7 +117,7 @@
                         <TextBlock Text="IMPORTER UN RELEVÉ" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6"/>
                         <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" LineHeight="17" Margin="0,0,0,10">
                             Importez le relevé téléchargé de votre banque (PDF, CSV ou fichier texte),
-                            puis importez le fichier ici. Les libellés sont classés automatiquement par vos régles.
+                            puis importez le fichier ici. Les libellés sont classés automatiquement par vos règles.
                             Réimporter le même fichier n'ajoute pas de doublons.
                         </TextBlock>
                         <StackPanel Orientation="Horizontal">
