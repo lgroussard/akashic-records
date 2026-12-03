@@ -300,6 +300,23 @@ public sealed class HubClient : IDisposable, IRowTransport
         return resp.IsSuccessStatusCode;
     }
 
+    /// <summary>Which of these contents the hub does not hold (asked by batches of 5000); null when the hub is older
+    /// and does not know the question.</summary>
+    public async Task<HashSet<string>?> MissingFilesAsync(IReadOnlyCollection<string> hashes, CancellationToken ct = default)
+    {
+        var missing = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var batch in hashes.Chunk(5000))
+        {
+            using var resp = await Send(() => _http.PostAsJsonAsync("media/missing", new { hashes = batch }, Wire, ct));
+            if (resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed) return null;
+            var answer = await Read<MissingAnswer>(resp, ct);
+            foreach (var h in answer.Missing ?? []) missing.Add(h);
+        }
+        return missing;
+    }
+
+    private sealed record MissingAnswer(List<string>? Missing);
+
     public async Task UploadFileAsync(string path, string hash, CancellationToken ct = default)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);

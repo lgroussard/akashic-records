@@ -7,8 +7,13 @@ namespace AkashicRecords.Sync;
 public sealed class FileSyncReport
 {
     public int Uploaded, Downloaded;
-    /// <summary>Listed files not here that the hub could not give yet (their device has not sent them).</summary>
+    /// <summary>Listed files not here that the hub could not give at this run (asked for and answered « not found »).</summary>
     public int Missing;
+    /// <summary>Listed files wanted here that the hub does not hold (its copy never came or was removed): not counted
+    /// as « à recevoir », not asked for at each run, said in the settings (« N fichiers manquent sur le serveur »).</summary>
+    public int MissingOnHub;
+    /// <summary>Files of this device sent again because the hub had lost them.</summary>
+    public int Resent;
     /// <summary>Files here still to send: the run stopped at its time budget and goes on at the next one.</summary>
     public int ToSend;
     /// <summary>Files to fetch left for the next run, for the same reason.</summary>
@@ -16,7 +21,15 @@ public sealed class FileSyncReport
     /// <summary>Of those, music tracks (for « Musique : 12 fichiers à envoyer »).</summary>
     public int ToSendMusic, ToFetchMusic;
     public override string ToString() =>
-        $"fichiers : {Uploaded} envoye(s), {Downloaded} recu(s), {Missing} pas encore disponible(s), reste {ToSend} a envoyer et {ToFetch} a recevoir";
+        $"fichiers : {Uploaded} envoye(s) (dont {Resent} renvoye(s)), {Downloaded} recu(s), {MissingOnHub} manquant(s) sur le hub, reste {ToSend} a envoyer et {ToFetch} a recevoir";
+
+    /// <summary>« 3 fichiers manquent sur le serveur » for the settings, null when none.</summary>
+    public string? MissingLine => MissingOnHub switch
+    {
+        0 => null,
+        1 => "1 fichier manque sur le serveur : il reviendra si un autre appareil l'a encore.",
+        var n => $"{n} fichiers manquent sur le serveur : ils reviendront si un autre appareil les a encore.",
+    };
 }
 
 /// <summary>Which music files a device wants.</summary>
@@ -99,8 +112,74 @@ public sealed class FileSync
                 path TEXT PRIMARY KEY,
                 keep INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS sync_file_missing(    -- this device only: listed files the hub said it does not hold
+                path       TEXT PRIMARY KEY,
+                hash       TEXT NOT NULL,
+                checked_at INTEGER NOT NULL                 -- when the hub last said so (Unix seconds, UTC)
+            );
+            CREATE TABLE IF NOT EXISTS sync_state(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             """);
     }
+
+    /// <summary>How often a file the hub does not hold is asked for again by download, when the hub is too old to say
+    /// which contents it holds (POST /media/missing); and how often a device checks that the hub still holds what it sent.</summary>
+    public static readonly TimeSpan MissingRetry = TimeSpan.FromDays(1);
+
+    /// <summary>The clock of the two checks above (the smoke test moves it forward).</summary>
+    public Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
+
+    /// <summary>How many listed files the hub does not hold, as last seen here (for the settings, between runs).</summary>
+    public static int MissingOnHubCount(string dbPath)
+    {
+        try
+        {
+            using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM sync_file_missing m JOIN sync_file f ON f.Path = m.path AND lower(f.Hash) = m.hash";
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        }
+        catch (SqliteException) { return 0; }
+    }
+
+    private static string? State(SqliteConnection db, string key)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT value FROM sync_state WHERE key = $k";
+        cmd.Parameters.AddWithValue("$k", key);
+        return cmd.ExecuteScalar() as string;
+    }
+
+    private static void SetState(SqliteConnection db, string key, string value) =>
+        Exec(db, "INSERT INTO sync_state(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value", ("$k", key), ("$v", value));
+
+    /// <summary>
+    /// Once a day, the files this device sent (or received) are checked against the hub, in one question: a content
+    /// the hub no longer holds (its device never finished sending it, the server lost it) is marked « not sent » here,
+    /// so this run sends it again. Nothing happens with a hub too old to answer.
+    /// </summary>
+    private async Task<HashSet<string>> AuditSentAsync(SqliteConnection db, CancellationToken ct)
+    {
+        var now = UtcNow();
+        var lost = new HashSet<string>(StringComparer.Ordinal);
+        if (long.TryParse(State(db, "files_audit_at"), out var last) && now - DateTimeOffset.FromUnixTimeSeconds(last).UtcDateTime < MissingRetry) return lost;
+        var hashes = new HashSet<string>(StringComparer.Ordinal);
+        using (var cmd = db.CreateCommand())
+        {
+            cmd.CommandText = "SELECT DISTINCT hash FROM sync_file_local WHERE uploaded = 1";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) hashes.Add(r.GetString(0).ToLowerInvariant());
+        }
+        if (hashes.Count > 0 && await _hub.MissingFilesAsync(hashes, ct) is { Count: > 0 } gone)
+            foreach (var h in gone)
+            {
+                lost.Add(h);
+                Exec(db, "UPDATE sync_file_local SET uploaded = 0 WHERE lower(hash) = $h", ("$h", h));
+            }
+        SetState(db, "files_audit_at", Unix(now).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return lost;
+    }
+
+    private static long Unix(DateTime utc) => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeSeconds();
 
     /// <summary>"media\covers\x.jpg" -> "media/covers/x.jpg"; null for anything that is not a plain
     /// path under one of the synchronised folders.</summary>
@@ -129,6 +208,7 @@ public sealed class FileSync
     {
         using var db = SyncDatabase.Open(_connectionString);
         var clock = Stopwatch.StartNew();
+        var resend = await AuditSentAsync(db, ct);
 
         // Everything already done is skipped by one query; the rest, small things before the music.
         // Paths listed are compared without case: the phone may list "music/celeste/x.mp3" for the PC's
@@ -179,6 +259,7 @@ public sealed class FileSync
                 {
                     await _hub.UploadFileAsync(file.FullName, hash, ct);
                     report.Uploaded++;
+                    if (resend.Contains(hash.ToLowerInvariant())) report.Resent++;
                 }
                 Exec(db, "UPDATE sync_file_local SET uploaded = 1 WHERE path = $p", ("$p", path));
             }
@@ -231,7 +312,44 @@ public sealed class FileSync
             wanted.Add((path, hash.ToLowerInvariant(), target));
         }
 
-        var order = wanted.OrderBy(w => IsMusic(w.Path)).ToList();
+        // Files the hub does not hold (a device listed them and never sent the content, or the server lost it): not
+        // counted as « à recevoir » and not asked for at each run, which would keep the count up forever. The hub is
+        // asked in one question which of the wanted contents it lacks; an older hub that cannot answer gets each one
+        // asked for again once a day. A listing whose content changes is a new file: asked for at once.
+        var now = UtcNow();
+        var marks = new Dictionary<string, (string Hash, long At)>(StringComparer.Ordinal);
+        using (var cmd = db.CreateCommand())
+        {
+            cmd.CommandText = "SELECT path, hash, checked_at FROM sync_file_missing";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) marks[r.GetString(0)] = (r.GetString(1), r.GetInt64(2));
+        }
+        // Marks of files no longer wanted (or whose listing changed) go.
+        var stillMarked = wanted.Where(w => marks.TryGetValue(w.Path, out var m) && m.Hash == w.Hash).Select(w => w.Path).ToHashSet(StringComparer.Ordinal);
+        foreach (var gone in marks.Keys.Where(p => !stillMarked.Contains(p)).ToList())
+        {
+            Exec(db, "DELETE FROM sync_file_missing WHERE path = $p", ("$p", gone));
+            marks.Remove(gone);
+        }
+        void Mark(string path, string hash) => Exec(db,
+            "INSERT INTO sync_file_missing(path, hash, checked_at) VALUES ($p, $h, $t) ON CONFLICT(path) DO UPDATE SET hash = excluded.hash, checked_at = excluded.checked_at",
+            ("$p", path), ("$h", hash), ("$t", Unix(now)));
+        var lacking = wanted.Count == 0 ? [] : await _hub.MissingFilesAsync(wanted.Select(w => w.Hash).Distinct().ToList(), ct);
+        var asked = new List<(string Path, string Hash, string Target)>();
+        foreach (var w in wanted)
+        {
+            var marked = marks.TryGetValue(w.Path, out var m) && m.Hash == w.Hash;
+            if (lacking is not null ? lacking.Contains(w.Hash)
+                : marked && now - DateTimeOffset.FromUnixTimeSeconds(m.At).UtcDateTime < MissingRetry)
+            {
+                if (!marked) Mark(w.Path, w.Hash);
+                report.MissingOnHub++;
+                continue;
+            }
+            asked.Add(w);
+        }
+
+        var order = asked.OrderBy(w => IsMusic(w.Path)).ToList();
         for (var i = 0; i < order.Count; i++)
         {
             if (i > 0 && clock.Elapsed > Budget) { report.ToFetch = order.Count - i; report.ToFetchMusic = order.Skip(i).Count(w => IsMusic(w.Path)); return; }
@@ -241,11 +359,15 @@ public sealed class FileSync
                 var file = new FileInfo(target);
                 Exec(db, "INSERT OR REPLACE INTO sync_file_local(path, size, modified, hash, uploaded) VALUES ($p, $s, $m, $h, 1)",
                     ("$p", path), ("$s", file.Length), ("$m", file.LastWriteTimeUtc.Ticks), ("$h", hash));
+                Exec(db, "DELETE FROM sync_file_missing WHERE path = $p", ("$p", path));
                 report.Downloaded++;
             }
             else
             {
-                report.Missing++; // listed by a device that has not sent the content yet
+                // Not on the hub: said in the settings, asked for again later (see above).
+                Mark(path, hash);
+                report.Missing++;
+                report.MissingOnHub++;
             }
         }
     }

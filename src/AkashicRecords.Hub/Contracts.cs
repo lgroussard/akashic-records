@@ -89,3 +89,6 @@ public static class MutationStatus
     public const string Duplicate = "duplicate";
     public const string Conflict = "conflict";
 }
+
+/// <summary>POST /media/missing: the contents (SHA-256) a device asks about; the answer lists those the hub does not hold.</summary>
+public sealed record MissingRequest(List<string>? Hashes);

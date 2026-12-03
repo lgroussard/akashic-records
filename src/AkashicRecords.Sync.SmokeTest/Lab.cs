@@ -39,6 +39,11 @@ public sealed class Lab : IAsyncDisposable
 
     public long HubRows() => Store.HeadSeq();
 
+    /// <summary>Removes a content from the hub's store, as a lost or never-finished upload leaves it.</summary>
+    public void LoseBlob(string hash) => File.Delete(_app!.Services.GetRequiredService<BlobStore>().PathOf(hash));
+
+    public bool HubHas(string hash) => _app!.Services.GetRequiredService<BlobStore>().Exists(hash);
+
     /// <summary>Rows written by the hub itself (as its own jobs do: ComputeAttach, MailWorker).</summary>
     public PushResponse PushAsHub(IReadOnlyList<Mutation> mutations) => Store.Push(HubStore.HubDevice, mutations);
 
@@ -150,6 +155,7 @@ public sealed class Device : IDisposable
         {
             Music = chosenMusic ? MusicPolicy.Chosen : MusicPolicy.All,
             Budget = TimeSpan.FromMilliseconds(budgetMs),
+            UtcNow = () => FilesClock ?? DateTime.UtcNow,
         };
     }
 
@@ -216,6 +222,12 @@ public sealed class Device : IDisposable
     public long PhotoRows() => (long)Scalar("SELECT COUNT(*) FROM Photo")!;
 
     public void DropNextPushAnswer() => _handler.DropNextPushAnswer = true;
+
+    /// <summary>This device talks to the hub as if it were older than POST /media/missing.</summary>
+    public bool OldHub { get => _handler.OldHub; set => _handler.OldHub = value; }
+
+    /// <summary>The clock of this device's file checks (null: now).</summary>
+    public DateTime? FilesClock;
 
     public void Add(string title, long servings = 0)
     {
@@ -304,9 +316,13 @@ public sealed class Device : IDisposable
     private sealed class FlakyHandler : HttpClientHandler
     {
         public bool DropNextPushAnswer;
+        /// <summary>As a hub older than POST /media/missing.</summary>
+        public bool OldHub;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (OldHub && request.RequestUri!.AbsolutePath.EndsWith("/media/missing"))
+                return new HttpResponseMessage(HttpStatusCode.MethodNotAllowed);
             var response = await base.SendAsync(request, ct);
             if (DropNextPushAnswer && request.RequestUri!.AbsolutePath.EndsWith("/sync/push"))
             {
