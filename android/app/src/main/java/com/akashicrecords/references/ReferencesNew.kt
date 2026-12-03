@@ -1,5 +1,8 @@
 package com.akashicrecords.references
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -98,14 +101,15 @@ internal fun ReferencesJournalNew(db: AkashicDatabase) {
                 return@Column
             }
 
+            val chipRow = rememberChipRowState()
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = g * 2),
+                Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = g * 2),
                 horizontalArrangement = Arrangement.spacedBy(g),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PillChip("Tout · ${images.size}", selected = filter == ALL, onClick = { filter = ALL })
-                PillChip("À trier · ${images.count { it.BoardId == null }}", selected = filter == UNSORTED, onClick = { filter = UNSORTED })
-                boards.forEach { b -> PillChip("${b.Title} · ${images.count { it.BoardId == b.Id }}", selected = filter == b.Id, onClick = { filter = b.Id }) }
+                PillChip("Tout · ${images.size}", selected = filter == ALL, modifier = Modifier.keepInView(chipRow, filter == ALL), onClick = { filter = ALL })
+                PillChip("À trier · ${images.count { it.BoardId == null }}", selected = filter == UNSORTED, modifier = Modifier.keepInView(chipRow, filter == UNSORTED), onClick = { filter = UNSORTED })
+                boards.forEach { b -> PillChip("${b.Title} · ${images.count { it.BoardId == b.Id }}", selected = filter == b.Id, modifier = Modifier.keepInView(chipRow, filter == b.Id), onClick = { filter = b.Id }) }
                 TextAction("+ Tableau", onClick = { naming = RefBoard(Title = "", CreatedAt = nowIso()) }, size = s.base.chipText)
             }
             boards.firstOrNull { it.Id == filter }?.let { b ->

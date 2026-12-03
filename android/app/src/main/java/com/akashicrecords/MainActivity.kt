@@ -1,5 +1,8 @@
 package com.akashicrecords
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -436,7 +440,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                 }
                 // The sync in one small line, docked here (never over the page); hidden when not paired, and with the bar.
                 if (showNav) com.akashicrecords.sync.SyncLineBar(barSet) { showSync = true }
-                if (showNav) NavigationBar(containerColor = barSet?.let(::navBarColor) ?: Palette.Surface1, tonalElevation = 0.dp) {
+                if (showNav) AkashicNavBar(containerColor = barSet?.let(::navBarColor) ?: Palette.Surface1) {
                     navItems.forEach { item ->
                         NavigationBarItem(
                             selected = section == item.section,
@@ -445,7 +449,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                                 if (item.iconRes != 0) Icon(androidx.compose.ui.res.painterResource(item.iconRes), contentDescription = item.label)
                                 else Icon(item.icon!!, contentDescription = item.label)
                             },
-                            label = { Text(item.label, fontSize = 12.sp, maxLines = 1) },
+                            label = { NavLabel(item.label) },
                             colors = navColors(barSet),
                         )
                     }
@@ -453,7 +457,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                         selected = section in moreItems,
                         onClick = { showMore = true },
                         icon = { Icon(Icons.Filled.Menu, contentDescription = "Plus") },
-                        label = { Text(if (section in moreItems) SECTION_LABELS[section] ?: section else "Plus", fontSize = 12.sp, maxLines = 1) },
+                        label = { NavLabel(if (section in moreItems) SECTION_LABELS[section] ?: section else "Plus") },
                         colors = navColors(barSet),
                     )
                 }
@@ -544,6 +548,42 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     }
 }
 
+/**
+ * The bottom bar: Material's NavigationBar without its 8 dp gaps between items, so each of the five items gets a
+ * full fifth of the width (72 dp on a 360 dp phone) and « Organisation » or « Collections » fit at 12 sp.
+ */
+@Composable
+private fun AkashicNavBar(containerColor: androidx.compose.ui.graphics.Color, content: @Composable RowScope.() -> Unit) {
+    Surface(color = containerColor, tonalElevation = 0.dp) {
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(NavigationBarDefaults.windowInsets)
+                .defaultMinSize(minHeight = 80.dp).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
+
+/**
+ * A bottom-bar label: 12 sp, never smaller, never cut. No extra letter spacing; if a name is still too wide (large
+ * font setting, narrow phone) it goes on two lines, hyphenated in French, instead of being clipped.
+ */
+@Composable
+private fun NavLabel(text: String) {
+    Text(
+        text,
+        fontSize = 12.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.sp,
+        maxLines = 2,
+        textAlign = TextAlign.Center,
+        style = LocalTextStyle.current.copy(
+            hyphens = androidx.compose.ui.text.style.Hyphens.Auto,
+            localeList = androidx.compose.ui.text.intl.LocaleList("fr-FR"),
+        ),
+    )
+}
+
 // Classique (set = null): the navy bar as always. New look: the page's bar colour, its ink, the open item on a chip.
 @Composable
 private fun navColors(set: com.akashicrecords.style.SectionStyle? = null) = if (set == null) NavigationBarItemDefaults.colors(
@@ -587,9 +627,10 @@ private fun MoreRow(title: String, subtitle: String, onClick: () -> Unit) {
 // Sub-section switcher (desktop sub-tabs), kept to one compact scrollable row.
 @Composable
 internal fun SubTabs(options: List<Pair<String, String>>, active: String, onSelect: (String) -> Unit) {
+    val chipRow = com.akashicrecords.style.rememberChipRowState()
     Row(
         Modifier.fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .chipRowScroll(chipRow)
             .padding(horizontal = 12.dp),
     ) {
         options.forEach { (label, tag) ->
@@ -598,6 +639,7 @@ internal fun SubTabs(options: List<Pair<String, String>>, active: String, onSele
                 selected = tag == active,
                 onClick = { onSelect(tag) },
                 label = { Text(label, maxLines = 1) },
+                modifier = Modifier.keepInView(chipRow, tag == active),
             )
         }
     }
@@ -684,9 +726,10 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
         ) { cat = it; config.saveCollectionsCategory(it.toString()) }
         return
     }
+    val chipRow = com.akashicrecords.style.rememberChipRowState()
     Row(
         Modifier.fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .chipRowScroll(chipRow)
             .padding(horizontal = 12.dp),
     ) {
         shown.forEach { (label, ord) ->
@@ -695,6 +738,7 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
                 selected = ord == cat,
                 onClick = { cat = ord; config.saveCollectionsCategory(ord.toString()) },
                 label = { Text(label, maxLines = 1) },
+                modifier = Modifier.keepInView(chipRow, ord == cat),
             )
         }
     }

@@ -1,5 +1,8 @@
 package com.akashicrecords.slot
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -143,16 +146,17 @@ fun IntakePicker(kind: IntakeKind, onClose: (Int) -> Unit) {
             Text("Rien à importer.", color = Palette.TextMuted, modifier = Modifier.padding(16.dp))
         }
         if (kind == IntakeKind.Photos) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
-                FilterChip(selected = filter == ALL, onClick = { filter = ALL }, label = { Text("Tout · ${photos.size}") })
+            val chipRow = rememberChipRowState()
+            Row(Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = 12.dp, vertical = 4.dp)) {
+                FilterChip(selected = filter == ALL, onClick = { filter = ALL }, label = { Text("Tout · ${photos.size}") }, modifier = Modifier.keepInView(chipRow, filter == ALL))
                 val loose = photos.count { it.albumId == null || it.albumId !in albumIds }
                 if (loose > 0) {
                     Spacer(Modifier.width(6.dp))
-                    FilterChip(selected = filter == LOOSE, onClick = { filter = LOOSE }, label = { Text("Sans album · $loose") })
+                    FilterChip(selected = filter == LOOSE, onClick = { filter = LOOSE }, label = { Text("Sans album · $loose") }, modifier = Modifier.keepInView(chipRow, filter == LOOSE))
                 }
                 albums.forEach { a ->
                     Spacer(Modifier.width(6.dp))
-                    FilterChip(selected = filter == a.id, onClick = { filter = a.id }, label = { Text("${a.name} · ${photos.count { it.albumId == a.id }}") })
+                    FilterChip(selected = filter == a.id, onClick = { filter = a.id }, label = { Text("${a.name} · ${photos.count { it.albumId == a.id }}") }, modifier = Modifier.keepInView(chipRow, filter == a.id))
                 }
             }
             LazyVerticalGrid(

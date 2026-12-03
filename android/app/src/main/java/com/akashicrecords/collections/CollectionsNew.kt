@@ -1,5 +1,8 @@
 package com.akashicrecords.collections
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import com.akashicrecords.sortedByFrench
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -88,11 +91,12 @@ fun CollectionsNew(
         val s = LocalSectionStyle.current
         val g = s.base.grid
         val chips: @Composable () -> Unit = {
+            val chipRow = rememberChipRowState()
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = g * 2, vertical = g),
+                Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = g * 2, vertical = g),
                 horizontalArrangement = Arrangement.spacedBy(g),
             ) {
-                categories.forEach { (label, ord) -> PillChip(label, selected = ord == category, onClick = { onCategory(ord) }) }
+                categories.forEach { (label, ord) -> PillChip(label, selected = ord == category, modifier = Modifier.keepInView(chipRow, ord == category), onClick = { onCategory(ord) }) }
             }
         }
         if (category == WATCHLIST_TAB) {

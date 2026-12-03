@@ -1,5 +1,8 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import com.akashicrecords.sortedByFrench
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -124,17 +127,19 @@ private fun PoetryJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
                 }
             }) { Text("+") }
         }
+        val chipRow = rememberChipRowState()
         Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            Modifier.chipRowScroll(chipRow).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilterChip(selected = recueilFilter == null, onClick = { recueilFilter = null }, label = { Text("Tous") })
+            FilterChip(selected = recueilFilter == null, onClick = { recueilFilter = null }, label = { Text("Tous") }, modifier = Modifier.keepInView(chipRow, recueilFilter == null))
             recueils.forEach { r ->
                 Spacer(Modifier.width(4.dp))
                 FilterChip(
                     selected = recueilFilter == r.Id,
                     onClick = { recueilFilter = if (recueilFilter == r.Id) null else r.Id },
                     label = { Text(r.Title) },
+                    modifier = Modifier.keepInView(chipRow, recueilFilter == r.Id),
                 )
             }
             TextButton(onClick = { newRecueil = true }) { Text("+ recueil") }

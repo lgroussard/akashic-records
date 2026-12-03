@@ -1,5 +1,8 @@
 package com.akashicrecords.archives
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -179,19 +182,21 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
                 Text("${selected.size} sélectionnée(s)", fontSize = 14.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { moving = true }) { Text("Déplacer vers…") }
             }
-        } else
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp)) {
-            FilterChip(selected = filter == ALL, onClick = { filter = ALL }, label = { Text("Tout · ${visible.size}") })
+        } else {
+        val chipRow = rememberChipRowState()
+        Row(Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = 12.dp, vertical = 4.dp)) {
+            FilterChip(selected = filter == ALL, onClick = { filter = ALL }, label = { Text("Tout · ${visible.size}") }, modifier = Modifier.keepInView(chipRow, filter == ALL))
             Spacer(Modifier.width(6.dp))
-            FilterChip(selected = filter == FAVORITES, onClick = { filter = FAVORITES }, label = { Text("★ Favoris") })
+            FilterChip(selected = filter == FAVORITES, onClick = { filter = FAVORITES }, label = { Text("★ Favoris") }, modifier = Modifier.keepInView(chipRow, filter == FAVORITES))
             albums.forEach { a ->
                 Spacer(Modifier.width(6.dp))
-                FilterChip(selected = filter == a.Id, onClick = { filter = a.Id }, label = { Text(a.Name) })
+                FilterChip(selected = filter == a.Id, onClick = { filter = a.Id }, label = { Text(a.Name) }, modifier = Modifier.keepInView(chipRow, filter == a.Id))
             }
             if (com.akashicrecords.slot.ProfileSlot.active) {
                 Spacer(Modifier.width(6.dp))
                 AssistChip(onClick = { intake = true }, label = { Text("Importer…") })
             }
+        }
         }
         // One line under the chips: keeping the open album, freeing the phone, or why some photos are hidden.
         val releasable = remember(photos, here, state, albums) { HubPhotos.releasable(context, photos.filter { it.Id in here }, albumNames, state) }

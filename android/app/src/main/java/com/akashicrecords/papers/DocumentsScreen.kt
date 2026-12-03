@@ -1,5 +1,8 @@
 package com.akashicrecords.papers
 
+import com.akashicrecords.style.chipRowScroll
+import com.akashicrecords.style.keepInView
+import com.akashicrecords.style.rememberChipRowState
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.graphics.Bitmap
@@ -204,11 +207,12 @@ private fun Opened(store: PapersStore, onLocked: () -> Unit) {
             TextButton(onClick = { PapersSession.lock(); onLocked() }) { Text("Verrouiller") }
             TextButton(onClick = { confirmForget = true }) { Text("Oublier ici") }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-            FilterChip(category == null, { category = null }, label = { Text("Tout") })
+        val chipRow = rememberChipRowState()
+        Row(Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = 8.dp)) {
+            FilterChip(category == null, { category = null }, label = { Text("Tout") }, modifier = Modifier.keepInView(chipRow, category == null))
             for (c in PapersStore.CATEGORIES.filter { c -> docs.any { it.category == c } }) {
                 Spacer(Modifier.width(6.dp))
-                FilterChip(category == c, { category = if (category == c) null else c }, label = { Text(c) })
+                FilterChip(category == c, { category = if (category == c) null else c }, label = { Text(c) }, modifier = Modifier.keepInView(chipRow, category == c))
             }
         }
         status?.let { Text(it, fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
