@@ -75,13 +75,15 @@ flowchart LR
     H --> E[(entities)]
     H --> B[(blobs par empreinte)]
     H --> G[GC / prune retention]
-    H --> S[job snapshot]
+    H --> S[backup.sh]
   end
-  S -->|archives froides immutables| D[("Google Drive")]
+  S -->|copie de nuit| D[("Disque externe (STOCKAGE)")]
   D -.->|restauration sinistre| H
 ```
 
-Le contrat : le hub est **la** vérité. Les appareils ne sont que des répliques qui poussent des intentions et tirent un delta. Drive n'intervient qu'à la restauration.
+Le contrat : le hub est **la** vérité. Les appareils ne sont que des répliques qui poussent des intentions et tirent un delta. La copie de sauvegarde n'intervient qu'à la restauration.
+
+*En pratique (décembre 2026)* : il n'y a pas de job vers Drive. La sauvegarde est une copie de nuit sur le disque externe branché au mini-PC (`deploy/linux/backup.sh`, mis en place par `setup-backup.sh`) ; voir `GUIDE-REPRISE.md` §4.2 et §6 (restauration).
 
 ### Contrat d'entité
 
@@ -158,6 +160,10 @@ Précédents dans le dépôt pour l'ouvrier périodique : `DispatcherTimer` avec
 - `backup.ps1` (qui copie `data/`, `music/`, `media/`, `config/`) est rétrogradé en outil d'export ; il ne représente plus la sauvegarde de référence.
 
 ### Drive, réduit à son rôle sûr
+
+*En pratique (décembre 2026)* : ce job vers Drive n'a pas été fait. La sauvegarde réelle est la copie de nuit sur le
+disque externe du mini-PC (`deploy/linux/backup.sh`, `setup-backup.sh`) : voir `GUIDE-REPRISE.md` §4.2 et §6. Le
+paragraphe ci-dessous reste l'idée de départ.
 
 Un job côté hub produit des archives foides : instant de `entities` + de `sync_log` en JSONL, plus les blobs par empreinte. Fichiés immutables, horodatés, versés dans Drive. Sert à restaurer un hub perdu, à consulter un état ancien. Ne reçoit jamais le `.db` vivand, n'est jamais la source du rafraîchissement.
 
@@ -287,7 +293,7 @@ Branches depuis `dev`, commits `feat(sync): …` / `chore(sync): …`. Le merge 
 
 ## 10. Pièges connus, déjà vérifiés dans ce dépôt
 
-- Le dialecte UI (`System.Windows.*`, `MS.Win32.HwndWrapper`, `System.Windows.Interop.HwndTarget`, rendu `MediaContext`) est un runtime Win32 maison, pas le WPF officiel. **MAUI, Avalonia et Uno Platform ne sont pas des voies de portage ici** : ils portent le WPF/Microsoft UI officiel, pas ce dialecte. Toute UI mobile est à réécrire ; seule la logique métier se reporte.
+- L'UI PC est en WPF (`System.Windows.*`), qui ne tourne que sur Windows. Toute UI mobile est à réécrire ; seule la logique métier se reporte.
 - `Environment.SpecialFolder.ApplicationData` est utilisé pour les journaux et les caches (`App.xaml.cs`, `ImageSearchService.cs`), alors que la base vit dans `<exe>/data/akashic.db` (`SqliteConnectionFactory`). Deux racines distinctes à ne pas confondre en posant le cache mobile.
 - `WindowsIntegration` est déja confiné et commenté comme tel dans `AkashicRecords.Infrastructure.csproj` : la séparation en `ISystemIntegration` est une nommage, pas une démolition.
 - `SchemaInitializer` ne fait `CREATE TABLE IF NOT EXISTS` plus `AddColumnIfMissing` : il ne mute aucune table existante. Les colonnes de synchro doivent y être ajoutées par cette voie, pas par un `ALTER TABLE` volond.

@@ -30,7 +30,8 @@ The full ruleset in `.github/rules/tool-behavior.md` is mandatory and binding. I
 ## 3. Database Backup (`.github/rules/backup-data.ps1`)
 
 - Run before any build, clean, or operation that touches `bin/`.
-- Copies `data\`, `music\`, `config\` from the active bin output into `.github/data-backup\` (timestamped).
+- Copies `data\`, `media\`, `config\` from the active bin output into a dated folder under `.github/data-backup\`,
+  plus one undated copy of `music\` (`.github/data-backup/music`, brought up to date on each run, nothing removed from it).
 - Restorable after a wiped `bin`.
 
 ## Enforcement

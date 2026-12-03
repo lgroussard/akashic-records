@@ -16,6 +16,10 @@ Ne jamais dire « c'est conforme » sans avoir regardé une capture.
 
 ## 1. Source de vérité = les maquettes
 
+*Mise à jour (décembre 2026)* : le dossier `akashic-records/mockups/` décrit ci-dessous n'existe plus dans le dépôt.
+Les maquettes du look « Nouveau » sont **hors du dépôt**, dans `D:\tmp\redesign\mockups\` (un fichier `.dc.html` par
+section : `Journal`, `Recettes`, `Collections`, `Musique`…). La liste d'origine, pour mémoire :
+
 `akashic-records/mockups/` (ouvrir `index.html`) :
 - `_shared.css` — le langage visuel cible (palette, cartes, segmented control, pilules, panneau latéral).
 - `01-journaux.html`, `02-collections.html`, `03-organisation.html`, `04-archives.html`, `05-musique.html`.
@@ -74,7 +78,8 @@ Fichiers clés : `App.xaml` (design system), `Views/CollectionsView.xaml(.cs)` (
 
 ## 7. Agents personnalisés créés
 
-`.github/agents/wpf-dev.agent.md` (implémenteur WPF, gotchas intégrés) et `.github/agents/wpf-ux-reviewer.agent.md` (revue fidélité maquette). Anvil est installé (Node LTS + `@fr-nan-ai/anvil` 0.8.8) mais le projet n'est **pas** initialisé Anvil (pas de `.anvil/`) — ne pas lancer `anvil init/generate` (écraserait la surface `.github/` existante). Détails en mémoire repo.
+*Mise à jour (décembre 2026)* : ces deux fichiers n'existent plus (pas de dossier `.github/agents/` dans le dépôt).
+À l'époque : `.github/agents/wpf-dev.agent.md` (implémenteur WPF, gotchas intégrés) et `.github/agents/wpf-ux-reviewer.agent.md` (revue fidélité maquette). Anvil est installé (Node LTS + `@fr-nan-ai/anvil` 0.8.8) mais le projet n'est **pas** initialisé Anvil (pas de `.anvil/`) — ne pas lancer `anvil init/generate` (écraserait la surface `.github/` existante). Détails en mémoire repo.
 
 ## 8. Recommandation de reprise
 

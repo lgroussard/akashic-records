@@ -29,7 +29,12 @@ else
     echo "Disque $LABEL introuvable pour l'instant : la sauvegarde l'attendra (branche-le sur le mini-PC)."
 fi
 
-install -m 755 "$SRC/backup.sh" /opt/akashic-hub/backup.sh
+# Run from /opt/akashic-hub itself, backup.sh is already in place ('install' refuses to copy a file onto itself).
+if [ "$SRC/backup.sh" -ef /opt/akashic-hub/backup.sh ]; then
+    chmod 755 /opt/akashic-hub/backup.sh
+else
+    install -m 755 "$SRC/backup.sh" /opt/akashic-hub/backup.sh
+fi
 install -m 644 "$SRC/akashic-backup.service" /etc/systemd/system/akashic-backup.service
 install -m 644 "$SRC/akashic-backup.timer" /etc/systemd/system/akashic-backup.timer
 systemctl daemon-reload
