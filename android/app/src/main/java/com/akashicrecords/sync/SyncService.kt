@@ -112,6 +112,9 @@ object SyncService {
         val url = p.getString("hubUrl", "").orEmpty()
         val token = p.getString("token", "").orEmpty()
         if (url.isEmpty() || token.isEmpty() || com.akashicrecords.slot.ProfileSlot.active) return null
+        // The plain store syncs the default database, captured once: get() would hand over the profile slot's if the
+        // slot opened while this run is going, and its rows would go to the plain store.
+        val database = AkashicDatabase.default(app)
         if (!mutex.tryLock()) {
             again = true // a run is going: one more right after it, for what this request wanted
             return null
@@ -124,7 +127,7 @@ object SyncService {
             // The rows only: a second or two. The files (pictures, music: possibly large, possibly over a slow
             // link) move afterwards on their own (syncFiles), so a change made here never waits behind them.
             report = withContext(Dispatchers.IO) {
-                val db = AkashicDatabase.get(app).openHelper.writableDatabase
+                val db = database.openHelper.writableDatabase
                 FileSync.ensureSchema(db)
                 SyncEngine(db, HubClient(url, token), TABLES).run()
             }
@@ -150,7 +153,7 @@ object SyncService {
         }
         if (report != null && report.setAside > 0) refreshConflicts(app)
         // Download requests made while the hub could not be reached: it can now.
-        if (report != null) runCatching { com.akashicrecords.music.HubDownloads.send(app, AkashicDatabase.get(app)) }
+        if (report != null) runCatching { com.akashicrecords.music.HubDownloads.send(app, database) }
         // Asked for while this run was going: once more now (never in its place, never cancelling it).
         if (again) { again = false; requestSoon(app, 1) }
         // Then the files, apart (never holding up the next run of rows).
@@ -170,7 +173,8 @@ object SyncService {
         val files = FileSyncReport()
         try {
             withContext(Dispatchers.IO) {
-                val db = AkashicDatabase.get(app).openHelper.writableDatabase
+                // The default database, always (see run): the files of the plain store go with its rows.
+                val db = AkashicDatabase.default(app).openHelper.writableDatabase
                 val hub = HubClient(url, token)
                 val music = MusicFiles(app, com.akashicrecords.data.ConfigStore(app).musicFolder())
                 val fileSync = FileSync(db, app.filesDir, app.cacheDir, hub, AkashicCatalog.fileColumns, music)
