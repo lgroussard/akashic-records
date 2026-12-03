@@ -155,5 +155,7 @@ object SlotSync {
         }
         // Results the PC left in the box (AI edits, ×4): filed in the slot.
         if (!halted) SlotJobs.collect(context.applicationContext)
+        // And what the PC made for the Ladder (its game screen sends the next pieces).
+        if (!halted) com.akashicrecords.ladder.LadderJobs.pass(context.applicationContext, queue = false)
     }
 }
