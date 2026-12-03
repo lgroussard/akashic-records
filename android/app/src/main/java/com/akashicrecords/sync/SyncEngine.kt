@@ -28,6 +28,10 @@ data class SyncTable(
     /** Text columns holding a decimal number (budget amounts): always written with a point. An older row written
      * "-9,12" is rewritten before comparing, or the same amount would look different on two devices. */
     val decimalTextColumns: List<String> = emptyList(),
+    /** References the row cannot live without (the PC's `NOT NULL REFERENCES ... ON DELETE CASCADE`: a task without its
+     * project). When the target is gone the row is treated as deleted, on both ends: it is never sent with an empty
+     * link, and a row received with an empty link (an older version did send 0) is deleted instead of stored. */
+    val requiredRefs: List<String> = emptyList(),
 ) {
     val allMatchColumns: List<String> get() = matchColumn?.let(::listOf) ?: matchColumns
 
@@ -139,6 +143,9 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         // An alias: a second hub entity for a row already linked here (see the desktop engine).
         val hasAlias = db.query("SELECT COUNT(*) FROM pragma_table_info('sync_map') WHERE name = 'alias'").use { c -> c.moveToFirst() && c.getLong(0) > 0 }
         if (!hasAlias) db.execSQL("ALTER TABLE sync_map ADD COLUMN alias INTEGER NOT NULL DEFAULT 0")
+        // The row id an entity last had here, kept after a delete (see MapEntry.lastLocalId).
+        val hasLast = db.query("SELECT COUNT(*) FROM pragma_table_info('sync_map') WHERE name = 'last_local_id'").use { c -> c.moveToFirst() && c.getLong(0) > 0 }
+        if (!hasLast) db.execSQL("ALTER TABLE sync_map ADD COLUMN last_local_id INTEGER")
     }
 
     private fun cursor(): Long =
@@ -262,8 +269,8 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             applyRemote(t, syncId, rev, null, device, report)
             return
         }
-        val payload = fromWire(t, t.project(row.getJSONObject("payload")))
-        if (payload == null) {
+        val resolved = fromWire(t, t.project(row.getJSONObject("payload")))
+        if (resolved == null) {
             // It points at an item that has not arrived yet: kept as received, applied once it has.
             db.execSQL(
                 "INSERT INTO sync_deferred(entity_type, sync_id, rev, payload, device) VALUES (?, ?, ?, ?, ?)",
@@ -271,7 +278,8 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             )
             return
         }
-        applyRemote(t, syncId, rev, payload, device, report)
+        // A link it cannot live without points at nothing (its parent was deleted): it is deleted too.
+        applyRemote(t, syncId, rev, if (resolved.orphan) null else resolved.values, device, report)
     }
 
     private class Deferred(val id: Long, val type: String, val syncId: String, val rev: Long, val payload: String, val device: String)
@@ -288,9 +296,9 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                 val t = infos.firstOrNull { it.def.entityType == w.type }
                 val known = mapBySyncId(w.type, w.syncId)
                 val obsolete = t == null || (known != null && known.rev >= w.rev)
-                val payload = if (obsolete) null else fromWire(t!!, t.project(JSONObject(w.payload)))
-                if (!obsolete && payload == null) continue // still waiting
-                if (!obsolete) applyRemote(t!!, w.syncId, w.rev, payload, w.device, report)
+                val resolved = if (obsolete) null else fromWire(t!!, t.project(JSONObject(w.payload)))
+                if (!obsolete && resolved == null) continue // still waiting
+                if (!obsolete) applyRemote(t!!, w.syncId, w.rev, if (resolved!!.orphan) null else resolved.values, w.device, report)
                 db.execSQL("DELETE FROM sync_deferred WHERE id = ?", arrayOf<Any?>(w.id))
                 progress = true
             }
@@ -302,34 +310,81 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
     /** A row as it goes to the hub: each reference replaced by its target's sync id (null when the target does
      * not exist here). */
-    private fun toWire(t: TableInfo, values: SortedMap<String, Any?>): JSONObject {
+    private fun toWire(t: TableInfo, values: SortedMap<String, Any?>): JSONObject = SyncValues.toPayload(toWireValues(t, values))
+
+    private fun toWireValues(t: TableInfo, values: SortedMap<String, Any?>): SortedMap<String, Any?> {
         val wire = TreeMap(values)
         for ((column, value) in values) {
-            if (value !is Long || value == 0L) continue
+            if (value !is Long || value == 0L) {
+                // A NULL in a column that cannot be empty elsewhere: 0 (same as the desktop engine).
+                if (value == null && t.def.targetOf(column, values) != null && t.isRequired(column)) wire[column] = 0L
+                continue
+            }
             val target = t.def.targetOf(column, values) ?: continue
             wire[column] = db.query("SELECT sync_id FROM sync_map WHERE entity_type = ? AND local_id = ? AND deleted = 0 AND alias = 0", arrayOf<Any?>(target, value))
                 .use { c -> if (c.moveToFirst()) c.getString(0) else null }
                 // A link to something that does not exist here says the same as no link: null, or 0 where the
-                // column cannot be empty (what the receiving side would store for null anyway).
+                // column cannot be empty (what the receiving side would store for null anyway). A required link
+                // (SyncTable.requiredRefs) never travels that way: the scan deletes such a row instead.
                 ?: if (t.isRequired(column)) 0L else null
         }
-        return SyncValues.toPayload(wire)
+        return wire
     }
+
+    private enum class Links { FINE, ORPHAN, HOLD }
+
+    /** ORPHAN: a required link is empty or its target row is gone from this database (the phone has no foreign keys,
+     * so a parent deleted by a sync leaves its children behind): the row goes too. HOLD: the target is here but has no
+     * sync id yet: not sent this time, rather than with an empty link. Same as the desktop engine. */
+    private fun checkRequired(t: TableInfo, values: SortedMap<String, Any?>, wire: SortedMap<String, Any?>): Links {
+        var result = Links.FINE
+        for (column in t.def.requiredRefs) {
+            if (!values.containsKey(column)) continue
+            val v = values[column]
+            if (v == null || v == 0L) return Links.ORPHAN
+            if (wire[column] is String) continue
+            val target = t.def.targetOf(column, values) ?: continue
+            if (v !is Long || !rowExists(target, v)) return Links.ORPHAN
+            result = Links.HOLD
+        }
+        return result
+    }
+
+    /** True when [table] holds the row [id] (or when this database has no such table: nothing to say). */
+    private fun rowExists(table: String, id: Long): Boolean {
+        val hasTable = db.query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", arrayOf<Any?>(table))
+            .use { c -> c.moveToFirst() && c.getLong(0) > 0 }
+        if (!hasTable) return true
+        return db.query("SELECT COUNT(*) FROM `$table` WHERE rowid = ?", arrayOf<Any?>(id)).use { c -> c.moveToFirst() && c.getLong(0) > 0 }
+    }
+
+    /** [orphan]: a required link (SyncTable.requiredRefs) is empty or points at something deleted here. */
+    private class Resolved(val values: SortedMap<String, Any?>, val orphan: Boolean)
 
     /** A row as received, with each reference turned back into this database's row id. Null when one of them
      * points at an item that is not here (yet). */
-    private fun fromWire(t: TableInfo, wire: SortedMap<String, Any?>): SortedMap<String, Any?>? {
+    private fun fromWire(t: TableInfo, wire: SortedMap<String, Any?>): Resolved? {
         val values = TreeMap(wire)
+        val requiredEmpty = t.def.requiredRefs.any { wire.containsKey(it) && (wire[it] == null || wire[it] == 0L) }
         for ((column, value) in wire) {
             val target = t.def.targetOf(column, wire) ?: continue
             if (value !is String) continue
-            val found = db.query("SELECT local_id FROM sync_map WHERE entity_type = ? AND sync_id = ?", arrayOf<Any?>(target, value)).use { c ->
-                if (!c.moveToFirst()) return null // never heard of it: wait for it
-                if (c.isNull(0)) null else c.getLong(0) // known but deleted: the link is empty
+            val known = db.query("SELECT local_id FROM sync_map WHERE entity_type = ? AND sync_id = ?", arrayOf<Any?>(target, value)).use { c ->
+                if (!c.moveToFirst()) null else Pair(true, if (c.isNull(0)) null else c.getLong(0))
             }
-            values[column] = found
+            if (known == null) {
+                // Never heard of it: wait for it. (Not when a required link came empty: that row is a delete anyway.)
+                if (column in t.def.requiredRefs || !requiredEmpty) return null
+                continue
+            }
+            values[column] = known.second // known but deleted: the link is empty
         }
-        return values
+        val orphan = t.def.requiredRefs.any { column ->
+            values.containsKey(column) && values[column].let { v ->
+                v == null || v == 0L || (v is Long && t.def.targetOf(column, values)?.let { target -> !rowExists(target, v) } == true)
+            }
+        }
+        return Resolved(values, orphan)
     }
 
     /** Brings one entity's state on the hub ([payload] null = deleted there) into this database. */
@@ -388,7 +443,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                 }
                 upsertMap(type, syncId, null, rev, null, true)
             } else if (local == null) {
-                val id = t.insert(db, payload) // deleted here earlier, alive again on the hub
+                val id = t.insert(db, payload, map.localId ?: map.lastLocalId) // deleted here earlier, alive again on the hub
                 upsertMap(type, syncId, id, rev, t.jsonOfRow(db, id), false)
                 report.inserted++
             } else {
@@ -414,7 +469,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         }
         if (local == null) {
             // Deleted here, edited there: the edit wins, the row comes back.
-            val id = t.insert(db, payload)
+            val id = t.insert(db, payload, map.localId ?: map.lastLocalId)
             upsertMap(type, syncId, id, rev, t.jsonOfRow(db, id), false)
             report.inserted++
             report.conflicts++
@@ -465,7 +520,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
     // ------------------------------------------------------------------ scan & push
 
-    private class Pending(val table: TableInfo, val syncId: String, val localId: Long?, val baseRev: Long, val hash: String?, val values: SortedMap<String, Any?>?) {
+    private class Pending(val table: TableInfo, val syncId: String, val localId: Long?, val baseRev: Long, val hash: String?, val values: SortedMap<String, Any?>?, val checkOnly: Boolean = false) {
         var wire: JSONObject? = null // the row as it travels (references as sync ids)
         val isDelete get() = values == null
         val mutationId get() = SyncValues.mutationId(table.def.entityType, syncId, baseRev, hash)
@@ -505,6 +560,9 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                 pending += Pending(t, syncId, id, 0, hash, values)
             } else if (map.syncedHash != hash) {
                 pending += Pending(t, map.syncId, id, map.rev, hash, values)
+            } else if (t.def.requiredRefs.isNotEmpty()) {
+                // Unchanged, but its required link may point at a row deleted since (an orphan is deleted, see below).
+                pending += Pending(t, map.syncId, id, map.rev, hash, values, checkOnly = true)
             }
         }
 
@@ -512,10 +570,44 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         // Counted for the brake, which looks at the whole database (see checkDeleteBrake).
         scanLinked += byLocal.size
         scanDeleted += deletes.size
-        // Now that every new row of this table has its sync id, write the rows as they travel.
-        pending.forEach { p -> p.wire = toWire(t, p.values!!) }
-        deletes.forEach { pending += Pending(t, it.syncId, null, it.rev, null, null) }
-        pending
+        // Now that every new row of this table has its sync id, write the rows as they travel. A row whose required
+        // link points at nothing (SyncTable.requiredRefs) is not sent with an empty link: it is deleted.
+        val ready = mutableListOf<Pending>()
+        for (p in pending) {
+            val wire = toWireValues(t, p.values!!)
+            when (checkRequired(t, p.values, wire)) {
+                Links.FINE -> if (!p.checkOnly) ready += p.also { it.wire = SyncValues.toPayload(wire) }
+                Links.ORPHAN -> {
+                    // Changed here and not sent yet: what the user wrote is set aside rather than lost silently.
+                    if (!p.checkOnly) recordLost(t, p.syncId, p.localId!!, p.values, mapBySyncId(type, p.syncId)?.syncedValues)
+                    t.delete(db, p.localId!!)
+                    if (p.baseRev > 0) ready += Pending(t, p.syncId, null, p.baseRev, null, null) // the hub has it: delete it there
+                    else upsertMap(type, p.syncId, null, 0, null, true) // never sent: nothing to tell
+                }
+                Links.HOLD -> Unit // sent once its target has a sync id
+            }
+        }
+        deletes.forEach { ready += Pending(t, it.syncId, null, it.rev, null, null) }
+        ready
+    }
+
+    /** A row of this phone that goes with its parent before its changes were sent: each field it changed (every text
+     * it holds, when there is no synchronised version to compare with) is set aside for the user. */
+    private fun recordLost(t: TableInfo, syncId: String, localId: Long, row: SortedMap<String, Any?>, syncedValues: String?) {
+        val ancestor = syncedValues?.let { t.project(JSONObject(it)) }
+        for ((field, value) in row) {
+            if (t.def.targetOf(field, row) != null) continue // a link: means nothing to the reader
+            val changed = if (ancestor == null) value is String && value.isNotEmpty() else !ancestor.containsKey(field) || ancestor[field] != value
+            if (!changed) continue
+            db.execSQL(
+                "INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at) " +
+                    "VALUES (?, ?, ?, ?, ?, NULL, ?, 'cet appareil', ?)",
+                arrayOf<Any?>(
+                    t.def.entityType, syncId, localId, t.labelOf(row), field, value?.toString(),
+                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()),
+                ),
+            )
+        }
     }
 
     private fun push(pending: List<Pending>, report: SyncReport): Int {
@@ -554,8 +646,11 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                                 upsertMap(type, p.syncId, map.localId, rev, null, false) // unknown to this hub: send as it is
                             } else {
                                 val gone = current.optBoolean("deleted") || current.isNull("payload")
-                                val theirs = if (gone) null else fromWire(p.table, p.table.project(current.getJSONObject("payload")))
-                                if (!gone && theirs == null) {
+                                val resolved = if (gone) null else fromWire(p.table, p.table.project(current.getJSONObject("payload")))
+                                // Their version lost a link it cannot live without: a delete.
+                                val theirs = if (resolved?.orphan == true) null else resolved?.values
+                                val waiting = !gone && resolved == null
+                                if (waiting) {
                                     // points at something unknown here: ours goes on top
                                     upsertMap(type, p.syncId, map.localId, current.getLong("rev"), null, false)
                                 } else {
@@ -573,11 +668,13 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
     // ------------------------------------------------------------------ sync_map rows
 
-    private class MapEntry(val syncId: String, val localId: Long?, val rev: Long, val syncedHash: String?, val syncedValues: String?, val deleted: Boolean)
+    /** [lastLocalId]: the row id this entity last had here, kept after a delete. When an edit made elsewhere brings the
+     * row back it gets that id again, so what pointed at it here points at it again (same as the desktop engine). */
+    private class MapEntry(val syncId: String, val localId: Long?, val rev: Long, val syncedHash: String?, val syncedValues: String?, val deleted: Boolean, val lastLocalId: Long? = null)
 
     private fun readMap(c: Cursor) = MapEntry(
         c.getString(0), if (c.isNull(1)) null else c.getLong(1), c.getLong(2), if (c.isNull(3)) null else c.getString(3),
-        if (c.isNull(4)) null else c.getString(4), c.getLong(5) != 0L,
+        if (c.isNull(4)) null else c.getString(4), c.getLong(5) != 0L, if (c.isNull(6)) null else c.getLong(6),
     )
 
     private fun mapBySyncId(type: String, syncId: String): MapEntry? =
@@ -592,10 +689,11 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
      * scan compares with is derived from it. */
     private fun upsertMap(type: String, syncId: String, localId: Long?, rev: Long, values: String?, deleted: Boolean) =
         db.execSQL(
-            "INSERT INTO sync_map(entity_type, sync_id, local_id, rev, synced_hash, synced_values, deleted) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+            "INSERT INTO sync_map(entity_type, sync_id, local_id, rev, synced_hash, synced_values, deleted, last_local_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
                 "ON CONFLICT(entity_type, sync_id) DO UPDATE SET local_id = excluded.local_id, rev = excluded.rev, " +
-                "synced_hash = excluded.synced_hash, synced_values = excluded.synced_values, deleted = excluded.deleted",
-            arrayOf<Any?>(type, syncId, localId, rev, values?.let(SyncValues::sha), values, if (deleted) 1 else 0),
+                "synced_hash = excluded.synced_hash, synced_values = excluded.synced_values, deleted = excluded.deleted, " +
+                "last_local_id = COALESCE(excluded.local_id, sync_map.last_local_id, sync_map.local_id)",
+            arrayOf<Any?>(type, syncId, localId, rev, values?.let(SyncValues::sha), values, if (deleted) 1 else 0, localId),
         )
 
     // ------------------------------------------------------------------ one local table
@@ -723,7 +821,8 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             return null
         }
 
-        fun insert(db: SupportSQLiteDatabase, payload: SortedMap<String, Any?>): Long {
+        /** [preferredId]: the id the row had here before it was deleted (see MapEntry.lastLocalId), taken again when free. */
+        fun insert(db: SupportSQLiteDatabase, payload: SortedMap<String, Any?>, preferredId: Long? = null): Long {
             val values = TreeMap(payload)
             // A required column the sender does not have (or sent empty): a neutral value rather than a failed insert.
             for (col in columns) {
@@ -732,6 +831,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                 val nullSent = values.containsKey(col.name) && values[col.name] == null
                 if (missing || nullSent) values[col.name] = if (col.isNumber) 0L else ""
             }
+            if (preferredId != null && preferredId > 0 && readRow(db, preferredId) == null) values[pk] = preferredId
             val names = values.keys.toList()
             val sql = if (names.isEmpty()) "INSERT INTO `${def.table}` DEFAULT VALUES"
             else "INSERT INTO `${def.table}` (${names.joinToString(", ") { "`$it`" }}) VALUES (${names.joinToString(", ") { "?" }})"
@@ -743,9 +843,12 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
         fun update(db: SupportSQLiteDatabase, id: Long, payload: SortedMap<String, Any?>) {
             if (payload.isEmpty()) return
-            val names = payload.keys.toList()
+            // Same as insert: a null sent for a column that cannot be empty becomes a neutral value, not a failed update.
+            val values = TreeMap(payload)
+            for (col in columns) if (col.notNull && values.containsKey(col.name) && values[col.name] == null) values[col.name] = if (col.isNumber) 0L else ""
+            val names = values.keys.toList()
             db.compileStatement("UPDATE `${def.table}` SET ${names.joinToString(", ") { "`$it` = ?" }} WHERE `$pk` = ?").use { st ->
-                bind(st, names.map { payload[it] } + id)
+                bind(st, names.map { values[it] } + id)
                 st.executeUpdateDelete()
             }
         }
@@ -788,7 +891,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
 
     private companion object {
         const val PULL_PAGE = 500
-        const val MAP_COLUMNS = "sync_id, local_id, rev, synced_hash, synced_values, deleted"
+        const val MAP_COLUMNS = "sync_id, local_id, rev, synced_hash, synced_values, deleted, last_local_id"
         const val PUSH_BATCH = 200
         const val CAUGHT_UP_KEY = "caught_up"
     }

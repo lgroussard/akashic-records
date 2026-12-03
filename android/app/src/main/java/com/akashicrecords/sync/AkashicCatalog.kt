@@ -14,9 +14,10 @@ object AkashicCatalog {
         matchColumn: String? = null,
         matchPrefix: Int = Int.MAX_VALUE,
         decimals: List<String> = emptyList(),
+        required: List<String> = emptyList(),
     ) = SyncTable(
         name, name, matchColumn = matchColumn, matchPrefix = matchPrefix, matchColumns = match, refs = refs, kindRefs = kindRefs,
-        decimalTextColumns = decimals,
+        decimalTextColumns = decimals, requiredRefs = required,
     )
 
     /** The columns holding the path of a file of the app folder (see FileSync). */
@@ -34,12 +35,12 @@ object AkashicCatalog {
         t("Recipe", created),
         t("Recueil", created),
         t("Poem", created, refs = mapOf("RecueilId" to "Recueil")),
-        t("JournalPhoto", listOf("EntryId", "ImagePath"), refs = mapOf("EntryId" to "JournalEntry")),
+        t("JournalPhoto", listOf("EntryId", "ImagePath"), refs = mapOf("EntryId" to "JournalEntry"), required = listOf("EntryId")),
 
         // ---- Collections
         t("Artwork", created),
         t("EvaluationAxis", listOf("Name")),
-        t("ArtworkEvaluation", listOf("ArtworkId", "AxisId"), refs = mapOf("ArtworkId" to "Artwork", "AxisId" to "EvaluationAxis")),
+        t("ArtworkEvaluation", listOf("ArtworkId", "AxisId"), refs = mapOf("ArtworkId" to "Artwork", "AxisId" to "EvaluationAxis"), required = listOf("ArtworkId", "AxisId")),
         t("WatchlistItem", listOf("AddedAt")),
 
         // ---- Archives
@@ -53,27 +54,28 @@ object AkashicCatalog {
 
         // ---- Observations: owned by an artwork, a poem, a journal entry... (OwnerKind names the table)
         t("Observation", created, refs = mapOf("ArtworkId" to "Artwork"), kindRefs = listOf(KindRef("OwnerId", "OwnerKind"))),
-        t("BookHighlight", created, refs = mapOf("BookId" to "Book", "ObservationId" to "Observation")),
+        t("BookHighlight", created, refs = mapOf("BookId" to "Book", "ObservationId" to "Observation"), required = listOf("BookId")),
 
         // ---- Organisation
         t("ArtisticProject", created),
-        t("CanvasElement", refs = mapOf("ProjectId" to "ArtisticProject", "ObservationId" to "Observation")),
+        t("CanvasElement", refs = mapOf("ProjectId" to "ArtisticProject", "ObservationId" to "Observation"), required = listOf("ProjectId")),
         t(
             "CanvasConnector", listOf("FromElementId", "ToElementId"),
             refs = mapOf("ProjectId" to "ArtisticProject", "FromElementId" to "CanvasElement", "ToElementId" to "CanvasElement"),
+            required = listOf("ProjectId", "FromElementId", "ToElementId"),
         ),
-        t("Reference", listOf("ObservationId", "ProjectId"), refs = mapOf("ObservationId" to "Observation", "ProjectId" to "ArtisticProject")),
+        t("Reference", listOf("ObservationId", "ProjectId"), refs = mapOf("ObservationId" to "Observation", "ProjectId" to "ArtisticProject"), required = listOf("ObservationId", "ProjectId")),
         t("PersonalProject", created),
-        t("ProjectTask", listOf("ProjectId", "Text"), refs = mapOf("ProjectId" to "PersonalProject")),
+        t("ProjectTask", listOf("ProjectId", "Text"), refs = mapOf("ProjectId" to "PersonalProject"), required = listOf("ProjectId")),
         t("Transition", created),
-        t("TransitionStep", listOf("TransitionId", "Text"), refs = mapOf("TransitionId" to "Transition")),
+        t("TransitionStep", listOf("TransitionId", "Text"), refs = mapOf("TransitionId" to "Transition"), required = listOf("TransitionId")),
         t("Mood", listOf("Name")),
 
         // ---- Musique (the catalogue; the audio files follow each device's own choice)
         t("MusicTrack", listOf("FilePath")),
-        t("TrackMood", listOf("TrackId", "MoodId"), refs = mapOf("TrackId" to "MusicTrack", "MoodId" to "Mood")),
+        t("TrackMood", listOf("TrackId", "MoodId"), refs = mapOf("TrackId" to "MusicTrack", "MoodId" to "Mood"), required = listOf("TrackId", "MoodId")),
         t("Playlist", created),
-        t("PlaylistTrack", listOf("PlaylistId", "TrackId"), refs = mapOf("PlaylistId" to "Playlist", "TrackId" to "MusicTrack")),
+        t("PlaylistTrack", listOf("PlaylistId", "TrackId"), refs = mapOf("PlaylistId" to "Playlist", "TrackId" to "MusicTrack"), required = listOf("PlaylistId", "TrackId")),
 
         // ---- Calendrier
         t("Birthday", listOf("Name")),
