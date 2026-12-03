@@ -49,6 +49,7 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
     private DateTime _savedAt = DateTime.UtcNow;
     private DateTime _kickedAt = DateTime.MinValue;
     private DateTime? _lastPictureSince;
+    private (int Round, int Stage) _savedNeeds = (-1, -1);
     private string _notice = "";
 
     // The game screen's live parts.
@@ -530,8 +531,9 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
         if (now - _kickedAt >= KickEvery)
         {
             _kickedAt = now;
-            // The worker reads the state from the database: it is written before it looks.
-            Save();
+            // The worker reads the state from the database: written before it looks when what it needs moved on.
+            var needs = (_state.Round, LadderMath.StageReached(_state));
+            if (needs != _savedNeeds) { Save(); _savedNeeds = needs; }
             LadderWorker.Instance.Kick();
         }
         if (_gameTab.IsChecked == true && !_setupAgain) RefreshGame(rebuildTools: false);
