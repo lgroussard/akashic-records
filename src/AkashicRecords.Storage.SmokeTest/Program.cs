@@ -22,6 +22,14 @@ var baseDir = AppPaths.Base;
 var marker = "plaintext-marker-" + Guid.NewGuid().ToString("N");
 var markerBytes = Encoding.UTF8.GetBytes(marker);
 
+// ---- Stored dates read back as written (a journal day written at midnight +01:00 stays that day in any zone) ----
+{
+    var day = StoredDate.AsWritten("2026-12-03T00:00:00.0000000-11:00"); // far from any zone this runs in
+    Check(day.Date == new DateTime(2026, 12, 3) && day.Hour == 0 && day.Kind == DateTimeKind.Local, "stored date with an offset: the day and hour as written");
+    Check(StoredDate.AsWritten("2026-12-03T00:00:00").ToString("O") == "2026-12-03T00:00:00.0000000", "stored date without an offset (phone): unchanged, written back the same");
+    Check(StoredDate.AsWritten("2026-12-03T23:30:00Z") is { Day: 3, Hour: 23, Kind: DateTimeKind.Utc }, "stored UTC date: as written");
+}
+
 // ---- Windows Recycle Bin records ($I) and restore / delete, on a made-up bin folder (never the real one) ----
 {
     var at = new DateTime(2026, 11, 20, 14, 30, 5, DateTimeKind.Local);

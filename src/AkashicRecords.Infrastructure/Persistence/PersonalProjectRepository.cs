@@ -84,7 +84,7 @@ public sealed class PersonalProjectRepository
         Title = reader.GetString(1),
         Description = reader.GetString(2),
         Status = (ProjectStatus)reader.GetInt32(3),
-        Deadline = reader.IsDBNull(4) ? (DateTime?)null : DateTime.Parse(reader.GetString(4)),
+        Deadline = reader.IsDBNull(4) ? (DateTime?)null : StoredDate.AsWritten(reader.GetString(4)), // a day, as written
         CreatedAt = DateTime.Parse(reader.GetString(5))
     };
 }
