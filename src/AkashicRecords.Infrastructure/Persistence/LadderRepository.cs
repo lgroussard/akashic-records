@@ -390,6 +390,57 @@ public sealed class LadderRepository
         cmd.ExecuteNonQuery();
     }
 
+    // ------------------------------------------------------------------ saved games (settings kept under a name)
+
+    /// <summary>The saved game settings, by name.</summary>
+    public List<LadderPreset> Presets()
+    {
+        var list = new List<LadderPreset>();
+        if (!AppPaths.InSlot) return list;
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT Id, Name, Subject, ToolTheme, Hint, CreatedAt, UpdatedAt FROM LadderPreset;";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new LadderPreset
+            {
+                Id = r.GetInt32(0), Name = r.GetString(1), Subject = r.GetString(2), ToolTheme = r.GetString(3), Hint = r.GetString(4),
+                CreatedAt = Date(r.GetString(5)), UpdatedAt = Date(r.GetString(6)),
+            });
+        list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+        return list;
+    }
+
+    /// <summary>Keeps settings under a name; a preset of the same name (case ignored) is written over. Returns its id.</summary>
+    public int SavePreset(string name, string subject, string toolTheme, string hint)
+    {
+        Guard();
+        name = name.Trim();
+        var same = Presets().FirstOrDefault(p => string.Equals(p.Name.Trim(), name, StringComparison.CurrentCultureIgnoreCase));
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = same is not null
+            ? "UPDATE LadderPreset SET Name = $n, Subject = $s, ToolTheme = $t, Hint = $h, UpdatedAt = $now WHERE Id = $id; SELECT $id;"
+            : "INSERT INTO LadderPreset (Name, Subject, ToolTheme, Hint, CreatedAt, UpdatedAt) VALUES ($n, $s, $t, $h, $now, $now); SELECT last_insert_rowid();";
+        cmd.Parameters.AddWithValue("$n", name);
+        cmd.Parameters.AddWithValue("$s", subject.Trim());
+        cmd.Parameters.AddWithValue("$t", toolTheme.Trim());
+        cmd.Parameters.AddWithValue("$h", hint.Trim());
+        cmd.Parameters.AddWithValue("$now", Now());
+        cmd.Parameters.AddWithValue("$id", same?.Id ?? 0);
+        return Convert.ToInt32(cmd.ExecuteScalar());
+    }
+
+    public void DeletePreset(int id)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "DELETE FROM LadderPreset WHERE Id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.ExecuteNonQuery();
+    }
+
     /// <summary>Deletes pictures (the gallery): their rows and their files, for good.</summary>
     public void DeleteShots(IEnumerable<LadderShot> shots)
     {

@@ -511,6 +511,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             panel.Children.Add(old);
         }
 
+        var presetsAt = panel.Children.Count; // the saved games go here, once the fields they fill exist
         panel.Children.Add(Text("Ce que montrent les images : un sujet et comment il évolue", 13, weight: FontWeights.SemiBold));
         var subject = Field(multiline: true);
         subject.ToolTip = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours";
@@ -524,6 +525,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         hint.ToolTip = "Par exemple : les poignées des ustensiles";
         panel.Children.Add(hint);
         if (_game is not null && !_oldGame) { subject.Text = _game.Subject; theme.Text = _game.ToolTheme; hint.Text = _run?.Hint ?? ""; }
+        if (_setupKeep is { } kept) { (subject.Text, theme.Text, hint.Text) = kept; _setupKeep = null; }
 
         var hints = Text("Chaque run a ses 15 images : toutes dessinées à partir de ta phrase, chacune sous un autre angle, " +
                          "avec une variante tirée au sort (une saison, une époque, un lieu…). Les zones roses sont les points faibles : un clic dedans fait bien plus mal.",
@@ -540,6 +542,17 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         });
         start.Margin = new Thickness(0);
         buttons.Children.Add(start);
+        buttons.Children.Add(Action("Enregistrer ces réglages", "SecondaryButtonStyle", () =>
+        {
+            if (subject.Text.Trim().Length < 3 || theme.Text.Trim().Length < 3) { error.Text = "Écris le sujet des images et le thème des alliés avant d'enregistrer."; return; }
+            var name = ThemedDialog.AskText(this, _styler.Applied, "Enregistrer la partie", "Nom (le même nom remplace l'ancienne)",
+                _presetName.Length > 0 ? _presetName : PresetName(subject.Text));
+            if (string.IsNullOrWhiteSpace(name)) return;
+            _repo.SavePreset(name, subject.Text, theme.Text, hint.Text);
+            _presetName = name.Trim();
+            _setupKeep = (subject.Text, theme.Text, hint.Text);
+            ShowTab(false);
+        }));
         if (_setupAgain)
             buttons.Children.Add(Action("Annuler", "SecondaryButtonStyle", () => { _setupAgain = false; ShowTab(false); }));
         panel.Children.Add(buttons);
@@ -551,8 +564,70 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         card.HorizontalAlignment = HorizontalAlignment.Center;
         card.VerticalAlignment = VerticalAlignment.Top;
         card.Margin = new Thickness(0, 12, 0, 0);
+        panel.Children.Insert(presetsAt, BuildPresets(subject, theme, hint));
         SetupFields = (subject, theme, hint);
         return new ScrollViewer { Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    private string _presetName = ""; // the saved game last filled in or saved (its name is offered again)
+    private (string, string, string)? _setupKeep; // what the fields held, kept across the setup's rebuild
+
+    /// <summary>A name for new settings: the subject's first words.</summary>
+    private static string PresetName(string subject)
+    {
+        var words = subject.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var name = string.Join(' ', words.Take(5)).TrimEnd(',', '.', ';', ':');
+        return name.Length > 0 ? char.ToUpper(name[0]) + name[1..] : "";
+    }
+
+    /// <summary>« Parties enregistrées »: each saved game plays in one click, fills the fields (its name), or goes.</summary>
+    private UIElement BuildPresets(TextBox subject, TextBox theme, TextBox hint)
+    {
+        var box = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
+        var presets = _repo.Presets();
+        if (presets.Count == 0) return box;
+        box.Children.Add(Text("Parties enregistrées", 13, weight: FontWeights.SemiBold));
+        var note = Text("Jouer lance la partie telle quelle ; un clic sur le nom remplit les champs, pour la changer avant.", 12.5, "TextMutedBrush");
+        note.Margin = new Thickness(0, 2, 0, 8);
+        box.Children.Add(note);
+        foreach (var p in presets)
+        {
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var words = new StackPanel();
+            words.Children.Add(Text(p.Name, 14, weight: FontWeights.SemiBold));
+            var what = Text(p.Subject + " · alliés : " + p.ToolTheme + (p.Hint.Length > 0 ? " · points faibles : " + p.Hint : ""), 12, "TextMutedBrush");
+            what.TextTrimming = TextTrimming.CharacterEllipsis;
+            what.TextWrapping = TextWrapping.NoWrap;
+            words.Children.Add(what);
+            var fill = Flat(words, 8, new Thickness(10, 6, 10, 6));
+            fill.Background = Brushes.Transparent;
+            fill.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            fill.Cursor = System.Windows.Input.Cursors.Hand;
+            fill.ToolTip = "Remplir les champs avec cette partie";
+            fill.Click += (_, _) => { subject.Text = p.Subject; theme.Text = p.ToolTheme; hint.Text = p.Hint; _presetName = p.Name; };
+            row.Children.Add(fill);
+            var play = Action("Jouer", "PrimaryButtonStyle", () => StartRun(p.Subject, p.ToolTheme, p.Hint));
+            play.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(play, 1);
+            row.Children.Add(play);
+            var remove = Action("✕", "SecondaryButtonStyle", () =>
+            {
+                if (!Confirm("Supprimer « " + p.Name + " » ?", "Seuls ces réglages s'en vont : les images des parties jouées restent dans la galerie.", "Supprimer")) return;
+                _repo.DeletePreset(p.Id);
+                if (_presetName == p.Name) _presetName = "";
+                _setupKeep = (subject.Text, theme.Text, hint.Text);
+                ShowTab(false);
+            });
+            remove.ToolTip = "Supprimer ces réglages";
+            remove.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(remove, 2);
+            row.Children.Add(remove);
+            box.Children.Add(row);
+        }
+        return box;
     }
 
     /// <summary>The setup's fields (the headless check fills them).</summary>

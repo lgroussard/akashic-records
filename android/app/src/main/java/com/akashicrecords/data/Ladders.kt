@@ -25,6 +25,19 @@ data class LadderGame(
     val UpdatedAt: String,
 )
 
+/** A game's settings kept under a name (« Parties enregistrées »): the pictures' subject, the allies' theme, the weak
+ *  points (empty: the AI chooses). Same table as the PC's LadderRepository.Presets, synced. */
+@Entity(tableName = "LadderPreset")
+data class LadderPreset(
+    @PrimaryKey(autoGenerate = true) val Id: Int = 0,
+    val Name: String,
+    val Subject: String,
+    val ToolTheme: String,
+    val Hint: String,
+    val CreatedAt: String,
+    val UpdatedAt: String,
+)
+
 /** One of the 15 stages (Position 1..15) of a game's subject: a short name and what its picture shows. */
 @Entity(tableName = "LadderStage")
 data class LadderStage(
@@ -77,6 +90,18 @@ abstract class LadderDao {
 
     @Query("SELECT * FROM LadderGame WHERE Id = :id")
     abstract suspend fun game(id: Int): LadderGame?
+
+    @Query("SELECT * FROM LadderPreset")
+    abstract suspend fun presets(): List<LadderPreset>
+
+    @Insert
+    abstract suspend fun insertPreset(preset: LadderPreset): Long
+
+    @Query("UPDATE LadderPreset SET Name = :name, Subject = :subject, ToolTheme = :theme, Hint = :hint, UpdatedAt = :now WHERE Id = :id")
+    abstract suspend fun updatePreset(id: Int, name: String, subject: String, theme: String, hint: String, now: String)
+
+    @Query("DELETE FROM LadderPreset WHERE Id = :id")
+    abstract suspend fun deletePreset(id: Int)
 
     @Query("UPDATE LadderGame SET IsCurrent = 0, UpdatedAt = :now WHERE IsCurrent = 1")
     protected abstract suspend fun clearCurrent(now: String)

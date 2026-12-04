@@ -457,7 +457,8 @@ Check(AppPaths.DatabasePath == defaultDb && MediaStorage.ResolveFullPath(@"media
     "default mode: paths as before");
 
 Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteConnectionFactory()).StartGame("a", "b", "c", LadderState.New(DateTime.UtcNow)))
-      && Throws<InvalidOperationException>(() => LadderRepository.StorePicture(markerBytes)) && new LadderRepository(new SqliteConnectionFactory()).Current() is null,
+      && Throws<InvalidOperationException>(() => LadderRepository.StorePicture(markerBytes)) && new LadderRepository(new SqliteConnectionFactory()).Current() is null
+      && Throws<InvalidOperationException>(() => new LadderRepository(new SqliteConnectionFactory()).SavePreset("a", "b", "c", "")),
     "default mode: the Ladder writes nothing outside a profile slot");
 
 // ---- « Corbeille Akashic » (AkashicBin) in default mode: to the bin, restore, remove for good ----
@@ -652,6 +653,14 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
     var gameId = ladder.StartGame(marker, "outils", "", LadderState.New(t0));
     var second = ladder.StartGame("autre", "outils", "Pièces", LadderState.New(t0));
     Check(ladder.Current()?.Id == second && ladder.Games().Count == 2, "slot ladder: a new game becomes the current one, the old one stays");
+    var cake = ladder.SavePreset("Gâteau", "un gâteau", "cuisine", "");
+    ladder.SavePreset("Arbre", "un arbre", "jardin", "les feuilles");
+    var again = ladder.SavePreset(" gâteau ", "un gâteau géant", "pâtisserie", "la cerise");
+    var kept = ladder.Presets();
+    Check(again == cake && kept.Count == 2 && kept[0].Name == "Arbre" && kept[1] is { Subject: "un gâteau géant", ToolTheme: "pâtisserie", Hint: "la cerise", Name: "gâteau" },
+        "slot ladder: saved games by name, the same name (case ignored) written over");
+    ladder.DeletePreset(cake);
+    Check(ladder.Presets() is [{ Name: "Arbre" }] && ladder.Games().Count == 2, "slot ladder: a saved game deleted, the games stay");
     ladder.AddStages(second, Enumerable.Range(1, 15).Select(i => ($"É{i}", $"p{i}")).ToList());
     ladder.AddStages(second, Enumerable.Range(1, 15).Select(i => ("x", "y")).ToList());
     ladder.AddTier(second, 0, Enumerable.Range(0, 5).Select(i => ($"T{i}", $"i{i}")).ToList());

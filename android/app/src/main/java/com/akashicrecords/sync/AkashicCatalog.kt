@@ -128,6 +128,7 @@ object AkashicCatalog {
         t("LadderStage", listOf("GameId", "Round", "Position"), refs = mapOf("GameId" to "LadderGame"), required = listOf("GameId")),
         t("LadderTool", listOf("GameId", "Tier", "Position"), refs = mapOf("GameId" to "LadderGame"), required = listOf("GameId")),
         t("LadderShot", listOf("GameId", "Round", "Stage"), refs = mapOf("GameId" to "LadderGame"), required = listOf("GameId")),
+        t("LadderPreset", created), // a game's settings kept under a name
 
         // ---- The sync's own notices (conflicts, items kept by edit-beats-delete), so every device lists them (SyncNotices)
         t("SyncNotice"),
@@ -152,6 +153,7 @@ object AkashicCatalog {
         "BudgetPlanLine" to "Ligne de budget", "BudgetRule" to "Règle de budget", "BudgetTransaction" to "Opération bancaire",
         "CrosswordGame" to "Mots croisés", "ShoppingItem" to "Article de courses", "QuickNote" to "Note rapide",
         "Style" to "Style", "LadderGame" to "Partie", "LadderStage" to "Étape", "LadderTool" to "Outil", "LadderShot" to "Image de partie",
+        "LadderPreset" to "Partie enregistrée",
         "SyncNotice" to "Avis de synchro",
     )
 
