@@ -134,24 +134,70 @@ object LadderPrompts {
     fun runStagesQuestion(subject: String, twist: Int): String {
         val t = TWISTS[twist.coerceIn(0, TWISTS.size - 1)]
         return "You design the 15 floors of one run of a roguelike game. The player described its subject (in French): \"" + clean(subject) + "\".\n" +
-            "This run's twist: everything happens " + t.second + ". Every stage and enemy follows this twist.\n" +
+            "This run's twist: everything happens " + t.second + ". Every stage follows this twist.\n" +
             "Write the 15 stages of this same subject, from the humblest, smallest and simplest (stage 1) to the most grand and legendary (stage 15). " +
-            "Each stage must clearly outdo the one before it. It is always the same one subject transforming itself, never a second subject.\n" +
+            "Each stage must clearly outdo the one before it. It is always the same one subject transforming itself, never a second subject. Show it in a different pose, action or moment at every stage.\n" +
             "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and " +
-            "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details; " +
-            "\"enemies\": the two enemies met on this floor, each {\"name\": a short French name (1 to 4 words), \"look\": one short English phrase (at most 12 words) " +
-            "describing it as a single small creature or animated object of this subject's world and twist, menacing but fun}.\n" +
+            "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n" +
             "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n" +
-            "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\",\"enemies\":[{\"name\":\"...\",\"look\":\"...\"},{\"name\":\"...\",\"look\":\"...\"}]}]}"
+            "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"}]}"
+    }
+
+    /** The enemies' bestiary: (French name, English look). Enemies never come from the player's subject (as on the PC). */
+    val BESTIARY: Array<Pair<String, String>> = arrayOf(
+        "Gobelin" to "a sly goblin with a crooked dagger",
+        "Diablotin" to "a grinning little imp with bat wings",
+        "Gelée" to "a wobbly slime blob with two angry eyes",
+        "Squelette" to "a rattling skeleton warrior with a rusty sword",
+        "Chauve-souris" to "a snarling bat",
+        "Araignée" to "a hairy spider with glowing eyes",
+        "Loup" to "a snarling grey wolf",
+        "Golem" to "a stone golem with glowing runes",
+        "Spectre" to "a floating ghost in tattered robes",
+        "Champignon" to "a walking poisonous mushroom with fangs",
+        "Rat géant" to "a rat with red eyes and sharp teeth",
+        "Scorpion" to "a scorpion with a raised glowing stinger",
+        "Corbeau" to "a black raven with sharp claws",
+        "Gargouille" to "a stone gargoyle with spread wings",
+        "Serpent" to "a coiled serpent with shining scales",
+        "Épouvantail" to "a living scarecrow with a carved grin",
+        "Armure hantée" to "an empty suit of armour moving on its own",
+        "Kobold" to "a scaly kobold with a spear",
+        "Feu follet" to "a mischievous will-o'-the-wisp of flame",
+        "Crapaud" to "a fat warty toad with a long tongue",
+        "Mimique" to "a treasure chest monster with teeth and a tongue",
+        "Ours" to "an angry bear",
+        "Harpie" to "a screeching harpy with feathered wings",
+        "Troll" to "a brutish troll with a wooden club",
+        "Sanglier" to "a charging wild boar with big tusks",
+        "Mante" to "a praying mantis with blade arms",
+        "Automate" to "a clockwork automaton soldier",
+        "Élémentaire" to "a swirling elemental spirit",
+        "Minotaure" to "a minotaur with a double axe",
+        "Basilic" to "a basilisk lizard with a crest",
+        "Wyverne" to "a wyvern with leathery wings",
+        "Liche" to "a skeletal sorcerer with a glowing staff",
+    )
+
+    /** The two enemies of [floor] in run [run] as a stage row's Enemies JSON (as on the PC, RunEnemies). */
+    fun runEnemies(twist: Int, run: Int, floor: Int): String {
+        val words = TWISTS[twist.coerceIn(0, TWISTS.size - 1)].second
+        val size = if (floor <= 5) "small" else if (floor <= 10) "fearsome" else "colossal legendary"
+        val n = BESTIARY.size
+        val a = ((run.toLong() * 7919 + floor.toLong() * 104729 + 13) % n).toInt()
+        val b = (a + 1 + ((run.toLong() * 31 + floor * 17) % (n - 1)).toInt()) % n
+        return "[" + listOf(BESTIARY[a], BESTIARY[b]).joinToString(",") { x ->
+            "{\"name\":" + jsonString(x.first) + ",\"look\":" + jsonString("a " + size + " " + x.second.substring(x.second.indexOf(' ') + 1) + ", " + words) + "}"
+        } + "]"
     }
 
     /** One stage of a run: name, picture (with its setting), enemies as JSON [{"name","look"}x2]. */
     data class RunStage(val name: String, val picture: String, val enemies: String)
 
-    /** The 15 stages of a run; the shared scene goes into stage 1's picture and every enemy's look. Null when
+    /** The 15 stages of a run (enemies from [runEnemies]); the shared scene goes into stage 1's picture. Null when
      *  unreadable or short. */
-    fun parseRunStages(answer: String): List<RunStage>? {
+    fun parseRunStages(answer: String, twist: Int, run: Int): List<RunStage>? {
         val root = json(answer) ?: return null
         val scene = short(text(root, "scene"), 300)
         val list = root.opt("stages") as? org.json.JSONArray ?: return null
@@ -161,24 +207,11 @@ object LadderPrompts {
             val name = text(e, "name")
             val picture = text(e, "picture")
             if (name.isEmpty() || picture.isEmpty()) continue
-            val enemies = mutableListOf<Pair<String, String>>()
-            val en = e.opt("enemies") as? org.json.JSONArray
-            if (en != null) for (j in 0 until en.length()) {
-                val x = en.opt(j) as? JSONObject ?: continue
-                val n = text(x, "name")
-                val l = text(x, "look")
-                if (n.isNotEmpty() && l.isNotEmpty()) enemies.add(short(n, 40) to short(l, 300))
-                if (enemies.size == 2) break
-            }
-            while (enemies.size < 2) enemies.add((if (enemies.isEmpty()) "Gardien" else "Rôdeur") to "a small menacing creature made of " + short(name, 40))
-            val json = "[" + enemies.joinToString(",") { x ->
-                "{\"name\":" + jsonString(x.first) + ",\"look\":" + jsonString(if (scene.isNotEmpty()) x.second.trimEnd('.') + ". " + scene else x.second) + "}"
-            } + "]"
-            stages.add(RunStage(short(name, 60), short(picture, 500), json))
+            stages.add(RunStage(short(name, 60), short(picture, 500), runEnemies(twist, run, stages.size + 1)))
             if (stages.size == LadderMath.STAGES) break
         }
         if (stages.size < LadderMath.STAGES) return null
-        if (scene.isNotEmpty()) stages[0] = stages[0].copy(picture = stages[0].picture.trimEnd('.') + ". " + scene)
+        if (scene.isNotEmpty()) for (i in stages.indices) stages[i] = stages[i].copy(picture = stages[i].picture.trimEnd('.') + ". " + scene)
         return stages
     }
 
@@ -201,6 +234,17 @@ object LadderPrompts {
     fun enemyPrompt(look: String): String =
         "An enemy for a game: " + look.trimEnd('.') + ". One single figure, centered, full body, facing the viewer, " +
             "on a simple softly blurred background, detailed digital illustration, no text, no letters."
+
+    /** Camera framings for the stage pictures, one per stage (as on the PC, Framings). */
+    val FRAMINGS: Array<String> = arrayOf(
+        "wide establishing shot showing the whole place", "dynamic low-angle shot looking up at it", "close-up portrait framing",
+        "three-quarter view, seen from the side", "seen from above, high angle", "action shot in mid-movement",
+        "centered heroic front view", "over-the-shoulder view from behind", "medium shot, slightly tilted dramatic angle",
+    )
+
+    /** A stage picture's prompt: generated fresh each time with this stage's framing (as on the PC, RunPicturePrompt). */
+    fun runPicturePrompt(picture: String, run: Int, stage: Int): String =
+        picture.trimEnd('.') + ". " + FRAMINGS[((run.toLong() * 5 + stage.toLong() * 4) % FRAMINGS.size).toInt()] + ", detailed background, no text, no letters."
 
     fun runEditPrompt(nextPicture: String): String =
         "Transform the subject and its surroundings into this: " + nextPicture.trimEnd('.') + ". It is the same subject, grown into its next stage, " +

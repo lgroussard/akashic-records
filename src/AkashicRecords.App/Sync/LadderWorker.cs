@@ -76,7 +76,7 @@ public sealed class LadderWorker
             if (stages.Count < LadderMath.Stages)
             {
                 Say("Écriture des 15 étages de la run…");
-                var parsed = await TimedAsync("étapes", () => AskAsync(LadderPrompts.RunStagesQuestion(game.Subject, run.Twist), LadderPrompts.ParseRunStages, LadderPrompts.RunAnswerLength))
+                var parsed = await TimedAsync("étapes", () => AskAsync(LadderPrompts.RunStagesQuestion(game.Subject, run.Twist), a => LadderPrompts.ParseRunStages(a, run.Twist, run.RunIndex), LadderPrompts.RunAnswerLength))
                              ?? throw new InvalidOperationException("les étages reçus étaient illisibles, nouvel essai dans une minute.");
                 repo.AddRunStages(game.Id, round, parsed);
                 return Done();
@@ -170,34 +170,23 @@ public sealed class LadderWorker
         var target = stages.First(s => s.Position == stage);
         byte[] png;
         var watch = Stopwatch.StartNew();
-        var before = stage > 1 ? shots.FirstOrDefault(s => s.Stage == stage - 1) : null;
-        if (before is null)
-        {
-            var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.FirstPicturePrompt(target), game.Subject), LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
-            png = made[0];
-        }
-        else
-        {
-            var picture = await Task.Run(() => MediaStorage.ReadAllBytes(before.ImagePath));
-            try
-            {
-                var made = await ComfyUi.Instance.RunAsync(new ComfyUi.EditInput("edit", picture, Named(LadderPrompts.RunEditPrompt(target), game.Subject), null, null, false, 1, "qwen", null,
-                    KeepColors: true, Styles: null), null);
-                png = made[0];
-            }
-            finally { CryptographicOperations.ZeroMemory(picture); }
-        }
+        // Each stage is generated fresh with its own framing: an edit of the stage before kept the same pose and could
+        // come back almost unchanged (the same reward twice).
+        var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(target.Picture, run.RunIndex, stage), game.Subject),
+            LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
+        png = made[0];
         LastTook["image"] = watch.Elapsed;
         return await StoreAsync(repo, game, run, stage, png, LadderPrompts.PictureSide);
     }
 
-    // An enemy of a floor: a small picture from its look, with its weak points.
+    // An enemy of a floor: a small picture from its bestiary look, with its weak points. Nothing of the player's subject
+    // (nor its styles) goes into it.
     private async Task<bool> EnemyAsync(LadderRepository repo, LadderGame game, RogueRun run, List<LadderStage> stages, int floor, int index)
     {
         var (name, look) = LadderPrompts.Enemies(stages.First(s => s.Position == floor).Enemies)[index];
         Say($"Ennemi « {name} » en préparation…");
         var watch = Stopwatch.StartNew();
-        var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.EnemyPrompt(look), game.Subject), LadderPrompts.EnemySide, LadderPrompts.EnemySide, 1, null);
+        var made = await ComfyUi.Instance.GenerateAsync(LadderPrompts.EnemyPrompt(look), LadderPrompts.EnemySide, LadderPrompts.EnemySide, 1, null);
         LastTook["ennemi"] = watch.Elapsed;
         return await StoreAsync(repo, game, run, LadderPrompts.EnemyStage(floor, index), made[0], LadderPrompts.EnemySide);
     }

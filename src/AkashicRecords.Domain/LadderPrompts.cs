@@ -100,21 +100,72 @@ public static class LadderPrompts
     {
         var t = Twists[Math.Clamp(twist, 0, Twists.Length - 1)];
         return "You design the 15 floors of one run of a roguelike game. The player described its subject (in French): \"" + Clean(subject) + "\".\n"
-            + "This run's twist: everything happens " + t.Words + ". Every stage and enemy follows this twist.\n"
+            + "This run's twist: everything happens " + t.Words + ". Every stage follows this twist.\n"
             + "Write the 15 stages of this same subject, from the humblest, smallest and simplest (stage 1) to the most grand and legendary (stage 15). "
-            + "Each stage must clearly outdo the one before it. It is always the same one subject transforming itself, never a second subject.\n"
+            + "Each stage must clearly outdo the one before it. It is always the same one subject transforming itself, never a second subject. Show it in a different pose, action or moment at every stage.\n"
             + "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
             + "of at most 40 words describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and "
-            + "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details; "
-            + "\"enemies\": the two enemies met on this floor, each {\"name\": a short French name (1 to 4 words), \"look\": one short English phrase (at most 12 words) "
-            + "describing it as a single small creature or animated object of this subject's world and twist, menacing but fun}.\n"
+            + "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n"
             + "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n"
-            + "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\",\"enemies\":[{\"name\":\"...\",\"look\":\"...\"},{\"name\":\"...\",\"look\":\"...\"}]}]}";
+            + "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"}]}";
     }
 
-    /// <summary>The 15 stages of a run (name, picture with its setting, enemies as JSON [{"name","look"}x2]); the shared
-    /// scene goes into stage 1's picture and every enemy's look. Null when unreadable or short.</summary>
-    public static List<(string Name, string Picture, string Enemies)>? ParseRunStages(string answer)
+    /// <summary>The enemies' bestiary: (French name, English look). Enemies never come from the player's subject; they
+    /// are picked from here per run and floor, dressed in the run's twist (<see cref="RunEnemies"/>).</summary>
+    public static readonly (string Name, string Look)[] Bestiary =
+    [
+        ("Gobelin", "a sly goblin with a crooked dagger"),
+        ("Diablotin", "a grinning little imp with bat wings"),
+        ("Gelée", "a wobbly slime blob with two angry eyes"),
+        ("Squelette", "a rattling skeleton warrior with a rusty sword"),
+        ("Chauve-souris", "a snarling bat"),
+        ("Araignée", "a hairy spider with glowing eyes"),
+        ("Loup", "a snarling grey wolf"),
+        ("Golem", "a stone golem with glowing runes"),
+        ("Spectre", "a floating ghost in tattered robes"),
+        ("Champignon", "a walking poisonous mushroom with fangs"),
+        ("Rat géant", "a rat with red eyes and sharp teeth"),
+        ("Scorpion", "a scorpion with a raised glowing stinger"),
+        ("Corbeau", "a black raven with sharp claws"),
+        ("Gargouille", "a stone gargoyle with spread wings"),
+        ("Serpent", "a coiled serpent with shining scales"),
+        ("Épouvantail", "a living scarecrow with a carved grin"),
+        ("Armure hantée", "an empty suit of armour moving on its own"),
+        ("Kobold", "a scaly kobold with a spear"),
+        ("Feu follet", "a mischievous will-o'-the-wisp of flame"),
+        ("Crapaud", "a fat warty toad with a long tongue"),
+        ("Mimique", "a treasure chest monster with teeth and a tongue"),
+        ("Ours", "an angry bear"),
+        ("Harpie", "a screeching harpy with feathered wings"),
+        ("Troll", "a brutish troll with a wooden club"),
+        ("Sanglier", "a charging wild boar with big tusks"),
+        ("Mante", "a praying mantis with blade arms"),
+        ("Automate", "a clockwork automaton soldier"),
+        ("Élémentaire", "a swirling elemental spirit"),
+        ("Minotaure", "a minotaur with a double axe"),
+        ("Basilic", "a basilisk lizard with a crest"),
+        ("Wyverne", "a wyvern with leathery wings"),
+        ("Liche", "a skeletal sorcerer with a glowing staff"),
+    ];
+
+    /// <summary>The two enemies of `floor` in run `run`, as a stage row's Enemies JSON: two different bestiary entries
+    /// (picked from the run and floor, so runs differ), growing with the floor and dressed in the twist. Nothing of the
+    /// player's subject goes in them.</summary>
+    public static string RunEnemies(int twist, int run, int floor)
+    {
+        var words = Twists[Math.Clamp(twist, 0, Twists.Length - 1)].Words;
+        var size = floor <= 5 ? "small" : floor <= 10 ? "fearsome" : "colossal legendary";
+        var n = Bestiary.Length;
+        var a = (int)(((long)run * 7919 + (long)floor * 104729 + 13) % n);
+        var b = (a + 1 + (int)(((long)run * 31 + floor * 17) % (n - 1))) % n;
+        var picks = new[] { Bestiary[a], Bestiary[b] };
+        return "[" + string.Join(",", picks.Select(x => "{\"name\":" + JsonSerializer.Serialize(x.Name) + ",\"look\":"
+            + JsonSerializer.Serialize("a " + size + " " + x.Look.Substring(x.Look.IndexOf(' ') + 1) + ", " + words) + "}")) + "]";
+    }
+
+    /// <summary>The 15 stages of a run (name, picture with its setting, enemies as JSON [{"name","look"}x2] from
+    /// <see cref="RunEnemies"/>); the shared scene goes into stage 1's picture. Null when unreadable or short.</summary>
+    public static List<(string Name, string Picture, string Enemies)>? ParseRunStages(string answer, int twist, int run)
     {
         if (Json(answer) is not { } root) return null;
         var scene = Short(Text(root, "scene"), 300);
@@ -126,24 +177,11 @@ public static class LadderPrompts
             var name = Text(e, "name");
             var picture = Text(e, "picture");
             if (name.Length == 0 || picture.Length == 0) continue;
-            var enemies = new List<(string Name, string Look)>();
-            if (e.TryGetProperty("enemies", out var en) && en.ValueKind == JsonValueKind.Array)
-                foreach (var x in en.EnumerateArray())
-                {
-                    if (x.ValueKind != JsonValueKind.Object) continue;
-                    var n = Text(x, "name");
-                    var l = Text(x, "look");
-                    if (n.Length > 0 && l.Length > 0) enemies.Add((Short(n, 40), Short(l, 300)));
-                    if (enemies.Count == 2) break;
-                }
-            while (enemies.Count < 2) enemies.Add((enemies.Count == 0 ? "Gardien" : "Rôdeur", "a small menacing creature made of " + Short(name, 40)));
-            var json = "[" + string.Join(",", enemies.Select(x => "{\"name\":" + JsonSerializer.Serialize(x.Name) + ",\"look\":"
-                + JsonSerializer.Serialize(scene.Length > 0 ? x.Look.TrimEnd('.') + ". " + scene : x.Look) + "}")) + "]";
-            stages.Add((Short(name, 60), Short(picture, 500), json));
+            stages.Add((Short(name, 60), Short(picture, 500), RunEnemies(twist, run, stages.Count + 1)));
             if (stages.Count == LadderMath.Stages) break;
         }
         if (stages.Count < LadderMath.Stages) return null;
-        if (scene.Length > 0) stages[0] = (stages[0].Item1, stages[0].Item2.TrimEnd('.') + ". " + scene, stages[0].Item3);
+        if (scene.Length > 0) for (var i = 0; i < stages.Count; i++) stages[i] = (stages[i].Item1, stages[i].Item2.TrimEnd('.') + ". " + scene, stages[i].Item3);
         return stages;
     }
 
@@ -170,6 +208,20 @@ public static class LadderPrompts
     public static string EnemyPrompt(string look) =>
         "An enemy for a game: " + look.TrimEnd('.') + ". One single figure, centered, full body, facing the viewer, "
         + "on a simple softly blurred background, detailed digital illustration, no text, no letters.";
+
+    /// <summary>Camera framings for the stage pictures: each stage gets another one (two stages in a row never share it),
+    /// so the reward pictures change pose and angle, not only details.</summary>
+    public static readonly string[] Framings =
+    [
+        "wide establishing shot showing the whole place", "dynamic low-angle shot looking up at it", "close-up portrait framing",
+        "three-quarter view, seen from the side", "seen from above, high angle", "action shot in mid-movement",
+        "centered heroic front view", "over-the-shoulder view from behind", "medium shot, slightly tilted dramatic angle",
+    ];
+
+    /// <summary>The prompt of a stage picture: generated fresh each time (no edit of the stage before, which kept the same
+    /// pose and could come back unchanged), with the run's framing for this stage.</summary>
+    public static string RunPicturePrompt(string picture, int run, int stage) =>
+        picture.TrimEnd('.') + ". " + Framings[(int)(((long)run * 5 + (long)stage * 4) % Framings.Length)] + ", detailed background, no text, no letters.";
 
     public static string RunEditPrompt(LadderStage next) =>
         "Transform the subject and its surroundings into this: " + next.Picture.TrimEnd('.') + ". It is the same subject, grown into its next stage, "
