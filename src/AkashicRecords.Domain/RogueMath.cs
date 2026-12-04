@@ -186,7 +186,9 @@ public static class RogueMath
     public const double AutoRateMax = 10.0;
 
     /// <summary>Clicks a second at `level` (0 = not bought): 1, 1.5, 2… up to AutoRateMax.</summary>
-    public static double AutoRate(int level) => level <= 0 ? 0 : Math.Min(AutoRateMax, 0.5 + 0.5 * level);
+    public static double AutoRate(int level) => AutoRate(level, AutoRateMax);
+    /// <summary>The same with another cap (Surcharge's).</summary>
+    public static double AutoRate(int level, double max) => level <= 0 ? 0 : Math.Min(max, 0.5 + 0.5 * level);
     public static double AutoCost(int level) => AutoCost0 * Math.Pow(AutoCostStep, level);
 
     // ---------------------------------------------------------------- upgrades

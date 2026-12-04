@@ -170,7 +170,9 @@ object RogueMath {
     const val AUTO_COST_STEP = 1.9
     const val AUTO_RATE_MAX = 10.0
 
-    fun autoRate(level: Int): Double = if (level <= 0) 0.0 else kotlin.math.min(AUTO_RATE_MAX, 0.5 + 0.5 * level)
+    fun autoRate(level: Int): Double = autoRate(level, AUTO_RATE_MAX)
+    /** The same with another cap (Surcharge's). */
+    fun autoRate(level: Int, max: Double): Double = if (level <= 0) 0.0 else kotlin.math.min(max, 0.5 + 0.5 * level)
     fun autoCost(level: Int): Double = AUTO_COST0 * pow(AUTO_COST_STEP, level)
 
     // ---------------------------------------------------------------- upgrades

@@ -250,6 +250,10 @@ public sealed class RogueCombat
     public double Time, Shield, NextHitBonus, AllyBuffUntil, AllyBuffAmount, FrenzyUntil, TickTimer;
     public int PendingCrits, BlockCharges;
     public bool PowerArmed, LowLifeFired;
+    /// <summary>Set by the fight from the run's legendaries: every damage to the enemy is multiplied by DamageTimes
+    /// (Tueur de boss); the allies' strikes are critical while AllyCrit (Armée d'élite, a weak point lit).</summary>
+    public double DamageTimes = 1;
+    public bool AllyCrit;
     public double[] SkillReady = new double[RogueMath.Skills];
     public double[] Stacks = Array.Empty<double>();   // per owned passive (index in Passives)
     public int[] Counters = Array.Empty<int>();
@@ -335,7 +339,8 @@ public sealed class RogueCombat
         AllyDps * (AllyMult + StackSum(RoguePassives.EAllyStack)) * (Time < AllyBuffUntil ? 1 + AllyBuffAmount : 1)
         * (Time < FrenzyUntil ? RogueMath.FrenzyTimes : 1)
         * (RoguePassives.Has(TraitMask, RoguePassives.Nuee) ? RoguePassives.NueeAllies : 1)
-        * (FrappeConjointe ? RoguePassives.FrappeConjointeAllies * (zoneCaughtNow ? Crit() : 1) : 1);
+        * (FrappeConjointe ? RoguePassives.FrappeConjointeAllies * (zoneCaughtNow ? Crit() : 1) : 1)
+        * (AllyCrit ? Crit() : 1);
 
     // ---- events from the driver
 
@@ -435,6 +440,7 @@ public sealed class RogueCombat
     {
         if (EnemyDown || d <= 0) return 0;
         if (EnemyBlocks > 0) { EnemyBlocks--; return 0; }
+        d *= DamageTimes;
         if (d >= RoguePassives.RegenBurst * EnemyRef) RegenPausedUntil = Time + RoguePassives.RegenPause;
         var dealt = Math.Min(d, EnemyHp); // what is past its health is lost
         EnemyHp -= dealt;

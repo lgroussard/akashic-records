@@ -431,11 +431,17 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
                 var place = Action("Points faibles…", "SecondaryButtonStyle", StartPlacing);
                 place.ToolTip = "Met le combat en pause pour placer toi-même les points faibles de cette image (clic : ajouter, clic sur un point : enlever).";
                 _gameActions.Children.Add(place);
-                if (_run is { AutoLv: > 0 })
+                if (_run is { AutoLvNow: > 0 })
                 {
                     var auto = Action("Placer l'auto-clic", "SecondaryButtonStyle", StartMovingAuto);
                     auto.ToolTip = "Le prochain clic sur l'image dit où l'auto-clic frappe.";
                     _gameActions.Children.Add(auto);
+                    if (_run.Has(RogueLegends.DoubleMain))
+                    {
+                        var second = Action("Placer l'auto-clic 2", "SecondaryButtonStyle", () => StartMovingAuto(true));
+                        second.ToolTip = "Double main : le prochain clic sur l'image dit où le deuxième auto-clic frappe.";
+                        _gameActions.Children.Add(second);
+                    }
                 }
             }
             if (_run is { Over: false })

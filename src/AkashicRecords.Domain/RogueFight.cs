@@ -3,7 +3,7 @@ namespace AkashicRecords.Domain;
 /// <summary>Something that happened in a <see cref="RogueFight"/> step, for the screen (numbers, flashes, sounds).</summary>
 public readonly record struct FightEvent(int Kind, double Amount)
 {
-    public const int Hit = 0, Blocked = 1, AllyStrike = 2, ZoneOn = 3, ZoneOff = 4, EnemyDown = 5, Won = 6, Died = 7, FarmKill = 8;
+    public const int Hit = 0, Blocked = 1, AllyStrike = 2, ZoneOn = 3, ZoneOff = 4, EnemyDown = 5, Won = 6, Died = 7, FarmKill = 8, Revived = 9;
 }
 
 /// <summary>
@@ -42,6 +42,18 @@ public sealed class RogueFight
         // A fight left half-way (the window closed): the enemy keeps the health it had.
         if (!Farming && resume > 0 && resume < Combat.EnemyMax) Combat.EnemyHp = resume;
         _zoneStart = combat.ZoneInterval(RogueMath.ZoneEvery);
+        combat.DamageTimes = !Farming && run.IsBoss && run.Has(RogueLegends.BossSlayer) ? RogueLegends.BossTimes : 1;
+        combat.AllyCrit = false;
+    }
+
+    /// <summary>Where the auto-clickers click (0..1000): the first, and the second with Double main; with Viseur both
+    /// jump onto `lit` (the lit weak point's centre) while there is one.</summary>
+    public List<(int X, int Y)> AutoSpots((int X, int Y)? lit)
+    {
+        var spots = new List<(int X, int Y)> { (Run.AutoX, Run.AutoY) };
+        if (Run.Has(RogueLegends.DoubleMain)) spots.Add((Run.Auto2X, Run.Auto2Y));
+        if (Run.Has(RogueLegends.Viseur) && ZoneOn && lit is { } z) for (var i = 0; i < spots.Count; i++) spots[i] = z;
+        return spots;
     }
 
     private void NextEnemy()
@@ -81,7 +93,7 @@ public sealed class RogueFight
     /// the pink zone when the auto-clicker sits in the lit weak point). At most 5 at once.</summary>
     public int AutoDue(double dt)
     {
-        var rate = RogueMath.AutoRate(Run.AutoLv);
+        var rate = Run.AutoRateNow;
         if (Finished || rate <= 0 || !(dt > 0)) return 0;
         _autoTimer += Math.Min(dt, 0.5) * rate;
         var n = (int)Math.Floor(_autoTimer);
@@ -120,6 +132,7 @@ public sealed class RogueFight
         {
             _allyTimer -= 1;
             var before = Combat.Dealt;
+            Combat.AllyCrit = ZoneOn && Run.Has(RogueLegends.Elite);
             Combat.AllyTick(ZoneOn && _zoneCaught);
             if (Combat.Dealt > before) events.Add(new FightEvent(FightEvent.AllyStrike, Combat.Dealt - before));
         }
@@ -136,6 +149,13 @@ public sealed class RogueFight
             }
         }
         Combat.Advance(dt);
+        // Automate: the skills that are ready go off on their own (never Frappe puissante; Second souffle when it heals).
+        if (Run.Has(RogueLegends.Automate) && !Combat.EnemyDown)
+        {
+            Combat.UseSkill(RogueMath.SkillShield);
+            Combat.UseSkill(RogueMath.SkillFrenzy);
+            if (Combat.Life < RogueLegends.SecondWindBelow * Combat.MaxLife) Combat.UseSkill(RogueMath.SkillSecondWind);
+        }
         Settle(events);
     }
 
@@ -143,6 +163,13 @@ public sealed class RogueFight
     private void Settle(List<FightEvent> events)
     {
         if (Farming) Combat.Life = Math.Max(Combat.Life, 1);
+        // Phénix: the first death of the run is undone, at half life.
+        if (!Farming && Combat.Life <= 0 && Run.Has(RogueLegends.Phenix) && !Run.PhenixUsed)
+        {
+            Run.PhenixUsed = true;
+            Combat.Life = RogueLegends.PhenixLife * Combat.MaxLife;
+            events.Add(new FightEvent(FightEvent.Revived, Combat.Life));
+        }
         Run.Life = Math.Clamp(Combat.Life, 0, Run.MaxLife);
         if (!Farming) Run.FoeHp = Combat.EnemyDown || Combat.Life <= 0 ? 0 : Combat.EnemyHp;
         if (!Farming && Combat.Life <= 0)
@@ -162,6 +189,7 @@ public sealed class RogueFight
             return;
         }
         var each = Run.GoldEach;
+        if (Run.Has(RogueLegends.Midas) && Combat.EnemyTime < RogueLegends.MidasSeconds) each *= RogueLegends.MidasTimes; // a quick kill
         Run.AddGold(each);
         events.Add(new FightEvent(FightEvent.EnemyDown, each));
         if (Run.EnemyDown())

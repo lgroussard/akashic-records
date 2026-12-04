@@ -238,6 +238,57 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
         var reopened = new RogueFight(RogueRun.FromJson(half.ToJson())!, new RogueCombat(), keepStacks: false);
         Check(left < first.EnemyMax && Math.Abs(reopened.EnemyHealth - left) < 1e-6, $"rogue: a reopened fight keeps the enemy's health ({left} vs {reopened.EnemyHealth})");
     }
+    {
+        // Legendaries: offered after a boss (third choice, one time in three), kept with the run.
+        var offered = 0;
+        RogueRun? withLegend = null;
+        for (var seed = 1UL; seed <= 60; seed++)
+        {
+            var r = RogueRun.New(0, 0, seed, new List<int>(), t0);
+            r.Room = 2;
+            r.FightWon();
+            if (r.Offer.Any(RogueLegends.IsLegend)) { offered++; withLegend ??= r; }
+        }
+        Check(offered is > 8 and < 35 && withLegend is not null, $"legend: offered after about one boss in three ({offered}/60)");
+        var pick = withLegend!.Offer.First(RogueLegends.IsLegend);
+        var skillsBefore = withLegend.Skills.Sum();
+        Check(withLegend.PickSkill(pick) && withLegend.Has(pick - RogueLegends.OfferBase) && withLegend.Skills.Sum() == skillsBefore && withLegend.Phase == RogueRun.Farm,
+            "legend: picking it keeps it for the run (no skill learnt)");
+
+        var leg = RogueRun.New(0, 0, 9, new List<int>(), t0);
+        leg.Legends.AddRange(new[] { RogueLegends.Surcharge, RogueLegends.Phenix, RogueLegends.DoubleMain });
+        leg.PhenixUsed = true; leg.Auto2X = 123; leg.Auto2Y = 456;
+        var back = RogueRun.FromJson(leg.ToJson())!;
+        Check(back.Legends.SequenceEqual(leg.Legends) && back.PhenixUsed && back.Auto2X == 123 && back.Auto2Y == 456, "legend: saved with the run");
+        Check(Math.Abs(leg.AutoRateNow - 5.5) < 1e-9 && leg.Cost(RogueRun.BuyAuto) < double.PositiveInfinity, "legend: Surcharge gives 10 auto-clicker levels");
+        leg.AutoLv = 19;
+        Check(leg.AutoRateNow > RogueMath.AutoRateMax && leg.AutoRateNow <= RogueLegends.SurchargeRateMax, "legend: Surcharge raises the speed cap");
+
+        var phoenix = RogueRun.New(0, 0, 11, new List<int>(), t0);
+        phoenix.Legends.Add(RogueLegends.Phenix);
+        var pf = new RogueFight(phoenix, new RogueCombat(), keepStacks: false);
+        var pev = new List<FightEvent>();
+        pf.Combat.Life = 0.0001;
+        for (var t = 0; t < 400 && !pev.Any(e => e.Kind == FightEvent.Revived); t++) pf.Tick(0.25, pev);
+        Check(phoenix.PhenixUsed && phoenix.Phase == RogueRun.Fight && phoenix.Life > phoenix.MaxLife * 0.4, "legend: Phénix brings the player back once");
+        pf.Combat.Life = 0.0001;
+        for (var t = 0; t < 400 && !pf.Finished; t++) pf.Tick(0.25, pev);
+        Check(phoenix.Phase == RogueRun.Dead, "legend: only once per run");
+
+        var midas = RogueRun.New(0, 0, 12, new List<int>(), t0);
+        midas.Legends.Add(RogueLegends.Midas);
+        var mf = new RogueFight(midas, new RogueCombat(), keepStacks: false);
+        var gold0 = midas.Gold;
+        var each = midas.GoldEach;
+        mf.Combat.EnemyHp = 0.0001;
+        mf.Click(false, new List<FightEvent>());
+        Check(Math.Abs(midas.Gold - gold0 - 2 * each) < 1e-6, "legend: Midas doubles the gold of a quick kill");
+
+        var spots = RogueRun.New(0, 0, 13, new List<int>(), t0);
+        spots.Legends.Add(RogueLegends.DoubleMain);
+        var sf = new RogueFight(spots, new RogueCombat(), keepStacks: false);
+        Check(sf.AutoSpots((10, 20)).Count == 2 && sf.AutoSpots(null)[1] == (spots.Auto2X, spots.Auto2Y), "legend: Double main clicks at a second spot");
+    }
     var games = Enumerable.Range(1, 12).Select(s => Play((ulong)s)).ToList();
     Check(farmDeaths == 0, "rogue: nobody dies on a farm");
     Check(games.Count(g => g.Floor >= 4) >= 6,

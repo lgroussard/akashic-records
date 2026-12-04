@@ -89,6 +89,10 @@ class RogueRun {
                 run.autoX = if (r.has("autoX")) i("autoX").coerceIn(0, 1000) else 500
                 run.autoY = if (r.has("autoY")) i("autoY").coerceIn(0, 1000) else 500
                 run.foeHp = max(0.0, d("foeHp"))
+                run.legends = a("legends", 0).filter { it >= 0 && it < RogueLegends.COUNT }.distinct().toMutableList()
+                run.phenixUsed = i("phenix") != 0
+                run.auto2X = if (r.has("auto2X")) i("auto2X").coerceIn(0, 1000) else 250
+                run.auto2Y = if (r.has("auto2Y")) i("auto2Y").coerceIn(0, 1000) else 750
                 run.hint = r.opt("hint") as? String ?: ""
                 if (run.phase == FIGHT && run.left <= 0) run.left = run.fightCount
                 run
@@ -155,6 +159,17 @@ class RogueRun {
     var autoY = 500
     /** The health left to the enemy being fought (0 = a fresh one): a fight reopened later goes on from it. */
     var foeHp = 0.0
+    /** The legendaries of this run ([RogueLegends] ids), whether Phénix was spent, and the second auto-clicker (Double main). */
+    var legends: MutableList<Int> = mutableListOf()
+    var phenixUsed = false
+    var auto2X = 250
+    var auto2Y = 750
+    fun has(legend: Int): Boolean = legends.contains(legend)
+    /** The auto-clicker's level counting Surcharge, and its clicks a second. */
+    val autoLvNow: Int get() = autoLv + (if (has(RogueLegends.SURCHARGE)) RogueLegends.SURCHARGE_LEVELS else 0)
+    val autoRateNow: Double get() = autoRateAt(autoLvNow)
+    private fun autoRateAt(level: Int): Double =
+        RogueMath.autoRate(level, if (has(RogueLegends.SURCHARGE)) RogueLegends.SURCHARGE_RATE_MAX else RogueMath.AUTO_RATE_MAX)
 
     // ---------------------------------------------------------------- derived
 
@@ -243,6 +258,9 @@ class RogueRun {
         val list = ArrayList<Int>()
         for (s in 0 until RogueMath.SKILLS) list.add(s)
         while (list.size > 3) list.removeAt(nextInt(list.size))
+        // One time in three, the third choice is a legendary the run does not have yet.
+        val free = (0 until RogueLegends.COUNT).filter { !has(it) }
+        if (free.isNotEmpty() && next01() < RogueLegends.CHANCE) list[2] = RogueLegends.OFFER_BASE + free[nextInt(free.size)]
         offer = list.toIntArray()
     }
 
@@ -272,7 +290,8 @@ class RogueRun {
     /** Skill [s] from the boss's reward: learnt, or one level more. The farm follows. */
     fun pickSkill(s: Int): Boolean {
         if (phase != REWARD || offer.indexOf(s) < 0) return false
-        skills[s]++
+        if (RogueLegends.isLegend(s)) legends.add(s - RogueLegends.OFFER_BASE)
+        else skills[s]++
         offer = IntArray(0)
         phase = FARM
         stayKills = 0
@@ -326,7 +345,7 @@ class RogueRun {
 
     /** Price of [option]: an ally index (0..AllyCount-1), BUY_CLICK, BUY_CRIT or BUY_LIFE; ∞ when not for sale. */
     fun cost(option: Int): Double = when {
-        option == BUY_AUTO -> if (RogueMath.autoRate(autoLv + 1) > RogueMath.autoRate(autoLv)) RogueMath.autoCost(autoLv) else Double.POSITIVE_INFINITY
+        option == BUY_AUTO -> if (autoRateAt(autoLvNow + 1) > autoRateAt(autoLvNow)) RogueMath.autoCost(autoLv) else Double.POSITIVE_INFINITY
         option == BUY_CLICK -> RogueMath.clickCost(clickLv)
         option == BUY_CRIT -> RogueMath.critCost(critLv)
         option == BUY_LIFE -> RogueMath.lifeCost(lifeLv)
@@ -365,6 +384,7 @@ class RogueRun {
             ",\"traits\":" + a(traits.asIterable()) + ",\"bossTraits\":" + a(bossTraits.asIterable()) + ",\"offer\":" + a(offer.asIterable()) +
             ",\"reached\":" + a(reached) + ",\"twist\":" + twist +
             ",\"autoLv\":" + autoLv + ",\"autoX\":" + autoX + ",\"autoY\":" + autoY + ",\"foeHp\":" + n(foeHp) +
+            ",\"legends\":" + a(legends) + ",\"phenix\":" + (if (phenixUsed) "1" else "0") + ",\"auto2X\":" + auto2X + ",\"auto2Y\":" + auto2Y +
             ",\"hint\":" + LadderPrompts.jsonString(hint) + "}"
     }
 }

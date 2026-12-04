@@ -91,6 +91,22 @@ internal fun RogueReward(run: RogueRun, onPick: (Int) -> Unit) {
             style = small(s, s.inkSoft), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
         )
         for (sk in run.offer) {
+            if (RogueLegends.isLegend(sk)) {
+                // A legendary: kept for the rest of the run, in gold (as on the PC).
+                val (name, text) = RogueLegends.ALL[sk - RogueLegends.OFFER_BASE]
+                val gold = RogueColors.rarity[RoguePassives.LEGENDARY]
+                Column(
+                    Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(s.card)
+                        .border(if (selected == sk) 3.dp else 2.dp, if (selected == sk) s.accent else gold, RoundedCornerShape(14.dp))
+                        .alpha(if (unlocked) 1f else 0.55f)
+                        .clickable(enabled = unlocked) { selected = sk }.padding(14.dp),
+                ) {
+                    RogueChip("★ Légendaire · pour toute la run", gold)
+                    Text("★ $name", style = s.displayText(19.sp).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 8.dp))
+                    Text(text, style = s.bodyText(s.inkSoft), modifier = Modifier.padding(top = 4.dp))
+                }
+                continue
+            }
             val level = run.skills[sk]
             Column(
                 Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(s.card)
