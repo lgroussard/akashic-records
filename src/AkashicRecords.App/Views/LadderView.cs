@@ -483,7 +483,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         panel.Children.Add(hint);
         if (_game is not null && !_oldGame) { subject.Text = _game.Subject; theme.Text = _game.ToolTheme; hint.Text = _run?.Hint ?? ""; }
 
-        var hints = Text("Chaque run a ses 15 images : la première est dessinée à partir de ta phrase, chacune des suivantes transforme la précédente, " +
+        var hints = Text("Chaque run a ses 15 images : toutes dessinées à partir de ta phrase, chacune sous un autre angle, " +
                          "avec une variante tirée au sort (une saison, une époque, un lieu…). Les zones roses sont les points faibles : un clic dedans fait bien plus mal.",
                          12.5, "TextMutedBrush");
         hints.Margin = new Thickness(0, 0, 0, 14);
