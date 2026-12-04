@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,7 +39,6 @@ import com.akashicrecords.style.LocalSectionStyle
 import com.akashicrecords.style.PhotosStyles
 import com.akashicrecords.style.PillButton
 import com.akashicrecords.style.ProvideSectionStyle
-import com.akashicrecords.style.StyleTabs
 import com.akashicrecords.style.TextAction
 import com.akashicrecords.style.TokenTextField
 import com.akashicrecords.style.bodyText
@@ -130,11 +130,13 @@ fun LadderSection(onExit: () -> Unit) {
         }
 
         Column(Modifier.fillMaxSize().background(s.page)) {
-            Row(Modifier.fillMaxWidth().padding(start = s.base.grid, end = s.base.grid, top = s.base.grid), verticalAlignment = Alignment.CenterVertically) {
+            // One short row (back, then the two tabs): the fight's picture keeps the height.
+            Row(Modifier.fillMaxWidth().padding(horizontal = s.base.grid), verticalAlignment = Alignment.CenterVertically) {
                 TextAction("‹ Jeux", onClick = onExit, color = s.inkMuted)
-                Text("Échelle", style = s.displayText(26.sp), modifier = Modifier.padding(start = s.base.grid))
+                Spacer(Modifier.weight(1f))
+                for ((label, key) in listOf("Partie" to "game", "Galerie" to "gallery"))
+                    TextAction(label, onClick = { tab = key }, color = if (tab == key) s.ink else s.inkMuted)
             }
-            StyleTabs(listOf("Partie" to "game", "Galerie" to "gallery"), tab) { tab = it }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val current = run
                 when {

@@ -108,7 +108,7 @@ public sealed partial class LadderView
         _fightKey = key;
         _zone = null;
         _farmPicture = -1;
-        if (!farm && run.IsBoss) { run.BossSeen(); Save(); }
+
     }
 
     private void ClearLive()
@@ -760,6 +760,11 @@ public sealed partial class LadderView
                     ShowFightPicture();
                     break;
                 case FightEvent.Won:
+                    // The boss beaten: its new version is revealed before the reward.
+                    if (_fight is { Farming: false } && _run.Room == 2)
+                        _reveal = (RoguePlan.FightStage(_run), RoguePlan.RevealStage(_run), RoguePlan.BossHidden(_run));
+                    over = true;
+                    break;
                 case FightEvent.Died:
                     over = true;
                     break;
@@ -877,6 +882,7 @@ public sealed partial class LadderView
         var shot = Shot(stage);
         _zones = shot is null ? new() : LadderPrompts.Zones(shot.Zones);
         _stageView.SetSource(shot is null ? null : Picture(shot.ImagePath));
+        _stageView.Shade.Visibility = !farm && RoguePlan.BossHidden(_run) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // ------------------------------------------------------------------ the live numbers (~30 times a second)
@@ -1075,6 +1081,8 @@ public sealed partial class LadderView
         public readonly Grid Host = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent, Cursor = Cursors.Hand };
         public readonly Image Image = new() { Stretch = Stretch.Fill };
         public readonly Canvas Overlay = new() { IsHitTestVisible = false, ClipToBounds = false };
+        /// <summary>Floor 1's boss: its own picture as a dark silhouette until it is beaten.</summary>
+        public readonly Border Shade = new() { Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x0A, 0x08, 0x07)), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         private readonly Ellipse _zone = new()
         {
             Stroke = Pink, StrokeThickness = 4, Fill = new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0x3D, 0x9A)), Visibility = Visibility.Collapsed,
@@ -1095,6 +1103,7 @@ public sealed partial class LadderView
             RenderOptions.SetBitmapScalingMode(Image, BitmapScalingMode.HighQuality);
             _tag.Child = _tagText;
             Host.Children.Add(Image);
+            Host.Children.Add(Shade);
             Host.Children.Add(Overlay);
             Overlay.Children.Add(_zone);
             Overlay.Children.Add(_tag);
@@ -1161,7 +1170,7 @@ public sealed partial class LadderView
         public Point ToHost(Point at) => new(at.X / 1000 * Size.Width, at.Y / 1000 * Size.Height);
 
         private readonly List<Ellipse> _placed = new();
-        private Border? _auto;
+        private Grid? _auto;
 
         /// <summary>The auto-clicker's mark at `at` (0..1000), or none.</summary>
         public void ShowAuto(Point? at)
@@ -1173,19 +1182,21 @@ public sealed partial class LadderView
             }
             if (_auto is null)
             {
-                _auto = new Border
-                {
-                    Width = 30, Height = 30, CornerRadius = new CornerRadius(15), BorderThickness = new Thickness(3), BorderBrush = Brushes.White,
-                    Background = new SolidColorBrush(Color.FromArgb(0x99, 0x2B, 0x26, 0x22)), IsHitTestVisible = false,
-                    Child = new TextBlock { Text = "A", Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-                    Effect = new DropShadowEffect { BlurRadius = 8, ShadowDepth = 0, Opacity = 0.8 },
-                    ToolTip = "L'auto-clic",
-                };
+                // A target: two rings, a red centre, a cross reaching past the rings.
+                _auto = new Grid { Width = 36, Height = 36, IsHitTestVisible = false, Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 0, Opacity = 0.9 } };
+                var red = new SolidColorBrush(Color.FromRgb(0xE5, 0x39, 0x35));
+                _auto.Children.Add(new Ellipse { Width = 30, Height = 30, Stroke = Brushes.White, StrokeThickness = 3, Fill = new SolidColorBrush(Color.FromArgb(0x40, 0, 0, 0)) });
+                _auto.Children.Add(new Ellipse { Width = 16, Height = 16, Stroke = red, StrokeThickness = 3 });
+                _auto.Children.Add(new Ellipse { Width = 5, Height = 5, Fill = red });
+                _auto.Children.Add(new Line { X1 = 18, Y1 = 0, X2 = 18, Y2 = 9, Stroke = Brushes.White, StrokeThickness = 2 });
+                _auto.Children.Add(new Line { X1 = 18, Y1 = 27, X2 = 18, Y2 = 36, Stroke = Brushes.White, StrokeThickness = 2 });
+                _auto.Children.Add(new Line { X1 = 0, Y1 = 18, X2 = 9, Y2 = 18, Stroke = Brushes.White, StrokeThickness = 2 });
+                _auto.Children.Add(new Line { X1 = 27, Y1 = 18, X2 = 36, Y2 = 18, Stroke = Brushes.White, StrokeThickness = 2 });
                 Overlay.Children.Add(_auto);
             }
             var p = ToHost(a);
-            Canvas.SetLeft(_auto, p.X - 15);
-            Canvas.SetTop(_auto, p.Y - 15);
+            Canvas.SetLeft(_auto, p.X - 18);
+            Canvas.SetTop(_auto, p.Y - 18);
             _auto.Visibility = Visibility.Visible;
         }
 

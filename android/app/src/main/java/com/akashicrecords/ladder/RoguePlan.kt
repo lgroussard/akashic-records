@@ -32,6 +32,11 @@ object RoguePlan {
         if (run.over) return if (iconMissing) Work(ICON) else Work(NONE)
         fun has(stage: Int): Boolean { for (s in shots) if (s.stage == stage) return true; return false }
         fun zoned(stage: Int): Boolean { for (s in shots) if (s.stage == stage && s.hasZones) return true; return false }
+        // The boss shows the picture unlocked on the floor before (as on the PC): kept, or made again when deleted.
+        if (run.floor > 1) {
+            if (!has(run.floor - 1)) return Work(STAGE, run.floor - 1)
+            if (!zoned(run.floor - 1)) return Work(ZONES, 0, 0, run.floor - 1)
+        }
         for (f in run.floor..min(RogueMath.FLOORS, run.floor + 1)) {
             for (e in 0 until 2) {
                 val stage = LadderPrompts.enemyStage(f, e)
@@ -45,8 +50,14 @@ object RoguePlan {
         return if (iconMissing) Work(ICON) else Work(NONE)
     }
 
-    /** The picture a fight shows: the floor's stage for the boss, else enemy 0 (room 1) or 1 (room 2). */
-    fun fightStage(run: RogueRun): Int = if (run.isBoss) run.floor else LadderPrompts.enemyStage(run.floor, run.room)
+    /** The picture a fight shows: for the boss, the version unlocked on the floor before (as on the PC), else enemy 0 or 1. */
+    fun fightStage(run: RogueRun): Int = if (run.isBoss) maxOf(1, run.floor - 1) else LadderPrompts.enemyStage(run.floor, run.room)
+
+    /** The boss of floor 1 has no earlier version: its own picture, darkened until it is beaten (as on the PC). */
+    fun bossHidden(run: RogueRun): Boolean = run.isBoss && run.floor == 1
+
+    /** The picture revealed when the boss of the floor is beaten (the new version). */
+    fun revealStage(run: RogueRun): Int = run.floor
 
     /** The farm shows the floor's enemies, in turn. */
     fun farmStage(run: RogueRun, kill: Int): Int = LadderPrompts.enemyStage(run.floor, kill % 2)
@@ -55,7 +66,9 @@ object RoguePlan {
     fun fightReady(run: RogueRun, shots: List<Shot>, toolsNamed: Int): Boolean {
         if (toolsNamed < RogueMath.ALLY_TIER_SIZE) return false
         val stage = if (run.phase == RogueRun.FARM) farmStage(run, 0) else fightStage(run)
-        for (s in shots) if (s.stage == stage && s.hasZones) return true
-        return false
+        var ready = shots.any { it.stage == stage && it.hasZones }
+        // The boss waits for the picture it will reveal too (as on the PC).
+        if (ready && run.isBoss && run.phase == RogueRun.FIGHT) ready = shots.any { it.stage == revealStage(run) }
+        return ready
     }
 }

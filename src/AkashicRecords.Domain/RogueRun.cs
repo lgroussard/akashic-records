@@ -150,7 +150,7 @@ public sealed class RogueRun
         Left = FightCount;
     }
 
-    /// <summary>The boss is on screen (its picture seen): the gallery may show it.</summary>
+    /// <summary>The boss of the floor is beaten (its new picture revealed): the gallery may show it.</summary>
     public void BossSeen()
     {
         while (Reached.Count <= RunIndex) Reached.Add(0);
@@ -180,6 +180,7 @@ public sealed class RogueRun
             Offer = RoguePassives.Offer(Palier, Passives, Next01);
             return;
         }
+        BossSeen(); // the new version is revealed: the gallery shows it from now on
         Life = Math.Min(MaxLife, Life + RogueMath.BossHealAmount(MaxLife));
         if (Floor >= RogueMath.Floors) { Phase = Won; Offer = Array.Empty<int>(); return; }
         Phase = Reward;

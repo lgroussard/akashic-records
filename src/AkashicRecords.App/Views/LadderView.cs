@@ -397,7 +397,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     }
 
     private string KeyOf(Screen screen) => _run is null ? screen.ToString()
-        : $"{screen}|{_run.RunIndex}|{_run.Floor}|{_run.Room}|{_run.Phase}|{string.Join(",", _run.Offer)}";
+        : $"{screen}|{_run.RunIndex}|{_run.Floor}|{_run.Room}|{_run.Phase}|{string.Join(",", _run.Offer)}|{_reveal is not null}";
 
     /// <summary>Shows the screen the run is at, rebuilt only when it changed.</summary>
     private void Sync()
@@ -442,7 +442,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
                 _gameActions.Children.Add(Action("Abandonner la run", "SecondaryButtonStyle", AskAbandon));
             _gameActions.Children.Add(Action("Nouvelle partie", "SecondaryButtonStyle", AskNewGame));
         }
-        _body.Content = _screen switch
+        _body.Content = _reveal is not null && _screen is Screen.Reward or Screen.End ? BuildReveal() : _screen switch
         {
             Screen.Setup => BuildSetup(),
             Screen.Preparing => BuildPreparation(),
