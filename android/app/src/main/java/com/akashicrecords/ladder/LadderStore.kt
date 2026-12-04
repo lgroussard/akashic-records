@@ -3,6 +3,7 @@ package com.akashicrecords.ladder
 import android.content.Context
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.LadderGame
+import com.akashicrecords.data.LadderPreset
 import com.akashicrecords.data.LadderShot
 import com.akashicrecords.data.LadderStage
 import com.akashicrecords.data.LadderTool
@@ -62,6 +63,29 @@ object LadderStore {
         val all = if (round == null) dao(context).stages(gameId).sortedWith(compareBy({ it.Round }, { it.Position }, { it.Id }))
         else dao(context).stagesOf(gameId, round)
         return all.filter { seen.add(it.Round to it.Position) }
+    }
+
+    // ------------------------------------------------------------------ saved games (settings kept under a name)
+
+    /** The saved game settings, by name (as the PC's Presets). */
+    suspend fun presets(context: Context): List<LadderPreset> =
+        if (!ProfileSlot.active) emptyList() else dao(context).presets().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.Name })
+
+    /** Keeps settings under a name; a preset of the same name (case ignored) is written over (as the PC's SavePreset). */
+    suspend fun savePreset(context: Context, name: String, subject: String, theme: String, hint: String) {
+        guard()
+        val n = name.trim()
+        val now = nowIso()
+        val same = dao(context).presets().firstOrNull { it.Name.trim().equals(n, ignoreCase = true) }
+        if (same != null) dao(context).updatePreset(same.Id, n, subject.trim(), theme.trim(), hint.trim(), now)
+        else dao(context).insertPreset(LadderPreset(Name = n, Subject = subject.trim(), ToolTheme = theme.trim(), Hint = hint.trim(), CreatedAt = now, UpdatedAt = now))
+        SlotSync.requestSoon(context)
+    }
+
+    suspend fun deletePreset(context: Context, id: Int) {
+        guard()
+        dao(context).deletePreset(id)
+        SlotSync.requestSoon(context)
     }
 
     // ------------------------------------------------------------------ the roguelike (the PC's LadderRepository)

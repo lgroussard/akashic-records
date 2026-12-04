@@ -20,6 +20,19 @@ public sealed class LadderGame
     public DateTime UpdatedAt { get; set; }
 }
 
+/// <summary>A game's settings kept under a name (« Parties enregistrées »), to start the same kind of game again in one
+/// touch: the pictures' subject, the allies' theme, the weak points (empty: the AI chooses). Synced like the games.</summary>
+public sealed class LadderPreset
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public string ToolTheme { get; set; } = "";
+    public string Hint { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+}
+
 /// <summary>One of the 15 stages (Position 1..15) of a game's subject: a short name and what its picture shows.</summary>
 public sealed class LadderStage
 {

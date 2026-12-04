@@ -3,6 +3,7 @@ package com.akashicrecords.ladder
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
+import com.akashicrecords.data.LadderPreset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -211,6 +215,13 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
     var error by remember { mutableStateOf("") }
     var starting by remember { mutableStateOf(false) }
     val muted = small(s, s.inkMuted)
+    val context = LocalContext.current
+    var presets by remember { mutableStateOf<List<LadderPreset>>(emptyList()) }
+    var presetsSeen by remember { mutableStateOf(0) } // bumped after a save or a delete: the list is read again
+    var naming by remember { mutableStateOf<String?>(null) } // the save dialog's name, while it is open
+    var presetName by remember { mutableStateOf("") } // the saved game last filled in or saved
+    var removing by remember { mutableStateOf<LadderPreset?>(null) }
+    LaunchedEffect(presetsSeen) { presets = withContext(Dispatchers.IO) { LadderStore.presets(context) } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = s.base.grid * 2, vertical = s.base.grid)) {
         Text("Nouvelle partie", style = s.displayText(22.sp))
         Text(
@@ -223,6 +234,31 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
             "La partie en cours vient de l'ancien jeu : elle ne se joue plus, ses images restent dans la galerie.",
             style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 14.dp),
         )
+        if (presets.isNotEmpty()) {
+            Text("Parties enregistrées", style = s.bodyText(s.ink).copy(fontWeight = FontWeight.SemiBold))
+            Text(
+                "Jouer lance la partie telle quelle ; toucher le nom remplit les champs, pour la changer avant.",
+                style = muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+            )
+            for (p in presets) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable {
+                            subject = p.Subject; theme = p.ToolTheme; hint = p.Hint; presetName = p.Name; error = ""
+                        }.padding(vertical = 4.dp, horizontal = 2.dp),
+                    ) {
+                        Text(p.Name, style = s.bodyText(s.ink).copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            p.Subject + " · alliés : " + p.ToolTheme + (if (p.Hint.isNotEmpty()) " · points faibles : " + p.Hint else ""),
+                            style = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    PillButton("Jouer", enabled = !starting, onClick = { starting = true; onStart(p.Subject, p.ToolTheme, p.Hint) })
+                    TextAction("✕", onClick = { removing = p }, color = s.inkMuted)
+                }
+            }
+            Spacer(Modifier.padding(bottom = 8.dp))
+        }
         TokenTextField(
             subject, { subject = it; error = "" }, label = "Ce que montrent les images : un sujet et comment il évolue",
             placeholder = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours", minLines = 2,
@@ -253,9 +289,60 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
             })
             if (canCancel) PillButton("Annuler", primary = false, onClick = onCancel)
         }
+        TextAction("Enregistrer ces réglages", onClick = {
+            if (subject.trim().length < 3 || theme.trim().length < 3) error = "Écris le sujet des images et le thème des alliés avant d'enregistrer."
+            else naming = presetName.ifEmpty { presetNameOf(subject) }
+        }, modifier = Modifier.padding(top = 6.dp))
         if (error.isNotEmpty()) Text(error, style = s.bodyText(s.accentInk), modifier = Modifier.padding(top = 10.dp))
         if (existing != null) Text("Les images des parties précédentes restent dans la galerie.", style = muted, modifier = Modifier.padding(top = 10.dp))
     }
+    naming?.let { name ->
+        AlertDialog(
+            onDismissRequest = { naming = null },
+            containerColor = s.card,
+            title = { Text("Enregistrer la partie", style = s.displayText(20.sp)) },
+            text = { TokenTextField(name, { naming = it }, label = "Nom (le même nom remplace l'ancienne)", singleLine = true) },
+            confirmButton = {
+                TextAction("Enregistrer", onClick = {
+                    val n = name.trim()
+                    if (n.isNotEmpty()) {
+                        naming = null
+                        presetName = n
+                        rogueSaveScope.launch {
+                            LadderStore.savePreset(context, n, subject, theme, hint)
+                            withContext(Dispatchers.Main) { presetsSeen++ }
+                        }
+                    }
+                })
+            },
+            dismissButton = { TextAction("Annuler", onClick = { naming = null }, color = s.inkMuted) },
+        )
+    }
+    removing?.let { p ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            containerColor = s.card,
+            title = { Text("Supprimer « ${p.Name} » ?", style = s.displayText(20.sp)) },
+            text = { Text("Seuls ces réglages s'en vont : les images des parties jouées restent dans la galerie.", style = s.bodyText(s.inkSoft)) },
+            confirmButton = {
+                TextAction("Supprimer", onClick = {
+                    removing = null
+                    if (presetName == p.Name) presetName = ""
+                    rogueSaveScope.launch {
+                        LadderStore.deletePreset(context, p.Id)
+                        withContext(Dispatchers.Main) { presetsSeen++ }
+                    }
+                })
+            },
+            dismissButton = { TextAction("Annuler", onClick = { removing = null }, color = s.inkMuted) },
+        )
+    }
+}
+
+/** A name for new settings: the subject's first words (as the PC's PresetName). */
+internal fun presetNameOf(subject: String): String {
+    val name = subject.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(5).joinToString(" ").trimEnd(',', '.', ';', ':')
+    return name.replaceFirstChar { it.uppercase() }
 }
 
 // ------------------------------------------------------------------ preparation (before a fight can start)

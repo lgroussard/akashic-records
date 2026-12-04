@@ -136,6 +136,7 @@ public static class AkashicCatalog
         new("LadderStage", "LadderStage") { Refs = R(("GameId", "LadderGame")), RequiredRefs = ["GameId"], MatchColumns = ["GameId", "Round", "Position"] },
         new("LadderTool", "LadderTool") { Refs = R(("GameId", "LadderGame")), RequiredRefs = ["GameId"], MatchColumns = ["GameId", "Tier", "Position"] },
         new("LadderShot", "LadderShot") { Refs = R(("GameId", "LadderGame")), RequiredRefs = ["GameId"], MatchColumns = ["GameId", "Round", "Stage"] },
+        new("LadderPreset", "LadderPreset") { MatchColumns = ["CreatedAt"] }, // a game's settings kept under a name
 
         // ---- The sync's own notices (conflicts, items kept by edit-beats-delete), so every device lists them (SyncNotices).
         new("SyncNotice", "SyncNotice"),
@@ -161,7 +162,7 @@ public static class AkashicCatalog
         ["BudgetPlanLine"] = "Ligne de budget", ["BudgetRule"] = "Règle de budget", ["BudgetTransaction"] = "Opération bancaire",
         ["CrosswordGame"] = "Mots croisés", ["ShoppingItem"] = "Article de courses", ["QuickNote"] = "Note rapide",
         ["Style"] = "Style", ["LadderGame"] = "Partie", ["LadderStage"] = "Étape", ["LadderTool"] = "Outil", ["LadderShot"] = "Image de partie",
-        ["SyncNotice"] = "Avis de synchro",
+        ["LadderPreset"] = "Partie enregistrée", ["SyncNotice"] = "Avis de synchro",
     };
 
     /// <summary>The French name of <paramref name="entityType"/>'s items (the type itself if unknown).</summary>

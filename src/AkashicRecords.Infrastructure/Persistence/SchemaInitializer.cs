@@ -445,6 +445,15 @@ public sealed class SchemaInitializer
                     Icon TEXT NOT NULL,
                     IconPath TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS LadderPreset (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Name TEXT NOT NULL,
+                    Subject TEXT NOT NULL,
+                    ToolTheme TEXT NOT NULL,
+                    Hint TEXT NOT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS LadderShot (
                     Id INTEGER PRIMARY KEY AUTOINCREMENT,
                     GameId INTEGER NOT NULL REFERENCES LadderGame(Id) ON DELETE CASCADE,
