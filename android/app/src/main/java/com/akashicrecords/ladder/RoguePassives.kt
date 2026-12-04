@@ -302,6 +302,10 @@ class RogueCombat {
     var blockCharges = 0
     var powerArmed = false
     var lowLifeFired = false
+    /** Set by the fight from the run's legendaries (as on the PC): every damage to the enemy × [damageTimes] (Tueur de
+     *  boss); the allies' strikes critical while [allyCrit] (Armée d'élite, a weak point lit). */
+    var damageTimes = 1.0
+    var allyCrit = false
     var skillReady = DoubleArray(RogueMath.SKILLS)
     var stacks = DoubleArray(0)
     var counters = IntArray(0)
@@ -391,7 +395,8 @@ class RogueCombat {
         allyDps * (allyMult + stackSum(RoguePassives.E_ALLY_STACK)) * (if (time < allyBuffUntil) 1 + allyBuffAmount else 1.0) *
             (if (time < frenzyUntil) RogueMath.FRENZY_TIMES else 1.0) *
             (if (RoguePassives.has(traitMask, RoguePassives.NUEE)) RoguePassives.NUEE_ALLIES else 1.0) *
-            (if (frappeConjointe) RoguePassives.FRAPPE_CONJOINTE_ALLIES * (if (zoneCaughtNow) crit() else 1.0) else 1.0)
+            (if (frappeConjointe) RoguePassives.FRAPPE_CONJOINTE_ALLIES * (if (zoneCaughtNow) crit() else 1.0) else 1.0) *
+            (if (allyCrit) crit() else 1.0)
 
     // ---- events from the driver
 
@@ -483,6 +488,7 @@ class RogueCombat {
     private fun hitEnemy(d: Double): Double {
         if (enemyDown || d <= 0) return 0.0
         if (enemyBlocks > 0) { enemyBlocks--; return 0.0 }
+        val d = d * damageTimes
         if (d >= RoguePassives.REGEN_BURST * enemyRef) regenPausedUntil = time + RoguePassives.REGEN_PAUSE
         val dealt = min(d, enemyHp) // what is past its health is lost
         enemyHp -= dealt

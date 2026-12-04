@@ -15,6 +15,7 @@ data class FightEvent(val kind: Int, val amount: Double) {
         const val WON = 6
         const val DIED = 7
         const val FARM_KILL = 8
+        const val REVIVED = 9
     }
 }
 
@@ -53,6 +54,17 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         // A fight left half-way (the window closed): the enemy keeps the health it had.
         if (!farming && resume > 0 && resume < combat.enemyMax) combat.enemyHp = resume
         zoneStart = combat.zoneInterval(RogueMath.ZONE_EVERY)
+        combat.damageTimes = if (!farming && run.isBoss && run.has(RogueLegends.BOSS_SLAYER)) RogueLegends.BOSS_TIMES else 1.0
+        combat.allyCrit = false
+    }
+
+    /** Where the auto-clickers click (0..1000), as on the PC (AutoSpots): the first, the second with Double main; with
+     *  Viseur both jump onto [lit] (the lit weak point's centre) while there is one. */
+    fun autoSpots(lit: Pair<Int, Int>?): List<Pair<Int, Int>> {
+        val spots = mutableListOf(run.autoX to run.autoY)
+        if (run.has(RogueLegends.DOUBLE_MAIN)) spots.add(run.auto2X to run.auto2Y)
+        if (run.has(RogueLegends.VISEUR) && zoneOn && lit != null) for (i in spots.indices) spots[i] = lit
+        return spots
     }
 
     private fun nextEnemy() {
@@ -89,7 +101,7 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
 
     /** The auto-clicker's clicks due after [dt] seconds (as on the PC, AutoDue); at most 5 at once. */
     fun autoDue(dt: Double): Int {
-        val rate = RogueMath.autoRate(run.autoLv)
+        val rate = run.autoRateNow
         if (finished || rate <= 0 || !(dt > 0)) return 0
         autoTimer += kotlin.math.min(dt, 0.5) * rate
         val n = kotlin.math.floor(autoTimer).toInt()
@@ -123,6 +135,7 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         if (allyTimer >= 1) {
             allyTimer -= 1
             val before = combat.dealt
+            combat.allyCrit = zoneOn && run.has(RogueLegends.ELITE)
             combat.allyTick(zoneOn && zoneCaught)
             if (combat.dealt > before) events.add(FightEvent(FightEvent.ALLY_STRIKE, combat.dealt - before))
         }
@@ -137,12 +150,24 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
             }
         }
         combat.advance(dt)
+        // Automate: the skills that are ready go off on their own (never Frappe puissante; Second souffle when it heals).
+        if (run.has(RogueLegends.AUTOMATE) && !combat.enemyDown) {
+            combat.useSkill(RogueMath.SKILL_SHIELD)
+            combat.useSkill(RogueMath.SKILL_FRENZY)
+            if (combat.life < RogueLegends.SECOND_WIND_BELOW * combat.maxLife) combat.useSkill(RogueMath.SKILL_SECOND_WIND)
+        }
         settle(events)
     }
 
     // Kills, death and the run's life after anything that changed the fight.
     private fun settle(events: MutableList<FightEvent>) {
         if (farming) combat.life = max(combat.life, 1.0)
+        // Phénix: the first death of the run is undone, at half life.
+        if (!farming && combat.life <= 0 && run.has(RogueLegends.PHENIX) && !run.phenixUsed) {
+            run.phenixUsed = true
+            combat.life = RogueLegends.PHENIX_LIFE * combat.maxLife
+            events.add(FightEvent(FightEvent.REVIVED, combat.life))
+        }
         run.life = combat.life.coerceIn(0.0, run.maxLife)
         if (!farming) run.foeHp = if (combat.enemyDown || combat.life <= 0) 0.0 else combat.enemyHp
         if (!farming && combat.life <= 0) {
@@ -159,7 +184,8 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
             nextEnemy()
             return
         }
-        val each = run.goldEach
+        var each = run.goldEach
+        if (run.has(RogueLegends.MIDAS) && combat.enemyTime < RogueLegends.MIDAS_SECONDS) each *= RogueLegends.MIDAS_TIMES // a quick kill
         run.addGold(each)
         events.add(FightEvent(FightEvent.ENEMY_DOWN, each))
         if (run.enemyDown()) {

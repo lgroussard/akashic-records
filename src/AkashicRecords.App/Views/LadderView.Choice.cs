@@ -182,6 +182,20 @@ public sealed partial class LadderView
         var choices = new List<(Button Card, Action Pick)>();
         foreach (var s in run.Offer)
         {
+            if (RogueLegends.IsLegend(s))
+            {
+                // A legendary: kept for the rest of the run, in gold.
+                var (name, text) = RogueLegends.All[s - RogueLegends.OfferBase];
+                var gold = RarityInk[RoguePassives.Legendary];
+                var legendChip = Chip("★ Légendaire", Rgb(0xFBEFD5), gold, "Rare : garde-le jusqu'à la fin de la run.");
+                legendChip.HorizontalAlignment = HorizontalAlignment.Left;
+                var legendCard = ChoiceCard(legendChip, name, gold, "Pour toute la run", gold, text, "Ne se propose qu'une fois par run.", gold);
+                legendCard.MinHeight = 260;
+                var legend = s;
+                choices.Add((legendCard, () => PickSkill(legend)));
+                cards.Children.Add(legendCard);
+                continue;
+            }
             if (s < 0 || s >= RogueMath.Skills) continue;
             var lv = run.Skills[s];
             var chip = Chip(lv == 0 ? "Nouvelle" : $"Niveau {lv} → {lv + 1}", lv == 0 ? TagColours[RoguePassives.Arcane].Bg : CreamTint,

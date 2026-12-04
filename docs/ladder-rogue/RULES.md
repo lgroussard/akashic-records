@@ -79,6 +79,24 @@ Each has a tag; 3 of the same tag in a run unlock that tag's combo.
 | Allié | Allies +25 %; each kill makes them +1 % faster for the room | Allies hit crit zones too |
 | Rempart | Max life +25; Bouclier blocks one more hit | First lethal hit per floor leaves you at 1 |
 
+## 5b. Legendaries
+
+After a boss, one time in three, the third choice of the reward is a **legendary** the run does not have yet (gold
+card). It lasts until the run ends (code: `RogueLegends`).
+
+| Legendary | Effect |
+|---|---|
+| Viseur | The auto-clickers jump onto the lit weak point while it is lit. |
+| Automate | Bouclier, Frénésie and Second souffle (below 60 % life) go off by themselves when ready; never Frappe puissante. |
+| Surcharge | +10 auto-clicker levels; its speed cap goes from 10 to 15 clicks/s. |
+| Phénix | Once per run, a death is undone at 50 % life. |
+| Armée d'élite | The allies' strikes are critical while a weak point is lit. |
+| Tueur de boss | ×2 damage against bosses. |
+| Double main | A second auto-clicker, placed on its own. |
+| Midas | An enemy killed within 3 s of appearing gives double gold (not on the farm). |
+
+Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: those wait for the player's own click.
+
 ## 6. Pictures and the AI work
 
 - Per run, when it starts: the 15 stages (with the twist, each with its setting and 2 enemy names), the first

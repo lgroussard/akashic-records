@@ -67,6 +67,17 @@ public sealed class RogueRun
     public int AutoY { get; set; } = 500;
     /// <summary>The health left to the enemy being fought (0 = a fresh one): a fight reopened later goes on from it.</summary>
     public double FoeHp { get; set; }
+    /// <summary>The legendaries of this run (<see cref="RogueLegends"/> ids), whether Phénix was spent, and where the
+    /// second auto-clicker (Double main) sits.</summary>
+    public List<int> Legends { get; set; } = new();
+    public bool PhenixUsed { get; set; }
+    public int Auto2X { get; set; } = 250;
+    public int Auto2Y { get; set; } = 750;
+    public bool Has(int legend) => Legends.Contains(legend);
+    /// <summary>The auto-clicker's level counting Surcharge, and its clicks a second.</summary>
+    public int AutoLvNow => AutoLv + (Has(RogueLegends.Surcharge) ? RogueLegends.SurchargeLevels : 0);
+    public double AutoRateNow => AutoRateAt(AutoLvNow);
+    private double AutoRateAt(int level) => RogueMath.AutoRate(level, Has(RogueLegends.Surcharge) ? RogueLegends.SurchargeRateMax : RogueMath.AutoRateMax);
     public double Menace => RogueMath.Menace(FarmKills);
     public double GoldMult => RogueMath.FarmGold(FarmKills);
     public double CritMult => RogueMath.CritMultiplier(CritLv);
@@ -189,6 +200,9 @@ public sealed class RogueRun
         var skills = new List<int>();
         for (var s = 0; s < RogueMath.Skills; s++) skills.Add(s);
         while (skills.Count > 3) skills.RemoveAt(NextInt(skills.Count));
+        // One time in three, the third choice is a legendary the run does not have yet.
+        var free = Enumerable.Range(0, RogueLegends.Count).Where(l => !Has(l)).ToList();
+        if (free.Count > 0 && Next01() < RogueLegends.Chance) skills[2] = RogueLegends.OfferBase + free[NextInt(free.Count)];
         Offer = skills.ToArray();
     }
 
@@ -222,7 +236,8 @@ public sealed class RogueRun
     public bool PickSkill(int s)
     {
         if (Phase != Reward || Array.IndexOf(Offer, s) < 0) return false;
-        Skills[s]++;
+        if (RogueLegends.IsLegend(s)) Legends.Add(s - RogueLegends.OfferBase);
+        else Skills[s]++;
         Offer = Array.Empty<int>();
         Phase = Farm;
         StayKills = 0;
@@ -286,7 +301,7 @@ public sealed class RogueRun
     /// <summary>Price of `option`: an ally index (0..AllyCount-1), BuyClick, BuyCrit, BuyLife or BuyAuto; ∞ when not for sale.</summary>
     public double Cost(int option) => option switch
     {
-        BuyAuto => RogueMath.AutoRate(AutoLv + 1) > RogueMath.AutoRate(AutoLv) ? RogueMath.AutoCost(AutoLv) : double.PositiveInfinity,
+        BuyAuto => AutoRateAt(AutoLvNow + 1) > AutoRateAt(AutoLvNow) ? RogueMath.AutoCost(AutoLv) : double.PositiveInfinity,
         BuyClick => RogueMath.ClickCost(ClickLv),
         BuyCrit => RogueMath.CritCost(CritLv),
         BuyLife => RogueMath.LifeCost(LifeLv),
@@ -328,6 +343,7 @@ public sealed class RogueRun
                ",\"owned\":" + A(Owned) + ",\"skills\":" + A(Skills) + ",\"passives\":" + A(Passives) +
                ",\"traits\":" + A(Traits) + ",\"bossTraits\":" + A(BossTraits) + ",\"offer\":" + A(Offer) + ",\"reached\":" + A(Reached) + ",\"twist\":" + I(Twist) +
                ",\"autoLv\":" + I(AutoLv) + ",\"autoX\":" + I(AutoX) + ",\"autoY\":" + I(AutoY) + ",\"foeHp\":" + N(FoeHp) +
+               ",\"legends\":" + A(Legends) + ",\"phenix\":" + (PhenixUsed ? "1" : "0") + ",\"auto2X\":" + I(Auto2X) + ",\"auto2Y\":" + I(Auto2Y) +
                ",\"hint\":" + System.Text.Json.JsonSerializer.Serialize(Hint) + "}";
     }
 
@@ -373,6 +389,10 @@ public sealed class RogueRun
                 AutoX = r.TryGetProperty("autoX", out _) ? Math.Clamp(I("autoX"), 0, 1000) : 500,
                 AutoY = r.TryGetProperty("autoY", out _) ? Math.Clamp(I("autoY"), 0, 1000) : 500,
                 FoeHp = Math.Max(0, D("foeHp")),
+                Legends = A("legends", 0).Where(l => l >= 0 && l < RogueLegends.Count).Distinct().ToList(),
+                PhenixUsed = I("phenix") != 0,
+                Auto2X = r.TryGetProperty("auto2X", out _) ? Math.Clamp(I("auto2X"), 0, 1000) : 250,
+                Auto2Y = r.TryGetProperty("auto2Y", out _) ? Math.Clamp(I("auto2Y"), 0, 1000) : 750,
                 Hint = r.TryGetProperty("hint", out var h) && h.ValueKind == System.Text.Json.JsonValueKind.String ? h.GetString() ?? "" : "",
             };
             if (run.Phase == Fight && run.Left <= 0) run.Left = run.FightCount;

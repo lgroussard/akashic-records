@@ -121,6 +121,7 @@ internal fun RogueGame(
     val scope = rememberCoroutineScope()
     // Placing the auto-clicker: the next tap on the picture says where it strikes (the fight waits meanwhile).
     var movingAuto by remember(run) { mutableStateOf(false) }
+    var movingSecond by remember(run) { mutableStateOf(false) } // Double main's auto-clicker
     // The boss beaten: its new version is revealed before the reward (fought stage, revealed stage, fought one hidden).
     var reveal by remember(run) { mutableStateOf<Triple<Int, Int, Boolean>?>(null) }
     val currentData by rememberUpdatedState(data)
@@ -154,22 +155,29 @@ internal fun RogueGame(
                 zone = null; save()
             }
             FightEvent.DIED -> { zone = null; save() }
+            FightEvent.REVIVED -> { floats.add(FloatNumber("Phénix ! La vie revient", 0.5f, 0.4f, RogueColors.rarity[RoguePassives.LEGENDARY], true, now)); save() }
         }
     }
 
-    // One auto-clicker click: an ordinary click at its place, a crit when it sits in the lit weak point.
+    // One round of auto-clicks: an ordinary click at each auto-clicker's place (two with Double main, on the lit weak point
+    // with Viseur), a crit when one sits in the lit weak point.
     fun autoClick(f: RogueFight) {
-        val px = run.autoX.toDouble()
-        val py = run.autoY.toDouble()
-        val z = zone
-        val inZone = z != null && f.zoneOn && px >= z.x1 - 25 && px <= z.x2 + 25 && py >= z.y1 - 25 && py <= z.y2 + 25
-        events.clear()
-        val (dealt, crit) = f.click(inZone, events, auto = true)
-        if (dealt > 0) floats.add(
-            FloatNumber("−" + RogueTexts.amount(dealt) + if (crit) " !" else "", (px / 1000).toFloat(), (py / 1000).toFloat(),
-                if (crit) RogueColors.pink else Color(0xFFE8E0D8), crit, System.currentTimeMillis()),
-        )
-        handle(events)
+        val z0 = zone
+        val lit = if (z0 != null) ((z0.x1 + z0.x2) / 2).toInt() to ((z0.y1 + z0.y2) / 2).toInt() else null
+        for ((ax, ay) in f.autoSpots(lit)) {
+            if (f.finished) break
+            val px = ax.toDouble()
+            val py = ay.toDouble()
+            val z = zone
+            val inZone = z != null && f.zoneOn && px >= z.x1 - 25 && px <= z.x2 + 25 && py >= z.y1 - 25 && py <= z.y2 + 25
+            events.clear()
+            val (dealt, crit) = f.click(inZone, events, auto = true)
+            if (dealt > 0) floats.add(
+                FloatNumber("−" + RogueTexts.amount(dealt) + if (crit) " !" else "", (px / 1000).toFloat(), (py / 1000).toFloat(),
+                    if (crit) RogueColors.pink else Color(0xFFE8E0D8), crit, System.currentTimeMillis()),
+            )
+            handle(events)
+        }
     }
 
     // The fight on screen: made when its pictures are there; a new one for each room, boss, or stay on the farm.
@@ -249,7 +257,8 @@ internal fun RogueGame(
                 data = data, run = run, fight = f, zone = zone, floats = floats, hurt = hurt, away = away, onAwaySeen = onAwaySeen,
                 placing = placing,
                 movingAuto = movingAuto,
-                onMoveAuto = { if (run.autoLv > 0) { movingAuto = true; tick++ } },
+                movingSecond = movingSecond,
+                onMoveAuto = { second -> if (run.autoLvNow > 0) { movingAuto = true; movingSecond = second; tick++ } },
                 onCancelMove = { movingAuto = false; tick++ },
                 onPlace = {
                     val shot = data.shot(shownStage())
@@ -269,7 +278,9 @@ internal fun RogueGame(
                     val p = placing
                     if (p != null) { placing = LadderPrompts.toggleZone(p, x * 1000.0, y * 1000.0); tick++ }
                     else if (movingAuto) {
-                        run.autoX = (x * 1000).toInt().coerceIn(0, 1000); run.autoY = (y * 1000).toInt().coerceIn(0, 1000)
+                        val ax = (x * 1000).toInt().coerceIn(0, 1000)
+                        val ay = (y * 1000).toInt().coerceIn(0, 1000)
+                        if (movingSecond) { run.auto2X = ax; run.auto2Y = ay } else { run.autoX = ax; run.autoY = ay }
                         movingAuto = false; save(); tick++
                     }
                     else if (!f.finished) {
@@ -313,7 +324,8 @@ private fun RogueFightScreen(
     onAwaySeen: () -> Unit,
     placing: List<LadderPrompts.Box>?,
     movingAuto: Boolean,
-    onMoveAuto: () -> Unit,
+    movingSecond: Boolean,
+    onMoveAuto: (Boolean) -> Unit,
     onCancelMove: () -> Unit,
     onPlace: () -> Unit,
     onPlaced: (Boolean) -> Unit,
@@ -356,7 +368,8 @@ private fun RogueFightScreen(
             }
             // The traits of the fight and the run's twist: one tap away (the picture keeps the room).
             Text(
-                (if (farming) "farm sans danger" else RogueTexts.traitList(run.fightTraits)) + " ⓘ",
+                (if (run.legends.isNotEmpty()) "★${run.legends.size} · " else "") +
+                    (if (farming) "farm sans danger" else RogueTexts.traitList(run.fightTraits)) + " ⓘ",
                 style = small(s, if (farming) RogueColors.greenText else s.inkSoft), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).clickable { traitsOpen = true }.padding(horizontal = 6.dp, vertical = 6.dp),
             )
@@ -364,7 +377,9 @@ private fun RogueFightScreen(
                 var menu by remember { mutableStateOf(false) }
                 TextAction("⋯", onClick = { menu = true }, color = s.ink, size = 20.sp)
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = s.card) {
-                    if (run.autoLv > 0) DropdownMenuItem(text = { Text("Placer l'auto-clic", style = s.bodyText()) }, onClick = { menu = false; onMoveAuto() })
+                    if (run.autoLvNow > 0) DropdownMenuItem(text = { Text("Placer l'auto-clic", style = s.bodyText()) }, onClick = { menu = false; onMoveAuto(false) })
+                    if (run.autoLvNow > 0 && run.has(RogueLegends.DOUBLE_MAIN))
+                        DropdownMenuItem(text = { Text("Placer l'auto-clic 2", style = s.bodyText()) }, onClick = { menu = false; onMoveAuto(true) })
                     DropdownMenuItem(text = { Text("Placer les points faibles", style = s.bodyText()) }, onClick = { menu = false; onPlace() })
                     DropdownMenuItem(text = { Text("Traits et variante", style = s.bodyText()) }, onClick = { menu = false; traitsOpen = true })
                     if (!farming) DropdownMenuItem(text = { Text("Abandonner la run", style = s.bodyText(s.inkMuted)) }, onClick = { menu = false; giveUp = true })
@@ -378,11 +393,13 @@ private fun RogueFightScreen(
             val wide = maxWidth + s.base.grid * 4
             val side = if (wide < maxHeight) wide else maxHeight
             FightPicture(shot?.ImagePath, zone.takeIf { fight.zoneOn && placing == null }, fight.combat.crit(), floats, Modifier.requiredSize(side), onTap, placing,
-                if (run.autoLv > 0 && placing == null) run.autoX to run.autoY else null, shade = !farming && RoguePlan.bossHidden(run))
+                if (run.autoLvNow > 0 && placing == null) fight.autoSpots(zone?.let { ((it.x1 + it.x2) / 2).toInt() to ((it.y1 + it.y2) / 2).toInt() }) else emptyList(),
+                shade = !farming && RoguePlan.bossHidden(run))
         }
         if (movingAuto) {
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Combat en pause · touche l'image là où l'auto-clic doit frapper.", style = small(s, s.ink), modifier = Modifier.weight(1f))
+                Text("Combat en pause · touche l'image là où " + (if (movingSecond) "le deuxième auto-clic" else "l'auto-clic") + " doit frapper.",
+                    style = small(s, s.ink), modifier = Modifier.weight(1f))
                 TextAction("Annuler", onClick = onCancelMove, color = s.inkMuted)
             }
         }
@@ -466,7 +483,7 @@ private fun RogueFightScreen(
 private fun FightPicture(
     path: String?, zone: LadderPrompts.Box?, crit: Double, floats: List<FloatNumber>, modifier: Modifier, onTap: (Float, Float) -> Unit,
     placing: List<LadderPrompts.Box>? = null,
-    autoAt: Pair<Int, Int>? = null,
+    autoAt: List<Pair<Int, Int>> = emptyList(),
     shade: Boolean = false,
 ) {
     val s = LocalSectionStyle.current
@@ -496,9 +513,9 @@ private fun FightPicture(
                 drawOval(RogueColors.pink, Offset(l, t), sz, style = Stroke(width = 3.dp.toPx()))
             }
         }
-        if (autoAt != null) {
-            val ax = with(density) { (autoAt.first / 1000f * size.width).toDp() } - 14.dp
-            val ay = with(density) { (autoAt.second / 1000f * size.height).toDp() } - 14.dp
+        for (spot in autoAt) {
+            val ax = with(density) { (spot.first / 1000f * size.width).toDp() } - 14.dp
+            val ay = with(density) { (spot.second / 1000f * size.height).toDp() } - 14.dp
             // A target: two rings, a red centre, a cross reaching past the rings.
             Canvas(Modifier.offset(x = ax - 4.dp, y = ay - 4.dp).size(36.dp)) {
                 val c = Offset(this.size.width / 2, this.size.height / 2)
@@ -697,8 +714,8 @@ private fun UpgradesTab(run: RogueRun, onBuy: (Int) -> Unit) {
     val s = LocalSectionStyle.current
     ShopRow(
         s, null, "Auto-clic",
-        if (run.autoLv == 0) "Clique tout seul, 1 fois/s, là où tu le places"
-        else "${RogueTexts.number(RogueMath.autoRate(run.autoLv))} → ${RogueTexts.number(RogueMath.autoRate(run.autoLv + 1))} clics/s · « Auto-clic » en haut pour le placer",
+        if (run.autoLvNow == 0) "Clique tout seul, 1 fois/s, là où tu le places"
+        else "Niveau ${run.autoLvNow} : ${RogueTexts.number(run.autoRateNow)} clics/s · « ⋯ » en haut pour le placer",
         RogueTexts.amount(run.cost(RogueRun.BUY_AUTO)), run.canBuy(RogueRun.BUY_AUTO),
     ) { onBuy(RogueRun.BUY_AUTO) }
     ShopRow(s, null, "Coup", "${RogueTexts.amount(RogueMath.click(run.clickLv))} → ${RogueTexts.amount(RogueMath.click(run.clickLv + 1))} (sans les alliés)",
@@ -750,6 +767,10 @@ private fun TraitsDialog(run: RogueRun, onDismiss: () -> Unit) {
                 section(if (run.phase == RogueRun.FARM) "Le farm de l'étage ${run.floor}" else "Ce combat", if (run.phase == RogueRun.FARM) run.traits[run.floor] and (1 shl RoguePassives.NUEE).inv() else run.fightTraits)()
                 if (!run.isBoss && run.bossTraits[run.floor] != 0 && run.phase == RogueRun.FIGHT) section("Le boss de cet étage, en plus", run.bossTraits[run.floor])()
                 if (run.floor < RogueMath.FLOORS) section("L'étage ${run.floor + 1}", run.traits[run.floor + 1])()
+                if (run.legends.isNotEmpty()) {
+                    Text("Tes légendaires", style = s.bodyText().copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 8.dp))
+                    for (l in run.legends) Text("★ ${RogueLegends.ALL[l].first} : ${RogueLegends.ALL[l].second}", style = small(s, s.inkSoft), modifier = Modifier.padding(top = 2.dp))
+                }
             }
         },
         confirmButton = { TextAction("Fermer", onClick = onDismiss) },
