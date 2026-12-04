@@ -395,13 +395,26 @@ public sealed class LadderRepository
     {
         Guard();
         using var c = _factory.CreateOpenConnection();
+        // Every row of the same place goes (a second copy hidden behind the shown one would show up in its stead).
+        var rows = new Dictionary<long, string>();
         foreach (var s in shots)
+        {
+            using var find = c.CreateCommand();
+            find.CommandText = "SELECT Id, ImagePath FROM LadderShot WHERE GameId = $g AND Round = $r AND Stage = $s;";
+            find.Parameters.AddWithValue("$g", s.GameId);
+            find.Parameters.AddWithValue("$r", s.Round);
+            find.Parameters.AddWithValue("$s", s.Stage);
+            using var reader = find.ExecuteReader();
+            while (reader.Read()) rows[reader.GetInt64(0)] = reader.IsDBNull(1) ? "" : reader.GetString(1);
+            rows.TryAdd(s.Id, s.ImagePath);
+        }
+        foreach (var (id, path) in rows)
         {
             using var cmd = c.CreateCommand();
             cmd.CommandText = "DELETE FROM LadderShot WHERE Id = $id;";
-            cmd.Parameters.AddWithValue("$id", s.Id);
+            cmd.Parameters.AddWithValue("$id", id);
             cmd.ExecuteNonQuery();
-            if (s.ImagePath.Length > 0) MediaStorage.DeleteFile(s.ImagePath);
+            if (path.Length > 0) MediaStorage.DeleteFile(path);
         }
     }
 

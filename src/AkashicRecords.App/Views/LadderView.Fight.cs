@@ -839,6 +839,7 @@ public sealed partial class LadderView
         {
             var json = LadderPrompts.CleanZones(_placing);
             _repo.ReplaceZones(_placingShot.Id, json);
+            AkashicRecords.App.Sync.SyncService.Instance.RunSoon();
             ReloadRows();
             _zones = LadderPrompts.Zones(json);
         }

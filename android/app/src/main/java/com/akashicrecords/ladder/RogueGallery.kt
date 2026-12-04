@@ -21,6 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -101,7 +102,9 @@ internal fun RogueGallery() {
     var runs by remember { mutableStateOf<List<GalleryRun>?>(null) }
     var viewing by remember { mutableStateOf<Pair<GalleryRun, Int>?>(null) }
     var deleteRun by remember { mutableStateOf<GalleryRun?>(null) }
-    LaunchedEffect(version) { runs = loadGallery(context) }
+    // Reloaded after its own deletions and after each sync that brought changes (a picture deleted on the PC goes).
+    val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
+    LaunchedEffect(version, synced) { runs = loadGallery(context) }
     fun delete(shots: List<LadderShot>) {
         scope.launch {
             withContext(Dispatchers.IO) { LadderStore.deleteShots(context, shots) }

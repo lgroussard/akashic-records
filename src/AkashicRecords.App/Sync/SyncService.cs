@@ -424,6 +424,10 @@ public sealed class SyncService
     /// after a sync. UI thread.</summary>
     public void NotifyLocalChange() => DataChanged?.Invoke(new SyncReport { Updated = 1 });
 
+    /// <summary>A pass in a few seconds instead of at the next timer tick (a deletion sent before the other device
+    /// touches the row again).</summary>
+    public void RunSoon() => _soon?.Change(TimeSpan.FromSeconds(3), Timeout.InfiniteTimeSpan);
+
     /// <summary>Versions that lost a field-level conflict (same field changed here and elsewhere): kept so the
     /// user can read them and copy back what matters.</summary>
     public List<SyncConflict> SetAside()

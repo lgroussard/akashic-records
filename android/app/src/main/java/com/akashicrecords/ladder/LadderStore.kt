@@ -114,7 +114,9 @@ object LadderStore {
     /** Deletes pictures (the gallery): their rows and their files, for good (the PC's DeleteShots). */
     suspend fun deleteShots(context: Context, shots: List<LadderShot>) {
         guard()
-        for (s in shots) {
+        // Every row of the same place goes (a second copy hidden behind the shown one would show up in its stead).
+        val all = shots.flatMap { s -> dao(context).shotsOf(s.GameId, s.Round).filter { it.Stage == s.Stage } }.distinctBy { it.Id }
+        for (s in all) {
             dao(context).deleteShot(s.Id)
             if (s.ImagePath.isNotEmpty()) MediaFiles.delete(context, s.ImagePath)
         }
