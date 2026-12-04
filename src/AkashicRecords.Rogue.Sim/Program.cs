@@ -30,9 +30,24 @@ if (args.Length > 0 && args[0] == "trace")
 if (args.Length > 0 && args[0] == "catalogue")
 {
     // The passives as Markdown rows for docs/ladder-rogue/PASSIVES.md (always in step with the code).
-    Console.WriteLine("| # | Nom | RaretÃ© | Tag | Effet |");
-    Console.WriteLine("|---|---|---|---|---|");
-    foreach (var p in P.All) Console.WriteLine($"| {p.Id} | {p.Name} | {P.RarityNames[p.Rarity]} | {P.TagNames[p.Tag]} | {p.Text} |");
+    Console.WriteLine("| # | Nom | Rareté | Tag | Déclencheur → effet (valeur) | Texte |");
+    Console.WriteLine("|---|---|---|---|---|---|");
+    string[] trig = { "toujours", "coup manuel", "critique", "zone ratée", "soin", "ennemi vaincu", "coup reçu", "bouclier cédé",
+                      "compétence", "frappe d'alliés", "début de combat", "vie < 30 %", "toutes les 5 s", "coup bloqué" };
+    foreach (var p in P.All)
+    {
+        var every = p.Every > 1 ? $" ×{p.Every}" : "";
+        var cap = p.Cap > 0 ? $", max {p.Value * p.Cap:0.###}" : "";
+        Console.WriteLine($"| {p.Id} | {p.Name} | {P.RarityNames[p.Rarity]} | {P.TagNames[p.Tag]} | {trig[p.Trigger]}{every} → {EffectName(p.Effect)} {p.Value:0.###}{cap} | {p.Text} |");
+    }
+    static string EffectName(int e) => e switch
+    {
+        P.EHeal => "soin (part de vie)", P.EShield => "bouclier (part de vie)", P.ENextHit => "prochain coup +", P.EClickStack => "cumul coups +",
+        P.EAllyStack => "cumul alliés +", P.EAllyBuff => "alliés + (5 s)", P.ECooldown => "recharges − s", P.ECrits => "coups critiques",
+        P.EDamage => "dégâts (coups)", P.EGold => "or (ennemis)", P.SClick => "coups +", P.SAlly => "alliés +", P.SCrit => "critique +",
+        P.SZoneLonger => "zones + s", P.SLife => "vie max +", P.SArmor => "dégâts reçus −", P.SCooldown => "recharge −",
+        P.SLowLifeClick => "coups + sous 50 %", P.SZoneSooner => "zones plus tôt − s", _ => "règle changée",
+    };
     return;
 }
 
@@ -103,9 +118,24 @@ if (only == "quick")
     foreach (var (p, pal) in new[] { (active, 0), (active, 5), (relaxed, 0) })
         Console.WriteLine(Summary.Of(new RunConfig(p, green, Pickers.Smart, pal), seeds).PalierLine());
     Console.WriteLine(Summary.Of(new RunConfig(idle, Strategies.Never, Pickers.Smart, 0), seeds).PalierLine());
-    var pickers = new List<Picker> { Pickers.Expert, Pickers.Random };
+    var pickers = new List<Picker> { Pickers.Smart, Pickers.Thumb, Pickers.Random };
     for (var t = 0; t < P.Tags; t++) pickers.Add(Pickers.Fixed(t));
     foreach (var pk in pickers) Console.WriteLine(Summary.Of(new RunConfig(active, green, pk, 0), seeds).BuildLine());
+}
+
+if (only == "picks")
+{
+    // How often the smart picker takes each passive when offered (what a player who tries them learns).
+    foreach (var pal in new[] { 0, 3 })
+    {
+        var sm = Summary.Of(new RunConfig(active, green, Pickers.Smart, pal), seeds);
+        Console.WriteLine($"== Smart picks, palier {pal}: taken / offered ==");
+        foreach (var p in P.All.OrderByDescending(p => sm.Runs.Sum(r => r.Chosen[p.Id]) / (double)Math.Max(1, sm.Runs.Sum(r => r.Offered[p.Id]))))
+        {
+            var o = sm.Runs.Sum(r => r.Offered[p.Id]); var c = sm.Runs.Sum(r => r.Chosen[p.Id]);
+            Console.WriteLine($"  {p.Name,-18} {P.RarityNames[p.Rarity],-10} {P.TagNames[p.Tag],-10} {c * 100.0 / Math.Max(1, o),4:0}%  ({o} offered)");
+        }
+    }
 }
 
 if (only is "all" or "builds")
@@ -115,7 +145,7 @@ if (only is "all" or "builds")
         Console.WriteLine();
         Console.WriteLine($"== Builds, palier {pal}, actif, farm while green ==");
         Console.WriteLine("picker              win%  death floor  traits on the floor where it died (top 3)    deadliest traits (x = likelier to end the run than an average floor)");
-        var pickers = new List<Picker> { Pickers.Smart, Pickers.Random };
+        var pickers = new List<Picker> { Pickers.Smart, Pickers.Thumb, Pickers.Random };
         for (var t = 0; t < P.Tags; t++) pickers.Add(Pickers.Fixed(t));
         foreach (var pk in pickers) Console.WriteLine(Summary.Of(new RunConfig(active, green, pk, pal), seeds).BuildLine());
     }
@@ -165,19 +195,20 @@ static class Strategies
     public static Strategy Overnight(int floor, double hours) => new($"away {hours:0} h on f{floor}", FarmMode.Overnight, R.GaugeGreen, floor, hours);
 }
 
-enum PickKind { Smart, Random, Fixed, Expert }
+enum PickKind { Smart, Random, Fixed, Thumb }
 
 record Picker(string Name, PickKind Kind, int Tag = -1);
 
 static class Pickers
 {
     public static readonly Picker Smart = new("smart", PickKind.Smart);
-    public static readonly Picker Expert = new("expert (practice)", PickKind.Expert);
     public static readonly Picker Random = new("random", PickKind.Random);
+    public static readonly Picker Thumb = new("rules of thumb", PickKind.Thumb);
     public static Picker Fixed(int tag) => new("always " + P.TagNames[tag], PickKind.Fixed, tag);
 }
 
-/// <summary>The smart picker's judgement (a sensible player, no practice fights): see Run.Pick.</summary>
+/// <summary>The rules-of-thumb picker (a sensible player who does not try each choice): scores by rarity, how the
+/// passive feeds / is fed by the build, how its tag fares against the traits shown, and defence when hurt.</summary>
 static class Sense
 {
     public const double RerollBelow = 1.6;
@@ -197,7 +228,6 @@ static class Sense
         /* Arcane    */ {  0,  2,  1,  0,  1,  0,  1,  0 },
     };
 
-    /// <summary>Events a passive's effect makes happen (for the feeds / is fed by part of the score).</summary>
     static int[] Makes(PassiveDef p) => p.Effect switch
     {
         P.EHeal => new[] { P.THeal },
@@ -214,7 +244,6 @@ static class Sense
         _ => Array.Empty<int>(),
     };
 
-    /// <summary>What a legendary that changes a mechanic needs from the rest of the build.</summary>
     static int Wants(PassiveDef p) => p.Id switch
     {
         P.LSangInverse or P.LForteresse => P.THeal, P.LMiroir => P.TDamageTaken, P.LFrappeConjointe => P.TCrit,
@@ -255,7 +284,7 @@ record FightSpec(int Count, double Health, double Hit, double HitEvery, double G
 
 sealed class FloorStat
 {
-    public double Room1, Room2, Boss, Farm, FarmKills, LifeOut, Menace, Dps, Damage, Healed;
+    public double Room1, Room2, Boss, Farm, FarmKills, LifeOut, Menace, Dps, Damage, Healed, Hit;
 }
 
 sealed class Run
@@ -278,6 +307,8 @@ sealed class Run
     public int[] Traits = new int[R.Floors + 2];
     public int[] BossTrait = new int[R.Floors + 2];
     int _rerolls;
+    /// <summary>Experiment knob: rerolls per floor for every palier (env ROGUE_REROLLS), -1 = the rules.</summary>
+    static readonly int RerollOverride = int.TryParse(Environment.GetEnvironmentVariable("ROGUE_REROLLS"), out var v) ? v : -1;
     readonly RogueCombat _cb = new();
     bool _practice;
 
@@ -343,8 +374,8 @@ sealed class Run
         if (from == 1) BuyGreedy();
         for (Floor = from; Floor <= R.Floors; Floor++)
         {
-            _rerolls = P.RerollsPerFloor(Pal);
-            var st = new FloorStat();
+            _rerolls = RerollOverride >= 0 ? RerollOverride : P.RerollsPerFloor(Pal);
+            var st = new FloorStat { Hit = R.EnemyHit(Floor, Menace, Pal) / MaxLife };
             var dmg0 = 0.0;
             var t0 = Time;
             if (!Fight(Room(Floor), 0, ref dmg0)) { Die("room 1", Traits[Floor]); return; }
@@ -404,11 +435,8 @@ sealed class Run
                 choice = mine.Length > 0 ? mine[0] : offer[_rng.Next(offer.Length)];
                 break;
             }
-            case PickKind.Smart:
+            case PickKind.Thumb:
             {
-                // smart (a sensible player): scores each choice by rarity, how it feeds / is fed by the build, how it
-                // fares against the traits of what comes (this floor's boss, the next floor, shown one floor ahead)
-                // and what the run lacks (defence when hurt); rerolls when nothing fits
                 var next = Math.Min(R.Floors, Floor + 1);
                 var traits = Traits[Floor] | BossTrait[Floor] | Traits[next] | BossTrait[next];
                 var hurt = Floors.Count > 0 ? Floors[^1].Damage : 0.2;
@@ -425,9 +453,10 @@ sealed class Run
             }
             default:
             {
-                // expert: tries each choice on practice fights against what comes (the next fight and the next floor's
-                // room, traits known one floor ahead) and keeps the one that costs the least life (an upper bound:
-                // it knows exactly how each passive plays out)
+                // smart: a player who knows how passives play. Each choice is tried with the build on practice fights
+                // against what comes (this floor's next fight and the next floor's room, whose traits are shown one
+                // floor ahead), so it weighs the traits and the build's chains at once; keeps the one that costs the
+                // least life. Rerolls (when it has one) if no choice beats taking nothing.
                 var tests = new[] { nextFight, Room(Math.Min(R.Floors, Floor + 1)) with { Traits = Traits[Math.Min(R.Floors, Floor + 1)] } };
                 var baseCost = PracticeCost(-1, tests);
                 (choice, var cost) = BestOf(offer, tests);
@@ -442,7 +471,10 @@ sealed class Run
             }
         }
         Passives.Add(choice);
+        if (!_practice) { foreach (var id in offer) Offered[id]++; Chosen[choice]++; }
     }
+    public readonly int[] Offered = new int[P.All.Length];
+    public readonly int[] Chosen = new int[P.All.Length];
 
     (int, double) BestOf(int[] offer, FightSpec[] tests)
     {
@@ -475,6 +507,8 @@ sealed class Run
 
     /// <summary>One fight; false = died. `index` = 0, 1 (rooms) or 2 (boss) in the floor; `took` adds damage taken.</summary>
     public double HealedThisFloor;
+    /// <summary>Damage the last room really dealt per second / the expected dps of the static numbers (see Fight).</summary>
+    public double FarmPace = 1;
 
     bool Fight(FightSpec s, int index, ref double took)
     {
@@ -529,6 +563,9 @@ sealed class Run
             if (tf > cap) break;
         }
         if (!_practice) HealedThisFloor += cb.Healed;
+        // the farm is played like a room (same clicks, crits, skills and passives, but no hits taken): it kills at the
+        // pace the last room showed, against the expected dps of the static numbers
+        if (!_practice && index < 2 && tf > 0) FarmPace = Math.Clamp(cb.Dealt / tf / Math.Max(0.01, Dps(_p)), 0.5, 3.0);
         var bonus = cb.GoldBonus * goldEach;
         Gold += bonus; Earned += bonus;
         if (_practice)
@@ -582,7 +619,7 @@ sealed class Run
         var who = present ? _p : new PlayerModel("away", 0, 0);
         while (go(kills))
         {
-            var dps = Dps(who);
+            var dps = Dps(who) * (present ? FarmPace : 1);
             if (dps <= 0) { Time = start + maxSeconds; break; }
             var t = R.EnemyHealth(Floor, Menace, Pal) / dps;
             if (Time + t - start > maxSeconds) { Time = start + maxSeconds; break; }
@@ -712,14 +749,14 @@ sealed class Summary
     public string FloorTable()
     {
         var sb = new StringBuilder();
-        sb.AppendLine("  floor  reached  room1  room2  boss  farm  kills  floor  took  healed  life out  M     dps");
+        sb.AppendLine("  floor  reached  room1  room2  boss  farm  kills  floor  hit   took  healed  life out  M     dps");
         for (var f = 1; f <= R.Floors; f++)
         {
             var st = Runs.Where(r => r.Floors.Count >= f).Select(r => r.Floors[f - 1]).ToList();
             if (st.Count == 0) break;
             double A(Func<FloorStat, double> g) => st.Average(g);
             var reached = Runs.Count(r => r.Won || r.DeathFloor >= f) * 100.0 / Runs.Count;
-            sb.AppendLine($"  {f,5}  {reached,6:0}%  {A(s => s.Room1) / 60,5:0.0}  {A(s => s.Room2) / 60,5:0.0}  {A(s => s.Boss) / 60,4:0.0}  {A(s => s.Farm) / 60,4:0.0}  {A(s => s.FarmKills),5:0.0}  {A(s => s.Room1 + s.Room2 + s.Boss + s.Farm) / 60,5:0.0}  {A(s => s.Damage) * 100,4:0}%  {A(s => s.Healed) * 100,5:0}%  {A(s => s.LifeOut) * 100,7:0}%  {A(s => s.Menace),4:0.00}  {A(s => s.Dps),6:0}");
+            sb.AppendLine($"  {f,5}  {reached,6:0}%  {A(s => s.Room1) / 60,5:0.0}  {A(s => s.Room2) / 60,5:0.0}  {A(s => s.Boss) / 60,4:0.0}  {A(s => s.Farm) / 60,4:0.0}  {A(s => s.FarmKills),5:0.0}  {A(s => s.Room1 + s.Room2 + s.Boss + s.Farm) / 60,5:0.0}  {A(s => s.Hit) * 100,4:0.0}%  {A(s => s.Damage) * 100,4:0}%  {A(s => s.Healed) * 100,5:0}%  {A(s => s.LifeOut) * 100,7:0}%  {A(s => s.Menace),4:0.00}  {A(s => s.Dps),6:0}");
         }
         return sb.ToString();
     }

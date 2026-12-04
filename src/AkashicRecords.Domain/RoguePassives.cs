@@ -63,59 +63,61 @@ public static class RoguePassives
     public const int LCyclone = 9, LSangInverse = 14, LForteresse = 19, LMiroir = 24, LFrappeConjointe = 29, LRageEternelle = 34;
     public const double CycloneCatch = 0.25;    // + chance to catch a zone
     public const double CycloneLength = 2.0;    // zones last x2
-    public const double SangInverseClicks = 4.0; // 1 % of max life healed = 4 coups to the enemy
-    public const double MiroirTimes = 2.0;      // ripostes x2 and can crit
+    public const double SangInverseClicks = 8.0; // 1 % of max life healed = 8 coups to the enemy
+    public const double MiroirTimes = 3.0;      // ripostes x3 and can crit
+    public const double FrappeConjointeAllies = 1.5; // allies +50 % on top of their crits in caught zones
+    public const double RageEternelleCap = 2.0; // stacks go twice as high
 
     public static readonly PassiveDef[] All =
     {
         // Rythme: manual hits
         new(0, "Cadence", Common, Rythme, TStatic, 1, SClick, 0.40, 0, "Coups manuels +40 %."),
         new(1, "Échauffement", Common, Rythme, TManualHit, 6, EClickStack, 0.03, 20, "Tous les 6 coups : coups +3 % (jusqu'à +60 %, le temps du combat)."),
-        new(2, "Souffle du geste", Rare, Rythme, TManualHit, 15, EHeal, 0.002, 0, "Tous les 15 coups : rend 0,3 % de vie."),
-        new(3, "Élan", Epic, Rythme, TKill, 1, ECrits, 6, 0, "Chaque ennemi vaincu : ton prochain coup +500 %."),
+        new(2, "Souffle du geste", Rare, Rythme, TManualHit, 15, EHeal, 0.002, 0, "Tous les 15 coups : rend 0,2 % de vie."),
+        new(3, "Élan", Epic, Rythme, TKill, 1, ECrits, 6, 0, "Chaque ennemi vaincu : tes 6 coups suivants sont critiques."),
         new(4, "Transe", Legendary, Rythme, TManualHit, 30, ECrits, 4, 0, "Tous les 30 coups : les 4 coups suivants sont critiques."),
         // Précision: crits and zones
-        new(5, "Œil vif", Common, Precision, TStatic, 1, SZoneLonger, 0.2, 0, "Les zones roses durent 0,3 s de plus."),
-        new(6, "Coup précis", Common, Precision, TStatic, 1, SCrit, 1.0, 0, "Critiques ×1 de plus (×5 devient ×6)."),
+        new(5, "Œil vif", Common, Precision, TStatic, 1, SZoneLonger, 0.2, 0, "Les zones roses durent 0,2 s de plus."),
+        new(6, "Coup précis", Common, Precision, TStatic, 1, SCrit, 1.0, 0, "Critiques ×1 de plus (×7 devient ×8)."),
         new(7, "Exécution", Rare, Precision, TCrit, 5, ECooldown, 1.0, 0, "Tous les 5 critiques : compétences −1 s."),
-        new(8, "Double cible", Epic, Precision, TStatic, 1, SZoneSooner, 0.5, 0, "Une zone rose toutes les 3,2 s au lieu de 4."),
+        new(8, "Double cible", Epic, Precision, TStatic, 1, SZoneSooner, 0.5, 0, "Une zone rose toutes les 3,5 s au lieu de 4."),
         new(9, "Œil du cyclone", Legendary, Precision, TStatic, 1, SFlag, 0, 0, "Les zones roses durent deux fois plus et se touchent plus facilement."),
         // Vampire: heals
         new(10, "Morsure", Common, Vampire, TCrit, 2, EHeal, 0.003, 0, "Tous les 2 critiques : rend 0,3 % de vie."),
-        new(11, "Festin", Common, Vampire, TKill, 1, EHeal, 0.03, 0, "Chaque ennemi vaincu : rend 2,5 % de vie."),
+        new(11, "Festin", Common, Vampire, TKill, 1, EHeal, 0.03, 0, "Chaque ennemi vaincu : rend 3 % de vie."),
         new(12, "Sang chaud", Rare, Vampire, THeal, 1, ENextHit, 2.0, 0, "Chaque soin : ton prochain coup +200 %."),
         new(13, "Soif", Epic, Vampire, THeal, 2, EClickStack, 0.05, 12, "Tous les 2 soins : coups +5 % (jusqu'à +60 %, le temps du combat)."),
-        new(14, "Sang inversé", Legendary, Vampire, TStatic, 1, SFlag, 0, 0, "Tes soins blessent aussi l'ennemi : 1 % de vie rendu = 4 coups."),
+        new(14, "Sang inversé", Legendary, Vampire, TStatic, 1, SFlag, 0, 0, "Tes soins blessent aussi l'ennemi : 1 % de vie rendu = 8 coups."),
         // Rempart: shields and blocks
-        new(15, "Écorce", Common, Rempart, TFightStart, 1, EShield, 0.08, 0, "Début de combat : bouclier de 5 % de vie."),
-        new(16, "Garde parfaite", Common, Rempart, TCrit, 4, EShield, 0.02, 0, "Tous les 4 critiques : bouclier +1,5 % de vie."),
+        new(15, "Écorce", Common, Rempart, TFightStart, 1, EShield, 0.08, 0, "Début de combat : bouclier de 8 % de vie."),
+        new(16, "Garde parfaite", Common, Rempart, TCrit, 4, EShield, 0.02, 0, "Tous les 4 critiques : bouclier +2 % de vie."),
         new(17, "Contre", Rare, Rempart, TBlock, 1, EDamage, 4, 0, "Chaque coup bloqué : riposte de 4 coups."),
-        new(18, "Muraille", Epic, Rempart, TShieldBroken, 1, EHeal, 0.03, 0, "Quand ton bouclier cède : rend 2 % de vie."),
+        new(18, "Muraille", Epic, Rempart, TShieldBroken, 1, EHeal, 0.03, 0, "Quand ton bouclier cède : rend 3 % de vie."),
         new(19, "Forteresse", Legendary, Rempart, TStatic, 1, SFlag, 0, 0, "Les soins au-delà du maximum deviennent bouclier."),
         // Épines: damage taken
-        new(20, "Ronces", Common, Epines, TDamageTaken, 1, EDamage, 1.0, 0, "Chaque coup reçu : riposte de 1,5 coup."),
-        new(21, "Peau dure", Common, Epines, TStatic, 1, SArmor, 0.15, 0, "Dégâts reçus −10 %."),
+        new(20, "Ronces", Common, Epines, TDamageTaken, 1, EDamage, 1.0, 0, "Chaque coup reçu : riposte d'un coup."),
+        new(21, "Peau dure", Common, Epines, TStatic, 1, SArmor, 0.15, 0, "Dégâts reçus −15 %."),
         new(22, "Rancœur", Rare, Epines, TDamageTaken, 3, ENextHit, 2.0, 0, "Tous les 3 coups reçus : ton prochain coup +200 %."),
-        new(23, "Écho", Epic, Epines, TDamageTaken, 3, EShield, 0.04, 0, "Tous les 4 coups reçus : bouclier +3 % de vie."),
-        new(24, "Miroir", Legendary, Epines, TStatic, 1, SFlag, 0, 0, "Tes ripostes doublent et peuvent être critiques."),
+        new(23, "Écho", Epic, Epines, TDamageTaken, 3, EShield, 0.04, 0, "Tous les 3 coups reçus : bouclier +4 % de vie."),
+        new(24, "Miroir", Legendary, Epines, TStatic, 1, SFlag, 0, 0, "Tes ripostes triplent et sont critiques."),
         // Allié: allies
-        new(25, "Renforts", Common, Allie, TStatic, 1, SAlly, 0.40, 0, "Alliés +100 %."),
-        new(26, "Pillage", Common, Allie, TKill, 2, EGold, 1.0, 0, "Tous les 2 ennemis vaincus : +100 % d'or."),
+        new(25, "Renforts", Common, Allie, TStatic, 1, SAlly, 0.40, 0, "Alliés +40 %."),
+        new(26, "Pillage", Common, Allie, TKill, 1, EGold, 0.25, 0, "Chaque ennemi vaincu : +25 % d'or."),
         new(27, "Relais", Rare, Allie, TAllyHit, 2, ENextHit, 2.0, 0, "Toutes les 2 frappes d'alliés : ton prochain coup +200 %."),
-        new(28, "Meute", Epic, Allie, TCrit, 1, EAllyBuff, 1.0, 0, "Chaque critique : alliés +100 % pendant 5 s."),
-        new(29, "Frappe conjointe", Legendary, Allie, TStatic, 1, SFlag, 0, 0, "Tes alliés frappent aussi les zones roses que tu touches (critiques)."),
+        new(28, "Meute", Epic, Allie, TCrit, 1, EAllyBuff, 2.0, 0, "Chaque critique : alliés +200 % pendant 5 s."),
+        new(29, "Frappe conjointe", Legendary, Allie, TStatic, 1, SFlag, 0, 0, "Alliés +50 %, et ils frappent aussi les zones roses que tu touches (critiques)."),
         // Rage: missed zones, low life, damage taken
-        new(30, "Colère", Common, Rage, TZoneMissed, 1, EClickStack, 0.10, 6, "Chaque zone ratée : coups +10 % (jusqu'à +80 %, le temps du combat)."),
-        new(31, "Dos au mur", Common, Rage, TStatic, 1, SLowLifeClick, 1.0, 0, "Sous 50 % de vie : coups +120 %."),
+        new(30, "Colère", Common, Rage, TZoneMissed, 1, EClickStack, 0.10, 6, "Chaque zone ratée : coups +10 % (jusqu'à +60 %, le temps du combat)."),
+        new(31, "Dos au mur", Common, Rage, TStatic, 1, SLowLifeClick, 1.0, 0, "Sous 50 % de vie : coups +100 %."),
         new(32, "Furie", Rare, Rage, TLowLife, 1, ECrits, 12, 0, "Sous 30 % de vie (une fois par combat) : 12 coups critiques."),
-        new(33, "Vengeance", Epic, Rage, TDamageTaken, 2, EClickStack, 0.05, 12, "Tous les 2 coups reçus : coups +6 % (jusqu'à +120 %, le temps du combat)."),
-        new(34, "Rage éternelle", Legendary, Rage, TStatic, 1, SFlag, 0, 0, "Tes cumuls ne retombent plus entre les combats d'un étage."),
+        new(33, "Vengeance", Epic, Rage, TDamageTaken, 2, EClickStack, 0.05, 12, "Tous les 2 coups reçus : coups +5 % (jusqu'à +60 %, le temps du combat)."),
+        new(34, "Rage éternelle", Legendary, Rage, TStatic, 1, SFlag, 0, 0, "Tes cumuls montent deux fois plus haut et ne retombent plus entre les combats d'un étage."),
         // Arcane: skills
-        new(35, "Concentration", Common, Arcane, TStatic, 1, SCooldown, 0.15, 0, "Compétences −10 % de recharge."),
-        new(36, "Étincelle", Common, Arcane, TSkillUsed, 1, EDamage, 5, 0, "Chaque compétence lancée : 4 coups de dégâts."),
-        new(37, "Flux", Rare, Arcane, TKill, 1, ECooldown, 1.0, 0, "Chaque ennemi vaincu : compétences −1,5 s."),
-        new(38, "Résonance", Epic, Arcane, TSkillUsed, 1, EHeal, 0.002, 0, "Chaque compétence lancée : rend 0,4 % de vie."),
-        new(39, "Tempête", Legendary, Arcane, TTick, 1, ECooldown, 1.0, 0, "Toutes les 5 s : compétences −1,5 s."),
+        new(35, "Concentration", Common, Arcane, TStatic, 1, SCooldown, 0.15, 0, "Compétences −15 % de recharge."),
+        new(36, "Étincelle", Common, Arcane, TSkillUsed, 1, EDamage, 5, 0, "Chaque compétence lancée : 5 coups de dégâts."),
+        new(37, "Flux", Rare, Arcane, TKill, 1, ECooldown, 1.0, 0, "Chaque ennemi vaincu : compétences −1 s."),
+        new(38, "Résonance", Epic, Arcane, TSkillUsed, 1, EHeal, 0.002, 0, "Chaque compétence lancée : rend 0,2 % de vie."),
+        new(39, "Tempête", Legendary, Arcane, TTick, 1, ECooldown, 1.0, 0, "Toutes les 5 s : compétences −1 s."),
     };
 
     /// <summary>Common and rare passives can be taken again (they add up); epic and legendary ones once per run.</summary>
@@ -168,12 +170,12 @@ public static class RoguePassives
     public static readonly string[] TraitTexts =
     {
         "Coups non critiques −60 %.",
-        "Regagne 0,6 % de sa vie par seconde ; un gros coup (2 % de sa vie, un critique par exemple) l'arrête 3 s. Un boss regagne autant qu'un ennemi de salle.",
-        "Les zones roses durent 35 % de moins.",
-        "Chaque coup manuel te renvoie 3 % d'un de ses coups.",
+        "Regagne 0,5 % de sa vie par seconde ; un gros coup (2 % de sa vie, un critique par exemple) l'arrête 3 s. Un boss regagne autant qu'un ennemi de salle.",
+        "Les zones roses durent 20 % de moins.",
+        "Chaque coup manuel te renvoie 4 % d'un de ses coups.",
         "Ses coups +0,6 % par seconde passée contre lui.",
         "Trois fois plus d'ennemis, trois fois moins solides ; tes alliés frappent la nuée (+50 %).",
-        "Ignore ses 12 premiers coups reçus (une frappe d'alliés = un coup).",
+        "Ignore ses 20 premiers coups reçus (une frappe d'alliés = un coup).",
         "Chaque coup qui te touche lui rend 1,5 % de sa vie (un boss : autant qu'un ennemi de salle).",
     };
     public const double BlindeNonCrit = 0.4;
@@ -271,7 +273,7 @@ public sealed class RogueCombat
     public void Begin(int[] passives, double life, double maxLife, double baseClick, double critMult, double allyDps,
                       int[] skillLevel, int traitMask, bool keepStacks)
     {
-        var sameBuild = Passives.Length == passives.Length;
+        var oldStacks = Stacks;
         Passives = passives; Life = life; MaxLife = maxLife; BaseClick = baseClick; CritMult = critMult; AllyDps = allyDps;
         SkillLevel = skillLevel; TraitMask = traitMask;
         ClickMult = 1 + RoguePassives.StaticSum(passives, RoguePassives.SClick);
@@ -285,7 +287,10 @@ public sealed class RogueCombat
         Cyclone = Owns(RoguePassives.LCyclone); SangInverse = Owns(RoguePassives.LSangInverse);
         Forteresse = Owns(RoguePassives.LForteresse); Miroir = Owns(RoguePassives.LMiroir);
         FrappeConjointe = Owns(RoguePassives.LFrappeConjointe); RageEternelle = Owns(RoguePassives.LRageEternelle);
-        if (!(keepStacks && RageEternelle && sameBuild)) Stacks = new double[passives.Length];
+        // passives are only ever added at the end, so stack i still belongs to passive i after a pick
+        Stacks = new double[passives.Length];
+        if (keepStacks && RageEternelle)
+            for (var i = 0; i < Math.Min(oldStacks.Length, Stacks.Length); i++) Stacks[i] = oldStacks[i];
         Counters = new int[passives.Length];
         _firedInChain = new int[passives.Length];
         Shield = 0; NextHitBonus = 0; PendingCrits = 0; BlockCharges = 0; LowLifeFired = false; PowerArmed = false;
@@ -330,7 +335,7 @@ public sealed class RogueCombat
         AllyDps * (AllyMult + StackSum(RoguePassives.EAllyStack)) * (Time < AllyBuffUntil ? 1 + AllyBuffAmount : 1)
         * (Time < FrenzyUntil ? RogueMath.FrenzyTimes : 1)
         * (RoguePassives.Has(TraitMask, RoguePassives.Nuee) ? RoguePassives.NueeAllies : 1)
-        * (FrappeConjointe && zoneCaughtNow ? Crit() : 1);
+        * (FrappeConjointe ? RoguePassives.FrappeConjointeAllies * (zoneCaughtNow ? Crit() : 1) : 1);
 
     // ---- events from the driver
 
@@ -347,7 +352,7 @@ public sealed class RogueCombat
         NextHitBonus = 0;
         if (PowerArmed) { d *= RogueMath.PowerStrikeTimes; PowerArmed = false; }
         var dealt = HitEnemy(d);
-        if (RoguePassives.Has(TraitMask, RoguePassives.Epineux)) TakeDamage(RoguePassives.EpineuxShare * EnemyHitBase, false);
+        if (RoguePassives.Has(TraitMask, RoguePassives.Epineux)) { NewChain(); TakeDamage(RoguePassives.EpineuxShare * EnemyHitBase, false); }
         NewChain();
         Fire(RoguePassives.TManualHit, dealt);
         if (crit) { NewChain(); Fire(RoguePassives.TCrit, dealt); }
@@ -502,7 +507,7 @@ public sealed class RogueCombat
             case RoguePassives.EShield: Shield = Math.Min(RoguePassives.ShieldCap * MaxLife, Shield + p.Value * MaxLife); break;
             case RoguePassives.ENextHit: NextHitBonus = Math.Min(RoguePassives.NextHitCap, NextHitBonus + p.Value); break;
             case RoguePassives.EClickStack:
-            case RoguePassives.EAllyStack: Stacks[i] = Math.Min(p.Value * p.Cap, Stacks[i] + p.Value); break;
+            case RoguePassives.EAllyStack: Stacks[i] = Math.Min(p.Value * p.Cap * (RageEternelle ? RoguePassives.RageEternelleCap : 1), Stacks[i] + p.Value); break;
             case RoguePassives.EAllyBuff: AllyBuffUntil = Time + RoguePassives.AllyBuffLasts; AllyBuffAmount = Math.Max(AllyBuffAmount, p.Value); break;
             case RoguePassives.ECooldown: // Second souffle (the healing skill) is not hurried by passives
                 for (var s = 0; s < SkillReady.Length; s++) if (s != RogueMath.SkillSecondWind) SkillReady[s] -= p.Value;
