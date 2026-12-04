@@ -94,9 +94,17 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         if (caughtNow) zoneCaught = true
         val plain = combat.clickValue()
         val pending = !auto && combat.pendingCrits > 0
+        val dealtBefore = combat.dealt
+        val healedBefore = combat.healed
         val dealt = combat.click(caughtNow, auto)
+        val crit = caughtNow || pending || dealt > plain * 1.5
+        run.stat(if (auto) RogueStats.AUTO_DMG else RogueStats.CLICK_DMG, dealt)
+        run.stat(if (auto) RogueStats.AUTO_CLICKS else RogueStats.CLICKS, 1.0)
+        if (crit) { run.stat(RogueStats.CRIT_DMG, dealt); run.stat(RogueStats.CRITS, 1.0) }
+        run.stat(RogueStats.OTHER_DMG, combat.dealt - dealtBefore - dealt) // what passives added to the click
+        run.stat(RogueStats.HEALED, combat.healed - healedBefore)
         settle(events)
-        return dealt to (caughtNow || pending || dealt > plain * 1.5)
+        return dealt to crit
     }
 
     /** The auto-clicker's clicks due after [dt] seconds (as on the PC, AutoDue); at most 5 at once. */
@@ -111,8 +119,15 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
 
     fun useSkill(skill: Int, events: MutableList<FightEvent>): Boolean {
         if (finished) return false
+        val dealtBefore = combat.dealt
+        val healedBefore = combat.healed
         val used = combat.useSkill(skill)
-        if (used) settle(events)
+        if (used) {
+            run.stat(RogueStats.SKILLS, 1.0)
+            run.stat(RogueStats.OTHER_DMG, combat.dealt - dealtBefore)
+            run.stat(RogueStats.HEALED, combat.healed - healedBefore)
+            settle(events)
+        }
         return used
     }
 
@@ -121,6 +136,10 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         if (finished || !(dtIn > 0)) return
         val dt = min(dtIn, 0.5)
         t += dt
+        val dealtBefore = combat.dealt
+        val healedBefore = combat.healed
+        var ally = 0.0
+        run.stat(if (farming) RogueStats.FARM_TIME else RogueStats.TIME, dt)
         if (!zoneOn && t >= zoneStart) {
             zoneOn = true; zoneCaught = false; zoneLen = combat.zoneLength(RogueMath.ZONE_LASTS)
             events.add(FightEvent(FightEvent.ZONE_ON, zoneLen))
@@ -137,6 +156,8 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
             val before = combat.dealt
             combat.allyCrit = zoneOn && run.has(RogueLegends.ELITE)
             combat.allyTick(zoneOn && zoneCaught)
+            ally = combat.dealt - before
+            run.stat(RogueStats.ALLY_DMG, ally)
             if (combat.dealt > before) events.add(FightEvent(FightEvent.ALLY_STRIKE, combat.dealt - before))
         }
         if (!farming) {
@@ -146,16 +167,20 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
                 val before = combat.taken
                 combat.enemyHit(run.enemyHitNow)
                 val took = combat.taken - before
+                if (took > 0) run.stat(RogueStats.TAKEN, took)
+                else run.stat(RogueStats.BLOCKED, 1.0)
                 events.add(if (took > 0) FightEvent(FightEvent.HIT, took) else FightEvent(FightEvent.BLOCKED, 0.0))
             }
         }
         combat.advance(dt)
         // Automate: the skills that are ready go off on their own (never Frappe puissante; Second souffle when it heals).
         if (run.has(RogueLegends.AUTOMATE) && !combat.enemyDown) {
-            combat.useSkill(RogueMath.SKILL_SHIELD)
-            combat.useSkill(RogueMath.SKILL_FRENZY)
-            if (combat.life < RogueLegends.SECOND_WIND_BELOW * combat.maxLife) combat.useSkill(RogueMath.SKILL_SECOND_WIND)
+            if (combat.useSkill(RogueMath.SKILL_SHIELD)) run.stat(RogueStats.SKILLS, 1.0)
+            if (combat.useSkill(RogueMath.SKILL_FRENZY)) run.stat(RogueStats.SKILLS, 1.0)
+            if (combat.life < RogueLegends.SECOND_WIND_BELOW * combat.maxLife && combat.useSkill(RogueMath.SKILL_SECOND_WIND)) run.stat(RogueStats.SKILLS, 1.0)
         }
+        run.stat(RogueStats.OTHER_DMG, combat.dealt - dealtBefore - ally)
+        run.stat(RogueStats.HEALED, combat.healed - healedBefore)
         settle(events)
     }
 
@@ -166,12 +191,14 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         if (!farming && combat.life <= 0 && run.has(RogueLegends.PHENIX) && !run.phenixUsed) {
             run.phenixUsed = true
             combat.life = RogueLegends.PHENIX_LIFE * combat.maxLife
+            run.stat(RogueStats.REVIVED, 1.0)
             events.add(FightEvent(FightEvent.REVIVED, combat.life))
         }
         run.life = combat.life.coerceIn(0.0, run.maxLife)
         if (!farming) run.foeHp = if (combat.enemyDown || combat.life <= 0) 0.0 else combat.enemyHp
         if (!farming && combat.life <= 0) {
             finished = true
+            run.snap(combat.clickValue())
             run.died()
             events.add(FightEvent(FightEvent.DIED, 0.0))
             return
@@ -187,11 +214,15 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         var each = run.goldEach
         if (run.has(RogueLegends.MIDAS) && combat.enemyTime < RogueLegends.MIDAS_SECONDS) each *= RogueLegends.MIDAS_TIMES // a quick kill
         run.addGold(each)
+        run.stat(RogueStats.GOLD, each)
+        run.stat(RogueStats.KILLS, 1.0)
         events.add(FightEvent(FightEvent.ENEMY_DOWN, each))
         if (run.enemyDown()) {
             finished = true
             run.addGold(combat.goldBonus * each)
+            run.stat(RogueStats.GOLD, combat.goldBonus * each)
             run.life = combat.life.coerceIn(0.0, run.maxLife)
+            run.snap(combat.clickValue())
             run.fightWon()
             events.add(FightEvent(FightEvent.WON, 0.0))
             return

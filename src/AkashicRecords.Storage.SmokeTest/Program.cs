@@ -289,6 +289,26 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
         var sf = new RogueFight(spots, new RogueCombat(), keepStacks: false);
         Check(sf.AutoSpots((10, 20)).Count == 2 && sf.AutoSpots(null)[1] == (spots.Auto2X, spots.Auto2Y), "legend: Double main clicks at a second spot");
     }
+    {
+        // Statistics: counted as the fight goes, saved with the run, kept in the history of the next run.
+        var st = RogueRun.New(0, 0, 21, new List<int>(), t0);
+        var sf = new RogueFight(st, new RogueCombat(), keepStacks: false);
+        var sev = new List<FightEvent>();
+        for (var t = 0; t < 2400 && !sf.Finished; t++) { sf.Tick(0.25, sev); sf.Click(sf.ZoneOn, sev); if (t % 3 == 0) sf.Click(false, sev, auto: true); }
+        var row = st.Stats[1];
+        var damage = row[RogueStats.ClickDmg] + row[RogueStats.AutoDmg] + row[RogueStats.AllyDmg] + row[RogueStats.OtherDmg];
+        Check(sf.Finished && row[RogueStats.Time] > 0 && row[RogueStats.Clicks] > 0 && row[RogueStats.AutoClicks] > 0 && row[RogueStats.Kills] > 0
+              && row[RogueStats.Gold] > 0 && Math.Abs(damage - sf.Combat.Dealt) < 1e-6 * Math.Max(1, damage) && row[RogueStats.ClickLv] == st.ClickLv
+              && row[RogueStats.MaxLife] == st.MaxLife,
+            $"stats: a fight's damage by source adds up to what was dealt ({damage} vs {sf.Combat.Dealt}), kills, gold, build");
+        var stBack = RogueRun.FromJson(st.ToJson())!;
+        Check(stBack.Stats[1].SequenceEqual(row), "stats: saved with the run");
+        st.Died();
+        var nextRun = st.Next(t0);
+        var afterBack = RogueRun.FromJson(nextRun.ToJson())!;
+        Check(afterBack.History.Count == 1 && afterBack.History[0].Stats[1].SequenceEqual(row) && afterBack.Stats[1].All(v => v == 0),
+            "stats: a finished run goes into the next run's history");
+    }
     var games = Enumerable.Range(1, 12).Select(s => Play((ulong)s)).ToList();
     Check(farmDeaths == 0, "rogue: nobody dies on a farm");
     Check(games.Count(g => g.Floor >= 4) >= 6,

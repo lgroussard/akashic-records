@@ -93,6 +93,10 @@ class RogueRun {
                 run.phenixUsed = i("phenix") != 0
                 run.auto2X = if (r.has("auto2X")) i("auto2X").coerceIn(0, 1000) else 250
                 run.auto2Y = if (r.has("auto2Y")) i("auto2Y").coerceIn(0, 1000) else 750
+                run.stats = if (r.has("stats")) RogueStats.read(r.opt("stats")) else RogueStats.empty()
+                val hist = r.opt("history") as? JSONArray
+                run.history = if (hist == null) mutableListOf()
+                else (0 until hist.length()).mapNotNull { RogueStats.Summary.read(hist.opt(it)) }.takeLast(RogueStats.HISTORY_MAX).toMutableList()
                 run.hint = r.opt("hint") as? String ?: ""
                 if (run.phase == FIGHT && run.left <= 0) run.left = run.fightCount
                 run
@@ -165,6 +169,28 @@ class RogueRun {
     var auto2X = 250
     var auto2Y = 750
     fun has(legend: Int): Boolean = legends.contains(legend)
+    /** This run's statistics per floor ([RogueStats]), and the finished runs' (newest last). */
+    var stats: Array<DoubleArray> = RogueStats.empty()
+    var history: MutableList<RogueStats.Summary> = mutableListOf()
+
+    /** Adds [amount] to statistic [field] of the current floor. */
+    fun stat(field: Int, amount: Double) {
+        if (amount != 0.0 && floor >= 1 && floor <= RogueMath.FLOORS) stats[floor][field] += amount
+    }
+
+    /** The build columns of the current floor, at the end of a fight ([clickValue]: a click's damage then). */
+    fun snap(clickValue: Double) {
+        if (floor < 1 || floor > RogueMath.FLOORS) return
+        val row = stats[floor]
+        row[RogueStats.CLICK_LV] = clickLv.toDouble(); row[RogueStats.CRIT_LV] = critLv.toDouble(); row[RogueStats.LIFE_LV] = lifeLv.toDouble()
+        row[RogueStats.AUTO_LV] = autoLvNow.toDouble(); row[RogueStats.ALLY_DPS] = allyBase; row[RogueStats.MAX_LIFE] = maxLife
+        row[RogueStats.CLICK_VALUE] = clickValue; row[RogueStats.MENACE] = menace
+        row[RogueStats.PASSIVE_COUNT] = passives.size.toDouble(); row[RogueStats.LEGEND_COUNT] = legends.size.toDouble()
+    }
+
+    /** This run as a history entry. */
+    fun summary(): RogueStats.Summary =
+        RogueStats.Summary(runIndex, palier, floor, phase == WON, passives.toIntArray(), legends.toIntArray(), skills.copyOf(), owned.copyOf(), stats)
     /** The auto-clicker's level counting Surcharge, and its clicks a second. */
     val autoLvNow: Int get() = autoLv + (if (has(RogueLegends.SURCHARGE)) RogueLegends.SURCHARGE_LEVELS else 0)
     val autoRateNow: Double get() = autoRateAt(autoLvNow)
@@ -217,7 +243,11 @@ class RogueRun {
     /** The run after this one (this one over): palier +1 after a win, the gallery's record kept. */
     fun next(nowTicks: Long): RogueRun {
         val seed = (next01() * 9007199254740992.0).toLong() xor ((runIndex + 1).toLong() * GOLDEN)
-        return new(RogueMath.nextPalier(palier, phase == WON), runIndex + 1, seed, reached, nowTicks, hint)
+        val next = new(RogueMath.nextPalier(palier, phase == WON), runIndex + 1, seed, reached, nowTicks, hint)
+        // The finished runs' statistics go along (the last HISTORY_MAX).
+        next.history = (history + summary()).toMutableList()
+        while (next.history.size > RogueStats.HISTORY_MAX) next.history.removeAt(0)
+        return next
     }
 
     private fun startFight(room: Int) {
@@ -302,7 +332,11 @@ class RogueRun {
     fun farmKill(): Double {
         val g = farmGoldNow
         addGold(g)
+        val before = life
         life = min(maxLife, life + RogueMath.farmHealAmount(maxLife))
+        stat(RogueStats.GOLD, g)
+        stat(RogueStats.FARM_KILLS, 1.0)
+        stat(RogueStats.HEALED, life - before)
         farmKills++
         stayKills++
         return g
@@ -385,6 +419,7 @@ class RogueRun {
             ",\"reached\":" + a(reached) + ",\"twist\":" + twist +
             ",\"autoLv\":" + autoLv + ",\"autoX\":" + autoX + ",\"autoY\":" + autoY + ",\"foeHp\":" + n(foeHp) +
             ",\"legends\":" + a(legends) + ",\"phenix\":" + (if (phenixUsed) "1" else "0") + ",\"auto2X\":" + auto2X + ",\"auto2Y\":" + auto2Y +
+            ",\"stats\":" + RogueStats.write(stats) + ",\"history\":[" + history.joinToString(",") { it.toJson() } + "]" +
             ",\"hint\":" + LadderPrompts.jsonString(hint) + "}"
     }
 }
