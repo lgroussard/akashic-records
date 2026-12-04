@@ -244,6 +244,7 @@ public sealed partial class LadderView
         _infoLine = Text("", 13, "TextMutedBrush");
         _infoLine.Margin = new Thickness(0, 5, 0, 0);
         bottom.Children.Add(_infoLine);
+        bottom.Children.Add(BuildSkills()); // the farm too: Frénésie and Frappe puissante speed it up
         if (farm)
         {
             var label = Fixed(run.Floor >= RogueMath.Floors ? "Continuer" : $"Continuer vers l'étage {run.Floor + 1}  →", 16, Brushes.White, FontWeights.SemiBold);
@@ -256,7 +257,6 @@ public sealed partial class LadderView
             go.Click += (_, _) => LeaveFarm();
             bottom.Children.Add(go);
         }
-        else bottom.Children.Add(BuildSkills());
         DockPanel.SetDock(bottom, Dock.Bottom);
         stage.Children.Add(bottom);
 
@@ -983,7 +983,7 @@ public sealed partial class LadderView
             _lifeBar.Set(run.MaxLife > 0 ? run.Life / run.MaxLife : 0);
             _lifeBar.Fill.Background = run.Life < 0.3 * run.MaxLife && !farm ? GaugeRed : LifeGreen;
             var c = fight.Combat;
-            if (farm) _infoLine.Text = "Personne ne te frappe ici. Tes alliés continuent même quand tu n'es pas là.";
+            if (farm) _infoLine.Text = c.PowerArmed ? "Coup puissant armé : clique !" : "Personne ne te frappe ici. Tes alliés continuent même quand tu n'es pas là.";
             else
             {
                 var parts = new List<string> { $"{(run.IsBoss ? "Le boss" : "L'ennemi")} frappe dans {N(fight.HitIn, "0.0")} s" };
