@@ -233,6 +233,7 @@ class RogueRun {
             offer = RoguePassives.offer(palier, passives, ::next01)
             return
         }
+        bossSeen() // the new version is revealed: the gallery shows it from now on (as on the PC)
         life = min(maxLife, life + RogueMath.bossHealAmount(maxLife))
         if (floor >= RogueMath.FLOORS) { phase = WON; offer = IntArray(0); return }
         phase = REWARD
