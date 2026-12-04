@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +28,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -232,6 +235,7 @@ internal fun RogueGame(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RogueFightScreen(
     data: RogueData,
@@ -252,6 +256,7 @@ private fun RogueFightScreen(
     val farming = run.phase == RogueRun.FARM
     var traitsOpen by remember { mutableStateOf(false) }
     var giveUp by remember { mutableStateOf(false) }
+    var shopOpen by remember { mutableStateOf(false) }
     val stage = if (farming) RoguePlan.farmStage(run, run.farmKills) else RoguePlan.fightStage(run)
     val shot = data.shot(stage)
     val floorRow = data.stage(run.floor)
@@ -283,17 +288,17 @@ private fun RogueFightScreen(
         }
         Text(
             (if (farming) "Étage terminé — tu farmes (sans danger)" else "Ce combat : " + RogueTexts.traitList(run.fightTraits)) +
-                (if (run.floor < RogueMath.FLOORS) "  ·  étage ${run.floor + 1} : " + RogueTexts.traitList(run.traits[run.floor + 1]) else "") +
-                "  ·  variante : " + LadderPrompts.TWISTS[run.twist].first,
-            style = small(s, if (farming) RogueColors.greenText else s.inkSoft), maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().clickable { traitsOpen = true }.padding(vertical = 4.dp),
+                "  ·  " + LadderPrompts.TWISTS[run.twist].first + "  ⓘ",
+            style = small(s, if (farming) RogueColors.greenText else s.inkSoft), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().clickable { traitsOpen = true }.padding(vertical = 2.dp),
         )
         // ---- the enemy
         RogueBar(enemyName, "${RogueTexts.amount(fight.enemyHealth)} / ${RogueTexts.amount(fight.enemyMax)}", fight.enemyHealth / maxOf(1e-9, fight.enemyMax), RogueColors.enemy)
-        // ---- the picture: the click target
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-            val side = if (maxWidth < maxHeight) maxWidth else maxHeight
-            FightPicture(shot?.ImagePath, zone.takeIf { fight.zoneOn }, fight.combat.crit(), floats, Modifier.size(side), onTap)
+        // ---- the picture: the click target, as large as the screen allows (edge to edge on a phone)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+            val wide = maxWidth + s.base.grid * 4
+            val side = if (wide < maxHeight) wide else maxHeight
+            FightPicture(shot?.ImagePath, zone.takeIf { fight.zoneOn }, fight.combat.crit(), floats, Modifier.requiredSize(side), onTap)
         }
         if (away != null && farming) {
             Row(
@@ -337,11 +342,20 @@ private fun RogueFightScreen(
                 " or · clic ${RogueTexts.amount(fight.combat.clickValue())} · alliés ${RogueTexts.amount(fight.combat.allyDamagePerSecond(false))}/s",
                 style = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp).weight(1f),
             )
-            if (!farming) Text("Menace ×${LadderNumbers.fixed(run.menace, 2)}", style = muted, modifier = Modifier.padding(bottom = 4.dp))
+            PillButton("Boutique", onClick = { shopOpen = true }, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
         }
-        RogueShop(data, run, onBuy, Modifier.fillMaxWidth().height(if (farming) 168.dp else 190.dp))
+        Spacer(Modifier.height(6.dp))
     }
 
+    if (shopOpen) ModalBottomSheet(onDismissRequest = { shopOpen = false }, containerColor = s.page) {
+        Column(Modifier.padding(horizontal = s.base.grid * 2).padding(bottom = 16.dp)) {
+            Text(
+                "${RogueTexts.amount(run.gold)} or" + if (!farming) "  ·  Menace ×${LadderNumbers.fixed(run.menace, 2)}" else "",
+                style = s.bodyText().copy(fontWeight = FontWeight.SemiBold),
+            )
+            RogueShop(data, run, onBuy, Modifier.fillMaxWidth().height(420.dp))
+        }
+    }
     if (traitsOpen) TraitsDialog(run) { traitsOpen = false }
     if (giveUp) AlertDialog(
         onDismissRequest = { giveUp = false },

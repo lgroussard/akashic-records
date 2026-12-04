@@ -143,10 +143,11 @@ class RogueTest {
                 (if (i % 2 == 0) ",{\"name\":\"Grain\",\"look\":\"a grain é\"}" else "") + "]}"
         } + "]}\n```"
         assertEquals(pc["I2"], LadderPrompts.jsonString(answer))
-        val parsed = LadderPrompts.parseRunStages(answer)
+        val parsed = LadderPrompts.parseRunStages(answer, 5, 2)
         assertNotNull(parsed)
-        assertEquals(pc["I"], parsed!![0].picture + "|" + parsed[0].enemies + "|" + parsed[1].enemies)
-        assertEquals("Rôdeur", LadderPrompts.enemies(parsed[0].enemies)[1].first)
+        assertEquals(pc["I"], parsed!![0].picture + "|" + parsed[0].enemies + "|" + parsed[14].enemies)
+        val names = LadderPrompts.enemies(parsed[0].enemies).map { it.first }
+        assertTrue(names[0] != names[1] && names.all { n -> LadderPrompts.BESTIARY.any { it.first == n } })
         assertEquals(pc["J"], LadderPrompts.jsonString(LadderPrompts.runStagesQuestion("un \"gâteau\"\nqui grandit", 5)))
         assertEquals(pc["J2"], LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion("les yeux")) + LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion(" ")))
     }

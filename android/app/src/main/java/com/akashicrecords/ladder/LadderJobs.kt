@@ -251,7 +251,7 @@ object LadderJobs {
                 .put("prompt", LadderPrompts.toolsQuestion(game.ToolTheme, tiers, earlier, game.Currency.isEmpty()))
         }
 
-        // The profile's styles named in the subject go with every picture and enemy, those named in the tool theme with
+        // The profile's styles named in the subject go with every stage picture (not the enemies), those named in the tool theme with
         // every icon (as on the PC, LadderWorker.Named): their names are added to the sentence when the AI's text dropped them.
         val styles = runCatching { com.akashicrecords.data.AkashicDatabase.get(context.applicationContext).styleDao().getAll() }.getOrDefault(emptyList())
         fun named(prompt: String, source: String): String {
@@ -267,15 +267,13 @@ object LadderJobs {
                 val target = stages.firstOrNull { it.Position == w.floor } ?: return null
                 val (name, look) = LadderPrompts.enemies(target.Enemies)[w.index]
                 record("enemy").put("stage", LadderPrompts.enemyStage(w.floor, w.index)).put("name", name)
-                    .put("prompt", named(LadderPrompts.enemyPrompt(look), game.Subject))
+                    .put("prompt", LadderPrompts.enemyPrompt(look)) // nothing of the subject (nor its styles) in enemies
             }
             RoguePlan.STAGE -> {
                 val target = stages.firstOrNull { it.Position == w.floor } ?: return null
-                val r = record("picture").put("stage", w.floor)
-                // Each next stage is an edit of the one before; from its sentence again when that one is gone.
-                val before = if (w.floor > 1) shots.firstOrNull { it.Stage == w.floor - 1 } else null
-                if (before == null) r.put("prompt", named(LadderPrompts.firstPicturePrompt(target.Picture), game.Subject))
-                else r.put("prompt", named(LadderPrompts.runEditPrompt(target.Picture), game.Subject)).put("from", before.ImagePath)
+                // Each stage is generated fresh with its own framing (an edit of the one before kept the same pose).
+                record("picture").put("stage", w.floor)
+                    .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, round, w.floor), game.Subject))
             }
             RoguePlan.ZONES -> {
                 val shot = shots.firstOrNull { it.Stage == w.stage } ?: return null
@@ -373,7 +371,8 @@ object LadderJobs {
         val round = record.optInt("round")
         when (record.optString("what")) {
             "stages" -> {
-                val parsed = LadderPrompts.parseRunStages(head.optString("text"))
+                val run = RogueRun.fromJson(game.State)
+                val parsed = LadderPrompts.parseRunStages(head.optString("text"), run?.twist ?: 0, round)
                 if (parsed == null) {
                     if (first) return retry()
                     fail("les étages reçus étaient illisibles, nouvel essai dans une minute.")
