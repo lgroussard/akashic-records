@@ -1,0 +1,95 @@
+package com.akashicrecords.ladder
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.akashicrecords.style.LocalSectionStyle
+import com.akashicrecords.style.TextAction
+import com.akashicrecords.style.bodyText
+import com.akashicrecords.style.displayText
+
+// The choices of a run (mockup bonus.png, as a list on the phone): a passive after each room (« Relancer » from palier
+// 2), a skill after each boss.
+
+@Composable
+internal fun RoguePick(run: RogueRun, onPick: (Int) -> Unit) {
+    val s = LocalSectionStyle.current
+    var version by remember { mutableIntStateOf(0) }
+    if (version < 0) return // read: a reroll recomposes the cards
+    val counts = RogueTexts.tagCounts(run.passives)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = s.base.grid * 2, vertical = s.base.grid)) {
+        Text("Salle ${run.room + 1} nettoyée — choisis un bonus", style = s.displayText(22.sp))
+        val tags = (0 until RoguePassives.TAGS).filter { counts[it] > 0 }.joinToString(" · ") { "${RoguePassives.TAG_NAMES[it]} ${counts[it]}" }
+        Text(
+            "Vie ${RogueTexts.amount(run.life)} / ${RogueTexts.amount(run.maxLife)}" + if (tags.isNotEmpty()) " · tes bonus : $tags" else "",
+            style = small(s, s.inkSoft), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+        )
+        for (id in run.offer) {
+            val p = RoguePassives.ALL[id]
+            val owned = run.passives.count { it == id }
+            Column(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(s.card)
+                    .border(1.dp, RogueColors.rarity[p.rarity].copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .clickable { onPick(id) }.padding(14.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RogueChip("${RoguePassives.TAG_NAMES[p.tag]} ${counts[p.tag] + 1}", RogueColors.tags[p.tag])
+                    RogueChip(RoguePassives.RARITY_NAMES[p.rarity], RogueColors.rarity[p.rarity])
+                }
+                Text(p.name, style = s.displayText(19.sp).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 8.dp))
+                Text(p.text, style = s.bodyText(s.inkSoft), modifier = Modifier.padding(top = 4.dp))
+                if (owned > 0) Text("Déjà pris ×$owned : ils s'additionnent.", style = small(s, s.inkMuted, 12.sp), modifier = Modifier.padding(top = 6.dp))
+                else if (!RoguePassives.repeatable(p)) Text("Une seule fois par run.", style = small(s, s.inkMuted, 12.sp), modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+        if (run.rerolls > 0) TextAction("Relancer le choix (${run.rerolls})", onClick = { if (run.reroll()) version++ })
+        Text("Tes bonus durent jusqu'à la fin de la run.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 8.dp))
+        Text("Tes bonus", style = s.bodyText().copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 16.dp))
+        PassivesTab(run)
+    }
+}
+
+@Composable
+internal fun RogueReward(run: RogueRun, onPick: (Int) -> Unit) {
+    val s = LocalSectionStyle.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = s.base.grid * 2, vertical = s.base.grid)) {
+        Text("Boss vaincu — choisis une compétence", style = s.displayText(22.sp))
+        Text(
+            "+${RogueTexts.percent(RogueMath.BOSS_HEAL)} de vie rendus : vie ${RogueTexts.amount(run.life)} / ${RogueTexts.amount(run.maxLife)}. " +
+                "Ensuite, tu peux farmer cet étage sans danger avant de monter.",
+            style = small(s, s.inkSoft), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+        )
+        for (sk in run.offer) {
+            val level = run.skills[sk]
+            Column(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(s.card)
+                    .clickable { onPick(sk) }.padding(14.dp),
+            ) {
+                RogueChip(if (level == 0) "Nouvelle" else "Niveau $level → ${level + 1}", if (level == 0) s.accentInk else RogueColors.greenText)
+                Text(RogueTexts.SKILL_NAMES[sk], style = s.displayText(19.sp).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 8.dp))
+                Text(RogueTexts.skillEffect(sk) + " · " + RogueTexts.skillCooldownText(sk, level + 1), style = s.bodyText(s.inkSoft), modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}

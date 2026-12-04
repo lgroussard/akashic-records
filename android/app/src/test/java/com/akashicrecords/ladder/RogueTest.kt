@@ -1,0 +1,211 @@
+package com.akashicrecords.ladder
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+
+/**
+ * The PC's roguelike smoke checks (src/AkashicRecords.Storage.SmokeTest, block « Roguelike: the run engine ») and a
+ * cross-check against the desktop engine itself: test resource ladder/rogue-pc.txt holds what the PC's
+ * RogueRun / RogueFight / LadderPrompts printed for the same inputs (a throwaway console over src/AkashicRecords.Domain,
+ * 2026-12-04): fresh runs' JSON, SplitMix64 numbers, number and string texts, two whole scripted runs played tick by
+ * tick, a farm caught up while away, weak points cleaned, run stages read. Both devices must give the same text.
+ */
+class RogueTest {
+    private val t0 = LadderTime.fromInstant(Instant.parse("2026-12-04T10:00:00Z"))
+    private val hour = 3600L * LadderTime.TICKS_PER_SECOND
+
+    private val pc: Map<String, String> by lazy {
+        val text = javaClass.classLoader!!.getResourceAsStream("ladder/rogue-pc.txt")!!.readBytes().toString(Charsets.UTF_8)
+        text.split('\n').filter { it.contains('=') }.associate { it.substringBefore('=') to it.substringAfter('=') }
+    }
+
+    // ---------------------------------------------------------------- the PC's smoke checks
+
+    @Test
+    fun a_run_starts_and_reads_back() {
+        val fresh = RogueRun.new(0, 0, 42, emptyList(), t0)
+        assertTrue(fresh.phase == RogueRun.FIGHT && fresh.room == 0 && fresh.left == fresh.fightCount && fresh.gold == RogueMath.START_GOLD &&
+            fresh.skills[RogueMath.SKILL_POWER_STRIKE] == 1)
+        val again = RogueRun.fromJson(fresh.toJson())!!
+        assertEquals(fresh.toJson(), again.toJson())
+        assertEquals(again.next01(), RogueRun.fromJson(fresh.toJson())!!.next01(), 0.0)
+        assertNull("an older game's state is not taken for a run", RogueRun.fromJson(LadderState.new(t0).toJson()))
+    }
+
+    @Test
+    fun a_scripted_player_climbs_and_never_dies_on_a_farm() {
+        var farmDeaths = 0
+        fun play(seed: Long): Pair<Boolean, Int> {
+            val run = RogueRun.new(0, 0, seed, emptyList(), t0)
+            val combat = RogueCombat()
+            val events = ArrayList<FightEvent>()
+            val rng = java.util.Random(seed)
+            var guard = 0
+            while (guard < 400 && !run.over) {
+                guard++
+                if (run.phase == RogueRun.PICK) { run.pickPassive(run.offer[0]); continue }
+                if (run.phase == RogueRun.REWARD) { run.pickSkill(run.offer[0]); continue }
+                if (run.phase == RogueRun.FARM && run.gaugeLevel != 0) { run.leaveFarm(); continue }
+                val fight = RogueFight(run, combat, run.room > 0)
+                if (run.isBoss) run.bossSeen()
+                val before = run.farmKills
+                var t = 0.0
+                while (t < 3600 && !fight.finished) {
+                    events.clear()
+                    fight.tick(0.25, events)
+                    if (run.phase == RogueRun.FARM && (run.farmKills > before + 50 || run.gaugeLevel != 0)) break
+                    fight.click(fight.zoneOn && rng.nextDouble() < 0.5, events)
+                    for (s in intArrayOf(RogueMath.SKILL_POWER_STRIKE, RogueMath.SKILL_FRENZY, RogueMath.SKILL_SHIELD)) fight.useSkill(s, events)
+                    if (run.life < run.maxLife * 0.9) fight.useSkill(RogueMath.SKILL_SECOND_WIND, events)
+                    var bought = false
+                    for (o in listOf(RogueRun.BUY_LIFE, RogueRun.BUY_CLICK) + (RogueMath.alliesOpen(run.floor) - 1 downTo 0)) while (run.buy(o)) bought = true
+                    if (bought) fight.refresh()
+                    if (events.any { it.kind == FightEvent.DIED } && run.phase == RogueRun.FARM) farmDeaths++
+                    t += 0.25
+                }
+                if (run.phase == RogueRun.FARM) run.leaveFarm()
+            }
+            return (run.phase == RogueRun.WON) to run.floor
+        }
+        val games = (1..12L).map { play(it) }
+        assertEquals("nobody dies on a farm", 0, farmDeaths)
+        assertTrue("floors reached: " + games.joinToString(" ") { if (it.first) "W" else it.second.toString() }, games.count { it.second >= 4 } >= 6)
+    }
+
+    @Test
+    fun the_farm_runs_while_away_and_nothing_else() {
+        val farm = RogueRun.new(0, 0, 7, emptyList(), t0)
+        farm.owned[0] = 40; farm.phase = RogueRun.FARM; farm.life = farm.maxLife / 2
+        val kills = farm.catchUp(t0 + 2 * hour)
+        assertTrue(kills > 0 && farm.farmKills == kills && farm.life > farm.maxLife / 2 && farm.asOf == t0 + 2 * hour)
+        val paused = RogueRun.new(0, 0, 7, emptyList(), t0)
+        paused.catchUp(t0 + 5 * hour)
+        assertTrue(paused.left == paused.fightCount && paused.life == paused.maxLife && paused.gold == RogueMath.START_GOLD)
+        val next = RogueRun.new(2, 3, 9, listOf(4, 15, 2), t0)
+        next.phase = RogueRun.WON
+        val after = next.next(t0)
+        assertTrue(after.palier == 3 && after.runIndex == 4 && after.reached.take(3) == listOf(4, 15, 2) && after.floor == 1)
+    }
+
+    // ---------------------------------------------------------------- the same text as the PC
+
+    @Test
+    fun fresh_runs_write_the_pcs_json() {
+        assertEquals(pc["A"], RogueRun.new(0, 0, 42, emptyList(), t0).toJson())
+        val hint = "  les poignées \"é\" <b>&'+`\n\tü😀\\ \u0001 "
+        val b = RogueRun.new(3, 2, java.lang.Long.parseUnsignedLong("DEADBEEFCAFEBABE", 16), listOf(4, 15), t0 + 1234567, hint)
+        assertEquals(pc["B"], b.toJson())
+        // and read the PC's text back to the same text
+        assertEquals(pc["B"], RogueRun.fromJson(pc["B"])!!.toJson())
+        assertEquals("les poignées \"é\" <b>&'+`\n\tü😀\\ \u0001", RogueRun.fromJson(pc["B"])!!.hint)
+    }
+
+    @Test
+    fun random_numbers_and_texts_are_the_pcs() {
+        val seq = RogueRun().apply { rng = 42 }
+        assertEquals(pc["C"], (0 until 8).joinToString(",") { LadderNumbers.roundTrip(seq.next01()) })
+        val seq2 = RogueRun().apply { rng = -1L }
+        assertEquals(pc["C2"], (0 until 4).joinToString(",") { LadderNumbers.roundTrip(seq2.next01()) } + "," + seq2.nextInt(7))
+        val numbers = doubleArrayOf(1e15, 123456789012345680.0, 1e16, 1.2345e16, 1e17, 1e-5, 0.0001, 1.5e-7, 1000.0, 0.1, 2.0 / 3, 1e21, 1234.5)
+        assertEquals(pc["D"], numbers.joinToString("|") { LadderNumbers.roundTrip(it) })
+        assertEquals(pc["E"], LadderPrompts.jsonString("  les poignées \"é\" <b>&'+`\n\tü😀\\ \u0001 "))
+    }
+
+    @Test
+    fun scripted_runs_end_as_on_the_pc() {
+        assertEquals(pc["F"], scripted(2026))
+        assertEquals(pc["F2"], scripted(7))
+    }
+
+    @Test
+    fun a_farm_caught_up_ends_as_on_the_pc() {
+        val farm = RogueRun.new(0, 0, 7, emptyList(), t0)
+        farm.owned[0] = 40; farm.phase = RogueRun.FARM; farm.life = farm.maxLife / 2
+        farm.passives.add(25)
+        val kills = farm.catchUp(t0 + 2 * hour)
+        assertEquals(pc["G"], "$kills " + farm.toJson())
+        assertEquals(pc["G2"], LadderNumbers.roundTrip(farm.gaugeRatio) + " " + farm.gaugeLevel + " " + LadderNumbers.roundTrip(RogueMath.gaugeRatio(5, 30, 4, 500.0, 1200.0, 9000.0, 2)))
+    }
+
+    @Test
+    fun weak_points_and_run_stages_are_read_as_on_the_pc() {
+        val boxes = LadderPrompts.parseBoxes("<think>x</think> Here: [{\"label\":\"eye\",\"bbox_2d\":[600,100,500,180]},{\"label\":\"big\",\"bbox_2d\":[0,0,900,800]},{\"label\":\"dup\",\"bbox_2d\":[540,120,560,160]},{\"label\":\"bad\",\"bbox_2d\":[1,2,3]},]")
+        assertEquals(pc["H"], LadderPrompts.cleanZones(boxes, listOf(LadderPrompts.Box(980.0, 980.0, 1000.0, 1000.0), LadderPrompts.Box(10.0, 500.0, 30.0, 520.0))))
+        assertEquals(pc["H2"], LadderPrompts.cleanZones(emptyList()) + " " + LadderPrompts.cleanZones(listOf(LadderPrompts.Box(100.4, 100.5, 101.0, 102.0))))
+        assertEquals(2, LadderPrompts.zones(pc["H"]!!).size)
+
+        val answer = "```json\n{\"scene\":\"Soft painterly style.\",\"stages\":[" + (1..15).joinToString(",") { i ->
+            "{\"name\":\"Étape $i\",\"picture\":\"Thing $i.\",\"enemies\":[{\"name\":\"Miette $i\",\"look\":\"a crumb \\\"$i\\\".\"}" +
+                (if (i % 2 == 0) ",{\"name\":\"Grain\",\"look\":\"a grain é\"}" else "") + "]}"
+        } + "]}\n```"
+        assertEquals(pc["I2"], LadderPrompts.jsonString(answer))
+        val parsed = LadderPrompts.parseRunStages(answer)
+        assertNotNull(parsed)
+        assertEquals(pc["I"], parsed!![0].picture + "|" + parsed[0].enemies + "|" + parsed[1].enemies)
+        assertEquals("Rôdeur", LadderPrompts.enemies(parsed[0].enemies)[1].first)
+        assertEquals(pc["J"], LadderPrompts.jsonString(LadderPrompts.runStagesQuestion("un \"gâteau\"\nqui grandit", 5)))
+        assertEquals(pc["J2"], LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion("les yeux")) + LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion(" ")))
+    }
+
+    @Test
+    fun the_plan_makes_pictures_before_play_reaches_them() {
+        val run = RogueRun.new(0, 0, 3, emptyList(), t0)
+        assertEquals(RoguePlan.Work(RoguePlan.ENEMY, 1, 0), RoguePlan.next(run, emptyList(), true))
+        val e0 = LadderPrompts.enemyStage(1, 0)
+        val e1 = LadderPrompts.enemyStage(1, 1)
+        assertEquals(RoguePlan.Work(RoguePlan.ZONES, 1, 0, e0), RoguePlan.next(run, listOf(RoguePlan.Shot(e0, false)), true))
+        val floor1 = listOf(RoguePlan.Shot(e0, true), RoguePlan.Shot(e1, true), RoguePlan.Shot(1, true))
+        assertEquals(RoguePlan.Work(RoguePlan.ICON), RoguePlan.next(run, floor1, true))
+        assertEquals(RoguePlan.Work(RoguePlan.ENEMY, 2, 0), RoguePlan.next(run, floor1, false))
+        assertTrue(!RoguePlan.fightReady(run, floor1, 4) && RoguePlan.fightReady(run, floor1, 5) && !RoguePlan.fightReady(run, emptyList(), 5))
+        assertEquals(1, RoguePlan.tiersWanted(run))
+    }
+
+    // The PC console's Scripted(seed): a fixed player (no randomness of its own) through whole fights.
+    private fun scripted(seed: Long): String {
+        val run = RogueRun.new(0, 0, seed, emptyList(), t0)
+        val combat = RogueCombat()
+        val events = ArrayList<FightEvent>()
+        val log = StringBuilder()
+        var step = 0
+        var guard = 0
+        while (guard < 300 && !run.over) {
+            val g = guard++
+            if (run.phase == RogueRun.PICK) {
+                if (run.rerolls > 0 && run.floor % 2 == 0) run.reroll()
+                run.pickPassive(run.offer[g % run.offer.size])
+                continue
+            }
+            if (run.phase == RogueRun.REWARD) { run.pickSkill(run.offer[run.offer.size - 1]); continue }
+            if (run.phase == RogueRun.FARM && run.gaugeLevel != 0) { run.leaveFarm(); continue }
+            val fight = RogueFight(run, combat, run.room > 0)
+            if (run.isBoss) run.bossSeen()
+            val before = run.farmKills
+            var n = 0
+            var k = 0
+            while (k < 7200 && !fight.finished) {
+                k++
+                events.clear()
+                fight.tick(0.25, events)
+                if (run.phase == RogueRun.FARM && (run.farmKills > before + 20 || run.gaugeLevel != 0)) break
+                step++
+                if (step % 2 == 0 || step % 5 == 0) fight.click(fight.zoneOn && step % 3 != 0, events)
+                for (s in intArrayOf(RogueMath.SKILL_POWER_STRIKE, RogueMath.SKILL_FRENZY, RogueMath.SKILL_SHIELD)) fight.useSkill(s, events)
+                if (run.life < run.maxLife * 0.9) fight.useSkill(RogueMath.SKILL_SECOND_WIND, events)
+                var bought = false
+                for (o in listOf(RogueRun.BUY_LIFE, RogueRun.BUY_CLICK, RogueRun.BUY_CRIT) + (RogueMath.alliesOpen(run.floor) - 1 downTo 0))
+                    if (run.buy(o)) bought = true
+                if (bought) fight.refresh()
+                for (e in events) n += e.kind + 1
+            }
+            if (run.phase == RogueRun.FARM) run.leaveFarm()
+            log.append(run.floor).append('.').append(run.room).append('.').append(run.phase).append(':').append(n).append(':')
+                .append(LadderNumbers.roundTrip(run.gold)).append(':').append(LadderNumbers.roundTrip(run.life)).append(' ')
+        }
+        return log.toString().trimEnd() + " || " + run.toJson()
+    }
+}

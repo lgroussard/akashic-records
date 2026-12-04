@@ -1,6 +1,7 @@
 package com.akashicrecords.ladder
 
 import org.json.JSONObject
+import kotlin.math.abs
 
 /**
  * What the Ladder asks the AI and how its answers are read, pure (no I/O): the desktop's
@@ -99,6 +100,212 @@ object LadderPrompts {
         }
         if (tools.size < LadderMath.TIER_SIZE) return null
         return tools to short(text(root, "currency"), 30)
+    }
+
+    // ================================================================ the roguelike (docs/ladder-rogue/RULES.md)
+    //   run stages : ask(runStagesQuestion(subject, twist), RUN_ANSWER_LENGTH) → parseRunStages → LadderStage rows (Round = run)
+    //   enemy      : generate(enemyPrompt(look), ENEMY_SIDE²) → LadderShot(round, enemyStage(floor, e))
+    //   picture    : stage 1 generated, stage k an edit of k-1 (runEditPrompt) → LadderShot(round, k)
+    //   weak points: see(picture, weakSpotQuestion(hint)) → parseBoxes → cleanZones → LadderShot.Zones
+
+    const val RUN_ANSWER_LENGTH = 4000
+    const val ENEMY_SIDE = 512
+
+    /** A run's twist: (French name shown, English words for the AI). Rolled per run, so runs differ. */
+    val TWISTS: Array<Pair<String, String>> = arrayOf(
+        "Hiver" to "in deep winter, with snow, frost and icicles",
+        "Automne" to "in autumn, with falling leaves and warm orange light",
+        "Printemps" to "in spring, with blossoms, flowers and fresh green",
+        "Été brûlant" to "in a scorching summer, with blazing sun and heat haze",
+        "Nuit étoilée" to "at night under a starry sky, lit by lanterns",
+        "Vapeur et laiton" to "in a steampunk world of brass, gears and steam",
+        "Antiquité" to "in Greco-Roman antiquity, with marble, columns and laurels",
+        "Moyen Âge" to "in the Middle Ages, with stone castles, banners and torches",
+        "Futur lointain" to "in a far future, with sleek metal, neon and holograms",
+        "Sous la mer" to "under the sea, with corals, bubbles and blue light",
+        "Dans les nuages" to "high in the clouds, on floating islands",
+        "Jungle" to "in a lush jungle, with giant leaves, vines and mist",
+        "Désert" to "in a desert, with dunes, oases and golden light",
+        "Japon d'Edo" to "in Edo-period Japan, with paper lanterns, wood and cherry trees",
+        "Années folles" to "in the 1920s, art deco, gold and black lacquer",
+        "Cristal" to "in a world of crystal and gemstones, glittering and translucent",
+    )
+
+    fun runStagesQuestion(subject: String, twist: Int): String {
+        val t = TWISTS[twist.coerceIn(0, TWISTS.size - 1)]
+        return "You design the 15 floors of one run of a roguelike game. The player described its subject (in French): \"" + clean(subject) + "\".\n" +
+            "This run's twist: everything happens " + t.second + ". Every stage and enemy follows this twist.\n" +
+            "Write the 15 stages of this same subject, from the humblest, smallest and simplest (stage 1) to the most grand and legendary (stage 15). " +
+            "Each stage must clearly outdo the one before it. It is always the same one subject transforming itself, never a second subject.\n" +
+            "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
+            "describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and " +
+            "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details; " +
+            "\"enemies\": the two enemies met on this floor, each {\"name\": a short French name (1 to 4 words), \"look\": one English sentence " +
+            "describing it as a single small creature or animated object of this subject's world and twist, menacing but fun}.\n" +
+            "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n" +
+            "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\",\"enemies\":[{\"name\":\"...\",\"look\":\"...\"},{\"name\":\"...\",\"look\":\"...\"}]}]}"
+    }
+
+    /** One stage of a run: name, picture (with its setting), enemies as JSON [{"name","look"}x2]. */
+    data class RunStage(val name: String, val picture: String, val enemies: String)
+
+    /** The 15 stages of a run; the shared scene goes into stage 1's picture and every enemy's look. Null when
+     *  unreadable or short. */
+    fun parseRunStages(answer: String): List<RunStage>? {
+        val root = json(answer) ?: return null
+        val scene = short(text(root, "scene"), 300)
+        val list = root.opt("stages") as? org.json.JSONArray ?: return null
+        val stages = mutableListOf<RunStage>()
+        for (i in 0 until list.length()) {
+            val e = list.opt(i) as? JSONObject ?: continue
+            val name = text(e, "name")
+            val picture = text(e, "picture")
+            if (name.isEmpty() || picture.isEmpty()) continue
+            val enemies = mutableListOf<Pair<String, String>>()
+            val en = e.opt("enemies") as? org.json.JSONArray
+            if (en != null) for (j in 0 until en.length()) {
+                val x = en.opt(j) as? JSONObject ?: continue
+                val n = text(x, "name")
+                val l = text(x, "look")
+                if (n.isNotEmpty() && l.isNotEmpty()) enemies.add(short(n, 40) to short(l, 300))
+                if (enemies.size == 2) break
+            }
+            while (enemies.size < 2) enemies.add((if (enemies.isEmpty()) "Gardien" else "Rôdeur") to "a small menacing creature made of " + short(name, 40))
+            val json = "[" + enemies.joinToString(",") { x ->
+                "{\"name\":" + jsonString(x.first) + ",\"look\":" + jsonString(if (scene.isNotEmpty()) x.second.trimEnd('.') + ". " + scene else x.second) + "}"
+            } + "]"
+            stages.add(RunStage(short(name, 60), short(picture, 500), json))
+            if (stages.size == LadderMath.STAGES) break
+        }
+        if (stages.size < LadderMath.STAGES) return null
+        if (scene.isNotEmpty()) stages[0] = stages[0].copy(picture = stages[0].picture.trimEnd('.') + ". " + scene)
+        return stages
+    }
+
+    /** The enemies (name, look) of a stage row's Enemies JSON (two at least; placeholders when unreadable). */
+    fun enemies(json: String): List<Pair<String, String>> {
+        val list = mutableListOf<Pair<String, String>>()
+        try {
+            val a = org.json.JSONArray(if (json.isBlank()) "[]" else json)
+            for (i in 0 until a.length()) { val e = a.opt(i) as? JSONObject ?: continue; list.add(text(e, "name") to text(e, "look")) }
+        } catch (e: org.json.JSONException) {
+        }
+        while (list.size < 2) list.add("Ennemi" to "a small menacing creature")
+        return list
+    }
+
+    /** LadderShot.Stage of enemy [e] (0, 1) of [floor]: kept apart from the stage pictures (1..15). */
+    fun enemyStage(floor: Int, e: Int): Int = 100 + floor * 2 + e
+    fun isEnemyStage(stage: Int): Boolean = stage > 100
+
+    fun enemyPrompt(look: String): String =
+        "An enemy for a game: " + look.trimEnd('.') + ". One single figure, centered, full body, facing the viewer, " +
+            "on a simple softly blurred background, detailed digital illustration, no text, no letters."
+
+    fun runEditPrompt(nextPicture: String): String =
+        "Transform the subject and its surroundings into this: " + nextPicture.trimEnd('.') + ". It is the same subject, grown into its next stage, " +
+            "and the setting changes to fit it. Keep exactly the same art style and lighting. Do not add any other main subject."
+
+    fun weakSpotQuestion(hint: String?): String =
+        "This picture is an enemy in a clicker game. Find 2 to 4 weak points of the main subject, where the player clicks for a critical hit: " +
+            "small, distinct parts of the subject itself, never the background. " +
+            (if (hint.isNullOrBlank()) "" else "The player chose what the weak points are (in French): \"" + clean(hint) + "\". Find exactly those. ") +
+            "Answer with JSON only: [{\"label\":\"short English name\",\"bbox_2d\":[x1,y1,x2,y2]}], coordinates from 0 to 1000 relative to the picture's width and height."
+
+    /** A box (or zone) in 0..1000 of the picture's width and height. */
+    data class Box(val x1: Double, val y1: Double, val x2: Double, val y2: Double)
+
+    /** The boxes (0..1000) of a weak points answer, whatever text is around its JSON array. */
+    fun parseBoxes(input: String): List<Box> {
+        val list = mutableListOf<Box>()
+        if (input.isBlank()) return list
+        var answer = input
+        val think = answer.lastIndexOf("</think>")
+        if (think >= 0) answer = answer.substring(think + 8)
+        val start = answer.indexOf('[')
+        val end = answer.lastIndexOf(']')
+        if (start < 0 || end <= start) return list
+        try {
+            val a = org.json.JSONArray(answer.substring(start, end + 1))
+            for (i in 0 until a.length()) {
+                val e = a.opt(i) as? JSONObject ?: continue
+                val b = e.opt("bbox_2d") as? org.json.JSONArray ?: continue
+                if (b.length() != 4) continue
+                val v = DoubleArray(4) { (b.opt(it) as? Number)?.toDouble() ?: Double.NaN }
+                if (v.any { it.isNaN() }) continue
+                list.add(Box(minOf(v[0], v[2]), minOf(v[1], v[3]), maxOf(v[0], v[2]), maxOf(v[1], v[3])))
+            }
+        } catch (e: org.json.JSONException) {
+        }
+        return list
+    }
+
+    const val ZONE_MAX_SIDE = 200.0
+    const val ZONE_MIN_SIDE = 70.0
+    const val ZONES_MAX = 4
+
+    /**
+     * The pink zones kept from the boxes ([first] = asked with the player's hint, then [more] = the AI's own pick, used
+     * only while fewer than 2): clamped, big ones shrunk to ZONE_MAX_SIDE around their centre, tiny ones grown to
+     * ZONE_MIN_SIDE, repeats dropped, 4 at most; none at all = the middle of the picture. JSON for LadderShot.Zones.
+     */
+    fun cleanZones(first: List<Box>, more: List<Box>? = null): String {
+        val kept = mutableListOf<Box>()
+        fun take(boxes: List<Box>, onlyToTwo: Boolean) {
+            for (b in boxes) {
+                if (kept.size >= ZONES_MAX || (onlyToTwo && kept.size >= 2)) return
+                var cx = (b.x1 + b.x2) / 2
+                var cy = (b.y1 + b.y2) / 2
+                val w = (b.x2 - b.x1).coerceIn(ZONE_MIN_SIDE, ZONE_MAX_SIDE)
+                val h = (b.y2 - b.y1).coerceIn(ZONE_MIN_SIDE, ZONE_MAX_SIDE)
+                cx = cx.coerceIn(w / 2, 1000 - w / 2)
+                cy = cy.coerceIn(h / 2, 1000 - h / 2)
+                val z = Box(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+                if (kept.any { k -> abs((k.x1 + k.x2) / 2 - cx) < 40 && abs((k.y1 + k.y2) / 2 - cy) < 40 }) continue
+                kept.add(z)
+            }
+        }
+        take(first, false)
+        if (more != null) take(more, true)
+        if (kept.isEmpty()) kept.add(Box(400.0, 400.0, 600.0, 600.0))
+        return "[" + kept.joinToString(",") { k ->
+            "[" + listOf(k.x1, k.y1, k.x2, k.y2).joinToString(",") { LadderNumbers.roundTrip(Math.rint(it)) } + "]"
+        } + "]"
+    }
+
+    /** The zones of a LadderShot.Zones value (0..1000); empty when none or unreadable. */
+    fun zones(json: String): List<Box> {
+        val list = mutableListOf<Box>()
+        try {
+            val a = org.json.JSONArray(if (json.isBlank()) "[]" else json)
+            for (i in 0 until a.length()) {
+                val z = a.opt(i) as? org.json.JSONArray ?: continue
+                if (z.length() != 4) continue
+                val v = DoubleArray(4) { (z.opt(it) as? Number)?.toDouble() ?: 0.0 }
+                list.add(Box(v[0], v[1], v[2], v[3]))
+            }
+        } catch (e: org.json.JSONException) {
+        }
+        return list
+    }
+
+    /** A string as the PC's System.Text.Json writes it (default encoder: everything outside printable ASCII and the
+     *  HTML-sensitive characters as \uXXXX), so both devices write the same text. */
+    fun jsonString(s: String): String {
+        val b = StringBuilder(s.length + 2).append('"')
+        for (c in s) {
+            when (c) {
+                '\b' -> b.append("\\b")
+                '\t' -> b.append("\\t")
+                '\n' -> b.append("\\n")
+                '\u000C' -> b.append("\\f")
+                '\r' -> b.append("\\r")
+                '\\' -> b.append("\\\\")
+                else -> if (c.code in 0x20..0x7E && c !in "\"&'+<>`") b.append(c)
+                else b.append("\\u").append(String.format(java.util.Locale.ROOT, "%04X", c.code))
+            }
+        }
+        return b.append('"').toString()
     }
 
     // The JSON object in an answer: fences and any text around it ignored; null when none parses.

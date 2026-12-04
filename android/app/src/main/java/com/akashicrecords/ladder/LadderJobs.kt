@@ -20,9 +20,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -32,20 +32,23 @@ import java.security.GeneralSecurityException
 import java.security.SecureRandom
 
 /**
- * What the current Ladder game needs, made by the PC for this phone (profile slot only): the phone has no image
- * engine, so each piece is a "blind" job of the compute box ([ComputeBox]), as the slot's AI edits are. Same order of
- * work as the PC's LadderWorker, one piece at a time: the 15 stages, a missing tool tier ("ask" jobs, read with
- * [LadderPrompts], one retry), the round's first picture ("generate"), the tools' icons ("generate", kept at 192 px),
- * then the next pictures up to two stages ahead ("edit" of the previous picture, engine "qwen", keep_colors).
+ * What the current run needs, made by the PC for this phone (profile slot only): the phone has no image engine, so
+ * each piece is a "blind" job of the compute box ([ComputeBox]), as the slot's AI edits are. The same plan as the PC's
+ * LadderWorker, one piece at a time: the run's 15 stages ("ask", [LadderPrompts.runStagesQuestion], one retry), a
+ * missing ally tier ("ask", [RoguePlan.tiersWanted]), then what [RoguePlan.next] says: an enemy picture ("generate",
+ * [LadderPrompts.ENEMY_SIDE]), a stage picture (stage 1 "generate", then an "edit" of the previous one with
+ * [LadderPrompts.runEditPrompt], or "generate" when the previous is gone), weak points ("see" with the stored picture,
+ * [LadderPrompts.weakSpotQuestion] → parseBoxes → cleanZones; the hint first, the AI's own pick while fewer than 2),
+ * an ally's icon ("generate", kept at 192 px). An older game (its state not a run) gets nothing more.
  *
  * The one-time key of a job waits in the slot's own store, sealed like the slot's other requests (records below), so
  * only this slot can open its result; the result is filed in the slot (rows + slot files) and both are removed.
  * Pieces the PC (opened on the profile) or another device already made are skipped: before a job is sent the slot
- * syncs once, a job whose piece has arrived meanwhile is withdrawn, and a result that comes too late is dropped (the
- * rows' unique places keep one).
+ * syncs once, a job whose piece has arrived meanwhile is withdrawn, and a result that comes too late is dropped.
  * ```
  * record  name  = keyed("ladder\n" + id), label "ladder/" + id, bytes = UTF-8 of seal(UTF-8 JSON, aad = "ladder\n" + name)
- *         JSON  = {"id","game","game_at","what": "stages"|"tools"|"picture"|"icon","round","stage","tier","tool_id","tool",
+ *         JSON  = {"id","game","game_at","what": "stages"|"tools"|"enemy"|"picture"|"zones"|"icon","round","stage",
+ *                  "tier","tool_id","tool","name","shot_id","from","hint","step","first","max_length","prompt",
  *                  "try","added_at","box_name","box_key"}
  * ```
  */
@@ -53,6 +56,7 @@ object LadderJobs {
     const val LABEL_PREFIX = "ladder/"
     private const val PAUSE_AFTER_ERROR_MS = 60_000L
     private const val JPEG_QUALITY = 92 // as the PC's ImageEditing.JpegQuality
+    private const val SEE_LENGTH = 400
 
     /** What is being made now ("" when nothing), and the last failure (null after a success), in plain French. */
     data class Status(val text: String = "", val error: String? = null)
@@ -168,7 +172,8 @@ object LadderJobs {
                 box.delete(resultName)
                 client.delete(o.name)
             }
-            // An answer that could not be read: asked a second time, worded a little differently (as on the PC).
+            // An answer that could not be read (asked a second time, worded a little differently, as on the PC), or the
+            // weak points' second question (the AI's own pick while the hint gave fewer than 2).
             if (again != null) {
                 send(context, client, box, again) ?: return
                 waiting = again
@@ -193,65 +198,97 @@ object LadderJobs {
         java.time.LocalDateTime.parse(record.optString("added_at").take(19)).isBefore(java.time.LocalDateTime.now().minusDays(1))
     }.getOrDefault(false)
 
-    /** True when the piece [record] asks for is already there (made here, by the PC, or by another device). */
-    private suspend fun done(context: Context, game: LadderGame, record: JSONObject): Boolean = when (record.optString("what")) {
-        "stages" -> LadderStore.stages(context, game.Id).size >= LadderMath.STAGES
-        "tools" -> LadderStore.tools(context, game.Id).any { it.Tier == record.optInt("tier") }
-        "picture" -> LadderStore.shots(context, game.Id, record.optInt("round")).any { it.Stage == record.optInt("stage") }
-        "icon" -> LadderStore.tools(context, game.Id).firstOrNull { it.Id == record.optInt("tool_id") }?.IconPath?.isNotEmpty() ?: true
-        else -> true
+    /** True when the piece [record] asks for is already there (made here, by the PC, or by another device), or belongs
+     *  to a run that is over. */
+    private suspend fun done(context: Context, game: LadderGame, record: JSONObject): Boolean {
+        val what = record.optString("what")
+        if (what != "tools" && what != "icon") {
+            val run = RogueRun.fromJson(LadderStore.game(context, game.Id)?.State) ?: return true
+            if (record.optInt("round") != run.runIndex) return true
+        }
+        val round = record.optInt("round")
+        val stage = record.optInt("stage")
+        return when (what) {
+            "stages" -> LadderStore.stages(context, game.Id, round).size >= LadderMath.STAGES
+            "tools" -> LadderStore.tools(context, game.Id).any { it.Tier == record.optInt("tier") }
+            "picture", "enemy" -> LadderStore.shots(context, game.Id, round).any { it.Stage == stage }
+            "zones" -> LadderStore.shots(context, game.Id, round).firstOrNull { it.Stage == stage && it.Id == record.optInt("shot_id") }?.Zones?.isNotEmpty() ?: true
+            "icon" -> LadderStore.tools(context, game.Id).firstOrNull { it.Id == record.optInt("tool_id") }?.IconPath?.isNotEmpty() ?: true
+            else -> true
+        }
     }
 
+    // As the PC's LadderWorker says it.
     private fun describe(record: JSONObject): String = when (record.optString("what")) {
-        "stages" -> "Écriture des 15 étapes"
-        "tools" -> if (record.optInt("tier") == 0) "Écriture des premiers outils" else "Écriture d'une nouvelle série d'outils"
-        "picture" -> "Image ${record.optInt("stage")}"
+        "stages" -> "Écriture des 15 étages de la run"
+        "tools" -> if (record.optInt("tier") == 0) "Écriture des premiers alliés" else "Écriture d'une nouvelle série d'alliés"
+        "picture" -> "Image de l'étage ${record.optInt("stage")}"
+        "enemy" -> "Ennemi « ${record.optString("name")} »"
+        "zones" -> "Recherche des points faibles"
         "icon" -> "Icône « ${record.optString("tool")} »"
         else -> "Préparation"
     }
 
+    private fun newId(): String = ByteArray(16).also { random.nextBytes(it) }.let { ProfileSlotKey.hex(it, it.size) }
+
     /** The next piece of work for [game], as a record (no box name yet), or null when nothing is needed now. */
     private suspend fun work(context: Context, game: LadderGame): JSONObject? {
-        val state = LadderState.fromJson(game.State, LadderTime.now())
+        val run = RogueRun.fromJson(game.State) ?: return null // an older game: nothing more to make
+        val round = run.runIndex
         fun record(what: String) = JSONObject()
-            .put("id", ByteArray(16).also { random.nextBytes(it) }.let { ProfileSlotKey.hex(it, it.size) })
-            .put("game", game.Id).put("game_at", game.CreatedAt).put("what", what).put("try", 0).put("added_at", nowIso())
+            .put("id", newId()).put("game", game.Id).put("game_at", game.CreatedAt).put("what", what).put("round", round)
+            .put("try", 0).put("added_at", nowIso())
 
-        val stages = LadderStore.stages(context, game.Id)
-        if (stages.size < LadderMath.STAGES) return record("stages").put("prompt", LadderPrompts.stagesQuestion(game.Subject))
+        val stages = LadderStore.stages(context, game.Id, round)
+        if (stages.size < LadderMath.STAGES)
+            return record("stages").put("prompt", LadderPrompts.runStagesQuestion(game.Subject, run.twist)).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
 
         val tools = LadderStore.tools(context, game.Id)
         val tiers = LadderStore.toolCount(tools) / LadderMath.TIER_SIZE
-        if (tiers < LadderMath.tiersWanted(state)) {
+        if (tiers < RoguePlan.tiersWanted(run)) {
             val earlier = tools.sortedBy { it.index }.map { it.Name }
-            return record("tools").put("tier", tiers)
+            return record("tools").put("tier", tiers).put("max_length", LadderPrompts.ANSWER_LENGTH)
                 .put("prompt", LadderPrompts.toolsQuestion(game.ToolTheme, tiers, earlier, game.Currency.isEmpty()))
         }
 
-        val shots = LadderStore.shots(context, game.Id, state.round)
-        val ready = shots.map { it.Stage }.toSet()
-        val next = LadderMath.nextPictureToMake(state, ready)
-        // The profile's styles named in the subject go with every picture, those named in the tool theme with every
-        // icon (as on the PC, LadderWorker.Named): their names are added to the sentence when the AI's text dropped them.
+        // The profile's styles named in the subject go with every picture and enemy, those named in the tool theme with
+        // every icon (as on the PC, LadderWorker.Named): their names are added to the sentence when the AI's text dropped them.
         val styles = runCatching { com.akashicrecords.data.AkashicDatabase.get(context.applicationContext).styleDao().getAll() }.getOrDefault(emptyList())
         fun named(prompt: String, source: String): String {
             val missing = com.akashicrecords.data.matchingStyles(source, styles)
                 .filter { com.akashicrecords.data.matchingStyles(prompt, listOf(it)).isEmpty() }.map { it.Name.trim() }
             return if (missing.isEmpty()) prompt else prompt.trimEnd().trimEnd('.') + ". " + missing.joinToString(", ") + "."
         }
-        fun picture(stage: Int): JSONObject? {
-            val target = stages.firstOrNull { it.Position == stage } ?: return null
-            val r = record("picture").put("round", state.round).put("stage", stage)
-            return if (stage == 1) r.put("prompt", named(LadderPrompts.firstPicturePrompt(target.Picture), game.Subject))
-            else r.put("prompt", named(LadderPrompts.editPrompt(target.Picture), game.Subject)).put("from", shots.first { it.Stage == stage - 1 }.ImagePath)
+
+        val shots = LadderStore.shots(context, game.Id, round)
+        val w = RoguePlan.next(run, shots.map { RoguePlan.Shot(it.Stage, it.Zones.isNotEmpty()) }, tools.any { it.IconPath.isEmpty() })
+        return when (w.kind) {
+            RoguePlan.ENEMY -> {
+                val target = stages.firstOrNull { it.Position == w.floor } ?: return null
+                val (name, look) = LadderPrompts.enemies(target.Enemies)[w.index]
+                record("enemy").put("stage", LadderPrompts.enemyStage(w.floor, w.index)).put("name", name)
+                    .put("prompt", named(LadderPrompts.enemyPrompt(look), game.Subject))
+            }
+            RoguePlan.STAGE -> {
+                val target = stages.firstOrNull { it.Position == w.floor } ?: return null
+                val r = record("picture").put("stage", w.floor)
+                // Each next stage is an edit of the one before; from its sentence again when that one is gone.
+                val before = if (w.floor > 1) shots.firstOrNull { it.Stage == w.floor - 1 } else null
+                if (before == null) r.put("prompt", named(LadderPrompts.firstPicturePrompt(target.Picture), game.Subject))
+                else r.put("prompt", named(LadderPrompts.runEditPrompt(target.Picture), game.Subject)).put("from", before.ImagePath)
+            }
+            RoguePlan.ZONES -> {
+                val shot = shots.firstOrNull { it.Stage == w.stage } ?: return null
+                record("zones").put("stage", w.stage).put("shot_id", shot.Id).put("from", shot.ImagePath).put("hint", run.hint).put("step", 0)
+                    .put("prompt", LadderPrompts.weakSpotQuestion(run.hint))
+            }
+            RoguePlan.ICON -> {
+                val bare = tools.firstOrNull { it.IconPath.isEmpty() } ?: return null
+                record("icon").put("tool_id", bare.Id).put("tool", bare.Name)
+                    .put("prompt", named(LadderPrompts.iconPrompt(bare.Name, bare.Icon), game.ToolTheme))
+            }
+            else -> null
         }
-        // The round's first picture comes first; then the icons (never held back by the pictures); then the others.
-        if (next == 1) return picture(1)
-        tools.firstOrNull { it.IconPath.isEmpty() }?.let { bare ->
-            return record("icon").put("tool_id", bare.Id).put("tool", bare.Name)
-                .put("prompt", named(LadderPrompts.iconPrompt(bare.Name, bare.Icon), game.ToolTheme))
-        }
-        return if (next > 0) picture(next) else null
     }
 
     /**
@@ -265,9 +302,10 @@ object LadderJobs {
             return null
         }
         val what = record.getString("what")
-        // Pictures and icons: the styles the sentence calls go with it (their box copies), the sentence rewritten.
+        val update = "Le PC ne prépare pas encore ce jeu : mets Akashic à jour sur le PC."
+        // Pictures, enemies and icons: the styles the sentence calls go with it (their box copies), the sentence rewritten.
         var styles = JSONArray()
-        if (what == "icon" || what == "picture") {
+        if (what == "icon" || what == "picture" || what == "enemy") {
             val (prompt, given) = SlotJobs.boxStyles(context, client, record.getString("prompt")) ?: run {
                 say("", "Les styles du profil ne sont pas encore prêts pour le PC : ouvre le profil sur le PC, ils s'y préparent.")
                 return null
@@ -276,28 +314,34 @@ object LadderJobs {
             record.put("prompt", prompt)
             styles = given
         }
-        val request = JSONObject()
+        fun generate(side: Int): JSONObject? {
+            if (!offer.generate) { say("", update); return null }
+            return JSONObject().put("kind", "generate").put("prompt", record.getString("prompt"))
+                .put("width", side).put("height", side).put("tries", 1).put("styles", styles)
+        }
+        // A stored picture, decrypted in memory only.
+        fun stored(): ByteArray? {
+            val file = MediaFiles.resolve(context, record.getString("from")) ?: run { fail("l'image manque."); return null }
+            return try { DataFiles.readBytes(file) } catch (e: java.io.IOException) { say("", "L'image n'est pas lisible pour l'instant (serveur injoignable ?)."); null }
+        }
         var data = ByteArray(0)
-        when (what) {
+        val request: JSONObject = when (what) {
             "stages", "tools" -> {
-                if (!offer.ask) { say("", "Le PC ne prépare pas encore ce jeu : mets Akashic à jour sur le PC."); return null }
-                request.put("kind", "ask").put("prompt", record.getString("prompt")).put("max_length", LadderPrompts.ANSWER_LENGTH)
+                if (!offer.ask) { say("", update); return null }
+                JSONObject().put("kind", "ask").put("prompt", record.getString("prompt")).put("max_length", record.optInt("max_length", LadderPrompts.ANSWER_LENGTH))
             }
-            "icon" -> {
-                if (!offer.generate) { say("", "Le PC ne prépare pas encore ce jeu : mets Akashic à jour sur le PC."); return null }
-                request.put("kind", "generate").put("prompt", record.getString("prompt"))
-                    .put("width", LadderPrompts.ICON_SIDE).put("height", LadderPrompts.ICON_SIDE).put("tries", 1).put("styles", styles)
-            }
-            "picture" -> if (record.optInt("stage") == 1) {
-                if (!offer.generate) { say("", "Le PC ne prépare pas encore ce jeu : mets Akashic à jour sur le PC."); return null }
-                request.put("kind", "generate").put("prompt", record.getString("prompt"))
-                    .put("width", LadderPrompts.PICTURE_SIDE).put("height", LadderPrompts.PICTURE_SIDE).put("tries", 1).put("styles", styles)
-            } else {
-                // The previous picture, decrypted in memory only.
-                val file = MediaFiles.resolve(context, record.getString("from")) ?: run { fail("l'image précédente manque."); return null }
-                data = try { DataFiles.readBytes(file) } catch (e: java.io.IOException) { say("", "L'image précédente n'est pas lisible pour l'instant (serveur injoignable ?)."); return null }
-                request.put("kind", "edit").put("prompt", record.getString("prompt")).put("mask_text", JSONObject.NULL).put("erase", false)
+            "icon" -> generate(LadderPrompts.ICON_SIDE) ?: return null
+            "enemy" -> generate(LadderPrompts.ENEMY_SIDE) ?: return null
+            "picture" -> if (!record.has("from")) generate(LadderPrompts.PICTURE_SIDE) ?: return null else {
+                if (!offer.generate) { say("", update); return null }
+                data = stored() ?: return null
+                JSONObject().put("kind", "edit").put("prompt", record.getString("prompt")).put("mask_text", JSONObject.NULL).put("erase", false)
                     .put("engine", "qwen").put("mask", JSONObject.NULL).put("hide", JSONObject.NULL).put("keep_colors", true).put("styles", styles)
+            }
+            "zones" -> {
+                if (!offer.see) { say("", "Le PC ne trouve pas encore les points faibles : mets Akashic à jour sur le PC."); return null }
+                data = stored() ?: return null
+                JSONObject().put("kind", "see").put("prompt", record.getString("prompt")).put("max_length", SEE_LENGTH)
             }
             else -> return null
         }
@@ -306,7 +350,7 @@ object LadderJobs {
         val boxName = ComputeBox.newJobName()
         val (bytes, key) = try { ComputeBox.sealJob(offer.publicKey, boxName, plain) } finally { plain.fill(0) }
         val id = record.getString("id")
-        record.remove("from")
+        if (what == "picture") record.remove("from") // "zones" keeps it: a second question may follow
         record.put("box_name", boxName).put("box_key", Base64Text.encode(key))
         key.fill(0)
         client.put(nameOf(client.keys, id), seal(client.keys, record), LABEL_PREFIX + id)
@@ -317,41 +361,54 @@ object LadderJobs {
 
     /**
      * Files a result for [record] in the slot. Returns a new record to send when an answer could not be read the first
-     * time (asked again), else null.
+     * time (asked again) or when the weak points need their second question, else null.
      */
     private suspend fun file(context: Context, game: LadderGame, record: JSONObject, head: JSONObject, data: ByteArray): JSONObject? {
         val first = record.optInt("try") == 0
-        fun retry(): JSONObject = JSONObject(record.toString()).apply {
+        fun copy(): JSONObject = JSONObject(record.toString()).apply {
             remove("box_name"); remove("box_key")
-            put("id", ByteArray(16).also { random.nextBytes(it) }.let { ProfileSlotKey.hex(it, it.size) })
-            put("try", 1).put("prompt", record.getString("prompt") + LadderPrompts.RETRY_SUFFIX).put("added_at", nowIso())
+            put("id", newId()).put("added_at", nowIso())
         }
+        fun retry(): JSONObject = copy().put("try", 1).put("prompt", record.getString("prompt") + LadderPrompts.RETRY_SUFFIX)
+        val round = record.optInt("round")
         when (record.optString("what")) {
             "stages" -> {
-                val parsed = LadderPrompts.parseStages(head.optString("text"))
+                val parsed = LadderPrompts.parseRunStages(head.optString("text"))
                 if (parsed == null) {
                     if (first) return retry()
-                    fail("les étapes reçues étaient illisibles, nouvel essai dans une minute.")
+                    fail("les étages reçus étaient illisibles, nouvel essai dans une minute.")
                     return null
                 }
-                LadderStore.addStages(context, game.Id, parsed)
+                LadderStore.addRunStages(context, game.Id, round, parsed)
             }
             "tools" -> {
                 val parsed = LadderPrompts.parseTools(head.optString("text"))
                 if (parsed == null) {
                     if (first) return retry()
-                    fail("les outils reçus étaient illisibles, nouvel essai dans une minute.")
+                    fail("les alliés reçus étaient illisibles, nouvel essai dans une minute.")
                     return null
                 }
                 LadderStore.addTier(context, game.Id, record.optInt("tier"), parsed.first)
                 val now = LadderStore.game(context, game.Id)
                 if (now != null && now.Currency.isEmpty() && parsed.second.isNotEmpty()) LadderStore.setCurrency(context, game.Id, parsed.second)
             }
-            "picture" -> {
+            "picture", "enemy" -> {
                 val jpeg = firstPicture(head, data) ?: run { fail("image vide."); return null }
                 val path = LadderStore.storePicture(context, jpeg)
                 jpeg.fill(0)
-                LadderStore.addShot(context, game.Id, record.optInt("round"), record.optInt("stage"), path)
+                LadderStore.addShot(context, game.Id, round, record.optInt("stage"), path)
+            }
+            "zones" -> {
+                val boxes = LadderPrompts.parseBoxes(head.optString("text"))
+                val hint = record.optString("hint")
+                if (record.optInt("step") == 0) {
+                    // The player's « Points faibles » gave fewer than 2: the AI's own pick is asked too (as the PC).
+                    if (boxes.size < 2 && hint.trim().isNotEmpty())
+                        return copy().put("step", 1).put("first", boxesJson(boxes)).put("prompt", LadderPrompts.weakSpotQuestion(null))
+                    LadderStore.setZones(context, record.optInt("shot_id"), LadderPrompts.cleanZones(boxes))
+                } else {
+                    LadderStore.setZones(context, record.optInt("shot_id"), LadderPrompts.cleanZones(boxesOf(record.optString("first")), boxes))
+                }
             }
             "icon" -> {
                 val picture = firstPicture(head, data) ?: run { fail("icône vide."); return null }
@@ -365,6 +422,11 @@ object LadderJobs {
         say("")
         return null
     }
+
+    private fun boxesJson(boxes: List<LadderPrompts.Box>): String =
+        JSONArray().apply { for (b in boxes) put(JSONArray().put(b.x1).put(b.y1).put(b.x2).put(b.y2)) }.toString()
+
+    private fun boxesOf(json: String): List<LadderPrompts.Box> = LadderPrompts.zones(json)
 
     // A "generate" result holds its pictures one after the other ({"sizes": [n, …]}); an "edit" one, the picture alone.
     private fun firstPicture(head: JSONObject, data: ByteArray): ByteArray? {

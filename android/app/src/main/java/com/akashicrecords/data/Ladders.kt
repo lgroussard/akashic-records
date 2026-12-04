@@ -33,6 +33,10 @@ data class LadderStage(
     val Position: Int,
     val Name: String,
     val Picture: String,
+    /** The run (RogueRun.runIndex) these stages belong to; 0 for an older game. */
+    @androidx.room.ColumnInfo(defaultValue = "0") val Round: Int = 0,
+    /** The floor's two enemies, JSON [{"name","look"}x2] (LadderPrompts.enemies); "" for an older game. */
+    @androidx.room.ColumnInfo(defaultValue = "''") val Enemies: String = "",
 )
 
 /** A tool: tier (0, 1, …), position in its tier (0..4), name, the icon's description and its stored file ("" until
@@ -59,6 +63,8 @@ data class LadderShot(
     val Stage: Int,
     val ImagePath: String,
     val CreatedAt: String,
+    /** The weak points (pink zones), JSON [[x1,y1,x2,y2],...] in 0..1000 (LadderPrompts.cleanZones); "" until found. */
+    @androidx.room.ColumnInfo(defaultValue = "''") val Zones: String = "",
 )
 
 @Dao
@@ -151,4 +157,27 @@ abstract class LadderDao {
 
     @Query("SELECT COUNT(*) FROM LadderGame")
     abstract suspend fun gameCount(): Int
+
+    // ---- the roguelike (RogueRun in LadderGame.State)
+
+    @Query("SELECT * FROM LadderStage WHERE GameId = :gameId AND Round = :round ORDER BY Round, Position, Id")
+    abstract suspend fun stagesOf(gameId: Int, round: Int): List<LadderStage>
+
+    @Query("SELECT COUNT(*) FROM LadderStage WHERE GameId = :gameId AND Round = :round")
+    protected abstract suspend fun roundStageCount(gameId: Int, round: Int): Int
+
+    /** Writes the stages of run [round] unless the run has them; true when written (the PC's AddRunStages). */
+    @Transaction
+    open suspend fun addRunStages(gameId: Int, round: Int, stages: List<LadderStage>): Boolean {
+        if (roundStageCount(gameId, round) > 0) return false
+        insertStages(stages)
+        return true
+    }
+
+    /** The picture's weak points, once (the PC's SetZones); the number of rows changed. */
+    @Query("UPDATE LadderShot SET Zones = :zones WHERE Id = :shotId AND Zones = ''")
+    abstract suspend fun setZones(shotId: Int, zones: String): Int
+
+    @Query("DELETE FROM LadderShot WHERE Id = :shotId")
+    abstract suspend fun deleteShot(shotId: Int)
 }
