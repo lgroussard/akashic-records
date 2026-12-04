@@ -8,8 +8,8 @@ namespace AkashicRecords.App.Views;
 
 // The gallery: per game, per run, the stage pictures reached (never the enemies); floors not reached are dark locked
 // tiles (no peeking). A picture opens large (zoom and pan, ← → to the run's others). A picture or a whole run can be
-// deleted for good, after a confirmation, except what the run under way still needs (each picture is drawn from the
-// one before it).
+// deleted for good, after a confirmation, except what the run under way still needs (its current floor and the
+// next one: the fight shows them). Every copy of a deleted picture goes, and the sync is told at once.
 public sealed partial class LadderView
 {
     private ScrollViewer? _galleryScroll;
@@ -143,24 +143,18 @@ public sealed partial class LadderView
         return tile;
     }
 
-    /// <summary>Why a picture must stay (the run under way draws its next pictures from it), or null when it may go.</summary>
-    private string? Kept(LadderGame game, LadderShot shot)
+    /// <summary>Why a picture must stay (the run under way fights on its floor), or null when it may go.</summary>
+    private static string? Kept(LadderGame game, LadderShot shot)
     {
         if (!game.IsCurrent || RogueRun.FromJson(game.State) is not { } run || run.Over || shot.Round != run.RunIndex) return null;
-        var from = KeptFrom(game, run);
         var floor = LadderPrompts.IsEnemyStage(shot.Stage) ? (shot.Stage - 100) / 2 : shot.Stage;
-        return floor >= from
-            ? $"La run en cours en a encore besoin : chaque image d'étage est dessinée à partir de la précédente. Elle pourra être supprimée quand la run aura avancé ou sera finie."
+        return floor >= run.Floor
+            ? $"La run en cours se bat à cet étage : l'image pourra être supprimée quand la run sera montée plus haut ou finie."
             : null;
     }
 
-    /// <summary>The first floor whose pictures the run under way still needs: its current floor, or the one before while
-    /// the current floor's picture is not made yet.</summary>
-    private int KeptFrom(LadderGame game, RogueRun run)
-    {
-        var hasCurrent = _repo.Shots(game.Id, run.RunIndex).Any(s => s.Stage == run.Floor);
-        return hasCurrent ? run.Floor : Math.Max(1, run.Floor - 1);
-    }
+    /// <summary>The first floor whose pictures the run under way still needs.</summary>
+    private static int KeptFrom(LadderGame game, RogueRun run) => run.Floor;
 
     private void AskDeleteShot(GalleryRun run, LadderShot shot)
     {
@@ -175,7 +169,7 @@ public sealed partial class LadderView
         var kept = run.AllShots.Count - deletable.Count;
         if (deletable.Count == 0)
         {
-            Confirm("Ces images doivent rester", "La run en cours en a encore besoin : chaque image d'étage est dessinée à partir de la précédente.", "OK");
+            Confirm("Ces images doivent rester", "La run en cours se bat encore à ces étages.", "OK");
             return;
         }
         var stagePictures = deletable.Count(s => !LadderPrompts.IsEnemyStage(s.Stage));
@@ -191,6 +185,7 @@ public sealed partial class LadderView
     {
         try { _repo.DeleteShots(shots); }
         catch (Exception ex) { Confirm("Suppression impossible", ex.Message, "OK"); return; }
+        AkashicRecords.App.Sync.SyncService.Instance.RunSoon(); // sent before the other device touches these rows again
         foreach (var key in _pictures.Keys.Where(k => shots.Any(s => k.StartsWith(s.ImagePath + "|", StringComparison.OrdinalIgnoreCase))).ToList())
             _pictures.Remove(key);
         ReloadRows();
