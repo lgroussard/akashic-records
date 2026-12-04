@@ -444,7 +444,10 @@ private fun RogueFightScreen(
             }
             if (extra.isNotEmpty()) Text(extra.joinToString(" · "), style = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             SkillRow(run, fight, onSkill)
-        } else FarmGauge(run, onLeave)
+        } else {
+            SkillRow(run, fight, onSkill) // the farm too: Frénésie and Frappe puissante speed it up
+            FarmGauge(run, onLeave)
+        }
         // ---- gold, Menace
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom) {
             Text(RogueTexts.amount(run.gold), style = s.displayText(21.sp).copy(fontWeight = FontWeight.SemiBold))
