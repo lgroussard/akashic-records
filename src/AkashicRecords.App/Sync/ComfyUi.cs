@@ -324,20 +324,7 @@ public sealed class ComfyUi
             };
             var id = await QueueAsync(g, null);
             prompts.Add(id);
-            var started = DateTime.UtcNow;
-            while (DateTime.UtcNow - started < TimeSpan.FromMinutes(20))
-            {
-                await Task.Delay(1500);
-                using var doc = JsonDocument.Parse(await _http.GetStringAsync("/history/" + id));
-                if (!doc.RootElement.TryGetProperty(id, out var entry)) continue;
-                if (entry.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.Object
-                    && s.TryGetProperty("status_str", out var st) && st.GetString() == "error")
-                    throw new InvalidOperationException("ComfyUI a échoué : " + Failure(s));
-                if (entry.TryGetProperty("status", out var s2) && s2.ValueKind == JsonValueKind.Object
-                    && s2.TryGetProperty("completed", out var done) && done.ValueKind == JsonValueKind.True)
-                    return await TextOfAsync(id, "4");
-            }
-            throw new InvalidOperationException("ComfyUI n'a pas fini en 20 minutes.");
+            return await TextWhenDoneAsync(id, "4");
         }
         finally
         {
@@ -345,6 +332,62 @@ public sealed class ComfyUi
             await ForgetAsync(prompts);
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// A text answer from Qwen3-VL about a picture (`png`), greedy, nothing else (no face mask). Leaves nothing behind:
+    /// random upload name deleted after, prompt taken out of the history.
+    /// </summary>
+    public async Task<string> SeeAsync(byte[] png, string question, int maxLength)
+    {
+        await _gate.WaitAsync();
+        var uploaded = new List<string>();
+        var prompts = new List<string>();
+        try
+        {
+            if (QwenFiles.FirstOrDefault(f => !File.Exists(Path.Combine(Dir!, f))) is { } absent)
+                throw new InvalidOperationException("Qwen Image 2.1 n'est pas dans ce ComfyUI (" + absent + ").");
+            await EnsureRunningAsync(quiet: true);
+            uploaded.Add(await UploadAsync(png, Guid.NewGuid().ToString("N") + ".png"));
+            var ask = Node("TextGenerateV2", new { clip = Out("2", 0), prompt = question, max_length = Math.Clamp(maxLength, 16, 4096), sampling_mode = "off" });
+            ((JsonObject)ask["inputs"]!)["images.image1"] = Out("1", 0);
+            var g = new JsonObject
+            {
+                ["1"] = Node("LoadImage", new { image = uploaded[0] }),
+                ["2"] = Node("CLIPLoader", new { clip_name = "qwen3vl_8b_int8_convrot.safetensors", type = "qwen_image", device = "default" }),
+                ["3"] = ask,
+                ["4"] = Node("PreviewAny", new { source = Out("3", 0) }),
+            };
+            var id = await QueueAsync(g, null);
+            prompts.Add(id);
+            return await TextWhenDoneAsync(id, "4");
+        }
+        finally
+        {
+            _lastUse = DateTime.UtcNow;
+            Cleanup(uploaded, new List<string>());
+            await ForgetAsync(prompts);
+            _gate.Release();
+        }
+    }
+
+    // Waits (20 min at most) for a queued prompt, then the text its node `node` (PreviewAny) showed.
+    private async Task<string> TextWhenDoneAsync(string id, string node)
+    {
+        var started = DateTime.UtcNow;
+        while (DateTime.UtcNow - started < TimeSpan.FromMinutes(20))
+        {
+            await Task.Delay(1500);
+            using var doc = JsonDocument.Parse(await _http.GetStringAsync("/history/" + id));
+            if (!doc.RootElement.TryGetProperty(id, out var entry)) continue;
+            if (entry.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.Object
+                && s.TryGetProperty("status_str", out var st) && st.GetString() == "error")
+                throw new InvalidOperationException("ComfyUI a échoué : " + Failure(s));
+            if (entry.TryGetProperty("status", out var s2) && s2.ValueKind == JsonValueKind.Object
+                && s2.TryGetProperty("completed", out var done) && done.ValueKind == JsonValueKind.True)
+                return await TextOfAsync(id, node);
+        }
+        throw new InvalidOperationException("ComfyUI n'a pas fini en 20 minutes.");
     }
 
     /// <summary>
