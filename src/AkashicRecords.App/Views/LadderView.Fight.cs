@@ -1196,16 +1196,27 @@ public sealed partial class LadderView
 
         private readonly List<Ellipse> _placed = new();
         private readonly List<Grid> _autos = new();
+        private readonly List<Point> _autoShown = new();
+        private (double X1, double Y1, double X2, double Y2)? _zoneShown;
+        private string _labelShown = "";
+        private double _opacityShown = -1;
+        private Size _autoSize, _zoneSize;
 
-        /// <summary>The auto-clickers' marks at `spots` (0..1000), or none.</summary>
+        /// <summary>The auto-clickers' marks at `spots` (0..1000), or none. Called every frame: only a change touches
+        /// the marks (no effect on them either), so a still screen costs no redraw.</summary>
         public void ShowAuto(IReadOnlyList<Point>? spots)
         {
             var count = spots?.Count ?? 0;
+            if (Size == _autoSize && count == _autoShown.Count && (count == 0 || spots!.SequenceEqual(_autoShown))) return;
+            _autoSize = Size;
+            _autoShown.Clear();
+            if (spots is not null) _autoShown.AddRange(spots);
             while (_autos.Count < count)
             {
-                // A target: two rings, a red centre, a cross reaching past the rings.
-                var mark = new Grid { Width = 36, Height = 36, IsHitTestVisible = false, Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 0, Opacity = 0.9 } };
+                // A target: a dark outline (no blur effect: it cost a redraw every frame), two rings, a red centre, a cross.
+                var mark = new Grid { Width = 36, Height = 36, IsHitTestVisible = false };
                 var red = new SolidColorBrush(Color.FromRgb(0xE5, 0x39, 0x35));
+                mark.Children.Add(new Ellipse { Width = 35, Height = 35, Stroke = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)), StrokeThickness = 3 });
                 mark.Children.Add(new Ellipse { Width = 30, Height = 30, Stroke = Brushes.White, StrokeThickness = 3, Fill = new SolidColorBrush(Color.FromArgb(0x40, 0, 0, 0)) });
                 mark.Children.Add(new Ellipse { Width = 16, Height = 16, Stroke = red, StrokeThickness = 3 });
                 mark.Children.Add(new Ellipse { Width = 5, Height = 5, Fill = red });
@@ -1247,6 +1258,11 @@ public sealed partial class LadderView
 
         public void ShowZone((double X1, double Y1, double X2, double Y2)? zone, string label, double opacity)
         {
+            // Called every frame: nothing is touched while it shows the same (its glow is costly to redraw).
+            opacity = Math.Round(opacity, 2);
+            if (Size == _zoneSize && zone == _zoneShown && label == _labelShown && opacity == _opacityShown) return;
+            _zoneSize = Size;
+            _zoneShown = zone; _labelShown = label; _opacityShown = opacity;
             if (zone is not { } z)
             {
                 _zone.Visibility = _tag.Visibility = Visibility.Collapsed;

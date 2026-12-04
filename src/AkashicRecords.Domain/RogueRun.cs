@@ -74,6 +74,29 @@ public sealed class RogueRun
     public int Auto2X { get; set; } = 250;
     public int Auto2Y { get; set; } = 750;
     public bool Has(int legend) => Legends.Contains(legend);
+    /// <summary>This run's statistics per floor (<see cref="RogueStats"/>), and the finished runs' (newest last).</summary>
+    public double[][] Stats { get; set; } = RogueStats.Empty();
+    public List<RogueStats.Summary> History { get; set; } = new();
+
+    /// <summary>Adds `amount` to statistic `field` of the current floor.</summary>
+    public void Stat(int field, double amount)
+    {
+        if (amount != 0 && Floor >= 1 && Floor <= RogueMath.Floors) Stats[Floor][field] += amount;
+    }
+
+    /// <summary>The build columns of the current floor, at the end of a fight (`clickValue`: a click's damage then).</summary>
+    public void Snap(double clickValue)
+    {
+        if (Floor < 1 || Floor > RogueMath.Floors) return;
+        var row = Stats[Floor];
+        row[RogueStats.ClickLv] = ClickLv; row[RogueStats.CritLv] = CritLv; row[RogueStats.LifeLv] = LifeLv; row[RogueStats.AutoLv] = AutoLvNow;
+        row[RogueStats.AllyDps] = AllyBase; row[RogueStats.MaxLife] = MaxLife; row[RogueStats.ClickValue] = clickValue; row[RogueStats.Menace] = Menace;
+        row[RogueStats.PassiveCount] = Passives.Count; row[RogueStats.LegendCount] = Legends.Count;
+    }
+
+    /// <summary>This run as a history entry.</summary>
+    public RogueStats.Summary Summary() =>
+        new(RunIndex, Palier, Floor, Phase == Won, Passives.ToArray(), Legends.ToArray(), Skills.ToArray(), Owned.ToArray(), Stats);
     /// <summary>The auto-clicker's level counting Surcharge, and its clicks a second.</summary>
     public int AutoLvNow => AutoLv + (Has(RogueLegends.Surcharge) ? RogueLegends.SurchargeLevels : 0);
     public double AutoRateNow => AutoRateAt(AutoLvNow);
@@ -153,7 +176,11 @@ public sealed class RogueRun
     public RogueRun Next(DateTime utcNow)
     {
         var seed = (ulong)(Next01() * 9007199254740992.0) ^ ((ulong)(RunIndex + 1) * 0x9E3779B97F4A7C15UL);
-        return New(RogueMath.NextPalier(Palier, Phase == Won), RunIndex + 1, seed, Reached, utcNow, Hint);
+        var next = New(RogueMath.NextPalier(Palier, Phase == Won), RunIndex + 1, seed, Reached, utcNow, Hint);
+        // The finished runs' statistics go along (the last HistoryMax).
+        next.History = History.Append(Summary()).ToList();
+        if (next.History.Count > RogueStats.HistoryMax) next.History.RemoveRange(0, next.History.Count - RogueStats.HistoryMax);
+        return next;
     }
 
     private void StartFight(int room)
@@ -249,7 +276,11 @@ public sealed class RogueRun
     {
         var g = FarmGoldNow;
         AddGold(g);
+        var before = Life;
         Life = Math.Min(MaxLife, Life + RogueMath.FarmHealAmount(MaxLife));
+        Stat(RogueStats.Gold, g);
+        Stat(RogueStats.FarmKills, 1);
+        Stat(RogueStats.Healed, Life - before);
         FarmKills++;
         StayKills++;
         return g;
@@ -344,6 +375,7 @@ public sealed class RogueRun
                ",\"traits\":" + A(Traits) + ",\"bossTraits\":" + A(BossTraits) + ",\"offer\":" + A(Offer) + ",\"reached\":" + A(Reached) + ",\"twist\":" + I(Twist) +
                ",\"autoLv\":" + I(AutoLv) + ",\"autoX\":" + I(AutoX) + ",\"autoY\":" + I(AutoY) + ",\"foeHp\":" + N(FoeHp) +
                ",\"legends\":" + A(Legends) + ",\"phenix\":" + (PhenixUsed ? "1" : "0") + ",\"auto2X\":" + I(Auto2X) + ",\"auto2Y\":" + I(Auto2Y) +
+               ",\"stats\":" + RogueStats.Write(Stats) + ",\"history\":[" + string.Join(",", History.Select(h => h.ToJson())) + "]" +
                ",\"hint\":" + System.Text.Json.JsonSerializer.Serialize(Hint) + "}";
     }
 
@@ -393,6 +425,9 @@ public sealed class RogueRun
                 PhenixUsed = I("phenix") != 0,
                 Auto2X = r.TryGetProperty("auto2X", out _) ? Math.Clamp(I("auto2X"), 0, 1000) : 250,
                 Auto2Y = r.TryGetProperty("auto2Y", out _) ? Math.Clamp(I("auto2Y"), 0, 1000) : 750,
+                Stats = r.TryGetProperty("stats", out var st) ? RogueStats.Read(st) : RogueStats.Empty(),
+                History = r.TryGetProperty("history", out var hi) && hi.ValueKind == System.Text.Json.JsonValueKind.Array
+                    ? hi.EnumerateArray().Select(RogueStats.Summary.Read).OfType<RogueStats.Summary>().TakeLast(RogueStats.HistoryMax).ToList() : new(),
                 Hint = r.TryGetProperty("hint", out var h) && h.ValueKind == System.Text.Json.JsonValueKind.String ? h.GetString() ?? "" : "",
             };
             if (run.Phase == Fight && run.Left <= 0) run.Left = run.FightCount;

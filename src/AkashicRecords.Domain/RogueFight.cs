@@ -84,9 +84,16 @@ public sealed class RogueFight
         if (caught) _zoneCaught = true;
         var plain = Combat.ClickValue();
         var pending = !auto && Combat.PendingCrits > 0;
+        double dealtBefore = Combat.Dealt, healedBefore = Combat.Healed;
         var dealt = Combat.Click(caught, auto);
+        var crit = caught || pending || dealt > plain * 1.5;
+        Run.Stat(auto ? RogueStats.AutoDmg : RogueStats.ClickDmg, dealt);
+        Run.Stat(auto ? RogueStats.AutoClicks : RogueStats.Clicks, 1);
+        if (crit) { Run.Stat(RogueStats.CritDmg, dealt); Run.Stat(RogueStats.Crits, 1); }
+        Run.Stat(RogueStats.OtherDmg, Combat.Dealt - dealtBefore - dealt); // what passives added to the click
+        Run.Stat(RogueStats.Healed, Combat.Healed - healedBefore);
         Settle(events);
-        return (dealt, caught || pending || dealt > plain * 1.5);
+        return (dealt, crit);
     }
 
     /// <summary>The auto-clicker's clicks due after `dt` seconds (the screen then calls <see cref="Click"/> for each, in
@@ -104,8 +111,15 @@ public sealed class RogueFight
     public bool UseSkill(int skill, List<FightEvent> events)
     {
         if (Finished) return false;
+        double dealtBefore = Combat.Dealt, healedBefore = Combat.Healed;
         var used = Combat.UseSkill(skill);
-        if (used) Settle(events);
+        if (used)
+        {
+            Run.Stat(RogueStats.Skills, 1);
+            Run.Stat(RogueStats.OtherDmg, Combat.Dealt - dealtBefore);
+            Run.Stat(RogueStats.Healed, Combat.Healed - healedBefore);
+            Settle(events);
+        }
         return used;
     }
 
@@ -115,6 +129,8 @@ public sealed class RogueFight
         if (Finished || !(dt > 0)) return;
         dt = Math.Min(dt, 0.5);
         _t += dt;
+        double dealtBefore = Combat.Dealt, healedBefore = Combat.Healed, ally = 0;
+        Run.Stat(Farming ? RogueStats.FarmTime : RogueStats.Time, dt);
         if (!ZoneOn && _t >= _zoneStart)
         {
             ZoneOn = true; _zoneCaught = false; _zoneLen = Combat.ZoneLength(RogueMath.ZoneLasts);
@@ -134,6 +150,8 @@ public sealed class RogueFight
             var before = Combat.Dealt;
             Combat.AllyCrit = ZoneOn && Run.Has(RogueLegends.Elite);
             Combat.AllyTick(ZoneOn && _zoneCaught);
+            ally = Combat.Dealt - before;
+            Run.Stat(RogueStats.AllyDmg, ally);
             if (Combat.Dealt > before) events.Add(new FightEvent(FightEvent.AllyStrike, Combat.Dealt - before));
         }
         if (!Farming)
@@ -145,6 +163,8 @@ public sealed class RogueFight
                 var before = Combat.Taken;
                 Combat.EnemyHit(Run.EnemyHitNow);
                 var took = Combat.Taken - before;
+                if (took > 0) Run.Stat(RogueStats.Taken, took);
+                else Run.Stat(RogueStats.Blocked, 1);
                 events.Add(took > 0 ? new FightEvent(FightEvent.Hit, took) : new FightEvent(FightEvent.Blocked, 0));
             }
         }
@@ -152,10 +172,12 @@ public sealed class RogueFight
         // Automate: the skills that are ready go off on their own (never Frappe puissante; Second souffle when it heals).
         if (Run.Has(RogueLegends.Automate) && !Combat.EnemyDown)
         {
-            Combat.UseSkill(RogueMath.SkillShield);
-            Combat.UseSkill(RogueMath.SkillFrenzy);
-            if (Combat.Life < RogueLegends.SecondWindBelow * Combat.MaxLife) Combat.UseSkill(RogueMath.SkillSecondWind);
+            if (Combat.UseSkill(RogueMath.SkillShield)) Run.Stat(RogueStats.Skills, 1);
+            if (Combat.UseSkill(RogueMath.SkillFrenzy)) Run.Stat(RogueStats.Skills, 1);
+            if (Combat.Life < RogueLegends.SecondWindBelow * Combat.MaxLife && Combat.UseSkill(RogueMath.SkillSecondWind)) Run.Stat(RogueStats.Skills, 1);
         }
+        Run.Stat(RogueStats.OtherDmg, Combat.Dealt - dealtBefore - ally);
+        Run.Stat(RogueStats.Healed, Combat.Healed - healedBefore);
         Settle(events);
     }
 
@@ -168,6 +190,7 @@ public sealed class RogueFight
         {
             Run.PhenixUsed = true;
             Combat.Life = RogueLegends.PhenixLife * Combat.MaxLife;
+            Run.Stat(RogueStats.Revived, 1);
             events.Add(new FightEvent(FightEvent.Revived, Combat.Life));
         }
         Run.Life = Math.Clamp(Combat.Life, 0, Run.MaxLife);
@@ -175,6 +198,7 @@ public sealed class RogueFight
         if (!Farming && Combat.Life <= 0)
         {
             Finished = true;
+            Run.Snap(Combat.ClickValue());
             Run.Died();
             events.Add(new FightEvent(FightEvent.Died, 0));
             return;
@@ -191,12 +215,16 @@ public sealed class RogueFight
         var each = Run.GoldEach;
         if (Run.Has(RogueLegends.Midas) && Combat.EnemyTime < RogueLegends.MidasSeconds) each *= RogueLegends.MidasTimes; // a quick kill
         Run.AddGold(each);
+        Run.Stat(RogueStats.Gold, each);
+        Run.Stat(RogueStats.Kills, 1);
         events.Add(new FightEvent(FightEvent.EnemyDown, each));
         if (Run.EnemyDown())
         {
             Finished = true;
             Run.AddGold(Combat.GoldBonus * each);
+            Run.Stat(RogueStats.Gold, Combat.GoldBonus * each);
             Run.Life = Math.Clamp(Combat.Life, 0, Run.MaxLife);
+            Run.Snap(Combat.ClickValue());
             Run.FightWon();
             events.Add(new FightEvent(FightEvent.Won, 0));
             return;
