@@ -37,7 +37,7 @@ object RoguePlan {
             if (!has(run.floor - 1)) return Work(STAGE, run.floor - 1)
             if (!zoned(run.floor - 1)) return Work(ZONES, 0, 0, run.floor - 1)
         }
-        for (f in run.floor..min(RogueMath.FLOORS, run.floor + 1)) {
+        for (f in run.floor..RogueMath.FLOORS) { // every floor left: the run is made ahead of the play
             for (e in 0 until 2) {
                 val stage = LadderPrompts.enemyStage(f, e)
                 if (!has(stage)) return Work(ENEMY, f, e)

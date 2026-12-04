@@ -162,6 +162,9 @@ class RogueTest {
         val floor1 = listOf(RoguePlan.Shot(e0, true), RoguePlan.Shot(e1, true), RoguePlan.Shot(1, true))
         assertEquals(RoguePlan.Work(RoguePlan.ICON), RoguePlan.next(run, floor1, true))
         assertEquals(RoguePlan.Work(RoguePlan.ENEMY, 2, 0), RoguePlan.next(run, floor1, false))
+        // The whole run is made ahead: with floors 1 and 2 ready, floor 3 comes next (then 4… up to 15).
+        val floor2 = floor1 + listOf(RoguePlan.Shot(LadderPrompts.enemyStage(2, 0), true), RoguePlan.Shot(LadderPrompts.enemyStage(2, 1), true), RoguePlan.Shot(2, true))
+        assertEquals(RoguePlan.Work(RoguePlan.ENEMY, 3, 0), RoguePlan.next(run, floor2, false))
         assertTrue(!RoguePlan.fightReady(run, floor1, 4) && RoguePlan.fightReady(run, floor1, 5) && !RoguePlan.fightReady(run, emptyList(), 5))
         assertEquals(1, RoguePlan.tiersWanted(run))
     }

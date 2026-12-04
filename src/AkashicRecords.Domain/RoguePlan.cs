@@ -3,7 +3,7 @@ namespace AkashicRecords.Domain;
 /// <summary>
 /// What the AI makes next for a run, in order (the PC's LadderWorker and the phone's LadderJobs follow the same plan):
 /// the current floor first, its two enemies (and their weak points), then its stage picture (and its weak points),
-/// then the allies' icons, then the next floor the same way. A fight starts only once its pictures and zones are there
+/// then the allies' icons, then every next floor up to the 15th the same way. A fight starts only once its pictures and zones are there
 /// (<see cref="FightReady"/>), so pictures always come before the play reaches them. Pure; ported to Kotlin.
 /// </summary>
 public static class RoguePlan
@@ -33,7 +33,7 @@ public static class RoguePlan
             if (!Has(run.Floor - 1)) return new Work(Stage, run.Floor - 1);
             if (!Zoned(run.Floor - 1)) return new Work(Zones, 0, 0, run.Floor - 1);
         }
-        for (var f = run.Floor; f <= Math.Min(RogueMath.Floors, run.Floor + 1); f++)
+        for (var f = run.Floor; f <= RogueMath.Floors; f++) // every floor left: the run is made ahead of the play
         {
             for (var e = 0; e < 2; e++)
             {
