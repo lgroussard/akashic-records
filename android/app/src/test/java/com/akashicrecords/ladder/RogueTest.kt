@@ -149,7 +149,8 @@ class RogueTest {
         val names = LadderPrompts.enemies(parsed[0].enemies).map { it.first }
         assertTrue(names[0] != names[1] && names.all { n -> LadderPrompts.BESTIARY.any { it.first == n } })
         assertEquals(pc["J"], LadderPrompts.jsonString(LadderPrompts.runStagesQuestion("un \"gâteau\"\nqui grandit", 5)))
-        assertEquals(pc["J2"], LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion("les yeux")) + LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion(" ")))
+        assertEquals(pc["K"], LadderPrompts.jsonString(LadderPrompts.storyStagesQuestion("une \"histoire\"", LadderPrompts.RunStory("a quiet bar", listOf("one", "two.", "three", "four")))))
+        assertEquals(pc["J2"],LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion("les yeux")) + LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion(" ")))
     }
 
     @Test

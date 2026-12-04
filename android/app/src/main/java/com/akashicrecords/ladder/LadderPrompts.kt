@@ -176,10 +176,13 @@ object LadderPrompts {
         return if (stories.isEmpty()) RunStory("", emptyList()) else stories[max(0, run) % stories.size]
     }
 
-    /** Where floor [stage] stands in [story], steps spread evenly (as on the PC, StoryBeat). */
+    /** How a story speeds up (as on the PC, StoryCurve): early steps get more floors, the last ones fewer. */
+    const val STORY_CURVE = 1.6
+
+    /** Where floor [stage] stands in [story], paced by [STORY_CURVE] (as on the PC, StoryBeat). */
     fun storyBeat(story: RunStory, stage: Int): String {
         val n = story.steps.size
-        val p = (stage - 1).toDouble() * (n - 1) / (LadderMath.STAGES - 1)
+        val p = Math.pow((stage - 1).toDouble() / (LadderMath.STAGES - 1), STORY_CURVE) * (n - 1)
         val k = floor(p + 1e-9).toInt()
         val f = p - k
         fun step(i: Int) = "step " + (i + 1) + " (" + story.steps[i].trimEnd('.') + ")"
@@ -195,10 +198,13 @@ object LadderPrompts {
         return "You design the 15 floors of one run of a game: one story told in 15 pictures, one per floor. The player described it (in French): \"" + clean(subject) + "\".\n" +
             (if (story.setting.isNotEmpty()) "Setting and subject: " + story.setting + "\n" else "") +
             "The story's steps, in order:\n" + story.steps.mapIndexed { i, s -> "" + (i + 1) + ". " + s }.joinToString("\n") + "\n" +
-            "The steps are spread out over the whole run. Follow this plan exactly, floor by floor: every picture goes a little further than the one before, " +
-            "never jumping ahead of its floor's place in the plan and never going back. Between two steps, show the gradual moments in between.\n" +
+            "The steps are spread out over the whole run, slowly at first and faster near the end; the last step is for floor 15 alone. Follow this plan exactly, " +
+            "floor by floor: every picture goes further than the one before, never jumping ahead of its floor's place in the plan and never going back. " +
+            "Between two steps, show the gradual moments in between.\n" +
             plan + "\n" +
-            "It is always the same subject (same person or thing, same look) in every picture, never a second main subject. Change the pose, action or moment at every floor.\n" +
+            "It is always the same subject (same person or thing, same look) in every picture, never a second main subject.\n" +
+            "Two floors in a row must never look alike: at every floor change the pose and the action, the camera angle or distance, and the spot in the place " +
+            "(or the place itself when the story allows it), even where the story only moves a little. Every floor gets its own name, never the name of another floor with a word changed.\n" +
             "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words describing the subject at this moment (look, clothes, expression, pose, action) AND the place around it, with real background details.\n" +
             "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n" +
