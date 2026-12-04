@@ -205,26 +205,26 @@ object RoguePassives {
     const val VAMPIRIQUE = 7
     val TRAIT_NAMES = arrayOf("Blindé", "Régénérant", "Fuyant", "Épineux", "Enragé", "Nuée", "Bouclier", "Vampirique")
     val TRAIT_TEXTS = arrayOf(
-        "Coups non critiques −60 %.",
-        "Regagne 0,5 % de sa vie par seconde ; un gros coup (2 % de sa vie, un critique par exemple) l'arrête 3 s. Un boss regagne autant qu'un ennemi de salle.",
+        "Tes clics non critiques −90 % : seuls les critiques le blessent vraiment.",
+        "Regagne 3 % de sa vie par seconde ; seul un de tes critiques l'arrête, 3 s. Un boss regagne autant qu'un ennemi de salle.",
         "Les zones roses durent 20 % de moins.",
-        "Chaque coup manuel te renvoie 4 % d'un de ses coups.",
-        "Ses coups +0,6 % par seconde passée contre lui.",
+        "Chaque clic de ta part hors d'une zone rose te renvoie 10 % d'un de ses coups.",
+        "Ses coups +4 % par seconde passée contre lui : ne traîne pas.",
         "Trois fois plus d'ennemis, trois fois moins solides ; tes alliés frappent la nuée (+50 %).",
-        "Ignore ses 20 premiers coups reçus (une frappe d'alliés = un coup).",
-        "Chaque coup qui te touche lui rend 1,5 % de sa vie (un boss : autant qu'un ennemi de salle).",
+        "Un bouclier de 30 % de sa vie, qui revient toutes les 6 s : frappe fort pour le percer.",
+        "Chaque coup qui te touche lui rend 8 % de sa vie (un boss : autant qu'un ennemi de salle).",
     )
-    const val BLINDE_NON_CRIT = 0.4
-    const val REGEN_PER_SECOND = 0.005
-    const val REGEN_BURST = 0.02
+    const val BLINDE_NON_CRIT = 0.1
+    const val REGEN_PER_SECOND = 0.03
     const val REGEN_PAUSE = 3.0
     const val FUYANT_ZONE = 0.8
-    const val EPINEUX_SHARE = 0.04
-    const val ENRAGE_PER_SECOND = 0.006
+    const val EPINEUX_SHARE = 0.10
+    const val ENRAGE_PER_SECOND = 0.04
     const val NUEE_TIMES = 3
     const val NUEE_ALLIES = 1.5
-    const val BOUCLIER_HITS = 20
-    const val VAMPIRIQUE_HEAL = 0.015
+    const val BOUCLIER_SHARE = 0.3
+    const val BOUCLIER_EVERY = 6.0
+    const val VAMPIRIQUE_HEAL = 0.08
 
     /** Traits of a floor's room enemies: one from floor 4 (from floor 3 at palier 2+), two from floor max(6, 11 - palier). */
     fun traitCount(floor: Int, palier: Int): Int =
@@ -317,7 +317,21 @@ class RogueCombat {
     /** A room enemy's health on this floor: Régénérant and Vampirique heal in shares of it. */
     var enemyRef = 0.0
     var regenPausedUntil = 0.0
-    var enemyBlocks = 0
+    /** Bouclier (trait): the enemy's shield, taken before its health, back to full every BOUCLIER_EVERY s. */
+    var enemyShield = 0.0
+    var enemyShieldTimer = 0.0
+    /** Skills of the moment (as on the PC): Emballement and Ordre d'attaque until a time, Butin armed, Point faible
+     *  asked, Contre-coup's hits counted and its armed click. */
+    var overdriveUntil = 0.0
+    var commandUntil = 0.0
+    var lootArmed = false
+    var exposeAsked = false
+    var counterArmed = false
+    var counterCount = 0
+    /** Frappe chirurgicale (set by the fight): Coup puissant on a crit multiplies the crit. */
+    var powerTimesCrit = false
+    /** The allies' damage dealt on Ordre d'attaque's clicks (the driver counts it as the allies'). */
+    var orderDealt = 0.0
     var enemyDown = false
     // results the driver reads
     var kills = 0
@@ -356,7 +370,7 @@ class RogueCombat {
         counters = IntArray(passives.size)
         firedInChain = IntArray(passives.size)
         shield = 0.0; nextHitBonus = 0.0; pendingCrits = 0; blockCharges = 0; lowLifeFired = false; powerArmed = false
-        allyBuffUntil = 0.0; frenzyUntil = 0.0; tickTimer = 0.0; kills = 0; goldBonus = 0.0; dealt = 0.0; taken = 0.0; healed = 0.0
+        allyBuffUntil = 0.0; frenzyUntil = 0.0; overdriveUntil = 0.0; commandUntil = 0.0; exposeAsked = false; tickTimer = 0.0; kills = 0; goldBonus = 0.0; dealt = 0.0; taken = 0.0; healed = 0.0
         fire(RoguePassives.T_FIGHT_START, 0.0)
     }
 
@@ -366,7 +380,8 @@ class RogueCombat {
     fun startEnemy(health: Double, hit: Double, roomEnemyHealth: Double, hitRamp: Double = 0.0) {
         enemyRef = roomEnemyHealth; this.hitRamp = hitRamp
         enemyMax = health; enemyHp = health; enemyHitBase = hit; enemyTime = 0.0; enemyDown = false; regenPausedUntil = 0.0
-        enemyBlocks = if (RoguePassives.has(traitMask, RoguePassives.BOUCLIER)) RoguePassives.BOUCLIER_HITS else 0
+        enemyShield = if (RoguePassives.has(traitMask, RoguePassives.BOUCLIER)) RoguePassives.BOUCLIER_SHARE * health else 0.0
+        enemyShieldTimer = 0.0
     }
 
     // ---- numbers of the moment
@@ -407,9 +422,9 @@ class RogueCombat {
         var isCrit = inCaughtZone
         if (!auto && pendingCrits > 0) { isCrit = true; pendingCrits-- }
         var d = clickValue()
-        // Frappe puissante does not stack with a crit: the higher of the two counts.
+        // Frappe puissante does not stack with a crit: the higher of the two counts (Frappe chirurgicale: both).
         val power = !auto && powerArmed
-        if (isCrit) d *= if (power) max(crit(), RogueMath.POWER_STRIKE_TIMES) else crit()
+        if (isCrit) d *= if (power) (if (powerTimesCrit) crit() * RogueMath.POWER_STRIKE_TIMES else max(crit(), RogueMath.POWER_STRIKE_TIMES)) else crit()
         else {
             if (RoguePassives.has(traitMask, RoguePassives.BLINDE)) d *= RoguePassives.BLINDE_NON_CRIT
             if (power) d *= RogueMath.POWER_STRIKE_TIMES
@@ -418,10 +433,16 @@ class RogueCombat {
             d *= 1 + nextHitBonus
             nextHitBonus = 0.0
             powerArmed = false
+            // Contre-coup: charged by the enemy's hits, spent on the player's own click.
+            if (counterArmed) { d *= RogueMath.counterAt(skillLevel[RogueMath.SKILL_COUNTER]); counterArmed = false }
         }
+        // Régénérant: only a crit stops it.
+        if (isCrit) regenPausedUntil = time + RoguePassives.REGEN_PAUSE
         val dealt = hitEnemy(d)
-        // Épineux: only the player's own clicks hurt (never the auto-clicker's).
-        if (!auto && RoguePassives.has(traitMask, RoguePassives.EPINEUX)) { newChain(); takeDamage(RoguePassives.EPINEUX_SHARE * enemyHitBase, false) }
+        // Ordre d'attaque: every click also makes the allies strike.
+        if (time < commandUntil && allyDps > 0) orderDealt += hitEnemy(RogueMath.COMMAND_SHARE * allyDamagePerSecond(false))
+        // Épineux: only the player's own clicks outside a zone hurt (never the auto-clicker's).
+        if (!auto && !isCrit && RoguePassives.has(traitMask, RoguePassives.EPINEUX)) { newChain(); takeDamage(RoguePassives.EPINEUX_SHARE * enemyHitBase, false) }
         newChain()
         fire(RoguePassives.T_MANUAL_HIT, dealt)
         if (isCrit) { newChain(); fire(RoguePassives.T_CRIT, dealt) }
@@ -443,6 +464,8 @@ class RogueCombat {
         if (enemyDown) return
         var hit = hitIn
         hit *= 1 + (hitRamp + (if (RoguePassives.has(traitMask, RoguePassives.ENRAGE)) RoguePassives.ENRAGE_PER_SECOND else 0.0)) * enemyTime
+        // Contre-coup: every enemy hit (blocked or not) charges it.
+        if (skillLevel[RogueMath.SKILL_COUNTER] > 0 && !counterArmed && ++counterCount >= RogueMath.COUNTER_HITS) { counterArmed = true; counterCount = 0 }
         newChain()
         if (blockCharges > 0) { blockCharges--; fire(RoguePassives.T_BLOCK, hit); return }
         takeDamage(hit, true)
@@ -456,24 +479,22 @@ class RogueCombat {
         fire(RoguePassives.T_ZONE_MISSED, 0.0)
     }
 
-    fun skillReadyNow(s: Int): Boolean = skillLevel[s] > 0 && time >= skillReady[s]
+    fun skillReadyNow(s: Int): Boolean = s != RogueMath.SKILL_COUNTER && skillLevel[s] > 0 && time >= skillReady[s]
 
     /** Uses a skill if it is ready; true when used. */
     fun useSkill(s: Int): Boolean {
         if (!skillReadyNow(s)) return false
-        val baseCd = when (s) {
-            RogueMath.SKILL_POWER_STRIKE -> RogueMath.POWER_STRIKE_COOLDOWN
-            RogueMath.SKILL_SHIELD -> RogueMath.SHIELD_COOLDOWN
-            RogueMath.SKILL_SECOND_WIND -> RogueMath.SECOND_WIND_COOLDOWN
-            else -> RogueMath.FRENZY_COOLDOWN
-        }
-        skillReady[s] = time + RogueMath.skillCooldown(baseCd, skillLevel[s]) * cooldownMult
+        skillReady[s] = time + RogueMath.skillCooldown(RogueMath.skillBaseCooldown(s), skillLevel[s]) * cooldownMult
         newChain()
         when (s) {
             RogueMath.SKILL_POWER_STRIKE -> powerArmed = true
             RogueMath.SKILL_SHIELD -> blockCharges = RogueMath.SHIELD_HITS
             RogueMath.SKILL_SECOND_WIND -> heal(RogueMath.SECOND_WIND_HEAL * maxLife)
-            else -> frenzyUntil = time + RogueMath.FRENZY_LASTS
+            RogueMath.SKILL_FRENZY -> frenzyUntil = time + RogueMath.FRENZY_LASTS
+            RogueMath.SKILL_OVERDRIVE -> overdriveUntil = time + RogueMath.OVERDRIVE_LASTS
+            RogueMath.SKILL_EXPOSE -> exposeAsked = true
+            RogueMath.SKILL_LOOT -> lootArmed = true
+            RogueMath.SKILL_COMMAND -> commandUntil = time + RogueMath.COMMAND_LASTS
         }
         fire(RoguePassives.T_SKILL_USED, 0.0)
         checkKill()
@@ -485,6 +506,10 @@ class RogueCombat {
         time += dt; enemyTime += dt; tickTimer += dt
         if (!enemyDown && time >= regenPausedUntil && RoguePassives.has(traitMask, RoguePassives.REGENERANT))
             enemyHp = min(enemyMax, enemyHp + RoguePassives.REGEN_PER_SECOND * enemyRef * dt)
+        if (!enemyDown && RoguePassives.has(traitMask, RoguePassives.BOUCLIER)) {
+            enemyShieldTimer += dt
+            if (enemyShieldTimer >= RoguePassives.BOUCLIER_EVERY) { enemyShieldTimer = 0.0; enemyShield = RoguePassives.BOUCLIER_SHARE * enemyMax }
+        }
         while (tickTimer >= RoguePassives.TICK_EVERY) { tickTimer -= RoguePassives.TICK_EVERY; newChain(); fire(RoguePassives.T_TICK, 0.0) }
         checkKill()
     }
@@ -493,9 +518,8 @@ class RogueCombat {
 
     private fun hitEnemy(d: Double): Double {
         if (enemyDown || d <= 0) return 0.0
-        if (enemyBlocks > 0) { enemyBlocks--; return 0.0 }
-        val d = d * damageTimes
-        if (d >= RoguePassives.REGEN_BURST * enemyRef) regenPausedUntil = time + RoguePassives.REGEN_PAUSE
+        var d = d * damageTimes
+        if (enemyShield > 0) { val soak = min(enemyShield, d); enemyShield -= soak; d -= soak; if (d <= 0) return 0.0 }
         val dealt = min(d, enemyHp) // what is past its health is lost
         enemyHp -= dealt
         this.dealt += dealt

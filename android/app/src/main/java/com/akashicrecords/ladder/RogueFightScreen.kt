@@ -441,6 +441,9 @@ private fun RogueFightScreen(
                 if (c.blockCharges > 0) add("Bouclier : ${c.blockCharges} coup${if (c.blockCharges > 1) "s" else ""} bloqué${if (c.blockCharges > 1) "s" else ""}")
                 if (c.shield > 0) add("protection ${RogueTexts.amount(c.shield)}")
                 if (c.powerArmed) add("coup puissant armé")
+                if (c.enemyShield > 0) add("son bouclier ${RogueTexts.amount(c.enemyShield)}")
+                if (c.counterArmed) add("contre-coup prêt")
+                if (c.lootArmed) add("butin armé")
             }
             if (extra.isNotEmpty()) Text(extra.joinToString(" · "), style = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             SkillRow(run, fight, onSkill)
@@ -572,9 +575,9 @@ private fun SkillRow(run: RogueRun, fight: RogueFight, onSkill: (Int) -> Unit) {
     val s = LocalSectionStyle.current
     val c = fight.combat
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (sk in 0 until RogueMath.SKILLS) {
-            val level = run.skills[sk]
-            if (level <= 0) {
+        val held = (0 until RogueMath.SKILLS).filter { run.skills[it] > 0 }
+        for (slot in 0 until maxOf(RogueMath.MAX_SKILLS, held.size)) {
+            if (slot >= held.size) {
                 Box(
                     Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, s.outline, RoundedCornerShape(10.dp)).padding(4.dp),
                     contentAlignment = Alignment.Center,
@@ -583,17 +586,21 @@ private fun SkillRow(run: RogueRun, fight: RogueFight, onSkill: (Int) -> Unit) {
                 }
                 continue
             }
-            val ready = c.skillReadyNow(sk)
+            val sk = held[slot]
+            val level = run.skills[sk]
+            val ready = c.skillReadyNow(sk) || (sk == RogueMath.SKILL_COUNTER && c.counterArmed)
             val active = (sk == RogueMath.SKILL_SHIELD && c.blockCharges > 0) || (sk == RogueMath.SKILL_FRENZY && c.time < c.frenzyUntil) ||
-                (sk == RogueMath.SKILL_POWER_STRIKE && c.powerArmed)
+                (sk == RogueMath.SKILL_POWER_STRIKE && c.powerArmed) || (sk == RogueMath.SKILL_OVERDRIVE && c.time < c.overdriveUntil) ||
+                (sk == RogueMath.SKILL_COMMAND && c.time < c.commandUntil) || (sk == RogueMath.SKILL_LOOT && c.lootArmed)
             val status = when {
+                sk == RogueMath.SKILL_COUNTER -> if (c.counterArmed) "prêt : frappe" else "${c.counterCount}/${RogueMath.COUNTER_HITS} coups"
                 active -> "actif"
                 ready -> "prêt"
                 else -> RogueTexts.seconds(c.skillReady[sk] - c.time)
             }
             Column(
                 Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).background(if (ready) s.accent else s.card)
-                    .clickable(enabled = ready) { onSkill(sk) }.padding(4.dp),
+                    .clickable(enabled = ready && sk != RogueMath.SKILL_COUNTER) { onSkill(sk) }.padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
                 val ink = if (ready) s.onAccent else s.ink

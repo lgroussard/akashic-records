@@ -205,6 +205,8 @@ object LadderPrompts {
             "It is always the same subject (same person or thing, same look) in every picture, never a second main subject.\n" +
             "Two floors in a row must never look alike: at every floor change the pose and the action, the camera angle or distance, and the spot in the place " +
             "(or the place itself when the story allows it), even where the story only moves a little. Every floor gets its own name, never the name of another floor with a word changed.\n" +
+            "A floor's name says what is seen in its picture (the action, the spot, an object, the mood), never where the floor sits in the plan: " +
+            "no words like first, halfway, almost, just after, start, step, nor their French versions (premier, à moitié, presque, début, étape).\n" +
             "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words describing the subject at this moment (look, clothes, expression, pose, action) AND the place around it, with real background details.\n" +
             "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n" +

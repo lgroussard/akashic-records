@@ -9,7 +9,7 @@ namespace AkashicRecords.Domain;
 /// <see cref="RogueMath"/> and <see cref="RoguePassives"/>.
 ///
 /// Phases: Fight (Room 0 and 1 = the two rooms, 2 = the boss; `Left` enemies to go) → Pick (a passive after rooms 0
-/// and 1) → … → boss won → Reward (a skill) → Farm (stay as long as wanted, safe; time away counts here only) →
+/// and 1; any choice may hold a legendary instead) → … → boss won → Reward (a skill) → Farm (stay as long as wanted, safe; time away counts here only) →
 /// LeaveFarm → next floor's room 0. Death → Dead; floor 15's boss → Won. A new run (<see cref="Next"/>) keeps only the
 /// palier, the run count and which pictures each run reached (the gallery).
 /// </summary>
@@ -217,20 +217,34 @@ public sealed class RogueRun
         if (!IsBoss)
         {
             Phase = Pick;
-            Offer = RoguePassives.Offer(Palier, Passives, Next01);
+            Offer = WithLegend(RoguePassives.Offer(Palier, Passives, Next01));
             return;
         }
         BossSeen(); // the new version is revealed: the gallery shows it from now on
         Life = Math.Min(MaxLife, Life + RogueMath.BossHealAmount(MaxLife));
         if (Floor >= RogueMath.Floors) { Phase = Won; Offer = Array.Empty<int>(); return; }
         Phase = Reward;
+        Offer = WithLegend(SkillOffer());
+    }
+
+    /// <summary>Skills held (level 1 or more): at most RogueMath.MaxSkills.</summary>
+    public int SkillsHeld => Skills.Count(l => l > 0);
+
+    /// <summary>A boss's 3 skills: new ones while a slot is free, else only levels of the skills held.</summary>
+    public int[] SkillOffer()
+    {
         var skills = new List<int>();
-        for (var s = 0; s < RogueMath.Skills; s++) skills.Add(s);
+        for (var s = 0; s < RogueMath.Skills; s++) if (Skills[s] > 0 || SkillsHeld < RogueMath.MaxSkills) skills.Add(s);
         while (skills.Count > 3) skills.RemoveAt(NextInt(skills.Count));
-        // One time in three, the third choice is a legendary the run does not have yet.
+        return skills.ToArray();
+    }
+
+    /// <summary>Any choice may hold a legendary the run does not have yet (RogueLegends.Chance), in place of its last card.</summary>
+    public int[] WithLegend(int[] offer)
+    {
         var free = Enumerable.Range(0, RogueLegends.Count).Where(l => !Has(l)).ToList();
-        if (free.Count > 0 && Next01() < RogueLegends.Chance) skills[2] = RogueLegends.OfferBase + free[NextInt(free.Count)];
-        Offer = skills.ToArray();
+        if (offer.Length > 0 && free.Count > 0 && Next01() < RogueLegends.Chance) offer[^1] = RogueLegends.OfferBase + free[NextInt(free.Count)];
+        return offer;
     }
 
     public void Died()
@@ -244,7 +258,8 @@ public sealed class RogueRun
     public bool PickPassive(int id)
     {
         if (Phase != Pick || Array.IndexOf(Offer, id) < 0) return false;
-        Passives.Add(id);
+        if (RogueLegends.IsLegend(id)) { if (!Has(id - RogueLegends.OfferBase)) Legends.Add(id - RogueLegends.OfferBase); }
+        else Passives.Add(id);
         Offer = Array.Empty<int>();
         StartFight(Room + 1);
         return true;
@@ -255,7 +270,7 @@ public sealed class RogueRun
     {
         if (Phase != Pick || Rerolls <= 0) return false;
         Rerolls--;
-        Offer = RoguePassives.Offer(Palier, Passives, Next01);
+        Offer = WithLegend(RoguePassives.Offer(Palier, Passives, Next01));
         return true;
     }
 
@@ -263,7 +278,8 @@ public sealed class RogueRun
     public bool PickSkill(int s)
     {
         if (Phase != Reward || Array.IndexOf(Offer, s) < 0) return false;
-        if (RogueLegends.IsLegend(s)) Legends.Add(s - RogueLegends.OfferBase);
+        if (RogueLegends.IsLegend(s)) { if (!Has(s - RogueLegends.OfferBase)) Legends.Add(s - RogueLegends.OfferBase); }
+        else if (s < 0 || s >= RogueMath.Skills || (Skills[s] == 0 && SkillsHeld >= RogueMath.MaxSkills)) return false;
         else Skills[s]++;
         Offer = Array.Empty<int>();
         Phase = Farm;

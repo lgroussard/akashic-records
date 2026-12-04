@@ -239,17 +239,50 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
         Check(left < first.EnemyMax && Math.Abs(reopened.EnemyHealth - left) < 1e-6, $"rogue: a reopened fight keeps the enemy's health ({left} vs {reopened.EnemyHealth})");
     }
     {
-        // Legendaries: offered after a boss (third choice, one time in three), kept with the run.
+        // Legendaries: any choice (a boss's reward, a passive pick) may hold one, 4 % of the time; kept with the run.
         var offered = 0;
-        RogueRun? withLegend = null;
-        for (var seed = 1UL; seed <= 60; seed++)
+        var offeredInPick = 0;
+        RogueRun? withLegend = null, pickLegend = null;
+        for (var seed = 1UL; seed <= 2000; seed++)
         {
             var r = RogueRun.New(0, 0, seed, new List<int>(), t0);
             r.Room = 2;
             r.FightWon();
             if (r.Offer.Any(RogueLegends.IsLegend)) { offered++; withLegend ??= r; }
+            var q = RogueRun.New(0, 0, seed + 5000, new List<int>(), t0);
+            q.FightWon(); // room 0: a passive pick
+            if (q.Offer.Any(RogueLegends.IsLegend)) { offeredInPick++; pickLegend ??= q; }
         }
-        Check(offered is > 8 and < 35 && withLegend is not null, $"legend: offered after about one boss in three ({offered}/60)");
+        Check(offered is > 40 and < 130 && withLegend is not null, $"legend: a boss's reward holds one about 4 % of the time ({offered}/2000)");
+        Check(offeredInPick is > 40 and < 130 && pickLegend is not null, $"legend: a passive pick holds one about 4 % of the time ({offeredInPick}/2000)");
+        var pl = pickLegend!.Offer.First(RogueLegends.IsLegend);
+        var passivesBefore = pickLegend.Passives.Count;
+        Check(pickLegend.PickPassive(pl) && pickLegend.Has(pl - RogueLegends.OfferBase) && pickLegend.Passives.Count == passivesBefore && pickLegend.Room == 1,
+            "legend: taken from a passive pick, the run goes on to room 2");
+
+        // Skills: 4 at most; once full, a boss only offers levels of the ones held.
+        var cap = RogueRun.New(0, 0, 77, new List<int>(), t0);
+        cap.Skills[RogueMath.SkillShield] = 1; cap.Skills[RogueMath.SkillOverdrive] = 2; cap.Skills[RogueMath.SkillCommand] = 1;
+        var onlyHeld = true;
+        for (var i = 0; i < 50; i++) foreach (var s in cap.SkillOffer()) if (cap.Skills[s] == 0) onlyHeld = false;
+        cap.Phase = RogueRun.Reward; cap.Offer = new[] { RogueMath.SkillLoot };
+        Check(cap.SkillsHeld == 4 && onlyHeld && !cap.PickSkill(RogueMath.SkillLoot), "skills: 4 at most, then only levels are offered");
+
+        // Emballement doubles the auto-clicker, Butin triples a kill's gold, Contre-coup charges on 3 hits.
+        var sk = RogueRun.New(0, 0, 78, new List<int>(), t0);
+        sk.AutoLv = 3; sk.Skills[RogueMath.SkillOverdrive] = 1; sk.Skills[RogueMath.SkillCounter] = 1; sk.Skills[RogueMath.SkillLoot] = 1;
+        var skf = new RogueFight(sk, new RogueCombat(), keepStacks: false);
+        var ske = new List<FightEvent>();
+        var plainAuto = 0; for (var i = 0; i < 40; i++) plainAuto += skf.AutoDue(0.25);
+        skf.UseSkill(RogueMath.SkillOverdrive, ske);
+        var fastAuto = 0; for (var i = 0; i < 20; i++) fastAuto += skf.AutoDue(0.25);
+        Check(Math.Abs(fastAuto * 2 - plainAuto * 2 * 1.0) <= 4 && fastAuto >= plainAuto - 2, $"skills: Emballement doubles the auto-clicker ({plainAuto} in 10 s, {fastAuto} in 5 s)");
+        for (var i = 0; i < 3; i++) skf.Combat.EnemyHit(0);
+        Check(skf.Combat.CounterArmed && !skf.Combat.SkillReadyNow(RogueMath.SkillCounter), "skills: Contre-coup arms itself after 3 enemy hits (no button)");
+        var goldBefore = sk.Gold;
+        skf.UseSkill(RogueMath.SkillLoot, ske);
+        skf.Combat.EnemyHp = 1e-9; skf.Click(false, ske);
+        Check(Math.Abs(sk.Gold - goldBefore - 3 * sk.GoldEach) < 1e-6 * Math.Max(1, sk.GoldEach), $"skills: Butin gives ×3 gold on the next kill ({sk.Gold - goldBefore} vs {sk.GoldEach})");
         var pick = withLegend!.Offer.First(RogueLegends.IsLegend);
         var skillsBefore = withLegend.Skills.Sum();
         Check(withLegend.PickSkill(pick) && withLegend.Has(pick - RogueLegends.OfferBase) && withLegend.Skills.Sum() == skillsBefore && withLegend.Phase == RogueRun.Farm,

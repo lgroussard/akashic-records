@@ -99,11 +99,31 @@ object RogueMath {
     const val CRIT_COST_STEP = 2.5
 
     // ---- Skills (boss rewards; the run starts with Coup puissant): cooldown / (1 + SkillLevelSpeed * (level - 1)).
-    const val SKILLS = 4
+    //      A run holds at most MAX_SKILLS of them: once full, a boss only offers levels of the ones held.
+    const val SKILLS = 9
+    const val MAX_SKILLS = 4
     const val SKILL_POWER_STRIKE = 0
     const val SKILL_SHIELD = 1
     const val SKILL_SECOND_WIND = 2
     const val SKILL_FRENZY = 3
+    const val SKILL_OVERDRIVE = 4
+    const val SKILL_EXPOSE = 5
+    const val SKILL_COUNTER = 6
+    const val SKILL_LOOT = 7
+    const val SKILL_COMMAND = 8
+    const val OVERDRIVE_TIMES = 2.0
+    const val OVERDRIVE_LASTS = 8.0
+    const val OVERDRIVE_COOLDOWN = 30.0
+    const val EXPOSE_LASTS = 4.0
+    const val EXPOSE_COOLDOWN = 20.0
+    const val COUNTER_HITS = 3
+    const val COUNTER_TIMES = 3.0
+    const val COUNTER_PER_LEVEL = 1.0
+    const val LOOT_TIMES = 3.0
+    const val LOOT_COOLDOWN = 20.0
+    const val COMMAND_SHARE = 0.1
+    const val COMMAND_LASTS = 10.0
+    const val COMMAND_COOLDOWN = 30.0
     const val SKILL_LEVEL_SPEED = 0.25
     const val POWER_STRIKE_TIMES = 20.0
     const val POWER_STRIKE_COOLDOWN = 15.0
@@ -192,6 +212,22 @@ object RogueMath {
 
     fun skillCooldown(baseCooldown: Double, level: Int): Double =
         baseCooldown / (1.0 + SKILL_LEVEL_SPEED * max(0, level - 1))
+
+    /** A skill's cooldown at level 1 (Contre-coup has none: enemy hits charge it). */
+    fun skillBaseCooldown(s: Int): Double = when (s) {
+        SKILL_POWER_STRIKE -> POWER_STRIKE_COOLDOWN
+        SKILL_SHIELD -> SHIELD_COOLDOWN
+        SKILL_SECOND_WIND -> SECOND_WIND_COOLDOWN
+        SKILL_FRENZY -> FRENZY_COOLDOWN
+        SKILL_OVERDRIVE -> OVERDRIVE_COOLDOWN
+        SKILL_EXPOSE -> EXPOSE_COOLDOWN
+        SKILL_LOOT -> LOOT_COOLDOWN
+        SKILL_COMMAND -> COMMAND_COOLDOWN
+        else -> 0.0
+    }
+
+    /** Contre-coup's multiplier at [level]. */
+    fun counterAt(level: Int): Double = COUNTER_TIMES + COUNTER_PER_LEVEL * max(0, level - 1)
 
     // ---------------------------------------------------------------- Menace gauge
 

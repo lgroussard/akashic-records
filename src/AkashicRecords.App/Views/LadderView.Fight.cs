@@ -20,7 +20,8 @@ public sealed partial class LadderView
     private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
     private static readonly SolidColorBrush GreenInk = Rgb(0x2E6B47);
     private static readonly SolidColorBrush Dark = Rgb(0x2B2622);
-    private static readonly string[] SkillNames = { "Coup puissant", "Bouclier", "Second souffle", "Frénésie" };
+    private static readonly string[] SkillNames =
+        { "Coup puissant", "Bouclier", "Second souffle", "Frénésie", "Emballement", "Point faible", "Contre-coup", "Butin", "Ordre d'attaque" };
 
     private RogueFight? _fight;
     private RogueCombat _combat = new();
@@ -60,20 +61,18 @@ public sealed partial class LadderView
 
     private static string Seconds(double s) => s >= 90 ? N(s / 60, "0.#") + " min" : N(s, s < 10 ? "0.#" : "0") + " s";
 
-    private static double SkillBaseCooldown(int s) => s switch
-    {
-        RogueMath.SkillPowerStrike => RogueMath.PowerStrikeCooldown,
-        RogueMath.SkillShield => RogueMath.ShieldCooldown,
-        RogueMath.SkillSecondWind => RogueMath.SecondWindCooldown,
-        _ => RogueMath.FrenzyCooldown,
-    };
 
     private static string SkillWhat(int s) => s switch
     {
         RogueMath.SkillPowerStrike => $"Ton prochain clic frappe ×{N(RogueMath.PowerStrikeTimes, "0")} (dans la zone rose : ×{N(RogueMath.PowerStrikeTimes, "0")} ou le critique, le plus fort des deux).",
         RogueMath.SkillShield => $"Bloque les {RogueMath.ShieldHits} prochains coups reçus.",
         RogueMath.SkillSecondWind => $"Te rend {N(RogueMath.SecondWindHeal * 100, "0")} % de ta vie max.",
-        _ => $"Tes alliés frappent ×{N(RogueMath.FrenzyTimes, "0")} pendant {N(RogueMath.FrenzyLasts, "0")} s.",
+        RogueMath.SkillFrenzy => $"Tes alliés frappent ×{N(RogueMath.FrenzyTimes, "0")} pendant {N(RogueMath.FrenzyLasts, "0")} s.",
+        RogueMath.SkillOverdrive => $"L'auto-clic clique ×{N(RogueMath.OverdriveTimes, "0")} plus vite pendant {N(RogueMath.OverdriveLasts, "0")} s.",
+        RogueMath.SkillExpose => $"Un point faible s'allume tout de suite et reste allumé au moins {N(RogueMath.ExposeLasts, "0")} s.",
+        RogueMath.SkillCounter => $"Sans bouton : tous les {RogueMath.CounterHits} coups que l'ennemi te porte, ton clic suivant frappe ×{N(RogueMath.CounterTimes, "0")} (+{N(RogueMath.CounterPerLevel, "0")} par niveau).",
+        RogueMath.SkillLoot => $"Ton prochain ennemi vaincu donne ×{N(RogueMath.LootTimes, "0")} d'or.",
+        _ => $"Pendant {N(RogueMath.CommandLasts, "0")} s, chacun de tes clics (et de l'auto-clic) fait aussi frapper tes alliés ({N(RogueMath.CommandShare * 100, "0")} % de leurs dégâts par seconde).",
     };
 
     private static string SkillShort(int s) => s switch
@@ -81,10 +80,17 @@ public sealed partial class LadderView
         RogueMath.SkillPowerStrike => $"×{N(RogueMath.PowerStrikeTimes, "0")}",
         RogueMath.SkillShield => $"{RogueMath.ShieldHits} coups",
         RogueMath.SkillSecondWind => $"+{N(RogueMath.SecondWindHeal * 100, "0")} % vie",
-        _ => $"alliés ×{N(RogueMath.FrenzyTimes, "0")}",
+        RogueMath.SkillFrenzy => $"alliés ×{N(RogueMath.FrenzyTimes, "0")}",
+        RogueMath.SkillOverdrive => $"auto ×{N(RogueMath.OverdriveTimes, "0")}",
+        RogueMath.SkillExpose => "zone rose",
+        RogueMath.SkillCounter => "×" + N(RogueMath.CounterTimes, "0"),
+        RogueMath.SkillLoot => $"or ×{N(RogueMath.LootTimes, "0")}",
+        _ => "alliés au clic",
     };
 
-    private static string Cooldown(int s, int level) => Seconds(RogueMath.SkillCooldown(SkillBaseCooldown(s), Math.Max(1, level)));
+    private static string Cooldown(int s, int level) => s == RogueMath.SkillCounter
+        ? $"{RogueMath.CounterHits} coups reçus"
+        : Seconds(RogueMath.SkillCooldown(RogueMath.SkillBaseCooldown(s), Math.Max(1, level)));
 
     // ------------------------------------------------------------------ the fight's lifetime
 
@@ -341,14 +347,14 @@ public sealed partial class LadderView
             row.Children.Add(button);
             _skillButtons.Add((s, button, name, state));
         }
-        if (learnt < RogueMath.Skills)
+        if (learnt < RogueMath.MaxSkills)
         {
             var grid = new Grid { Width = 128, Height = 66, Margin = new Thickness(5, 0, 5, 0) };
             grid.Children.Add(new Rectangle { Stroke = PaleFill, StrokeThickness = 2, StrokeDashArray = new DoubleCollection { 3, 2 }, RadiusX = 12, RadiusY = 12 });
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             var a = Fixed("Emplacement libre", 13, PaleInk, FontWeights.SemiBold);
             a.HorizontalAlignment = HorizontalAlignment.Center;
-            var b = Fixed("après un boss", 12, PaleInk);
+            var b = Fixed($"après un boss ({learnt}/{RogueMath.MaxSkills})", 12, PaleInk);
             b.HorizontalAlignment = HorizontalAlignment.Center;
             text.Children.Add(a);
             text.Children.Add(b);
@@ -645,10 +651,10 @@ public sealed partial class LadderView
             var name = Text(lv > 0 ? $"{SkillNames[s]} · niveau {lv}" : SkillNames[s], 14, lv > 0 ? "TextBrush" : "TextMutedBrush", FontWeights.SemiBold);
             row.Children.Add(name);
             row.Children.Add(Text(SkillWhat(s) + (lv > 0 ? $" Recharge {Cooldown(s, lv)}." : ""), 12.5, "TextMutedBrush"));
-            if (lv == 0) row.Children.Add(Text("Pas encore apprise : une récompense de boss possible.", 12.5, "TextMutedBrush"));
+            if (lv == 0) row.Children.Add(Text(run.SkillsHeld < RogueMath.MaxSkills ? "Pas encore apprise : une récompense de boss possible." : "Tes 4 emplacements sont pris : elle ne sera plus proposée.", 12.5, "TextMutedBrush"));
             list.Children.Add(Separated(row));
         }
-        var note = Text("Après chaque boss, tu choisis une compétence : une nouvelle, ou un niveau de plus (recharge plus courte).", 12.5, "TextMutedBrush");
+        var note = Text($"Après chaque boss, tu choisis une compétence : une nouvelle, ou un niveau de plus (recharge plus courte). Tu en gardes {RogueMath.MaxSkills} au plus : une fois pleines, seuls des niveaux sont proposés.", 12.5, "TextMutedBrush");
         note.Margin = new Thickness(0, 10, 0, 0);
         list.Children.Add(note);
         return list;
@@ -990,7 +996,9 @@ public sealed partial class LadderView
                 if (c.BlockCharges > 0) parts.Add($"Bouclier : {c.BlockCharges} coup{(c.BlockCharges > 1 ? "s" : "")} bloqué{(c.BlockCharges > 1 ? "s" : "")}");
                 if (c.Shield > 0.5) parts.Add($"protection {F(c.Shield)}");
                 if (c.PowerArmed) parts.Add("Coup puissant armé : clique !");
-                if (c.EnemyBlocks > 0) parts.Add($"il pare encore {c.EnemyBlocks} coups");
+                if (c.EnemyShield > 0) parts.Add($"son bouclier : {F(c.EnemyShield)}");
+                if (c.CounterArmed) parts.Add("Contre-coup prêt : clique !");
+                if (c.LootArmed) parts.Add("Butin : le prochain ennemi rapporte plus");
                 _infoLine.Text = string.Join(" · ", parts);
             }
             foreach (var (skill, button, name, state) in _skillButtons)
@@ -1001,10 +1009,15 @@ public sealed partial class LadderView
                 if (skill == RogueMath.SkillShield && c.BlockCharges > 0) text = $"actif · {c.BlockCharges} coups";
                 else if (skill == RogueMath.SkillFrenzy && c.Time < c.FrenzyUntil) text = $"actif · {N(c.FrenzyUntil - c.Time, "0")} s";
                 else if (skill == RogueMath.SkillPowerStrike && c.PowerArmed) text = "armé : clique !";
+                else if (skill == RogueMath.SkillOverdrive && c.Time < c.OverdriveUntil) text = $"actif · {N(c.OverdriveUntil - c.Time, "0")} s";
+                else if (skill == RogueMath.SkillCommand && c.Time < c.CommandUntil) text = $"actif · {N(c.CommandUntil - c.Time, "0")} s";
+                else if (skill == RogueMath.SkillLoot && c.LootArmed) text = "armé";
+                else if (skill == RogueMath.SkillCounter) text = c.CounterArmed ? "prêt : clique !" : $"{c.CounterCount} / {RogueMath.CounterHits} coups";
                 else text = ready ? $"{SkillShort(skill)} · prêt" : Seconds(wait);
                 state.Text = text;
-                button.Background = ready ? AccentFill : PaleFill;
-                name.Foreground = state.Foreground = ready ? Brushes.White : PaleInk;
+                var lit = ready || skill == RogueMath.SkillCounter && c.CounterArmed;
+                button.Background = lit ? AccentFill : PaleFill;
+                name.Foreground = state.Foreground = lit ? Brushes.White : PaleInk;
             }
         }
 

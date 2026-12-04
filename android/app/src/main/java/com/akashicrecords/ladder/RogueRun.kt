@@ -278,20 +278,32 @@ class RogueRun {
     fun fightWon() {
         if (!isBoss) {
             phase = PICK
-            offer = RoguePassives.offer(palier, passives, ::next01)
+            offer = withLegend(RoguePassives.offer(palier, passives, ::next01))
             return
         }
         bossSeen() // the new version is revealed: the gallery shows it from now on (as on the PC)
         life = min(maxLife, life + RogueMath.bossHealAmount(maxLife))
         if (floor >= RogueMath.FLOORS) { phase = WON; offer = IntArray(0); return }
         phase = REWARD
+        offer = withLegend(skillOffer())
+    }
+
+    /** Skills held (level 1 or more): at most [RogueMath.MAX_SKILLS]. */
+    val skillsHeld: Int get() = skills.count { it > 0 }
+
+    /** A boss's 3 skills: new ones while a slot is free, else only levels of the skills held. */
+    fun skillOffer(): IntArray {
         val list = ArrayList<Int>()
-        for (s in 0 until RogueMath.SKILLS) list.add(s)
+        for (s in 0 until RogueMath.SKILLS) if (skills[s] > 0 || skillsHeld < RogueMath.MAX_SKILLS) list.add(s)
         while (list.size > 3) list.removeAt(nextInt(list.size))
-        // One time in three, the third choice is a legendary the run does not have yet.
+        return list.toIntArray()
+    }
+
+    /** Any choice may hold a legendary the run does not have yet ([RogueLegends.CHANCE]), in place of its last card. */
+    fun withLegend(offer: IntArray): IntArray {
         val free = (0 until RogueLegends.COUNT).filter { !has(it) }
-        if (free.isNotEmpty() && next01() < RogueLegends.CHANCE) list[2] = RogueLegends.OFFER_BASE + free[nextInt(free.size)]
-        offer = list.toIntArray()
+        if (offer.isNotEmpty() && free.isNotEmpty() && next01() < RogueLegends.CHANCE) offer[offer.size - 1] = RogueLegends.OFFER_BASE + free[nextInt(free.size)]
+        return offer
     }
 
     fun died() {
@@ -303,7 +315,8 @@ class RogueRun {
     /** Takes passive [id] from the offer; the next fight of the floor follows. */
     fun pickPassive(id: Int): Boolean {
         if (phase != PICK || offer.indexOf(id) < 0) return false
-        passives.add(id)
+        if (RogueLegends.isLegend(id)) { if (!has(id - RogueLegends.OFFER_BASE)) legends.add(id - RogueLegends.OFFER_BASE) }
+        else passives.add(id)
         offer = IntArray(0)
         startFight(room + 1)
         return true
@@ -313,14 +326,15 @@ class RogueRun {
     fun reroll(): Boolean {
         if (phase != PICK || rerolls <= 0) return false
         rerolls--
-        offer = RoguePassives.offer(palier, passives, ::next01)
+        offer = withLegend(RoguePassives.offer(palier, passives, ::next01))
         return true
     }
 
     /** Skill [s] from the boss's reward: learnt, or one level more. The farm follows. */
     fun pickSkill(s: Int): Boolean {
         if (phase != REWARD || offer.indexOf(s) < 0) return false
-        if (RogueLegends.isLegend(s)) legends.add(s - RogueLegends.OFFER_BASE)
+        if (RogueLegends.isLegend(s)) { if (!has(s - RogueLegends.OFFER_BASE)) legends.add(s - RogueLegends.OFFER_BASE) }
+        else if (s < 0 || s >= RogueMath.SKILLS || (skills[s] == 0 && skillsHeld >= RogueMath.MAX_SKILLS)) return false
         else skills[s]++
         offer = IntArray(0)
         phase = FARM

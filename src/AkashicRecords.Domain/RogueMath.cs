@@ -106,8 +106,23 @@ public static class RogueMath
 
     // ---- Skills (boss rewards; the run starts with Coup puissant). A level shortens the cooldown:
     //      cooldown / (1 + SkillLevelSpeed * (level - 1)).
-    public const int Skills = 4;
-    public const int SkillPowerStrike = 0, SkillShield = 1, SkillSecondWind = 2, SkillFrenzy = 3;
+    //      A run holds at most MaxSkills of them: once full, a boss only offers levels of the ones held.
+    public const int Skills = 9, MaxSkills = 4;
+    public const int SkillPowerStrike = 0, SkillShield = 1, SkillSecondWind = 2, SkillFrenzy = 3,
+        SkillOverdrive = 4, SkillExpose = 5, SkillCounter = 6, SkillLoot = 7, SkillCommand = 8;
+    /// <summary>Emballement: the auto-clickers click this many times faster for a while.</summary>
+    public const double OverdriveTimes = 2.0, OverdriveLasts = 8.0, OverdriveCooldown = 30.0;
+    /// <summary>Point faible: a weak point lights at once and stays lit at least this long.</summary>
+    public const double ExposeLasts = 4.0, ExposeCooldown = 20.0;
+    /// <summary>Contre-coup (no button): after CounterHits enemy hits, the player's next click deals ×(CounterTimes +
+    /// CounterPerLevel per level above 1).</summary>
+    public const int CounterHits = 3;
+    public const double CounterTimes = 3.0, CounterPerLevel = 1.0;
+    /// <summary>Butin: the next kill gives this many times its gold.</summary>
+    public const double LootTimes = 3.0, LootCooldown = 20.0;
+    /// <summary>Ordre d'attaque: for a while, every click (own or auto) also makes the allies strike this share of
+    /// their damage per second.</summary>
+    public const double CommandShare = 0.1, CommandLasts = 10.0, CommandCooldown = 30.0;
     public const double SkillLevelSpeed = 0.25;
     public const double PowerStrikeTimes = 20.0;
     public const double PowerStrikeCooldown = 15.0;
@@ -208,6 +223,17 @@ public static class RogueMath
 
     public static double SkillCooldown(double baseCooldown, int level) =>
         baseCooldown / (1.0 + SkillLevelSpeed * Math.Max(0, level - 1));
+
+    /// <summary>A skill's cooldown at level 1 (Contre-coup has none: enemy hits charge it).</summary>
+    public static double SkillBaseCooldown(int s) => s switch
+    {
+        SkillPowerStrike => PowerStrikeCooldown, SkillShield => ShieldCooldown, SkillSecondWind => SecondWindCooldown,
+        SkillFrenzy => FrenzyCooldown, SkillOverdrive => OverdriveCooldown, SkillExpose => ExposeCooldown,
+        SkillLoot => LootCooldown, SkillCommand => CommandCooldown, _ => 0.0,
+    };
+
+    /// <summary>Contre-coup's multiplier at `level`.</summary>
+    public static double CounterAt(int level) => CounterTimes + CounterPerLevel * Math.Max(0, level - 1);
 
     // ---------------------------------------------------------------- Menace gauge
 

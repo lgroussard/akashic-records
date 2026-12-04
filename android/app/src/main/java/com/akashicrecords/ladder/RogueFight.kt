@@ -56,6 +56,7 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         zoneStart = combat.zoneInterval(RogueMath.ZONE_EVERY)
         combat.damageTimes = if (!farming && run.isBoss && run.has(RogueLegends.BOSS_SLAYER)) RogueLegends.BOSS_TIMES else 1.0
         combat.allyCrit = false
+        combat.powerTimesCrit = run.has(RogueLegends.CHIRURGICALE)
     }
 
     /** Where the auto-clickers click (0..1000), as on the PC (AutoSpots): the first, the second with Double main; with
@@ -97,12 +98,15 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         val dealtBefore = combat.dealt
         val healedBefore = combat.healed
         val takenBefore = combat.taken
+        val orderBefore = combat.orderDealt
         val dealt = combat.click(caughtNow, auto)
+        val order = combat.orderDealt - orderBefore // Ordre d'attaque: the allies' share of the click
         val crit = caughtNow || pending || dealt > plain * 1.5
         run.stat(if (auto) RogueStats.AUTO_DMG else RogueStats.CLICK_DMG, dealt)
         run.stat(if (auto) RogueStats.AUTO_CLICKS else RogueStats.CLICKS, 1.0)
         if (crit) { run.stat(RogueStats.CRIT_DMG, dealt); run.stat(RogueStats.CRITS, 1.0) }
-        run.stat(RogueStats.OTHER_DMG, combat.dealt - dealtBefore - dealt) // what passives added to the click
+        run.stat(RogueStats.ALLY_DMG, order)
+        run.stat(RogueStats.OTHER_DMG, combat.dealt - dealtBefore - dealt - order) // what passives added to the click
         run.stat(RogueStats.HEALED, combat.healed - healedBefore)
         run.stat(RogueStats.TAKEN, combat.taken - takenBefore) // Épineux: a click can hurt
         settle(events)
@@ -111,7 +115,7 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
 
     /** The auto-clicker's clicks due after [dt] seconds (as on the PC, AutoDue); at most 5 at once. */
     fun autoDue(dt: Double): Int {
-        val rate = run.autoRateNow
+        val rate = run.autoRateNow * (if (combat.time < combat.overdriveUntil) RogueMath.OVERDRIVE_TIMES else 1.0) // Emballement
         if (finished || rate <= 0 || !(dt > 0)) return 0
         autoTimer += kotlin.math.min(dt, 0.5) * rate
         val n = kotlin.math.floor(autoTimer).toInt()
@@ -128,9 +132,20 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
             run.stat(RogueStats.SKILLS, 1.0)
             run.stat(RogueStats.OTHER_DMG, combat.dealt - dealtBefore)
             run.stat(RogueStats.HEALED, combat.healed - healedBefore)
+            expose(events)
             settle(events)
         }
         return used
+    }
+
+    /** Point faible: a weak point lights at once (or the lit one stays) for at least EXPOSE_LASTS seconds. */
+    private fun expose(events: MutableList<FightEvent>) {
+        if (!combat.exposeAsked) return
+        combat.exposeAsked = false
+        if (zoneOn) { zoneLen = max(zoneLen, t - zoneStart + RogueMath.EXPOSE_LASTS); return }
+        zoneOn = true; zoneCaught = false; zoneStart = t
+        zoneLen = max(combat.zoneLength(RogueMath.ZONE_LASTS), RogueMath.EXPOSE_LASTS)
+        events.add(FightEvent(FightEvent.ZONE_ON, zoneLen))
     }
 
     /** [dtIn] seconds of fight: zones, the allies' strikes (each second), the enemy's hits, regeneration. */
@@ -176,11 +191,12 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         }
         combat.advance(dt)
         // Automate: the skills that are ready go off on their own (never Frappe puissante; Second souffle when it heals).
-        if (run.has(RogueLegends.AUTOMATE) && !combat.enemyDown) {
-            if (combat.useSkill(RogueMath.SKILL_SHIELD)) run.stat(RogueStats.SKILLS, 1.0)
-            if (combat.useSkill(RogueMath.SKILL_FRENZY)) run.stat(RogueStats.SKILLS, 1.0)
-            if (combat.life < RogueLegends.SECOND_WIND_BELOW * combat.maxLife && combat.useSkill(RogueMath.SKILL_SECOND_WIND)) run.stat(RogueStats.SKILLS, 1.0)
-        }
+        if (run.has(RogueLegends.AUTOMATE) && !combat.enemyDown)
+            for (s in 0 until RogueMath.SKILLS) {
+                if (s == RogueMath.SKILL_POWER_STRIKE || s == RogueMath.SKILL_SECOND_WIND && combat.life >= RogueLegends.SECOND_WIND_BELOW * combat.maxLife) continue
+                if (combat.useSkill(s)) run.stat(RogueStats.SKILLS, 1.0)
+            }
+        expose(events)
         run.stat(RogueStats.OTHER_DMG, combat.dealt - dealtBefore - ally)
         run.stat(RogueStats.HEALED, combat.healed - healedBefore)
         settle(events)
@@ -207,7 +223,14 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         }
         if (!combat.enemyDown) return
         if (farming) {
-            val gold = run.farmKill()
+            var gold = run.farmKill()
+            if (combat.lootArmed) { // Butin
+                combat.lootArmed = false
+                val extra = gold * (RogueMath.LOOT_TIMES - 1)
+                run.addGold(extra)
+                run.stat(RogueStats.GOLD, extra)
+                gold += extra
+            }
             combat.life = min(run.life, run.maxLife)
             events.add(FightEvent(FightEvent.FARM_KILL, gold))
             nextEnemy()
@@ -215,10 +238,12 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         }
         var each = run.goldEach
         if (run.has(RogueLegends.MIDAS) && combat.enemyTime < RogueLegends.MIDAS_SECONDS) each *= RogueLegends.MIDAS_TIMES // a quick kill
-        run.addGold(each)
-        run.stat(RogueStats.GOLD, each)
+        val loot = if (combat.lootArmed) each * RogueMath.LOOT_TIMES else each // Butin: this kill only (the fight-end bonus counts the plain gold)
+        combat.lootArmed = false
+        run.addGold(loot)
+        run.stat(RogueStats.GOLD, loot)
         run.stat(RogueStats.KILLS, 1.0)
-        events.add(FightEvent(FightEvent.ENEMY_DOWN, each))
+        events.add(FightEvent(FightEvent.ENEMY_DOWN, loot))
         if (run.enemyDown()) {
             finished = true
             run.addGold(combat.goldBonus * each)

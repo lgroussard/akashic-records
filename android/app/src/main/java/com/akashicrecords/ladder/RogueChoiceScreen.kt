@@ -52,6 +52,10 @@ internal fun RoguePick(run: RogueRun, onPick: (Int) -> Unit) {
             style = small(s, s.inkSoft), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
         )
         for (id in run.offer) {
+            if (RogueLegends.isLegend(id)) {
+                LegendCard(id, selected == id, unlocked) { selected = id }
+                continue
+            }
             val p = RoguePassives.ALL[id]
             val owned = run.passives.count { it == id }
             Column(
@@ -92,19 +96,7 @@ internal fun RogueReward(run: RogueRun, onPick: (Int) -> Unit) {
         )
         for (sk in run.offer) {
             if (RogueLegends.isLegend(sk)) {
-                // A legendary: kept for the rest of the run, in gold (as on the PC).
-                val (name, text) = RogueLegends.ALL[sk - RogueLegends.OFFER_BASE]
-                val gold = RogueColors.rarity[RoguePassives.LEGENDARY]
-                Column(
-                    Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(s.card)
-                        .border(if (selected == sk) 3.dp else 2.dp, if (selected == sk) s.accent else gold, RoundedCornerShape(14.dp))
-                        .alpha(if (unlocked) 1f else 0.55f)
-                        .clickable(enabled = unlocked) { selected = sk }.padding(14.dp),
-                ) {
-                    RogueChip("★ Légendaire · pour toute la run", gold)
-                    Text("★ $name", style = s.displayText(19.sp).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 8.dp))
-                    Text(text, style = s.bodyText(s.inkSoft), modifier = Modifier.padding(top = 4.dp))
-                }
+                LegendCard(sk, selected == sk, unlocked) { selected = sk }
                 continue
             }
             val level = run.skills[sk]
@@ -117,9 +109,29 @@ internal fun RogueReward(run: RogueRun, onPick: (Int) -> Unit) {
                 RogueChip(if (level == 0) "Nouvelle" else "Niveau $level → ${level + 1}", if (level == 0) s.accentInk else RogueColors.greenText)
                 Text(RogueTexts.SKILL_NAMES[sk], style = s.displayText(19.sp).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 8.dp))
                 Text(RogueTexts.skillEffect(sk) + " · " + RogueTexts.skillCooldownText(sk, level + 1), style = s.bodyText(s.inkSoft), modifier = Modifier.padding(top = 4.dp))
+                if (level == 0) Text("Prend un emplacement (${run.skillsHeld}/${RogueMath.MAX_SKILLS}).", style = small(s, s.inkMuted, 12.sp), modifier = Modifier.padding(top = 6.dp))
             }
         }
         PillButton("Choisir", onClick = { selected?.let(onPick) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), enabled = selected != null)
+        Text("Tu gardes ${RogueMath.MAX_SKILLS} compétences au plus : une fois pleines, seuls des niveaux sont proposés.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+/** A legendary's card (any choice may hold one): kept for the rest of the run, in gold (as on the PC). */
+@Composable
+private fun LegendCard(offer: Int, isSelected: Boolean, unlocked: Boolean, onSelect: () -> Unit) {
+    val s = LocalSectionStyle.current
+    val (name, text) = RogueLegends.ALL[offer - RogueLegends.OFFER_BASE]
+    val gold = RogueColors.rarity[RoguePassives.LEGENDARY]
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(s.card)
+            .border(if (isSelected) 3.dp else 2.dp, if (isSelected) s.accent else gold, RoundedCornerShape(14.dp))
+            .alpha(if (unlocked) 1f else 0.55f)
+            .clickable(enabled = unlocked) { onSelect() }.padding(14.dp),
+    ) {
+        RogueChip("★ Légendaire · très rare, pour toute la run", gold)
+        Text("★ $name", style = s.displayText(19.sp).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 8.dp))
+        Text(text, style = s.bodyText(s.inkSoft), modifier = Modifier.padding(top = 4.dp))
     }
 }
 
