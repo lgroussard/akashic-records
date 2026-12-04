@@ -84,7 +84,7 @@ public sealed class RogueFight
         if (caught) _zoneCaught = true;
         var plain = Combat.ClickValue();
         var pending = !auto && Combat.PendingCrits > 0;
-        double dealtBefore = Combat.Dealt, healedBefore = Combat.Healed;
+        double dealtBefore = Combat.Dealt, healedBefore = Combat.Healed, takenBefore = Combat.Taken;
         var dealt = Combat.Click(caught, auto);
         var crit = caught || pending || dealt > plain * 1.5;
         Run.Stat(auto ? RogueStats.AutoDmg : RogueStats.ClickDmg, dealt);
@@ -92,6 +92,7 @@ public sealed class RogueFight
         if (crit) { Run.Stat(RogueStats.CritDmg, dealt); Run.Stat(RogueStats.Crits, 1); }
         Run.Stat(RogueStats.OtherDmg, Combat.Dealt - dealtBefore - dealt); // what passives added to the click
         Run.Stat(RogueStats.Healed, Combat.Healed - healedBefore);
+        Run.Stat(RogueStats.Taken, Combat.Taken - takenBefore); // Épineux: a click can hurt
         Settle(events);
         return (dealt, crit);
     }

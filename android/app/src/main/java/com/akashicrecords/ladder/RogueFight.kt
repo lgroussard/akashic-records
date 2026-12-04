@@ -96,6 +96,7 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         val pending = !auto && combat.pendingCrits > 0
         val dealtBefore = combat.dealt
         val healedBefore = combat.healed
+        val takenBefore = combat.taken
         val dealt = combat.click(caughtNow, auto)
         val crit = caughtNow || pending || dealt > plain * 1.5
         run.stat(if (auto) RogueStats.AUTO_DMG else RogueStats.CLICK_DMG, dealt)
@@ -103,6 +104,7 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         if (crit) { run.stat(RogueStats.CRIT_DMG, dealt); run.stat(RogueStats.CRITS, 1.0) }
         run.stat(RogueStats.OTHER_DMG, combat.dealt - dealtBefore - dealt) // what passives added to the click
         run.stat(RogueStats.HEALED, combat.healed - healedBefore)
+        run.stat(RogueStats.TAKEN, combat.taken - takenBefore) // Épineux: a click can hurt
         settle(events)
         return dealt to crit
     }

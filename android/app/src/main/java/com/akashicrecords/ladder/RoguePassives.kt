@@ -407,15 +407,21 @@ class RogueCombat {
         var isCrit = inCaughtZone
         if (!auto && pendingCrits > 0) { isCrit = true; pendingCrits-- }
         var d = clickValue()
-        if (isCrit) d *= crit()
-        else if (RoguePassives.has(traitMask, RoguePassives.BLINDE)) d *= RoguePassives.BLINDE_NON_CRIT
+        // Frappe puissante does not stack with a crit: the higher of the two counts.
+        val power = !auto && powerArmed
+        if (isCrit) d *= if (power) max(crit(), RogueMath.POWER_STRIKE_TIMES) else crit()
+        else {
+            if (RoguePassives.has(traitMask, RoguePassives.BLINDE)) d *= RoguePassives.BLINDE_NON_CRIT
+            if (power) d *= RogueMath.POWER_STRIKE_TIMES
+        }
         if (!auto) {
             d *= 1 + nextHitBonus
             nextHitBonus = 0.0
-            if (powerArmed) { d *= RogueMath.POWER_STRIKE_TIMES; powerArmed = false }
+            powerArmed = false
         }
         val dealt = hitEnemy(d)
-        if (RoguePassives.has(traitMask, RoguePassives.EPINEUX)) { newChain(); takeDamage(RoguePassives.EPINEUX_SHARE * enemyHitBase, false) }
+        // Épineux: only the player's own clicks hurt (never the auto-clicker's).
+        if (!auto && RoguePassives.has(traitMask, RoguePassives.EPINEUX)) { newChain(); takeDamage(RoguePassives.EPINEUX_SHARE * enemyHitBase, false) }
         newChain()
         fire(RoguePassives.T_MANUAL_HIT, dealt)
         if (isCrit) { newChain(); fire(RoguePassives.T_CRIT, dealt) }

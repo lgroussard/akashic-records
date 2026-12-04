@@ -40,7 +40,7 @@ Player: 100 life, click 1, crit ×5.
 |---|---|---|
 | **Améliorations** (manual) | Gold, in the shop | Click damage, max life, crit multiplier, crit zones last longer |
 | **Alliés** (automatic) | Gold, one unit at a time, **no auto-buy** | The theme's tools; 5 per tier, tier 2 opens at floor 6, tier 3 at floor 11. Cost 15 · 10^i · 1.15^owned, damage 0.5 · 10^i per second per unit |
-| **Compétences** (active, cooldown) | Boss reward: a new skill or a level of one you have | Coup puissant (×20 click, 15 s), Bouclier (blocks the next 3 hits, 25 s), Second souffle (+25 % life, 60 s), Frénésie (allies ×3 for 5 s, 30 s) |
+| **Compétences** (active, cooldown) | Boss reward: a new skill or a level of one you have | Coup puissant (×20 click, 15 s; on a crit the higher of ×20 and the crit counts, they do not stack), Bouclier (blocks the next 3 hits, 25 s), Second souffle (+25 % life, 60 s), Frénésie (allies ×3 for 5 s, 30 s) |
 | **Passifs** (this run only) | After each room: pick 1 of 3 | See §5 |
 
 ## 4. Farming and Menace
@@ -117,3 +117,14 @@ Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: thos
 
 - PC and phone both play it (same rules, ported line for line). A run lives in the game's state: saved after each
   enemy, so the other device carries on from the last kill. The farm's time away is counted as today (AsOf).
+
+## 5c. Balancing from play stats (2026-12-04)
+
+From the first exported run (died on floor 15, palier 0): crits were 92–99 % of all damage, and ~20 manual clicks a
+floor dealt 75–90 % of it, because an armed Coup puissant (×20) on a crit also took the crit multiplier (×200+ hits).
+The auto-clicker on an Épineux enemy (12 clicks/s with Double main) killed the player in 5 s. Changes:
+
+- **Coup puissant** no longer stacks with a crit: on a crit, the higher of ×20 and the crit multiplier counts.
+- **Épineux** hurts only on the player's own clicks (as its text always said), never the auto-clicker's.
+- **Farm loot** shrinks ×0.95 per kill of a stay (was ×0.9): a stay pays for longer.
+- **Stats**: damage taken from clicks (Épineux) is counted in `taken`.

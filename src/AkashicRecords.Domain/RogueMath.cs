@@ -75,7 +75,7 @@ public static class RogueMath
     /// <summary>The first farm kill of a stay gives this share of a room enemy's gold...</summary>
     public const double FarmGoldShare = 6.0;
     /// <summary>...and each next kill of the same stay this much of the one before (the loot dries up).</summary>
-    public const double FarmLootDecay = 0.9;
+    public const double FarmLootDecay = 0.95;
     /// <summary>Most seconds of farm counted while away.</summary>
     public const double OfflineCap = 24 * 3600.0;
     public const double GaugeGreen = 1.0;
