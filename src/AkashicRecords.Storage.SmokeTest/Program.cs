@@ -228,6 +228,16 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
         }
         return (run.Phase == RogueRun.Won, run.Floor, run.FarmKills);
     }
+    {
+        // A fight left half-way (window closed) goes on with the enemy's health as it was, through the saved run.
+        var half = RogueRun.New(0, 0, 5, new List<int>(), t0);
+        var first = new RogueFight(half, new RogueCombat(), keepStacks: false);
+        var ev = new List<FightEvent>();
+        for (var i = 0; i < 3 && first.EnemyHealth > first.EnemyMax * 0.5; i++) first.Click(false, ev);
+        var left = first.EnemyHealth;
+        var reopened = new RogueFight(RogueRun.FromJson(half.ToJson())!, new RogueCombat(), keepStacks: false);
+        Check(left < first.EnemyMax && Math.Abs(reopened.EnemyHealth - left) < 1e-6, $"rogue: a reopened fight keeps the enemy's health ({left} vs {reopened.EnemyHealth})");
+    }
     var games = Enumerable.Range(1, 12).Select(s => Play((ulong)s)).ToList();
     Check(farmDeaths == 0, "rogue: nobody dies on a farm");
     Check(games.Count(g => g.Floor >= 4) >= 6,
@@ -311,6 +321,17 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
     Check(parsedStages is { Count: 15 } && parsedStages[0].Picture == "Thing 1. Studio shot." && parsedStages[14].Name == "Étape 15",
         "ladder: 15 stages read from a fenced answer, the scene put in stage 1");
     Check(LadderPrompts.ParseStages("{\"stages\":[{\"name\":\"a\",\"picture\":\"b\"}]}") is null && LadderPrompts.ParseStages("no json") is null, "ladder: a short or missing answer is refused");
+    var storyAnswer = "{\"stories\":[{\"setting\":\"s1\",\"steps\":[\"a\",\"b\",\"c\"]},{\"setting\":\"s2\",\"steps\":[\"d\",\"e\"]},{\"setting\":\"x\",\"steps\":[\"only\"]}]}";
+    var story0 = LadderPrompts.ParseStory(storyAnswer, 0);
+    var story1 = LadderPrompts.ParseStory(storyAnswer, 1);
+    var story2 = LadderPrompts.ParseStory(storyAnswer, 2);
+    Check(story0 is { Setting: "s1", Steps.Count: 3 } && story1 is { Setting: "s2" } && story2 is { Setting: "s1" }
+          && LadderPrompts.ParseStory("{\"stories\":[]}", 0) is { Steps.Count: 0 } && LadderPrompts.ParseStory("nope", 0) is null,
+        "ladder: stories are taken in turn, run after run; none = the usual stages; unreadable = asked again");
+    Check(LadderPrompts.StoryBeat(story0!, 1).StartsWith("exactly step 1") && LadderPrompts.StoryBeat(story0!, 8).StartsWith("exactly step 2")
+          && LadderPrompts.StoryBeat(story0!, 15).StartsWith("exactly step 3") && LadderPrompts.StoryBeat(story0!, 4).StartsWith("halfway from step 1")
+          && LadderPrompts.StoryBeat(story0!, 14).StartsWith("almost at step 3"),
+        "ladder: a story's steps are spread over the 15 floors, the last one only at floor 15");
     var toolsAnswer = "Here: {\"currency\":\"Miettes\",\"tools\":[{\"name\":\"Cuillère\",\"icon\":\"a spoon\"},{\"name\":\"cuillère\",\"icon\":\"x\"}," +
                       string.Join(",", Enumerable.Range(2, 5).Select(i => $"{{\"name\":\"Outil {i}\",\"icon\":\"tool {i}\"}}")) + ",]}";
     var parsedTools = LadderPrompts.ParseTools(toolsAnswer);

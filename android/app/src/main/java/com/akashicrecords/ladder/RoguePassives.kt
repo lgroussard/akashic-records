@@ -395,17 +395,20 @@ class RogueCombat {
 
     // ---- events from the driver
 
-    /** A manual click on the enemy; [inCaughtZone] = inside a pink zone. Returns the damage dealt. */
-    fun click(inCaughtZone: Boolean): Double {
+    /** A manual click on the enemy; [inCaughtZone] = inside a pink zone. Returns the damage dealt. An auto-clicker click
+     *  ([auto]) leaves the stored one-shot bonuses (Frappe puissante, stored crits, next-hit bonus) to the player's own next click. */
+    fun click(inCaughtZone: Boolean, auto: Boolean = false): Double {
         if (enemyDown) return 0.0
         var isCrit = inCaughtZone
-        if (pendingCrits > 0) { isCrit = true; pendingCrits-- }
+        if (!auto && pendingCrits > 0) { isCrit = true; pendingCrits-- }
         var d = clickValue()
         if (isCrit) d *= crit()
         else if (RoguePassives.has(traitMask, RoguePassives.BLINDE)) d *= RoguePassives.BLINDE_NON_CRIT
-        d *= 1 + nextHitBonus
-        nextHitBonus = 0.0
-        if (powerArmed) { d *= RogueMath.POWER_STRIKE_TIMES; powerArmed = false }
+        if (!auto) {
+            d *= 1 + nextHitBonus
+            nextHitBonus = 0.0
+            if (powerArmed) { d *= RogueMath.POWER_STRIKE_TIMES; powerArmed = false }
+        }
         val dealt = hitEnemy(d)
         if (RoguePassives.has(traitMask, RoguePassives.EPINEUX)) { newChain(); takeDamage(RoguePassives.EPINEUX_SHARE * enemyHitBase, false) }
         newChain()

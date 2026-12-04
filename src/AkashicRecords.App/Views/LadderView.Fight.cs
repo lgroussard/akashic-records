@@ -790,7 +790,7 @@ public sealed partial class LadderView
             double x = _run.AutoX, y = _run.AutoY;
             var inZone = _zone is { } z && x >= z.X1 - 25 && x <= z.X2 + 25 && y >= z.Y1 - 25 && y <= z.Y2 + 25;
             _events.Clear();
-            var (damage, crit) = _fight.Click(inZone, _events);
+            var (damage, crit) = _fight.Click(inZone, _events, auto: true);
             if (damage > 0)
             {
                 var p = _stageView.ToHost(new Point(x, y));

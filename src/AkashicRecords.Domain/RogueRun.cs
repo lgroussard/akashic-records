@@ -65,6 +65,8 @@ public sealed class RogueRun
     public int AutoLv { get; set; }
     public int AutoX { get; set; } = 500;
     public int AutoY { get; set; } = 500;
+    /// <summary>The health left to the enemy being fought (0 = a fresh one): a fight reopened later goes on from it.</summary>
+    public double FoeHp { get; set; }
     public double Menace => RogueMath.Menace(FarmKills);
     public double GoldMult => RogueMath.FarmGold(FarmKills);
     public double CritMult => RogueMath.CritMultiplier(CritLv);
@@ -325,7 +327,7 @@ public sealed class RogueRun
                ",\"farmKills\":" + I(FarmKills) + ",\"stayKills\":" + I(StayKills) + ",\"rerolls\":" + I(Rerolls) +
                ",\"owned\":" + A(Owned) + ",\"skills\":" + A(Skills) + ",\"passives\":" + A(Passives) +
                ",\"traits\":" + A(Traits) + ",\"bossTraits\":" + A(BossTraits) + ",\"offer\":" + A(Offer) + ",\"reached\":" + A(Reached) + ",\"twist\":" + I(Twist) +
-               ",\"autoLv\":" + I(AutoLv) + ",\"autoX\":" + I(AutoX) + ",\"autoY\":" + I(AutoY) +
+               ",\"autoLv\":" + I(AutoLv) + ",\"autoX\":" + I(AutoX) + ",\"autoY\":" + I(AutoY) + ",\"foeHp\":" + N(FoeHp) +
                ",\"hint\":" + System.Text.Json.JsonSerializer.Serialize(Hint) + "}";
     }
 
@@ -370,6 +372,7 @@ public sealed class RogueRun
                 AutoLv = I("autoLv"),
                 AutoX = r.TryGetProperty("autoX", out _) ? Math.Clamp(I("autoX"), 0, 1000) : 500,
                 AutoY = r.TryGetProperty("autoY", out _) ? Math.Clamp(I("autoY"), 0, 1000) : 500,
+                FoeHp = Math.Max(0, D("foeHp")),
                 Hint = r.TryGetProperty("hint", out var h) && h.ValueKind == System.Text.Json.JsonValueKind.String ? h.GetString() ?? "" : "",
             };
             if (run.Phase == Fight && run.Left <= 0) run.Left = run.FightCount;

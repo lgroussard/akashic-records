@@ -37,7 +37,10 @@ public sealed class RogueFight
         var traits = Farming ? run.Traits[run.Floor] & ~(1 << RoguePassives.Nuee) : run.FightTraits;
         combat.Begin(run.Passives.ToArray(), Math.Min(run.Life, run.MaxLife), run.MaxLife, RogueMath.Click(run.ClickLv), run.CritMult,
             run.AllyBase, run.Skills, traits, keepStacks);
+        var resume = run.FoeHp;
         NextEnemy();
+        // A fight left half-way (the window closed): the enemy keeps the health it had.
+        if (!Farming && resume > 0 && resume < Combat.EnemyMax) Combat.EnemyHp = resume;
         _zoneStart = combat.ZoneInterval(RogueMath.ZoneEvery);
     }
 
@@ -62,14 +65,14 @@ public sealed class RogueFight
     }
 
     /// <summary>A click on the picture; `inZone` = inside the lit weak point. Returns (damage, was it a crit).</summary>
-    public (double Damage, bool Crit) Click(bool inZone, List<FightEvent> events)
+    public (double Damage, bool Crit) Click(bool inZone, List<FightEvent> events, bool auto = false)
     {
         if (Finished) return (0, false);
         var caught = inZone && ZoneOn;
         if (caught) _zoneCaught = true;
         var plain = Combat.ClickValue();
-        var pending = Combat.PendingCrits > 0;
-        var dealt = Combat.Click(caught);
+        var pending = !auto && Combat.PendingCrits > 0;
+        var dealt = Combat.Click(caught, auto);
         Settle(events);
         return (dealt, caught || pending || dealt > plain * 1.5);
     }
@@ -141,6 +144,7 @@ public sealed class RogueFight
     {
         if (Farming) Combat.Life = Math.Max(Combat.Life, 1);
         Run.Life = Math.Clamp(Combat.Life, 0, Run.MaxLife);
+        if (!Farming) Run.FoeHp = Combat.EnemyDown || Combat.Life <= 0 ? 0 : Combat.EnemyHp;
         if (!Farming && Combat.Life <= 0)
         {
             Finished = true;

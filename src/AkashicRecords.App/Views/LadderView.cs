@@ -637,7 +637,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         {
             if (!Scripted) Step(dt);
             UpdateLive(dt);
-            if (_screen == Screen.Farm && now - _savedAt >= FarmSaveEvery) Save();
+            if (now - _savedAt >= FarmSaveEvery) Save(); // a fight too: the enemy's health survives a closed window
         }
         if (now - _kickedAt >= KickEvery)
         {

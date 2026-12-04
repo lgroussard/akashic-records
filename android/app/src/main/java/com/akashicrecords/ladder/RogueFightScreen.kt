@@ -164,7 +164,7 @@ internal fun RogueGame(
         val z = zone
         val inZone = z != null && f.zoneOn && px >= z.x1 - 25 && px <= z.x2 + 25 && py >= z.y1 - 25 && py <= z.y2 + 25
         events.clear()
-        val (dealt, crit) = f.click(inZone, events)
+        val (dealt, crit) = f.click(inZone, events, auto = true)
         if (dealt > 0) floats.add(
             FloatNumber("−" + RogueTexts.amount(dealt) + if (crit) " !" else "", (px / 1000).toFloat(), (py / 1000).toFloat(),
                 if (crit) RogueColors.pink else Color(0xFFE8E0D8), crit, System.currentTimeMillis()),
