@@ -128,3 +128,4 @@ The auto-clicker on an Épineux enemy (12 clicks/s with Double main) killed the 
 - **Épineux** hurts only on the player's own clicks (as its text always said), never the auto-clicker's.
 - **Farm loot** shrinks ×0.95 per kill of a stay (was ×0.9): a stay pays for longer.
 - **Stats**: damage taken from clicks (Épineux) is counted in `taken`.
+- **Story pacing**: a story's steps follow ((floor-1)/14)^1.6 (LadderPrompts.StoryCurve): slow first, fast at the end, the last step on floor 15 only, so the ending no longer fills half the run. Every floor must look different from the one before (pose, angle or distance, spot in the place) and get its own name.
