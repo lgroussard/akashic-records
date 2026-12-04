@@ -116,6 +116,8 @@ internal fun RogueGame(
     var placing by remember(run) { mutableStateOf<List<LadderPrompts.Box>?>(null) }
     var placingShot by remember(run) { mutableStateOf<com.akashicrecords.data.LadderShot?>(null) }
     val scope = rememberCoroutineScope()
+    // Placing the auto-clicker: the next tap on the picture says where it strikes (the fight waits meanwhile).
+    var movingAuto by remember(run) { mutableStateOf(false) }
     val currentData by rememberUpdatedState(data)
     val events = remember { ArrayList<FightEvent>() }
     val state = remember(run) { object { var dirty = false; var savedAt = 0L } }
@@ -143,6 +145,21 @@ internal fun RogueGame(
             FightEvent.FARM_KILL -> { floats.add(FloatNumber("+" + RogueTexts.amount(e.amount) + " or", 0.5f, 0.45f, Color(0xFFF2C14E), true, now)); state.dirty = true }
             FightEvent.WON, FightEvent.DIED -> { zone = null; save() }
         }
+    }
+
+    // One auto-clicker click: an ordinary click at its place, a crit when it sits in the lit weak point.
+    fun autoClick(f: RogueFight) {
+        val px = run.autoX.toDouble()
+        val py = run.autoY.toDouble()
+        val z = zone
+        val inZone = z != null && f.zoneOn && px >= z.x1 - 25 && px <= z.x2 + 25 && py >= z.y1 - 25 && py <= z.y2 + 25
+        events.clear()
+        val (dealt, crit) = f.click(inZone, events)
+        if (dealt > 0) floats.add(
+            FloatNumber("−" + RogueTexts.amount(dealt) + if (crit) " !" else "", (px / 1000).toFloat(), (py / 1000).toFloat(),
+                if (crit) RogueColors.pink else Color(0xFFE8E0D8), crit, System.currentTimeMillis()),
+        )
+        handle(events)
     }
 
     // The fight on screen: made when its pictures are there; a new one for each room, boss, or stay on the farm.
@@ -190,10 +207,11 @@ internal fun RogueGame(
             if (resumed) {
                 ensureFight()
                 val f = holder[0]
-                if (f != null && !f.finished && placing == null) {
+                if (f != null && !f.finished && placing == null && !movingAuto) {
                     events.clear()
                     f.tick(dt, events)
                     handle(events)
+                    repeat(f.autoDue(dt)) { if (!f.finished) autoClick(f) }
                 }
                 if (state.dirty && ms - state.savedAt >= SAVE_DIRTY_MS) save()
             }
@@ -215,6 +233,9 @@ internal fun RogueGame(
             else RogueFightScreen(
                 data = data, run = run, fight = f, zone = zone, floats = floats, hurt = hurt, away = away, onAwaySeen = onAwaySeen,
                 placing = placing,
+                movingAuto = movingAuto,
+                onMoveAuto = { if (run.autoLv > 0) { movingAuto = true; tick++ } },
+                onCancelMove = { movingAuto = false; tick++ },
                 onPlace = {
                     val shot = data.shot(shownStage())
                     if (shot != null) { placingShot = shot; placing = LadderPrompts.zones(shot.Zones); zone = null; tick++ }
@@ -232,6 +253,10 @@ internal fun RogueGame(
                 onTap = { x, y ->
                     val p = placing
                     if (p != null) { placing = LadderPrompts.toggleZone(p, x * 1000.0, y * 1000.0); tick++ }
+                    else if (movingAuto) {
+                        run.autoX = (x * 1000).toInt().coerceIn(0, 1000); run.autoY = (y * 1000).toInt().coerceIn(0, 1000)
+                        movingAuto = false; save(); tick++
+                    }
                     else if (!f.finished) {
                         val z = zone
                         val grow = f.combat.zoneCatchBonus()
@@ -272,6 +297,9 @@ private fun RogueFightScreen(
     away: String?,
     onAwaySeen: () -> Unit,
     placing: List<LadderPrompts.Box>?,
+    movingAuto: Boolean,
+    onMoveAuto: () -> Unit,
+    onCancelMove: () -> Unit,
     onPlace: () -> Unit,
     onPlaced: (Boolean) -> Unit,
     onTap: (Float, Float) -> Unit,
@@ -312,7 +340,8 @@ private fun RogueFightScreen(
                 ) { Text(label, style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (done || now) s.onAccent else s.inkSoft)) }
             }
             Spacer(Modifier.weight(1f))
-            if (placing == null) TextAction("Points faibles", onClick = onPlace, color = s.inkMuted, size = 13.sp)
+            if (placing == null && !movingAuto && run.autoLv > 0) TextAction("Auto-clic", onClick = onMoveAuto, color = s.inkMuted, size = 13.sp)
+            if (placing == null && !movingAuto) TextAction("Points faibles", onClick = onPlace, color = s.inkMuted, size = 13.sp)
             if (!farming && placing == null) TextAction("Abandonner", onClick = { giveUp = true }, color = s.inkMuted, size = 13.sp)
         }
         Text(
@@ -327,7 +356,14 @@ private fun RogueFightScreen(
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
             val wide = maxWidth + s.base.grid * 4
             val side = if (wide < maxHeight) wide else maxHeight
-            FightPicture(shot?.ImagePath, zone.takeIf { fight.zoneOn && placing == null }, fight.combat.crit(), floats, Modifier.requiredSize(side), onTap, placing)
+            FightPicture(shot?.ImagePath, zone.takeIf { fight.zoneOn && placing == null }, fight.combat.crit(), floats, Modifier.requiredSize(side), onTap, placing,
+                if (run.autoLv > 0 && placing == null) run.autoX to run.autoY else null)
+        }
+        if (movingAuto) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Combat en pause · touche l'image là où l'auto-clic doit frapper.", style = small(s, s.ink), modifier = Modifier.weight(1f))
+                TextAction("Annuler", onClick = onCancelMove, color = s.inkMuted)
+            }
         }
         if (placing != null) {
             Text(
@@ -414,6 +450,7 @@ private fun RogueFightScreen(
 private fun FightPicture(
     path: String?, zone: LadderPrompts.Box?, crit: Double, floats: List<FloatNumber>, modifier: Modifier, onTap: (Float, Float) -> Unit,
     placing: List<LadderPrompts.Box>? = null,
+    autoAt: Pair<Int, Int>? = null,
 ) {
     val s = LocalSectionStyle.current
     var size by remember { mutableStateOf(IntSize(1, 1)) }
@@ -439,6 +476,14 @@ private fun FightPicture(
                 drawOval(RogueColors.pinkFill, Offset(l, t), sz)
                 drawOval(RogueColors.pink, Offset(l, t), sz, style = Stroke(width = 3.dp.toPx()))
             }
+        }
+        if (autoAt != null) {
+            val ax = with(density) { (autoAt.first / 1000f * size.width).toDp() } - 14.dp
+            val ay = with(density) { (autoAt.second / 1000f * size.height).toDp() } - 14.dp
+            Box(
+                Modifier.offset(x = ax, y = ay).size(28.dp).clip(CircleShape).background(Color(0x992B2622)).border(3.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Text("A", style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)) }
         }
         if (zone != null) {
             Canvas(Modifier.fillMaxSize()) {
@@ -602,10 +647,18 @@ private fun AlliesTab(data: RogueData, run: RogueRun, onBuy: (Int) -> Unit) {
                 else Text((tool?.Name ?: "${i + 1}").take(1).uppercase(), style = s.bodyText().copy(fontWeight = FontWeight.SemiBold))
             },
             title = tool?.Name ?: "Allié en préparation…",
-            line = "${run.owned[i]} · ${RogueTexts.amount(RogueMath.allyRate(i))} dégâts/s chacun",
+            line = run.owned[i].let { n ->
+                val next = RogueMath.nextAllyMilestone(n)
+                "$n · ${RogueTexts.amount(RogueMath.allyRate(i) * RogueMath.allyMilestoneMult(n))} dégâts/s chacun" + if (next > 0) " · ×2 à $next" else ""
+            },
             price = RogueTexts.amount(run.cost(i)), enabled = run.canBuy(i),
         ) { onBuy(i) }
     }
+    Text(
+        "Tes alliés : ${RogueTexts.amount(run.allyBase)} dégâts/s, et +${RogueTexts.amount(RogueMath.CLICK_SHARE * run.allyBase)} à chacun de tes coups (et de l'auto-clic). " +
+            "À ${RogueMath.ALLY_MILESTONES.joinToString(", ")} exemplaires, un allié frappe deux fois plus fort.",
+        style = small(s, s.inkMuted), modifier = Modifier.padding(vertical = 6.dp),
+    )
     for (t in 0 until RogueMath.ALLY_TIERS) if (RogueMath.tierOpensAt(t) > run.floor)
         Text("Série ${t + 1} : à partir de l'étage ${RogueMath.tierOpensAt(t)}", style = small(s, s.inkMuted), modifier = Modifier.padding(vertical = 6.dp))
 }
@@ -613,6 +666,12 @@ private fun AlliesTab(data: RogueData, run: RogueRun, onBuy: (Int) -> Unit) {
 @Composable
 private fun UpgradesTab(run: RogueRun, onBuy: (Int) -> Unit) {
     val s = LocalSectionStyle.current
+    ShopRow(
+        s, null, "Auto-clic",
+        if (run.autoLv == 0) "Clique tout seul, 1 fois/s, là où tu le places"
+        else "${RogueTexts.number(RogueMath.autoRate(run.autoLv))} → ${RogueTexts.number(RogueMath.autoRate(run.autoLv + 1))} clics/s · « Auto-clic » en haut pour le placer",
+        RogueTexts.amount(run.cost(RogueRun.BUY_AUTO)), run.canBuy(RogueRun.BUY_AUTO),
+    ) { onBuy(RogueRun.BUY_AUTO) }
     ShopRow(s, null, "Coup", "${RogueTexts.amount(RogueMath.click(run.clickLv))} → ${RogueTexts.amount(RogueMath.click(run.clickLv + 1))} (sans les alliés)",
         RogueTexts.amount(run.cost(RogueRun.BUY_CLICK)), run.canBuy(RogueRun.BUY_CLICK)) { onBuy(RogueRun.BUY_CLICK) }
     ShopRow(s, null, "Vie max", "${RogueTexts.amount(RogueMath.maxLife(run.lifeLv))} → ${RogueTexts.amount(RogueMath.maxLife(run.lifeLv + 1))}",

@@ -317,6 +317,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     private void ReloadRows()
     {
         if (_game is null || _run is null) { _stages = new(); _tools = new(); _shots = new(); return; }
+        if (TakeStoredRun()) return;
         if (_repo.Game(_game.Id) is { } fresh) _game.Currency = fresh.Currency; // the worker may have named the currency
         _stages = _repo.Stages(_game.Id, _run.RunIndex);
         _tools = _repo.Tools(_game.Id);
@@ -329,10 +330,27 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         try
         {
             _run.AsOf = DateTime.UtcNow;
-            _repo.SaveRun(_game.Id, _run);
+            if (!_repo.SaveRun(_game.Id, _run)) TakeStoredRun();
         }
         catch (Exception) { /* the next save tries again */ }
         _savedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>The stored run is further than the one on screen (played on the phone, brought by the sync): the screen
+    /// takes it, and never writes the older one over it.</summary>
+    private bool TakeStoredRun()
+    {
+        if (_game is null || _run is null || _repo.Game(_game.Id) is not { } stored || RogueRun.FromJson(stored.State) is not { } there
+            || !RogueRun.IsAhead(there, _run)) return false;
+        _run = there;
+        _notice = "Partie reprise là où tu l'as laissée sur l'autre appareil.";
+        ResetFight();
+        _stages = _repo.Stages(_game.Id, _run.RunIndex);
+        _tools = _repo.Tools(_game.Id);
+        _shots = _repo.Shots(_game.Id, _run.RunIndex);
+        _shownKey = "";
+        Dispatcher.InvokeAsync(Sync);
+        return true;
     }
 
     /// <summary>Saved, then the worker told: the run moved (a floor, a phase), what it makes next may change.</summary>
@@ -413,6 +431,12 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
                 var place = Action("Points faibles…", "SecondaryButtonStyle", StartPlacing);
                 place.ToolTip = "Met le combat en pause pour placer toi-même les points faibles de cette image (clic : ajouter, clic sur un point : enlever).";
                 _gameActions.Children.Add(place);
+                if (_run is { AutoLv: > 0 })
+                {
+                    var auto = Action("Placer l'auto-clic", "SecondaryButtonStyle", StartMovingAuto);
+                    auto.ToolTip = "Le prochain clic sur l'image dit où l'auto-clic frappe.";
+                    _gameActions.Children.Add(auto);
+                }
             }
             if (_run is { Over: false })
                 _gameActions.Children.Add(Action("Abandonner la run", "SecondaryButtonStyle", AskAbandon));

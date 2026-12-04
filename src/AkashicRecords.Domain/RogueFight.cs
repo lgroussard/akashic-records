@@ -25,7 +25,7 @@ public sealed class RogueFight
     public double HitIn => Math.Max(0, Run.HitEvery - _hitTimer);
     public bool Finished { get; private set; }
 
-    private double _t, _hitTimer, _allyTimer, _zoneStart, _zoneLen;
+    private double _t, _hitTimer, _allyTimer, _zoneStart, _zoneLen, _autoTimer;
     private bool _zoneCaught;
 
     /// <summary>`combat` is kept from one fight of the floor to the next (some passives keep their stacks).</summary>
@@ -72,6 +72,18 @@ public sealed class RogueFight
         var dealt = Combat.Click(caught);
         Settle(events);
         return (dealt, caught || pending || dealt > plain * 1.5);
+    }
+
+    /// <summary>The auto-clicker's clicks due after `dt` seconds (the screen then calls <see cref="Click"/> for each, in
+    /// the pink zone when the auto-clicker sits in the lit weak point). At most 5 at once.</summary>
+    public int AutoDue(double dt)
+    {
+        var rate = RogueMath.AutoRate(Run.AutoLv);
+        if (Finished || rate <= 0 || !(dt > 0)) return 0;
+        _autoTimer += Math.Min(dt, 0.5) * rate;
+        var n = (int)Math.Floor(_autoTimer);
+        _autoTimer -= n;
+        return Math.Min(n, 5);
     }
 
     public bool UseSkill(int skill, List<FightEvent> events)

@@ -315,16 +315,25 @@ public sealed class LadderRepository
         return id;
     }
 
-    public void SaveRun(int gameId, RogueRun run)
+    /// <summary>Writes the run, unless the stored one is further (<see cref="RogueRun.IsAhead"/>: the other device played
+    /// on, and the sync brought it here); false then, and the caller takes the stored run.</summary>
+    public bool SaveRun(int gameId, RogueRun run)
     {
         Guard();
         using var c = _factory.CreateOpenConnection();
+        using (var read = c.CreateCommand())
+        {
+            read.CommandText = "SELECT State FROM LadderGame WHERE Id = $id;";
+            read.Parameters.AddWithValue("$id", gameId);
+            if (read.ExecuteScalar() is string stored && RogueRun.FromJson(stored) is { } there && RogueRun.IsAhead(there, run)) return false;
+        }
         using var cmd = c.CreateCommand();
         cmd.CommandText = "UPDATE LadderGame SET State = $st, UpdatedAt = $u WHERE Id = $id;";
         cmd.Parameters.AddWithValue("$st", run.ToJson());
         cmd.Parameters.AddWithValue("$u", Now());
         cmd.Parameters.AddWithValue("$id", gameId);
         cmd.ExecuteNonQuery();
+        return true;
     }
 
     /// <summary>Writes the 15 stages of run `round` (positions 1..n, with their enemies) unless the run has them.</summary>

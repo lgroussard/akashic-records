@@ -120,8 +120,8 @@ fun LadderSection(onExit: () -> Unit) {
                 // The farm while away: the time since the run was last written (at most a day); a fight waits.
                 val gold = r.gold
                 val kills = r.catchUp(LadderTime.now(), LadderClock.speed)
-                if (kills > 0) away = awayText(kills, r.gold - gold, r)
-                saveRunSoon(context, game.Id, r)
+                // Written only when the farm moved: opening the game must not date an old copy as the newest edit.
+                if (kills > 0) { away = awayText(kills, r.gold - gold, r); saveRunSoon(context, game.Id, r) }
             }
             data = loadRogueData(context, game?.Id, r?.runIndex ?: 0)
             run = r
@@ -164,7 +164,16 @@ fun LadderSection(onExit: () -> Unit) {
                         data = data, run = current, away = away,
                         onAwaySeen = { away = null },
                         onAway = { away = it },
-                        onReload = { data = loadRogueData(context, data.game?.Id, current.runIndex) },
+                        onReload = {
+                            val d = loadRogueData(context, data.game?.Id, current.runIndex)
+                            // The PC played on (the sync brought its run): take it, the older copy here is never written over it.
+                            val there = RogueRun.fromJson(d.game?.State)
+                            if (there != null && RogueRun.isAhead(there, current)) {
+                                data = loadRogueData(context, d.game?.Id, there.runIndex)
+                                away = "Partie reprise là où tu l'as laissée sur l'autre appareil."
+                                run = there
+                            } else data = d
+                        },
                         onNewRun = {
                             val g = data.game ?: return@RogueGame
                             val next = current.next(LadderTime.now())

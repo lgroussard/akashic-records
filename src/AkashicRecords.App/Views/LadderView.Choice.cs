@@ -76,6 +76,45 @@ public sealed partial class LadderView
         return parts.Count == 0 ? "aucun passif encore" : "tes passifs : " + string.Join(" · ", parts);
     }
 
+    /// <summary>
+    /// No choice by accident when the screen appears under a click still going: the cards wait ChoiceLock seconds, then
+    /// a click only selects a card, and « Choisir » takes it.
+    /// </summary>
+    private const double ChoiceLock = 1.2;
+
+    private void ChooseThenConfirm(StackPanel content, List<(Button Card, Action Pick)> choices)
+    {
+        Action? chosen = null;
+        var confirm = Action("Choisir", "PrimaryButtonStyle", () => chosen?.Invoke());
+        confirm.HorizontalAlignment = HorizontalAlignment.Center;
+        confirm.Margin = new Thickness(0, 14, 0, 0);
+        confirm.MinWidth = 180;
+        confirm.IsEnabled = false;
+        var edges = choices.Select(c => c.Card.BorderBrush).ToList();
+        for (var i = 0; i < choices.Count; i++)
+        {
+            var (card, pick) = choices[i];
+            card.IsEnabled = false;
+            card.Opacity = 0.55;
+            card.Click += (_, _) =>
+            {
+                for (var j = 0; j < choices.Count; j++) { choices[j].Card.BorderBrush = edges[j]; choices[j].Card.BorderThickness = new Thickness(3); }
+                card.BorderBrush = AccentFill;
+                card.BorderThickness = new Thickness(5);
+                chosen = pick;
+                confirm.IsEnabled = true;
+            };
+        }
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(ChoiceLock) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            foreach (var (card, _) in choices) { card.IsEnabled = true; card.Opacity = 1; }
+        };
+        timer.Start();
+        content.Children.Add(confirm);
+    }
+
     // ------------------------------------------------------------------ a passive after a room
 
     private UIElement BuildPick()
@@ -84,6 +123,7 @@ public sealed partial class LadderView
         var (page, content) = ChoicePage($"Salle {run.Room + 1} nettoyée — choisis un passif",
             $"Vie {F(run.Life)} / {F(run.MaxLife)} · {TagSummary(run.Passives)}");
         var cards = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var choices = new List<(Button Card, Action Pick)>();
         foreach (var id in run.Offer)
         {
             if (id < 0 || id >= RoguePassives.All.Length) continue;
@@ -98,10 +138,11 @@ public sealed partial class LadderView
                 : "Une seule fois par run.";
             var card = ChoiceCard(chip, p.Name, Ink, RoguePassives.RarityNames[p.Rarity], RarityInk[p.Rarity], p.Text, note,
                 p.Rarity >= RoguePassives.Epic ? RarityInk[p.Rarity] : Cream);
-            card.Click += (_, _) => PickPassive(id);
+            choices.Add((card, () => PickPassive(id)));
             cards.Children.Add(card);
         }
         content.Children.Add(cards);
+        ChooseThenConfirm(content, choices);
         if (run.Rerolls > 0)
         {
             var reroll = Action($"Proposer d'autres passifs ({run.Rerolls})", "SecondaryButtonStyle", Reroll);
@@ -138,6 +179,7 @@ public sealed partial class LadderView
         var (page, content) = ChoicePage($"Boss de l'étage {run.Floor} vaincu ! Choisis une compétence",
             $"+{N(RogueMath.BossHeal * 100, "0")} % de vie rendue · vie {F(run.Life)} / {F(run.MaxLife)}");
         var cards = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var choices = new List<(Button Card, Action Pick)>();
         foreach (var s in run.Offer)
         {
             if (s < 0 || s >= RogueMath.Skills) continue;
@@ -151,10 +193,11 @@ public sealed partial class LadderView
             var card = ChoiceCard(chip, SkillNames[s], Ink, null, null, SkillWhat(s), note, Cream);
             card.MinHeight = 260;
             var skill = s;
-            card.Click += (_, _) => PickSkill(skill);
+            choices.Add((card, () => PickSkill(skill)));
             cards.Children.Add(card);
         }
         content.Children.Add(cards);
+        ChooseThenConfirm(content, choices);
         var next = Fixed("Ensuite : le farm de cet étage, sans danger, puis l'étage suivant quand tu veux.", 13, OnBackdrop);
         next.HorizontalAlignment = HorizontalAlignment.Center;
         next.Margin = new Thickness(0, 14, 0, 0);

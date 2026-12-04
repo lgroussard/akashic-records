@@ -40,6 +40,7 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
     private var zoneStart = 0.0
     private var zoneLen = 0.0
     private var zoneCaught = false
+    private var autoTimer = 0.0
 
     init {
         val traits = if (farming) run.traits[run.floor] and (1 shl RoguePassives.NUEE).inv() else run.fightTraits
@@ -81,6 +82,16 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
         val dealt = combat.click(caughtNow)
         settle(events)
         return dealt to (caughtNow || pending || dealt > plain * 1.5)
+    }
+
+    /** The auto-clicker's clicks due after [dt] seconds (as on the PC, AutoDue); at most 5 at once. */
+    fun autoDue(dt: Double): Int {
+        val rate = RogueMath.autoRate(run.autoLv)
+        if (finished || rate <= 0 || !(dt > 0)) return 0
+        autoTimer += kotlin.math.min(dt, 0.5) * rate
+        val n = kotlin.math.floor(autoTimer).toInt()
+        autoTimer -= n
+        return kotlin.math.min(n, 5)
     }
 
     fun useSkill(skill: Int, events: MutableList<FightEvent>): Boolean {
