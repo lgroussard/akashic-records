@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -71,7 +72,10 @@ import com.akashicrecords.style.SectionStyle
 import com.akashicrecords.style.TextAction
 import com.akashicrecords.style.bodyText
 import com.akashicrecords.style.displayText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // The fight and the farm of a run on the phone (mockups fight.png, farm.png, laid out for a portrait screen): the
 // picture on top is the click target (only the pink weak point and the damage numbers are drawn over it), the bars,
@@ -108,6 +112,10 @@ internal fun RogueGame(
     val floats = remember(run) { mutableStateListOf<FloatNumber>() }
     var hurt by remember(run) { mutableStateOf<Pair<String, Long>?>(null) }
     var resumed by remember { mutableStateOf(true) }
+    // Placing weak points by hand: the fight pauses, a tap adds or removes a zone, Enregistrer keeps them.
+    var placing by remember(run) { mutableStateOf<List<LadderPrompts.Box>?>(null) }
+    var placingShot by remember(run) { mutableStateOf<com.akashicrecords.data.LadderShot?>(null) }
+    val scope = rememberCoroutineScope()
     val currentData by rememberUpdatedState(data)
     val events = remember { ArrayList<FightEvent>() }
     val state = remember(run) { object { var dirty = false; var savedAt = 0L } }
@@ -182,7 +190,7 @@ internal fun RogueGame(
             if (resumed) {
                 ensureFight()
                 val f = holder[0]
-                if (f != null && !f.finished) {
+                if (f != null && !f.finished && placing == null) {
                     events.clear()
                     f.tick(dt, events)
                     handle(events)
@@ -206,8 +214,25 @@ internal fun RogueGame(
             if (!data.ready(run) || f == null) RoguePreparation(data, run, onSetup)
             else RogueFightScreen(
                 data = data, run = run, fight = f, zone = zone, floats = floats, hurt = hurt, away = away, onAwaySeen = onAwaySeen,
+                placing = placing,
+                onPlace = {
+                    val shot = data.shot(shownStage())
+                    if (shot != null) { placingShot = shot; placing = LadderPrompts.zones(shot.Zones); zone = null; tick++ }
+                },
+                onPlaced = { keep ->
+                    val list = placing
+                    val shot = placingShot
+                    if (keep && list != null && shot != null && list.isNotEmpty()) {
+                        val json = LadderPrompts.cleanZones(list)
+                        scope.launch { withContext(Dispatchers.IO) { LadderStore.replaceZones(context, shot.Id, json) }; onReload() }
+                    }
+                    if (!keep || (list?.isNotEmpty() == true)) { placing = null; placingShot = null }
+                    tick++
+                },
                 onTap = { x, y ->
-                    if (!f.finished) {
+                    val p = placing
+                    if (p != null) { placing = LadderPrompts.toggleZone(p, x * 1000.0, y * 1000.0); tick++ }
+                    else if (!f.finished) {
                         val z = zone
                         val grow = f.combat.zoneCatchBonus()
                         val px = x * 1000
@@ -246,6 +271,9 @@ private fun RogueFightScreen(
     hurt: Pair<String, Long>?,
     away: String?,
     onAwaySeen: () -> Unit,
+    placing: List<LadderPrompts.Box>?,
+    onPlace: () -> Unit,
+    onPlaced: (Boolean) -> Unit,
     onTap: (Float, Float) -> Unit,
     onSkill: (Int) -> Unit,
     onBuy: (Int) -> Unit,
@@ -284,7 +312,8 @@ private fun RogueFightScreen(
                 ) { Text(label, style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (done || now) s.onAccent else s.inkSoft)) }
             }
             Spacer(Modifier.weight(1f))
-            if (!farming) TextAction("Abandonner", onClick = { giveUp = true }, color = s.inkMuted, size = 13.sp)
+            if (placing == null) TextAction("Points faibles", onClick = onPlace, color = s.inkMuted, size = 13.sp)
+            if (!farming && placing == null) TextAction("Abandonner", onClick = { giveUp = true }, color = s.inkMuted, size = 13.sp)
         }
         Text(
             (if (farming) "Étage terminé — tu farmes (sans danger)" else "Ce combat : " + RogueTexts.traitList(run.fightTraits)) +
@@ -298,8 +327,20 @@ private fun RogueFightScreen(
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
             val wide = maxWidth + s.base.grid * 4
             val side = if (wide < maxHeight) wide else maxHeight
-            FightPicture(shot?.ImagePath, zone.takeIf { fight.zoneOn }, fight.combat.crit(), floats, Modifier.requiredSize(side), onTap)
+            FightPicture(shot?.ImagePath, zone.takeIf { fight.zoneOn && placing == null }, fight.combat.crit(), floats, Modifier.requiredSize(side), onTap, placing)
         }
+        if (placing != null) {
+            Text(
+                "Combat en pause · touche l'image pour ajouter un point faible, touche un point rose pour l'enlever (${placing.size}/${LadderPrompts.ZONES_MAX})." +
+                    if (placing.isEmpty()) " Garde-en au moins un." else "",
+                style = small(s, s.ink), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("Enregistrer", onClick = { onPlaced(true) }, modifier = Modifier.weight(1f))
+                TextAction("Annuler", onClick = { onPlaced(false) }, color = s.inkMuted)
+            }
+            Spacer(Modifier.height(8.dp))
+        } else {
         if (away != null && farming) {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(s.card).padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
@@ -345,6 +386,7 @@ private fun RogueFightScreen(
             PillButton("Boutique", onClick = { shopOpen = true }, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
         }
         Spacer(Modifier.height(6.dp))
+        }
     }
 
     if (shopOpen) ModalBottomSheet(onDismissRequest = { shopOpen = false }, containerColor = s.page) {
@@ -369,7 +411,10 @@ private fun RogueFightScreen(
 
 /** The picture large and square; a tap anywhere hits, a tap in the pink weak point crits. */
 @Composable
-private fun FightPicture(path: String?, zone: LadderPrompts.Box?, crit: Double, floats: List<FloatNumber>, modifier: Modifier, onTap: (Float, Float) -> Unit) {
+private fun FightPicture(
+    path: String?, zone: LadderPrompts.Box?, crit: Double, floats: List<FloatNumber>, modifier: Modifier, onTap: (Float, Float) -> Unit,
+    placing: List<LadderPrompts.Box>? = null,
+) {
     val s = LocalSectionStyle.current
     var size by remember { mutableStateOf(IntSize(1, 1)) }
     val tap by rememberUpdatedState(onTap)
@@ -386,6 +431,15 @@ private fun FightPicture(path: String?, zone: LadderPrompts.Box?, crit: Double, 
             },
     ) {
         if (path != null) LocalImage(path, Modifier.fillMaxSize(), maxSide = 1024)
+        if (placing != null) Canvas(Modifier.fillMaxSize()) {
+            for (z in placing) {
+                val l = (z.x1 / 1000 * this.size.width).toFloat()
+                val t = (z.y1 / 1000 * this.size.height).toFloat()
+                val sz = Size(((z.x2 - z.x1) / 1000 * this.size.width).toFloat(), ((z.y2 - z.y1) / 1000 * this.size.height).toFloat())
+                drawOval(RogueColors.pinkFill, Offset(l, t), sz)
+                drawOval(RogueColors.pink, Offset(l, t), sz, style = Stroke(width = 3.dp.toPx()))
+            }
+        }
         if (zone != null) {
             Canvas(Modifier.fillMaxSize()) {
                 val l = (zone.x1 / 1000 * this.size.width).toFloat()

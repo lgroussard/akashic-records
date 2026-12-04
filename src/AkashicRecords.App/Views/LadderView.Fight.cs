@@ -29,6 +29,9 @@ public sealed partial class LadderView
     private readonly List<FightEvent> _events = new();
     private List<(double X1, double Y1, double X2, double Y2)> _zones = new();
     private (double X1, double Y1, double X2, double Y2)? _zone;
+    // Placing weak points by hand: the fight is paused, a click adds or removes a zone, Enregistrer keeps them.
+    private List<(double X1, double Y1, double X2, double Y2)>? _placing;
+    private LadderShot? _placingShot;
     private int _farmPicture = -1;
 
     // Live parts of the fight / farm screen (null on the other screens).
@@ -110,6 +113,8 @@ public sealed partial class LadderView
 
     private void ClearLive()
     {
+        _placing = null;
+        _placingShot = null;
         _stageView = null;
         _enemyBar = _lifeBar = _menaceBar = null;
         _enemyName = _enemyHp = _lifeNumbers = _infoLine = _gold = _goldLine = _menaceLeft = _menaceRight = _gaugeText = _gaugeAdvice = _nextEnemy = null;
@@ -666,6 +671,7 @@ public sealed partial class LadderView
     /// <summary>A click on the picture at `at` (0..1000 of its width and height).</summary>
     private void ClickAt(Point at)
     {
+        if (_placing is not null) { _placing = LadderPrompts.ToggleZone(_placing, at.X, at.Y); _stageView?.ShowZones(_placing); PlacingInfo(); return; }
         if (_fight is null || _fight.Finished || _stageView is null) return;
         var inZone = _zone is { } z && at.X >= z.X1 - 25 && at.X <= z.X2 + 25 && at.Y >= z.Y1 - 25 && at.Y <= z.Y2 + 25;
         _events.Clear();
@@ -685,7 +691,7 @@ public sealed partial class LadderView
 
     private void Step(double dt)
     {
-        if (_fight is null || _fight.Finished) return;
+        if (_fight is null || _fight.Finished || _placing is not null) return;
         _events.Clear();
         _fight.Tick(dt, _events);
         Handle(_events);
@@ -733,6 +739,50 @@ public sealed partial class LadderView
         if (!over) return;
         _zone = null;
         SaveAndKick();
+        Sync();
+    }
+
+    // ------------------------------------------------------------------ placing weak points by hand
+
+    /// <summary>Pauses the fight and shows every weak point of the picture on screen; clicks add or remove them.</summary>
+    private void StartPlacing()
+    {
+        if (_run is null || _stageView is null || _placing is not null) return;
+        var farm = _run.Phase == RogueRun.Farm;
+        var stage = farm ? RoguePlan.FarmStage(_run, _farmPicture < 0 ? 0 : _farmPicture) : RoguePlan.FightStage(_run);
+        _placingShot = Shot(stage);
+        if (_placingShot is null) return;
+        _placing = LadderPrompts.Zones(_placingShot.Zones);
+        _zone = null;
+        _stageView.ShowZone(null, "", 0);
+        _stageView.ShowZones(_placing);
+        _gameActions.Children.Clear();
+        _gameActions.Children.Add(Action("Enregistrer", "PrimaryButtonStyle", () => EndPlacing(true)));
+        _gameActions.Children.Add(Action("Annuler", "SecondaryButtonStyle", () => EndPlacing(false)));
+        PlacingInfo();
+    }
+
+    private void PlacingInfo()
+    {
+        if (_infoLine is null || _placing is null) return;
+        _infoLine.Text = $"Combat en pause · clique sur l'image pour ajouter un point faible, sur un point rose pour l'enlever ({_placing.Count}/{LadderPrompts.ZonesMax}).";
+    }
+
+    private void EndPlacing(bool keep)
+    {
+        if (_placing is null) return;
+        if (keep && _placing.Count == 0) { Confirm("Aucun point faible", "Garde au moins un point faible sur l'image.", "OK"); return; }
+        if (keep && _placingShot is not null)
+        {
+            var json = LadderPrompts.CleanZones(_placing);
+            _repo.ReplaceZones(_placingShot.Id, json);
+            ReloadRows();
+            _zones = LadderPrompts.Zones(json);
+        }
+        _placing = null;
+        _placingShot = null;
+        _stageView?.ShowZones(null);
+        _shownKey = "";
         Sync();
     }
 
@@ -800,8 +850,9 @@ public sealed partial class LadderView
             if (f.Age >= f.Life) { _stageView.Overlay.Children.Remove(f.Element); _floats.RemoveAt(i); }
         }
 
-        // The lit weak point.
-        if (_zone is { } z && fight.ZoneOn)
+        // The lit weak point (while the player places them, all of them are shown instead).
+        if (_placing is not null) { }
+        else if (_zone is { } z && fight.ZoneOn)
         {
             var left = fight.ZoneLeft;
             _stageView.ShowZone(z, $"Point faible ×{N(fight.Combat.Crit(), "0.#")}", left < 0.35 ? left / 0.35 : 1);
@@ -1042,6 +1093,27 @@ public sealed partial class LadderView
 
         /// <summary>A point in 0..1000 as a point of the (unzoomed) picture.</summary>
         public Point ToHost(Point at) => new(at.X / 1000 * Size.Width, at.Y / 1000 * Size.Height);
+
+        private readonly List<Ellipse> _placed = new();
+
+        /// <summary>Every weak point at once (while the player places them), or none.</summary>
+        public void ShowZones(IReadOnlyList<(double X1, double Y1, double X2, double Y2)>? zones)
+        {
+            foreach (var e in _placed) Overlay.Children.Remove(e);
+            _placed.Clear();
+            Host.Cursor = zones is null ? Cursors.Hand : Cursors.Cross;
+            if (zones is null) return;
+            foreach (var z in zones)
+            {
+                var a = ToHost(new Point(z.X1, z.Y1));
+                var b = ToHost(new Point(z.X2, z.Y2));
+                var e = new Ellipse { Stroke = Pink, StrokeThickness = 3, Fill = new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0x3D, 0x9A)), Width = Math.Max(16, b.X - a.X), Height = Math.Max(16, b.Y - a.Y) };
+                Canvas.SetLeft(e, a.X);
+                Canvas.SetTop(e, a.Y);
+                Overlay.Children.Add(e);
+                _placed.Add(e);
+            }
+        }
 
         public void ShowZone((double X1, double Y1, double X2, double Y2)? zone, string label, double opacity)
         {

@@ -178,6 +178,10 @@ abstract class LadderDao {
     @Query("UPDATE LadderShot SET Zones = :zones WHERE Id = :shotId AND Zones = ''")
     abstract suspend fun setZones(shotId: Int, zones: String): Int
 
+    /** The weak points placed by hand, replacing whatever was there (the PC's ReplaceZones). */
+    @Query("UPDATE LadderShot SET Zones = :zones WHERE Id = :shotId")
+    abstract suspend fun replaceZones(shotId: Int, zones: String): Int
+
     @Query("DELETE FROM LadderShot WHERE Id = :shotId")
     abstract suspend fun deleteShot(shotId: Int)
 }

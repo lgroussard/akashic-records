@@ -292,6 +292,25 @@ public static class LadderPrompts
             .Select(v => Math.Round(v).ToString(System.Globalization.CultureInfo.InvariantCulture))) + "]")) + "]";
     }
 
+    /// <summary>Side (0..1000) of a weak point the player places by tapping.</summary>
+    public const double ZoneTapSide = 140;
+
+    /// <summary>
+    /// The player places weak points by hand: a tap inside a zone removes it, a tap elsewhere adds one centred on it
+    /// (ZoneTapSide, kept inside the picture) while there are fewer than ZonesMax. Returns the new list.
+    /// </summary>
+    public static List<(double X1, double Y1, double X2, double Y2)> ToggleZone(IReadOnlyList<(double X1, double Y1, double X2, double Y2)> zones, double x, double y)
+    {
+        var list = zones.ToList();
+        var hit = list.FindIndex(z => x >= z.X1 - 10 && x <= z.X2 + 10 && y >= z.Y1 - 10 && y <= z.Y2 + 10);
+        if (hit >= 0) { list.RemoveAt(hit); return list; }
+        if (list.Count >= ZonesMax) return list;
+        var h = ZoneTapSide / 2;
+        double cx = Math.Clamp(x, h, 1000 - h), cy = Math.Clamp(y, h, 1000 - h);
+        list.Add((cx - h, cy - h, cx + h, cy + h));
+        return list;
+    }
+
     /// <summary>The zones of a LadderShot.Zones value (0..1000); empty when none or unreadable.</summary>
     public static List<(double X1, double Y1, double X2, double Y2)> Zones(string json)
     {
