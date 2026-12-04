@@ -33,6 +33,8 @@ namespace AkashicRecords.Sync;
 /// offer      also "styles": true and "generate": true from the computers that take those jobs
 ///            and "ask": true from the computers that answer {"kind": "ask","prompt","max_length"}; data empty;
 ///            result {"error": null | message,"text": the answer}; data empty
+///            and "see": true from the computers that answer {"kind": "see","prompt","max_length"} about the picture in data
+///            (the roguelike's weak points); result as for "ask"
 /// </code>
 /// The computer writes the result, then deletes the job; a job it cannot open (locked for another computer) stays.
 /// </remarks>
@@ -162,6 +164,8 @@ public static class ComputeBox
         ["generate"] = true,
         // And "ask" jobs: a text answer from the language model ({"kind":"ask","prompt","max_length"} → {"error","text"}).
         ["ask"] = true,
+        // And "see" jobs: a text answer about a picture ({"kind":"see","prompt","max_length"}, data = the picture → {"error","text"}).
+        ["see"] = true,
         ["at"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
     }.ToJsonString());
 }

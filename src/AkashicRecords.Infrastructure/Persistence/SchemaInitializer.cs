@@ -480,6 +480,9 @@ public sealed class SchemaInitializer
         AddColumnIfMissing(connection, "MusicTrack", "Album", "TEXT NOT NULL DEFAULT ''");
         AddColumnIfMissing(connection, "CanvasElement", "Width", "REAL");
         AddColumnIfMissing(connection, "CanvasElement", "Height", "REAL");
+        AddColumnIfMissing(connection, "LadderStage", "Round", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "LadderStage", "Enemies", "TEXT NOT NULL DEFAULT ''");
+        AddColumnIfMissing(connection, "LadderShot", "Zones", "TEXT NOT NULL DEFAULT ''");
         AddColumnIfMissing(connection, "Recipe", "Category", "TEXT NOT NULL DEFAULT ''");
         AddColumnIfMissing(connection, "Recipe", "Servings", "INTEGER NOT NULL DEFAULT 0");
         // Room v9 (phone): the time a ticket's transport leaves.

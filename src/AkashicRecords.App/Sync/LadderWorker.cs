@@ -66,44 +66,44 @@ public sealed class LadderWorker
     {
         var repo = new LadderRepository(new SqliteConnectionFactory());
         var game = repo.Current();
-        if (game is null) return false;
+        if (game is null || RogueRun.FromJson(game.State) is not { } run) return false; // an older game: nothing more to make
         if (ComfyUi.Instance.Missing() is { } missing) { Error = "Rien ne peut être préparé sur ce PC : " + missing; Changed?.Invoke(); return false; }
         if (StyleTrainer.Busy) { Say("La carte graphique est occupée : la suite attend."); return false; }
-        var state = LadderState.FromJson(game.State, DateTime.UtcNow);
         try
         {
-            var stages = repo.Stages(game.Id);
+            var round = run.RunIndex;
+            var stages = repo.Stages(game.Id, round);
             if (stages.Count < LadderMath.Stages)
             {
-                Say("Écriture des 15 étapes…");
-                var parsed = await TimedAsync("étapes", () => AskAsync(LadderPrompts.StagesQuestion(game.Subject), LadderPrompts.ParseStages))
-                             ?? throw new InvalidOperationException("les étapes reçues étaient illisibles, nouvel essai dans une minute.");
-                repo.AddStages(game.Id, parsed);
+                Say("Écriture des 15 étages de la run…");
+                var parsed = await TimedAsync("étapes", () => AskAsync(LadderPrompts.RunStagesQuestion(game.Subject, run.Twist), LadderPrompts.ParseRunStages, LadderPrompts.RunAnswerLength))
+                             ?? throw new InvalidOperationException("les étages reçus étaient illisibles, nouvel essai dans une minute.");
+                repo.AddRunStages(game.Id, round, parsed);
                 return Done();
             }
 
             var tools = repo.Tools(game.Id);
             var tiers = LadderRepository.ToolCount(tools) / LadderMath.TierSize;
-            if (tiers < LadderMath.TiersWanted(state))
+            if (tiers < RoguePlan.TiersWanted(run))
             {
-                Say(tiers == 0 ? "Écriture des premiers outils…" : "Écriture d'une nouvelle série d'outils…");
+                Say(tiers == 0 ? "Écriture des premiers alliés…" : "Écriture d'une nouvelle série d'alliés…");
                 var wantCurrency = game.Currency.Length == 0;
                 var earlier = tools.OrderBy(t => t.Index).Select(t => t.Name).ToList();
                 var parsed = await TimedAsync("outils", () => AskAsync(LadderPrompts.ToolsQuestion(game.ToolTheme, tiers, earlier, wantCurrency), LadderPrompts.ParseTools))
-                             ?? throw new InvalidOperationException("les outils reçus étaient illisibles, nouvel essai dans une minute.");
+                             ?? throw new InvalidOperationException("les alliés reçus étaient illisibles, nouvel essai dans une minute.");
                 repo.AddTier(game.Id, tiers, parsed.Tools);
                 if (wantCurrency && parsed.Currency.Length > 0) repo.SetCurrency(game.Id, parsed.Currency);
                 return Done();
             }
 
-            var shots = repo.Shots(game.Id, state.Round);
-            var ready = shots.Select(s => s.Stage).ToHashSet();
-            var next = LadderMath.NextPictureToMake(state, ready);
-            // The round's first picture comes first; then the icons (a few seconds each), so that pictures the play keeps
-            // waiting for never hold them back; then the other pictures.
-            if (next == 1) return await PictureAsync(repo, game, state.Round, next, stages, shots);
-            if (tools.FirstOrDefault(t => t.IconPath.Length == 0) is { } bare) return await IconAsync(repo, game, bare);
-            if (next > 0) return await PictureAsync(repo, game, state.Round, next, stages, shots);
+            var shots = repo.Shots(game.Id, round);
+            switch (RoguePlan.Next(run, shots.Select(s => (s.Stage, s.Zones.Length > 0)).ToList(), tools.Any(t => t.IconPath.Length == 0)))
+            {
+                case { Kind: RoguePlan.Enemy } w: return await EnemyAsync(repo, game, run, stages, w.Floor, w.Index);
+                case { Kind: RoguePlan.Stage } w: return await PictureAsync(repo, game, run, w.Floor, stages, shots);
+                case { Kind: RoguePlan.Zones } w: return await ZonesOfAsync(repo, run, shots.First(s => s.Stage == w.Stage));
+                case { Kind: RoguePlan.Icon }: return await IconAsync(repo, game, tools.First(t => t.IconPath.Length == 0));
+            }
             Error = null;
             return false;
         }
@@ -132,11 +132,11 @@ public sealed class LadderWorker
     }
 
     // The language model, read with `parse`; asked a second time (worded a little differently) when unreadable.
-    private static async Task<T?> AskAsync<T>(string question, Func<string, T?> parse) where T : class
+    private static async Task<T?> AskAsync<T>(string question, Func<string, T?> parse, int length = LadderPrompts.AnswerLength) where T : class
     {
-        var first = await ComfyUi.Instance.AskAsync(question, LadderPrompts.AnswerLength);
+        var first = await ComfyUi.Instance.AskAsync(question, length);
         if (parse(first) is { } ok) return ok;
-        var again = await ComfyUi.Instance.AskAsync(question + "\nReply with one valid JSON object only, nothing before or after it.", LadderPrompts.AnswerLength);
+        var again = await ComfyUi.Instance.AskAsync(question + "\nReply with one valid JSON object only, nothing before or after it.", length);
         return parse(again);
     }
 
@@ -162,36 +162,81 @@ public sealed class LadderWorker
         return missing.Count == 0 ? prompt : prompt.TrimEnd().TrimEnd('.') + ". " + string.Join(", ", missing) + ".";
     }
 
-    private async Task<bool> PictureAsync(LadderRepository repo, LadderGame game, int round, int stage, List<LadderStage> stages, List<LadderShot> shots)
+    // A stage picture: stage 1 from its sentence, each next one an edit of the one before (from its sentence again when
+    // that one is gone, e.g. deleted from the gallery). Its weak points are found at once, from the picture in memory.
+    private async Task<bool> PictureAsync(LadderRepository repo, LadderGame game, RogueRun run, int stage, List<LadderStage> stages, List<LadderShot> shots)
     {
-        Say($"Image {stage} en préparation…");
+        Say($"Image de l'étage {stage} en préparation…");
         var target = stages.First(s => s.Position == stage);
         byte[] png;
         var watch = Stopwatch.StartNew();
-        if (stage == 1)
+        var before = stage > 1 ? shots.FirstOrDefault(s => s.Stage == stage - 1) : null;
+        if (before is null)
         {
-            var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.FirstPicturePrompt(target), game.Subject), LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1,
-                null);
+            var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.FirstPicturePrompt(target), game.Subject), LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
             png = made[0];
         }
         else
         {
-            var before = shots.First(s => s.Stage == stage - 1);
             var picture = await Task.Run(() => MediaStorage.ReadAllBytes(before.ImagePath));
             try
             {
-                var made = await ComfyUi.Instance.RunAsync(new ComfyUi.EditInput("edit", picture, Named(LadderPrompts.EditPrompt(target), game.Subject), null, null, false, 1, "qwen", null,
+                var made = await ComfyUi.Instance.RunAsync(new ComfyUi.EditInput("edit", picture, Named(LadderPrompts.RunEditPrompt(target), game.Subject), null, null, false, 1, "qwen", null,
                     KeepColors: true, Styles: null), null);
                 png = made[0];
             }
             finally { CryptographicOperations.ZeroMemory(picture); }
         }
         LastTook["image"] = watch.Elapsed;
-        var jpeg = await Task.Run(() => SlotCompute.Jpeg(png));
-        CryptographicOperations.ZeroMemory(png);
-        repo.AddShot(game.Id, round, stage, LadderRepository.StorePicture(jpeg));
-        CryptographicOperations.ZeroMemory(jpeg);
+        return await StoreAsync(repo, game, run, stage, png, LadderPrompts.PictureSide);
+    }
+
+    // An enemy of a floor: a small picture from its look, with its weak points.
+    private async Task<bool> EnemyAsync(LadderRepository repo, LadderGame game, RogueRun run, List<LadderStage> stages, int floor, int index)
+    {
+        var (name, look) = LadderPrompts.Enemies(stages.First(s => s.Position == floor).Enemies)[index];
+        Say($"Ennemi « {name} » en préparation…");
+        var watch = Stopwatch.StartNew();
+        var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.EnemyPrompt(look), game.Subject), LadderPrompts.EnemySide, LadderPrompts.EnemySide, 1, null);
+        LastTook["ennemi"] = watch.Elapsed;
+        return await StoreAsync(repo, game, run, LadderPrompts.EnemyStage(floor, index), made[0], LadderPrompts.EnemySide);
+    }
+
+    private async Task<bool> StoreAsync(LadderRepository repo, LadderGame game, RogueRun run, int stage, byte[] png, int side)
+    {
+        try
+        {
+            var zones = await ZonesAsync(png, run.Hint);
+            var jpeg = await Task.Run(() => SlotCompute.Jpeg(png));
+            repo.AddShot(game.Id, run.RunIndex, stage, LadderRepository.StorePicture(jpeg));
+            CryptographicOperations.ZeroMemory(jpeg);
+            if (repo.Shots(game.Id, run.RunIndex).FirstOrDefault(s => s.Stage == stage) is { } shot) repo.SetZones(shot.Id, zones);
+            return Done();
+        }
+        finally { CryptographicOperations.ZeroMemory(png); }
+    }
+
+    // Weak points of a picture already stored without them (made by another device, or before a failure).
+    private async Task<bool> ZonesOfAsync(LadderRepository repo, RogueRun run, LadderShot shot)
+    {
+        Say("Recherche des points faibles…");
+        var picture = await Task.Run(() => MediaStorage.ReadAllBytes(shot.ImagePath));
+        try { repo.SetZones(shot.Id, await ZonesAsync(picture, run.Hint)); }
+        finally { CryptographicOperations.ZeroMemory(picture); }
         return Done();
+    }
+
+    /// <summary>The pink zones of a picture: asked with the game's « Points faibles » when given (the AI's own pick added
+    /// while fewer than 2), cleaned (LadderPrompts.CleanZones).</summary>
+    internal static async Task<string> ZonesAsync(byte[] picture, string hint)
+    {
+        var watch = Stopwatch.StartNew();
+        var first = LadderPrompts.ParseBoxes(await ComfyUi.Instance.SeeAsync(picture, LadderPrompts.WeakSpotQuestion(hint), 400));
+        List<(double, double, double, double)>? more = null;
+        if (first.Count < 2 && hint.Trim().Length > 0)
+            more = LadderPrompts.ParseBoxes(await ComfyUi.Instance.SeeAsync(picture, LadderPrompts.WeakSpotQuestion(null), 400));
+        Instance.LastTook["points faibles"] = watch.Elapsed;
+        return LadderPrompts.CleanZones(first, more);
     }
 
     private async Task<bool> IconAsync(LadderRepository repo, LadderGame game, LadderTool tool)

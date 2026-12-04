@@ -54,10 +54,60 @@ object LadderStore {
         SlotSync.requestSoon(context)
     }
 
-    suspend fun stages(context: Context, gameId: Int): List<LadderStage> {
+    /** The game's stages (of run [round] when given), one per (run, position): two devices' rows for one place are read
+     *  once, the first one counting, as on the PC. */
+    suspend fun stages(context: Context, gameId: Int, round: Int? = null): List<LadderStage> {
         if (!ProfileSlot.active) return emptyList()
-        val seen = HashSet<Int>()
-        return dao(context).stages(gameId).filter { seen.add(it.Position) }
+        val seen = HashSet<Pair<Int, Int>>()
+        val all = if (round == null) dao(context).stages(gameId).sortedWith(compareBy({ it.Round }, { it.Position }, { it.Id }))
+        else dao(context).stagesOf(gameId, round)
+        return all.filter { seen.add(it.Round to it.Position) }
+    }
+
+    // ------------------------------------------------------------------ the roguelike (the PC's LadderRepository)
+
+    /** A new game whose state is a run becomes the current one (as the PC's StartRunGame). Returns its id. */
+    suspend fun startRunGame(context: Context, subject: String, theme: String, run: RogueRun): Int {
+        val id = startGame(context, subject, theme, "", LadderState.new(run.asOf))
+        saveRun(context, id, run)
+        return id
+    }
+
+    /** The current game's run, or null when the current game is an older one (or none). */
+    suspend fun currentRun(context: Context): Pair<LadderGame, RogueRun?>? = current(context)?.let { it to RogueRun.fromJson(it.State) }
+
+    suspend fun saveRun(context: Context, gameId: Int, run: RogueRun) = saveRunJson(context, gameId, run.toJson())
+
+    /** Writes a run's JSON ([RogueRun.toJson], taken by the caller) as the game's state. */
+    suspend fun saveRunJson(context: Context, gameId: Int, json: String) {
+        guard()
+        dao(context).saveState(gameId, json, nowIso())
+        SlotSync.requestSoon(context)
+    }
+
+    /** Writes the 15 stages of run [round] (positions 1..n, with their enemies) unless the run has them. */
+    suspend fun addRunStages(context: Context, gameId: Int, round: Int, stages: List<LadderPrompts.RunStage>): Boolean {
+        guard()
+        val rows = stages.mapIndexed { i, s ->
+            LadderStage(GameId = gameId, Position = i + 1, Name = s.name.trim(), Picture = s.picture.trim(), Round = round, Enemies = s.enemies)
+        }
+        return dao(context).addRunStages(gameId, round, rows).also { if (it) SlotSync.requestSoon(context) }
+    }
+
+    /** The picture's weak points (LadderPrompts.cleanZones), once. */
+    suspend fun setZones(context: Context, shotId: Int, zones: String) {
+        guard()
+        if (dao(context).setZones(shotId, zones) > 0) SlotSync.requestSoon(context)
+    }
+
+    /** Deletes pictures (the gallery): their rows and their files, for good (the PC's DeleteShots). */
+    suspend fun deleteShots(context: Context, shots: List<LadderShot>) {
+        guard()
+        for (s in shots) {
+            dao(context).deleteShot(s.Id)
+            if (s.ImagePath.isNotEmpty()) MediaFiles.delete(context, s.ImagePath)
+        }
+        SlotSync.requestSoon(context)
     }
 
     /** Writes the game's stages (positions 1..n) unless it already has them. */

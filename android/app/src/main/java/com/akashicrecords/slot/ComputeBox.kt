@@ -73,6 +73,8 @@ object ComputeBox {
         val styles: Boolean = false, val generate: Boolean = false,
         /** It answers "ask" jobs (a text from the language model: the Ladder's stages and tools). */
         val ask: Boolean = false,
+        /** It answers "see" jobs (a text about the picture in data: the roguelike's weak points). */
+        val see: Boolean = false,
     )
 
     fun readOffer(box: CacheClient): Offer? {
@@ -81,7 +83,7 @@ object ComputeBox {
             val o = JSONObject(String(bytes, Charsets.UTF_8))
             Offer(
                 Base64Text.decode(o.getString("key")), o.optString("device"), o.optBoolean("edits"), o.optString("at"),
-                o.optBoolean("styles"), o.optBoolean("generate"), o.optBoolean("ask"),
+                o.optBoolean("styles"), o.optBoolean("generate"), o.optBoolean("ask"), o.optBoolean("see"),
             )
         } catch (e: Exception) {
             null

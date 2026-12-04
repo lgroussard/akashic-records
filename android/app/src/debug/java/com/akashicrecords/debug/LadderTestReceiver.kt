@@ -18,10 +18,12 @@ import android.os.Bundle
 import android.util.Log
 import android.view.WindowManager
 import com.akashicrecords.data.AkashicDatabase
-import com.akashicrecords.ladder.LadderMath
-import com.akashicrecords.ladder.LadderState
+import com.akashicrecords.ladder.LadderPrompts
 import com.akashicrecords.ladder.LadderStore
 import com.akashicrecords.ladder.LadderTime
+import com.akashicrecords.ladder.RogueMath
+import com.akashicrecords.ladder.RoguePassives
+import com.akashicrecords.ladder.RogueRun
 import com.akashicrecords.media.MediaFiles
 import com.akashicrecords.slot.ProfileSlot
 import kotlinx.coroutines.Dispatchers
@@ -33,9 +35,10 @@ import kotlin.math.sin
 
 /**
  * Debug builds only: test hooks for the Ladder screens on an emulator, in a throw-away profile slot (the app process
- * must be inside it). Neutral test data only.
+ * must be inside it). Neutral test data only, no AI: placeholder pictures and weak points.
  * ```
- * adb shell am broadcast -n com.akashicrecords/.debug.LadderTestReceiver --es mode seed --ei shots 6 --ei reach 6 --ez icons true
+ * adb shell am broadcast -n com.akashicrecords/.debug.LadderTestReceiver --es mode rogue --es phase fight --ei floor 3 --ez previous true
+ *        phase: fight | boss | pick | reward | farm | dead | won   (a new game whose run is at that point)
  * adb shell am broadcast -n com.akashicrecords/.debug.LadderTestReceiver --es mode clear      (rows and files of the Ladder removed)
  * adb shell am broadcast -n com.akashicrecords/.debug.LadderTestReceiver --es mode capture    (the open screen may be captured)
  * ```
@@ -56,7 +59,10 @@ class LadderTestReceiver : BroadcastReceiver() {
         GlobalScope.launch(Dispatchers.IO) {
             try {
                 when (mode) {
-                    "seed" -> seed(app, intent.getIntExtra("shots", 3), intent.getIntExtra("reach", 3), intent.getBooleanExtra("icons", true))
+                    "rogue" -> rogue(
+                        app, intent.getStringExtra("phase") ?: "fight", intent.getIntExtra("floor", 3).coerceIn(1, RogueMath.FLOORS),
+                        intent.getBooleanExtra("previous", true),
+                    )
                     "clear" -> clear(app)
                 }
             } catch (e: Exception) {
@@ -67,29 +73,79 @@ class LadderTestReceiver : BroadcastReceiver() {
         }
     }
 
-    private suspend fun seed(context: Context, shots: Int, reach: Int, icons: Boolean) {
+    private val names = listOf(
+        "Bougie nue", "Petite lanterne", "Lanterne de fer", "Lanterne à vitraux", "Fanal de quai", "Lampe tempête", "Lanterne double",
+        "Lampe de veille", "Feu de port", "Tourelle claire", "Petit phare", "Phare rayé", "Phare de cap", "Grand phare", "Phare légendaire",
+    )
+    private val foes = listOf("Mèche folle" to "Cire vive", "Papillon de nuit" to "Courant d'air", "Goutte de suie" to "Éclat rebelle")
+
+    // Zones of the placeholder pictures (0..1000): the core of the lantern shape, a side of it; an enemy's eyes.
+    private val stageZones = "[[440,440,560,560],[600,330,700,430]]"
+    private val enemyZones = "[[330,360,430,460],[570,360,670,460]]"
+
+    private suspend fun rogue(context: Context, phase: String, floor: Int, previous: Boolean) {
         // No clear first: deleting every row of a small slot trips the sync's brake (a new game is the current one).
-        val state = LadderState.new(LadderTime.now())
-        val id = LadderStore.startGame(context, "Une lanterne, de la bougie au grand phare", "Atelier de verre", "Éclats", state)
-        val names = listOf(
-            "Bougie nue", "Petite lanterne", "Lanterne de fer", "Lanterne à vitraux", "Fanal de quai", "Lampe tempête", "Lanterne double",
-            "Lampe de veille", "Feu de port", "Tourelle claire", "Petit phare", "Phare rayé", "Phare de cap", "Grand phare", "Phare légendaire",
-        )
-        LadderStore.addStages(context, id, names.mapIndexed { i, n -> n to "Stage ${i + 1} of a lantern." })
+        val now = LadderTime.now()
+        val runIndex = if (previous) 1 else 0
+        val reachedBefore = if (previous) listOf(6) else emptyList()
+        val run = RogueRun.new(0, runIndex, 20261204L + floor, reachedBefore, now, "les vitres")
+        val id = LadderStore.startRunGame(context, "Une lanterne, de la bougie au grand phare", "Atelier de verre", run)
+
+        // Stages of this run (and of the previous one, for the gallery), with their enemies.
+        for (round in (if (previous) listOf(0, 1) else listOf(0))) {
+            LadderStore.addRunStages(context, id, round, names.mapIndexed { i, n ->
+                val (a, b) = foes[i % foes.size]
+                LadderPrompts.RunStage(n, "Stage ${i + 1} of a lantern.", "[{\"name\":\"$a\",\"look\":\"a small flame\"},{\"name\":\"$b\",\"look\":\"a small gust\"}]")
+            })
+        }
         val tools = listOf("Pince fine" to "", "Chalumeau" to "", "Four à verre" to "", "Tour de souffleur" to "", "Atelier vitré" to "")
         LadderStore.addTier(context, id, 0, tools)
-        if (icons) for ((i, tool) in LadderStore.tools(context, id).withIndex()) {
-            LadderStore.setIcon(context, tool.Id, LadderStore.storePicture(context, jpeg(icon(i))))
+        if (floor >= 5) LadderStore.addTier(context, id, 1, listOf("Grand four" to "", "Verrerie" to "", "Fonderie" to "", "Cristallerie" to "", "Manufacture" to ""))
+        for ((i, tool) in LadderStore.tools(context, id).withIndex()) LadderStore.setIcon(context, tool.Id, LadderStore.storePicture(context, jpeg(icon(i))))
+
+        suspend fun shot(round: Int, stage: Int, enemy: Boolean) {
+            val bitmap = if (enemy) enemyPicture(stage) else picture(stage)
+            LadderStore.addShot(context, id, round, stage, LadderStore.storePicture(context, jpeg(bitmap)))
+            LadderStore.shots(context, id, round).firstOrNull { it.Stage == stage }?.let { LadderStore.setZones(context, it.Id, if (enemy) enemyZones else stageZones) }
         }
-        for (k in 1..shots.coerceIn(0, LadderMath.STAGES)) LadderStore.addShot(context, id, 0, k, LadderStore.storePicture(context, jpeg(picture(k))))
-        // The play: the given stage reached, a few tools owned.
-        val s = LadderState.new(LadderTime.now())
-        s.roundEarned = LadderMath.threshold(0, reach.coerceIn(1, LadderMath.STAGES)) * 1.15
-        s.earned = s.roundEarned
-        s.balance = s.roundEarned * 0.12
-        s.owned.addAll(listOf(12, 8, 5, 2, 0).take(if (reach > 1) 5 else 0))
-        LadderStore.saveState(context, id, s)
-        Log.i(TAG, "seeded game $id: $shots pictures, stage $reach reached, icons $icons")
+        if (previous) for (k in 1..6) { shot(0, k, false); shot(0, LadderPrompts.enemyStage(k, 0), true) }
+        for (f in 1..minOf(RogueMath.FLOORS, floor + 1)) {
+            shot(runIndex, LadderPrompts.enemyStage(f, 0), true)
+            shot(runIndex, LadderPrompts.enemyStage(f, 1), true)
+            shot(runIndex, f, false)
+        }
+
+        // The run at the asked point: a little bought, a few bonuses, earlier bosses seen.
+        run.floor = floor
+        run.gold = 1500.0 * floor
+        run.earned = 4000.0 * floor
+        run.clickLv = 2 + floor
+        run.lifeLv = 1 + floor / 2
+        run.critLv = floor / 4
+        run.owned[0] = 6; run.owned[1] = 3; run.owned[2] = 1
+        if (floor >= 6) { run.owned[5] = 2 }
+        run.passives.addAll(listOf(6, 11, 25, 2, 6).take(minOf(5, floor + 1)))
+        run.skills[RogueMath.SKILL_SHIELD] = if (floor > 1) 1 else 0
+        run.skills[RogueMath.SKILL_FRENZY] = if (floor > 2) 1 else 0
+        while (run.reached.size <= runIndex) run.reached.add(0)
+        run.reached[runIndex] = floor - 1
+        run.life = run.maxLife * 0.72
+        when (phase) {
+            "boss" -> { run.room = 2; run.left = 1; run.reached[runIndex] = floor }
+            "pick" -> { run.room = 0; run.phase = RogueRun.PICK; run.offer = RoguePassives.offer(run.palier, run.passives, run::next01) }
+            "reward" -> { run.room = 2; run.phase = RogueRun.REWARD; run.offer = intArrayOf(1, 2, 3); run.reached[runIndex] = floor }
+            "farm" -> {
+                run.room = 2; run.phase = RogueRun.FARM; run.reached[runIndex] = floor; run.farmKills = 8; run.stayKills = 3
+                run.life = run.maxLife * 0.55
+                run.asOf = now - 20 * 60 * LadderTime.TICKS_PER_SECOND // 20 minutes away: the catch-up summary shows
+            }
+            "dead" -> { run.room = 1; run.phase = RogueRun.DEAD; run.life = 0.0 }
+            "won" -> { run.floor = RogueMath.FLOORS; run.room = 2; run.phase = RogueRun.WON; run.reached[runIndex] = RogueMath.FLOORS }
+            else -> { run.room = 0; run.left = run.fightCount }
+        }
+        if (run.phase == RogueRun.FIGHT) run.left = run.fightCount
+        LadderStore.saveRun(context, id, run)
+        Log.i(TAG, "seeded run game $id: phase $phase, floor $floor, previous run $previous")
     }
 
     private suspend fun clear(context: Context) {
@@ -131,6 +187,23 @@ class LadderTestReceiver : BroadcastReceiver() {
         return b
     }
 
+    // A neutral test enemy: a round shape with two eyes, its colour by floor.
+    private fun enemyPicture(stage: Int): Bitmap {
+        val side = 512
+        val b = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.drawColor(Color.rgb(46, 40, 36))
+        val colors = listOf(Color.rgb(214, 170, 98), Color.rgb(120, 170, 200), Color.rgb(190, 120, 150), Color.rgb(140, 190, 120))
+        val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors[stage % colors.size] }
+        c.drawOval(96f, 140f, 416f, 420f, body)
+        val eye = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(30, 24, 20) }
+        c.drawCircle(195f, 210f, 22f, eye)
+        c.drawCircle(317f, 210f, 22f, eye)
+        val mouth = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(30, 24, 20); style = Paint.Style.STROKE; strokeWidth = 10f }
+        c.drawArc(200f, 280f, 312f, 340f, 200f, 140f, false, mouth)
+        return b
+    }
+
     private fun icon(i: Int): Bitmap {
         val side = 192
         val b = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
@@ -138,7 +211,7 @@ class LadderTestReceiver : BroadcastReceiver() {
         c.drawColor(Color.rgb(238, 232, 220))
         val colors = listOf(Color.rgb(96, 140, 190), Color.rgb(200, 120, 70), Color.rgb(120, 170, 110), Color.rgb(170, 110, 170), Color.rgb(210, 170, 70))
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colors[i % colors.size] }
-        c.drawRoundRect(40f, 40f, 152f, 152f, 24f + i * 8f, 24f + i * 8f, p)
+        c.drawRoundRect(40f, 40f, 152f, 152f, 24f + (i % 5) * 8f, 24f + (i % 5) * 8f, p)
         return b
     }
 

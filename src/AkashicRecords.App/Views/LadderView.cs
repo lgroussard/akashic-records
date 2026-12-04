@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -13,20 +14,22 @@ using AkashicRecords.Infrastructure.Persistence;
 namespace AkashicRecords.App.Views;
 
 /// <summary>
-/// « Jeux » › « Échelle » (profile slot only): an idle game. The economy is <see cref="LadderMath"/>, the AI work is
-/// <see cref="LadderWorker"/>, the rows <see cref="LadderRepository"/>. Three screens: the setup (subject of the
-/// pictures, theme of the tools, currency), the game (the current picture large and zoomable, the score, the click,
-/// the tools bought automatically) and the gallery of every round. Nouveau: the Photos personality; Classique: the
-/// app's usual brushes and styles.
+/// « Jeux » (profile slot only): the roguelike clicker (docs/ladder-rogue/RULES.md). The run is <see cref="RogueRun"/>
+/// (saved as the game's state), the live fight <see cref="RogueFight"/>, the AI work <see cref="LadderWorker"/>, the
+/// rows <see cref="LadderRepository"/>. Screens on the « Partie » tab: the setup (no run), the preparation (the fight's
+/// picture is not made yet), the fight, the pick of a passive, the boss's reward, the farm, the end of a run; the
+/// « Galerie » tab shows the pictures reached. Split in partial files: .Fight (fight and farm), .Choice (pick, reward,
+/// end), .Gallery. Nouveau: the Photos personality; Classique: the app's usual brushes and styles.
 /// </summary>
-public sealed class LadderView : UserControl, Themes.IStyledSection
+public sealed partial class LadderView : UserControl, Themes.IStyledSection
 {
-    /// <summary>Test hook: how fast game time runs (1 in normal play).</summary>
+    /// <summary>Test hook: how fast the farm's time away counts (1 in normal play).</summary>
     internal static double Speed { get; set; } = 1.0;
 
-    private static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan KickEvery = TimeSpan.FromSeconds(4);
-    private static readonly TimeSpan LastPictureFor = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan FarmSaveEvery = TimeSpan.FromSeconds(5);
+
+    private enum Screen { None, Setup, Preparing, Fight, Pick, Reward, Farm, End }
 
     private readonly AppConfig _config;
     private readonly Themes.SectionStyler _styler;
@@ -35,32 +38,24 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
     private readonly ToggleButton _gameTab = new() { Content = "Partie" };
     private readonly ToggleButton _galleryTab = new() { Content = "Galerie" };
     private readonly StackPanel _gameActions = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly LadderRepository _repo = new(new SqliteConnectionFactory());
     private readonly Dictionary<string, BitmapImage> _pictures = new(StringComparer.OrdinalIgnoreCase);
 
     private LadderGame? _game;
-    private LadderState? _state;
+    private RogueRun? _run;
     private List<LadderStage> _stages = new();
     private List<LadderTool> _tools = new();
     private List<LadderShot> _shots = new();
-    private int _toolCount;
-    private bool _setupAgain; // « Nouvelle partie » asked while a game exists
-    private DateTime _savedAt = DateTime.UtcNow;
+    private bool _setupAgain; // « Nouvelle partie » asked while a run exists
+    private bool _oldGame;    // the current game is an older idle game (no longer playable)
     private DateTime _kickedAt = DateTime.MinValue;
-    private DateTime? _lastPictureSince;
-    private (int Round, int Stage) _savedNeeds = (-1, -1);
-    private string _notice = "";
-
-    // The game screen's live parts.
-    private ZoomableImage? _picture;
-    private TextBlock? _pictureWait, _stageLine, _progressText, _workLine, _balance, _rate, _memoire, _clickText;
-    private ProgressBar? _progress;
-    private StackPanel? _toolList;
-    private readonly List<(LadderTool Tool, Button Row, TextBlock Owned, TextBlock Cost)> _toolRows = new();
-    private int _shownStage = -1;
-    private string _toolsKey = "";
-    private TextBlock? _prepList, _prepWork; // the preparation screen's live parts (null when the game shows)
+    private DateTime _savedAt = DateTime.UtcNow;
+    private double _lastTick;
+    private Screen _screen = Screen.None;
+    private string _shownKey = "";
+    private string _notice = ""; // « Pendant ton absence : … » (the farm while away)
 
     public LadderView(AppConfig config)
     {
@@ -69,7 +64,7 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
         Content = _root;
         Focusable = true;
 
-        var header = new DockPanel { Margin = new Thickness(24, 18, 24, 10), LastChildFill = false };
+        var header = new DockPanel { Margin = new Thickness(24, 18, 24, 6), LastChildFill = false };
         var title = new TextBlock { Text = "Jeux", FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 20, 0) };
         title.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
         header.Children.Add(title);
@@ -93,13 +88,14 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
         layout.Children.Add(_body);
         _root.Child = layout;
 
-        _timer.Tick += (_, _) => Tick();
+        _timer.Tick += (_, _) => OnTimer();
         Loaded += (_, _) =>
         {
             ApplySectionStyle();
             LadderWorker.Instance.Changed += OnWorkerChanged;
             Load();
             ShowTab(_galleryTab.IsChecked == true);
+            _lastTick = _clock.Elapsed.TotalSeconds;
             _timer.Start();
         };
         Unloaded += (_, _) =>
@@ -110,7 +106,7 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
         };
     }
 
-    // ------------------------------------------------------------------ style
+    // ------------------------------------------------------------------ style and small builders
 
     public bool OwnsPage => _styler.IsNew;
 
@@ -126,11 +122,47 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
         return changed;
     }
 
+    private static SolidColorBrush Rgb(uint rgb)
+    {
+        var b = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+        b.Freeze();
+        return b;
+    }
+
+    // Game colours (the same in both themes; every text colour here reads at 4.5:1 or more on its background).
+    private static readonly SolidColorBrush Pink = Rgb(0xFF3D9A);       // the crit zone (shape only)
+    private static readonly SolidColorBrush PinkInk = Rgb(0xC2185B);    // pink for text and labels
+    private static readonly SolidColorBrush HealthRed = Rgb(0x8E2F3A);
+    private static readonly SolidColorBrush LifeGreen = Rgb(0x3E8A5C);
+    private static readonly SolidColorBrush TrackBrush = Rgb(0xEFE6DC);
+    private static readonly SolidColorBrush GaugeOrange = Rgb(0xD99A2B);
+    private static readonly SolidColorBrush GaugeRed = Rgb(0xC0392B);
+    private static readonly SolidColorBrush AccentFill = Rgb(0xB05E17);
+    private static readonly SolidColorBrush AccentInk = Rgb(0x8D4B0F);
+    private static readonly SolidColorBrush PaleFill = Rgb(0xE6DCD1);
+    private static readonly SolidColorBrush PaleInk = Rgb(0x5E5145);
+    private static readonly SolidColorBrush Cream = Rgb(0xFFFBF5);
+    private static readonly SolidColorBrush CreamTint = Rgb(0xF4ECE3);
+    private static readonly SolidColorBrush Ink = Rgb(0x2B2118);
+    private static readonly SolidColorBrush Backdrop = Rgb(0x4A433D);
+    private static readonly SolidColorBrush OnBackdrop = Rgb(0xEDE6DF);
+    private static readonly SolidColorBrush[] RarityInk = { Rgb(0x5E5145), Rgb(0x2D63A8), Rgb(0x7A3DB0), Rgb(0x9A5B00) };
+    private static readonly (SolidColorBrush Bg, SolidColorBrush Ink)[] TagColours =
+    {
+        (Rgb(0xE7E4F7), Rgb(0x3F3590)), (Rgb(0xFCE1EE), Rgb(0xA0124F)), (Rgb(0xE2F1E7), Rgb(0x23633A)), (Rgb(0xE3EDF7), Rgb(0x24527F)),
+        (Rgb(0xF3E9D6), Rgb(0x6E4A0E)), (Rgb(0xF7E6D6), Rgb(0x8A430B)), (Rgb(0xF9E0DC), Rgb(0x93261A)), (Rgb(0xECE2F5), Rgb(0x5B2E8A)),
+    };
+
     private static TextBlock Text(string text, double size = 14, string brush = "TextBrush", FontWeight? weight = null)
     {
         var t = new TextBlock { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap, FontWeight = weight ?? FontWeights.Normal };
         t.SetResourceReference(TextBlock.ForegroundProperty, brush);
         return t;
+    }
+
+    private static TextBlock Fixed(string text, double size, Brush brush, FontWeight? weight = null)
+    {
+        return new TextBlock { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap, FontWeight = weight ?? FontWeights.Normal, Foreground = brush };
     }
 
     private static Button Action(string label, string style, Action click)
@@ -159,279 +191,88 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
         return t;
     }
 
-    // ------------------------------------------------------------------ data
-
-    private void Load()
+    /// <summary>A button drawn as a flat rounded box (its Background, its content), a little lighter under the mouse.</summary>
+    private static Button Flat(object content, double radius, Thickness padding)
     {
-        _game = _repo.Current();
-        _state = _game is null ? null : LadderState.FromJson(_game.State, DateTime.UtcNow);
-        ReloadRows();
-        if (_state is not null)
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
+        border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetBinding(ContentPresenter.HorizontalAlignmentProperty, new System.Windows.Data.Binding("HorizontalContentAlignment") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        presenter.SetBinding(ContentPresenter.VerticalAlignmentProperty, new System.Windows.Data.Binding("VerticalContentAlignment") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.AppendChild(presenter);
+        var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(UIElement.OpacityProperty, 0.88));
+        template.Triggers.Add(hover);
+        return new Button
         {
-            // Offline progress: the time since the state was last written, at most LadderMath.OfflineCap; none while
-            // the game is still being prepared.
-            Play(DateTime.UtcNow);
-            Save();
-        }
-        LadderWorker.Instance.Kick();
-    }
-
-    private void ReloadRows()
-    {
-        if (_game is null) { _stages = new(); _tools = new(); _shots = new(); _toolCount = 0; return; }
-        if (_repo.Game(_game.Id) is { } fresh) _game.Currency = fresh.Currency; // the worker may have named the currency
-        _stages = _repo.Stages(_game.Id);
-        _tools = _repo.Tools(_game.Id);
-        _toolCount = LadderRepository.ToolCount(_tools);
-        _shots = _state is null ? new() : _repo.Shots(_game.Id, _state.Round);
-    }
-
-    private void Save()
-    {
-        if (_game is null || _state is null) return;
-        try { _repo.SaveState(_game.Id, _state); } catch (Exception) { /* the next save tries again */ }
-        _savedAt = DateTime.UtcNow;
-    }
-
-    private void OnWorkerChanged() => Dispatcher.InvokeAsync(() =>
-    {
-        if (!IsLoaded) return;
-        ReloadRows();
-        if (_gameTab.IsChecked == true && _game is not null && !_setupAgain)
-        {
-            if (_prepList is not null) { if (IsReady) ShowTab(false); else RefreshPreparation(); }
-            else RefreshGame(rebuildTools: true);
-        }
-        else if (_galleryTab.IsChecked == true) ShowTab(gallery: true);
-    });
-
-    private string Currency => _game is { Currency.Length: > 0 } g ? g.Currency : "points";
-
-    // ------------------------------------------------------------------ screens
-
-    private void ShowTab(bool gallery)
-    {
-        _gameTab.IsChecked = !gallery;
-        _galleryTab.IsChecked = gallery;
-        _gameActions.Children.Clear();
-        _picture = null;
-        _toolRows.Clear();
-        _toolsKey = "";
-        _shownStage = -1;
-        if (gallery) { _body.Content = BuildGallery(); return; }
-        if (_game is null || _setupAgain) { _body.Content = BuildSetup(); return; }
-        _gameActions.Children.Add(Action("Renommer la monnaie", "SecondaryButtonStyle", RenameCurrency));
-        _gameActions.Children.Add(Action("Nouvelle partie", "SecondaryButtonStyle", () => { _setupAgain = true; ShowTab(false); }));
-        _prepList = _prepWork = null;
-        if (!IsReady) { _body.Content = BuildPreparation(); RefreshPreparation(); return; }
-        _body.Content = BuildGame();
-        RefreshGame(rebuildTools: true);
-    }
-
-    private UIElement BuildSetup()
-    {
-        var panel = new StackPanel();
-        panel.Children.Add(Text(_game is null ? "Nouvelle partie" : "Recommencer avec un autre thème", 20, weight: FontWeights.SemiBold));
-        panel.Children.Add(Text("Un jeu qui avance tout seul : des outils rapportent de la monnaie, la monnaie achète d'autres outils, et une image se dévoile " +
-                                "à chaque palier. Tu peux aussi cliquer pour aller plus vite, mais rien ne l'exige.", 13, "TextMutedBrush"));
-        panel.Children[^1].SetValue(MarginProperty, new Thickness(0, 6, 0, 18));
-
-        panel.Children.Add(Text("Ce que montrent les images : un sujet et comment il évolue", 13, weight: FontWeights.SemiBold));
-        var subject = Field(multiline: true);
-        subject.ToolTip = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours";
-        panel.Children.Add(subject);
-        panel.Children.Add(Text("Thème des outils", 13, weight: FontWeights.SemiBold));
-        var theme = Field(multiline: true);
-        theme.ToolTip = "Par exemple : cuisine, de la petite cuillère au grand chef";
-        panel.Children.Add(theme);
-        panel.Children.Add(Text("Nom de la monnaie (vide : l'IA en propose un)", 13, weight: FontWeights.SemiBold));
-        var currency = Field(multiline: false);
-        panel.Children.Add(currency);
-        if (_game is not null) { subject.Text = _game.Subject; theme.Text = _game.ToolTheme; currency.Text = _game.Currency; }
-
-        var hints = Text("15 images par manche : la première est dessinée à partir de ta phrase, chacune des suivantes transforme la précédente. " +
-                         "Après la 15e, une nouvelle manche repart de la première étape, le score continue, et chaque manche rapporte de la « Mémoire » " +
-                         "(un bonus sur les revenus) et une nouvelle série d'outils plus puissants.", 12.5, "TextMutedBrush");
-        hints.Margin = new Thickness(0, 0, 0, 14);
-        panel.Children.Add(hints);
-
-        var error = Text("", 13, "AccentBrush");
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        var start = Action("Commencer", "PrimaryButtonStyle", () =>
-        {
-            if (subject.Text.Trim().Length < 3 || theme.Text.Trim().Length < 3) { error.Text = "Écris le sujet des images et le thème des outils."; return; }
-            StartGame(subject.Text, theme.Text, currency.Text);
-        });
-        start.Margin = new Thickness(0);
-        buttons.Children.Add(start);
-        if (_game is not null)
-            buttons.Children.Add(Action("Annuler", "SecondaryButtonStyle", () => { _setupAgain = false; ShowTab(false); }));
-        panel.Children.Add(buttons);
-        error.Margin = new Thickness(0, 10, 0, 0);
-        panel.Children.Add(error);
-        if (_game is not null)
-            panel.Children.Add(Text("Les images des parties précédentes restent dans la galerie.", 12.5, "TextMutedBrush"));
-
-        var card = Card(panel, new Thickness(28));
-        card.MaxWidth = 680;
-        card.HorizontalAlignment = HorizontalAlignment.Center;
-        card.VerticalAlignment = VerticalAlignment.Top;
-        card.Margin = new Thickness(0, 12, 0, 0);
-        SetupFields = (subject, theme, currency);
-        return new ScrollViewer { Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    }
-
-    /// <summary>The setup's fields (headless check fills them).</summary>
-    internal (TextBox Subject, TextBox Theme, TextBox Currency)? SetupFields { get; private set; }
-
-    internal void StartGame(string subject, string theme, string currency)
-    {
-        Save();
-        var id = _repo.StartGame(subject, theme, currency, LadderState.New(DateTime.UtcNow));
-        _setupAgain = false;
-        _pictures.Clear();
-        _game = _repo.Game(id);
-        _state = LadderState.FromJson(_game!.State, DateTime.UtcNow);
-        _notice = "";
-        ReloadRows();
-        ShowTab(false);
-        LadderWorker.Instance.Kick();
-    }
-
-    private void RenameCurrency()
-    {
-        if (_game is null) return;
-        var name = ThemedDialog.AskText(this, _styler.Applied, "Monnaie", "Nom de la monnaie", _game.Currency);
-        if (string.IsNullOrWhiteSpace(name)) return;
-        _repo.SetCurrency(_game.Id, name);
-        _game.Currency = name.Trim();
-        RefreshGame(rebuildTools: false);
-    }
-
-    // ------------------------------------------------------------------ preparation (before the game starts)
-
-    private bool IsReady => _state is not null && LadderMath.Ready(_state, _stages.Count, _shots.Any(s => s.Stage == 1),
-        _tools.Count(t => t.Tier == 0), _tools.Count(t => t.Tier == 0 && t.IconPath.Length > 0));
-
-    /// <summary>Brings the game to `utcNow` when it is ready; else it waits there, nothing played. Returns IsReady.</summary>
-    private bool Play(DateTime utcNow)
-    {
-        if (_state is null) return false;
-        if (!IsReady) { LadderMath.Wait(_state, utcNow); return false; }
-        LadderMath.CatchUp(_state, _toolCount, utcNow, Speed);
-        return true;
-    }
-
-    private UIElement BuildPreparation()
-    {
-        var panel = new StackPanel();
-        panel.Children.Add(Text("Préparation de la partie…", 20, weight: FontWeights.SemiBold));
-        var intro = Text("La partie commence quand la première image et tous les premiers outils sont prêts. D'ici là, rien ne s'accumule.",
-                         13, "TextMutedBrush");
-        intro.Margin = new Thickness(0, 6, 0, 16);
-        panel.Children.Add(intro);
-        _prepList = Text("", 14.5);
-        _prepList.LineHeight = 26;
-        panel.Children.Add(_prepList);
-        _prepWork = Text("", 12.5, "TextMutedBrush");
-        _prepWork.Margin = new Thickness(0, 14, 0, 0);
-        panel.Children.Add(_prepWork);
-        var card = Card(panel, new Thickness(28));
-        card.MaxWidth = 680;
-        card.HorizontalAlignment = HorizontalAlignment.Center;
-        card.VerticalAlignment = VerticalAlignment.Top;
-        card.Margin = new Thickness(0, 12, 0, 0);
-        return card;
-    }
-
-    private void RefreshPreparation()
-    {
-        if (_prepList is null || _prepWork is null) return;
-        var named = _tools.Count(t => t.Tier == 0);
-        var icons = _tools.Count(t => t.Tier == 0 && t.IconPath.Length > 0);
-        static string Mark(bool done) => done ? "✓" : "…";
-        _prepList.Text = string.Join("\n",
-            $"{Mark(_stages.Count >= LadderMath.Stages)}  Les {LadderMath.Stages} étapes du sujet",
-            $"{Mark(named >= LadderMath.TierSize)}  Les {LadderMath.TierSize} premiers outils",
-            $"{Mark(icons >= LadderMath.TierSize)}  Leurs icônes ({Math.Min(icons, LadderMath.TierSize)}/{LadderMath.TierSize})",
-            $"{Mark(_shots.Any(s => s.Stage == 1))}  La première image");
-        var worker = LadderWorker.Instance;
-        _prepWork.Text = worker.Error ?? worker.Status;
-    }
-
-    private UIElement BuildGame()
-    {
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(400) });
-
-        // Left: the picture, its stage, the way to the next one.
-        var left = new DockPanel();
-        _stageLine = Text("", 16, weight: FontWeights.SemiBold);
-        _stageLine.Margin = new Thickness(0, 0, 0, 8);
-        DockPanel.SetDock(_stageLine, Dock.Top);
-        left.Children.Add(_stageLine);
-        var bottom = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
-        _progress = new ProgressBar { Height = 8, Minimum = 0, Maximum = 1, BorderThickness = new Thickness(0) };
-        _progress.SetResourceReference(ForegroundProperty, "AccentBrush");
-        _progress.SetResourceReference(BackgroundProperty, "Surface2Brush");
-        bottom.Children.Add(_progress);
-        _progressText = Text("", 12.5, "TextMutedBrush");
-        _progressText.Margin = new Thickness(0, 6, 0, 0);
-        bottom.Children.Add(_progressText);
-        _workLine = Text("", 12.5, "TextMutedBrush");
-        bottom.Children.Add(_workLine);
-        DockPanel.SetDock(bottom, Dock.Bottom);
-        left.Children.Add(bottom);
-        var frame = new Grid { ClipToBounds = true };
-        _picture = new ZoomableImage { ToolTip = "Molette : zoom · glisser : déplacer · double-clic : ajuster" };
-        frame.Children.Add(_picture);
-        _pictureWait = Text("", 15, "TextMutedBrush");
-        _pictureWait.HorizontalAlignment = HorizontalAlignment.Center;
-        _pictureWait.VerticalAlignment = VerticalAlignment.Center;
-        _pictureWait.TextAlignment = TextAlignment.Center;
-        _pictureWait.MaxWidth = 420;
-        frame.Children.Add(_pictureWait);
-        left.Children.Add(Card(frame, new Thickness(8)));
-        grid.Children.Add(left);
-
-        // Right: the score, the click, the tools.
-        var right = new DockPanel { Margin = new Thickness(18, 0, 0, 0) };
-        Grid.SetColumn(right, 1);
-        var score = new StackPanel();
-        _balance = Text("0", 34, weight: FontWeights.SemiBold);
-        score.Children.Add(_balance);
-        _rate = Text("", 13.5, "TextMutedBrush");
-        score.Children.Add(_rate);
-        _memoire = Text("", 13.5, "TextMutedBrush");
-        _memoire.Margin = new Thickness(0, 4, 0, 12);
-        score.Children.Add(_memoire);
-        _clickText = new TextBlock { FontSize = 16, FontWeight = FontWeights.SemiBold };
-        var click = new Button { Content = _clickText, MinHeight = 52, HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 8, 12, 8) };
-        click.SetResourceReference(StyleProperty, "PrimaryButtonStyle");
-        click.Click += (_, _) =>
-        {
-            if (_state is null) return;
-            LadderMath.Click(_state, _toolCount);
-            RefreshGame(rebuildTools: false);
+            Template = template, Content = content, Padding = padding, Cursor = Cursors.Hand, BorderThickness = new Thickness(0),
+            BorderBrush = Brushes.Transparent, Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center,
         };
-        score.Children.Add(click);
-        var scoreCard = Card(score);
-        scoreCard.Margin = new Thickness(0, 0, 0, 12);
-        DockPanel.SetDock(scoreCard, Dock.Top);
-        right.Children.Add(scoreCard);
-
-        var tools = new DockPanel();
-        var toolsTitle = Text("Outils · achats automatiques", 14, weight: FontWeights.SemiBold);
-        toolsTitle.Margin = new Thickness(0, 0, 0, 8);
-        DockPanel.SetDock(toolsTitle, Dock.Top);
-        tools.Children.Add(toolsTitle);
-        _toolList = new StackPanel();
-        tools.Children.Add(new ScrollViewer { Content = _toolList, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        right.Children.Add(Card(tools, new Thickness(14)));
-        grid.Children.Add(right);
-        return grid;
     }
+
+    /// <summary>A small coloured label (a tag, a trait).</summary>
+    private static Border Chip(string text, Brush bg, Brush ink, string? tip = null)
+    {
+        var b = new Border
+        {
+            Background = bg, CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 2, 8, 3), Margin = new Thickness(0, 2, 6, 2),
+            Child = new TextBlock { Text = text, FontSize = 12, FontWeight = FontWeights.Bold, Foreground = ink },
+        };
+        if (tip is not null) { b.ToolTip = tip; ToolTipService.SetInitialShowDelay(b, 150); }
+        return b;
+    }
+
+    /// <summary>A progress bar: a rounded track and its fill, set as a share (0..1).</summary>
+    private sealed class Bar
+    {
+        public readonly Border Track = new() { CornerRadius = new CornerRadius(7), ClipToBounds = true };
+        public readonly Border Fill = new() { HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(7) };
+        private double _share;
+
+        public Bar(double height, Brush fill)
+        {
+            Track.Height = height;
+            Track.Background = TrackBrush;
+            Track.CornerRadius = new CornerRadius(height / 2);
+            Fill.CornerRadius = new CornerRadius(height / 2);
+            Fill.Background = fill;
+            Track.Child = Fill;
+            Track.SizeChanged += (_, _) => Apply();
+        }
+
+        public void Set(double share)
+        {
+            _share = double.IsFinite(share) ? Math.Clamp(share, 0, 1) : 0;
+            Apply();
+        }
+
+        private void Apply() => Fill.Width = Math.Max(0, Track.ActualWidth * _share);
+    }
+
+    /// <summary>A label line above a bar: name on the left, numbers on the right.</summary>
+    private static (Grid Row, TextBlock Left, TextBlock Right) LabelRow(double size = 13)
+    {
+        var row = new Grid { Margin = new Thickness(0, 0, 0, 5) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var left = Text("", size, weight: FontWeights.SemiBold);
+        left.TextTrimming = TextTrimming.CharacterEllipsis;
+        left.TextWrapping = TextWrapping.NoWrap;
+        var right = Text("", size, weight: FontWeights.SemiBold);
+        right.Margin = new Thickness(12, 0, 0, 0);
+        Grid.SetColumn(right, 1);
+        row.Children.Add(left);
+        row.Children.Add(right);
+        return (row, left, right);
+    }
+
+    private static string F(double v) => LadderMath.Format(v);
 
     private BitmapImage? Picture(string relative, int decodeWidth = 0)
     {
@@ -451,243 +292,371 @@ public sealed class LadderView : UserControl, Themes.IStyledSection
         catch (Exception) { return null; }
     }
 
-    private void RebuildTools()
+    // ------------------------------------------------------------------ data
+
+    private string Currency => _game is { Currency.Length: > 0 } g ? g.Currency : "or";
+
+    private void Load()
     {
-        if (_toolList is null) return;
-        var key = string.Join("|", _tools.Select(t => t.Index + ":" + t.IconPath.Length));
-        if (key == _toolsKey) return;
-        _toolsKey = key;
-        _toolList.Children.Clear();
-        _toolRows.Clear();
-        if (_tools.Count == 0)
+        _game = _repo.Current();
+        _run = _game is null ? null : RogueRun.FromJson(_game.State);
+        _oldGame = _game is not null && _run is null;
+        ResetFight();
+        ReloadRows();
+        if (_run is not null)
         {
-            _toolList.Children.Add(Text("Les premiers outils sont en cours d'écriture…", 13, "TextMutedBrush"));
-            return;
+            // The farm went on while nobody was there (allies alone, never hurt); a fight waits.
+            var gold = _run.Gold;
+            var kills = _run.CatchUp(DateTime.UtcNow, Speed);
+            if (kills > 0) _notice = $"Pendant ton absence : {kills} {(kills == 1 ? "ennemi vaincu" : "ennemis vaincus")}, +{F(_run.Gold - gold)} {Currency}";
+            Save();
         }
-        foreach (var tool in _tools.Where(t => t.Index < _toolCount).OrderBy(t => t.Index))
-        {
-            var row = new Grid { Margin = new Thickness(0, 0, 0, 0) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            FrameworkElement icon;
-            if (tool.IconPath.Length > 0 && Picture(tool.IconPath, 96) is { } bitmap)
-                icon = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), Background = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill } };
-            else
-            {
-                var letter = Text(tool.Name.Length > 0 ? tool.Name[..1].ToUpperInvariant() : "?", 16, weight: FontWeights.SemiBold);
-                letter.HorizontalAlignment = HorizontalAlignment.Center;
-                letter.VerticalAlignment = VerticalAlignment.Center;
-                var b = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), Child = letter, ToolTip = "Icône en préparation" };
-                b.SetResourceReference(Border.BackgroundProperty, "Surface2Brush");
-                icon = b;
-            }
-            icon.HorizontalAlignment = HorizontalAlignment.Left;
-            row.Children.Add(icon);
-            var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var name = Text(tool.Name, 14, weight: FontWeights.SemiBold);
-            name.TextWrapping = TextWrapping.NoWrap;
-            name.TextTrimming = TextTrimming.CharacterEllipsis;
-            names.Children.Add(name);
-            var cost = Text("", 12.5, "TextMutedBrush");
-            names.Children.Add(cost);
-            Grid.SetColumn(names, 1);
-            row.Children.Add(names);
-            var owned = Text("0", 18, weight: FontWeights.SemiBold);
-            owned.VerticalAlignment = VerticalAlignment.Center;
-            owned.Margin = new Thickness(8, 0, 4, 0);
-            Grid.SetColumn(owned, 2);
-            row.Children.Add(owned);
-            var button = new Button
-            {
-                Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(6), Margin = new Thickness(0, 0, 0, 4),
-                Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, ToolTip = "Acheter un de plus",
-            };
-            button.SetResourceReference(ForegroundProperty, "TextBrush");
-            var index = tool.Index;
-            button.Click += (_, _) =>
-            {
-                if (_state is null) return;
-                LadderMath.Buy(_state, index);
-                RefreshGame(rebuildTools: false);
-            };
-            _toolList.Children.Add(button);
-            _toolRows.Add((tool, button, owned, cost));
-        }
-        if (_toolCount < LadderMath.TierSize * LadderMath.TiersWanted(_state ?? new LadderState()))
-            _toolList.Children.Add(Text("Une nouvelle série d'outils est en cours d'écriture…", 12.5, "TextMutedBrush"));
+        LadderWorker.Instance.Kick();
     }
 
-    private void RefreshGame(bool rebuildTools)
+    private void ReloadRows()
     {
-        if (_state is null || _game is null || _picture is null) return;
-        if (rebuildTools) RebuildTools();
-        var income = LadderMath.Income(_state, _toolCount);
-        _balance!.Text = LadderMath.Format(_state.Balance);
-        _rate!.Text = $"{Currency} · {LadderMath.Format(income)} par seconde · score {LadderMath.Format(_state.Earned)}";
-        _memoire!.Text = $"Manche {_state.Round + 1} · Mémoire {_state.Memoire} (revenus ×{LadderMath.Multiplier(_state):0.##})";
-        _clickText!.Text = $"Récolter  +{LadderMath.Format(LadderMath.ClickValue(_state, _toolCount))}";
-        foreach (var (tool, row, owned, cost) in _toolRows)
+        if (_game is null || _run is null) { _stages = new(); _tools = new(); _shots = new(); return; }
+        if (_repo.Game(_game.Id) is { } fresh) _game.Currency = fresh.Currency; // the worker may have named the currency
+        _stages = _repo.Stages(_game.Id, _run.RunIndex);
+        _tools = _repo.Tools(_game.Id);
+        _shots = _repo.Shots(_game.Id, _run.RunIndex);
+    }
+
+    private void Save()
+    {
+        if (_game is null || _run is null) return;
+        try
         {
-            var n = _state.OwnedOf(tool.Index);
-            var price = LadderMath.Cost(tool.Index, n);
-            owned.Text = n.ToString();
-            cost.Text = $"{LadderMath.Format(price)} · +{LadderMath.Format(LadderMath.Output(tool.Index) * LadderMath.Multiplier(_state))}/s";
-            row.Opacity = _state.Balance >= price ? 1.0 : 0.75;
+            _run.AsOf = DateTime.UtcNow;
+            _repo.SaveRun(_game.Id, _run);
+        }
+        catch (Exception) { /* the next save tries again */ }
+        _savedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>Saved, then the worker told: the run moved (a floor, a phase), what it makes next may change.</summary>
+    private void SaveAndKick()
+    {
+        Save();
+        _kickedAt = DateTime.UtcNow;
+        LadderWorker.Instance.Kick();
+    }
+
+    private List<(int Stage, bool HasZones)> ShotKeys => _shots.Select(s => (s.Stage, s.Zones.Length > 0)).ToList();
+
+    private bool Ready => _run is not null && RoguePlan.FightReady(_run, ShotKeys, LadderRepository.ToolCount(_tools));
+
+    private LadderStage? StageRow(int floor) => _stages.FirstOrDefault(s => s.Position == floor);
+
+    private LadderShot? Shot(int stage) => _shots.FirstOrDefault(s => s.Stage == stage);
+
+    private string EnemyName(int floor, int e) =>
+        StageRow(floor) is { } row ? LadderPrompts.Enemies(row.Enemies)[e].Name : "";
+
+    private void OnWorkerChanged() => Dispatcher.InvokeAsync(() =>
+    {
+        if (!IsLoaded) return;
+        ReloadRows();
+        if (_galleryTab.IsChecked == true) { RefreshGallery(); return; }
+        Sync();
+        if (_screen == Screen.Preparing) RefreshPreparation();
+    });
+
+    // ------------------------------------------------------------------ screens
+
+    private Screen Wanted()
+    {
+        if (_game is null || _run is null || _setupAgain) return Screen.Setup;
+        return _run.Phase switch
+        {
+            RogueRun.Pick => Screen.Pick,
+            RogueRun.Reward => Screen.Reward,
+            RogueRun.Dead or RogueRun.Won => Screen.End,
+            RogueRun.Farm => Ready ? Screen.Farm : Screen.Preparing,
+            _ => Ready ? Screen.Fight : Screen.Preparing,
+        };
+    }
+
+    private string KeyOf(Screen screen) => _run is null ? screen.ToString()
+        : $"{screen}|{_run.RunIndex}|{_run.Floor}|{_run.Room}|{_run.Phase}|{string.Join(",", _run.Offer)}";
+
+    /// <summary>Shows the screen the run is at, rebuilt only when it changed.</summary>
+    private void Sync()
+    {
+        if (_galleryTab.IsChecked == true) return;
+        var wanted = Wanted();
+        var key = KeyOf(wanted);
+        if (key == _shownKey) return;
+        ShowTab(gallery: false);
+    }
+
+    private void ShowTab(bool gallery)
+    {
+        _gameTab.IsChecked = !gallery;
+        _galleryTab.IsChecked = gallery;
+        _gameActions.Children.Clear();
+        ClearLive();
+        if (gallery)
+        {
+            _screen = Screen.None;
+            _shownKey = "";
+            _body.Content = BuildGallery();
+            return;
+        }
+        _screen = Wanted();
+        _shownKey = KeyOf(_screen);
+        if (_screen != Screen.Setup)
+        {
+            if (_run is { Over: false })
+                _gameActions.Children.Add(Action("Abandonner la run", "SecondaryButtonStyle", AskAbandon));
+            _gameActions.Children.Add(Action("Nouvelle partie", "SecondaryButtonStyle", AskNewGame));
+        }
+        _body.Content = _screen switch
+        {
+            Screen.Setup => BuildSetup(),
+            Screen.Preparing => BuildPreparation(),
+            Screen.Fight => BuildFight(farm: false),
+            Screen.Farm => BuildFight(farm: true),
+            Screen.Pick => BuildPick(),
+            Screen.Reward => BuildReward(),
+            _ => BuildEnd(),
+        };
+        if (_screen == Screen.Preparing) RefreshPreparation();
+    }
+
+    private void AskAbandon()
+    {
+        if (_run is null || _run.Over) return;
+        if (!Confirm("Abandonner la run ?", "La run s'arrête ici, comme une défaite : or, alliés, améliorations et passifs sont perdus. " +
+                                            "Les images atteintes restent dans la galerie.", "Abandonner")) return;
+        _run.Died();
+        ResetFight();
+        SaveAndKick();
+        ShowTab(false);
+    }
+
+    private void AskNewGame()
+    {
+        if (_run is { Over: false } && !Confirm("Commencer une nouvelle partie ?",
+                "La run en cours s'arrête. Ses images restent dans la galerie.", "Nouvelle partie")) return;
+        _setupAgain = true;
+        ShowTab(false);
+    }
+
+    /// <summary>A yes / no question in the app's look; true for the primary button.</summary>
+    private bool Confirm(string title, string text, string primary)
+    {
+        var body = Text(text, 13.5);
+        return ThemedDialog.Show(this, _styler.Applied, title, body, primary);
+    }
+
+    // ------------------------------------------------------------------ setup
+
+    private UIElement BuildSetup()
+    {
+        var panel = new StackPanel();
+        panel.Children.Add(Text("Nouvelle partie", 20, weight: FontWeights.SemiBold));
+        var intro = Text("Grimpe 15 étages en cliquant sur les ennemis et sur leurs points faibles, recrute des alliés qui frappent pour toi, " +
+                         "choisis des bonus. Si ta vie tombe à zéro, la run s'arrête et tout repart de l'étage 1 ; les images atteintes restent dans la galerie.",
+                         13, "TextMutedBrush");
+        intro.Margin = new Thickness(0, 6, 0, 18);
+        panel.Children.Add(intro);
+        if (_oldGame && !_setupAgain)
+        {
+            var old = Text("Ta partie précédente utilisait l'ancien jeu, qui ne se joue plus : ses images restent dans la galerie.", 13, "AccentBrush");
+            old.Margin = new Thickness(0, -8, 0, 16);
+            panel.Children.Add(old);
         }
 
-        var ready = _shots.Select(s => s.Stage).ToHashSet();
-        var reached = LadderMath.StageReached(_state);
-        var shown = LadderMath.ShownStage(_state, ready);
-        if (shown != _shownStage)
+        panel.Children.Add(Text("Ce que montrent les images : un sujet et comment il évolue", 13, weight: FontWeights.SemiBold));
+        var subject = Field(multiline: true);
+        subject.ToolTip = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours";
+        panel.Children.Add(subject);
+        panel.Children.Add(Text("Thème des alliés", 13, weight: FontWeights.SemiBold));
+        var theme = Field(multiline: true);
+        theme.ToolTip = "Par exemple : cuisine, de la petite cuillère au grand chef";
+        panel.Children.Add(theme);
+        panel.Children.Add(Text("Points faibles (facultatif : vide, l'IA choisit)", 13, weight: FontWeights.SemiBold));
+        var hint = Field(multiline: false);
+        hint.ToolTip = "Par exemple : les poignées des ustensiles";
+        panel.Children.Add(hint);
+        if (_game is not null && !_oldGame) { subject.Text = _game.Subject; theme.Text = _game.ToolTheme; hint.Text = _run?.Hint ?? ""; }
+
+        var hints = Text("Chaque run a ses 15 images : la première est dessinée à partir de ta phrase, chacune des suivantes transforme la précédente, " +
+                         "avec une variante tirée au sort (une saison, une époque, un lieu…). Les zones roses sont les points faibles : un clic dedans fait bien plus mal.",
+                         12.5, "TextMutedBrush");
+        hints.Margin = new Thickness(0, 0, 0, 14);
+        panel.Children.Add(hints);
+
+        var error = Text("", 13, "AccentBrush");
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        var start = Action("Commencer", "PrimaryButtonStyle", () =>
         {
-            _shownStage = shown;
-            var shot = _shots.FirstOrDefault(s => s.Stage == shown);
-            _picture.Source = shot is null ? null : Picture(shot.ImagePath);
-        }
-        var stageName = _stages.FirstOrDefault(s => s.Position == Math.Max(1, shown))?.Name ?? "";
-        _stageLine!.Text = shown == 0 ? $"Manche {_state.Round + 1}" : $"Manche {_state.Round + 1} · étape {shown}/{LadderMath.Stages} · {stageName}";
-        _pictureWait!.Text = shown == 0
-            ? (_stages.Count == 0 ? "Les étapes sont en cours d'écriture…" : "La première image est en préparation…")
-            : "";
-        if (reached > shown && shown > 0) _pictureWait.Text = "";
-        _progress!.Value = reached >= LadderMath.Stages ? 1 : LadderMath.StageProgress(_state);
-        _progressText!.Text = reached > shown && shown > 0
-            ? $"Étape {shown + 1} atteinte : son image est en préparation…"
-            : reached >= LadderMath.Stages
-                ? "Dernière étape : la manche suivante va commencer."
-                : $"Prochaine image : {LadderMath.StageProgress(_state):P0}";
-        if (_notice.Length > 0) _progressText.Text = _notice + "  ·  " + _progressText.Text;
+            if (subject.Text.Trim().Length < 3 || theme.Text.Trim().Length < 3) { error.Text = "Écris le sujet des images et le thème des alliés."; return; }
+            StartRun(subject.Text, theme.Text, hint.Text);
+        });
+        start.Margin = new Thickness(0);
+        buttons.Children.Add(start);
+        if (_setupAgain)
+            buttons.Children.Add(Action("Annuler", "SecondaryButtonStyle", () => { _setupAgain = false; ShowTab(false); }));
+        panel.Children.Add(buttons);
+        error.Margin = new Thickness(0, 10, 0, 0);
+        panel.Children.Add(error);
+
+        var card = Card(panel, new Thickness(28));
+        card.MaxWidth = 680;
+        card.HorizontalAlignment = HorizontalAlignment.Center;
+        card.VerticalAlignment = VerticalAlignment.Top;
+        card.Margin = new Thickness(0, 12, 0, 0);
+        SetupFields = (subject, theme, hint);
+        return new ScrollViewer { Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    /// <summary>The setup's fields (the headless check fills them).</summary>
+    internal (TextBox Subject, TextBox Theme, TextBox Hint)? SetupFields { get; private set; }
+
+    internal void StartRun(string subject, string theme, string hint)
+    {
+        if (_run is { Over: false }) { _run.Died(); Save(); } // the run under way ends (confirmed before)
+        var seed = (ulong)Random.Shared.NextInt64() ^ (ulong)DateTime.UtcNow.Ticks;
+        var run = RogueRun.New(0, 0, seed, new List<int>(), DateTime.UtcNow, hint);
+        var id = _repo.StartRunGame(subject, theme, run);
+        _setupAgain = false;
+        _oldGame = false;
+        _pictures.Clear();
+        _game = _repo.Game(id);
+        _run = RogueRun.FromJson(_game!.State);
+        _notice = "";
+        ResetFight();
+        ReloadRows();
+        ShowTab(false);
+        _kickedAt = DateTime.UtcNow;
+        LadderWorker.Instance.Kick();
+    }
+
+    // ------------------------------------------------------------------ preparation (the fight's picture is not made yet)
+
+    private TextBlock? _prepList, _prepWork;
+
+    private UIElement BuildPreparation()
+    {
+        var run = _run!;
+        var panel = new StackPanel();
+        var start = run.Floor == 1 && run.Room == 0 && run.Phase == RogueRun.Fight;
+        var title = run.IsBoss && run.Phase == RogueRun.Fight ? "Le boss approche…"
+            : start ? "Préparation de la run…" : $"L'étage {run.Floor} se prépare…";
+        panel.Children.Add(Text(title, 20, weight: FontWeights.SemiBold));
+        var intro = Text(run.IsBoss && run.Phase == RogueRun.Fight
+                ? "Son image est en cours de création. Le combat commence dès qu'elle est prête, avec ses points faibles."
+                : "Le combat commence quand son image et ses points faibles sont prêts. D'ici là, rien ne bouge : personne ne t'attaque.",
+            13, "TextMutedBrush");
+        intro.Margin = new Thickness(0, 6, 0, 16);
+        panel.Children.Add(intro);
+        _prepList = Text("", 14.5);
+        _prepList.LineHeight = 26;
+        panel.Children.Add(_prepList);
+        _prepWork = Text("", 12.5, "TextMutedBrush");
+        _prepWork.Margin = new Thickness(0, 14, 0, 0);
+        panel.Children.Add(_prepWork);
+        var card = Card(panel, new Thickness(28));
+        card.MaxWidth = 680;
+        card.HorizontalAlignment = HorizontalAlignment.Center;
+        card.VerticalAlignment = VerticalAlignment.Top;
+        card.Margin = new Thickness(0, 12, 0, 0);
+        var page = new DockPanel();
+        var path = BuildPath();
+        DockPanel.SetDock(path, Dock.Top);
+        page.Children.Add(path);
+        page.Children.Add(card);
+        return page;
+    }
+
+    private void RefreshPreparation()
+    {
+        if (_prepList is null || _prepWork is null || _run is null) return;
+        var run = _run;
+        static string Mark(bool done) => done ? "✓" : "…";
+        var lines = new List<string> { $"{Mark(_stages.Count >= RogueMath.Floors)}  Les {RogueMath.Floors} étages de la run" };
+        var named = LadderRepository.ToolCount(_tools);
+        if (named < RogueMath.AllyTierSize || run.Floor == 1)
+            lines.Add($"{Mark(named >= RogueMath.AllyTierSize)}  Les {RogueMath.AllyTierSize} premiers alliés");
+        var stage = run.Phase == RogueRun.Farm ? RoguePlan.FarmStage(run, 0) : RoguePlan.FightStage(run);
+        var what = LadderPrompts.IsEnemyStage(stage)
+            ? (EnemyName(run.Floor, (stage - 100) % 2) is { Length: > 0 } enemy ? $"L'ennemi « {enemy} »" : $"Le premier ennemi de la salle {run.Room + 1}")
+            : $"L'image de l'étage {run.Floor}{(StageRow(run.Floor) is { } row ? $" (« {row.Name} »)" : "")}";
+        var shot = Shot(stage);
+        lines.Add($"{Mark(shot is not null)}  {what}");
+        lines.Add($"{Mark(shot is { Zones.Length: > 0 })}  Ses points faibles");
+        _prepList.Text = string.Join("\n", lines);
         var worker = LadderWorker.Instance;
-        _workLine!.Text = worker.Error ?? worker.Status;
+        _prepWork.Text = worker.Error ?? (worker.Status.Length > 0 ? worker.Status : "En attente de la préparation…");
     }
 
-    private void Tick()
+    // ------------------------------------------------------------------ the clock
+
+    private void OnTimer()
     {
-        if (_state is null || _game is null) return;
+        var t = _clock.Elapsed.TotalSeconds;
+        var dt = Math.Min(0.25, Math.Max(0, t - _lastTick));
+        _lastTick = t;
+        if (_game is null || _run is null) return;
         var now = DateTime.UtcNow;
-        if (!Play(now))
+        var onGame = _gameTab.IsChecked == true && !_setupAgain;
+        if (onGame && _screen is Screen.Fight or Screen.Farm)
         {
-            if (now - _kickedAt >= KickEvery) { _kickedAt = now; Save(); LadderWorker.Instance.Kick(); }
-            if (_gameTab.IsChecked == true && !_setupAgain) RefreshPreparation();
-            return;
+            if (!Scripted) Step(dt);
+            UpdateLive(dt);
+            if (_screen == Screen.Farm && now - _savedAt >= FarmSaveEvery) Save();
         }
-        if (_prepList is not null && _gameTab.IsChecked == true && !_setupAgain) ShowTab(false); // ready now: the game appears
-
-        // The round closes once its last picture has been on screen a moment.
-        var lastReady = _shots.Any(s => s.Stage == LadderMath.Stages);
-        if (LadderMath.RoundComplete(_state, lastReady))
-        {
-            _lastPictureSince ??= now;
-            if (now - _lastPictureSince.Value >= TimeSpan.FromTicks((long)(LastPictureFor.Ticks / Math.Max(1.0, Speed))))
-            {
-                var gain = LadderMath.CloseRound(_state);
-                _notice = $"Manche terminée : +{gain} Mémoire";
-                _lastPictureSince = null;
-                Save();
-                ReloadRows();
-                _shownStage = -1;
-                RebuildTools();
-            }
-        }
-        else _lastPictureSince = null;
-
-        if (now - _savedAt >= SaveEvery) Save();
         if (now - _kickedAt >= KickEvery)
         {
             _kickedAt = now;
-            // The worker reads the state from the database: written before it looks when what it needs moved on.
-            var needs = (_state.Round, LadderMath.StageReached(_state));
-            if (needs != _savedNeeds) { Save(); _savedNeeds = needs; }
             LadderWorker.Instance.Kick();
+            if (onGame && _screen == Screen.Preparing) { ReloadRows(); Sync(); RefreshPreparation(); }
         }
-        if (_gameTab.IsChecked == true && !_setupAgain) RefreshGame(rebuildTools: false);
     }
 
-    // ------------------------------------------------------------------ gallery
+    // ------------------------------------------------------------------ hooks for the headless check
 
-    private UIElement BuildGallery()
-    {
-        var panel = new StackPanel();
-        var games = _repo.Gallery();
-        if (games.Count == 0)
-        {
-            panel.Children.Add(Text("Les images apparaîtront ici au fil des manches.", 14, "TextMutedBrush"));
-        }
-        foreach (var (game, shots) in games)
-        {
-            var stages = _repo.Stages(game.Id);
-            foreach (var round in shots.GroupBy(s => s.Round).OrderByDescending(g => g.Key))
-            {
-                var heading = Text($"Manche {round.Key + 1} · {game.Subject}", 15, weight: FontWeights.SemiBold);
-                heading.Margin = new Thickness(0, 6, 0, 8);
-                panel.Children.Add(heading);
-                var wrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
-                var list = round.OrderBy(s => s.Stage).ToList();
-                foreach (var shot in list)
-                {
-                    var bitmap = Picture(shot.ImagePath, 320);
-                    var caption = Text($"{shot.Stage}. {stages.FirstOrDefault(s => s.Position == shot.Stage)?.Name}", 12.5, "TextMutedBrush");
-                    caption.TextTrimming = TextTrimming.CharacterEllipsis;
-                    caption.TextWrapping = TextWrapping.NoWrap;
-                    caption.Width = 180;
-                    caption.Margin = new Thickness(0, 4, 0, 0);
-                    var tile = new StackPanel();
-                    tile.Children.Add(new Border { Width = 180, Height = 180, CornerRadius = new CornerRadius(8), Background = bitmap is null ? Brushes.Gray : new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill } });
-                    tile.Children.Add(caption);
-                    var button = new Button { Content = tile, Margin = new Thickness(0, 0, 12, 12), Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand };
-                    var at = list.IndexOf(shot);
-                    button.Click += (_, _) => OpenViewer(list, stages, at);
-                    wrap.Children.Add(button);
-                }
-                panel.Children.Add(wrap);
-            }
-        }
-        return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    }
+    /// <summary>The check plays by script (<see cref="AutoStep"/>): the clock then leaves the fight alone.</summary>
+    internal bool Scripted { get; set; }
 
-    /// <summary>A picture of the gallery large, zoomable, with the round's other pictures one key away (← →).</summary>
-    private void OpenViewer(List<LadderShot> shots, List<LadderStage> stages, int at)
-    {
-        var owner = Window.GetWindow(this);
-        var window = new Window
-        {
-            Title = "Échelle", Owner = owner, Width = 1100, Height = 900, ShowInTaskbar = false,
-            WindowStartupLocation = owner is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
-        };
-        if (_styler.Applied is { } dictionary) window.Resources.MergedDictionaries.Add(dictionary);
-        window.SetResourceReference(BackgroundProperty, _styler.IsNew ? "Rd.Page" : "AppBgBrush");
-        var image = new ZoomableImage();
-        var caption = Text("", 14);
-        caption.Margin = new Thickness(14, 10, 14, 10);
-        var layout = new DockPanel();
-        DockPanel.SetDock(caption, Dock.Bottom);
-        layout.Children.Add(caption);
-        layout.Children.Add(image);
-        window.Content = layout;
-        void Show(int i)
-        {
-            at = Math.Clamp(i, 0, shots.Count - 1);
-            image.Source = Picture(shots[at].ImagePath);
-            caption.Text = $"Étape {shots[at].Stage}/{LadderMath.Stages} · {stages.FirstOrDefault(s => s.Position == shots[at].Stage)?.Name}   (← → pour passer d'une image à l'autre)";
-        }
-        window.PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Left) { Show(at - 1); e.Handled = true; }
-            else if (e.Key == Key.Right) { Show(at + 1); e.Handled = true; }
-            else if (e.Key == Key.Escape) window.Close();
-        };
-        Show(at);
-        window.Show();
-    }
+    internal RogueRun? RunForCheck => _run;
+    internal string ScreenForCheck => _galleryTab.IsChecked == true ? "Gallery" : _screen.ToString();
 
-    /// <summary>Headless check: opens the gallery tab.</summary>
     internal void ShowGalleryForCheck() => ShowTab(gallery: true);
+    internal void ShowGameForCheck() => ShowTab(gallery: false);
 
-    internal int ShotCount(int round) => _game is null ? 0 : _repo.Shots(_game.Id, round).Count;
+    internal int ShotCount() => _game is null || _run is null ? 0 : _repo.Shots(_game.Id, _run.RunIndex).Count;
 
-    internal (int Icons, int Tools) IconCount() => _game is null ? (0, 0) : (_repo.Tools(_game.Id).Count(t => t.IconPath.Length > 0), _repo.Tools(_game.Id).Count);
+    internal (int Icons, int Tools) IconCount()
+    {
+        if (_game is null) return (0, 0);
+        var tools = _repo.Tools(_game.Id);
+        return (tools.Count(t => t.IconPath.Length > 0), tools.Count);
+    }
 
-    internal LadderState? StateForCheck => _state;
-    internal bool ReadyForCheck => IsReady;
+    internal void PickFirstForCheck()
+    {
+        if (_run is { Phase: RogueRun.Pick, Offer.Length: > 0 }) PickPassive(_run.Offer[0]);
+    }
+
+    internal void ChooseFirstSkillForCheck()
+    {
+        if (_run is { Phase: RogueRun.Reward, Offer.Length: > 0 }) PickSkill(_run.Offer[0]);
+    }
+
+    internal void LeaveFarmForCheck() => LeaveFarm();
+
+    internal void AbandonForCheck()
+    {
+        if (_run is null || _run.Over) return;
+        _run.Died();
+        ResetFight();
+        SaveAndKick();
+        ShowTab(false);
+    }
+
+    internal void RefreshForCheck() { ReloadRows(); Sync(); if (_screen == Screen.Preparing) RefreshPreparation(); }
 }

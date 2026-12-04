@@ -133,7 +133,7 @@ public static class AkashicCatalog
         // Ladder: the game (its economy is one JSON value, State), the stages of its subject, its tools, the pictures of
         // each round. Files under media\ladder\.
         new("LadderGame", "LadderGame") { MatchColumns = ["CreatedAt"] },
-        new("LadderStage", "LadderStage") { Refs = R(("GameId", "LadderGame")), RequiredRefs = ["GameId"], MatchColumns = ["GameId", "Position"] },
+        new("LadderStage", "LadderStage") { Refs = R(("GameId", "LadderGame")), RequiredRefs = ["GameId"], MatchColumns = ["GameId", "Round", "Position"] },
         new("LadderTool", "LadderTool") { Refs = R(("GameId", "LadderGame")), RequiredRefs = ["GameId"], MatchColumns = ["GameId", "Tier", "Position"] },
         new("LadderShot", "LadderShot") { Refs = R(("GameId", "LadderGame")), RequiredRefs = ["GameId"], MatchColumns = ["GameId", "Round", "Stage"] },
 

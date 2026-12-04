@@ -60,7 +60,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LadderShot::class,
         SyncNoticeRow::class,
     ],
-    version = 16,
+    version = 17,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -136,7 +136,7 @@ abstract class AkashicDatabase : RoomDatabase() {
             val pass = "x'${key.dbKeyHex}'".toByteArray(Charsets.US_ASCII)
             return Room.databaseBuilder(context.applicationContext, AkashicDatabase::class.java, file.absolutePath)
                 .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(pass))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
@@ -162,7 +162,7 @@ abstract class AkashicDatabase : RoomDatabase() {
                 context.applicationContext,
                 AkashicDatabase::class.java,
                 "akashic.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17).build().also { instance = it }
 
         // v2: phone-only poem formatting next to the PC columns (the desktop schema has the same
         // columns, so imports and the future sync carry both layouts).
@@ -342,6 +342,16 @@ abstract class AkashicDatabase : RoomDatabase() {
                     "CREATE TABLE IF NOT EXISTS `LadderShot` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `GameId` INTEGER NOT NULL, " +
                         "`Round` INTEGER NOT NULL, `Stage` INTEGER NOT NULL, `ImagePath` TEXT NOT NULL, `CreatedAt` TEXT NOT NULL)",
                 )
+            }
+        }
+
+        // v17: the roguelike (ladder.RogueRun): a game's stages per run (Round) with the floor's enemies (Enemies, JSON),
+        // and each picture's weak points (Zones, JSON). Same columns in the desktop SchemaInitializer.
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `LadderStage` ADD COLUMN `Round` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `LadderStage` ADD COLUMN `Enemies` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `LadderShot` ADD COLUMN `Zones` TEXT NOT NULL DEFAULT ''")
             }
         }
     }

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Balance simulator of the roguelike clicker (docs/ladder-rogue/RULES.md, results in SIM.md).
+       Not in the .sln on purpose. Uses the Domain's RogueMath, linked as source (like the smoke tests do), so a run of
+       the simulator never builds nor locks the Domain project while the app is being built. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\AkashicRecords.Domain\RogueMath.cs" Link="Domain\RogueMath.cs" />
+    <Compile Include="..\AkashicRecords.Domain\RoguePassives.cs" Link="Domain\RoguePassives.cs" />
+  </ItemGroup>
+
+</Project>

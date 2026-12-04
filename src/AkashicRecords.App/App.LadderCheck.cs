@@ -11,14 +11,16 @@ using AkashicRecords.Infrastructure.Storage;
 
 namespace AkashicRecords.App;
 
-// Headless check of the Ladder, end to end: `--ladder-check <outDir> [speed]` makes a throw-away profile slot in this
-// exe's folder (random passphrase, never shown), starts a game with a neutral test theme, lets the real AI work run
-// with game time sped up, captures the setup, game and gallery screens into outDir, writes what happened
-// (check.txt), then deletes the throw-away slot. Like the captures, it runs beside the normal app.
+// Headless check of the game (« Jeux », the roguelike), end to end: `--ladder-check <outDir> [speed]` makes a throw-away
+// profile slot in this exe's folder (random passphrase, never shown), starts a run with a neutral test subject, waits
+// for floor 1 to be ready (the real AI work), then plays by script (4 clicks a second with half the pink zones caught,
+// every skill when ready, buys what it can, the first offer each time, farms while the gauge is green) through floor 1's
+// boss and farm, capturing every screen into outDir, writes what happened (check.txt), then deletes the throw-away slot.
+// `speed` = quarter-second steps played per frame × 4 (20 → 5 steps, about 30× real time). Runs beside the normal app.
 public partial class App
 {
-    private const string CheckSubject = "Un gâteau : du simple biscuit sec à la pièce montée géante de concours";
-    private const string CheckTheme = "Cuisine : de la petite cuillère au grand chef étoilé";
+    private const string CheckSubject = "Une petite graine qui pousse jusqu'à devenir un arbre géant et ancien";
+    private const string CheckTheme = "Jardinage : du petit arrosoir au grand jardinier";
 
     private async void RunLadderCheck(string outDir, double speed)
     {
@@ -26,6 +28,7 @@ public partial class App
         var exit = 1;
         var key = ProfileSlotKey.Derive("check " + Guid.NewGuid().ToString("N"));
         Window? window = null;
+        Views.LadderView? view = null;
         var comfy = Sync.ComfyUi.Instance.Dir;
         var before = ComfyFiles(comfy);
         try
@@ -35,7 +38,8 @@ public partial class App
             new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
             Views.LadderView.Speed = speed;
             Sync.ComfyUi.ShareRunningForCheck = true;
-            report.AppendLine($"speed x{speed}");
+            var steps = Math.Max(1, (int)Math.Round(speed / 4));
+            report.AppendLine($"speed {speed}: {steps} quarter-second steps per frame");
             // A test style, named in the subject and the theme: its file (an empty add-on, valid but changing nothing)
             // must be placed in ComfyUI's loras folder while the pictures and the icons are made.
             var styleName = "Essaistyle";
@@ -51,7 +55,7 @@ public partial class App
             var styleSeen = 0;
             var loras = comfy is null ? null : Path.Combine(comfy, @"ComfyUI\models\loras");
 
-            var view = new Views.LadderView(new ConfigService().Load());
+            view = new Views.LadderView(new ConfigService().Load());
             var desk = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x4A, 0x5C)) };
             desk.Children.Add(view);
             window = new Window
@@ -67,63 +71,147 @@ public partial class App
                 fields.Theme.Text = CheckTheme;
             }
             await Task.Delay(500);
-            CaptureElement(desk, Path.Combine(outDir, "ladder-setup.png"));
+            var captured = new List<string>();
+            void Capture(string name)
+            {
+                if (captured.Contains(name)) return;
+                CaptureElement(desk, Path.Combine(outDir, name));
+                captured.Add(name);
+            }
+            Capture("rogue-setup.png");
 
             var watch = Stopwatch.StartNew();
-            view.StartGame(CheckSubject + ", " + styleName, CheckTheme + ", " + styleName, "");
-            var waitingCaptured = false;
-            var preparingCaptured = false;
-            var marks = new SortedDictionary<string, TimeSpan>();
-            while (watch.Elapsed < TimeSpan.FromMinutes(60))
+            view.Scripted = true;
+            view.StartRun(CheckSubject + ", " + styleName, CheckTheme + ", " + styleName, "");
+            var repo = new LadderRepository(new SqliteConnectionFactory());
+            var marks = new List<(string What, TimeSpan At)>();
+            void Mark(string what) { if (marks.All(m => m.What != what)) marks.Add((what, watch.Elapsed)); }
+            var errors = new List<string>();
+            var rng = new Random(7);
+            var gameTime = 0.0;
+            var lastLog = TimeSpan.Zero;
+            var farmLeft = false;
+            var farmKillsAtLeave = 0;
+            var gaugeAtLeave = -1;
+            var bossFightSince = -1.0;
+            var fightSince = -1.0;
+            while (watch.Elapsed < TimeSpan.FromMinutes(90) && !farmLeft)
             {
-                await Task.Delay(2000);
-                var state = view.StateForCheck!;
+                var run = view.RunForCheck!;
+                var screen = view.ScreenForCheck;
                 if (loras is not null && Directory.Exists(loras) && Directory.EnumerateFiles(loras, "~t*.safetensors").Any()) styleSeen++;
-                var shots = view.ShotCount(state.Round);
-                var (icons, tools) = view.IconCount();
-                if (shots >= 1) marks.TryAdd("image 1", watch.Elapsed);
-                for (var k = 2; k <= shots; k++) marks.TryAdd($"image {k}", watch.Elapsed);
-                if (tools > 0) marks.TryAdd("outils", watch.Elapsed);
-                if (icons == tools && tools > 0) marks.TryAdd("icônes", watch.Elapsed);
-                // Before the game is ready nothing may be played; the preparation screen is captured once tools exist.
-                if (!view.ReadyForCheck)
+                switch (screen)
                 {
-                    if (state.Earned > 0 || state.Clicks > 0) marks.TryAdd("ERREUR : joué pendant la préparation", watch.Elapsed);
-                    if (tools > 0 && !preparingCaptured)
+                    case "Preparing":
                     {
-                        CaptureElement(desk, Path.Combine(outDir, "ladder-preparing.png"));
-                        preparingCaptured = true;
+                        var game = repo.Current()!;
+                        var shots = repo.Shots(game.Id, run.RunIndex);
+                        var tools = repo.Tools(game.Id);
+                        if (repo.Stages(game.Id, run.RunIndex).Count >= RogueMath.Floors) Mark("15 étages écrits");
+                        if (tools.Count >= RogueMath.AllyTierSize) Mark("5 alliés nommés");
+                        foreach (var s in shots) Mark(LadderPrompts.IsEnemyStage(s.Stage) ? $"image ennemi {s.Stage}" : $"image étage {s.Stage}");
+                        foreach (var s in shots.Where(s => s.Zones.Length > 0)) Mark($"points faibles {s.Stage}");
+                        if (run.Floor == 1 && run.Room == 0 && run.Phase == RogueRun.Fight && (run.Gold != RogueMath.StartGold || run.Left != run.FightCount))
+                            errors.Add("joué pendant la préparation");
+                        if (run.Floor == 1 && run.Room == 0 && (tools.Count > 0 || watch.Elapsed > TimeSpan.FromMinutes(15))) Capture("rogue-preparing.png");
+                        if (run.IsBoss) { Mark("porte du boss : attend son image"); Capture("rogue-boss-door.png"); }
+                        if (watch.Elapsed - lastLog > TimeSpan.FromSeconds(10))
+                        {
+                            lastLog = watch.Elapsed;
+                            var w = Sync.LadderWorker.Instance;
+                            File.AppendAllText(Path.Combine(outDir, "progress.txt"),
+                                $"{watch.Elapsed:mm\\:ss} floor {run.Floor} room {run.Room} phase {run.Phase} shots {shots.Count} tools {tools.Count} running {w.Running} | {w.Status} | {w.Error}\n");
+                        }
+                        await Task.Delay(2000);
+                        view.RefreshForCheck();
+                        break;
                     }
+                    case "Fight":
+                    {
+                        Mark(run.IsBoss ? $"combat : boss de l'étage {run.Floor}" : $"combat : étage {run.Floor} salle {run.Room + 1}");
+                        if (run.IsBoss && bossFightSince < 0) bossFightSince = gameTime;
+                        if (!run.IsBoss && fightSince < 0) fightSince = gameTime;
+                        for (var i = 0; i < steps && view.ScreenForCheck == "Fight"; i++) { view.AutoStep(rng); gameTime += 0.25; }
+                        await Task.Delay(40);
+                        if (view.ScreenForCheck == "Fight" && view.ZoneVisibleForCheck)
+                        {
+                            if (!run.IsBoss && gameTime - fightSince > 3) { await Task.Delay(80); if (view.ZoneVisibleForCheck) Capture("rogue-fight.png"); }
+                            if (run.IsBoss && gameTime - bossFightSince > 3) { await Task.Delay(80); if (view.ZoneVisibleForCheck) Capture("rogue-boss.png"); }
+                        }
+                        break;
+                    }
+                    case "Pick":
+                        Mark($"choix d'un passif après la salle {run.Room + 1}");
+                        await Task.Delay(400);
+                        Capture("rogue-pick.png");
+                        report.AppendLine($"offer after floor {run.Floor} room {run.Room + 1}: {string.Join(", ", run.Offer.Select(id => RoguePassives.All[id].Name))} -> {RoguePassives.All[run.Offer[0]].Name}");
+                        view.PickFirstForCheck();
+                        fightSince = -1;
+                        break;
+                    case "Reward":
+                        Mark("récompense du boss");
+                        await Task.Delay(400);
+                        Capture("rogue-reward.png");
+                        report.AppendLine($"reward: {string.Join(", ", run.Offer)} -> skill {run.Offer[0]}");
+                        view.ChooseFirstSkillForCheck();
+                        break;
+                    case "Farm":
+                    {
+                        Mark("farm de l'étage 1");
+                        for (var i = 0; i < steps && view.ScreenForCheck == "Farm"; i++) { view.AutoStep(rng); gameTime += 0.25; }
+                        await Task.Delay(40);
+                        if (run.StayKills >= 3) { await Task.Delay(60); Capture("rogue-farm.png"); }
+                        if ((run.GaugeLevel != 0 && run.StayKills >= 1) || run.StayKills >= 80)
+                        {
+                            await Task.Delay(100);
+                            Capture("rogue-farm.png");
+                            farmKillsAtLeave = run.StayKills;
+                            gaugeAtLeave = run.GaugeLevel;
+                            view.LeaveFarmForCheck();
+                            Mark("farm quitté : étage 2");
+                            farmLeft = true;
+                        }
+                        break;
+                    }
+                    case "End":
+                        Mark(run.Phase == RogueRun.Won ? "run gagnée" : $"run perdue (étage {run.Floor})");
+                        await Task.Delay(400);
+                        Capture("rogue-end.png");
+                        errors.Add($"the scripted player died on floor {run.Floor} room {run.Room + 1} before the farm of floor 1");
+                        farmLeft = true;
+                        break;
+                    default:
+                        await Task.Delay(500);
+                        view.RefreshForCheck();
+                        break;
                 }
-                else marks.TryAdd("partie lancée", watch.Elapsed);
-                var reached = LadderMath.StageReached(state);
-                if (!waitingCaptured && shots >= 1 && reached > shots)
-                {
-                    CaptureElement(desk, Path.Combine(outDir, "ladder-game-waiting.png"));
-                    waitingCaptured = true;
-                }
-                if (shots >= 4 && reached >= 4 && icons == tools && tools > 0) break;
-                var w = Sync.LadderWorker.Instance;
-                File.AppendAllText(Path.Combine(outDir, "progress.txt"),
-                    $"{watch.Elapsed:mm\\:ss} reached {reached} pictures {shots} tools {tools} icons {icons} running {w.Running} | {w.Status} | {w.Error}\n");
             }
-            await Task.Delay(1500);
-            CaptureElement(desk, Path.Combine(outDir, "ladder-game.png"));
+            if (!farmLeft) errors.Add("timed out before the farm of floor 1 was left");
+
+            await Task.Delay(800);
             view.ShowGalleryForCheck();
             await Task.Delay(1500);
-            CaptureElement(desk, Path.Combine(outDir, "ladder-gallery.png"));
+            Capture("rogue-gallery.png");
 
-            var final = view.StateForCheck!;
-            var repo = new LadderRepository(new SqliteConnectionFactory());
-            var game = repo.Current()!;
-            report.AppendLine($"total {watch.Elapsed:mm\\:ss}; round {final.Round + 1}, stage reached {LadderMath.StageReached(final)}, " +
-                              $"pictures {view.ShotCount(final.Round)}, icons {view.IconCount()}, currency « {game.Currency} »");
-            foreach (var (what, at) in marks) report.AppendLine($"  {what} ready at {at:mm\\:ss}");
+            var final = view.RunForCheck!;
+            var current = repo.Current()!;
+            report.AppendLine($"total {watch.Elapsed:mm\\:ss} real, {gameTime:0} s of scripted play");
+            report.AppendLine($"run: floor {final.Floor}, room {final.Room}, phase {final.Phase}, life {final.Life:0}/{final.MaxLife:0}, gold {final.Gold:0}, earned {final.Earned:0}, " +
+                              $"farm kills {final.FarmKills} (left the farm after {farmKillsAtLeave}, gauge {gaugeAtLeave}), Menace x{final.Menace:0.000}, " +
+                              $"click lv {final.ClickLv}, crit lv {final.CritLv}, life lv {final.LifeLv}, allies [{string.Join(",", final.Owned)}], skills [{string.Join(",", final.Skills)}], " +
+                              $"reached [{string.Join(",", final.Reached)}], twist « {LadderPrompts.Twists[final.Twist].Name} », currency « {current.Currency} »");
+            report.AppendLine("passives: " + string.Join(", ", final.Passives.Select(id => RoguePassives.All[id].Name)));
+            report.AppendLine("captured: " + string.Join(", ", captured));
+            report.AppendLine(errors.Count == 0 ? "errors: none" : "ERRORS: " + string.Join(" | ", errors));
+            foreach (var (what, at) in marks) report.AppendLine($"  {at:mm\\:ss}  {what}");
             foreach (var (what, took) in Sync.LadderWorker.Instance.LastTook) report.AppendLine($"  last {what}: {took.TotalSeconds:0} s");
-            report.AppendLine("stages:");
-            foreach (var s in repo.Stages(game.Id)) report.AppendLine($"  {s.Position}. {s.Name} — {s.Picture}");
-            report.AppendLine("tools:");
-            foreach (var t in repo.Tools(game.Id)) report.AppendLine($"  {t.Index}. {t.Name} — {t.Icon}");
+            report.AppendLine("stages (run 1):");
+            foreach (var s in repo.Stages(current.Id, 0))
+                report.AppendLine($"  {s.Position}. {s.Name} — enemies {string.Join(" / ", LadderPrompts.Enemies(s.Enemies).Select(e => e.Name))} — {s.Picture}");
+            report.AppendLine("allies:");
+            foreach (var t in repo.Tools(current.Id)) report.AppendLine($"  {t.Index}. {t.Name} — icon {(t.IconPath.Length > 0 ? "yes" : "no")}");
+            report.AppendLine("pictures (run 1):");
+            foreach (var s in repo.Shots(current.Id, 0)) report.AppendLine($"  stage {s.Stage}: zones {LadderPrompts.Zones(s.Zones).Count} {s.Zones}");
 
             // Everything of the game is in the slot folder, keyed and encrypted.
             var slotFolder = AppPaths.SlotFolder(key.SlotId);
@@ -131,10 +219,8 @@ public partial class App
                 .Where(f => Path.GetFileName(f) != "d" && !Path.GetFileName(f).StartsWith("d-", StringComparison.Ordinal))
                 .Count(f => !SlotFile.HasHeader(f));
             report.AppendLine($"slot files not sealed: {plain}");
-            report.AppendLine($"style file seen in ComfyUI's loras folder at {styleSeen} of the 2 s checks");
-            var after = ComfyFiles(comfy);
-            report.AppendLine($"new files left in ComfyUI input/output/temp/loras: {after.Except(before).Count()}");
-            exit = 0;
+            report.AppendLine($"style file seen in ComfyUI's loras folder at {styleSeen} of the checks");
+            exit = errors.Count == 0 ? 0 : 2;
         }
         catch (Exception ex)
         {
@@ -142,8 +228,12 @@ public partial class App
         }
         finally
         {
+            // The run ends so the worker has nothing more to make, then the throw-away slot goes.
+            try { view?.AbandonForCheck(); } catch (Exception) { }
             window?.Close();
             for (var i = 0; i < 300 && Sync.LadderWorker.Instance.Running; i++) await Task.Delay(1000);
+            var after = ComfyFiles(comfy);
+            report.AppendLine($"new files left in ComfyUI input/output/temp/loras: {after.Except(before).Count()}");
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             var wiped = SlotSpace.WipeLocal(key.SlotId);
             report.AppendLine($"throw-away slot deleted: {wiped && !Directory.Exists(AppPaths.SlotFolder(key.SlotId))}");

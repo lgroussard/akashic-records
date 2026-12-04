@@ -66,6 +66,199 @@ public static class LadderPrompts
         "A simple flat game icon: " + (tool.Icon.Length > 0 ? tool.Icon.TrimEnd('.') : tool.Name)
         + ". One single object, centered, bold clean shapes, soft colours, thick outline, plain light background, no text, no letters.";
 
+    // ================================================================ the roguelike (docs/ladder-rogue/RULES.md)
+    //   run stages : ask(RunStagesQuestion(subject, twist), RunAnswerLength) → ParseRunStages → LadderStage rows (Round = run)
+    //   enemy      : generate(EnemyPrompt(look), EnemySide²) → LadderShot(round, EnemyStage(floor, e))
+    //   picture    : stage 1 generated, stage k an edit of k-1 (RunEditPrompt) → LadderShot(round, k)
+    //   weak points: see(picture, WeakSpotQuestion(hint)) → ParseBoxes → CleanZones → LadderShot.Zones
+
+    public const int RunAnswerLength = 4000;
+    public const int EnemySide = 512;
+
+    /// <summary>A run's twist: (French name shown, English words for the AI). Rolled per run, so runs differ.</summary>
+    public static readonly (string Name, string Words)[] Twists =
+    [
+        ("Hiver", "in deep winter, with snow, frost and icicles"),
+        ("Automne", "in autumn, with falling leaves and warm orange light"),
+        ("Printemps", "in spring, with blossoms, flowers and fresh green"),
+        ("Été brûlant", "in a scorching summer, with blazing sun and heat haze"),
+        ("Nuit étoilée", "at night under a starry sky, lit by lanterns"),
+        ("Vapeur et laiton", "in a steampunk world of brass, gears and steam"),
+        ("Antiquité", "in Greco-Roman antiquity, with marble, columns and laurels"),
+        ("Moyen Âge", "in the Middle Ages, with stone castles, banners and torches"),
+        ("Futur lointain", "in a far future, with sleek metal, neon and holograms"),
+        ("Sous la mer", "under the sea, with corals, bubbles and blue light"),
+        ("Dans les nuages", "high in the clouds, on floating islands"),
+        ("Jungle", "in a lush jungle, with giant leaves, vines and mist"),
+        ("Désert", "in a desert, with dunes, oases and golden light"),
+        ("Japon d'Edo", "in Edo-period Japan, with paper lanterns, wood and cherry trees"),
+        ("Années folles", "in the 1920s, art deco, gold and black lacquer"),
+        ("Cristal", "in a world of crystal and gemstones, glittering and translucent"),
+    ];
+
+    public static string RunStagesQuestion(string subject, int twist)
+    {
+        var t = Twists[Math.Clamp(twist, 0, Twists.Length - 1)];
+        return "You design the 15 floors of one run of a roguelike game. The player described its subject (in French): \"" + Clean(subject) + "\".\n"
+            + "This run's twist: everything happens " + t.Words + ". Every stage and enemy follows this twist.\n"
+            + "Write the 15 stages of this same subject, from the humblest, smallest and simplest (stage 1) to the most grand and legendary (stage 15). "
+            + "Each stage must clearly outdo the one before it. It is always the same one subject transforming itself, never a second subject.\n"
+            + "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
+            + "of at most 40 words describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and "
+            + "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details; "
+            + "\"enemies\": the two enemies met on this floor, each {\"name\": a short French name (1 to 4 words), \"look\": one short English phrase (at most 12 words) "
+            + "describing it as a single small creature or animated object of this subject's world and twist, menacing but fun}.\n"
+            + "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n"
+            + "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\",\"enemies\":[{\"name\":\"...\",\"look\":\"...\"},{\"name\":\"...\",\"look\":\"...\"}]}]}";
+    }
+
+    /// <summary>The 15 stages of a run (name, picture with its setting, enemies as JSON [{"name","look"}x2]); the shared
+    /// scene goes into stage 1's picture and every enemy's look. Null when unreadable or short.</summary>
+    public static List<(string Name, string Picture, string Enemies)>? ParseRunStages(string answer)
+    {
+        if (Json(answer) is not { } root) return null;
+        var scene = Short(Text(root, "scene"), 300);
+        if (!root.TryGetProperty("stages", out var list) || list.ValueKind != JsonValueKind.Array) return null;
+        var stages = new List<(string, string, string)>();
+        foreach (var e in list.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object) continue;
+            var name = Text(e, "name");
+            var picture = Text(e, "picture");
+            if (name.Length == 0 || picture.Length == 0) continue;
+            var enemies = new List<(string Name, string Look)>();
+            if (e.TryGetProperty("enemies", out var en) && en.ValueKind == JsonValueKind.Array)
+                foreach (var x in en.EnumerateArray())
+                {
+                    if (x.ValueKind != JsonValueKind.Object) continue;
+                    var n = Text(x, "name");
+                    var l = Text(x, "look");
+                    if (n.Length > 0 && l.Length > 0) enemies.Add((Short(n, 40), Short(l, 300)));
+                    if (enemies.Count == 2) break;
+                }
+            while (enemies.Count < 2) enemies.Add((enemies.Count == 0 ? "Gardien" : "Rôdeur", "a small menacing creature made of " + Short(name, 40)));
+            var json = "[" + string.Join(",", enemies.Select(x => "{\"name\":" + JsonSerializer.Serialize(x.Name) + ",\"look\":"
+                + JsonSerializer.Serialize(scene.Length > 0 ? x.Look.TrimEnd('.') + ". " + scene : x.Look) + "}")) + "]";
+            stages.Add((Short(name, 60), Short(picture, 500), json));
+            if (stages.Count == LadderMath.Stages) break;
+        }
+        if (stages.Count < LadderMath.Stages) return null;
+        if (scene.Length > 0) stages[0] = (stages[0].Item1, stages[0].Item2.TrimEnd('.') + ". " + scene, stages[0].Item3);
+        return stages;
+    }
+
+    /// <summary>The enemies (name, look) of a stage row's Enemies JSON (two; placeholders when unreadable).</summary>
+    public static List<(string Name, string Look)> Enemies(string json)
+    {
+        var list = new List<(string, string)>();
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "[]" : json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                foreach (var e in doc.RootElement.EnumerateArray())
+                    if (e.ValueKind == JsonValueKind.Object) list.Add((Text(e, "name"), Text(e, "look")));
+        }
+        catch (JsonException) { }
+        while (list.Count < 2) list.Add(("Ennemi", "a small menacing creature"));
+        return list;
+    }
+
+    /// <summary>LadderShot.Stage of enemy `e` (0, 1) of `floor`: kept apart from the stage pictures (1..15).</summary>
+    public static int EnemyStage(int floor, int e) => 100 + floor * 2 + e;
+    public static bool IsEnemyStage(int stage) => stage > 100;
+
+    public static string EnemyPrompt(string look) =>
+        "An enemy for a game: " + look.TrimEnd('.') + ". One single figure, centered, full body, facing the viewer, "
+        + "on a simple softly blurred background, detailed digital illustration, no text, no letters.";
+
+    public static string RunEditPrompt(LadderStage next) =>
+        "Transform the subject and its surroundings into this: " + next.Picture.TrimEnd('.') + ". It is the same subject, grown into its next stage, "
+        + "and the setting changes to fit it. Keep exactly the same art style and lighting. Do not add any other main subject.";
+
+    public static string WeakSpotQuestion(string? hint) =>
+        "This picture is an enemy in a clicker game. Find 2 to 4 weak points of the main subject, where the player clicks for a critical hit: "
+        + "small, distinct parts of the subject itself, never the background. "
+        + (string.IsNullOrWhiteSpace(hint) ? "" : "The player chose what the weak points are (in French): \"" + Clean(hint) + "\". Find exactly those. ")
+        + "Answer with JSON only: [{\"label\":\"short English name\",\"bbox_2d\":[x1,y1,x2,y2]}], coordinates from 0 to 1000 relative to the picture's width and height.";
+
+    /// <summary>The boxes (0..1000) of a weak points answer, whatever text is around its JSON array.</summary>
+    public static List<(double X1, double Y1, double X2, double Y2)> ParseBoxes(string answer)
+    {
+        var list = new List<(double, double, double, double)>();
+        if (string.IsNullOrWhiteSpace(answer)) return list;
+        var think = answer.LastIndexOf("</think>", StringComparison.Ordinal);
+        if (think >= 0) answer = answer[(think + 8)..];
+        int start = answer.IndexOf('['), end = answer.LastIndexOf(']');
+        if (start < 0 || end <= start) return list;
+        try
+        {
+            using var doc = JsonDocument.Parse(answer[start..(end + 1)], new JsonDocumentOptions { AllowTrailingCommas = true });
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return list;
+            foreach (var e in doc.RootElement.EnumerateArray())
+            {
+                if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("bbox_2d", out var b) || b.ValueKind != JsonValueKind.Array || b.GetArrayLength() != 4) continue;
+                var v = b.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Number ? x.GetDouble() : double.NaN).ToArray();
+                if (v.Any(double.IsNaN)) continue;
+                list.Add((Math.Min(v[0], v[2]), Math.Min(v[1], v[3]), Math.Max(v[0], v[2]), Math.Max(v[1], v[3])));
+            }
+        }
+        catch (JsonException) { }
+        return list;
+    }
+
+    public const double ZoneMaxSide = 200, ZoneMinSide = 70;
+    public const int ZonesMax = 4;
+
+    /// <summary>
+    /// The pink zones kept from the boxes (`first` = asked with the player's hint, then `more` = the AI's own pick, used
+    /// only while fewer than 2): clamped to the picture, big ones shrunk to ZoneMaxSide around their centre (crits stay
+    /// hard to land), tiny ones grown to ZoneMinSide, repeats dropped, 4 at most; none at all = the middle of the picture.
+    /// JSON for LadderShot.Zones: [[x1,y1,x2,y2],...] in 0..1000.
+    /// </summary>
+    public static string CleanZones(IEnumerable<(double X1, double Y1, double X2, double Y2)> first, IEnumerable<(double X1, double Y1, double X2, double Y2)>? more = null)
+    {
+        var kept = new List<(double X1, double Y1, double X2, double Y2)>();
+        void Take(IEnumerable<(double X1, double Y1, double X2, double Y2)> boxes, bool onlyToTwo)
+        {
+            foreach (var b in boxes)
+            {
+                if (kept.Count >= ZonesMax || (onlyToTwo && kept.Count >= 2)) return;
+                double cx = (b.X1 + b.X2) / 2, cy = (b.Y1 + b.Y2) / 2;
+                var w = Math.Clamp(b.X2 - b.X1, ZoneMinSide, ZoneMaxSide);
+                var h = Math.Clamp(b.Y2 - b.Y1, ZoneMinSide, ZoneMaxSide);
+                cx = Math.Clamp(cx, w / 2, 1000 - w / 2);
+                cy = Math.Clamp(cy, h / 2, 1000 - h / 2);
+                var z = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
+                if (kept.Any(k => Math.Abs((k.X1 + k.X2) / 2 - cx) < 40 && Math.Abs((k.Y1 + k.Y2) / 2 - cy) < 40)) continue;
+                kept.Add(z);
+            }
+        }
+        Take(first, false);
+        if (more is not null) Take(more, true);
+        if (kept.Count == 0) kept.Add((400, 400, 600, 600));
+        return "[" + string.Join(",", kept.Select(k => "[" + string.Join(",", new[] { k.X1, k.Y1, k.X2, k.Y2 }
+            .Select(v => Math.Round(v).ToString(System.Globalization.CultureInfo.InvariantCulture))) + "]")) + "]";
+    }
+
+    /// <summary>The zones of a LadderShot.Zones value (0..1000); empty when none or unreadable.</summary>
+    public static List<(double X1, double Y1, double X2, double Y2)> Zones(string json)
+    {
+        var list = new List<(double, double, double, double)>();
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "[]" : json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                foreach (var z in doc.RootElement.EnumerateArray())
+                    if (z.ValueKind == JsonValueKind.Array && z.GetArrayLength() == 4)
+                    {
+                        var v = z.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Number ? x.GetDouble() : 0).ToArray();
+                        list.Add((v[0], v[1], v[2], v[3]));
+                    }
+        }
+        catch (JsonException) { }
+        return list;
+    }
+
     /// <summary>The 15 stages (name, picture) from an answer, the shared scene put into stage 1's picture; null when it
     /// cannot be read or has fewer than 15 usable stages.</summary>
     public static List<(string Name, string Picture)>? ParseStages(string answer)

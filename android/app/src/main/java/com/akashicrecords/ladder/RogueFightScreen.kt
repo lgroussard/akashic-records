@@ -1,0 +1,601 @@
+package com.akashicrecords.ladder
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.akashicrecords.media.LocalImage
+import com.akashicrecords.style.LocalSectionStyle
+import com.akashicrecords.style.PillButton
+import com.akashicrecords.style.SectionStyle
+import com.akashicrecords.style.TextAction
+import com.akashicrecords.style.bodyText
+import com.akashicrecords.style.displayText
+import kotlinx.coroutines.delay
+
+// The fight and the farm of a run on the phone (mockups fight.png, farm.png, laid out for a portrait screen): the
+// picture on top is the click target (only the pink weak point and the damage numbers are drawn over it), the bars,
+// skills, gold and the Menace below, the shop (Alliés, Améliorations, Passifs) in a tab area at the foot. The clock
+// steps the RogueFight every 50 ms while the screen is in front; the run is written after each enemy (and every few
+// seconds after a purchase or a farm kill), the rows read every 2 s, the PC's work looked at every 10 s.
+
+private const val TICK_MS = 50L
+private const val READ_EVERY_MS = 2_000L
+private const val KICK_EVERY_MS = 10_000L
+private const val SAVE_DIRTY_MS = 5_000L
+private const val FLOAT_MS = 900L
+
+/** A number floating up from a point of the picture (x, y in 0..1). */
+private class FloatNumber(val text: String, val x: Float, val y: Float, val color: Color, val big: Boolean, val born: Long)
+
+@Composable
+internal fun RogueGame(
+    data: RogueData,
+    run: RogueRun,
+    away: String?,
+    onAwaySeen: () -> Unit,
+    onAway: (String) -> Unit,
+    onReload: suspend () -> Unit,
+    onNewRun: () -> Unit,
+    onSetup: () -> Unit,
+) {
+    val context = LocalContext.current
+    val game = data.game ?: return
+    var tick by remember { mutableIntStateOf(0) }
+    val combat = remember(run) { RogueCombat() }
+    val holder = remember(run) { arrayOfNulls<RogueFight>(1) }
+    var zone by remember(run) { mutableStateOf<LadderPrompts.Box?>(null) }
+    val floats = remember(run) { mutableStateListOf<FloatNumber>() }
+    var hurt by remember(run) { mutableStateOf<Pair<String, Long>?>(null) }
+    var resumed by remember { mutableStateOf(true) }
+    val currentData by rememberUpdatedState(data)
+    val events = remember { ArrayList<FightEvent>() }
+    val state = remember(run) { object { var dirty = false; var savedAt = 0L } }
+
+    fun save() {
+        saveRunSoon(context, game.Id, run)
+        state.dirty = false
+        state.savedAt = System.currentTimeMillis()
+    }
+
+    fun shownStage(): Int = if (run.phase == RogueRun.FARM) RoguePlan.farmStage(run, run.farmKills) else RoguePlan.fightStage(run)
+
+    fun handle(list: List<FightEvent>) {
+        val now = System.currentTimeMillis()
+        for (e in list) when (e.kind) {
+            FightEvent.ZONE_ON -> {
+                val zones = LadderPrompts.zones(currentData.shot(shownStage())?.Zones ?: "")
+                zone = if (zones.isEmpty()) LadderPrompts.Box(400.0, 400.0, 600.0, 600.0) else zones[kotlin.random.Random.nextInt(zones.size)]
+            }
+            FightEvent.ZONE_OFF -> zone = null
+            FightEvent.ALLY_STRIKE -> floats.add(FloatNumber("−" + RogueTexts.amount(e.amount), 0.25f + kotlin.random.Random.nextFloat() * 0.5f, 0.75f, Color(0xFFF0C46A), false, now))
+            FightEvent.HIT -> hurt = ("−" + RogueTexts.amount(e.amount)) to now
+            FightEvent.BLOCKED -> hurt = "bloqué" to now
+            FightEvent.ENEMY_DOWN -> { floats.add(FloatNumber("+" + RogueTexts.amount(e.amount) + " or", 0.5f, 0.45f, Color(0xFFF2C14E), true, now)); save() }
+            FightEvent.FARM_KILL -> { floats.add(FloatNumber("+" + RogueTexts.amount(e.amount) + " or", 0.5f, 0.45f, Color(0xFFF2C14E), true, now)); state.dirty = true }
+            FightEvent.WON, FightEvent.DIED -> { zone = null; save() }
+        }
+    }
+
+    // The fight on screen: made when its pictures are there; a new one for each room, boss, or stay on the farm.
+    fun ensureFight() {
+        if (run.phase != RogueRun.FIGHT && run.phase != RogueRun.FARM) { holder[0] = null; return }
+        val f = holder[0]
+        if (f != null && !f.finished && f.farming == (run.phase == RogueRun.FARM)) return
+        if (!currentData.ready(run)) return
+        holder[0] = RogueFight(run, combat, run.room > 0)
+        zone = null
+        if (run.isBoss && run.phase == RogueRun.FIGHT) { run.bossSeen(); save() }
+    }
+
+    // In front or not: a fight never runs behind the user's back; the farm counts the time away on return.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, run) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> { resumed = false; save() }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (!resumed && run.phase == RogueRun.FARM) {
+                        val gold = run.gold
+                        val kills = run.catchUp(LadderTime.now(), LadderClock.speed)
+                        if (kills > 0) { onAway(awayText(kills, run.gold - gold, run)); holder[0]?.refresh(); save() }
+                    }
+                    resumed = true
+                }
+                else -> {}
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer); save() }
+    }
+
+    LaunchedEffect(run) {
+        var last = System.nanoTime()
+        var readAt = System.currentTimeMillis()
+        var kickAt = 0L
+        while (true) {
+            delay(TICK_MS)
+            val nowN = System.nanoTime()
+            val dt = (nowN - last) / 1e9
+            last = nowN
+            val ms = System.currentTimeMillis()
+            if (resumed) {
+                ensureFight()
+                val f = holder[0]
+                if (f != null && !f.finished) {
+                    events.clear()
+                    f.tick(dt, events)
+                    handle(events)
+                }
+                if (state.dirty && ms - state.savedAt >= SAVE_DIRTY_MS) save()
+            }
+            if (ms - readAt >= READ_EVERY_MS) { readAt = ms; onReload() }
+            if (ms - kickAt >= KICK_EVERY_MS) { kickAt = ms; LadderJobs.kick(context, queue = true) }
+            floats.removeAll { ms - it.born > FLOAT_MS }
+            tick++
+        }
+    }
+
+    @Suppress("UNUSED_VARIABLE") val version = tick // read here: the screen recomposes with the clock
+    when (run.phase) {
+        RogueRun.DEAD, RogueRun.WON -> RogueEnd(data, run, onNewRun, onSetup)
+        RogueRun.PICK -> RoguePick(run) { id -> if (run.pickPassive(id)) { save(); tick++ } }
+        RogueRun.REWARD -> RogueReward(run) { sk -> if (run.pickSkill(sk)) { save(); tick++ } }
+        else -> {
+            val f = holder[0]
+            if (!data.ready(run) || f == null) RoguePreparation(data, run, onSetup)
+            else RogueFightScreen(
+                data = data, run = run, fight = f, zone = zone, floats = floats, hurt = hurt, away = away, onAwaySeen = onAwaySeen,
+                onTap = { x, y ->
+                    if (!f.finished) {
+                        val z = zone
+                        val grow = f.combat.zoneCatchBonus()
+                        val px = x * 1000
+                        val py = y * 1000
+                        val inZone = z != null && f.zoneOn && run.let {
+                            val w = (z.x2 - z.x1) * grow / 2
+                            val h = (z.y2 - z.y1) * grow / 2
+                            px >= z.x1 - w && px <= z.x2 + w && py >= z.y1 - h && py <= z.y2 + h
+                        }
+                        events.clear()
+                        val (dealt, crit) = f.click(inZone, events)
+                        if (dealt > 0) floats.add(
+                            FloatNumber("−" + RogueTexts.amount(dealt) + if (crit) " !" else "", x, y, if (crit) RogueColors.pink else Color.White, crit, System.currentTimeMillis()),
+                        )
+                        handle(events)
+                        tick++
+                    }
+                },
+                onSkill = { sk -> events.clear(); if (f.useSkill(sk, events)) { handle(events); tick++ } },
+                onBuy = { option -> if (run.buy(option)) { f.refresh(); state.dirty = true; tick++ } },
+                onLeave = { run.leaveFarm(); holder[0] = null; save(); tick++ },
+                onGiveUp = { run.died(); holder[0] = null; save(); tick++ },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RogueFightScreen(
+    data: RogueData,
+    run: RogueRun,
+    fight: RogueFight,
+    zone: LadderPrompts.Box?,
+    floats: List<FloatNumber>,
+    hurt: Pair<String, Long>?,
+    away: String?,
+    onAwaySeen: () -> Unit,
+    onTap: (Float, Float) -> Unit,
+    onSkill: (Int) -> Unit,
+    onBuy: (Int) -> Unit,
+    onLeave: () -> Unit,
+    onGiveUp: () -> Unit,
+) {
+    val s = LocalSectionStyle.current
+    val farming = run.phase == RogueRun.FARM
+    var traitsOpen by remember { mutableStateOf(false) }
+    var giveUp by remember { mutableStateOf(false) }
+    val stage = if (farming) RoguePlan.farmStage(run, run.farmKills) else RoguePlan.fightStage(run)
+    val shot = data.shot(stage)
+    val floorRow = data.stage(run.floor)
+    val enemies = LadderPrompts.enemies(floorRow?.Enemies ?: "")
+    val enemyName = when {
+        run.isBoss && !farming -> (floorRow?.Name ?: "Le boss") + " — boss"
+        farming -> enemies[run.farmKills % 2].first + " · ${RogueTexts.ordinal(run.stayKills + 1)} ici"
+        else -> enemies[run.room.coerceIn(0, 1)].first + " · ${run.fightCount - run.left + 1}/${run.fightCount}"
+    }
+    val muted = small(s, s.inkMuted)
+    Column(Modifier.fillMaxSize().padding(horizontal = s.base.grid * 2)) {
+        // ---- where the run is
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Étage ${run.floor} / ${RogueMath.FLOORS}", style = s.bodyText().copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp))
+            Spacer(Modifier.width(8.dp))
+            for (r in 0..2) {
+                val label = if (r == 2) "B" else "${r + 1}"
+                val done = farming || r < run.room
+                val now = !farming && r == run.room
+                Box(
+                    Modifier.padding(horizontal = 2.dp).size(26.dp).clip(CircleShape)
+                        .background(if (done || now) s.accent else s.pageAlt)
+                        .border(if (now) 2.dp else 0.dp, if (now) s.ink else Color.Transparent, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (done || now) s.onAccent else s.inkSoft)) }
+            }
+            Spacer(Modifier.weight(1f))
+            if (!farming) TextAction("Abandonner", onClick = { giveUp = true }, color = s.inkMuted, size = 13.sp)
+        }
+        Text(
+            (if (farming) "Étage terminé — tu farmes (sans danger)" else "Ce combat : " + RogueTexts.traitList(run.fightTraits)) +
+                (if (run.floor < RogueMath.FLOORS) "  ·  étage ${run.floor + 1} : " + RogueTexts.traitList(run.traits[run.floor + 1]) else "") +
+                "  ·  variante : " + LadderPrompts.TWISTS[run.twist].first,
+            style = small(s, if (farming) RogueColors.greenText else s.inkSoft), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().clickable { traitsOpen = true }.padding(vertical = 4.dp),
+        )
+        // ---- the enemy
+        RogueBar(enemyName, "${RogueTexts.amount(fight.enemyHealth)} / ${RogueTexts.amount(fight.enemyMax)}", fight.enemyHealth / maxOf(1e-9, fight.enemyMax), RogueColors.enemy)
+        // ---- the picture: the click target
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            val side = if (maxWidth < maxHeight) maxWidth else maxHeight
+            FightPicture(shot?.ImagePath, zone.takeIf { fight.zoneOn }, fight.combat.crit(), floats, Modifier.size(side), onTap)
+        }
+        if (away != null && farming) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(s.card).padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(away, style = small(s, s.ink), modifier = Modifier.weight(1f))
+                TextAction("OK", onClick = onAwaySeen)
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+        // ---- your life
+        val now = System.currentTimeMillis()
+        RogueBar(
+            if (farming) "Ta vie — le farm te soigne" else "Ta vie",
+            "${RogueTexts.amount(run.life)} / ${RogueTexts.amount(run.maxLife)}" + if (farming) " · +${RogueTexts.percent(RogueMath.FARM_HEAL)} par ennemi" else "",
+            run.life / run.maxLife, RogueColors.life,
+        )
+        if (!farming) {
+            Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                val c = fight.combat
+                val extra = buildList {
+                    if (c.blockCharges > 0) add("Bouclier : ${c.blockCharges} coup${if (c.blockCharges > 1) "s" else ""} bloqué${if (c.blockCharges > 1) "s" else ""}")
+                    if (c.shield > 0) add("protection ${RogueTexts.amount(c.shield)}")
+                    if (c.powerArmed) add("coup puissant armé")
+                }
+                Text(
+                    (if (run.isBoss) "Le boss frappe dans " else "L'ennemi frappe dans ") + LadderNumbers.fixed(fight.hitIn, 1) + " s" +
+                        extra.joinToString("") { " · $it" },
+                    style = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                val h = hurt
+                if (h != null && now - h.second < 1200) Text(h.first, style = small(s, RogueColors.hurt, 14.sp).copy(fontWeight = FontWeight.Bold))
+            }
+            SkillRow(run, fight, onSkill)
+        } else FarmGauge(run, onLeave)
+        // ---- gold, Menace
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
+            Text(RogueTexts.amount(run.gold), style = s.displayText(26.sp).copy(fontWeight = FontWeight.SemiBold))
+            Text(
+                " or · clic ${RogueTexts.amount(fight.combat.clickValue())} · alliés ${RogueTexts.amount(fight.combat.allyDamagePerSecond(false))}/s",
+                style = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp).weight(1f),
+            )
+            if (!farming) Text("Menace ×${LadderNumbers.fixed(run.menace, 2)}", style = muted, modifier = Modifier.padding(bottom = 4.dp))
+        }
+        RogueShop(data, run, onBuy, Modifier.fillMaxWidth().height(if (farming) 168.dp else 190.dp))
+    }
+
+    if (traitsOpen) TraitsDialog(run) { traitsOpen = false }
+    if (giveUp) AlertDialog(
+        onDismissRequest = { giveUp = false },
+        containerColor = s.card,
+        title = { Text("Abandonner la run ?", style = s.displayText(20.sp)) },
+        text = { Text("Elle s'arrête ici : seules les images atteintes restent dans la galerie.", style = s.bodyText(s.inkSoft)) },
+        confirmButton = { TextAction("Abandonner", onClick = { giveUp = false; onGiveUp() }) },
+        dismissButton = { TextAction("Continuer", onClick = { giveUp = false }, color = s.inkMuted) },
+    )
+}
+
+/** The picture large and square; a tap anywhere hits, a tap in the pink weak point crits. */
+@Composable
+private fun FightPicture(path: String?, zone: LadderPrompts.Box?, crit: Double, floats: List<FloatNumber>, modifier: Modifier, onTap: (Float, Float) -> Unit) {
+    val s = LocalSectionStyle.current
+    var size by remember { mutableStateOf(IntSize(1, 1)) }
+    val tap by rememberUpdatedState(onTap)
+    val density = LocalDensity.current
+    Box(
+        modifier.clip(RoundedCornerShape(s.base.photoRadius)).background(s.pageAlt)
+            .onSizeChanged { size = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    tap((down.position.x / size.width).coerceIn(0f, 1f), (down.position.y / size.height).coerceIn(0f, 1f))
+                    down.consume()
+                }
+            },
+    ) {
+        if (path != null) LocalImage(path, Modifier.fillMaxSize(), maxSide = 1024)
+        if (zone != null) {
+            Canvas(Modifier.fillMaxSize()) {
+                val l = (zone.x1 / 1000 * this.size.width).toFloat()
+                val t = (zone.y1 / 1000 * this.size.height).toFloat()
+                val w = ((zone.x2 - zone.x1) / 1000 * this.size.width).toFloat()
+                val h = ((zone.y2 - zone.y1) / 1000 * this.size.height).toFloat()
+                drawOval(RogueColors.pinkFill, Offset(l, t), Size(w, h))
+                drawOval(RogueColors.pink, Offset(l, t), Size(w, h), style = Stroke(width = 3.dp.toPx()))
+            }
+            val chipX = with(density) { (zone.x1 / 1000 * size.width).toFloat().toDp() }
+            val chipY = with(density) { (zone.y1 / 1000 * size.height).toFloat().toDp() } - 24.dp
+            Box(
+                Modifier.offset(x = chipX, y = maxOf(0.dp, chipY)).clip(RoundedCornerShape(8.dp)).background(RogueColors.pinkChip).padding(horizontal = 6.dp, vertical = 2.dp),
+            ) { Text("Point faible ×${RogueTexts.number(crit)}", style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)) }
+        }
+        val now = System.currentTimeMillis()
+        for (f in floats) {
+            val p = ((now - f.born).toFloat() / FLOAT_MS).coerceIn(0f, 1f)
+            val x = with(density) { (f.x * size.width).toDp() } - 30.dp
+            val y = with(density) { (f.y * size.height).toDp() } - 20.dp - 46.dp * p
+            Text(
+                f.text,
+                style = TextStyle(
+                    fontFamily = s.base.body, fontSize = if (f.big) 22.sp else 15.sp, fontWeight = FontWeight.Bold, color = f.color,
+                    shadow = Shadow(Color.Black, Offset(0f, 2f), 6f),
+                ),
+                maxLines = 1,
+                modifier = Modifier.offset(x = x, y = y).alpha(1f - p * p),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SkillRow(run: RogueRun, fight: RogueFight, onSkill: (Int) -> Unit) {
+    val s = LocalSectionStyle.current
+    val c = fight.combat
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (sk in 0 until RogueMath.SKILLS) {
+            val level = run.skills[sk]
+            if (level <= 0) {
+                Box(
+                    Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, s.outline, RoundedCornerShape(10.dp)).padding(4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Emplacement libre\naprès un boss", style = small(s, s.inkMuted, 12.sp), textAlign = TextAlign.Center)
+                }
+                continue
+            }
+            val ready = c.skillReadyNow(sk)
+            val active = (sk == RogueMath.SKILL_SHIELD && c.blockCharges > 0) || (sk == RogueMath.SKILL_FRENZY && c.time < c.frenzyUntil) ||
+                (sk == RogueMath.SKILL_POWER_STRIKE && c.powerArmed)
+            val status = when {
+                active -> "actif"
+                ready -> "prêt"
+                else -> RogueTexts.seconds(c.skillReady[sk] - c.time)
+            }
+            Column(
+                Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(10.dp)).background(if (ready) s.accent else s.card)
+                    .clickable(enabled = ready) { onSkill(sk) }.padding(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                val ink = if (ready) s.onAccent else s.ink
+                Text(RogueTexts.SKILL_NAMES[sk], style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ink),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                Text((if (level > 1) "niv. $level · " else "") + status, style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, color = if (ready) s.onAccent else s.inkSoft), maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FarmGauge(run: RogueRun, onLeave: () -> Unit) {
+    val s = LocalSectionStyle.current
+    val ratio = run.gaugeRatio
+    val level = run.gaugeLevel
+    val labels = arrayOf("ça rapporte", "ça ralentit", "tu te fais rattraper")
+    val colors = arrayOf(RogueColors.greenText, RogueColors.orangeText, RogueColors.redText)
+    // Marker: green third for ratio 2 → 1, orange 1 → 0.5, red 0.5 → 0.
+    val p = when (level) {
+        0 -> (2 - ratio).coerceIn(0.0, 1.0) / 3
+        1 -> 1.0 / 3 + (1 - ratio) / 0.5 / 3
+        else -> 2.0 / 3 + ((0.5 - ratio) / 0.5).coerceIn(0.0, 1.0) / 3
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Menace ×${LadderNumbers.fixed(run.menace, 2)}", style = small(s, s.ink).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            Text(labels[level], style = small(s, colors[level]).copy(fontWeight = FontWeight.SemiBold))
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().height(14.dp).padding(vertical = 3.dp)) {
+            Row(Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp))) {
+                Box(Modifier.weight(1f).fillMaxHeight().background(RogueColors.green))
+                Box(Modifier.weight(1f).fillMaxHeight().background(RogueColors.orange))
+                Box(Modifier.weight(1f).fillMaxHeight().background(RogueColors.red))
+            }
+            Box(Modifier.offset(x = maxWidth * p.toFloat() - 2.dp, y = (-3).dp).width(4.dp).height(14.dp).background(s.ink))
+        }
+        val healed = minOf(RogueMath.farmHealAmount(run.maxLife), maxOf(0.0, run.maxLife - run.life))
+        val missing = maxOf(0.0, run.maxLife - run.life)
+        Text(
+            "Le prochain ennemi ici : +${RogueTexts.amount(healed)} vie" + (if (missing > 0) " (encore ${RogueTexts.amount(missing)} à récupérer)" else "") +
+                " · +${RogueTexts.amount(run.farmGoldNow)} or · tous les ennemis restants +${RogueTexts.percent(RogueMath.MENACE_STEP - 1)}, boss compris",
+            style = small(s, s.inkSoft), maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        PillButton("Continuer vers l'étage ${run.floor + 1} →", onClick = onLeave, modifier = Modifier.padding(top = 6.dp).fillMaxWidth())
+    }
+}
+
+/** The shop and the run's passives, in tabs at the foot of the screen. */
+@Composable
+private fun RogueShop(data: RogueData, run: RogueRun, onBuy: (Int) -> Unit, modifier: Modifier) {
+    val s = LocalSectionStyle.current
+    var tab by remember { mutableStateOf(0) }
+    Column(modifier.padding(top = 6.dp)) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(s.pageAlt).padding(3.dp)) {
+            listOf("Alliés", "Améliorations", "Passifs").forEachIndexed { i, label ->
+                Box(
+                    Modifier.weight(1f).heightIn(min = 36.dp).clip(RoundedCornerShape(8.dp)).background(if (tab == i) s.card else Color.Transparent)
+                        .clickable { tab = i },
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, style = small(s, if (tab == i) s.ink else s.inkSoft, 14.sp).copy(fontWeight = FontWeight.SemiBold)) }
+            }
+        }
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 4.dp)) {
+            when (tab) {
+                0 -> AlliesTab(data, run, onBuy)
+                1 -> UpgradesTab(run, onBuy)
+                else -> PassivesTab(run)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShopRow(s: SectionStyle, icon: (@Composable () -> Unit)?, title: String, line: String, price: String, enabled: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(s.card), contentAlignment = Alignment.Center) { icon() }
+            Spacer(Modifier.width(10.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = s.bodyText().copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(line, style = small(s, s.inkSoft, 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(8.dp))
+        PriceButton(price, enabled, onClick)
+    }
+}
+
+@Composable
+private fun AlliesTab(data: RogueData, run: RogueRun, onBuy: (Int) -> Unit) {
+    val s = LocalSectionStyle.current
+    val open = RogueMath.alliesOpen(run.floor)
+    for (i in 0 until open) {
+        val tool = data.tools.firstOrNull { it.index == i }
+        ShopRow(
+            s,
+            icon = {
+                if (tool != null && tool.IconPath.isNotEmpty()) LocalImage(tool.IconPath, Modifier.fillMaxSize(), maxSide = 192)
+                else Text((tool?.Name ?: "${i + 1}").take(1).uppercase(), style = s.bodyText().copy(fontWeight = FontWeight.SemiBold))
+            },
+            title = tool?.Name ?: "Allié en préparation…",
+            line = "${run.owned[i]} · ${RogueTexts.amount(RogueMath.allyRate(i))} dégâts/s chacun",
+            price = RogueTexts.amount(run.cost(i)), enabled = run.canBuy(i),
+        ) { onBuy(i) }
+    }
+    for (t in 0 until RogueMath.ALLY_TIERS) if (RogueMath.tierOpensAt(t) > run.floor)
+        Text("Série ${t + 1} : à partir de l'étage ${RogueMath.tierOpensAt(t)}", style = small(s, s.inkMuted), modifier = Modifier.padding(vertical = 6.dp))
+}
+
+@Composable
+private fun UpgradesTab(run: RogueRun, onBuy: (Int) -> Unit) {
+    val s = LocalSectionStyle.current
+    ShopRow(s, null, "Coup", "${RogueTexts.amount(RogueMath.click(run.clickLv))} → ${RogueTexts.amount(RogueMath.click(run.clickLv + 1))} (sans les alliés)",
+        RogueTexts.amount(run.cost(RogueRun.BUY_CLICK)), run.canBuy(RogueRun.BUY_CLICK)) { onBuy(RogueRun.BUY_CLICK) }
+    ShopRow(s, null, "Vie max", "${RogueTexts.amount(RogueMath.maxLife(run.lifeLv))} → ${RogueTexts.amount(RogueMath.maxLife(run.lifeLv + 1))}",
+        RogueTexts.amount(run.cost(RogueRun.BUY_LIFE)), run.canBuy(RogueRun.BUY_LIFE)) { onBuy(RogueRun.BUY_LIFE) }
+    ShopRow(s, null, "Critique", "×${RogueTexts.number(RogueMath.critMultiplier(run.critLv))} → ×${RogueTexts.number(RogueMath.critMultiplier(run.critLv + 1))}",
+        RogueTexts.amount(run.cost(RogueRun.BUY_CRIT)), run.canBuy(RogueRun.BUY_CRIT)) { onBuy(RogueRun.BUY_CRIT) }
+}
+
+@Composable
+internal fun PassivesTab(run: RogueRun) {
+    val s = LocalSectionStyle.current
+    val counts = RogueTexts.tagCounts(run.passives)
+    if (run.passives.isEmpty()) {
+        Text("Aucun bonus pour l'instant : tu en choisis un après chaque salle.", style = small(s, s.inkMuted), modifier = Modifier.padding(vertical = 6.dp))
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (t in 0 until RoguePassives.TAGS) if (counts[t] > 0) RogueChip("${RoguePassives.TAG_NAMES[t]} ${counts[t]}", RogueColors.tags[t])
+    }
+    for ((id, n) in run.passives.groupingBy { it }.eachCount()) {
+        val p = RoguePassives.ALL[id]
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(p.name + if (n > 1) " ×$n" else "", style = s.bodyText().copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), modifier = Modifier.weight(1f))
+                RogueChip(RoguePassives.RARITY_NAMES[p.rarity], RogueColors.rarity[p.rarity])
+            }
+            Text(p.text, style = small(s, s.inkSoft, 12.sp))
+        }
+    }
+}
+
+@Composable
+private fun TraitsDialog(run: RogueRun, onDismiss: () -> Unit) {
+    val s = LocalSectionStyle.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = s.card,
+        title = { Text("Traits des ennemis", style = s.displayText(20.sp)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                fun section(title: String, mask: Int): @Composable () -> Unit = {
+                    Text(title, style = s.bodyText().copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 8.dp))
+                    if (mask == 0) Text("Aucun trait.", style = small(s, s.inkSoft))
+                    for (t in 0 until RoguePassives.TRAITS) if (RoguePassives.has(mask, t))
+                        Text("${RoguePassives.TRAIT_NAMES[t]} : ${RoguePassives.TRAIT_TEXTS[t]}", style = small(s, s.inkSoft), modifier = Modifier.padding(top = 2.dp))
+                }
+                section(if (run.phase == RogueRun.FARM) "Le farm de l'étage ${run.floor}" else "Ce combat", if (run.phase == RogueRun.FARM) run.traits[run.floor] and (1 shl RoguePassives.NUEE).inv() else run.fightTraits)()
+                if (!run.isBoss && run.bossTraits[run.floor] != 0 && run.phase == RogueRun.FIGHT) section("Le boss de cet étage, en plus", run.bossTraits[run.floor])()
+                if (run.floor < RogueMath.FLOORS) section("L'étage ${run.floor + 1}", run.traits[run.floor + 1])()
+            }
+        },
+        confirmButton = { TextAction("Fermer", onClick = onDismiss) },
+    )
+}

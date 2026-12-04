@@ -70,6 +70,16 @@ public partial class App : Application
             return;
         }
 
+        // Headless weak points check: `--weakspots-check <outDir>` (see App.WeakSpotCheck.cs).
+        var weakIdx = Array.IndexOf(e.Args, "--weakspots-check");
+        if (weakIdx >= 0 && weakIdx + 1 < e.Args.Length)
+        {
+            Headless = true;
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            RunWeakSpotCheck(e.Args[weakIdx + 1]);
+            return;
+        }
+
         // Headless sync: `--sync-once <reportPath>` runs one synchronisation with the hub this computer
         // is paired with, writes what happened to the given file and exits. For scripts and checks;
         // like the captures above it runs beside the normal app.
