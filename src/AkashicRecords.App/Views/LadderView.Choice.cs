@@ -126,6 +126,13 @@ public sealed partial class LadderView
         var choices = new List<(Button Card, Action Pick)>();
         foreach (var id in run.Offer)
         {
+            if (RogueLegends.IsLegend(id))
+            {
+                var legendCard = LegendCard(id);
+                choices.Add((legendCard, () => PickPassive(id)));
+                cards.Children.Add(legendCard);
+                continue;
+            }
             if (id < 0 || id >= RoguePassives.All.Length) continue;
             var p = RoguePassives.All[id];
             var have = run.Passives.Count(x => RoguePassives.All[x].Tag == p.Tag);
@@ -184,12 +191,7 @@ public sealed partial class LadderView
         {
             if (RogueLegends.IsLegend(s))
             {
-                // A legendary: kept for the rest of the run, in gold.
-                var (name, text) = RogueLegends.All[s - RogueLegends.OfferBase];
-                var gold = RarityInk[RoguePassives.Legendary];
-                var legendChip = Chip("★ Légendaire", Rgb(0xFBEFD5), gold, "Rare : garde-le jusqu'à la fin de la run.");
-                legendChip.HorizontalAlignment = HorizontalAlignment.Left;
-                var legendCard = ChoiceCard(legendChip, name, gold, "Pour toute la run", gold, text, "Ne se propose qu'une fois par run.", gold);
+                var legendCard = LegendCard(s);
                 legendCard.MinHeight = 260;
                 var legend = s;
                 choices.Add((legendCard, () => PickSkill(legend)));
@@ -201,8 +203,10 @@ public sealed partial class LadderView
             var chip = Chip(lv == 0 ? "Nouvelle" : $"Niveau {lv} → {lv + 1}", lv == 0 ? TagColours[RoguePassives.Arcane].Bg : CreamTint,
                 lv == 0 ? TagColours[RoguePassives.Arcane].Ink : AccentInk);
             chip.HorizontalAlignment = HorizontalAlignment.Left;
-            var note = lv == 0
-                ? $"Recharge {Cooldown(s, 1)}. Elle apparaît sous l'image du combat."
+            var note = s == RogueMath.SkillCounter
+                ? lv == 0 ? $"Prend un de tes {RogueMath.MaxSkills} emplacements ({run.SkillsHeld}/{RogueMath.MaxSkills})." : $"×{N(RogueMath.CounterAt(lv), "0")} → ×{N(RogueMath.CounterAt(lv + 1), "0")}."
+                : lv == 0
+                ? $"Recharge {Cooldown(s, 1)}. Prend un de tes {RogueMath.MaxSkills} emplacements ({run.SkillsHeld}/{RogueMath.MaxSkills})."
                 : $"Recharge {Cooldown(s, lv)} → {Cooldown(s, lv + 1)}.";
             var card = ChoiceCard(chip, SkillNames[s], Ink, null, null, SkillWhat(s), note, Cream);
             card.MinHeight = 260;
@@ -217,6 +221,16 @@ public sealed partial class LadderView
         next.Margin = new Thickness(0, 14, 0, 0);
         content.Children.Add(next);
         return page;
+    }
+
+    /// <summary>A legendary's card (any choice may hold one): kept for the rest of the run, in gold.</summary>
+    private Button LegendCard(int offer)
+    {
+        var (name, text) = RogueLegends.All[offer - RogueLegends.OfferBase];
+        var gold = RarityInk[RoguePassives.Legendary];
+        var chip = Chip("★ Légendaire", Rgb(0xFBEFD5), gold, "Très rare : garde-le jusqu'à la fin de la run.");
+        chip.HorizontalAlignment = HorizontalAlignment.Left;
+        return ChoiceCard(chip, name, gold, "Pour toute la run", gold, text, "Très rare, et une seule fois par run.", gold);
     }
 
     private void PickSkill(int skill)

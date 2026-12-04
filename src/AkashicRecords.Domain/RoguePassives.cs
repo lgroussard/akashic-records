@@ -169,26 +169,25 @@ public static class RoguePassives
     public static readonly string[] TraitNames = { "Blindé", "Régénérant", "Fuyant", "Épineux", "Enragé", "Nuée", "Bouclier", "Vampirique" };
     public static readonly string[] TraitTexts =
     {
-        "Coups non critiques −60 %.",
-        "Regagne 0,5 % de sa vie par seconde ; un gros coup (2 % de sa vie, un critique par exemple) l'arrête 3 s. Un boss regagne autant qu'un ennemi de salle.",
+        "Tes clics non critiques −90 % : seuls les critiques le blessent vraiment.",
+        "Regagne 3 % de sa vie par seconde ; seul un de tes critiques l'arrête, 3 s. Un boss regagne autant qu'un ennemi de salle.",
         "Les zones roses durent 20 % de moins.",
-        "Chaque coup manuel te renvoie 4 % d'un de ses coups.",
-        "Ses coups +0,6 % par seconde passée contre lui.",
+        "Chaque clic de ta part hors d'une zone rose te renvoie 10 % d'un de ses coups.",
+        "Ses coups +4 % par seconde passée contre lui : ne traîne pas.",
         "Trois fois plus d'ennemis, trois fois moins solides ; tes alliés frappent la nuée (+50 %).",
-        "Ignore ses 20 premiers coups reçus (une frappe d'alliés = un coup).",
-        "Chaque coup qui te touche lui rend 1,5 % de sa vie (un boss : autant qu'un ennemi de salle).",
+        "Un bouclier de 30 % de sa vie, qui revient toutes les 6 s : frappe fort pour le percer.",
+        "Chaque coup qui te touche lui rend 8 % de sa vie (un boss : autant qu'un ennemi de salle).",
     };
-    public const double BlindeNonCrit = 0.4;
-    public const double RegenPerSecond = 0.005;
-    public const double RegenBurst = 0.02;      // a single hit of 2 % of a room enemy's health...
-    public const double RegenPause = 3.0;       // ...stops the regeneration for 3 s
+    public const double BlindeNonCrit = 0.1;
+    public const double RegenPerSecond = 0.03;
+    public const double RegenPause = 3.0;       // a crit of the player stops the regeneration for 3 s
     public const double FuyantZone = 0.8;
-    public const double EpineuxShare = 0.04;
-    public const double EnragePerSecond = 0.006;
+    public const double EpineuxShare = 0.10;
+    public const double EnragePerSecond = 0.04;
     public const int NueeTimes = 3;
     public const double NueeAllies = 1.5;
-    public const int BouclierHits = 20;
-    public const double VampiriqueHeal = 0.015;
+    public const double BouclierShare = 0.3, BouclierEvery = 6.0;
+    public const double VampiriqueHeal = 0.08;
 
     /// <summary>Traits of a floor's room enemies: one from floor 4 (from floor 3 at palier 2+), two from floor
     /// max(6, 11 - palier).</summary>
@@ -262,7 +261,17 @@ public sealed class RogueCombat
     /// same amount as a room enemy, so a smaller share of its own health).</summary>
     public double EnemyRef;
     public double RegenPausedUntil;
-    public int EnemyBlocks;
+    /// <summary>Bouclier (trait): the enemy's shield, taken before its health, back to full every BouclierEvery s.</summary>
+    public double EnemyShield, EnemyShieldTimer;
+    /// <summary>Skills of the moment: Emballement and Ordre d'attaque until a time, Butin armed for the next kill,
+    /// Point faible asked (the fight lights a zone), Contre-coup's hits counted and its armed click.</summary>
+    public double OverdriveUntil, CommandUntil;
+    public bool LootArmed, ExposeAsked, CounterArmed;
+    public int CounterCount;
+    /// <summary>Frappe chirurgicale (set by the fight): Coup puissant on a crit multiplies the crit.</summary>
+    public bool PowerTimesCrit;
+    /// <summary>The allies' damage dealt on Ordre d'attaque's clicks (the driver counts it as the allies').</summary>
+    public double OrderDealt;
     public bool EnemyDown;
     // results the driver reads
     public int Kills;
@@ -298,7 +307,7 @@ public sealed class RogueCombat
         Counters = new int[passives.Length];
         _firedInChain = new int[passives.Length];
         Shield = 0; NextHitBonus = 0; PendingCrits = 0; BlockCharges = 0; LowLifeFired = false; PowerArmed = false;
-        AllyBuffUntil = 0; FrenzyUntil = 0; TickTimer = 0; Kills = 0; GoldBonus = 0; Dealt = 0; Taken = 0; Healed = 0;
+        AllyBuffUntil = 0; FrenzyUntil = 0; OverdriveUntil = 0; CommandUntil = 0; ExposeAsked = false; TickTimer = 0; Kills = 0; GoldBonus = 0; Dealt = 0; Taken = 0; Healed = 0;
         Fire(RoguePassives.TFightStart, 0);
     }
 
@@ -310,7 +319,8 @@ public sealed class RogueCombat
     {
         EnemyRef = roomEnemyHealth; HitRamp = hitRamp;
         EnemyMax = health; EnemyHp = health; EnemyHitBase = hit; EnemyTime = 0; EnemyDown = false; RegenPausedUntil = 0;
-        EnemyBlocks = RoguePassives.Has(TraitMask, RoguePassives.Bouclier) ? RoguePassives.BouclierHits : 0;
+        EnemyShield = RoguePassives.Has(TraitMask, RoguePassives.Bouclier) ? RoguePassives.BouclierShare * health : 0;
+        EnemyShieldTimer = 0;
     }
 
     // ---- numbers of the moment
@@ -353,9 +363,9 @@ public sealed class RogueCombat
         var crit = inCaughtZone;
         if (!auto && PendingCrits > 0) { crit = true; PendingCrits--; }
         var d = ClickValue();
-        // Frappe puissante does not stack with a crit: the higher of the two counts.
+        // Frappe puissante does not stack with a crit: the higher of the two counts (Frappe chirurgicale: both).
         var power = !auto && PowerArmed;
-        if (crit) d *= power ? Math.Max(Crit(), RogueMath.PowerStrikeTimes) : Crit();
+        if (crit) d *= power ? (PowerTimesCrit ? Crit() * RogueMath.PowerStrikeTimes : Math.Max(Crit(), RogueMath.PowerStrikeTimes)) : Crit();
         else
         {
             if (RoguePassives.Has(TraitMask, RoguePassives.Blinde)) d *= RoguePassives.BlindeNonCrit;
@@ -366,10 +376,16 @@ public sealed class RogueCombat
             d *= 1 + NextHitBonus;
             NextHitBonus = 0;
             PowerArmed = false;
+            // Contre-coup: charged by the enemy's hits, spent on the player's own click.
+            if (CounterArmed) { d *= RogueMath.CounterAt(SkillLevel[RogueMath.SkillCounter]); CounterArmed = false; }
         }
+        // Régénérant: only a crit stops it.
+        if (crit) RegenPausedUntil = Time + RoguePassives.RegenPause;
         var dealt = HitEnemy(d);
-        // Épineux: only the player's own clicks hurt (never the auto-clicker's).
-        if (!auto && RoguePassives.Has(TraitMask, RoguePassives.Epineux)) { NewChain(); TakeDamage(RoguePassives.EpineuxShare * EnemyHitBase, false); }
+        // Ordre d'attaque: every click also makes the allies strike.
+        if (Time < CommandUntil && AllyDps > 0) OrderDealt += HitEnemy(RogueMath.CommandShare * AllyDamagePerSecond(false));
+        // Épineux: only the player's own clicks outside a zone hurt (never the auto-clicker's).
+        if (!auto && !crit && RoguePassives.Has(TraitMask, RoguePassives.Epineux)) { NewChain(); TakeDamage(RoguePassives.EpineuxShare * EnemyHitBase, false); }
         NewChain();
         Fire(RoguePassives.TManualHit, dealt);
         if (crit) { NewChain(); Fire(RoguePassives.TCrit, dealt); }
@@ -392,6 +408,8 @@ public sealed class RogueCombat
     {
         if (EnemyDown) return;
         hit *= 1 + (HitRamp + (RoguePassives.Has(TraitMask, RoguePassives.Enrage) ? RoguePassives.EnragePerSecond : 0)) * EnemyTime;
+        // Contre-coup: every enemy hit (blocked or not) charges it.
+        if (SkillLevel[RogueMath.SkillCounter] > 0 && !CounterArmed && ++CounterCount >= RogueMath.CounterHits) { CounterArmed = true; CounterCount = 0; }
         NewChain();
         if (BlockCharges > 0) { BlockCharges--; Fire(RoguePassives.TBlock, hit); return; }
         TakeDamage(hit, true);
@@ -406,25 +424,24 @@ public sealed class RogueCombat
         Fire(RoguePassives.TZoneMissed, 0);
     }
 
-    public bool SkillReadyNow(int s) => SkillLevel[s] > 0 && Time >= SkillReady[s];
+    public bool SkillReadyNow(int s) => s != RogueMath.SkillCounter && SkillLevel[s] > 0 && Time >= SkillReady[s];
 
     /// <summary>Uses a skill if it is ready; true when used.</summary>
     public bool UseSkill(int s)
     {
         if (!SkillReadyNow(s)) return false;
-        var baseCd = s switch
-        {
-            RogueMath.SkillPowerStrike => RogueMath.PowerStrikeCooldown, RogueMath.SkillShield => RogueMath.ShieldCooldown,
-            RogueMath.SkillSecondWind => RogueMath.SecondWindCooldown, _ => RogueMath.FrenzyCooldown,
-        };
-        SkillReady[s] = Time + RogueMath.SkillCooldown(baseCd, SkillLevel[s]) * CooldownMult;
+        SkillReady[s] = Time + RogueMath.SkillCooldown(RogueMath.SkillBaseCooldown(s), SkillLevel[s]) * CooldownMult;
         NewChain();
         switch (s)
         {
             case RogueMath.SkillPowerStrike: PowerArmed = true; break;
             case RogueMath.SkillShield: BlockCharges = RogueMath.ShieldHits; break;
             case RogueMath.SkillSecondWind: Heal(RogueMath.SecondWindHeal * MaxLife); break;
-            default: FrenzyUntil = Time + RogueMath.FrenzyLasts; break;
+            case RogueMath.SkillFrenzy: FrenzyUntil = Time + RogueMath.FrenzyLasts; break;
+            case RogueMath.SkillOverdrive: OverdriveUntil = Time + RogueMath.OverdriveLasts; break;
+            case RogueMath.SkillExpose: ExposeAsked = true; break;
+            case RogueMath.SkillLoot: LootArmed = true; break;
+            case RogueMath.SkillCommand: CommandUntil = Time + RogueMath.CommandLasts; break;
         }
         Fire(RoguePassives.TSkillUsed, 0);
         CheckKill();
@@ -437,6 +454,11 @@ public sealed class RogueCombat
         Time += dt; EnemyTime += dt; TickTimer += dt;
         if (!EnemyDown && Time >= RegenPausedUntil && RoguePassives.Has(TraitMask, RoguePassives.Regenerant))
             EnemyHp = Math.Min(EnemyMax, EnemyHp + RoguePassives.RegenPerSecond * EnemyRef * dt);
+        if (!EnemyDown && RoguePassives.Has(TraitMask, RoguePassives.Bouclier))
+        {
+            EnemyShieldTimer += dt;
+            if (EnemyShieldTimer >= RoguePassives.BouclierEvery) { EnemyShieldTimer = 0; EnemyShield = RoguePassives.BouclierShare * EnemyMax; }
+        }
         while (TickTimer >= RoguePassives.TickEvery) { TickTimer -= RoguePassives.TickEvery; NewChain(); Fire(RoguePassives.TTick, 0); }
         CheckKill();
     }
@@ -446,9 +468,8 @@ public sealed class RogueCombat
     double HitEnemy(double d)
     {
         if (EnemyDown || d <= 0) return 0;
-        if (EnemyBlocks > 0) { EnemyBlocks--; return 0; }
         d *= DamageTimes;
-        if (d >= RoguePassives.RegenBurst * EnemyRef) RegenPausedUntil = Time + RoguePassives.RegenPause;
+        if (EnemyShield > 0) { var soak = Math.Min(EnemyShield, d); EnemyShield -= soak; d -= soak; if (d <= 0) return 0; }
         var dealt = Math.Min(d, EnemyHp); // what is past its health is lost
         EnemyHp -= dealt;
         Dealt += dealt;

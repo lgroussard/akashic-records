@@ -75,14 +75,14 @@ adds its own signature trait (not one of its floor's) from floor 3 (from floor 1
 
 | Trait | Effect | Hurts | Helps against it |
 |---|---|---|---|
-| Blindé | Non-crit clicks −60 % | click builds without crits (Rythme, Rage) | Précision, Allié (allies are not reduced), Arcane ripostes |
-| Régénérant | Heals 0,5 % of a room enemy's health per second; one hit of ≥ 2 % of that stops it for 3 s | slow, steady damage (Épines, Allié alone) | crits, Élan, Power strike, Sang chaud bursts |
+| Blindé | Non-crit clicks −90 % (2026-12-04): only crits really hurt it | click builds without crits (Rythme, Rage) | Précision, Allié (allies are not reduced), Arcane ripostes |
+| Régénérant | Heals 3 % of a room enemy's health per second; only one of the player's crits stops it for 3 s (2026-12-04) | slow, steady damage (Épines, Allié alone) | crits, Élan, Power strike, Sang chaud bursts |
 | Fuyant | Pink zones last 20 % less | Précision, Vampire (Morsure), Meute | Rage (Colère feeds on missed zones), Allié, Rempart |
-| Épineux | Each manual click sends back 4 % of one of its hits | fast clickers with little defence | Rempart, Épines (hits taken feed them), Vampire |
-| Enragé | Its hits +0,6 % per second against it | slow fights | burst builds, Rempart shields |
+| Épineux | Each of the player's own clicks outside a pink zone sends back 10 % of one of its hits (2026-12-04) | fast clickers with little defence | Rempart, Épines (hits taken feed them), Vampire |
+| Enragé | Its hits +4 % per second against it (2026-12-04) | slow fights | burst builds, Rempart shields |
 | Nuée | 3× the enemies, each 3× weaker; allies +50 % | — (an easy floor for Allié; « kill » passives fire 3× more) | Allié, Festin, Élan, Flux |
-| Bouclier | Ignores its first 20 hits taken (an allies' strike = 1 hit) | many small hits (Ronces, Étincelle) | big single hits, Power strike after the 20 |
-| Vampirique | Each hit that reaches you heals it 1,5 % of a room enemy's health | builds that take hits (Épines, Rage) | shields (Rempart), armour (Peau dure) |
+| Bouclier | A shield of 30 % of its health, taken before its health, full again every 6 s (2026-12-04) | many small hits (Ronces, Étincelle) | big single hits, Power strike after the 20 |
+| Vampirique | Each hit that reaches you heals it 8 % of a room enemy's health (2026-12-04) | builds that take hits (Épines, Rage) | shields (Rempart), armour (Peau dure) |
 
 ## Offers
 

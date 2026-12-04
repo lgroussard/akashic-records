@@ -56,24 +56,25 @@ internal object RogueColors {
 }
 
 internal object RogueTexts {
-    val SKILL_NAMES = arrayOf("Coup puissant", "Bouclier", "Second souffle", "Frénésie")
-
-    fun skillBaseCooldown(s: Int): Double = when (s) {
-        RogueMath.SKILL_POWER_STRIKE -> RogueMath.POWER_STRIKE_COOLDOWN
-        RogueMath.SKILL_SHIELD -> RogueMath.SHIELD_COOLDOWN
-        RogueMath.SKILL_SECOND_WIND -> RogueMath.SECOND_WIND_COOLDOWN
-        else -> RogueMath.FRENZY_COOLDOWN
-    }
+    val SKILL_NAMES = arrayOf(
+        "Coup puissant", "Bouclier", "Second souffle", "Frénésie", "Emballement", "Point faible", "Contre-coup", "Butin", "Ordre d'attaque",
+    )
 
     fun skillEffect(s: Int): String = when (s) {
         RogueMath.SKILL_POWER_STRIKE -> "Ton prochain coup ×${number(RogueMath.POWER_STRIKE_TIMES)} (ou le critique s'il est plus fort)"
         RogueMath.SKILL_SHIELD -> "Bloque les ${RogueMath.SHIELD_HITS} prochains coups"
         RogueMath.SKILL_SECOND_WIND -> "Rend ${percent(RogueMath.SECOND_WIND_HEAL)} de ta vie"
-        else -> "Alliés ×${number(RogueMath.FRENZY_TIMES)} pendant ${number(RogueMath.FRENZY_LASTS)} s"
+        RogueMath.SKILL_FRENZY -> "Alliés ×${number(RogueMath.FRENZY_TIMES)} pendant ${number(RogueMath.FRENZY_LASTS)} s"
+        RogueMath.SKILL_OVERDRIVE -> "L'auto-clic ×${number(RogueMath.OVERDRIVE_TIMES)} plus vite pendant ${number(RogueMath.OVERDRIVE_LASTS)} s"
+        RogueMath.SKILL_EXPOSE -> "Un point faible s'allume tout de suite, au moins ${number(RogueMath.EXPOSE_LASTS)} s"
+        RogueMath.SKILL_COUNTER -> "Sans bouton : tous les ${RogueMath.COUNTER_HITS} coups reçus, ton coup suivant ×${number(RogueMath.COUNTER_TIMES)} (+${number(RogueMath.COUNTER_PER_LEVEL)} par niveau)"
+        RogueMath.SKILL_LOOT -> "Ton prochain ennemi vaincu donne ×${number(RogueMath.LOOT_TIMES)} d'or"
+        else -> "Pendant ${number(RogueMath.COMMAND_LASTS)} s, chaque coup (et l'auto-clic) fait aussi frapper tes alliés (${percent(RogueMath.COMMAND_SHARE)} de leurs dégâts par seconde)"
     }
 
     fun skillCooldownText(s: Int, level: Int): String =
-        "recharge ${LadderNumbers.fixed(RogueMath.skillCooldown(skillBaseCooldown(s), maxOf(1, level)), 1)} s"
+        if (s == RogueMath.SKILL_COUNTER) "×${number(RogueMath.counterAt(maxOf(1, level)))}"
+        else "recharge ${LadderNumbers.fixed(RogueMath.skillCooldown(RogueMath.skillBaseCooldown(s), maxOf(1, level)), 1)} s"
 
     /** A whole or decimal number, French ("20", "1,5"). */
     fun number(v: Double): String = LadderNumbers.fixed(v, 2)

@@ -44,6 +44,7 @@ public sealed class RogueFight
         _zoneStart = combat.ZoneInterval(RogueMath.ZoneEvery);
         combat.DamageTimes = !Farming && run.IsBoss && run.Has(RogueLegends.BossSlayer) ? RogueLegends.BossTimes : 1;
         combat.AllyCrit = false;
+        combat.PowerTimesCrit = run.Has(RogueLegends.Chirurgicale);
     }
 
     /// <summary>Where the auto-clickers click (0..1000): the first, and the second with Double main; with Viseur both
@@ -84,13 +85,15 @@ public sealed class RogueFight
         if (caught) _zoneCaught = true;
         var plain = Combat.ClickValue();
         var pending = !auto && Combat.PendingCrits > 0;
-        double dealtBefore = Combat.Dealt, healedBefore = Combat.Healed, takenBefore = Combat.Taken;
+        double dealtBefore = Combat.Dealt, healedBefore = Combat.Healed, takenBefore = Combat.Taken, orderBefore = Combat.OrderDealt;
         var dealt = Combat.Click(caught, auto);
+        var order = Combat.OrderDealt - orderBefore; // Ordre d'attaque: the allies' share of the click
         var crit = caught || pending || dealt > plain * 1.5;
         Run.Stat(auto ? RogueStats.AutoDmg : RogueStats.ClickDmg, dealt);
         Run.Stat(auto ? RogueStats.AutoClicks : RogueStats.Clicks, 1);
         if (crit) { Run.Stat(RogueStats.CritDmg, dealt); Run.Stat(RogueStats.Crits, 1); }
-        Run.Stat(RogueStats.OtherDmg, Combat.Dealt - dealtBefore - dealt); // what passives added to the click
+        Run.Stat(RogueStats.AllyDmg, order);
+        Run.Stat(RogueStats.OtherDmg, Combat.Dealt - dealtBefore - dealt - order); // what passives added to the click
         Run.Stat(RogueStats.Healed, Combat.Healed - healedBefore);
         Run.Stat(RogueStats.Taken, Combat.Taken - takenBefore); // Épineux: a click can hurt
         Settle(events);
@@ -101,7 +104,7 @@ public sealed class RogueFight
     /// the pink zone when the auto-clicker sits in the lit weak point). At most 5 at once.</summary>
     public int AutoDue(double dt)
     {
-        var rate = Run.AutoRateNow;
+        var rate = Run.AutoRateNow * (Combat.Time < Combat.OverdriveUntil ? RogueMath.OverdriveTimes : 1); // Emballement
         if (Finished || rate <= 0 || !(dt > 0)) return 0;
         _autoTimer += Math.Min(dt, 0.5) * rate;
         var n = (int)Math.Floor(_autoTimer);
@@ -119,9 +122,21 @@ public sealed class RogueFight
             Run.Stat(RogueStats.Skills, 1);
             Run.Stat(RogueStats.OtherDmg, Combat.Dealt - dealtBefore);
             Run.Stat(RogueStats.Healed, Combat.Healed - healedBefore);
+            Expose(events);
             Settle(events);
         }
         return used;
+    }
+
+    /// <summary>Point faible: a weak point lights at once (or the lit one stays) for at least ExposeLasts seconds.</summary>
+    private void Expose(List<FightEvent> events)
+    {
+        if (!Combat.ExposeAsked) return;
+        Combat.ExposeAsked = false;
+        if (ZoneOn) { _zoneLen = Math.Max(_zoneLen, _t - _zoneStart + RogueMath.ExposeLasts); return; }
+        ZoneOn = true; _zoneCaught = false; _zoneStart = _t;
+        _zoneLen = Math.Max(Combat.ZoneLength(RogueMath.ZoneLasts), RogueMath.ExposeLasts);
+        events.Add(new FightEvent(FightEvent.ZoneOn, _zoneLen));
     }
 
     /// <summary>`dt` seconds of fight: zones, the allies' strikes (each second), the enemy's hits, regeneration.</summary>
@@ -172,11 +187,12 @@ public sealed class RogueFight
         Combat.Advance(dt);
         // Automate: the skills that are ready go off on their own (never Frappe puissante; Second souffle when it heals).
         if (Run.Has(RogueLegends.Automate) && !Combat.EnemyDown)
-        {
-            if (Combat.UseSkill(RogueMath.SkillShield)) Run.Stat(RogueStats.Skills, 1);
-            if (Combat.UseSkill(RogueMath.SkillFrenzy)) Run.Stat(RogueStats.Skills, 1);
-            if (Combat.Life < RogueLegends.SecondWindBelow * Combat.MaxLife && Combat.UseSkill(RogueMath.SkillSecondWind)) Run.Stat(RogueStats.Skills, 1);
-        }
+            for (var s = 0; s < RogueMath.Skills; s++)
+            {
+                if (s == RogueMath.SkillPowerStrike || s == RogueMath.SkillSecondWind && Combat.Life >= RogueLegends.SecondWindBelow * Combat.MaxLife) continue;
+                if (Combat.UseSkill(s)) Run.Stat(RogueStats.Skills, 1);
+            }
+        Expose(events);
         Run.Stat(RogueStats.OtherDmg, Combat.Dealt - dealtBefore - ally);
         Run.Stat(RogueStats.Healed, Combat.Healed - healedBefore);
         Settle(events);
@@ -208,6 +224,14 @@ public sealed class RogueFight
         if (Farming)
         {
             var gold = Run.FarmKill();
+            if (Combat.LootArmed) // Butin
+            {
+                Combat.LootArmed = false;
+                var extra = gold * (RogueMath.LootTimes - 1);
+                Run.AddGold(extra);
+                Run.Stat(RogueStats.Gold, extra);
+                gold += extra;
+            }
             Combat.Life = Math.Min(Run.Life, Run.MaxLife);
             events.Add(new FightEvent(FightEvent.FarmKill, gold));
             NextEnemy();
@@ -215,10 +239,12 @@ public sealed class RogueFight
         }
         var each = Run.GoldEach;
         if (Run.Has(RogueLegends.Midas) && Combat.EnemyTime < RogueLegends.MidasSeconds) each *= RogueLegends.MidasTimes; // a quick kill
-        Run.AddGold(each);
-        Run.Stat(RogueStats.Gold, each);
+        var loot = Combat.LootArmed ? each * RogueMath.LootTimes : each; // Butin: this kill only (the fight-end bonus counts the plain gold)
+        Combat.LootArmed = false;
+        Run.AddGold(loot);
+        Run.Stat(RogueStats.Gold, loot);
         Run.Stat(RogueStats.Kills, 1);
-        events.Add(new FightEvent(FightEvent.EnemyDown, each));
+        events.Add(new FightEvent(FightEvent.EnemyDown, loot));
         if (Run.EnemyDown())
         {
             Finished = true;
