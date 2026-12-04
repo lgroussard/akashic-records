@@ -88,6 +88,7 @@ class RogueRun {
                 run.autoLv = i("autoLv")
                 run.autoX = if (r.has("autoX")) i("autoX").coerceIn(0, 1000) else 500
                 run.autoY = if (r.has("autoY")) i("autoY").coerceIn(0, 1000) else 500
+                run.foeHp = max(0.0, d("foeHp"))
                 run.hint = r.opt("hint") as? String ?: ""
                 if (run.phase == FIGHT && run.left <= 0) run.left = run.fightCount
                 run
@@ -152,6 +153,8 @@ class RogueRun {
     var autoLv = 0
     var autoX = 500
     var autoY = 500
+    /** The health left to the enemy being fought (0 = a fresh one): a fight reopened later goes on from it. */
+    var foeHp = 0.0
 
     // ---------------------------------------------------------------- derived
 
@@ -361,7 +364,7 @@ class RogueRun {
             ",\"owned\":" + a(owned.asIterable()) + ",\"skills\":" + a(skills.asIterable()) + ",\"passives\":" + a(passives) +
             ",\"traits\":" + a(traits.asIterable()) + ",\"bossTraits\":" + a(bossTraits.asIterable()) + ",\"offer\":" + a(offer.asIterable()) +
             ",\"reached\":" + a(reached) + ",\"twist\":" + twist +
-            ",\"autoLv\":" + autoLv + ",\"autoX\":" + autoX + ",\"autoY\":" + autoY +
+            ",\"autoLv\":" + autoLv + ",\"autoX\":" + autoX + ",\"autoY\":" + autoY + ",\"foeHp\":" + n(foeHp) +
             ",\"hint\":" + LadderPrompts.jsonString(hint) + "}"
     }
 }

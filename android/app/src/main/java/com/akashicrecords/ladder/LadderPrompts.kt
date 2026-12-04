@@ -2,6 +2,9 @@ package com.akashicrecords.ladder
 
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * What the Ladder asks the AI and how its answers are read, pure (no I/O): the desktop's
@@ -140,6 +143,64 @@ object LadderPrompts {
             "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and " +
             "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n" +
+            "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n" +
+            "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"}]}"
+    }
+
+    /** A story the player told for a run: where it happens and who, then its moments in order (English). */
+    data class RunStory(val setting: String, val steps: List<String>)
+
+    /** First question of a run's stages (as on the PC, StoryQuestion): is the description a story, maybe one per run? */
+    fun storyQuestion(subject: String): String =
+        "The player of a game described, in French, the 15 pictures they want for the floors of a run: \"" + clean(subject) + "\".\n" +
+            "Decide whether this is a STORY: an ordered series of moments or changes (for example first this, then that, finally this). " +
+            "It may hold several separate stories, one per run (a first one, a second one, a third one...).\n" +
+            "For each story give \"setting\": one English sentence with the place and the subject (who or what, their look), and \"steps\": " +
+            "its moments in the player's order, one short English sentence each, keeping every detail the player gave (clothes, expressions, actions), " +
+            "never adding moments of your own and never merging two of them.\n" +
+            "A description that is not a story (one subject that simply grows) gets an empty list.\n" +
+            "Answer with JSON only, no other text: {\"stories\":[{\"setting\":\"...\",\"steps\":[\"...\",\"...\"]}]}"
+
+    /** The story of run [run] (stories taken in turn); fewer than 2 steps or none gives empty steps. Null when unreadable. */
+    fun parseStory(answer: String, run: Int): RunStory? {
+        val root = json(answer) ?: return null
+        val list = root.opt("stories") as? org.json.JSONArray ?: return null
+        val stories = mutableListOf<RunStory>()
+        for (i in 0 until list.length()) {
+            val e = list.opt(i) as? JSONObject ?: continue
+            val steps = e.opt("steps") as? org.json.JSONArray ?: continue
+            val kept = (0 until steps.length()).mapNotNull { steps.opt(it) as? String }.map { short(clean(it), 300) }
+                .filter { it.isNotEmpty() }.take(LadderMath.STAGES)
+            if (kept.size >= 2) stories.add(RunStory(short(clean(text(e, "setting")), 300), kept))
+        }
+        return if (stories.isEmpty()) RunStory("", emptyList()) else stories[max(0, run) % stories.size]
+    }
+
+    /** Where floor [stage] stands in [story], steps spread evenly (as on the PC, StoryBeat). */
+    fun storyBeat(story: RunStory, stage: Int): String {
+        val n = story.steps.size
+        val p = (stage - 1).toDouble() * (n - 1) / (LadderMath.STAGES - 1)
+        val k = floor(p + 1e-9).toInt()
+        val f = p - k
+        fun step(i: Int) = "step " + (i + 1) + " (" + story.steps[i].trimEnd('.') + ")"
+        if (k >= n - 1 || f < 0.12) return "exactly " + step(min(k, n - 1))
+        if (f < 0.4) return "just after " + step(k) + ", the first signs of " + step(k + 1)
+        if (f < 0.65) return "halfway from " + step(k) + " to " + step(k + 1)
+        return "almost at " + step(k + 1) + ", but not fully yet"
+    }
+
+    /** The stages of a story run, from the code's floor plan (as on the PC, StoryStagesQuestion); read by [parseRunStages]. */
+    fun storyStagesQuestion(subject: String, story: RunStory): String {
+        val plan = (1..LadderMath.STAGES).joinToString("\n") { s -> "Floor " + s + ": " + storyBeat(story, s) + "." }
+        return "You design the 15 floors of one run of a game: one story told in 15 pictures, one per floor. The player described it (in French): \"" + clean(subject) + "\".\n" +
+            (if (story.setting.isNotEmpty()) "Setting and subject: " + story.setting + "\n" else "") +
+            "The story's steps, in order:\n" + story.steps.mapIndexed { i, s -> "" + (i + 1) + ". " + s }.joinToString("\n") + "\n" +
+            "The steps are spread out over the whole run. Follow this plan exactly, floor by floor: every picture goes a little further than the one before, " +
+            "never jumping ahead of its floor's place in the plan and never going back. Between two steps, show the gradual moments in between.\n" +
+            plan + "\n" +
+            "It is always the same subject (same person or thing, same look) in every picture, never a second main subject. Change the pose, action or moment at every floor.\n" +
+            "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
+            "of at most 40 words describing the subject at this moment (look, clothes, expression, pose, action) AND the place around it, with real background details.\n" +
             "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n" +
             "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"}]}"
     }

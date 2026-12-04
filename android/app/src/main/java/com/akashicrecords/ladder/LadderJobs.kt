@@ -47,7 +47,7 @@ import java.security.SecureRandom
  * syncs once, a job whose piece has arrived meanwhile is withdrawn, and a result that comes too late is dropped.
  * ```
  * record  name  = keyed("ladder\n" + id), label "ladder/" + id, bytes = UTF-8 of seal(UTF-8 JSON, aad = "ladder\n" + name)
- *         JSON  = {"id","game","game_at","what": "stages"|"tools"|"enemy"|"picture"|"zones"|"icon","round","stage",
+ *         JSON  = {"id","game","game_at","what": "story"|"stages"|"tools"|"enemy"|"picture"|"zones"|"icon","round","stage",
  *                  "tier","tool_id","tool","name","shot_id","from","hint","step","first","max_length","prompt",
  *                  "try","added_at","box_name","box_key"}
  * ```
@@ -209,7 +209,7 @@ object LadderJobs {
         val round = record.optInt("round")
         val stage = record.optInt("stage")
         return when (what) {
-            "stages" -> LadderStore.stages(context, game.Id, round).size >= LadderMath.STAGES
+            "story", "stages" -> LadderStore.stages(context, game.Id, round).size >= LadderMath.STAGES
             "tools" -> LadderStore.tools(context, game.Id).any { it.Tier == record.optInt("tier") }
             "picture", "enemy" -> LadderStore.shots(context, game.Id, round).any { it.Stage == stage }
             "zones" -> LadderStore.shots(context, game.Id, round).firstOrNull { it.Stage == stage && it.Id == record.optInt("shot_id") }?.Zones?.isNotEmpty() ?: true
@@ -220,7 +220,7 @@ object LadderJobs {
 
     // As the PC's LadderWorker says it.
     private fun describe(record: JSONObject): String = when (record.optString("what")) {
-        "stages" -> "Écriture des 15 étages de la run"
+        "story", "stages" -> "Écriture des 15 étages de la run"
         "tools" -> if (record.optInt("tier") == 0) "Écriture des premiers alliés" else "Écriture d'une nouvelle série d'alliés"
         "picture" -> "Image de l'étage ${record.optInt("stage")}"
         "enemy" -> "Ennemi « ${record.optString("name")} »"
@@ -241,7 +241,7 @@ object LadderJobs {
 
         val stages = LadderStore.stages(context, game.Id, round)
         if (stages.size < LadderMath.STAGES)
-            return record("stages").put("prompt", LadderPrompts.runStagesQuestion(game.Subject, run.twist)).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
+            return record("story").put("prompt", LadderPrompts.storyQuestion(game.Subject)).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
 
         val tools = LadderStore.tools(context, game.Id)
         val tiers = LadderStore.toolCount(tools) / LadderMath.TIER_SIZE
@@ -324,7 +324,7 @@ object LadderJobs {
         }
         var data = ByteArray(0)
         val request: JSONObject = when (what) {
-            "stages", "tools" -> {
+            "story", "stages", "tools" -> {
                 if (!offer.ask) { say("", update); return null }
                 JSONObject().put("kind", "ask").put("prompt", record.getString("prompt")).put("max_length", record.optInt("max_length", LadderPrompts.ANSWER_LENGTH))
             }
@@ -370,6 +370,18 @@ object LadderJobs {
         fun retry(): JSONObject = copy().put("try", 1).put("prompt", record.getString("prompt") + LadderPrompts.RETRY_SUFFIX)
         val round = record.optInt("round")
         when (record.optString("what")) {
+            "story" -> {
+                // The story's steps (as on the PC): the stages are then asked with them spread over the 15 floors.
+                val story = LadderPrompts.parseStory(head.optString("text"), round)
+                if (story == null) {
+                    if (first) return retry()
+                    fail("l'histoire reçue était illisible, nouvel essai dans une minute.")
+                    return null
+                }
+                val twist = RogueRun.fromJson(game.State)?.twist ?: 0
+                val question = if (story.steps.size >= 2) LadderPrompts.storyStagesQuestion(game.Subject, story) else LadderPrompts.runStagesQuestion(game.Subject, twist)
+                return copy().put("what", "stages").put("try", 0).put("prompt", question).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
+            }
             "stages" -> {
                 val run = RogueRun.fromJson(game.State)
                 val parsed = LadderPrompts.parseRunStages(head.optString("text"), run?.twist ?: 0, round)

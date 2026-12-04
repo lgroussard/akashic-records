@@ -48,7 +48,10 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
             run.passives.toIntArray(), min(run.life, run.maxLife), run.maxLife, RogueMath.click(run.clickLv), run.critMult,
             run.allyBase, run.skills, traits, keepStacks,
         )
+        val resume = run.foeHp
         nextEnemy()
+        // A fight left half-way (the window closed): the enemy keeps the health it had.
+        if (!farming && resume > 0 && resume < combat.enemyMax) combat.enemyHp = resume
         zoneStart = combat.zoneInterval(RogueMath.ZONE_EVERY)
     }
 
@@ -73,13 +76,13 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
     }
 
     /** A tap on the picture; [inZone] = inside the lit weak point. Returns (damage, was it a crit). */
-    fun click(inZone: Boolean, events: MutableList<FightEvent>): Pair<Double, Boolean> {
+    fun click(inZone: Boolean, events: MutableList<FightEvent>, auto: Boolean = false): Pair<Double, Boolean> {
         if (finished) return 0.0 to false
         val caughtNow = inZone && zoneOn
         if (caughtNow) zoneCaught = true
         val plain = combat.clickValue()
-        val pending = combat.pendingCrits > 0
-        val dealt = combat.click(caughtNow)
+        val pending = !auto && combat.pendingCrits > 0
+        val dealt = combat.click(caughtNow, auto)
         settle(events)
         return dealt to (caughtNow || pending || dealt > plain * 1.5)
     }
@@ -141,6 +144,7 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
     private fun settle(events: MutableList<FightEvent>) {
         if (farming) combat.life = max(combat.life, 1.0)
         run.life = combat.life.coerceIn(0.0, run.maxLife)
+        if (!farming) run.foeHp = if (combat.enemyDown || combat.life <= 0) 0.0 else combat.enemyHp
         if (!farming && combat.life <= 0) {
             finished = true
             run.died()

@@ -339,18 +339,23 @@ public sealed class RogueCombat
 
     // ---- events from the driver
 
-    /// <summary>A manual click on the enemy; `inCaughtZone` = inside a pink zone. Returns the damage dealt.</summary>
-    public double Click(bool inCaughtZone)
+    /// <summary>A manual click on the enemy; `inCaughtZone` = inside a pink zone. Returns the damage dealt. An auto-clicker
+    /// click (`auto`) leaves the stored one-shot bonuses (Frappe puissante, stored crits, next-hit bonus) to the player's
+    /// own next click.</summary>
+    public double Click(bool inCaughtZone, bool auto = false)
     {
         if (EnemyDown) return 0;
         var crit = inCaughtZone;
-        if (PendingCrits > 0) { crit = true; PendingCrits--; }
+        if (!auto && PendingCrits > 0) { crit = true; PendingCrits--; }
         var d = ClickValue();
         if (crit) d *= Crit();
         else if (RoguePassives.Has(TraitMask, RoguePassives.Blinde)) d *= RoguePassives.BlindeNonCrit;
-        d *= 1 + NextHitBonus;
-        NextHitBonus = 0;
-        if (PowerArmed) { d *= RogueMath.PowerStrikeTimes; PowerArmed = false; }
+        if (!auto)
+        {
+            d *= 1 + NextHitBonus;
+            NextHitBonus = 0;
+            if (PowerArmed) { d *= RogueMath.PowerStrikeTimes; PowerArmed = false; }
+        }
         var dealt = HitEnemy(d);
         if (RoguePassives.Has(TraitMask, RoguePassives.Epineux)) { NewChain(); TakeDamage(RoguePassives.EpineuxShare * EnemyHitBase, false); }
         NewChain();
