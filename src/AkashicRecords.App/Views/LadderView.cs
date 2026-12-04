@@ -408,6 +408,12 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         _shownKey = KeyOf(_screen);
         if (_screen != Screen.Setup)
         {
+            if (_screen is Screen.Fight or Screen.Farm)
+            {
+                var place = Action("Points faibles…", "SecondaryButtonStyle", StartPlacing);
+                place.ToolTip = "Met le combat en pause pour placer toi-même les points faibles de cette image (clic : ajouter, clic sur un point : enlever).";
+                _gameActions.Children.Add(place);
+            }
             if (_run is { Over: false })
                 _gameActions.Children.Add(Action("Abandonner la run", "SecondaryButtonStyle", AskAbandon));
             _gameActions.Children.Add(Action("Nouvelle partie", "SecondaryButtonStyle", AskNewGame));

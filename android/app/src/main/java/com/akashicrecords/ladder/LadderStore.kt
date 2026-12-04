@@ -100,6 +100,12 @@ object LadderStore {
         if (dao(context).setZones(shotId, zones) > 0) SlotSync.requestSoon(context)
     }
 
+    /** The weak points the player placed by hand, replacing the AI's (the PC's ReplaceZones). */
+    suspend fun replaceZones(context: Context, shotId: Int, zones: String) {
+        guard()
+        if (dao(context).replaceZones(shotId, zones) > 0) SlotSync.requestSoon(context)
+    }
+
     /** Deletes pictures (the gallery): their rows and their files, for good (the PC's DeleteShots). */
     suspend fun deleteShots(context: Context, shots: List<LadderShot>) {
         guard()

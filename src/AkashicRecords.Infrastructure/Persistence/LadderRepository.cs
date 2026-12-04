@@ -358,6 +358,18 @@ public sealed class LadderRepository
     }
 
     /// <summary>The picture's weak points (LadderPrompts.CleanZones), once.</summary>
+    /// <summary>The weak points the player placed by hand, replacing the AI's.</summary>
+    public void ReplaceZones(int shotId, string zones)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE LadderShot SET Zones = $z WHERE Id = $id;";
+        cmd.Parameters.AddWithValue("$z", zones);
+        cmd.Parameters.AddWithValue("$id", shotId);
+        cmd.ExecuteNonQuery();
+    }
+
     public void SetZones(int shotId, string zones)
     {
         Guard();

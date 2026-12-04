@@ -317,6 +317,22 @@ object LadderPrompts {
         } + "]"
     }
 
+    /** Side (0..1000) of a weak point the player places by tapping. */
+    const val ZONE_TAP_SIDE = 140.0
+
+    /** A tap inside a zone removes it, elsewhere adds one centred on it while fewer than [ZONES_MAX] (as on the PC, ToggleZone). */
+    fun toggleZone(zones: List<Box>, x: Double, y: Double): List<Box> {
+        val list = zones.toMutableList()
+        val hit = list.indexOfFirst { x >= it.x1 - 10 && x <= it.x2 + 10 && y >= it.y1 - 10 && y <= it.y2 + 10 }
+        if (hit >= 0) { list.removeAt(hit); return list }
+        if (list.size >= ZONES_MAX) return list
+        val h = ZONE_TAP_SIDE / 2
+        val cx = x.coerceIn(h, 1000 - h)
+        val cy = y.coerceIn(h, 1000 - h)
+        list.add(Box(cx - h, cy - h, cx + h, cy + h))
+        return list
+    }
+
     /** The zones of a LadderShot.Zones value (0..1000); empty when none or unreadable. */
     fun zones(json: String): List<Box> {
         val list = mutableListOf<Box>()
