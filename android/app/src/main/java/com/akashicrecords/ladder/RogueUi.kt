@@ -66,7 +66,7 @@ internal object RogueTexts {
     }
 
     fun skillEffect(s: Int): String = when (s) {
-        RogueMath.SKILL_POWER_STRIKE -> "Ton prochain coup ×${number(RogueMath.POWER_STRIKE_TIMES)}"
+        RogueMath.SKILL_POWER_STRIKE -> "Ton prochain coup ×${number(RogueMath.POWER_STRIKE_TIMES)} (ou le critique s'il est plus fort)"
         RogueMath.SKILL_SHIELD -> "Bloque les ${RogueMath.SHIELD_HITS} prochains coups"
         RogueMath.SKILL_SECOND_WIND -> "Rend ${percent(RogueMath.SECOND_WIND_HEAL)} de ta vie"
         else -> "Alliés ×${number(RogueMath.FRENZY_TIMES)} pendant ${number(RogueMath.FRENZY_LASTS)} s"

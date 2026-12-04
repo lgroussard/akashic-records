@@ -70,7 +70,7 @@ object RogueMath {
     const val MENACE_STEP = 1.008
     const val FARM_GOLD_STEP = 1.002
     const val FARM_GOLD_SHARE = 6.0
-    const val FARM_LOOT_DECAY = 0.9
+    const val FARM_LOOT_DECAY = 0.95
     /** Most seconds of farm counted while away. */
     const val OFFLINE_CAP = 24 * 3600.0
     const val GAUGE_GREEN = 1.0

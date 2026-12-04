@@ -70,7 +70,7 @@ public sealed partial class LadderView
 
     private static string SkillWhat(int s) => s switch
     {
-        RogueMath.SkillPowerStrike => $"Ton prochain clic frappe ×{N(RogueMath.PowerStrikeTimes, "0")}.",
+        RogueMath.SkillPowerStrike => $"Ton prochain clic frappe ×{N(RogueMath.PowerStrikeTimes, "0")} (dans la zone rose : ×{N(RogueMath.PowerStrikeTimes, "0")} ou le critique, le plus fort des deux).",
         RogueMath.SkillShield => $"Bloque les {RogueMath.ShieldHits} prochains coups reçus.",
         RogueMath.SkillSecondWind => $"Te rend {N(RogueMath.SecondWindHeal * 100, "0")} % de ta vie max.",
         _ => $"Tes alliés frappent ×{N(RogueMath.FrenzyTimes, "0")} pendant {N(RogueMath.FrenzyLasts, "0")} s.",

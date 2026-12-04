@@ -353,16 +353,23 @@ public sealed class RogueCombat
         var crit = inCaughtZone;
         if (!auto && PendingCrits > 0) { crit = true; PendingCrits--; }
         var d = ClickValue();
-        if (crit) d *= Crit();
-        else if (RoguePassives.Has(TraitMask, RoguePassives.Blinde)) d *= RoguePassives.BlindeNonCrit;
+        // Frappe puissante does not stack with a crit: the higher of the two counts.
+        var power = !auto && PowerArmed;
+        if (crit) d *= power ? Math.Max(Crit(), RogueMath.PowerStrikeTimes) : Crit();
+        else
+        {
+            if (RoguePassives.Has(TraitMask, RoguePassives.Blinde)) d *= RoguePassives.BlindeNonCrit;
+            if (power) d *= RogueMath.PowerStrikeTimes;
+        }
         if (!auto)
         {
             d *= 1 + NextHitBonus;
             NextHitBonus = 0;
-            if (PowerArmed) { d *= RogueMath.PowerStrikeTimes; PowerArmed = false; }
+            PowerArmed = false;
         }
         var dealt = HitEnemy(d);
-        if (RoguePassives.Has(TraitMask, RoguePassives.Epineux)) { NewChain(); TakeDamage(RoguePassives.EpineuxShare * EnemyHitBase, false); }
+        // Épineux: only the player's own clicks hurt (never the auto-clicker's).
+        if (!auto && RoguePassives.Has(TraitMask, RoguePassives.Epineux)) { NewChain(); TakeDamage(RoguePassives.EpineuxShare * EnemyHitBase, false); }
         NewChain();
         Fire(RoguePassives.TManualHit, dealt);
         if (crit) { NewChain(); Fire(RoguePassives.TCrit, dealt); }
