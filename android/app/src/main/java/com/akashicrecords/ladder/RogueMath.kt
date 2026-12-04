@@ -158,6 +158,21 @@ object RogueMath {
     fun allyCost(index: Int, owned: Int): Double = ALLY_COST0 * pow(ALLY_STEP, index) * pow(ALLY_COST_GROWTH, owned)
     fun allyRate(index: Int): Double = ALLY_RATE0 * pow(ALLY_STEP, index)
 
+    /** Copies of one ally at which that ally hits twice as hard (as on the PC, AllyMilestones). */
+    val ALLY_MILESTONES = intArrayOf(10, 25, 50, 100)
+
+    fun allyMilestoneMult(owned: Int): Double { var m = 1.0; for (at in ALLY_MILESTONES) if (owned >= at) m *= 2.0; return m }
+
+    fun nextAllyMilestone(owned: Int): Int { for (at in ALLY_MILESTONES) if (owned < at) return at; return 0 }
+
+    // ---- the auto-clicker (as on the PC): bought in the shop, placed on the picture; each level clicks faster.
+    const val AUTO_COST0 = 150.0
+    const val AUTO_COST_STEP = 1.9
+    const val AUTO_RATE_MAX = 10.0
+
+    fun autoRate(level: Int): Double = if (level <= 0) 0.0 else kotlin.math.min(AUTO_RATE_MAX, 0.5 + 0.5 * level)
+    fun autoCost(level: Int): Double = AUTO_COST0 * pow(AUTO_COST_STEP, level)
+
     // ---------------------------------------------------------------- upgrades
 
     fun click(level: Int): Double = CLICK_BASE * pow(CLICK_STEP, level)

@@ -79,10 +79,15 @@ object LadderStore {
     suspend fun saveRun(context: Context, gameId: Int, run: RogueRun) = saveRunJson(context, gameId, run.toJson())
 
     /** Writes a run's JSON ([RogueRun.toJson], taken by the caller) as the game's state. */
-    suspend fun saveRunJson(context: Context, gameId: Int, json: String) {
+    /** Writes the run, unless the stored one is further (the PC played on; the screen takes it on its next read). */
+    suspend fun saveRunJson(context: Context, gameId: Int, json: String): Boolean {
         guard()
+        val mine = RogueRun.fromJson(json)
+        val there = RogueRun.fromJson(game(context, gameId)?.State)
+        if (mine != null && there != null && RogueRun.isAhead(there, mine)) return false
         dao(context).saveState(gameId, json, nowIso())
         SlotSync.requestSoon(context)
+        return true
     }
 
     /** Writes the 15 stages of run [round] (positions 1..n, with their enemies) unless the run has them. */

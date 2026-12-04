@@ -113,6 +113,7 @@ public sealed partial class LadderView
 
     private void ClearLive()
     {
+        _movingAuto = false;
         _placing = null;
         _placingShot = null;
         _stageView = null;
@@ -555,13 +556,25 @@ public sealed partial class LadderView
                 });
                 continue;
             }
-            pill.ToolTip = "Recruter un de plus";
+            pill.ToolTip = $"Recruter un de plus. À {string.Join(", ", RogueMath.AllyMilestones)} exemplaires, cet allié frappe deux fois plus fort (à chaque fois).";
             _sideRefresh.Add(() =>
             {
-                sub.Text = $"{run.Owned[index]} · {F(RogueMath.AllyRate(index))} dégât{(RogueMath.AllyRate(index) >= 2 ? "s" : "")}/s chacun";
+                var owned = run.Owned[index];
+                var each = RogueMath.AllyRate(index) * RogueMath.AllyMilestoneMult(owned);
+                var next = RogueMath.NextAllyMilestone(owned);
+                sub.Text = $"{owned} · {F(each)} dégât{(each >= 2 ? "s" : "")}/s chacun" + (next > 0 ? $" · ×2 à {next}" : "");
                 PaintPill(pill, label, F(run.Cost(index)), run.CanBuy(index));
             });
         }
+        var share = Text("", 12.5, "TextMutedBrush");
+        share.Margin = new Thickness(0, 8, 0, 0);
+        share.TextWrapping = TextWrapping.Wrap;
+        list.Children.Add(share);
+        _sideRefresh.Add(() =>
+        {
+            var dps = _fight?.Combat.AllyDamagePerSecond(false) ?? run.AllyBase;
+            share.Text = $"Tes alliés : {F(dps)} dégâts/s, et +{F(RogueMath.ClickShare * run.AllyBase)} à chacun de tes clics (et de l'auto-clic).";
+        });
         if (LadderRepository.ToolCount(_tools) < Math.Min(RogueMath.AllyCount, open))
             list.Children.Add(Text("D'autres alliés sont en cours d'écriture…", 12.5, "TextMutedBrush"));
 
@@ -599,6 +612,10 @@ public sealed partial class LadderView
         }
         Row(RogueRun.BuyClick, "Clic", () => $"Niveau {run.ClickLv} : {F(RogueMath.Click(run.ClickLv))} → {F(RogueMath.Click(run.ClickLv + 1))} par clic, plus une part des alliés",
             "Chaque clic frappe plus fort.");
+        Row(RogueRun.BuyAuto, "Auto-clic", () => run.AutoLv == 0
+                ? "Clique tout seul, 1 fois par seconde, là où tu le places sur l'image"
+                : $"Niveau {run.AutoLv} : {N(RogueMath.AutoRate(run.AutoLv), "0.#")} → {N(RogueMath.AutoRate(run.AutoLv + 1), "0.#")} clics/s · « Placer l'auto-clic » en haut",
+            "Un clic automatique comme les tiens : posé dans la zone rose quand elle s'allume, il fait un coup critique.");
         Row(RogueRun.BuyCrit, "Points faibles", () => $"Un clic dans la zone rose : ×{N(run.CritMult, "0.#")} → ×{N(RogueMath.CritMultiplier(run.CritLv + 1), "0.#")}",
             "Les clics dans les zones roses frappent plus fort.");
         Row(RogueRun.BuyLife, "Vie max", () => $"{F(run.MaxLife)} → {F(RogueMath.MaxLife(run.LifeLv + 1))} (ta vie garde sa part)",
@@ -659,6 +676,7 @@ public sealed partial class LadderView
         _fight?.Refresh();
         Save();
         RefreshSide();
+        if (option == RogueRun.BuyAuto && _run.AutoLv == 1) { _shownKey = ""; Sync(); } // the « Placer l'auto-clic » button appears
     }
 
     private void UseSkill(int skill)
@@ -672,6 +690,16 @@ public sealed partial class LadderView
     private void ClickAt(Point at)
     {
         if (_placing is not null) { _placing = LadderPrompts.ToggleZone(_placing, at.X, at.Y); _stageView?.ShowZones(_placing); PlacingInfo(); return; }
+        if (_movingAuto && _run is not null)
+        {
+            _run.AutoX = (int)Math.Clamp(Math.Round(at.X), 0, 1000);
+            _run.AutoY = (int)Math.Clamp(Math.Round(at.Y), 0, 1000);
+            _movingAuto = false;
+            Save();
+            _shownKey = "";
+            Sync();
+            return;
+        }
         if (_fight is null || _fight.Finished || _stageView is null) return;
         var inZone = _zone is { } z && at.X >= z.X1 - 25 && at.X <= z.X2 + 25 && at.Y >= z.Y1 - 25 && at.Y <= z.Y2 + 25;
         _events.Clear();
@@ -691,10 +719,11 @@ public sealed partial class LadderView
 
     private void Step(double dt)
     {
-        if (_fight is null || _fight.Finished || _placing is not null) return;
+        if (_fight is null || _fight.Finished || _placing is not null || _movingAuto) return;
         _events.Clear();
         _fight.Tick(dt, _events);
         Handle(_events);
+        AutoClicks(dt);
     }
 
     private void Handle(List<FightEvent> events)
@@ -740,6 +769,40 @@ public sealed partial class LadderView
         _zone = null;
         SaveAndKick();
         Sync();
+    }
+
+    // ------------------------------------------------------------------ the auto-clicker
+
+    private bool _movingAuto;
+
+    /// <summary>The auto-clicker's clicks due: ordinary clicks at its place, a crit when it sits in the lit weak point.</summary>
+    private void AutoClicks(double dt)
+    {
+        if (_run is null || _fight is null || _stageView is null) return;
+        var n = _fight.AutoDue(dt);
+        for (var i = 0; i < n && !_fight.Finished; i++)
+        {
+            double x = _run.AutoX, y = _run.AutoY;
+            var inZone = _zone is { } z && x >= z.X1 - 25 && x <= z.X2 + 25 && y >= z.Y1 - 25 && y <= z.Y2 + 25;
+            _events.Clear();
+            var (damage, crit) = _fight.Click(inZone, _events);
+            if (damage > 0)
+            {
+                var p = _stageView.ToHost(new Point(x, y));
+                Float(crit ? $"−{F(damage)} !" : $"−{F(damage)}", crit ? 22 : 14, crit ? PinkInk : PaleInk, p.X + 14, p.Y - 26);
+            }
+            Handle(_events);
+        }
+    }
+
+    /// <summary>The next click on the picture places the auto-clicker (the fight waits meanwhile).</summary>
+    private void StartMovingAuto()
+    {
+        if (_run is not { AutoLv: > 0 } || _placing is not null) return;
+        _movingAuto = true;
+        if (_infoLine is not null) _infoLine.Text = "Combat en pause · clique sur l'image là où l'auto-clic doit frapper.";
+        _gameActions.Children.Clear();
+        _gameActions.Children.Add(Action("Annuler", "SecondaryButtonStyle", () => { _movingAuto = false; _shownKey = ""; Sync(); }));
     }
 
     // ------------------------------------------------------------------ placing weak points by hand
@@ -849,6 +912,8 @@ public sealed partial class LadderView
             f.Element.Opacity = Math.Clamp(2.0 - 2.0 * f.Age / f.Life, 0, 1);
             if (f.Age >= f.Life) { _stageView.Overlay.Children.Remove(f.Element); _floats.RemoveAt(i); }
         }
+
+        _stageView.ShowAuto(run.AutoLv > 0 && _placing is null ? new Point(run.AutoX, run.AutoY) : null);
 
         // The lit weak point (while the player places them, all of them are shown instead).
         if (_placing is not null) { }
@@ -1095,6 +1160,33 @@ public sealed partial class LadderView
         public Point ToHost(Point at) => new(at.X / 1000 * Size.Width, at.Y / 1000 * Size.Height);
 
         private readonly List<Ellipse> _placed = new();
+        private Border? _auto;
+
+        /// <summary>The auto-clicker's mark at `at` (0..1000), or none.</summary>
+        public void ShowAuto(Point? at)
+        {
+            if (at is not { } a)
+            {
+                if (_auto is not null) _auto.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (_auto is null)
+            {
+                _auto = new Border
+                {
+                    Width = 30, Height = 30, CornerRadius = new CornerRadius(15), BorderThickness = new Thickness(3), BorderBrush = Brushes.White,
+                    Background = new SolidColorBrush(Color.FromArgb(0x99, 0x2B, 0x26, 0x22)), IsHitTestVisible = false,
+                    Child = new TextBlock { Text = "A", Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                    Effect = new DropShadowEffect { BlurRadius = 8, ShadowDepth = 0, Opacity = 0.8 },
+                    ToolTip = "L'auto-clic",
+                };
+                Overlay.Children.Add(_auto);
+            }
+            var p = ToHost(a);
+            Canvas.SetLeft(_auto, p.X - 15);
+            Canvas.SetTop(_auto, p.Y - 15);
+            _auto.Visibility = Visibility.Visible;
+        }
 
         /// <summary>Every weak point at once (while the player places them), or none.</summary>
         public void ShowZones(IReadOnlyList<(double X1, double Y1, double X2, double Y2)>? zones)

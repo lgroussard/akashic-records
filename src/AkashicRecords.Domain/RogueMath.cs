@@ -161,6 +161,34 @@ public static class RogueMath
     public static double AllyCost(int index, int owned) => AllyCost0 * Math.Pow(AllyStep, index) * Math.Pow(AllyCostGrowth, owned);
     public static double AllyRate(int index) => AllyRate0 * Math.Pow(AllyStep, index);
 
+    /// <summary>Copies of one ally at which that ally hits twice as hard (each one doubles again).</summary>
+    public static readonly int[] AllyMilestones = [10, 25, 50, 100];
+
+    /// <summary>×2 per milestone reached by `owned` copies of an ally.</summary>
+    public static double AllyMilestoneMult(int owned)
+    {
+        var m = 1.0;
+        foreach (var at in AllyMilestones) if (owned >= at) m *= 2;
+        return m;
+    }
+
+    /// <summary>The next milestone of `owned` copies (0 when all are reached).</summary>
+    public static int NextAllyMilestone(int owned)
+    {
+        foreach (var at in AllyMilestones) if (owned < at) return at;
+        return 0;
+    }
+
+    // ---- the auto-clicker: bought in the shop, placed on the picture; each level clicks faster. Its clicks are
+    //      ordinary clicks (allies' share, passives, the pink zone's crit when it sits in the lit weak point).
+    public const double AutoCost0 = 150.0;
+    public const double AutoCostStep = 1.9;
+    public const double AutoRateMax = 10.0;
+
+    /// <summary>Clicks a second at `level` (0 = not bought): 1, 1.5, 2… up to AutoRateMax.</summary>
+    public static double AutoRate(int level) => level <= 0 ? 0 : Math.Min(AutoRateMax, 0.5 + 0.5 * level);
+    public static double AutoCost(int level) => AutoCost0 * Math.Pow(AutoCostStep, level);
+
     // ---------------------------------------------------------------- upgrades
 
     public static double Click(int level) => ClickBase * Math.Pow(ClickStep, level);

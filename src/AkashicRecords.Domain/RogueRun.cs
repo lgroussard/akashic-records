@@ -59,8 +59,12 @@ public sealed class RogueRun
     public double MaxLife => RogueMath.MaxLife(LifeLv);
     public double AllyBase
     {
-        get { var s = 0.0; for (var i = 0; i < Owned.Length; i++) s += Owned[i] * RogueMath.AllyRate(i); return s; }
+        get { var s = 0.0; for (var i = 0; i < Owned.Length; i++) s += Owned[i] * RogueMath.AllyRate(i) * RogueMath.AllyMilestoneMult(Owned[i]); return s; }
     }
+    /// <summary>The auto-clicker's level (0 = not bought) and where it sits on the picture (0..1000).</summary>
+    public int AutoLv { get; set; }
+    public int AutoX { get; set; } = 500;
+    public int AutoY { get; set; } = 500;
     public double Menace => RogueMath.Menace(FarmKills);
     public double GoldMult => RogueMath.FarmGold(FarmKills);
     public double CritMult => RogueMath.CritMultiplier(CritLv);
@@ -83,6 +87,18 @@ public sealed class RogueRun
     public double GaugeRatio => RogueMath.GaugeRatio(Floor, FarmKills, StayKills, Life, MaxLife, Earned, Palier);
     public int GaugeLevel => RogueMath.Gauge(GaugeRatio);
     public bool Over => Phase is Dead or Won;
+
+    /// <summary>How far the run is: floor, room, phase (fight → pick → reward → farm → over), enemies already down. It
+    /// only ever grows within a run.</summary>
+    public int Progress => Floor * 1000 + Room * 100 + (Phase switch { Fight => 0, Pick => 1, Reward => 2, Farm => 3, _ => 4 }) * 10
+                           + (Phase == Fight ? 9 - Math.Clamp(Left, 0, 9) : 0);
+
+    /// <summary>
+    /// `a` is further than `b`: a later run, or the same run further on. The other device may have played on: a device
+    /// never writes its run over one that is further (it takes that one instead), so an older copy kept in memory or
+    /// opened late cannot undo the progress made elsewhere.
+    /// </summary>
+    public static bool IsAhead(RogueRun a, RogueRun b) => a.RunIndex != b.RunIndex ? a.RunIndex > b.RunIndex : a.Progress > b.Progress;
 
     // ---------------------------------------------------------------- random numbers (same on the phone)
 
@@ -262,11 +278,12 @@ public sealed class RogueRun
 
     // ---------------------------------------------------------------- the shop
 
-    public const int BuyClick = 100, BuyCrit = 101, BuyLife = 102;
+    public const int BuyClick = 100, BuyCrit = 101, BuyLife = 102, BuyAuto = 103;
 
-    /// <summary>Price of `option`: an ally index (0..AllyCount-1), BuyClick, BuyCrit or BuyLife; ∞ when not for sale.</summary>
+    /// <summary>Price of `option`: an ally index (0..AllyCount-1), BuyClick, BuyCrit, BuyLife or BuyAuto; ∞ when not for sale.</summary>
     public double Cost(int option) => option switch
     {
+        BuyAuto => RogueMath.AutoRate(AutoLv + 1) > RogueMath.AutoRate(AutoLv) ? RogueMath.AutoCost(AutoLv) : double.PositiveInfinity,
         BuyClick => RogueMath.ClickCost(ClickLv),
         BuyCrit => RogueMath.CritCost(CritLv),
         BuyLife => RogueMath.LifeCost(LifeLv),
@@ -285,6 +302,7 @@ public sealed class RogueRun
         {
             case BuyClick: ClickLv++; break;
             case BuyCrit: CritLv++; break;
+            case BuyAuto: AutoLv++; break;
             case BuyLife: { var old = MaxLife; LifeLv++; Life = RogueMath.LifeAfterMaxChange(Life, old, MaxLife); break; }
             default: Owned[option]++; break;
         }
@@ -306,6 +324,7 @@ public sealed class RogueRun
                ",\"farmKills\":" + I(FarmKills) + ",\"stayKills\":" + I(StayKills) + ",\"rerolls\":" + I(Rerolls) +
                ",\"owned\":" + A(Owned) + ",\"skills\":" + A(Skills) + ",\"passives\":" + A(Passives) +
                ",\"traits\":" + A(Traits) + ",\"bossTraits\":" + A(BossTraits) + ",\"offer\":" + A(Offer) + ",\"reached\":" + A(Reached) + ",\"twist\":" + I(Twist) +
+               ",\"autoLv\":" + I(AutoLv) + ",\"autoX\":" + I(AutoX) + ",\"autoY\":" + I(AutoY) +
                ",\"hint\":" + System.Text.Json.JsonSerializer.Serialize(Hint) + "}";
     }
 
@@ -347,6 +366,9 @@ public sealed class RogueRun
                 Traits = A("traits", RogueMath.Floors + 2), BossTraits = A("bossTraits", RogueMath.Floors + 2),
                 Offer = A("offer", 0), Reached = A("reached", 0).ToList(),
                 Twist = Math.Min(I("twist"), LadderPrompts.Twists.Length - 1),
+                AutoLv = I("autoLv"),
+                AutoX = r.TryGetProperty("autoX", out _) ? Math.Clamp(I("autoX"), 0, 1000) : 500,
+                AutoY = r.TryGetProperty("autoY", out _) ? Math.Clamp(I("autoY"), 0, 1000) : 500,
                 Hint = r.TryGetProperty("hint", out var h) && h.ValueKind == System.Text.Json.JsonValueKind.String ? h.GetString() ?? "" : "",
             };
             if (run.Phase == Fight && run.Left <= 0) run.Left = run.FightCount;

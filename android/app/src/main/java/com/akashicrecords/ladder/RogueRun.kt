@@ -27,6 +27,7 @@ class RogueRun {
         const val BUY_CLICK = 100
         const val BUY_CRIT = 101
         const val BUY_LIFE = 102
+        const val BUY_AUTO = 103
 
         private const val GOLDEN = -0x61c8864680b583ebL // 0x9E3779B97F4A7C15
         private const val MIX1 = -0x40a7b892e31b1a47L // 0xBF58476D1CE4E5B9
@@ -49,6 +50,10 @@ class RogueRun {
             r.startFight(0)
             return r
         }
+
+        /** [a] is further than [b]: a later run, or the same run further on (as on the PC, IsAhead). A device never
+         *  writes its run over one that is further: it takes that one instead. */
+        fun isAhead(a: RogueRun, b: RogueRun): Boolean = if (a.runIndex != b.runIndex) a.runIndex > b.runIndex else a.progress > b.progress
 
         /** True when [json] is a run (v 2), not an older game's state. */
         fun isRun(json: String?): Boolean = json != null && json.contains("\"v\":2")
@@ -80,6 +85,9 @@ class RogueRun {
                 run.traits = a("traits", RogueMath.FLOORS + 2); run.bossTraits = a("bossTraits", RogueMath.FLOORS + 2)
                 run.offer = a("offer", 0); run.reached = a("reached", 0).toMutableList()
                 run.twist = min(i("twist"), LadderPrompts.TWISTS.size - 1)
+                run.autoLv = i("autoLv")
+                run.autoX = if (r.has("autoX")) i("autoX").coerceIn(0, 1000) else 500
+                run.autoY = if (r.has("autoY")) i("autoY").coerceIn(0, 1000) else 500
                 run.hint = r.opt("hint") as? String ?: ""
                 if (run.phase == FIGHT && run.left <= 0) run.left = run.fightCount
                 run
@@ -137,10 +145,18 @@ class RogueRun {
     /** This run's twist: an index in [LadderPrompts.TWISTS], rolled when the run starts. */
     var twist = 0
 
+    /** How far the run is (as on the PC, Progress): floor, room, phase, enemies already down. */
+    val progress: Int get() = floor * 1000 + room * 100 + (when (phase) { FIGHT -> 0; PICK -> 1; REWARD -> 2; FARM -> 3; else -> 4 }) * 10 +
+        (if (phase == FIGHT) 9 - left.coerceIn(0, 9) else 0)
+    /** The auto-clicker's level (0 = not bought) and where it sits on the picture (0..1000). */
+    var autoLv = 0
+    var autoX = 500
+    var autoY = 500
+
     // ---------------------------------------------------------------- derived
 
     val maxLife: Double get() = RogueMath.maxLife(lifeLv)
-    val allyBase: Double get() { var s = 0.0; for (i in owned.indices) s += owned[i] * RogueMath.allyRate(i); return s }
+    val allyBase: Double get() { var s = 0.0; for (i in owned.indices) s += owned[i] * RogueMath.allyRate(i) * RogueMath.allyMilestoneMult(owned[i]); return s }
     val menace: Double get() = RogueMath.menace(farmKills)
     val goldMult: Double get() = RogueMath.farmGold(farmKills)
     val critMult: Double get() = RogueMath.critMultiplier(critLv)
@@ -306,6 +322,7 @@ class RogueRun {
 
     /** Price of [option]: an ally index (0..AllyCount-1), BUY_CLICK, BUY_CRIT or BUY_LIFE; ∞ when not for sale. */
     fun cost(option: Int): Double = when {
+        option == BUY_AUTO -> if (RogueMath.autoRate(autoLv + 1) > RogueMath.autoRate(autoLv)) RogueMath.autoCost(autoLv) else Double.POSITIVE_INFINITY
         option == BUY_CLICK -> RogueMath.clickCost(clickLv)
         option == BUY_CRIT -> RogueMath.critCost(critLv)
         option == BUY_LIFE -> RogueMath.lifeCost(lifeLv)
@@ -322,6 +339,7 @@ class RogueRun {
         when (option) {
             BUY_CLICK -> clickLv++
             BUY_CRIT -> critLv++
+            BUY_AUTO -> autoLv++
             BUY_LIFE -> { val old = maxLife; lifeLv++; life = RogueMath.lifeAfterMaxChange(life, old, maxLife) }
             else -> owned[option]++
         }
@@ -342,6 +360,7 @@ class RogueRun {
             ",\"owned\":" + a(owned.asIterable()) + ",\"skills\":" + a(skills.asIterable()) + ",\"passives\":" + a(passives) +
             ",\"traits\":" + a(traits.asIterable()) + ",\"bossTraits\":" + a(bossTraits.asIterable()) + ",\"offer\":" + a(offer.asIterable()) +
             ",\"reached\":" + a(reached) + ",\"twist\":" + twist +
+            ",\"autoLv\":" + autoLv + ",\"autoX\":" + autoX + ",\"autoY\":" + autoY +
             ",\"hint\":" + LadderPrompts.jsonString(hint) + "}"
     }
 }
