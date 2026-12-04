@@ -104,8 +104,8 @@ public sealed class BlindCompute
             {
                 var (json, picture) = ComputeBox.Unpack(plain);
                 var kind = (string?)json["kind"] ?? "";
-                if (kind is "edit" or "restore" or "generate" or "ask" && !edits) continue; // waits for ComfyUI (or another computer)
-                if (kind is "generate" or "ask" && StyleTrainer.Busy) continue; // the graphics card trains a style: later
+                if (kind is "edit" or "restore" or "generate" or "ask" or "see" && !edits) continue; // waits for ComfyUI (or another computer)
+                if (kind is "generate" or "ask" or "see" && StyleTrainer.Busy) continue; // the graphics card trains a style: later
                 byte[] result;
                 try
                 {
@@ -176,6 +176,14 @@ public sealed class BlindCompute
                 var question = (string?)json["prompt"];
                 if (string.IsNullOrWhiteSpace(question)) throw new InvalidOperationException("Question vide.");
                 var text = await ComfyUi.Instance.AskAsync(question, Math.Clamp((int?)json["max_length"] ?? 1500, 16, 4096));
+                return (new JsonObject { ["error"] = null, ["text"] = text }, Array.Empty<byte>());
+            }
+            if (kind == "see")
+            {
+                // A text answer about the picture (the roguelike of a keyed data root asks for its weak points this way).
+                var question = (string?)json["prompt"];
+                if (string.IsNullOrWhiteSpace(question)) throw new InvalidOperationException("Question vide.");
+                var text = await ComfyUi.Instance.SeeAsync(picture, question, Math.Clamp((int?)json["max_length"] ?? 400, 16, 4096));
                 return (new JsonObject { ["error"] = null, ["text"] = text }, Array.Empty<byte>());
             }
             if (kind == "upscale")

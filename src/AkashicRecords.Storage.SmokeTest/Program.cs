@@ -182,6 +182,75 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
     Check(Throws<CryptographicException>(() => SlotFile.ReadAllBytes(path, RandomNumberGenerator.GetBytes(32))), "slot file: another key is refused");
 }
 
+// ---- Roguelike: the run engine (RogueRun + RogueFight, pure; the phone's .kt ports must behave the same) ----
+{
+    var t0 = new DateTime(2026, 12, 4, 10, 0, 0, DateTimeKind.Utc);
+    var fresh = RogueRun.New(0, 0, 42, new List<int>(), t0);
+    Check(fresh.Phase == RogueRun.Fight && fresh.Room == 0 && fresh.Left == fresh.FightCount && fresh.Gold == RogueMath.StartGold
+          && fresh.Skills[RogueMath.SkillPowerStrike] == 1, "rogue: a run starts in floor 1's first room with the start gold and the first skill");
+    var again = RogueRun.FromJson(fresh.ToJson())!;
+    Check(again.ToJson() == fresh.ToJson() && again.Next01() == RogueRun.FromJson(fresh.ToJson())!.Next01(),
+        "rogue: a run reads back exactly from its JSON, random numbers included");
+    Check(RogueRun.FromJson(LadderState.New(t0).ToJson()) is null, "rogue: an older game's state is not taken for a run");
+
+    // A scripted player (4 clicks a second, half the pink zones, buys what it can, first choice, farms while green)
+    // plays whole runs through RogueFight as the screens will.
+    var farmDeaths = 0;
+    (bool Won, int Floor, int FarmKills) Play(ulong seed)
+    {
+        var run = RogueRun.New(0, 0, seed, new List<int>(), t0);
+        var combat = new RogueCombat();
+        var events = new List<FightEvent>();
+        var rng = new Random((int)seed);
+        for (var guard = 0; guard < 400 && !run.Over; guard++)
+        {
+            if (run.Phase == RogueRun.Pick) { run.PickPassive(run.Offer[0]); continue; }
+            if (run.Phase == RogueRun.Reward) { run.PickSkill(run.Offer[0]); continue; }
+            if (run.Phase == RogueRun.Farm && run.GaugeLevel != 0) { run.LeaveFarm(); continue; }
+            var fight = new RogueFight(run, combat, keepStacks: run.Room > 0);
+            if (run.IsBoss) run.BossSeen();
+            var farmKillsBefore = run.FarmKills;
+            for (var t = 0.0; t < 3600 && !fight.Finished; t += 0.25)
+            {
+                events.Clear();
+                fight.Tick(0.25, events);
+                if (run.Phase == RogueRun.Farm && (run.FarmKills > farmKillsBefore + 50 || run.GaugeLevel != 0)) break;
+                fight.Click(fight.ZoneOn && rng.NextDouble() < 0.5, events);
+                foreach (var s in new[] { RogueMath.SkillPowerStrike, RogueMath.SkillFrenzy, RogueMath.SkillShield }) fight.UseSkill(s, events);
+                if (run.Life < run.MaxLife * 0.9) fight.UseSkill(RogueMath.SkillSecondWind, events);
+                var bought = false;
+                foreach (var o in new[] { RogueRun.BuyLife, RogueRun.BuyClick }.Concat(Enumerable.Range(0, RogueMath.AlliesOpen(run.Floor)).Reverse()))
+                    while (run.Buy(o)) bought = true;
+                if (bought) fight.Refresh();
+                if (events.Any(e => e.Kind == FightEvent.Died) && run.Phase == RogueRun.Farm) farmDeaths++;
+            }
+            if (run.Phase == RogueRun.Farm) run.LeaveFarm();
+        }
+        return (run.Phase == RogueRun.Won, run.Floor, run.FarmKills);
+    }
+    var games = Enumerable.Range(1, 12).Select(s => Play((ulong)s)).ToList();
+    Check(farmDeaths == 0, "rogue: nobody dies on a farm");
+    Check(games.Count(g => g.Floor >= 4) >= 6,
+        $"rogue: a scripted active player gets past the first floors (floors reached: {string.Join(" ", games.Select(g => g.Won ? "W" : g.Floor.ToString()))})");
+
+    // The farm while away: allies alone, never hurt, healing and Menace per kill; nothing else moves while away.
+    var farm = RogueRun.New(0, 0, 7, new List<int>(), t0);
+    farm.Owned[0] = 40; farm.Phase = RogueRun.Farm; farm.Life = farm.MaxLife / 2;
+    var kills = farm.CatchUp(t0.AddHours(2));
+    Check(kills > 0 && farm.FarmKills == kills && farm.Life > farm.MaxLife / 2 && farm.AsOf == t0.AddHours(2),
+        $"rogue: away on a farm, the allies kill ({kills} in 2 h), heal and raise the Menace (x{farm.Menace:0.00})");
+    var paused = RogueRun.New(0, 0, 7, new List<int>(), t0);
+    var before = paused.ToJson();
+    paused.CatchUp(t0.AddHours(5));
+    Check(paused.Left == paused.FightCount && paused.Life == paused.MaxLife && paused.Gold == RogueMath.StartGold,
+        "rogue: a fight waits while nobody plays (only the farm runs away)");
+    var next = RogueRun.New(2, 3, 9, new List<int> { 4, 15, 2 }, t0);
+    next.Phase = RogueRun.Won;
+    var after = next.Next(t0);
+    Check(after.Palier == 3 && after.RunIndex == 4 && after.Reached.Take(3).SequenceEqual(new[] { 4, 15, 2 }) && after.Floor == 1,
+        "rogue: after a win the next run is one palier up, and the gallery's record is kept");
+}
+
 // ---- Ladder: the game's arithmetic (LadderMath, pure; the phone's LadderMath.kt must give the same numbers) ----
 {
     Check(LadderMath.Cost(0, 0) == 15 && LadderMath.Cost(1, 0) == 150 && Math.Abs(LadderMath.Cost(0, 1) - 17.25) < 1e-9

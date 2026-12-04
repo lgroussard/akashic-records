@@ -28,6 +28,10 @@ public sealed class LadderStage
     public int Position { get; set; }
     public string Name { get; set; } = "";
     public string Picture { get; set; } = "";
+    /// <summary>The run (LadderShot.Round) these stages belong to; 0 for older games.</summary>
+    public int Round { get; set; }
+    /// <summary>Roguelike: the floor's two enemies, JSON [{"name","look"}x2] (see LadderPrompts.Enemies); "" for older games.</summary>
+    public string Enemies { get; set; } = "";
 }
 
 /// <summary>A tool of a game: tier (0, 1, …), position in its tier (0..TierSize-1), name, the icon's description and
@@ -52,6 +56,8 @@ public sealed class LadderShot
     public int Round { get; set; }
     public int Stage { get; set; }
     public string ImagePath { get; set; } = "";
+    /// <summary>Roguelike: the picture's weak points (pink zones), JSON [[x1,y1,x2,y2],...] in 0..1000; "" until found.</summary>
+    public string Zones { get; set; } = "";
     public DateTime CreatedAt { get; set; }
 }
 

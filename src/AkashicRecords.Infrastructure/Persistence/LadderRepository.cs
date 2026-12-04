@@ -132,20 +132,22 @@ public sealed class LadderRepository
 
     // ------------------------------------------------------------------ stages and tools
 
-    public List<LadderStage> Stages(int gameId)
+    public List<LadderStage> Stages(int gameId, int? round = null)
     {
         var list = new List<LadderStage>();
         if (!AppPaths.InSlot) return list;
         using var c = _factory.CreateOpenConnection();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT Id, GameId, Position, Name, Picture FROM LadderStage WHERE GameId = $g ORDER BY Position, Id;";
+        cmd.CommandText = "SELECT Id, GameId, Position, Name, Picture, Round, Enemies FROM LadderStage WHERE GameId = $g"
+                          + (round is null ? "" : " AND Round = $r") + " ORDER BY Round, Position, Id;";
         cmd.Parameters.AddWithValue("$g", gameId);
+        if (round is { } rr) cmd.Parameters.AddWithValue("$r", rr);
         using var r = cmd.ExecuteReader();
-        var seen = new HashSet<int>();
+        var seen = new HashSet<(int, int)>();
         while (r.Read())
         {
-            var s = new LadderStage { Id = r.GetInt32(0), GameId = r.GetInt32(1), Position = r.GetInt32(2), Name = r.GetString(3), Picture = r.GetString(4) };
-            if (seen.Add(s.Position)) list.Add(s); // two devices wrote the same stage: the first one counts
+            var s = new LadderStage { Id = r.GetInt32(0), GameId = r.GetInt32(1), Position = r.GetInt32(2), Name = r.GetString(3), Picture = r.GetString(4), Round = r.GetInt32(5), Enemies = r.GetString(6) };
+            if (seen.Add((s.Round, s.Position))) list.Add(s); // two devices wrote the same stage: the first one counts
         }
         return list;
     }
@@ -256,7 +258,7 @@ public sealed class LadderRepository
         if (!AppPaths.InSlot) return list;
         using var c = _factory.CreateOpenConnection();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT Id, GameId, Round, Stage, ImagePath, CreatedAt FROM LadderShot WHERE GameId = $g"
+        cmd.CommandText = "SELECT Id, GameId, Round, Stage, ImagePath, CreatedAt, Zones FROM LadderShot WHERE GameId = $g"
                           + (round is null ? "" : " AND Round = $r") + " ORDER BY Round, Stage, Id;";
         cmd.Parameters.AddWithValue("$g", gameId);
         if (round is { } rr) cmd.Parameters.AddWithValue("$r", rr);
@@ -264,7 +266,7 @@ public sealed class LadderRepository
         var seen = new HashSet<(int, int)>();
         while (r.Read())
         {
-            var s = new LadderShot { Id = r.GetInt32(0), GameId = r.GetInt32(1), Round = r.GetInt32(2), Stage = r.GetInt32(3), ImagePath = r.GetString(4), CreatedAt = Date(r.GetString(5)) };
+            var s = new LadderShot { Id = r.GetInt32(0), GameId = r.GetInt32(1), Round = r.GetInt32(2), Stage = r.GetInt32(3), ImagePath = r.GetString(4), CreatedAt = Date(r.GetString(5)), Zones = r.GetString(6) };
             if (seen.Add((s.Round, s.Stage))) list.Add(s);
         }
         return list;
@@ -301,6 +303,85 @@ public sealed class LadderRepository
         cmd.Parameters.AddWithValue("$now", Now());
         cmd.ExecuteNonQuery();
         return true;
+    }
+
+    // ------------------------------------------------------------------ the roguelike
+
+    /// <summary>A new game whose state is a run (RogueRun JSON) becomes the current one. Returns its id.</summary>
+    public int StartRunGame(string subject, string toolTheme, RogueRun run)
+    {
+        var id = StartGame(subject, toolTheme, "", LadderState.New(run.AsOf));
+        SaveRun(id, run);
+        return id;
+    }
+
+    public void SaveRun(int gameId, RogueRun run)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE LadderGame SET State = $st, UpdatedAt = $u WHERE Id = $id;";
+        cmd.Parameters.AddWithValue("$st", run.ToJson());
+        cmd.Parameters.AddWithValue("$u", Now());
+        cmd.Parameters.AddWithValue("$id", gameId);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Writes the 15 stages of run `round` (positions 1..n, with their enemies) unless the run has them.</summary>
+    public void AddRunStages(int gameId, int round, IReadOnlyList<(string Name, string Picture, string Enemies)> stages)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var tx = c.BeginTransaction();
+        using (var count = c.CreateCommand())
+        {
+            count.Transaction = tx;
+            count.CommandText = "SELECT COUNT(*) FROM LadderStage WHERE GameId = $g AND Round = $r;";
+            count.Parameters.AddWithValue("$g", gameId);
+            count.Parameters.AddWithValue("$r", round);
+            if ((long)count.ExecuteScalar()! > 0) return;
+        }
+        for (var i = 0; i < stages.Count; i++)
+        {
+            using var cmd = c.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO LadderStage (GameId, Position, Name, Picture, Round, Enemies) VALUES ($g, $p, $n, $d, $r, $e);";
+            cmd.Parameters.AddWithValue("$g", gameId);
+            cmd.Parameters.AddWithValue("$p", i + 1);
+            cmd.Parameters.AddWithValue("$n", stages[i].Name.Trim());
+            cmd.Parameters.AddWithValue("$d", stages[i].Picture.Trim());
+            cmd.Parameters.AddWithValue("$r", round);
+            cmd.Parameters.AddWithValue("$e", stages[i].Enemies);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    /// <summary>The picture's weak points (LadderPrompts.CleanZones), once.</summary>
+    public void SetZones(int shotId, string zones)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE LadderShot SET Zones = $z WHERE Id = $id AND Zones = '';";
+        cmd.Parameters.AddWithValue("$z", zones);
+        cmd.Parameters.AddWithValue("$id", shotId);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Deletes pictures (the gallery): their rows and their files, for good.</summary>
+    public void DeleteShots(IEnumerable<LadderShot> shots)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        foreach (var s in shots)
+        {
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "DELETE FROM LadderShot WHERE Id = $id;";
+            cmd.Parameters.AddWithValue("$id", s.Id);
+            cmd.ExecuteNonQuery();
+            if (s.ImagePath.Length > 0) MediaStorage.DeleteFile(s.ImagePath);
+        }
     }
 
     /// <summary>Stores a picture (JPEG bytes) as a slot file under <see cref="Folder"/>; returns its relative path.</summary>

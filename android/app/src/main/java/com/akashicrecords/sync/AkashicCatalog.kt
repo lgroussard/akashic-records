@@ -125,7 +125,7 @@ object AkashicCatalog {
         // Ladder (profile slot only, empty elsewhere): the game (its economy is one JSON value, State), the stages of its
         // subject, its tools, the pictures of each round. Files under media\ladder\.
         t("LadderGame", created),
-        t("LadderStage", listOf("GameId", "Position"), refs = mapOf("GameId" to "LadderGame"), required = listOf("GameId")),
+        t("LadderStage", listOf("GameId", "Round", "Position"), refs = mapOf("GameId" to "LadderGame"), required = listOf("GameId")),
         t("LadderTool", listOf("GameId", "Tier", "Position"), refs = mapOf("GameId" to "LadderGame"), required = listOf("GameId")),
         t("LadderShot", listOf("GameId", "Round", "Stage"), refs = mapOf("GameId" to "LadderGame"), required = listOf("GameId")),
 

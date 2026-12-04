@@ -1,0 +1,162 @@
+namespace AkashicRecords.Domain;
+
+/// <summary>Something that happened in a <see cref="RogueFight"/> step, for the screen (numbers, flashes, sounds).</summary>
+public readonly record struct FightEvent(int Kind, double Amount)
+{
+    public const int Hit = 0, Blocked = 1, AllyStrike = 2, ZoneOn = 3, ZoneOff = 4, EnemyDown = 5, Won = 6, Died = 7, FarmKill = 8;
+}
+
+/// <summary>
+/// The live fight of a <see cref="RogueRun"/> (a room, the boss, or the farm), stepped by the screen: <see cref="Tick"/>
+/// with the time since the last step, <see cref="Click"/> for each click on the picture, <see cref="UseSkill"/>. Pink
+/// zones come every ZoneEvery seconds (sooner with passives) for ZoneLasts; which weak point lights up is the screen's
+/// choice. The farm is the same fight with no hits taken: each kill is a farm kill (gold, healing, Menace).
+/// The run is updated as it goes (gold, life, enemies left); save it after each <see cref="FightEvent.EnemyDown"/>.
+/// Pure; ported line for line to Kotlin (android .../ladder/RogueFight.kt).
+/// </summary>
+public sealed class RogueFight
+{
+    public RogueRun Run { get; }
+    public RogueCombat Combat { get; }
+    public bool Farming { get; }
+    public bool ZoneOn { get; private set; }
+    /// <summary>Seconds left on the current pink zone (0 when none).</summary>
+    public double ZoneLeft => ZoneOn ? Math.Max(0, _zoneStart + _zoneLen - _t) : 0;
+    public double HitIn => Math.Max(0, Run.HitEvery - _hitTimer);
+    public bool Finished { get; private set; }
+
+    private double _t, _hitTimer, _allyTimer, _zoneStart, _zoneLen;
+    private bool _zoneCaught;
+
+    /// <summary>`combat` is kept from one fight of the floor to the next (some passives keep their stacks).</summary>
+    public RogueFight(RogueRun run, RogueCombat combat, bool keepStacks)
+    {
+        Run = run;
+        Combat = combat;
+        Farming = run.Phase == RogueRun.Farm;
+        var traits = Farming ? run.Traits[run.Floor] & ~(1 << RoguePassives.Nuee) : run.FightTraits;
+        combat.Begin(run.Passives.ToArray(), Math.Min(run.Life, run.MaxLife), run.MaxLife, RogueMath.Click(run.ClickLv), run.CritMult,
+            run.AllyBase, run.Skills, traits, keepStacks);
+        NextEnemy();
+        _zoneStart = combat.ZoneInterval(RogueMath.ZoneEvery);
+    }
+
+    private void NextEnemy()
+    {
+        if (Farming) Combat.StartEnemy(Run.FarmEnemyHealth, 0, Run.FarmEnemyHealth);
+        else Combat.StartEnemy(Run.EnemyHealthNow, Run.EnemyHitNow, Run.RefHealth, Run.Ramp);
+        _hitTimer = 0;
+    }
+
+    public double EnemyHealth => Math.Max(0, Combat.EnemyHp);
+    public double EnemyMax => Combat.EnemyMax;
+
+    /// <summary>The run's numbers changed (a purchase): the fight takes them now.</summary>
+    public void Refresh()
+    {
+        Combat.MaxLife = Run.MaxLife;
+        Combat.Life = Math.Min(Run.Life, Run.MaxLife);
+        Combat.BaseClick = RogueMath.Click(Run.ClickLv);
+        Combat.CritMult = Run.CritMult;
+        Combat.AllyDps = Run.AllyBase;
+    }
+
+    /// <summary>A click on the picture; `inZone` = inside the lit weak point. Returns (damage, was it a crit).</summary>
+    public (double Damage, bool Crit) Click(bool inZone, List<FightEvent> events)
+    {
+        if (Finished) return (0, false);
+        var caught = inZone && ZoneOn;
+        if (caught) _zoneCaught = true;
+        var plain = Combat.ClickValue();
+        var pending = Combat.PendingCrits > 0;
+        var dealt = Combat.Click(caught);
+        Settle(events);
+        return (dealt, caught || pending || dealt > plain * 1.5);
+    }
+
+    public bool UseSkill(int skill, List<FightEvent> events)
+    {
+        if (Finished) return false;
+        var used = Combat.UseSkill(skill);
+        if (used) Settle(events);
+        return used;
+    }
+
+    /// <summary>`dt` seconds of fight: zones, the allies' strikes (each second), the enemy's hits, regeneration.</summary>
+    public void Tick(double dt, List<FightEvent> events)
+    {
+        if (Finished || !(dt > 0)) return;
+        dt = Math.Min(dt, 0.5);
+        _t += dt;
+        if (!ZoneOn && _t >= _zoneStart)
+        {
+            ZoneOn = true; _zoneCaught = false; _zoneLen = Combat.ZoneLength(RogueMath.ZoneLasts);
+            events.Add(new FightEvent(FightEvent.ZoneOn, _zoneLen));
+        }
+        if (ZoneOn && _t >= _zoneStart + _zoneLen)
+        {
+            ZoneOn = false;
+            Combat.ZoneEnd(_zoneCaught);
+            _zoneStart = _t + Combat.ZoneInterval(RogueMath.ZoneEvery) - _zoneLen;
+            events.Add(new FightEvent(FightEvent.ZoneOff, _zoneCaught ? 1 : 0));
+        }
+        _allyTimer += dt;
+        if (_allyTimer >= 1)
+        {
+            _allyTimer -= 1;
+            var before = Combat.Dealt;
+            Combat.AllyTick(ZoneOn && _zoneCaught);
+            if (Combat.Dealt > before) events.Add(new FightEvent(FightEvent.AllyStrike, Combat.Dealt - before));
+        }
+        if (!Farming)
+        {
+            _hitTimer += dt;
+            if (_hitTimer >= Run.HitEvery && !Combat.EnemyDown)
+            {
+                _hitTimer -= Run.HitEvery;
+                var before = Combat.Taken;
+                Combat.EnemyHit(Run.EnemyHitNow);
+                var took = Combat.Taken - before;
+                events.Add(took > 0 ? new FightEvent(FightEvent.Hit, took) : new FightEvent(FightEvent.Blocked, 0));
+            }
+        }
+        Combat.Advance(dt);
+        Settle(events);
+    }
+
+    // Kills, death and the run's life after anything that changed the fight.
+    private void Settle(List<FightEvent> events)
+    {
+        if (Farming) Combat.Life = Math.Max(Combat.Life, 1);
+        Run.Life = Math.Clamp(Combat.Life, 0, Run.MaxLife);
+        if (!Farming && Combat.Life <= 0)
+        {
+            Finished = true;
+            Run.Died();
+            events.Add(new FightEvent(FightEvent.Died, 0));
+            return;
+        }
+        if (!Combat.EnemyDown) return;
+        if (Farming)
+        {
+            var gold = Run.FarmKill();
+            Combat.Life = Math.Min(Run.Life, Run.MaxLife);
+            events.Add(new FightEvent(FightEvent.FarmKill, gold));
+            NextEnemy();
+            return;
+        }
+        var each = Run.GoldEach;
+        Run.AddGold(each);
+        events.Add(new FightEvent(FightEvent.EnemyDown, each));
+        if (Run.EnemyDown())
+        {
+            Finished = true;
+            Run.AddGold(Combat.GoldBonus * each);
+            Run.Life = Math.Clamp(Combat.Life, 0, Run.MaxLife);
+            Run.FightWon();
+            events.Add(new FightEvent(FightEvent.Won, 0));
+            return;
+        }
+        NextEnemy();
+    }
+}
