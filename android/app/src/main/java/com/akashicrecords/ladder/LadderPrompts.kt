@@ -138,9 +138,9 @@ object LadderPrompts {
             "Write the 15 stages of this same subject, from the humblest, smallest and simplest (stage 1) to the most grand and legendary (stage 15). " +
             "Each stage must clearly outdo the one before it. It is always the same one subject transforming itself, never a second subject.\n" +
             "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
-            "describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and " +
+            "of at most 40 words describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and " +
             "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details; " +
-            "\"enemies\": the two enemies met on this floor, each {\"name\": a short French name (1 to 4 words), \"look\": one English sentence " +
+            "\"enemies\": the two enemies met on this floor, each {\"name\": a short French name (1 to 4 words), \"look\": one short English phrase (at most 12 words) " +
             "describing it as a single small creature or animated object of this subject's world and twist, menacing but fun}.\n" +
             "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n" +
             "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\",\"enemies\":[{\"name\":\"...\",\"look\":\"...\"},{\"name\":\"...\",\"look\":\"...\"}]}]}"
