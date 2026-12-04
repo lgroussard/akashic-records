@@ -77,11 +77,13 @@ public sealed partial class LadderView
                 {
                     var roundShots = shots.Where(s => s.Round == r).ToList();
                     var roundStages = stages.Where(s => s.Round == r).ToList();
-                    if (roundShots.Count == 0 && roundStages.Count == 0) continue;
+                    var inProgress = game.IsCurrent && r == run.RunIndex && !run.Over;
+                    // A run whose pictures were deleted is gone (its floor names stay in the base, as on the phone).
+                    if (roundShots.Count == 0 && !inProgress) continue;
                     var reached = r < run.Reached.Count ? run.Reached[r] : 0;
                     var tiles = Enumerable.Range(1, RogueMath.Floors)
                         .Select(f => (f, roundShots.FirstOrDefault(s => s.Stage == f), f <= reached)).ToList();
-                    var current = game.IsCurrent && r == run.RunIndex && !run.Over ? " (en cours)" : "";
+                    var current = inProgress ? " (en cours)" : "";
                     list.Add(new GalleryRun(game, r, $"Run {r + 1}{current} · {game.Subject} · {reached}/{RogueMath.Floors} étages", tiles, roundShots, roundStages));
                 }
                 continue;
