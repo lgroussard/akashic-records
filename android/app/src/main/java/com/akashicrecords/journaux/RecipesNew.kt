@@ -4,8 +4,6 @@ import com.akashicrecords.style.chipRowScroll
 import com.akashicrecords.style.keepInView
 import com.akashicrecords.style.rememberChipRowState
 import com.akashicrecords.sortedByFrench
-import android.media.AudioManager
-import android.media.ToneGenerator
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -102,7 +100,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
         when {
             c != null -> {
                 BackHandler { cooking = null }
-                CookingMode(c, onExit = { cooking = null })
+                CookingMode(db, c, onExit = { cooking = null })
             }
             open != null -> Column(Modifier.fillMaxSize().background(s.page)) {
                 BackHandler(onBack = closePage)
@@ -331,7 +329,13 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
     val ingredients = RecipeText.ingredients(r.Ingredients, factor)
     val steps = RecipeText.steps(r.Instructions)
     var ticked by remember { mutableStateOf(emptySet<Int>()) }
-    fun cook(start: Int) = onCook(CookingSession(r.Title, steps, ingredients, start))
+    // « Passer en cuisine » opens on « Avant de commencer »; a step's timer pill, straight on that step.
+    fun cook(start: Int, prep: Boolean) = onCook(CookingSession(r.Id, r.Title, steps, r.Ingredients, base, people, start, prep))
+    // The carnet (« Cuisinée 3 fois · la dernière : 14 nov. ») and the last word left by « C'est prêt ! ».
+    var cooked by remember { mutableStateOf<List<com.akashicrecords.data.CookLog>>(emptyList()) }
+    LaunchedEffect(r.Id) { cooked = withContext(Dispatchers.IO) { db.cookLogDao().forRecipe(r.Id) } }
+    val observations = rememberObservations(db, "Recipe", r.Id)
+    val lastCookNote = observations.lastOrNull { it.Subject.startsWith(COOK_NOTE_SUBJECT) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // The photo, large. Touching it opens it full screen (zoom, pan, edits); no photo: touch to add one.
@@ -350,8 +354,24 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
             SectionTitle(r.Title.ifBlank { "Sans titre" }, Modifier.padding(top = g / 2), maxLines = 4) // the whole title, on as many lines as it needs
             Spacer(Modifier.height(g * 2))
             Row(horizontalArrangement = Arrangement.spacedBy(g), verticalAlignment = Alignment.CenterVertically) {
-                if (steps.isNotEmpty() && !editing) PillButton("Passer en cuisine", { cook(0) })
+                if (steps.isNotEmpty() && !editing) PillButton("Passer en cuisine", { cook(0, prep = true) })
                 PillButton(if (editing) "Terminé" else "Modifier", { editing = !editing }, primary = false)
+            }
+            if (!editing && cooked.isNotEmpty()) {
+                val n = cooked.size
+                Text(
+                    "Cuisinée $n fois · la dernière : ${cookDate(cooked.first().CookedAt)}",
+                    style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted),
+                    modifier = Modifier.padding(top = g),
+                )
+            }
+            if (!editing && lastCookNote != null) {
+                Spacer(Modifier.height(g))
+                StyleCard {
+                    Kicker("La dernière fois", color = s.inkMuted)
+                    Spacer(Modifier.height(g / 2))
+                    Text(lastCookNote.Content, style = s.bodyText(s.inkSoft))
+                }
             }
             // No photo yet: the large tile above is the one « Ajouter une photo ». With one: changed from here.
             if (r.CoverImagePath != null) Row(Modifier.padding(top = g / 2), verticalAlignment = Alignment.CenterVertically) {
@@ -405,7 +425,7 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
                     Spacer(Modifier.height(g * 3))
                     SectionHeading("Préparation")
                     Spacer(Modifier.height(g * 1.5f))
-                    steps.forEachIndexed { i, step -> StepRow(i + 1, step) { cook(i) } }
+                    steps.forEachIndexed { i, step -> StepRow(i + 1, step) { cook(i, prep = false) } }
                 }
                 if (r.Notes.isNotBlank()) {
                     Spacer(Modifier.height(g * 2))
@@ -423,7 +443,7 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
                     }
                 }
             }
-            StyledObservations(rememberObservations(db, "Recipe", r.Id))
+            StyledObservations(observations)
             Spacer(Modifier.height(g * 2))
             TextAction("Supprimer la recette", { confirm = true }, Modifier.offset(x = -g), color = s.inkMuted, size = s.base.smallSize)
             Spacer(Modifier.height(g * 3))
@@ -554,177 +574,3 @@ internal suspend fun dropRecipeIfUntouched(db: AkashicDatabase, id: Int) {
 }
 
 internal const val NEW_RECIPE_TITLE = "Nouvelle recette"
-
-internal data class CookingSession(val title: String, val steps: List<String>, val ingredients: List<RecipeText.Ingredient>, val start: Int)
-
-/** Saves a [CookingSession] as plain lists (a rotation recreates the screen). */
-private val CookingSessionSaver = androidx.compose.runtime.saveable.listSaver<CookingSession?, Any>(
-    save = { c ->
-        if (c == null) emptyList()
-        else listOf(c.title, ArrayList(c.steps), ArrayList(c.ingredients.flatMap { listOf(it.amount, it.name, it.heading.toString()) }), c.start)
-    },
-    restore = { l ->
-        @Suppress("UNCHECKED_CAST")
-        if (l.isEmpty()) null
-        else CookingSession(
-            l[0] as String, l[1] as List<String>,
-            (l[2] as List<String>).chunked(3).map { RecipeText.Ingredient(it[0], it[1], it[2].toBoolean()) }, l[3] as Int,
-        )
-    },
-)
-
-// Cooking mode: one step at a time in large type, the ingredients it uses, its timer, big Précédente / Suivante.
-// The screen stays on while it is shown. The timer keeps running from one step to the next.
-@Composable
-@OptIn(ExperimentalLayoutApi::class)
-private fun CookingMode(c: CookingSession, onExit: () -> Unit) {
-    val s = LocalSectionStyle.current
-    val g = s.base.grid
-    val view = LocalView.current
-    DisposableEffect(view) {
-        val was = view.keepScreenOn
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = was }
-    }
-    var step by rememberSaveable { mutableStateOf(c.start.coerceIn(0, (c.steps.size - 1).coerceAtLeast(0))) }
-    // Timer: the moment it rings (wall clock, so a rotation or a trip to another app does not reset it) and the
-    // seconds left; null = none running. done = it rang and waits for « OK ».
-    var timerEnd by rememberSaveable { mutableStateOf<Long?>(null) }
-    var left by remember { mutableStateOf(timerEnd?.let { ((it - System.currentTimeMillis() + 999) / 1000).toInt().coerceAtLeast(0) } ?: 0) }
-    var done by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(timerEnd) {
-        val end = timerEnd ?: return@LaunchedEffect
-        while (true) {
-            left = ((end - System.currentTimeMillis() + 999) / 1000).toInt().coerceAtLeast(0)
-            if (left <= 0) break
-            delay(250)
-        }
-        if (done) return@LaunchedEffect // it already rang before the rotation
-        done = true
-        runCatching {
-            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 90)
-            repeat(3) { tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 400); delay(700) }
-            tone.release()
-        }
-    }
-    val text = c.steps.getOrNull(step) ?: ""
-    val minutes = RecipeText.timerMinutes(text)
-    val small = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.deepMuted)
-
-    val running = timerEnd != null
-    val timerLabel = when {
-        done -> "Minuteur terminé · OK"
-        running -> "%d:%02d · Arrêter".format(left / 60, left % 60)
-        minutes != null -> "Lancer ${RecipeText.formatMinutes(minutes)}"
-        else -> null
-    }
-    val onTimer = {
-        if (running) { timerEnd = null; done = false } else minutes?.let { timerEnd = System.currentTimeMillis() + it * 60_000L }
-    }
-    val last = step >= c.steps.size - 1
-
-    // The step itself (label, instruction, the ingredients it uses) scrolls on its own; the timer and Précédente /
-    // Suivante live in a bar below it (portrait) or in a column beside it (landscape), never over the text.
-    @Composable
-    fun StepContent(modifier: Modifier, top: Dp) {
-        // The gap above sits outside the scroll, so text scrolled up is cut clear of the progress bars.
-        Column(modifier.padding(top = top).verticalScroll(rememberScrollState())) {
-            Text(
-                "Étape ${step + 1} sur ${c.steps.size}".uppercase(),
-                style = TextStyle(fontFamily = s.base.body, fontSize = s.base.buttonText, letterSpacing = 0.1.em, color = s.deepMuted),
-            )
-            Text(
-                text,
-                style = s.displayText(s.immersiveSize, color = s.deepInk).copy(lineHeight = s.immersiveLineHeight),
-                modifier = Modifier.padding(top = g * 1.5f),
-            )
-            val used = RecipeText.mentionedIn(text, c.ingredients)
-            if (used.isNotEmpty()) {
-                Spacer(Modifier.height(g * 2.5f))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(g), verticalArrangement = Arrangement.spacedBy(g)) {
-                    used.forEach { ing ->
-                        Text(
-                            ing.label,
-                            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.buttonText, color = s.deepRaisedInk),
-                            modifier = Modifier.clip(s.pillShape).background(s.deepRaised).padding(horizontal = g * 1.5f, vertical = g * 0.75f),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(g * 2))
-        }
-    }
-
-    @Composable
-    fun TimerButton(modifier: Modifier) {
-        Box(
-            modifier.clip(RoundedCornerShape(s.base.heroButtonRadius)).background(s.accent).clickable { onTimer() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(timerLabel ?: "", style = TextStyle(fontFamily = s.base.body, fontSize = s.base.heroButtonText, fontWeight = FontWeight.SemiBold, color = s.onAccent))
-        }
-    }
-
-    @Composable
-    fun StepButtons() {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(g * 1.5f)) {
-            StepButton("Précédente", s.deepRaised, s.deepRaisedInk, enabled = step > 0, bold = false) { step-- }
-            StepButton(if (last) "Terminer" else "Suivante", s.deepLight, s.deep, enabled = true, bold = true) { if (last) onExit() else step++ }
-        }
-    }
-
-    BoxWithConstraints(Modifier.fillMaxSize().background(s.deep)) {
-        val landscape = maxWidth > maxHeight
-        Column(Modifier.fillMaxSize().padding(horizontal = s.base.gutter)) {
-            Row(Modifier.fillMaxWidth().padding(top = if (landscape) 0.dp else g), verticalAlignment = Alignment.CenterVertically) {
-                TextAction("‹ Quitter", onExit, Modifier.offset(x = -g), color = s.deepMuted, size = s.base.chipText)
-                Text(c.title, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text("Écran allumé", style = small)
-            }
-            Row(Modifier.fillMaxWidth().padding(top = if (landscape) g * 0.5f else g * 1.5f), horizontalArrangement = Arrangement.spacedBy(g * 0.75f)) {
-                c.steps.indices.forEach { i ->
-                    Box(Modifier.weight(1f).height(g / 2).clip(s.pillShape).background(if (i <= step) s.accent else s.deepTrack))
-                }
-            }
-            if (landscape) {
-                // Two columns: the step on the left, the controls on the right.
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(g * 3)) {
-                    StepContent(Modifier.weight(1.6f).fillMaxHeight(), top = g * 1.5f)
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight().padding(vertical = g * 1.5f),
-                        verticalArrangement = Arrangement.spacedBy(g * 1.5f, Alignment.Bottom),
-                    ) {
-                        if (timerLabel != null) TimerButton(Modifier.fillMaxWidth().height(s.base.stepButtonHeight))
-                        StepButtons()
-                    }
-                }
-            } else {
-                StepContent(Modifier.weight(1f).fillMaxWidth(), top = g * 3)
-                // Bottom bar: a rule separates it from the step so nothing reads as covered.
-                Box(Modifier.fillMaxWidth().height(1.dp).background(s.deepTrack))
-                Column(Modifier.fillMaxWidth().padding(top = g * 1.75f, bottom = g * 2.5f), verticalArrangement = Arrangement.spacedBy(g * 1.75f)) {
-                    if (timerLabel != null) TimerButton(Modifier.fillMaxWidth().height(s.base.heroButtonHeight))
-                    StepButtons()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RowScope.StepButton(text: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color, enabled: Boolean, bold: Boolean, onClick: () -> Unit) {
-    val s = LocalSectionStyle.current
-    Box(
-        Modifier.weight(1f).height(s.base.stepButtonHeight).clip(RoundedCornerShape(s.base.stepButtonRadius))
-            .background(if (enabled) bg else bg.copy(alpha = 0.4f)).clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            style = TextStyle(
-                fontFamily = s.base.body, fontSize = s.base.stepButtonText,
-                fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, color = if (enabled) fg else fg.copy(alpha = 0.5f),
-            ),
-        )
-    }
-}

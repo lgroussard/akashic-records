@@ -33,13 +33,18 @@ internal fun servingsOf(r: Recipe): Int? = r.Servings.takeIf { it > 0 } ?: Shopp
 
 // Adds a recipe's ingredients, scaled by [factor], to the list. A product already waiting on the list (not
 // ticked, same name and unit) grows instead of appearing twice.
-internal suspend fun addRecipeToList(db: AkashicDatabase, recipe: Recipe, factor: Double) {
+internal suspend fun addRecipeToList(db: AkashicDatabase, recipe: Recipe, factor: Double) =
+    addIngredientsToList(db, recipe.Title, recipe.Ingredients, factor)
+
+// The same for some ingredient lines of a recipe only (cooking mode: « Ajouter le reste aux courses »). [source] is the
+// recipe's title, shown on each line of the list.
+internal suspend fun addIngredientsToList(db: AkashicDatabase, source: String, ingredients: String, factor: Double) {
     val dao = db.shoppingItemDao()
     val waiting = dao.getAll().filter { !it.IsDone }.associateBy { ShoppingParser.key(it.Name, it.Unit) }.toMutableMap()
-    for (line in ShoppingParser.parse(recipe.Ingredients)) {
+    for (line in ShoppingParser.parse(ingredients)) {
         if (line.low != null) {
             // A range (« 5 à 6 c. à soupe d'huile ») stays a range, scaled: written out whole, it adds up with nothing.
-            dao.add(ShoppingItem(Name = ShoppingParser.text(line, factor), Quantity = null, Unit = "", IsDone = false, Source = recipe.Title, CreatedAt = nowIso()))
+            dao.add(ShoppingItem(Name = ShoppingParser.text(line, factor), Quantity = null, Unit = "", IsDone = false, Source = source, CreatedAt = nowIso()))
             continue
         }
         val key = ShoppingParser.key(line.name, line.unit)
@@ -48,7 +53,7 @@ internal suspend fun addRecipeToList(db: AkashicDatabase, recipe: Recipe, factor
         if (existing == null) {
             val item = ShoppingItem(
                 Name = line.name, Quantity = quantity, Unit = line.unit, IsDone = false,
-                Source = recipe.Title, CreatedAt = nowIso(),
+                Source = source, CreatedAt = nowIso(),
             )
             waiting[key] = item.copy(Id = dao.add(item).toInt())
             continue
@@ -58,7 +63,7 @@ internal suspend fun addRecipeToList(db: AkashicDatabase, recipe: Recipe, factor
             // An amount adds to an amount; a line waiting without one ("citrons", typed by hand) takes the
             // recipe's, and one with an amount keeps it when the recipe gives none.
             Quantity = if (existing.Quantity != null && quantity != null) existing.Quantity + quantity else existing.Quantity ?: quantity,
-            Source = (sources + recipe.Title).distinct().joinToString(" · "),
+            Source = (sources + source).distinct().joinToString(" · "),
         )
         dao.update(merged)
         waiting[key] = merged

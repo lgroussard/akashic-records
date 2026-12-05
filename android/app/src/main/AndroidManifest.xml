@@ -135,6 +135,10 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- Cooking timers: the alarm of each one and the buttons of its notification (Arrêter, + 1/2 min). -->
+        <receiver
+            android:name=".journaux.CookTimerReceiver"
+            android:exported="false" />
         <!-- Next-ticket widget: the moment a ticket comes into or out of view. -->
         <receiver
             android:name=".widgets.TicketWidgetAlarmReceiver"

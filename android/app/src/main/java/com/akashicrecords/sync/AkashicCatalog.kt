@@ -121,6 +121,7 @@ object AkashicCatalog {
         t("CrosswordGame", created),
         t("ShoppingItem", created),
         t("QuickNote", created),
+        t("CookLog", created, refs = mapOf("RecipeId" to "Recipe"), required = listOf("RecipeId")), // cooking mode, « C'est prêt ! »
         t("Style", created), // profile slot, managed on the PC
         // Ladder (profile slot only, empty elsewhere): the game (its economy is one JSON value, State), the stages of its
         // subject, its tools, the pictures of each round. Files under media\ladder\.
@@ -151,7 +152,7 @@ object AkashicCatalog {
         "Birthday" to "Anniversaire", "CalendarEvent" to "Événement", "CalendarEventLink" to "Lien d'événement",
         "Ticket" to "Billet", "BudgetCategory" to "Catégorie de budget", "BudgetPlan" to "Budget prévu",
         "BudgetPlanLine" to "Ligne de budget", "BudgetRule" to "Règle de budget", "BudgetTransaction" to "Opération bancaire",
-        "CrosswordGame" to "Mots croisés", "ShoppingItem" to "Article de courses", "QuickNote" to "Note rapide",
+        "CrosswordGame" to "Mots croisés", "ShoppingItem" to "Article de courses", "QuickNote" to "Note rapide", "CookLog" to "Fois en cuisine",
         "Style" to "Style", "LadderGame" to "Partie", "LadderStage" to "Étape", "LadderTool" to "Outil", "LadderShot" to "Image de partie",
         "LadderPreset" to "Partie enregistrée",
         "SyncNotice" to "Avis de synchro",

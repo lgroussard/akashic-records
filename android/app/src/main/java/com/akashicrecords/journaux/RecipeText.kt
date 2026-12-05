@@ -69,6 +69,31 @@ internal object RecipeText {
                 Ingredient(amount, name)
             }
 
+    /**
+     * The written lines behind [ingredients], one for one and in the same order (headings included), so a choice made
+     * on the parsed list (« Ajouter le reste aux courses ») can go back to the recipe's own words.
+     */
+    fun sourceLines(text: String): List<String> =
+        text.lines().map { it.trim().trimStart('-', '•', '*').trim() }
+            .filter { it.isNotEmpty() && !SERVINGS.containsMatchIn(it) }
+
+    /** The time the steps say, added up (only the steps that name a duration); null when none does. */
+    fun totalMinutes(steps: List<String>): Int? = steps.mapNotNull { timerMinutes(it) }.sum().takeIf { it > 0 }
+
+    /**
+     * A short name for the timer of a step: the first ingredient it talks about (« Riz » for « 150 g riz long »), or
+     * « Étape 3 » when it names none.
+     */
+    fun timerName(step: String, stepNumber: Int, items: List<Ingredient>): String {
+        // The ingredient the step names first, wherever it sits in the list.
+        val stepWords = words(step)
+        val first = mentionedIn(step, items)
+            .minByOrNull { i -> words(i.name.substringBefore('(').substringBefore(',')).mapNotNull { w -> stepWords.indexOf(w).takeIf { it >= 0 } }.minOrNull() ?: Int.MAX_VALUE }
+            ?.name?.substringBefore('(')?.substringBefore(',')?.trim()
+            ?.split(Regex("""\s+"""))?.firstOrNull { words(it).isNotEmpty() }
+        return first?.replaceFirstChar { it.uppercase() } ?: "Étape $stepNumber"
+    }
+
     /** The ingredients whose name a step uses ("Mixer les pois chiches…" → « 400 g pois chiches »). */
     fun mentionedIn(step: String, items: List<Ingredient>): List<Ingredient> {
         val words = words(step).toSet()

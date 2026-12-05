@@ -463,6 +463,15 @@ public sealed class SchemaInitializer
                     CreatedAt TEXT NOT NULL
                 );
 
+                -- The times a recipe was cooked (Room v19, phone cooking mode « C'est prêt ! »); synchronised, nothing on the PC reads it yet.
+                CREATE TABLE IF NOT EXISTS CookLog (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    RecipeId INTEGER NOT NULL,
+                    CookedAt TEXT NOT NULL,
+                    Minutes INTEGER NOT NULL,
+                    CreatedAt TEXT NOT NULL
+                );
+
                 -- Notes rapides (Room v10): free text or a checklist ("[ ] item" / "[x] item" lines), pinned first.
                 CREATE TABLE IF NOT EXISTS QuickNote (
                     Id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -49,4 +49,31 @@ class RecipeTextTest {
         )
         assertEquals(listOf("1 gousse ail"), RecipeText.mentionedIn("Écraser l'ail", items).map { it.label })
     }
+
+    private val moujaddara = "Pour 4 personnes\n250 g lentilles vertes\n150 g riz long\n3 gros oignons\n6 c. à s. huile d'olive\n2 c. à c. cumin"
+
+    @Test
+    fun timerNames() {
+        val items = RecipeText.ingredients(moujaddara)
+        assertEquals("Riz", RecipeText.timerName("Pendant ce temps, ajouter le riz et le cumin aux lentilles, cuire 15 min", 3, items))
+        // « gros » is not a name: the next word is.
+        assertEquals("Oignons", RecipeText.timerName("Faire dorer les oignons 20 min", 2, items))
+        assertEquals("Étape 5", RecipeText.timerName("Laisser reposer 5 min", 5, items))
+    }
+
+    @Test
+    fun totalTimeOfTheSteps() {
+        assertEquals(35, RecipeText.totalMinutes(listOf("Cuire 20 min", "Émincer", "Laisser cuire 15 minutes")))
+        assertNull(RecipeText.totalMinutes(listOf("Émincer", "Servir")))
+    }
+
+    @Test
+    fun sourceLinesFollowTheParsedList() {
+        val text = "- Pâte :\n200 g farine\n\nPour 4 personnes\n• 1 œuf"
+        val lines = RecipeText.sourceLines(text)
+        assertEquals(listOf("Pâte :", "200 g farine", "1 œuf"), lines)
+        assertEquals(RecipeText.ingredients(text).size, lines.size)
+        assertEquals(6, RecipeText.ingredients(moujaddara).size + 1) // the « Pour 4 » line is left out of both
+        assertEquals(5, RecipeText.sourceLines(moujaddara).size)
+    }
 }
