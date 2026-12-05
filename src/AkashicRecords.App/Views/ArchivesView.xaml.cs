@@ -75,7 +75,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
                 : "Photo en cours d'arrivée",
             Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xB5)), FontSize = 11, TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8),
-        },
+        }.SmallText(),
     };
 
     public ArchivesView(AppConfig config)
@@ -385,7 +385,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
                         new GradientStop(Color.FromArgb(0xBF, 0, 0, 0), 1)
                     },
                     90)
-            });
+            }.SmallText());
         }
 
         var button = new Button
@@ -653,7 +653,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             Foreground = (Brush)FindResource("TextMutedBrush"),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 0, 0)
-        };
+        }.SmallText();
 
         var stack = new StackPanel { Orientation = Orientation.Horizontal };
         stack.Children.Add(swatch);

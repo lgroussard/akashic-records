@@ -45,13 +45,13 @@
                     <DockPanel>
                         <Border DockPanel.Dock="Right" Background="{StaticResource AccentBrush}" CornerRadius="6"
                                 Padding="10,4" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding StatusLabel}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
+                            <TextBlock Text="{Binding StatusLabel}" Foreground="White" FontSize="{DynamicResource Ui.Fs10}" FontWeight="SemiBold"/>
                         </Border>
                         <TextBlock Text="{Binding Title}" Foreground="{StaticResource TextBrush}" FontWeight="Bold"
                                    TextWrapping="Wrap" Margin="0,0,10,0"/>
                     </DockPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,5,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding SubText}" FontSize="11.5">
+                        <TextBlock Text="{Binding SubText}" FontSize="{DynamicResource Ui.Fs11_5}">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
@@ -100,7 +100,7 @@
                                    TextWrapping="Wrap" Margin="0,0,10,0"/>
                     </DockPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,5,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding ProgressText}" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5"/>
+                        <TextBlock Text="{Binding ProgressText}" Foreground="{StaticResource TextMutedBrush}" FontSize="{DynamicResource Ui.Fs11_5}"/>
                     </StackPanel>
                     <Border Margin="0,7,0,0">
                         <ProgressBar Value="{Binding ProgressPercent}" Maximum="100" Height="6"
@@ -265,7 +265,7 @@
                     BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
                     CornerRadius="10" Padding="12">
                 <StackPanel>
-                    <TextBlock Text="?? RAPPEL BUREAU" Foreground="{StaticResource TextMutedBrush}" FontSize="11"
+                    <TextBlock Text="?? RAPPEL BUREAU" Foreground="{StaticResource TextMutedBrush}" FontSize="{DynamicResource Ui.Fs11}"
                                FontWeight="SemiBold"/>
                     <TextBlock Text="{Binding ReminderText}" Foreground="{StaticResource TextBrush}"
                                Margin="0,4,0,0" TextWrapping="Wrap"/>
@@ -700,7 +700,7 @@
                             <!-- Progress (Nouveau: the road above shows it; the current step heads the list) -->
                             <StackPanel x:Name="TransitionStepsHead" Margin="0,0,0,16">
                                 <TextBlock Text="ÉTAPES PROGRESSIVES" Style="{DynamicResource ClassiqueOnly}" Foreground="{StaticResource TextMutedBrush}"
-                                           FontSize="11" FontWeight="Bold" Margin="0,0,0,10"/>
+                                           FontSize="{DynamicResource Ui.Fs11}" FontWeight="Bold" Margin="0,0,0,10"/>
                                 <TextBlock x:Name="CurrentStepHeader" Style="{DynamicResource OrgCurrentStepStyle}"/>
                                 <Border Style="{DynamicResource ClassiqueOnly}">
                                     <ProgressBar x:Name="TransitionProgressBar" Maximum="100" Height="8" Style="{DynamicResource OrgProgressStyle}"/>

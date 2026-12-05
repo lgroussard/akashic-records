@@ -434,7 +434,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
                     FontSize = 10.5,
                     Foreground = (Brush)FindResource("TextMutedBrush"),
                     Margin = new Thickness(0, 0, 8, 0)
-                });
+                }.SmallText());
             }
             meta.Children.Add(badgesPanel);
         }
@@ -911,7 +911,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             Text = item.Category == WatchlistCategory.Film ? "Film" : "Film d'animation",
             Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush"),
             FontSize = 10
-        });
+        }.SmallText());
         Grid.SetColumn(info, 1);
         row.Children.Add(info);
 

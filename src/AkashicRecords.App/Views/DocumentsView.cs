@@ -258,7 +258,7 @@ public sealed partial class DocumentsView : UserControl
                 {
                     Text = (group.Length == 0 ? "Autre" : group).ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold,
                     Foreground = Brush("TextFaintBrush"), Margin = new Thickness(2, 10, 0, 4),
-                });
+                }.SmallText());
             }
             _list.Children.Add(Row(d));
         }
@@ -270,7 +270,7 @@ public sealed partial class DocumentsView : UserControl
         stack.Children.Add(new TextBlock { Text = d.Title, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
         var (expiry, color) = Expiry(d);
         var line = (d.IsPdf ? "PDF" : "Image") + (expiry.Length > 0 ? " · " + expiry : "");
-        stack.Children.Add(new TextBlock { Text = line, FontSize = 11.5, Foreground = color ?? Brush("TextMutedBrush") });
+        stack.Children.Add(new TextBlock { Text = line, FontSize = 11.5, Foreground = color ?? Brush("TextMutedBrush") }.SmallText());
         var row = new Border
         {
             Child = stack, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(6), Margin = new Thickness(0, 0, 0, 3), Cursor = Cursors.Hand,
@@ -477,10 +477,10 @@ public sealed partial class DocumentsView : UserControl
     // The add / edit dialog is its own window: it cannot see the section's tokens (Nouveau), so it keeps the app's look.
     private static Brush AppBrush(string key) => Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
 
-    private TextBlock Label(string text) => new()
+    private TextBlock Label(string text) => new TextBlock
     {
         Text = text, Foreground = AppBrush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 10, 0, 4),
-    };
+    }.SmallText();
 
     private TextBlock Muted(string text, double size = 13, Thickness? margin = null) => new()
     {

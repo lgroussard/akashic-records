@@ -50,7 +50,7 @@
             <TextBlock x:Name="CategoryHeaderText" Text="COLLECTIONS — FILMS" FontSize="20" FontWeight="Bold"
                        Foreground="{DynamicResource TextBrush}"/>
             <TextBlock x:Name="CategorySubText" Text="Tes œuvres classées par tier — clique sur une œuvre pour sa fiche."
-                       Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                       Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource Ui.Fs11_5}" Margin="0,3,0,0"/>
         </StackPanel>
 
         <!-- Watchlist header (shown only when the "À voir" tab is active) -->
@@ -58,7 +58,7 @@
             <TextBlock Text="À VOIR" FontSize="20" FontWeight="Bold"
                        Foreground="{DynamicResource TextBrush}"/>
             <TextBlock Text="Films et séries à découvrir — ajoute-les ici pour les retrouver plus tard."
-                       Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                       Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource Ui.Fs11_5}" Margin="0,3,0,0"/>
         </StackPanel>
         </Grid>
 
@@ -362,7 +362,7 @@
                                 <TextBlock Text="TITRE" Style="{DynamicResource PanelSectionHeaderStyle}"/>
                                 <TextBox x:Name="AddTitleInput" Style="{DynamicResource DarkTextBoxStyle}" Margin="0,8,0,4"/>
                                 <TextBlock Text="La couverture sera cherchée automatiquement (TMDB / Wikipédia / MangaDex) si tu n'en choisis pas une."
-                                           Foreground="{DynamicResource TextFaintBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                                           Foreground="{DynamicResource TextFaintBrush}" FontSize="{DynamicResource Ui.Fs11}" TextWrapping="Wrap" Margin="0,0,0,16"/>
 
                                 <TextBlock Text="TIER" Style="{DynamicResource PanelSectionHeaderStyle}"/>
                                 <StackPanel x:Name="AddTierPillsPanel" Orientation="Horizontal" Margin="0,8,0,16">
@@ -378,7 +378,7 @@
                                     <Button Content="Choisir une image…" Click="ChooseAddCoverButton_OnClick"
                                             Style="{DynamicResource SecondaryButtonStyle}"/>
                                     <TextBlock x:Name="AddCoverPathText" Text="Aucune (recherche automatique)"
-                                               Foreground="{DynamicResource TextFaintBrush}" FontSize="11"
+                                               Foreground="{DynamicResource TextFaintBrush}" FontSize="{DynamicResource Ui.Fs11}"
                                                VerticalAlignment="Center" Margin="10,0,0,0"/>
                                 </StackPanel>
                             </StackPanel>

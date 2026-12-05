@@ -129,16 +129,16 @@
                             <Button x:Name="OpenBankSiteButton" Content="Ouvrir Hello bank!" Style="{DynamicResource SecondaryButtonStyle}"
                                     Padding="14,8" Margin="8,0,0,0" Click="OpenBankSiteButton_OnClick"/>
                         </StackPanel>
-                        <TextBlock Text="GUIDE — RÉCUPÉRER LE MOIS DERNIER" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,12,0,4"/>
+                        <TextBlock Text="GUIDE — RÉCUPÉRER LE MOIS DERNIER" FontSize="{DynamicResource Ui.Fs11}" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,12,0,4"/>
                         <StackPanel>
-                            <TextBlock Text="1. Bouton « Ouvrir Hello bank! » ci-dessus : le navigateur doit atterrir sur une adresse qui commence par connexion.hellobank.fr. Numéro Client, Continuer, puis code secret." TextWrapping="Wrap" FontSize="11" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
-                            <TextBlock Text="2. Dans le compte concerné, ouvrir le relevé / la liste des opérations." TextWrapping="Wrap" FontSize="11" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
-                            <TextBlock Text="3. Choisir la période : du 1er du mois dernier au dernier jour du mois dernier." TextWrapping="Wrap" FontSize="11" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
-                            <TextBlock Text="4. Ouvrir « MES DERNIERS DOCUMENTS » (les archives du compte) et télécharger le PDF du relevé (COMPTE DE CHÈQUES …). Le fichier atterrit dans le dossier Téléchargements." TextWrapping="Wrap" FontSize="11" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
-                            <TextBlock Text="5. Revenir ici et cliquer « Importer un fichier… » pour le charger. Un même fichier peut être rechargé sans doublons." TextWrapping="Wrap" FontSize="11" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
+                            <TextBlock Text="1. Bouton « Ouvrir Hello bank! » ci-dessus : le navigateur doit atterrir sur une adresse qui commence par connexion.hellobank.fr. Numéro Client, Continuer, puis code secret." TextWrapping="Wrap" FontSize="{DynamicResource Ui.Fs11}" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
+                            <TextBlock Text="2. Dans le compte concerné, ouvrir le relevé / la liste des opérations." TextWrapping="Wrap" FontSize="{DynamicResource Ui.Fs11}" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
+                            <TextBlock Text="3. Choisir la période : du 1er du mois dernier au dernier jour du mois dernier." TextWrapping="Wrap" FontSize="{DynamicResource Ui.Fs11}" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
+                            <TextBlock Text="4. Ouvrir « MES DERNIERS DOCUMENTS » (les archives du compte) et télécharger le PDF du relevé (COMPTE DE CHÈQUES …). Le fichier atterrit dans le dossier Téléchargements." TextWrapping="Wrap" FontSize="{DynamicResource Ui.Fs11}" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
+                            <TextBlock Text="5. Revenir ici et cliquer « Importer un fichier… » pour le charger. Un même fichier peut être rechargé sans doublons." TextWrapping="Wrap" FontSize="{DynamicResource Ui.Fs11}" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
                         </StackPanel>
                         <TextBlock x:Name="ImportStatus" TextWrapping="Wrap" Foreground="{DynamicResource TextFaintBrush}"
-                                  FontSize="11" LineHeight="16" Margin="0,10,0,0" Visibility="Collapsed"/>
+                                  FontSize="{DynamicResource Ui.Fs11}" LineHeight="16" Margin="0,10,0,0" Visibility="Collapsed"/>
                     </StackPanel>
                 </Border>
                 </Border>
@@ -190,7 +190,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="CATÉGORIES DU MOIS" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Style="{DynamicResource ClassiqueOnly}"/>
                             <TextBlock Grid.Column="0" Text="ENVELOPPES" Style="{DynamicResource Budget.Overline}"/>
-                            <TextBlock Grid.Column="2" Text="Plan de référence :" FontSize="11" Foreground="{DynamicResource TextFaintBrush}" VerticalAlignment="Center" Margin="0,0,6,0" Style="{DynamicResource ClassiqueOnly}"/>
+                            <TextBlock Grid.Column="2" Text="Plan de référence :" FontSize="{DynamicResource Ui.Fs11}" Foreground="{DynamicResource TextFaintBrush}" VerticalAlignment="Center" Margin="0,0,6,0" Style="{DynamicResource ClassiqueOnly}"/>
                             <ComboBox Grid.Column="3" x:Name="PlanPicker" Width="150" ToolTip="Plan de référence" Style="{DynamicResource DarkComboBoxStyle}" SelectionChanged="PlanPicker_OnSelectionChanged" VerticalAlignment="Center"/>
                             <Button Grid.Column="4" x:Name="AutoClassifyButton" Content="Classer auto" ToolTip="Classe automatiquement les dépenses d'aprés le marchand et les revenus (salaire, rembourserment, virement recu…). Ne touche pas aux lignes déja classées."
                                     Style="{DynamicResource SecondaryButtonStyle}" Padding="10,4" Margin="8,0,0,0" Click="AutoClassifyButton_OnClick"/>
@@ -274,7 +274,7 @@
                 <DockPanel LastChildFill="True">
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                         <TextBlock Text="RÈGLES DE CLASSEMENT" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}"/>
-                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFaintBrush}" FontSize="11" LineHeight="15" Margin="0,4,0,0">
+                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFaintBrush}" FontSize="{DynamicResource Ui.Fs11}" LineHeight="15" Margin="0,4,0,0">
                             Un mot-clé trouvé dans un libellé classe l'opération dans la catégorie choisie —
                             y compris pour tout le catalogue déja importé.
                         </TextBlock>

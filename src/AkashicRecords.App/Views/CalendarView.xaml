@@ -525,10 +525,10 @@
                                         <Image Source="{Binding Thumb}" Stretch="Uniform"/>
                                     </Border>
                                     <StackPanel VerticalAlignment="Center" MaxWidth="300">
-                                        <TextBlock Text="{Binding Section}" Foreground="{DynamicResource CalPickerSectionInk}" FontSize="10" FontWeight="Bold"/>
+                                        <TextBlock Text="{Binding Section}" Foreground="{DynamicResource CalPickerSectionInk}" FontSize="{DynamicResource Ui.Fs10}" FontWeight="Bold"/>
                                         <TextBlock Text="{Binding Title}" Foreground="{DynamicResource CalPickerInk}" FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding Snippet}" Foreground="{DynamicResource CalPickerSnippetInk}" FontSize="11"
+                                        <TextBlock Text="{Binding Snippet}" Foreground="{DynamicResource CalPickerSnippetInk}" FontSize="{DynamicResource Ui.Fs11}"
                                                    TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
                                     <Button Content="↗" Style="{DynamicResource MiniButtonStyle}" Padding="7,3"

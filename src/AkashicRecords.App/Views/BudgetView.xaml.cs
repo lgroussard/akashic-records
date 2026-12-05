@@ -266,7 +266,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         cell.Children.Add(new TextBlock
         {
             Text = label, Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush"), FontSize = 11, FontWeight = FontWeights.SemiBold
-        });
+        }.SmallText());
         cell.Children.Add(new TextBlock
         {
             Text = value, Foreground = new SolidColorBrush(color), FontSize = 22, FontWeight = FontWeights.Bold,
@@ -298,7 +298,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
             Foreground = cap is not null && spent > cap
                 ? (overIsBad ? OutBrush() : InBrush())
                 : (Brush)StyleRoot.FindResource("TextMutedBrush")
-        };
+        }.SmallText();
         Grid.SetColumn(amountText, 1);
         head.Children.Add(amountText);
         outer.Children.Add(head);
@@ -441,8 +441,8 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
         // Legend: a red swatch = spend, a green swatch = income, so the paired columns read without a key.
         var legend = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4) };
-        legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 16, 0), Children = { new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center, Background = OutBrush() }, new TextBlock { Text = "Dépenses", FontSize = 10, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush") } } });
-        legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center, Background = InBrush() }, new TextBlock { Text = "Revenus", FontSize = 10, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush") } } });
+        legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 16, 0), Children = { new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center, Background = OutBrush() }, new TextBlock { Text = "Dépenses", FontSize = 10, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush") }.SmallText() } });
+        legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center, Background = InBrush() }, new TextBlock { Text = "Revenus", FontSize = 10, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush") }.SmallText() } });
 
         var bars = new Grid { Height = 74, Margin = new Thickness(0, 4, 0, 0) };
         var labels = new Grid { Margin = new Thickness(0, 2, 0, 0) };
@@ -479,7 +479,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
                 // « oct. 26 »: "26/10" read as a day of October.
                 Text = MonthLabel(series[i].month, "MMM yy", capitalize: false), FontSize = 10,
                 HorizontalAlignment = HorizontalAlignment.Center, Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush")
-            };
+            }.SmallText();
             Grid.SetColumn(label, i * 2);
             Grid.SetColumnSpan(label, 2);
             labels.Children.Add(label);
@@ -633,7 +633,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         {
             Text = t.Date.ToString("dd/MM/yy", CultureInfo.InvariantCulture),
             Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush"), FontSize = 11, VerticalAlignment = VerticalAlignment.Center
-        });
+        }.SmallText());
         Grid.SetColumn(grid.Children[0], 0);
 
         grid.Children.Add(new TextBlock
@@ -653,7 +653,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
             names.Add(c.Name); ids.Add(c.Id);
             if (t.CategoryId == c.Id) selected = names.Count - 1;
         }
-        var picker = new ComboBox { ItemsSource = names, SelectedIndex = selected, Style = (Style)StyleRoot.FindResource("DarkComboBoxStyle"), FontSize = 11 };
+        var picker = new ComboBox { ItemsSource = names, SelectedIndex = selected, Style = (Style)StyleRoot.FindResource("DarkComboBoxStyle"), FontSize = 11 }.SmallText();
         var txId = t.Id;
         picker.SelectionChanged += (_, _) => { if (picker.SelectedIndex >= 0) _txnRepo.SetCategory(txId, ids[picker.SelectedIndex]); };
         Grid.SetColumn(picker, 2);

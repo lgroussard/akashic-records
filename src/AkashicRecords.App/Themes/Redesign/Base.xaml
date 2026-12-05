@@ -34,6 +34,13 @@
     <sys:Double x:Key="Rd.Label.FontSize">12</sys:Double>
     <!-- MiniDatePicker's weekday letters (9.5 in Classique: App.xaml). -->
     <sys:Double x:Key="MiniDatePicker.DayLetterSize">12</sys:Double>
+    <!-- Small text on the shared section screens (Views\SmallText.cs): 9-11.5 px in Classique (App.xaml), 12 here. -->
+    <sys:Double x:Key="Ui.Fs9">12</sys:Double>
+    <sys:Double x:Key="Ui.Fs9_5">12</sys:Double>
+    <sys:Double x:Key="Ui.Fs10">12</sys:Double>
+    <sys:Double x:Key="Ui.Fs10_5">12</sys:Double>
+    <sys:Double x:Key="Ui.Fs11">12</sys:Double>
+    <sys:Double x:Key="Ui.Fs11_5">12</sys:Double>
     <sys:Double x:Key="Rd.Tab.FontSize">14</sys:Double>
     <sys:Double x:Key="Rd.Heading.FontSize">20</sys:Double>
     <!-- The section title: same size on every redesigned screen. -->

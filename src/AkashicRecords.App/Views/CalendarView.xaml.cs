@@ -244,7 +244,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
                 FontWeight = FontWeights.SemiBold,
                 Foreground = new SolidColorBrush(chipColor),
                 TextWrapping = TextWrapping.Wrap,
-            };
+            }.SmallText();
             stack.Children.Add(chip);
         }
         if (dayItems.Count > 3)
@@ -255,7 +255,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
                 FontSize = 10,
                 Foreground = (Brush)FindResource("TextMutedBrush"),
                 Margin = new Thickness(2, 1, 0, 0),
-            });
+            }.SmallText());
         }
 
         cellScroll.Content = stack;
@@ -454,7 +454,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
                 VerticalAlignment = VerticalAlignment.Center,
                 Cursor = preview is null ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.Hand,
                 ToolTip = preview is null ? "L'élément lié a été supprimé." : null,
-            });
+            }.SmallText());
             var opened = link;
             chip.MouseLeftButtonUp += (_, _) => { ClosePreviewPopups(); NavigateToLink(opened); };
             AttachPreviewHover(chip, link, preview);
@@ -468,7 +468,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
                 FontSize = 10,
                 Foreground = (Brush)StyleRoot.FindResource("TextFaintBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
-            });
+            }.SmallText());
         return strip;
     }
 
@@ -506,7 +506,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
             MinWidth = 38,
             Margin = new Thickness(0, 0, 10, 0),
             VerticalAlignment = VerticalAlignment.Center,
-        };
+        }.SmallText();
         Grid.SetColumn(when, 1);
         grid.Children.Add(when);
 
@@ -533,7 +533,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
                 FontSize = 11,
                 Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
-            });
+            }.SmallText());
         }
         else if (item.Source == AgendaSource.Event)
         {
@@ -542,7 +542,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
                 Text = SourceLabel(item),
                 FontSize = 11,
                 Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush"),
-            });
+            }.SmallText());
         }
         Grid.SetColumn(titleStack, 2);
         grid.Children.Add(titleStack);
@@ -1015,7 +1015,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
                 Foreground = (Brush)StyleRoot.FindResource("AccentBrush"),
                 Margin = new Thickness(0, 0, 6, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-            });
+            }.SmallText());
             var title = new Emoji.Wpf.TextBlock
             {
                 Text = live ?? link.Title + " (introuvable)",
@@ -1026,7 +1026,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
                 VerticalAlignment = VerticalAlignment.Center,
                 Cursor = live is null ? System.Windows.Input.Cursors.Arrow : System.Windows.Input.Cursors.Hand,
                 ToolTip = live is null ? "L'élément lié a été supprimé." : null,
-            };
+            }.SmallText();
             title.MouseLeftButtonUp += (_, _) => { ClosePreviewPopups(); NavigateToLink(link); };
             row.Children.Add(title);
 
@@ -1193,7 +1193,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
                     Foreground = (Brush)FindResource("AccentBrush"),
                     Margin = new Thickness(0, 0, 7, 0),
                     VerticalAlignment = VerticalAlignment.Center,
-                },
+                }.SmallText(),
                 new Emoji.Wpf.TextBlock
                 {
                     Text = link.Title,
@@ -1264,7 +1264,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
                     Foreground = (Brush)FindResource("TextMutedBrush"),
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 6, 0, 0),
-                });
+                }.SmallText());
         }
         else if (preview.Body is { Length: > 0 } text)
         {
@@ -1275,7 +1275,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
                 Foreground = (Brush)FindResource("TextMutedBrush"),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 8, 0, 0),
-            });
+            }.SmallText());
         }
 
         body.Children.Add(new Emoji.Wpf.TextBlock
@@ -1284,7 +1284,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
             FontSize = 9.5,
             Foreground = (Brush)FindResource("TextFaintBrush"),
             Margin = new Thickness(0, 9, 0, 0),
-        });
+        }.SmallText());
 
         return new Border
         {

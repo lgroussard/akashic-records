@@ -175,8 +175,8 @@ public sealed partial class NotesView : UserControl
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
         if (rest.Length > 0)
-            stack.Children.Add(new TextBlock { Text = rest, FontSize = 11.5, Foreground = Brush("TextMutedBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
-        stack.Children.Add(new TextBlock { Text = note.UpdatedAt.ToString("d MMM, HH:mm"), FontSize = 10.5, Foreground = Brush("TextFaintBrush") });
+            stack.Children.Add(new TextBlock { Text = rest, FontSize = 11.5, Foreground = Brush("TextMutedBrush"), TextTrimming = TextTrimming.CharacterEllipsis }.SmallText());
+        stack.Children.Add(new TextBlock { Text = note.UpdatedAt.ToString("d MMM, HH:mm"), FontSize = 10.5, Foreground = Brush("TextFaintBrush") }.SmallText());
         var row = new Border
         {
             Child = stack, Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 0, 4), CornerRadius = new CornerRadius(6),

@@ -36,6 +36,13 @@
 
         <!-- MiniDatePicker's weekday letters (12 in the Nouveau style: Themes\Redesign\Base.xaml). -->
         <sys:Double x:Key="MiniDatePicker.DayLetterSize">9.5</sys:Double>
+        <!-- Small text on the shared section screens (Views\SmallText.cs): these sizes in Classique, 12 in Nouveau (Base.xaml). -->
+        <sys:Double x:Key="Ui.Fs9">9</sys:Double>
+        <sys:Double x:Key="Ui.Fs9_5">9.5</sys:Double>
+        <sys:Double x:Key="Ui.Fs10">10</sys:Double>
+        <sys:Double x:Key="Ui.Fs10_5">10.5</sys:Double>
+        <sys:Double x:Key="Ui.Fs11">11</sys:Double>
+        <sys:Double x:Key="Ui.Fs11_5">11.5</sys:Double>
 
         <!-- Canvas artistique: grille 28px fidèle à la maquette (mockups/01-journaux.html) -->
         <DrawingBrush x:Key="CanvasGridBrush" TileMode="Tile" Viewport="0,0,28,28" ViewportUnits="Absolute" Stretch="None">

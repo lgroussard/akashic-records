@@ -118,7 +118,7 @@ public partial class MiniDatePicker : UserControl
             FontWeight = isSelected || isToday ? FontWeights.Bold : FontWeights.Normal,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-        };
+        }.SmallText();
         var selectedInk = TryFindResource("Rd.OnAccent") is not null ? "Rd.OnAccent" : "TextBrush";
         day.SetResourceReference(TextBlock.ForegroundProperty,
             inMonth ? (isSelected ? selectedInk : isToday ? "AccentBrush" : "TextMutedBrush") : "TextFaintBrush");
