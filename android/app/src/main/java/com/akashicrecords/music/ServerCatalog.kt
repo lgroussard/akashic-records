@@ -1,5 +1,6 @@
 package com.akashicrecords.music
 
+import com.akashicrecords.style.*
 import com.akashicrecords.sortedByFrench
 import android.content.Context
 import android.net.Uri
@@ -9,6 +10,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
@@ -200,32 +205,45 @@ internal fun ServerCatalogPanel(db: AkashicDatabase, folder: String) {
     val waiting = items.count { it.wanted }
     val wifi = remember(sync.busy) { MusicFiles(context, folder).allowedNow }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        Text(
-            when {
-                !sync.paired -> "Ce téléphone n'est pas relié au serveur (Plus → Réglages → Synchronisation)."
-                waiting > 0 && !wifi -> "$waiting titre(s) à récupérer : en attente d'une connexion."
-                waiting > 0 -> "$waiting titre(s) en cours de récupération…"
-                else -> "${items.count { it.onPhone }} titre(s) gardé(s) sur ce téléphone, ${items.size} au catalogue. Les autres se lisent depuis le serveur."
-            },
-            fontSize = 12.sp,
-            color = MusicInk.textMuted,
-        )
-        OutlinedTextField(search, { search = it }, placeholder = { Text("Titre, artiste, album") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FilterChip(selected = !here, onClick = { here = false }, label = { Text("Pas sur ce téléphone") })
+    val newLook = musicNewLook
+    val gap = if (newLook) com.akashicrecords.style.LocalSectionStyle.current.base.grid else 4.dp
+    Column(Modifier.fillMaxSize().padding(horizontal = musicSide)) {
+        val status = when {
+            !sync.paired -> "Ce téléphone n'est pas relié au serveur (Plus → Réglages → Synchronisation)."
+            waiting > 0 && !wifi -> "$waiting titre(s) à récupérer : en attente d'une connexion."
+            waiting > 0 -> "$waiting titre(s) en cours de récupération…"
+            else -> "${items.count { it.onPhone }} titre(s) gardé(s) sur ce téléphone, ${items.size} au catalogue. Les autres se lisent depuis le serveur."
+        }
+        // Classique: the state on top. Nouveau (mockup): the search first, the state as a quiet line under the filters.
+        if (!newLook) MusicNote(status)
+        MusicSearchBox(search, { search = it }, "Titre, artiste, album", Modifier.fillMaxWidth())
+        Row(Modifier.padding(top = gap), verticalAlignment = Alignment.CenterVertically) {
+            MusicFilter("Pas sur ce téléphone", !here) { here = false }
             Spacer(Modifier.width(8.dp))
-            FilterChip(selected = here, onClick = { here = true }, label = { Text("Sur ce téléphone") })
+            MusicFilter("Sur ce téléphone", here) { here = true }
         }
         if (moods.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                Text("Ambiances gardées :", fontSize = 11.sp, color = MusicInk.textMuted)
+            Row(Modifier.fillMaxWidth().padding(top = gap).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                MusicNote("Ambiances gardées :")
                 moods.forEach { m ->
                     Spacer(Modifier.width(6.dp))
                     val kept = m.id in keptMoods
-                    FilterChip(selected = kept, onClick = { if (kept) unkeep(null, m) else keepMood(m) }, label = { Text("${m.name} (${m.trackIds.size})", maxLines = 1) })
+                    MusicFilter("${m.name} (${m.trackIds.size})", kept) { if (kept) unkeep(null, m) else keepMood(m) }
                 }
             }
+        }
+        if (newLook) MusicNote(status, Modifier.padding(top = gap))
+
+        if (newLook) {
+            OfflineListNew(
+                albums, keptAlbums, open, here,
+                onToggle = { album -> open = if (album in open) open - album else open + album },
+                onKeepAlbum = { raw, tracks -> keepAlbum(raw, tracks) },
+                onUnkeepAlbum = { raw -> unkeep(raw, null) },
+                onKeep = { keep(listOf(it)) },
+                onForget = { forget(it) },
+            )
+            return@Column
         }
 
         LazyColumn(Modifier.fillMaxSize()) {
@@ -262,6 +280,79 @@ internal fun ServerCatalogPanel(db: AkashicDatabase, folder: String) {
                                     t.onServer -> TextButton(onClick = { keep(listOf(t)) }) { Text("Garder") }
                                     else -> Text("pas encore sur le serveur", fontSize = 11.sp, color = MusicInk.textFaint)
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Hors ligne in the Nouveau look (Musique-Bibliotheque.dc.html, 4th phone): each album with its cover square,
+// « 12 titres · 4 sur ce téléphone » (or « gardé sur ce téléphone » in pink), its action as a pill; opened, its titles
+// with « Garder » (white), « Retirer » / « En attente ✕ » (outlined) or « pas encore sur le serveur ».
+@Composable
+private fun ColumnScope.OfflineListNew(
+    albums: Map<String, List<CatalogTrack>>,
+    keptAlbums: Set<String>,
+    open: Set<String>,
+    here: Boolean,
+    onToggle: (String) -> Unit,
+    onKeepAlbum: (String, List<CatalogTrack>) -> Unit,
+    onUnkeepAlbum: (String) -> Unit,
+    onKeep: (CatalogTrack) -> Unit,
+    onForget: (List<CatalogTrack>) -> Unit,
+) {
+    val s = com.akashicrecords.style.LocalSectionStyle.current
+    val g = s.base.grid
+    LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = g, bottom = g * 2)) {
+        if (albums.isEmpty()) item {
+            MusicNote(if (here) "Rien de gardé sur ce téléphone pour l'instant." else "Tout le catalogue est déjà sur ce téléphone.", Modifier.padding(vertical = g * 2))
+        }
+        albums.forEach { (album, tracks) ->
+            val isOpen = album in open
+            item(key = "album:$album") {
+                val raw = tracks.first().track.Album
+                val kept = raw in keptAlbums
+                val onPhone = tracks.count { it.onPhone }
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = g / 2).clip(s.cardShape)
+                        .background(if (isOpen) s.card else androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable { onToggle(album) }.padding(g),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AlbumSquare(album, g * 6)
+                    Spacer(Modifier.width(g * 1.5f))
+                    MusicTwoLines(
+                        album,
+                        if (kept) "gardé sur ce téléphone"
+                        else (if (tracks.size == 1) "1 titre" else "${tracks.size} titres") + if (onPhone in 1 until tracks.size) " · $onPhone sur ce téléphone" else "",
+                        Modifier.weight(1f), bold = true, subAccent = kept,
+                    )
+                    Spacer(Modifier.width(g))
+                    when {
+                        kept -> MusicAction("Ne plus garder", { onUnkeepAlbum(raw) })
+                        here -> Row(horizontalArrangement = Arrangement.spacedBy(g / 2)) {
+                            MusicAction("Retirer", { onForget(tracks) })
+                            MusicAction("Garder", { onKeepAlbum(raw, tracks) }, primary = true)
+                        }
+                        else -> MusicAction("Garder l'album", { onKeepAlbum(raw, tracks) }, primary = true)
+                    }
+                }
+            }
+            if (isOpen) {
+                tracks.sortedByFrench { it.track.Title }.forEach { t ->
+                    item(key = "track:${t.track.Id}") {
+                        Row(Modifier.fillMaxWidth().padding(start = g * 2, end = g, top = g / 4, bottom = g / 4), verticalAlignment = Alignment.CenterVertically) {
+                            val length = t.track.DurationSeconds?.toInt()?.let { "%d:%02d".format(it / 60, it % 60) }
+                            MusicTwoLines(t.track.Title, listOfNotNull(t.track.Artist.takeIf { it.isNotBlank() }, length).joinToString(" · ").ifEmpty { null }, Modifier.weight(1f))
+                            Spacer(Modifier.width(g))
+                            when {
+                                t.onPhone -> MusicAction("Retirer", { onForget(listOf(t)) })
+                                t.wanted -> MusicAction("En attente ✕", { onForget(listOf(t)) })
+                                t.onServer -> MusicAction("Garder", { onKeep(t) }, primary = true)
+                                else -> MusicNote("pas encore sur le serveur")
                             }
                         }
                     }

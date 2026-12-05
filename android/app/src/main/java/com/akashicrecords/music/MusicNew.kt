@@ -83,6 +83,10 @@ internal val LocalMusicInk = staticCompositionLocalOf {
     MusicInkSet(Palette.TextMuted, Palette.TextFaint, Palette.Accent, Palette.Surface2, Palette.Surface3, Palette.BorderStrong)
 }
 
+/** True inside the Nouveau music screens: the panels shared with Classique (Rechercher, Hors ligne, Téléchargements)
+ * then take the mockup's layout (MusicLookParts.kt); Classique keeps its own. */
+internal val LocalMusicNewLook = staticCompositionLocalOf { false }
+
 internal object MusicInk {
     val textMuted: Color @Composable @ReadOnlyComposable get() = LocalMusicInk.current.textMuted
     val textFaint: Color @Composable @ReadOnlyComposable get() = LocalMusicInk.current.textFaint
@@ -121,6 +125,7 @@ internal fun ProvideMusicLook(content: @Composable () -> Unit) = ProvideSectionS
     MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography) {
         CompositionLocalProvider(
             LocalMusicInk provides MusicInkSet(s.inkMuted, s.inkFaint, s.accentInk, s.card, s.chip, s.divider),
+            LocalMusicNewLook provides true,
             LocalContentColor provides s.ink,
             content = content,
         )
@@ -398,7 +403,7 @@ private fun TabPill(label: String, on: Boolean, modifier: Modifier = Modifier, o
 
 /** A chip of the library: filled pink when on, an outlined one for an action (« + Ambiance »). */
 @Composable
-private fun MusicChip(label: String, on: Boolean = false, outlined: Boolean = false, onClick: () -> Unit) {
+internal fun MusicChip(label: String, on: Boolean = false, outlined: Boolean = false, onClick: () -> Unit) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     Text(
@@ -419,7 +424,7 @@ private fun MusicChip(label: String, on: Boolean = false, outlined: Boolean = fa
 
 /** The square standing in for an album's cover: a gradient picked by its name. */
 @Composable
-private fun AlbumSquare(album: String, size: Dp) {
+internal fun AlbumSquare(album: String, size: Dp) {
     val s = LocalSectionStyle.current
     val colors = MusicAlbumGradients[Math.floorMod(album.hashCode(), MusicAlbumGradients.size)]
     Box(Modifier.size(size).clip(RoundedCornerShape(s.base.photoRadius)).background(Brush.linearGradient(colors)))
@@ -575,7 +580,7 @@ private fun LibraryPage(
 
 /** The white round ▶ (plum ink), as on the full player. */
 @Composable
-private fun PlayCircle(size: Dp = 36.dp, label: String = "▶", onClick: () -> Unit) {
+internal fun PlayCircle(size: Dp = 36.dp, label: String = "▶", onClick: () -> Unit) {
     val s = LocalSectionStyle.current
     TapTarget(onClick, visual = Modifier.size(size).background(s.accent)) {
         Text(label, style = TextStyle(fontFamily = s.base.body, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold, color = s.onAccent))
@@ -583,7 +588,7 @@ private fun PlayCircle(size: Dp = 36.dp, label: String = "▶", onClick: () -> U
 }
 
 @Composable
-private fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+internal fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     BasicTextField(

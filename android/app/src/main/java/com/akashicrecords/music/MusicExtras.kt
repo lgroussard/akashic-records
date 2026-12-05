@@ -1,5 +1,6 @@
 package com.akashicrecords.music
 
+import com.akashicrecords.style.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -167,16 +168,7 @@ internal fun SearchPanel(
     }
 
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Titre, artiste, album") },
-            singleLine = true,
-            trailingIcon = if (query.isNotEmpty()) ({ TextButton(onClick = { query = "" }) { Text("✕") } }) else null,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        )
+        MusicSearchBox(query, { query = it }, "Titre, artiste, album", Modifier.fillMaxWidth().padding(horizontal = musicSide), onDone = { keyboard?.hide() })
         // Thin bar while a search is on its way (the old results stay visible meanwhile).
         if (limitedSeconds > 0) {
             Text(
@@ -194,7 +186,7 @@ internal fun SearchPanel(
         if (artist != null || album != null) {
             BackHandler { openArtist = null; openAlbum = null }
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { openArtist = null; openAlbum = null }) { Text("← Résultats") }
+                MusicTextAction("← Résultats", { openArtist = null; openAlbum = null })
             }
             Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (album != null) RemoteImage(album.artwork, Modifier.size(64.dp).clip(RoundedCornerShape(6.dp)))
@@ -247,7 +239,26 @@ internal fun SearchPanel(
             if (topArtist != null || topTrack != null) {
                 item { SectionTitle("MEILLEUR RÉSULTAT") }
                 item {
-                    if (topArtist != null) {
+                    if (topArtist != null && musicNewLook) {
+                        // The mockup's card: the badge, the name large, « Artiste · toucher pour ses titres ».
+                        val st = com.akashicrecords.style.LocalSectionStyle.current
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = musicSide).clip(st.cardShape).background(st.card)
+                                .clickable { openArtist = topArtist }.padding(horizontal = st.base.grid * 1.5f, vertical = st.base.grid * 1.5f),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ArtistBadge(topArtist.name, 56.dp)
+                            Spacer(Modifier.width(st.base.grid * 1.75f))
+                            Column(Modifier.weight(1f)) {
+                                Text(topArtist.name, style = androidx.compose.ui.text.TextStyle(fontFamily = st.base.body, fontSize = st.base.headingSize, fontWeight = FontWeight.Bold, color = st.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull("Artiste", topArtist.genre).joinToString(" · ") + " · toucher pour ses titres",
+                                    style = androidx.compose.ui.text.TextStyle(fontFamily = st.base.body, fontSize = st.base.smallSize, color = st.inkMuted),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    } else if (topArtist != null) {
                         Row(
                             Modifier.fillMaxWidth().clickable { openArtist = topArtist }.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -270,9 +281,10 @@ internal fun SearchPanel(
                     RemoteTrackRow(t, actions, library, t.album.orEmpty(), showAlbum = true, onPlayLocal = onPlayLocal, onPicked = resetSearch)
                 }
                 if (others.size > shown.size || showAllTracks) item {
-                    TextButton(onClick = { showAllTracks = !showAllTracks }, modifier = Modifier.padding(horizontal = 4.dp)) {
-                        Text(if (showAllTracks) "Moins de titres" else "Tous les titres (${others.size})")
-                    }
+                    MusicTextAction(
+                        if (showAllTracks) "Moins de titres" else "Tous les titres (${others.size})",
+                        { showAllTracks = !showAllTracks }, Modifier.padding(horizontal = musicSide - 8.dp),
+                    )
                 }
             }
             if (artists.isNotEmpty()) {
@@ -336,18 +348,11 @@ private suspend fun countdownTo(deadline: Long, onWait: (Long) -> Unit) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MusicInk.textFaint,
-        modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp))
-}
+private fun SectionTitle(text: String) = MusicKicker(text)
 
 // iTunes has no artist pictures: a round badge with the initial stands in.
 @Composable
-private fun ArtistBadge(name: String, size: Dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(MusicInk.surface3), contentAlignment = Alignment.Center) {
-        Text(name.trim().take(1).uppercase(), fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold, color = MusicInk.accent)
-    }
-}
+private fun ArtistBadge(name: String, size: Dp) = MusicArtistBadge(name, size)
 
 // What the rows do, shared by every row of a list: ▶ fetches the full track through yt-dlp (desktop "Écouter le
 // titre entier"), the 30 s clip if that fails; ⤓ queues it in Téléchargements. One fetch at a time.
@@ -439,14 +444,14 @@ internal fun RemoteTrackRow(
             }
             Spacer(Modifier.width(10.dp))
         }
+        val where = listOfNotNull(t.artist, t.album?.takeIf { showAlbum && it.isNotBlank() }).joinToString(" · ")
         Column(Modifier.weight(1f).clickable {
             if (local != null) { onPlayLocal(local); onPicked() } else actions.listen(t, album, onPicked)
         }.padding(vertical = 6.dp)) {
-            Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (coverSize != null && coverSize > 60.dp) FontWeight.Bold else null)
-            val where = listOfNotNull(t.artist, t.album?.takeIf { showAlbum && it.isNotBlank() }).joinToString(" · ")
-            Text(
+            MusicTwoLines(
+                t.title,
                 if (loading) "Chargement du titre…" else where + if (local != null) " · dans la bibliothèque" else "",
-                fontSize = 11.sp, color = if (loading) MusicInk.accent else MusicInk.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                bold = coverSize != null && coverSize > 60.dp, subAccent = loading,
             )
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp).height(2.dp), color = MusicInk.accent)
         }
@@ -456,7 +461,7 @@ internal fun RemoteTrackRow(
                 CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), color = MusicInk.accent, strokeWidth = 2.dp)
             local != null -> Text("✓", color = MusicInk.textFaint, modifier = Modifier.padding(12.dp))
             url in actions.queued -> Text("En file", fontSize = 11.sp, color = MusicInk.textFaint, modifier = Modifier.padding(12.dp))
-            else -> TextButton(onClick = { actions.download(t, album) }) { Text("⤓", fontSize = 18.sp) }
+            else -> TextButton(onClick = { actions.download(t, album) }) { Text("⤓", fontSize = 18.sp, color = if (musicNewLook) MusicInk.textMuted else androidx.compose.ui.graphics.Color.Unspecified) }
         }
     }
 }
@@ -541,27 +546,23 @@ internal fun DownloadsPanel(db: AkashicDatabase, musicFolder: String, onLibraryC
     val zoneName = zones.associate { it.Id to (it.Name.ifBlank { it.Subfolder ?: "" }) }
     val queued = items.count { it.Status == Downloader.QUEUED }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+    val add: () -> Unit = add@{
+        val v = input.trim()
+        if (v.isEmpty()) return@add
+        val isLink = v.startsWith("http://") || v.startsWith("https://")
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                Downloader.enqueue(db, if (isLink) v else "ytsearch1:${v.replace("\"", "")}", v, zoneForNew)
+            }
+            input = ""
+            reload()
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = musicSide)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                input, { input = it },
-                placeholder = { Text("Lien, ou « titre artiste »") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
+            MusicSearchBox(input, { input = it }, "Lien, ou « titre artiste »", Modifier.weight(1f), search = false, onDone = add)
             Spacer(Modifier.width(6.dp))
-            Button(onClick = {
-                val v = input.trim()
-                if (v.isEmpty()) return@Button
-                val isLink = v.startsWith("http://") || v.startsWith("https://")
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        Downloader.enqueue(db, if (isLink) v else "ytsearch1:${v.replace("\"", "")}", v, zoneForNew)
-                    }
-                    input = ""
-                    reload()
-                }
-            }) { Text("+") }
+            MusicAction(if (musicNewLook) "Ajouter" else "+", add, primary = true, classicFilled = true)
         }
         Box {
             TextButton(onClick = { zoneMenu = true }) {
@@ -576,12 +577,9 @@ internal fun DownloadsPanel(db: AkashicDatabase, musicFolder: String, onLibraryC
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = { Downloader.runQueue(context, db, musicFolder, onLibraryChanged) },
-                enabled = !state.running && queued > 0,
-            ) { Text("Télécharger ($queued)") }
+            MusicAction("Télécharger ($queued)", { Downloader.runQueue(context, db, musicFolder, onLibraryChanged) }, primary = true, enabled = !state.running && queued > 0, classicFilled = true)
             Spacer(Modifier.width(8.dp))
-            TextButton(onClick = { Downloader.updateTool(context) }, enabled = !state.running) { Text("Mettre à jour yt-dlp") }
+            MusicTextAction("Mettre à jour yt-dlp", { Downloader.updateTool(context) }, enabled = !state.running)
         }
         if (state.running) {
             Text(state.current?.let { "En cours : $it" } ?: (state.message ?: "…"), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -107,17 +107,12 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
     }
 
     val b = board
-    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = if (musicNewLook) musicSide else 14.dp)) {
         // ---- Add: what, and where it goes.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                input, { input = it },
-                placeholder = { Text("Lien, ou « titre artiste »") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
+            MusicSearchBox(input, { input = it }, "Lien, ou « titre artiste »", Modifier.weight(1f), search = false, onDone = { add() })
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { add() }, enabled = input.isNotBlank() && b?.enabled != false) { Text("Ajouter") }
+            MusicAction("Ajouter", { add() }, primary = true, enabled = input.isNotBlank() && b?.enabled != false, classicFilled = true)
         }
         Row(
             Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).background(MusicInk.surface2)
@@ -141,7 +136,7 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
             b.busy -> "En attente sur le serveur…"
             else -> "Le serveur télécharge pour tous tes appareils ; le titre arrive au catalogue, à écouter ou à garder."
         }
-        Text(status, fontSize = 12.sp, color = if (error != null || b?.toolProblem != null) MusicInk.accent else MusicInk.textMuted, modifier = Modifier.padding(vertical = 8.dp))
+        MusicNote(status, Modifier.padding(vertical = 8.dp), alert = error != null || b?.toolProblem != null)
         if (b == null) return@Column
 
         val pending = b.items.filter { !it.done }
@@ -182,18 +177,18 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
                     HorizontalDivider(color = MusicInk.border, modifier = Modifier.padding(top = 8.dp))
                     Row(Modifier.fillMaxWidth().clickable { showDone = !showDone }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text((if (showDone) "▾ " else "▸ ") + "Terminés (${done.size})", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        if (showDone) TextButton(onClick = { scope.launch { HubDownloads.clearDone(context) } }) { Text("Vider") }
+                        if (showDone) MusicTextAction("Vider", { scope.launch { HubDownloads.clearDone(context) } })
                     }
                 }
                 if (showDone) items(done, key = { "d:" + it.id }) { job ->
                     Column(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 8.dp)) {
                         Text("✓ " + job.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("dans " + (job.folder?.takeIf { it.isNotEmpty() }?.let { "Musique / $it" } ?: "Musique"), fontSize = 11.sp, color = MusicInk.textFaint)
+                        Text("dans " + (job.folder?.takeIf { it.isNotEmpty() }?.let { "Musique / $it" } ?: "Musique"), fontSize = if (musicNewLook) 12.sp else 11.sp, color = MusicInk.textFaint)
                     }
                 }
             }
         }
-        b.toolVersion?.let { Text("yt-dlp $it sur le serveur", fontSize = 10.sp, color = MusicInk.textFaint, modifier = Modifier.padding(vertical = 4.dp)) }
+        b.toolVersion?.let { Text("yt-dlp $it sur le serveur", fontSize = if (musicNewLook) 12.sp else 10.sp, color = MusicInk.textFaint, modifier = Modifier.padding(vertical = 4.dp)) }
     }
 
     picking?.let { onPick ->
@@ -215,9 +210,12 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
 private fun ZoneHeader(zone: HubDownloads.Zone?, count: Int, onPick: () -> Unit, onRename: (() -> Unit)?, onRemove: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).clickable(onClick = onPick)) {
-            Text("📁 " + (zone?.name ?: "Musique (sans dossier)") + if (count > 0) "  ·  $count" else "", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Musique / " + (zone?.folder?.ifEmpty { null } ?: "…") .let { if (zone == null) "(racine)" else it }, fontSize = 11.sp, color = MusicInk.textFaint, maxLines = 1)
+        val title = "📁 " + (zone?.name ?: "Musique (sans dossier)") + if (count > 0) "  ·  $count" else ""
+        val where = "Musique / " + (zone?.folder?.ifEmpty { null } ?: "…").let { if (zone == null) "(racine)" else it }
+        if (musicNewLook) MusicTwoLines(title, where, Modifier.weight(1f).clickable(onClick = onPick), bold = true)
+        else Column(Modifier.weight(1f).clickable(onClick = onPick)) {
+            Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(where, fontSize = 11.sp, color = MusicInk.textFaint, maxLines = 1)
         }
         if (onRename != null || onRemove != null) Box {
             TextButton(onClick = { menu = true }) { Text("⋮", fontSize = 18.sp) }
@@ -235,15 +233,21 @@ private fun JobRow(job: HubDownloads.Item, onMove: () -> Unit, onRetry: () -> Un
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).clickable { menu = true }.padding(vertical = 6.dp)) {
-            Text(job.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                when {
-                    job.running -> "téléchargement en cours…"
-                    job.failed -> "échec : " + (job.error ?: "inconnu")
-                    else -> "en attente"
-                },
-                fontSize = 11.sp, color = if (job.failed) MusicInk.accent else MusicInk.textFaint, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
+            val state = when {
+                job.running -> "téléchargement en cours…"
+                job.failed -> "échec : " + (job.error ?: "inconnu")
+                else -> "en attente"
+            }
+            if (musicNewLook) {
+                MusicTwoLines(job.label, state, subAccent = job.failed, subLines = 2)
+                // The one the server is on: a thin pink bar under it, as in the mockup.
+                if (job.running) androidx.compose.material3.LinearProgressIndicator(
+                    Modifier.padding(top = 4.dp).width(96.dp).heightIn(max = 3.dp), color = MusicInk.accent, trackColor = MusicInk.surface3,
+                )
+            } else {
+                Text(job.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(state, fontSize = 11.sp, color = if (job.failed) MusicInk.accent else MusicInk.textFaint, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (job.failed) TextButton(onClick = onRetry) { Text("↻") }
         Box {
