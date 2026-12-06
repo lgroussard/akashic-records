@@ -600,7 +600,14 @@ public partial class App : Application
             Top = 0
         };
         window.Show();
-        window.OpenSectionForScreenshot(section, subTab);
+        // `LookEdit:<Section>[:<Tab>]`: edit mode open on that section, with a sample change (olive main colour, Fraunces
+        // titles) so the live preview shows.
+        if (section == "LookEdit")
+        {
+            var look = (subTab ?? "Recettes").Split(':');
+            window.OpenLookEditorForScreenshot(look[0], look.Length > 1 ? look[1] : null);
+        }
+        else window.OpenSectionForScreenshot(section, subTab);
 
         // Give layout + repository loads time to settle before rendering, then capture and exit.
         var settle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };

@@ -137,6 +137,8 @@ public partial class SettingsView : Window
         _initialising = false;
         _toggleDebounce.Burst += OnModuleToggleBurst;
         IsVisibleChanged += (_, _) => { if (!IsVisible) CloseKeyEntry(); };
+        IsVisibleChanged += (_, _) => { if (IsVisible) RefreshLookBlock(); };
+        RefreshLookBlock();
         BuildModulesPanel();
 
         // A profile slot is not synchronised (yet): no pairing there.
@@ -508,6 +510,32 @@ public partial class SettingsView : Window
         return box;
     }
 
+    /// <summary>« Personnalisation › Modifier… »: MainWindow hides the settings and opens edit mode.</summary>
+    public event Action? LookEditRequested;
+
+    /// <summary>The « Personnalisation » row: shown with the Nouveau style only, with how many sections are changed.</summary>
+    public void RefreshLookBlock()
+    {
+        LookBlock.Visibility = Themes.RedesignTheme.IsNew(_config) ? Visibility.Visible : Visibility.Collapsed;
+        var scopes = Themes.LookTweaks.ChangedScopes;
+        LookSummaryText.Text = scopes.Count == 0 ? "Rien de changé."
+            : scopes.Contains(Themes.LookTweaks.AllScope) ? (scopes.Count == 1 ? "Toute l'app changée." : $"Toute l'app + {scopes.Count - 1} section(s) changée(s).")
+            : $"{scopes.Count} section(s) changée(s).";
+        LookResetButton.IsEnabled = scopes.Count > 0;
+    }
+
+    private void LookEditButton_OnClick(object sender, RoutedEventArgs e) => LookEditRequested?.Invoke();
+
+    private void LookResetButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var ok = MessageBox.Show(this,
+            "Toutes les couleurs, écritures, formes et tailles que tu as changées reviennent au style Nouveau d'origine, ici et sur le téléphone.",
+            "Tout remettre à l'origine", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        if (!ok) return;
+        Themes.LookTweaks.Clear(null);
+        RefreshLookBlock();
+    }
+
     /// <summary>« Style de l'app » changed: the open section restyles itself at once (see JournauxView.ApplyAppStyle).</summary>
     public event Action? AppStyleChanged;
 
@@ -543,6 +571,7 @@ public partial class SettingsView : Window
     // the widgets use Nouveau.
     private void ApplyAppStyle()
     {
+        RefreshLookBlock();
         _styler.Apply();
         var themed = _styler.IsNew || Themes.WidgetStyler.IsNewFor(_config);
         ThemeBlock.IsEnabled = themed;

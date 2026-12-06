@@ -128,6 +128,7 @@ public static class AkashicCatalog
         new("ShoppingItem", "ShoppingItem") { MatchColumns = ["CreatedAt"] },
         new("QuickNote", "QuickNote") { MatchColumns = ["CreatedAt"] },
         new("CookLog", "CookLog") { Refs = R(("RecipeId", "Recipe")), RequiredRefs = ["RecipeId"], MatchColumns = ["CreatedAt"] }, // cooking mode, « C'est prêt ! »
+        new("LookTweak", "LookTweak") { MatchColumns = ["Scope", "Mode", "Key"] }, // « Personnalisation » (edit mode)
 
         // ---- Profile slot only (empty elsewhere): the styles of the Qwen image engine; their files are media\styles\...
         new("Style", "Style") { MatchColumns = ["CreatedAt"] },
@@ -161,7 +162,7 @@ public static class AkashicCatalog
         ["Birthday"] = "Anniversaire", ["CalendarEvent"] = "Événement", ["CalendarEventLink"] = "Lien d'événement",
         ["Ticket"] = "Billet", ["BudgetCategory"] = "Catégorie de budget", ["BudgetPlan"] = "Budget prévu",
         ["BudgetPlanLine"] = "Ligne de budget", ["BudgetRule"] = "Règle de budget", ["BudgetTransaction"] = "Opération bancaire",
-        ["CrosswordGame"] = "Mots croisés", ["ShoppingItem"] = "Article de courses", ["QuickNote"] = "Note rapide", ["CookLog"] = "Fois en cuisine",
+        ["CrosswordGame"] = "Mots croisés", ["ShoppingItem"] = "Article de courses", ["QuickNote"] = "Note rapide", ["CookLog"] = "Fois en cuisine", ["LookTweak"] = "Personnalisation",
         ["Style"] = "Style", ["LadderGame"] = "Partie", ["LadderStage"] = "Étape", ["LadderTool"] = "Outil", ["LadderShot"] = "Image de partie",
         ["LadderPreset"] = "Partie enregistrée", ["SyncNotice"] = "Avis de synchro",
     };

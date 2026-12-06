@@ -109,15 +109,24 @@ public static class RedesignTheme
     private static ResourceDictionary Load(string file) =>
         new() { Source = new Uri($"/AkashicRecords.App;component/Themes/Redesign/{file}.xaml", UriKind.Relative) };
 
+    /// <summary>The section's own colour tokens, without the user's changes (edit mode compares with them).</summary>
+    public static ResourceDictionary OriginTokens(Section section, bool dark) => Load($"{section}.{(dark ? "Dark" : "Light")}");
+
+    /// <summary>The section's own title font (its Rd.Font.Display source), without the user's changes.</summary>
+    public static string OriginDisplayFont(Section section) =>
+        Load(section.ToString())["Rd.Font.Display"] is System.Windows.Media.FontFamily f ? f.Source : "";
+
     /// <summary>The section's whole dictionary for the given theme: layout styles + the light or dark tokens.</summary>
     public static ResourceDictionary Create(Section section, bool dark)
     {
         var tokens = Load($"{section}.{(dark ? "Dark" : "Light")}");
         var layout = Load(section.ToString());
+        var dictionary = new ResourceDictionary();
+        // « Personnalisation »: the user's colours, title font and shapes over the section's own (LookTweaks).
+        LookTweaks.Apply(section.ToString(), dark, tokens, dictionary);
         // The desktop shows through the page a little (Base.xaml: Rd.PageOpacity), cards and fields barely (Rd.SurfaceOpacity).
         Translucent(tokens, PageKeys, layout["Rd.PageOpacity"] as double? ?? 1);
         Translucent(tokens, SurfaceKeys, layout["Rd.SurfaceOpacity"] as double? ?? 1);
-        var dictionary = new ResourceDictionary();
         dictionary.MergedDictionaries.Add(layout);
         // Last, so a token set may also override a shared base value (Base.xaml) for its section.
         dictionary.MergedDictionaries.Add(tokens);

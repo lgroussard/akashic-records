@@ -94,6 +94,7 @@ public partial class MainWindow : Window
             ApplyWidgetStyle();
         };
         Themes.RedesignTheme.PageOwnershipChanged += UpdateSectionBackdrop;
+        HookLookTweaks();
     }
 
     // Screenshot-mode ctor: opens the window headless (no tray/hotkey integration), so the
@@ -102,6 +103,7 @@ public partial class MainWindow : Window
     {
         _screenshotMode = screenshotMode;
         InitializeComponent();
+        HookLookTweaks();
 
         _config = _configService.Load();
         _filmOfTheDayService = new FilmOfTheDayService(_watchlistRepository);
@@ -230,6 +232,8 @@ public partial class MainWindow : Window
         };
         Sync.SyncService.Instance.DataChanged += _ =>
         {
+            // Not while edit mode is open (its draft would be rebuilt under the user's hands); read again when it closes.
+            if (_lookEditor is null) Themes.LookTweaks.Reload();
             if (SectionContent.Content is JournauxView journaux)
             {
                 journaux.OnSyncedDataChanged();
@@ -1011,6 +1015,11 @@ public partial class MainWindow : Window
                 ApplyWidgetStyle(); // « Thème » also colours the Nouveau widgets
             };
             _settingsView.WidgetStyleChanged += ApplyWidgetStyle;
+            _settingsView.LookEditRequested += () =>
+            {
+                _settingsView?.Hide();
+                OpenLookEditor();
+            };
             _settingsView.ProfileSlotRequested += RestartInto;
             _settingsView.Show();
             return;
@@ -1300,6 +1309,12 @@ public partial class MainWindow : Window
     // Bubbling KeyDown (not tunneling) so a section's own overlay/dialog gets first chance to handle Escape.
     private void MainWindow_OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _lookEditor is not null)
+        {
+            CloseLookEditor();
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Escape || _activeSection is null) return;
 
         foreach (var button in new[] { OrganisationNav, JournauxNav, ArtNav, CollectionsNav, ArchivesNav, BudgetNav, JeuxNav, CalendarNav })

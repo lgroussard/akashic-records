@@ -82,6 +82,18 @@
                                  Checked="AppStyleInput_OnChecked"/>
                 </StackPanel>
 
+                <!-- « Personnalisation » (edit mode, docs/look-tweaks/SPEC.md): only with the Nouveau style. -->
+                <StackPanel x:Name="LookBlock">
+                <TextBlock Text="Personnalisation" Style="{StaticResource SetSectionTitle}"/>
+                <TextBlock Style="{StaticResource SetHelpText}"
+                           Text="Change les couleurs, l'écriture, les formes et la taille du style Nouveau, pour une section ou toute l'app. Partagé avec le téléphone."/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                    <TextBlock x:Name="LookSummaryText" Foreground="{StaticResource SetBody}" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <Button x:Name="LookEditButton" Content="Modifier…" Style="{DynamicResource ChipButtonStyle}" Padding="16,6" Click="LookEditButton_OnClick"/>
+                    <Button x:Name="LookResetButton" Content="Tout remettre à l'origine" Style="{DynamicResource ChipButtonStyle}" Padding="16,6" Margin="8,0,0,0" Click="LookResetButton_OnClick"/>
+                </StackPanel>
+                </StackPanel>
+
                 <TextBlock Text="Style des widgets" Style="{StaticResource SetSectionTitle}"/>
                 <TextBlock Style="{StaticResource SetHelpText}"
                            Text="Film du jour, Plats de la semaine, Rappels, le bouton ⤓ de la musique et les cartes du calendrier. Nouveau : chacun aux couleurs de sa section. Classique : les cartes sombres d'avant."/>

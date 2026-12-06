@@ -1,0 +1,133 @@
+using System.Windows;
+using System.Windows.Documents;
+using System.Windows.Input;
+using AkashicRecords.App.Themes;
+using AkashicRecords.App.Views;
+
+namespace AkashicRecords.App;
+
+// « Personnalisation » (edit mode, docs/look-tweaks/SPEC.md §6): opened from Réglages › Personnalisation › Modifier…, the
+// panel sits at the right of the open section; clicks on the page don't act, they open the tab that sets what was clicked.
+public partial class MainWindow
+{
+    private LookEditorPanel? _lookEditor;
+    private LookHoverAdorner? _lookHover;
+
+    /// <summary>« Personnalisation » changed (edit mode, or a sync from the phone): the open screen takes it at once.</summary>
+    private void HookLookTweaks()
+    {
+        Action restyle = () =>
+        {
+            if (SectionContent.Content is IStyledSection styled) styled.ApplyAppStyle();
+            _musicPlayer?.ApplyAppStyle();
+        };
+        LookTweaks.Changed += restyle;
+        Closed += (_, _) => LookTweaks.Changed -= restyle;
+    }
+
+    /// <summary>Capture (App --screenshot LookEdit:Section[:Tab]): edit mode on that section with a sample unsaved change.</summary>
+    public void OpenLookEditorForScreenshot(string section, string? tab)
+    {
+        if (!Enum.TryParse<RedesignTheme.Section>(section, out var s)) s = RedesignTheme.Section.Recettes;
+        OpenLookSection(s);
+        OpenLookEditor(s);
+        if (_lookEditor is null) return;
+        LookTweaks.SetDraft(LookTweaks.ModeOf(RedesignTheme.IsDark(_config)), "accent", "#5E6B2E");
+        LookTweaks.SetDraft("", "titleFont", "Fraunces");
+        _lookEditor.OpenTab(tab ?? "Couleurs");
+    }
+
+    public void OpenLookEditor(RedesignTheme.Section? forced = null)
+    {
+        if (_lookEditor is not null || !RedesignTheme.IsNew(_config)) return;
+        LookTweaks.Reload();
+        RedesignTheme.Section section;
+        if (forced is { } f) section = f;
+        else if (SectionStyler.FindLookScope(SectionContent) is not { } scope || !Enum.TryParse(scope, out section))
+        {
+            section = RedesignTheme.Section.Recettes;
+            OpenLookSection(section);
+        }
+        _lookEditor = new LookEditorPanel(section, RedesignTheme.IsDark(_config), OpenLookSection);
+        _lookEditor.Finished += _ => CloseLookEditor();
+        LookEditorHost.Child = _lookEditor;
+        LookEditorHost.Visibility = Visibility.Visible;
+        LookEditBadge.Visibility = Visibility.Visible;
+        SectionContent.Margin = new Thickness(16, 16, 16 + _lookEditor.Width, 16);
+        SectionContent.PreviewMouseLeftButtonDown += LookEdit_OnMouseDown;
+        SectionContent.PreviewMouseLeftButtonUp += LookEdit_OnMouseUp;
+        SectionContent.PreviewMouseRightButtonDown += LookEdit_OnMouseDown;
+        SectionContent.PreviewMouseMove += LookEdit_OnMouseMove;
+        SectionContent.MouseLeave += LookEdit_OnMouseLeave;
+    }
+
+    /// <summary>Ends edit mode; an unsaved draft is dropped (« Annuler », Échap).</summary>
+    private void CloseLookEditor()
+    {
+        if (_lookEditor is null) return;
+        _lookEditor = null;
+        LookTweaks.CancelDraft();
+        SectionContent.PreviewMouseLeftButtonDown -= LookEdit_OnMouseDown;
+        SectionContent.PreviewMouseLeftButtonUp -= LookEdit_OnMouseUp;
+        SectionContent.PreviewMouseRightButtonDown -= LookEdit_OnMouseDown;
+        SectionContent.PreviewMouseMove -= LookEdit_OnMouseMove;
+        SectionContent.MouseLeave -= LookEdit_OnMouseLeave;
+        ClearLookHover();
+        LookEditorHost.Child = null;
+        LookEditorHost.Visibility = Visibility.Collapsed;
+        LookEditBadge.Visibility = Visibility.Collapsed;
+        SectionContent.Margin = new Thickness(16);
+        // Rows a sync brought while the editor was open.
+        LookTweaks.Reload();
+    }
+
+    /// <summary>Shows the section being personalised (the panel's section picker).</summary>
+    private void OpenLookSection(RedesignTheme.Section section)
+    {
+        (string Nav, string? Tab)? target = section switch
+        {
+            RedesignTheme.Section.Recettes => ("Journaux", "Recipes"),
+            RedesignTheme.Section.Journal => ("Journaux", "Personal"),
+            RedesignTheme.Section.Notes => ("Journaux", "Notes"),
+            RedesignTheme.Section.Poesie => ("Journaux", "Poetry"),
+            RedesignTheme.Section.ArchiveArt => ("Journaux", "Artistic"),
+            RedesignTheme.Section.References => ("Journaux", "References"),
+            RedesignTheme.Section.Organisation => ("Organisation", null),
+            RedesignTheme.Section.Calendrier => ("Calendrier", null),
+            RedesignTheme.Section.Collections => ("Collections", null),
+            RedesignTheme.Section.Photos => ("Archives", null),
+            RedesignTheme.Section.Documents => ("Archives", "Documents"),
+            RedesignTheme.Section.Budget => ("Budget", null),
+            _ => null, // the music player is its own window
+        };
+        if (target is { } t) OpenSectionForScreenshot(t.Nav, t.Tab);
+    }
+
+    private void LookEdit_OnMouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    private void LookEdit_OnMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        var hit = LookHoverAdorner.Classify(e.OriginalSource as DependencyObject, SectionContent);
+        _lookEditor?.OpenTab(hit?.Tab ?? "Couleurs");
+    }
+
+    private void LookEdit_OnMouseMove(object sender, MouseEventArgs e)
+    {
+        var hit = LookHoverAdorner.Classify(e.OriginalSource as DependencyObject, SectionContent);
+        if (hit?.Element == _lookHover?.AdornedElement) return;
+        ClearLookHover();
+        if (hit is not { } h || AdornerLayer.GetAdornerLayer(h.Element) is not { } layer) return;
+        _lookHover = new LookHoverAdorner(h.Element);
+        layer.Add(_lookHover);
+    }
+
+    private void LookEdit_OnMouseLeave(object sender, MouseEventArgs e) => ClearLookHover();
+
+    private void ClearLookHover()
+    {
+        if (_lookHover is null) return;
+        AdornerLayer.GetAdornerLayer(_lookHover.AdornedElement)?.Remove(_lookHover);
+        _lookHover = null;
+    }
+}

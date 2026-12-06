@@ -472,6 +472,18 @@ public sealed class SchemaInitializer
                     CreatedAt TEXT NOT NULL
                 );
 
+                -- « Personnalisation » (edit mode, docs/look-tweaks/SPEC.md): the user's changes to the Nouveau look, one
+                -- value per scope / mode / key; synchronised so the PC and the phone share them.
+                CREATE TABLE IF NOT EXISTS LookTweak (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Scope TEXT NOT NULL,
+                    Mode TEXT NOT NULL,
+                    Key TEXT NOT NULL,
+                    Value TEXT NOT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL
+                );
+
                 -- Notes rapides (Room v10): free text or a checklist ("[ ] item" / "[x] item" lines), pinned first.
                 CREATE TABLE IF NOT EXISTS QuickNote (
                     Id INTEGER PRIMARY KEY AUTOINCREMENT,

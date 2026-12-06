@@ -29,7 +29,8 @@ public sealed class SectionStyler
     private readonly AppConfig _config;
     private readonly Dictionary<(RedesignTheme.Section, bool), ResourceDictionary> _built = new();
     private readonly (string Key, string Token)[] _aliases;
-    private (RedesignTheme.Section Section, bool Dark)? _appliedTheme;
+    private (RedesignTheme.Section Section, bool Dark, int Look)? _appliedTheme;
+    private int _builtLook;
 
     /// <param name="aliases">The screen's own classic keys to point at the section's tokens in Nouveau (like the
     /// app-wide brush aliases of <see cref="RedesignTheme.Create"/>).</param>
@@ -54,20 +55,30 @@ public sealed class SectionStyler
     /// <summary>Brings the root in line with the settings; true when something changed.</summary>
     public bool Apply()
     {
-        (RedesignTheme.Section, bool)? want = IsNew && Section is { } section ? (section, RedesignTheme.IsDark(_config)) : null;
+        (RedesignTheme.Section, bool, int)? want = IsNew && Section is { } section ? (section, RedesignTheme.IsDark(_config), LookTweaks.Version) : null;
         if (want == _appliedTheme) return false;
         _root.Resources.MergedDictionaries.Clear();
         Applied = null;
+        // A change of « Personnalisation » makes every dictionary built before it stale.
+        if (_builtLook != LookTweaks.Version)
+        {
+            _built.Clear();
+            _builtLook = LookTweaks.Version;
+        }
         if (want is { } theme)
         {
-            if (!_built.TryGetValue(theme, out var dictionary))
+            if (!_built.TryGetValue((theme.Item1, theme.Item2), out var dictionary))
             {
-                _built[theme] = dictionary = RedesignTheme.Create(theme.Item1, theme.Item2);
+                _built[(theme.Item1, theme.Item2)] = dictionary = RedesignTheme.Create(theme.Item1, theme.Item2);
                 foreach (var (key, token) in _aliases) dictionary[key] = dictionary[token];
             }
             _root.Resources.MergedDictionaries.Add(dictionary);
             Applied = dictionary;
         }
+        // « Taille »: the whole section zoomed a little (1 = as designed; nothing in Classique).
+        var scale = want is { } w ? LookTweaks.Scale(w.Item1.ToString(), w.Item2) : 1;
+        _root.LayoutTransform = Math.Abs(scale - 1) < 0.001 ? null : new System.Windows.Media.ScaleTransform(scale, scale);
+        _root.SetValue(LookScopeProperty, want is { } on ? on.Item1.ToString() : null);
         _appliedTheme = want;
         RedesignTheme.RaisePageOwnershipChanged();
         return true;
@@ -80,6 +91,24 @@ public sealed class SectionStyler
         menu.Resources.MergedDictionaries.Clear();
         if (Applied is not null) menu.Resources.MergedDictionaries.Add(Applied);
     };
+
+    /// <summary>On a style root: the section whose Nouveau look it shows (null in Classique). Edit mode finds the open
+    /// section with it.</summary>
+    public static readonly DependencyProperty LookScopeProperty =
+        DependencyProperty.RegisterAttached("LookScope", typeof(string), typeof(SectionStyler), new PropertyMetadata(null));
+
+    public static string? GetLookScope(DependencyObject element) => (string?)element.GetValue(LookScopeProperty);
+
+    /// <summary>The section shown under <paramref name="from"/> (the first style root found), or null.</summary>
+    public static string? FindLookScope(DependencyObject? from)
+    {
+        if (from is null) return null;
+        if (GetLookScope(from) is { } scope) return scope;
+        var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(from);
+        for (var i = 0; i < count; i++)
+            if (FindLookScope(System.Windows.Media.VisualTreeHelper.GetChild(from, i)) is { } found) return found;
+        return null;
+    }
 
     /// <summary>The section's brush for a token, or null in Classique / when the key is missing.</summary>
     public System.Windows.Media.Brush? Brush(string key) => Applied?[key] as System.Windows.Media.Brush;
