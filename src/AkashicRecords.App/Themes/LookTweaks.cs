@@ -106,10 +106,17 @@ public static class LookTweaks
     }
 
     /// <summary>« Garder »: writes the draft, then reads the table back.</summary>
-    public static void SaveDraft()
+    /// <param name="section">With a whole-app draft: the section on screen, whose own value for each key written is
+    /// removed so the whole-app choice shows there (same as the phone).</param>
+    public static void SaveDraft(string? section = null)
     {
         if (DraftScope is { } scope && Draft.Count > 0)
-            Repo.Save(scope, Draft.Select(d => (d.Key.Mode, d.Key.Key, d.Value)).ToList());
+        {
+            var values = Draft.Select(d => (d.Key.Mode, d.Key.Key, d.Value)).ToList();
+            Repo.Save(scope, values);
+            if (scope == AllScope && section is not null)
+                Repo.Save(section, values.Select(v => (v.Mode, v.Key, (string?)null)).ToList());
+        }
         Draft.Clear();
         DraftScope = null;
         _stored = Repo.GetAll().ToList();

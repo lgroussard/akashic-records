@@ -163,7 +163,7 @@ public sealed class LookEditorPanel : Border
 
     private void Finish(bool keep)
     {
-        if (keep) LookTweaks.SaveDraft();
+        if (keep) LookTweaks.SaveDraft(_wholeApp ? _section.ToString() : null);
         else LookTweaks.CancelDraft();
         Finished?.Invoke(keep);
     }
@@ -210,7 +210,9 @@ public sealed class LookEditorPanel : Border
             if (key == "ink") ink = Origin("Rd.Ink", LookColors.NearBlack);
             if (key == "accent") accent = Origin("Rd.Accent", Purple);
         }
-        if (key != "card" && LookColors.Refusal(page, ink, accent) is { } why)
+        var why = key != "card" ? LookColors.Refusal(page, ink, accent)
+            : value is { } card && LookColors.Contrast(ink, card) < 4.5 ? "Pas assez lisible : le texte ne ressortirait pas sur ces cartes." : null;
+        if (why is not null)
         {
             _refusal.Text = why;
             _refusal.Visibility = Visibility.Visible;
