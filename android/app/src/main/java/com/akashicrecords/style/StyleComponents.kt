@@ -110,15 +110,25 @@ fun ProvideSectionStyle(style: SectionStyle, content: @Composable () -> Unit) {
             bodyMedium = t.bodyMedium.copy(color = androidx.compose.ui.graphics.Color.Unspecified),
         )
     }
+    // « Personnalisation »'s text size: the font scale of the phone × the section's, from the density outside the first
+    // section provider (nested providers — a dialog inside a section — don't multiply it twice).
+    val outer = LocalLookBaseDensity.current ?: androidx.compose.ui.platform.LocalDensity.current
+    val density = if (style.textScale == 1f) outer
+    else androidx.compose.ui.unit.Density(outer.density, outer.fontScale * style.textScale)
     androidx.compose.material3.MaterialTheme(colorScheme = sectionColorScheme(style), typography = typography) {
         CompositionLocalProvider(
             LocalSectionStyle provides style,
             LocalProvidedSectionStyle provides style,
             LocalTextSelectionColors provides TextSelectionColors(handleColor = style.accentInk, backgroundColor = style.accentInk.copy(alpha = 0.3f)),
+            LocalLookBaseDensity provides outer,
+            androidx.compose.ui.platform.LocalDensity provides density,
             content = content,
         )
     }
 }
+
+/** The density outside the outermost [ProvideSectionStyle] (null outside one): the base of the section's text size. */
+private val LocalLookBaseDensity = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.unit.Density?> { null }
 
 /** The faint border that stands in for a shadow in the dark sets (nothing when [SectionStyle.outline] is transparent). */
 fun Modifier.styleOutline(s: SectionStyle, shape: Shape): Modifier =
@@ -126,7 +136,8 @@ fun Modifier.styleOutline(s: SectionStyle, shape: Shape): Modifier =
 
 val SectionStyle.cardShape: Shape get() = RoundedCornerShape(base.cardRadius)
 val SectionStyle.photoShape: Shape get() = RoundedCornerShape(base.photoRadius)
-val SectionStyle.pillShape: Shape get() = RoundedCornerShape(percent = 50)
+/** Buttons and chips: fully round, or the corner « Personnalisation » chose ([SectionStyle.buttonCorner]). */
+val SectionStyle.pillShape: Shape get() = buttonCorner?.let { RoundedCornerShape(it) } ?: RoundedCornerShape(percent = 50)
 
 fun SectionStyle.bodyText(color: androidx.compose.ui.graphics.Color = ink) =
     TextStyle(fontFamily = base.body, fontSize = base.bodySize, lineHeight = base.bodyLineHeight, color = color)

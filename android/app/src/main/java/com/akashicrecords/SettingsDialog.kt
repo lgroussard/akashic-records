@@ -60,6 +60,7 @@ fun SettingsDialog(
     onDismiss: () -> Unit,
     onImported: () -> Unit,
     onOpenBin: () -> Unit = {},
+    onEditLook: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -129,6 +130,10 @@ fun SettingsDialog(
                 AppStyleChoice()
                 Spacer(Modifier.height(10.dp))
                 AppThemeChoice()
+                if (com.akashicrecords.style.isNewLook() && !ProfileSlot.active) {
+                    Spacer(Modifier.height(10.dp))
+                    com.akashicrecords.look.LookSettingsBlock(db, disabledModules, onEditLook)
+                }
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
                 ModuleSwitches(disabledModules) { key, on ->
                     onModulesChanged(config.setModuleEnabled(key, on))

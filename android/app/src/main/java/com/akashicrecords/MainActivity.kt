@@ -402,6 +402,20 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     }
     fun openCalendarLink(link: CalendarEventLink) = openItem(link.Kind, link.PrimaryId, link.Category)
 
+    // « Personnalisation » (style/LookTweaks.kt): the stored values follow the table, and are read again after a sync
+    // (its writes bypass Room's change tracking). Réglages → a section → that section opens under the editor panel.
+    val lookSynced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
+    LaunchedEffect(db) { com.akashicrecords.style.LookTweaks.observe(db) }
+    LaunchedEffect(lookSynced) { runCatching { com.akashicrecords.style.LookTweaks.reload(db) } }
+    fun openForLook(name: String) {
+        val target = com.akashicrecords.style.LookScopes.byName(name) ?: return
+        val s = target.section ?: return
+        if (s == "Archives") target.tab?.let { config.saveArchivesTab(it) }
+        handle(Launch(s, target.tab, null, null))
+        com.akashicrecords.style.LookTweaks.start(name)
+    }
+    val editingLook = com.akashicrecords.style.LookTweaks.editing
+
     // Reminders need the notification permission (Android 13+); asked once, at first launch.
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) {
@@ -426,8 +440,10 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     Scaffold(
         containerColor = Palette.AppBg,
         contentWindowInsets = WindowInsets.systemBars,
+        topBar = { if (editingLook != null) com.akashicrecords.look.LookEditBadge(editingLook) },
+        // While « Personnalisation » edits a section, its panel is docked here in place of the bar (nothing over the page).
         bottomBar = {
-            Column {
+            if (editingLook != null) com.akashicrecords.look.LookEditorPanel(db, editingLook) else Column {
                 // « Supprimé · Annuler » after a delete: docked here, never over the page; not in Lecture (nothing is
                 // deleted there, and the page being read gets the whole screen).
                 if (section != "Lecture") com.akashicrecords.corbeille.BinUndoBar(db) { dataVersion++ }
@@ -546,6 +562,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             onDismiss = { showSettings = false },
             onImported = { dataVersion++ },
             onOpenBin = { showSettings = false; showBin = true },
+            onEditLook = { name -> showSettings = false; openForLook(name) },
         )
     }
 }
