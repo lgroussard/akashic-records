@@ -214,15 +214,28 @@ data class SectionStyle(
      */
     val hand: FontFamily? = null,
     val handInk: Color = Color.Unspecified,
+    /** Corner of buttons and chips ([pillShape]): null = fully round (the origin); « Personnalisation » sets 10 or 3 dp. */
+    val buttonCorner: Dp? = null,
+    /** « Personnalisation »: the section's text a bit bigger / smaller (ProvideSectionStyle multiplies the font scale). */
+    val textScale: Float = 1f,
 )
 
 /** A section's light and dark sets: « Thème » picks one (see [rememberSectionStyle]). */
 @Immutable
 data class SectionStyles(val light: SectionStyle, val dark: SectionStyle)
 
-/** The set of [styles] for the current « Thème » (recomposes when it, or the system's dark mode, changes). */
+/**
+ * The set of [styles] for the current « Thème » (recomposes when it, or the system's dark mode, changes), with the
+ * user's « Personnalisation » applied (LookTweaks.kt: the stored rows, and the editor's draft while it is open).
+ * Classique never changes.
+ */
 @Composable
-fun rememberSectionStyle(styles: SectionStyles): SectionStyle = if (isDarkStyle()) styles.dark else styles.light
+fun rememberSectionStyle(styles: SectionStyles): SectionStyle {
+    val dark = isDarkStyle()
+    val origin = if (dark) styles.dark else styles.light
+    if (!isNewLook()) return origin
+    return LookTweaks.styleFor(styles, origin, dark)
+}
 
 // ---- Recettes: warm paper, terracotta, deep brown ink, large photos. ----
 
