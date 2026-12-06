@@ -6,6 +6,8 @@ using System.Windows.Threading;
 using AkashicRecords.App.Sync;
 using AkashicRecords.Sync;
 
+using AkashicRecords.App.Views;
+
 namespace AkashicRecords.App;
 
 /// <summary>
@@ -43,6 +45,7 @@ public partial class HubDownloadsWindow : Window
     public HubDownloadsWindow()
     {
         InitializeComponent();
+        this.UseStyleSizes();
         InputBox.TextChanged += (_, _) => InputHint.Visibility = InputBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         _timer.Tick += async (_, _) => await RefreshAsync();
         IsVisibleChanged += async (_, _) =>
@@ -166,7 +169,7 @@ public partial class HubDownloadsWindow : Window
         header.Children.Add(actions);
         var title = new StackPanel();
         title.Children.Add(new TextBlock { Text = "📁 " + (zone?.Name ?? "Musique (sans dossier)") + (jobs.Count > 0 ? $"  ·  {jobs.Count}" : ""), Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
-        title.Children.Add(new TextBlock { Text = zone is null ? "Musique / (racine)" : $"Musique / {zone.Folder}", Foreground = Faint, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+        title.Children.Add(new TextBlock { Text = zone is null ? "Musique / (racine)" : $"Musique / {zone.Folder}", Foreground = Faint, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }.SmallText());
         header.Children.Add(title);
         body.Children.Add(header);
 
@@ -175,14 +178,14 @@ public partial class HubDownloadsWindow : Window
             Content = isTarget ? "✓ Les ajouts vont ici" : "Ranger les ajouts ici",
             Style = (Style)FindResource("Flat"), Foreground = isTarget ? Accent : Muted, FontSize = 11,
             HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6),
-        };
+        }.SmallText();
         here.Click += (_, _) => { _targetId = zone?.Id; Render(); };
         body.Children.Add(here);
 
         var cards = new StackPanel();
         foreach (var j in jobs) cards.Children.Add(Card(j));
         if (jobs.Count == 0)
-            cards.Children.Add(new TextBlock { Text = "Vide. Choisis « Ranger les ajouts ici », ou dépose une fiche.", Foreground = Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 4, 2, 4) });
+            cards.Children.Add(new TextBlock { Text = "Vide. Choisis « Ranger les ajouts ici », ou dépose une fiche.", Foreground = Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 4, 2, 4) }.SmallText());
         body.Children.Add(new ScrollViewer { Content = cards, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
 
         var column = new Border
@@ -211,7 +214,7 @@ public partial class HubDownloadsWindow : Window
             Text = running ? "téléchargement en cours…" : failed ? "échec : " + (job.Error ?? "inconnu") : "en attente",
             Foreground = failed ? Warn : running ? Accent : Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxHeight = 30, TextTrimming = TextTrimming.CharacterEllipsis,
             ToolTip = job.Error,
-        });
+        }.SmallText());
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
         if (!running)
         {
@@ -240,7 +243,7 @@ public partial class HubDownloadsWindow : Window
 
     private Button Small(string text, string tip, Func<Task> onClick)
     {
-        var b = new Button { Content = text, ToolTip = tip, Style = (Style)FindResource("Flat"), Foreground = Muted, FontSize = 11, Margin = new Thickness(0, 0, 4, 0) };
+        var b = new Button { Content = text, ToolTip = tip, Style = (Style)FindResource("Flat"), Foreground = Muted, FontSize = 11, Margin = new Thickness(0, 0, 4, 0) }.SmallText();
         b.Click += async (_, _) => await onClick();
         return b;
     }

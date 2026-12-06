@@ -57,6 +57,7 @@ public sealed class RecycleBinWindow : Window
 
     public RecycleBinWindow()
     {
+        this.UseStyleSizes();
         Title = "Corbeille de Windows";
         Background = Res("AppBgBrush");
         Foreground = Res("TextBrush");
@@ -99,7 +100,7 @@ public sealed class RecycleBinWindow : Window
             Text = "Les fichiers que tu as supprimés sur ce PC, tous disques. Double-clic pour voir en grand ; Ctrl ou Maj pour en choisir plusieurs. " +
                    "« Relier aux Archives » en fait une copie dans les Archives, l'original reste dans la corbeille.",
             Foreground = Res("TextFaintBrush"), FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 0, 16, 8),
-        };
+        }.SmallText();
         Grid.SetRow(hint, 1);
         _listPage.Children.Add(hint);
 
@@ -307,13 +308,13 @@ public sealed class RecycleBinWindow : Window
 
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 12, 0) };
         text.Children.Add(new TextBlock { Text = item.Name + (Linked.Contains(item.InfoPath) ? "   ✓ dans les Archives" : ""), FontWeight = FontWeights.SemiBold, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
-        text.Children.Add(new TextBlock { Text = Path.GetDirectoryName(item.OriginalPath) ?? "", Foreground = Res("TextFaintBrush"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+        text.Children.Add(new TextBlock { Text = Path.GetDirectoryName(item.OriginalPath) ?? "", Foreground = Res("TextFaintBrush"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }.SmallText());
         Grid.SetColumn(text, 1);
         row.Children.Add(text);
 
         var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         right.Children.Add(new TextBlock { Text = Deleted(item), Foreground = Res("TextMutedBrush"), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right });
-        right.Children.Add(new TextBlock { Text = ServerWindow.Size(item.Size), Foreground = Res("TextFaintBrush"), FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right });
+        right.Children.Add(new TextBlock { Text = ServerWindow.Size(item.Size), Foreground = Res("TextFaintBrush"), FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right }.SmallText());
         Grid.SetColumn(right, 2);
         row.Children.Add(right);
         return row;

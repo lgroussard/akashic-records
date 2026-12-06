@@ -14,6 +14,8 @@ using AkashicRecords.Infrastructure.Persistence;
 using AkashicRecords.Infrastructure.Web;
 using Microsoft.Win32;
 
+using AkashicRecords.App.Views;
+
 namespace AkashicRecords.App;
 
 public enum TrackSaveState { None, Queued }
@@ -855,7 +857,7 @@ public partial class MusicPlayerWindow : Window
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center
-        });
+        }.SmallText());
 
         // ▶ fetches the full track through yt-dlp (the clip is only the fallback), so a hit without a clip
         // is playable too.

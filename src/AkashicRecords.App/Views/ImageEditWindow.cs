@@ -98,6 +98,7 @@ public sealed class ImageEditWindow : Window
     /// <summary>`oriented` is the upright full picture; the window keeps a scaled copy and disposes it.</summary>
     public ImageEditWindow(SKBitmap oriented, string storedPath, bool aiAvailable = false, bool canKeepApart = false)
     {
+        this.UseStyleSizes();
         _fullWidth = oriented.Width;
         _fullHeight = oriented.Height;
         _working = ImageEditing.Shrink(oriented, PreviewMaxSide);
@@ -151,12 +152,12 @@ public sealed class ImageEditWindow : Window
         {
             Text = "Trace un rectangle sur l'image. Tire ses bords pour l'ajuster, glisse-le pour le déplacer, ou trace-en un autre.",
             TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 8),
-        });
+        }.SmallText());
         _noCrop = SideButton("Sans recadrage", () => { _crop = null; DrawCrop(); });
         _noCrop.HorizontalAlignment = HorizontalAlignment.Left;
         panel.Children.Add(_noCrop);
 
-        _sizeText = new TextBlock { Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 18, 0, 0), TextWrapping = TextWrapping.Wrap };
+        _sizeText = new TextBlock { Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 18, 0, 0), TextWrapping = TextWrapping.Wrap }.SmallText();
         panel.Children.Add(_sizeText);
         if (ImageEditing.IsEdited(storedPath))
         {
@@ -164,7 +165,7 @@ public sealed class ImageEditWindow : Window
             {
                 Text = "Cette image est déjà une version modifiée : l'original reste disponible avec « " + ImageEditing.RevertLabel + " ».",
                 TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextFaintBrush"), FontSize = 11, Margin = new Thickness(0, 8, 0, 0),
-            });
+            }.SmallText());
         }
 
         // « Rattraper les couleurs »: against the versions kept here (an edit), or against an original file chosen on
@@ -250,7 +251,7 @@ public sealed class ImageEditWindow : Window
         ToolTip = "Double-clic pour revenir à 0",
     };
 
-    private static TextBlock ValueText() => new() { HorizontalAlignment = HorizontalAlignment.Right, FontSize = 11 };
+    private static TextBlock ValueText() => new TextBlock { HorizontalAlignment = HorizontalAlignment.Right, FontSize = 11 }.SmallText();
 
     /// <summary>
     /// « Versions »: every version kept of this picture, as thumbnails — the line from the original to the current one
@@ -276,7 +277,7 @@ public sealed class ImageEditWindow : Window
                   "Double clic ou clic droit : raccourcis."
                 : "De l'original à l'image actuelle, puis les autres essais. Un clic reprend cette version (rien n'est supprimé).",
             TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 6),
-        });
+        }.SmallText());
         var wrap = new WrapPanel();
         panel.Children.Add(wrap);
         const int side = 72;
@@ -304,7 +305,7 @@ public sealed class ImageEditWindow : Window
                 wrap.Children.Add(new TextBlock
                 {
                     Text = "Autres essais", Width = 230, Foreground = Brush("TextFaintBrush"), FontSize = 11, Margin = new Thickness(0, 6, 0, 2),
-                });
+                }.SmallText());
             }
             var image = new Image { Width = side, Height = side, Stretch = Stretch.Uniform };
             var label = new TextBlock
@@ -312,7 +313,7 @@ public sealed class ImageEditWindow : Window
                 Text = v.Step == 0 ? "Original" : v.Step > 0 ? "Étape " + v.Step : "Essai",
                 FontSize = 10.5, HorizontalAlignment = HorizontalAlignment.Center,
                 Foreground = v.Current ? Brush("AccentBrush") : Brush("TextMutedBrush"),
-            };
+            }.SmallText();
             var stack = new StackPanel();
             stack.Children.Add(image);
             stack.Children.Add(label);
@@ -373,11 +374,11 @@ public sealed class ImageEditWindow : Window
         panel.Children.Add(actions);
         Refresh();
     }
-    private static TextBlock Header(string text) => new()
+    private static TextBlock Header(string text) => new TextBlock
     {
         Text = text, FontSize = 11, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 6),
         Foreground = (Brush)Application.Current.FindResource("TextMutedBrush"),
-    };
+    }.SmallText();
 
     private static Button SideButton(string text, Action onClick)
     {
@@ -661,7 +662,7 @@ public sealed class ImageEditWindow : Window
                    "L'IA ne voit pas ta peinture : décris précisément ce qu'il faut enlever ou changer (« remove the woman with short black hair " +
                    "on the right edge of the photo »), pas « la zone surlignée ». Une phrase précise réussit bien plus souvent.",
             TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 8),
-        });
+        }.SmallText());
         panel.Children.Add(_prompt);
         AddStyleChips(panel);
 
@@ -692,7 +693,7 @@ public sealed class ImageEditWindow : Window
         {
             Text = "Ou trouver la zone d'après quelques mots (facultatif, en anglais : « blue ball ») :",
             TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 4),
-        });
+        }.SmallText());
         panel.Children.Add(_maskText);
         _erase.ToolTip = "Coché : ce qui est dans la zone disparaît d'abord (pour remplacer un objet). Décoché : la zone dit seulement où placer le nouvel objet.";
         _erase.Foreground = Brush("TextBrush");
@@ -733,7 +734,7 @@ public sealed class ImageEditWindow : Window
         {
             Text = "Pour une petite photo floue ou abîmée : l'IA la nettoie puis l'agrandit ×4. Elle peut redessiner un peu les visages.",
             TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 8),
-        });
+        }.SmallText());
         var restore = SideButton("Restaurer (IA)", () => { AiResult = new ImageAiRequest("restore", null, null, null, false, Tries(), "kontext"); DialogResult = true; });
         restore.HorizontalAlignment = HorizontalAlignment.Left;
         panel.Children.Add(restore);
@@ -742,7 +743,7 @@ public sealed class ImageEditWindow : Window
             Text = "Fait sur un PC avec ComfyUI (une à quelques minutes). Le résultat remplace l'image ; « " + ImageEditing.RevertLabel + " » reste possible. " +
                    "La rotation, le recadrage et les couleurs réglés plus haut ne s'appliquent pas à l'IA.",
             TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextFaintBrush"), FontSize = 11, Margin = new Thickness(0, 10, 0, 0),
-        });
+        }.SmallText());
     }
 
     private void SendToAi()

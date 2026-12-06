@@ -6,6 +6,8 @@ using System.Windows.Threading;
 using AkashicRecords.App.Sync;
 using AkashicRecords.Sync;
 
+using AkashicRecords.App.Views;
+
 namespace AkashicRecords.App;
 
 /// <summary>
@@ -53,6 +55,7 @@ public partial class ServerWindow : Window
     public ServerWindow()
     {
         InitializeComponent();
+        this.UseStyleSizes();
         // While this PC is measured: the count of files seen, then the result as soon as it is there.
         _measureTimer.Tick += (_, _) =>
         {
@@ -416,10 +419,10 @@ public partial class ServerWindow : Window
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = name, Foreground = Brushes.White, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
         var where = f.Label is { } l && l.Contains('/') && !_local ? "dans Akashic : " + l[..l.LastIndexOf('/')] : f.Hash is { Length: > 12 } h ? h[..12] + "…" : null;
-        if (where is not null) text.Children.Add(new TextBlock { Text = where, Foreground = Faint, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (where is not null) text.Children.Add(new TextBlock { Text = where, Foreground = Faint, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }.SmallText());
         // Waiting to be removed for good (the hub's clean-up), or kept for shared computing.
         if (f.Note is { } note)
-            text.Children.Add(new TextBlock { Text = note, Foreground = note.StartsWith("Non relié") ? Late : Muted, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+            text.Children.Add(new TextBlock { Text = note, Foreground = note.StartsWith("Non relié") ? Late : Muted, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }.SmallText());
         Grid.SetColumn(text, 1); grid.Children.Add(text);
 
         var size = new TextBlock { Text = Size(f.Size), Foreground = Muted, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
@@ -462,7 +465,7 @@ public partial class ServerWindow : Window
             panel.Children.Add(new Border { CornerRadius = new CornerRadius(6), ClipToBounds = true, Child = zoom });
         }
         var where = _local ? f.Label : f.Label is { } l ? "dans Akashic : " + l : f.Hash is { } hh ? "empreinte " + hh : null;
-        if (where is not null) panel.Children.Add(new TextBlock { Text = where, Foreground = Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+        if (where is not null) panel.Children.Add(new TextBlock { Text = where, Foreground = Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) }.SmallText());
 
         var actions = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         Button Action(string label, Func<Task> run, string style = "Btn")
@@ -665,7 +668,7 @@ public partial class ServerWindow : Window
     private static StackPanel Card(Panel parent, string title)
     {
         var inner = new StackPanel();
-        inner.Children.Add(new TextBlock { Text = title, FontSize = 10, Foreground = Muted, Margin = new Thickness(0, 0, 0, 8) });
+        inner.Children.Add(new TextBlock { Text = title, FontSize = 10, Foreground = Muted, Margin = new Thickness(0, 0, 0, 8) }.SmallText());
         parent.Children.Add(new Border { Background = CardBg, CornerRadius = new CornerRadius(10), Padding = new Thickness(14), Margin = new Thickness(0, 0, 0, 14), Child = inner });
         return inner;
     }

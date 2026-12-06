@@ -29,6 +29,7 @@ public sealed class OriginalPickerWindow : Window
 
     public OriginalPickerWindow(string currentStoredPath)
     {
+        this.UseStyleSizes();
         _current = currentStoredPath;
         Title = "L'original de cette image";
         Width = 820;
@@ -105,7 +106,7 @@ public sealed class OriginalPickerWindow : Window
         var stack = new StackPanel();
         stack.Children.Add(image);
         if (label is not null)
-            stack.Children.Add(new TextBlock { Text = label, FontSize = 11, Foreground = Brush("TextMutedBrush"), HorizontalAlignment = HorizontalAlignment.Center });
+            stack.Children.Add(new TextBlock { Text = label, FontSize = 11, Foreground = Brush("TextMutedBrush"), HorizontalAlignment = HorizontalAlignment.Center }.SmallText());
         var tile = new Border
         {
             Child = stack, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(2), Cursor = Cursors.Hand,
@@ -135,10 +136,10 @@ public sealed class OriginalPickerWindow : Window
         }
     }
 
-    private static TextBlock Header(string text) => new()
+    private static TextBlock Header(string text) => new TextBlock
     {
         Text = text, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextFaintBrush"), Margin = new Thickness(0, 0, 0, 6),
-    };
+    }.SmallText();
 
     private static Brush Brush(string key) => Application.Current.TryFindResource(key) as Brush ?? Brushes.Gray;
 }

@@ -16,6 +16,8 @@ using AkashicRecords.Infrastructure.Downloading;
 using AkashicRecords.Infrastructure.Persistence;
 using Microsoft.Win32;
 
+using AkashicRecords.App.Views;
+
 namespace AkashicRecords.App;
 
 public partial class DownloaderWindow : Window
@@ -42,6 +44,7 @@ public partial class DownloaderWindow : Window
     public DownloaderWindow(AppConfig config, ConfigService configService)
     {
         InitializeComponent();
+        this.UseStyleSizes();
         _config = config;
         _configService = configService;
 
@@ -141,7 +144,7 @@ public partial class DownloaderWindow : Window
                 Text = "Deposer une fiche ici.",
                 Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x88)),
                 FontSize = 10, FontStyle = FontStyles.Italic, Margin = new Thickness(2)
-            });
+            }.SmallText());
 
         // Wraps the whole column; this Border is the measured drop rectangle.
         var shell = new Border
@@ -172,7 +175,7 @@ public partial class DownloaderWindow : Window
         {
             Text = "→ music\\" + (SanitizeSubfolderName(subfolder) is { Length: > 0 } s ? s : "(racine)"),
             Foreground = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80)), FontSize = 9
-        });
+        }.SmallText());
         Grid.SetColumn(title, 0);
         grid.Children.Add(title);
 
@@ -245,7 +248,7 @@ public partial class DownloaderWindow : Window
             Text = DisplayOf(item), Foreground = Brushes.White, FontSize = 11,
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
             ToolTip = item.Url
-        };
+        }.SmallText();
         Grid.SetColumn(label, 1);
         row.Children.Add(label);
 

@@ -25,4 +25,16 @@ public static class SmallTextExtensions
         element.SetResourceReference(TextElement.FontSizeProperty, key);
         return element;
     }
+
+    /// <summary>
+    /// For the tool windows, which have no Nouveau look of their own (no section styler): in Nouveau, their small text
+    /// takes 12 px too; in Classique nothing changes. Call once from the window's constructor.
+    /// </summary>
+    public static void UseStyleSizes(this FrameworkElement root)
+    {
+        if (!Themes.RedesignTheme.IsNew(new AkashicRecords.Infrastructure.Configuration.ConfigService().Load())) return;
+        var sizes = new ResourceDictionary();
+        foreach (var key in new[] { "Ui.Fs9", "Ui.Fs9_5", "Ui.Fs10", "Ui.Fs10_5", "Ui.Fs11", "Ui.Fs11_5" }) sizes[key] = 12.0;
+        root.Resources.MergedDictionaries.Add(sizes);
+    }
 }

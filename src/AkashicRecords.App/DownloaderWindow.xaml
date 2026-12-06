@@ -74,16 +74,16 @@
                         Click="CloseButton_OnClick"/>
             </Grid>
 
-            <TextBlock TextWrapping="Wrap" Foreground="#AAAAAA" FontSize="11" Margin="0,0,0,8">
+            <TextBlock TextWrapping="Wrap" Foreground="#AAAAAA" FontSize="{DynamicResource Ui.Fs11}" Margin="0,0,0,8">
                 File de liens. L'application ne télécharge rien lui-même : il pilote votre propre outil (yt-dlp),
                 que vous installez et configurez, sous votre responsabilité et dans le respect des
                 conditions d'utilisation de chaque source.
             </TextBlock>
 
-            <Expander Header="Réglages de l'outil" Foreground="#AAAAAA" FontSize="11" Margin="0,0,0,8">
+            <Expander Header="Réglages de l'outil" Foreground="#AAAAAA" FontSize="{DynamicResource Ui.Fs11}" Margin="0,0,0,8">
                 <StackPanel Margin="0,6,0,0">
                     <TextBlock Text="Chemin de yt-dlp (vide = détection auto : dossier tools puis PATH)"
-                               Foreground="#888888" FontSize="10" Margin="0,0,0,3"/>
+                               Foreground="#888888" FontSize="{DynamicResource Ui.Fs10}" Margin="0,0,0,3"/>
                     <Grid Margin="0,0,0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -94,15 +94,15 @@
                         <Button Grid.Column="1" Content="Parcourir…" Style="{StaticResource DlSmallButton}"
                                 Margin="6,0,0,0" Click="BrowseToolButton_OnClick"/>
                     </Grid>
-                    <TextBlock Text="Arguments" Foreground="#888888" FontSize="10" Margin="0,0,0,3"/>
+                    <TextBlock Text="Arguments" Foreground="#888888" FontSize="{DynamicResource Ui.Fs10}" Margin="0,0,0,3"/>
                     <TextBox x:Name="ArgumentsInput" Background="#2A2A45" Foreground="White" BorderBrush="#553B82F6"
                              Padding="5,2" Margin="0,0,0,6"/>
                     <StackPanel Orientation="Horizontal">
                         <Button Content="Enregistrer les réglages" Style="{StaticResource DlSmallButton}"
                                 Click="SaveSettingsButton_OnClick"/>
-                        <TextBlock x:Name="ToolStatusText" Foreground="#AAAAAA" FontSize="10" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ToolStatusText" Foreground="#AAAAAA" FontSize="{DynamicResource Ui.Fs10}" VerticalAlignment="Center"/>
                     </StackPanel>
-                    <TextBlock TextWrapping="Wrap" Foreground="#888888" FontSize="10" Margin="0,6,0,0">
+                    <TextBlock TextWrapping="Wrap" Foreground="#888888" FontSize="{DynamicResource Ui.Fs10}" Margin="0,6,0,0">
                         Pas encore d'outil ? Lancez setup-tools.ps1 (à côté de l'application) pour installer
                         yt-dlp et ffmpeg dans le dossier tools.
                     </TextBlock>
@@ -113,16 +113,16 @@
                      Height="60" Background="#2A2A45" Foreground="White" BorderBrush="#553B82F6"
                      Padding="6" Margin="0,0,0,6"
                      VerticalScrollBarVisibility="Auto"/>
-            <TextBlock Text="Un lien par ligne." Foreground="#888888" FontSize="10" Margin="0,0,0,6"/>
+            <TextBlock Text="Un lien par ligne." Foreground="#888888" FontSize="{DynamicResource Ui.Fs10}" Margin="0,0,0,6"/>
 
             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                 <Button Content="Ajouter à la file" Style="{StaticResource DlSmallButton}" Click="AddButton_OnClick"/>
                 <ToggleButton x:Name="AutoToggle" Content="Téléchargement auto" Style="{StaticResource DlToggle}"
                               Click="AutoToggle_OnClick"/>
-                <TextBlock x:Name="StatusText" Foreground="#AAAAAA" FontSize="11" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                <TextBlock x:Name="StatusText" Foreground="#AAAAAA" FontSize="{DynamicResource Ui.Fs11}" VerticalAlignment="Center" Margin="8,0,0,0"/>
             </StackPanel>
 
-            <TextBlock Text="Glisse une fiche dans une zone pour l'y ranger." Foreground="#888888" FontSize="10" Margin="0,0,0,6"/>
+            <TextBlock Text="Glisse une fiche dans une zone pour l'y ranger." Foreground="#888888" FontSize="{DynamicResource Ui.Fs10}" Margin="0,0,0,6"/>
             <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="BoardPanel"/>
             </ScrollViewer>

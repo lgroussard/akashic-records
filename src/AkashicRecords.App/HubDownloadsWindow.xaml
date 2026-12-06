@@ -115,7 +115,7 @@
                     <Button x:Name="TargetButton" Style="{StaticResource Btn}" HorizontalContentAlignment="Left" Click="TargetButton_OnClick"
                             ToolTip="Où ranger ce que tu ajoutes : une zone en cours, un dossier de ta musique, ou une nouvelle zone">
                         <StackPanel>
-                            <TextBlock Text="RANGER DANS" FontSize="9" Foreground="{StaticResource Muted}"/>
+                            <TextBlock Text="RANGER DANS" FontSize="{DynamicResource Ui.Fs9}" Foreground="{StaticResource Muted}"/>
                             <TextBlock x:Name="TargetText" Text="📁 Musique (sans dossier)  ▾" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Button>
@@ -135,7 +135,7 @@
                 <DockPanel>
                     <Button x:Name="DoneToggle" DockPanel.Dock="Left" Style="{StaticResource Flat}" Click="DoneToggle_OnClick"/>
                     <Button x:Name="ClearDoneButton" DockPanel.Dock="Right" Content="Vider" Style="{StaticResource Flat}" HorizontalAlignment="Right" Click="ClearDone_OnClick"/>
-                    <TextBlock x:Name="ToolText" Foreground="{StaticResource Faint}" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="ToolText" Foreground="{StaticResource Faint}" FontSize="{DynamicResource Ui.Fs10}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0"/>
                 </DockPanel>
                 <ScrollViewer x:Name="DoneScroll" MaxHeight="140" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                     <StackPanel x:Name="DonePanel"/>

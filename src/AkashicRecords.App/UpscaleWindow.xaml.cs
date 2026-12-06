@@ -9,6 +9,8 @@ using System.Windows.Threading;
 using AkashicRecords.App.Sync;
 using AkashicRecords.Sync;
 
+using AkashicRecords.App.Views;
+
 namespace AkashicRecords.App;
 
 /// <summary>
@@ -38,6 +40,7 @@ public partial class UpscaleWindow : Window
     public UpscaleWindow()
     {
         InitializeComponent();
+        this.UseStyleSizes();
         WorkerBox.IsChecked = ComputeService.Instance.Worker;
         ComputeService.Instance.StateChanged += OnWorkerChanged;
         _timer.Tick += async (_, _) => await RefreshAsync();
@@ -226,14 +229,14 @@ public partial class UpscaleWindow : Window
         };
         var panel = new StackPanel();
         panel.Children.Add(new TextBlock { Text = j.InputName, Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        panel.Children.Add(new TextBlock { Text = $"{Label(j)} · {j.AddedAt.Replace('T', ' ')[..16]}", Foreground = Muted, FontSize = 10.5 });
+        panel.Children.Add(new TextBlock { Text = $"{Label(j)} · {j.AddedAt.Replace('T', ' ')[..16]}", Foreground = Muted, FontSize = 10.5 }.SmallText());
         if (j.Kind is not null)
             panel.Children.Add(new TextBlock
             {
                 Text = j.Kind == "restore" ? "Restauration" : "« " + EditPrompt(j) + " »",
                 Foreground = Muted, FontSize = 10.5, FontStyle = FontStyles.Italic, TextWrapping = TextWrapping.Wrap,
-            });
-        panel.Children.Add(new TextBlock { Text = status, Foreground = color, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+            }.SmallText());
+        panel.Children.Add(new TextBlock { Text = status, Foreground = color, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) }.SmallText());
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
         // Several versions waiting: each one can be looked at in the preview, the one shown can be kept.
@@ -288,7 +291,7 @@ public partial class UpscaleWindow : Window
 
     private Button SmallButton(string text, Func<Task> click)
     {
-        var b = new Button { Content = text, Style = (Style)FindResource("Flat"), FontSize = 11, Margin = new Thickness(0, 0, 4, 0) };
+        var b = new Button { Content = text, Style = (Style)FindResource("Flat"), FontSize = 11, Margin = new Thickness(0, 0, 4, 0) }.SmallText();
         b.Click += async (_, e) => { e.Handled = true; await click(); };
         return b;
     }

@@ -213,6 +213,33 @@ public partial class App : Application
             return;
         }
 
+        // A tool window (top-level): `Window:Upscale|Server|HubDownloads|Recycle|Downloader`.
+        if (section.Equals("Window", StringComparison.OrdinalIgnoreCase))
+        {
+            Window tool = subTab switch
+            {
+                "Upscale" => new UpscaleWindow(),
+                "Server" => new ServerWindow(),
+                "HubDownloads" => new HubDownloadsWindow(),
+                "Recycle" => new Views.RecycleBinWindow(),
+                _ => new DownloaderWindow(new ConfigService().Load(), new ConfigService()),
+            };
+            tool.WindowStartupLocation = WindowStartupLocation.Manual;
+            tool.Left = 0;
+            tool.Top = 0;
+            tool.Show();
+            var toolSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            toolSettle.Tick += (_, _) =>
+            {
+                toolSettle.Stop();
+                try { CaptureElement((FrameworkElement)tool.Content, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { tool.Close(); Shutdown(); }
+            };
+            toolSettle.Start();
+            return;
+        }
+
         // The shared observations panel, pointed at one item: `Observations:<OwnerKind>:<Id>`
         // (e.g. Observations:Poem:7). Its dialog is modal, so the panel is rendered in a plain window.
         if (section.Equals("Observations", StringComparison.OrdinalIgnoreCase))

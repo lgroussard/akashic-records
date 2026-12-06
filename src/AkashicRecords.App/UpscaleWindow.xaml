@@ -116,9 +116,9 @@
                         </StackPanel>
                     </Border>
 
-                    <TextBlock x:Name="ModelLabel" Text="MODÈLE" FontSize="10" Foreground="{StaticResource Muted}" Margin="0,14,0,4"/>
+                    <TextBlock x:Name="ModelLabel" Text="MODÈLE" FontSize="{DynamicResource Ui.Fs10}" Foreground="{StaticResource Muted}" Margin="0,14,0,4"/>
                     <ComboBox x:Name="ModelBox" FontSize="13" SelectionChanged="ModelBox_OnSelectionChanged"/>
-                    <TextBlock x:Name="ModelHint" Foreground="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                    <TextBlock x:Name="ModelHint" Foreground="{StaticResource Muted}" FontSize="{DynamicResource Ui.Fs11}" TextWrapping="Wrap" Margin="0,10,0,0"/>
 
                     <Button x:Name="GoButton" Content="Agrandir ×4" Style="{StaticResource Primary}" Margin="0,14,0,0" Padding="10,8" Click="GoButton_OnClick"/>
 
@@ -126,7 +126,7 @@
                         <StackPanel>
                             <CheckBox x:Name="WorkerBox" Content="Cet ordinateur fait les calculs" Foreground="White" FontSize="12"
                                       Checked="WorkerBox_OnChanged" Unchecked="WorkerBox_OnChanged"/>
-                            <TextBlock x:Name="WorkerText" Foreground="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="WorkerText" Foreground="{StaticResource Muted}" FontSize="{DynamicResource Ui.Fs11}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                         </StackPanel>
                     </Border>
 
@@ -134,7 +134,7 @@
                     <Border Background="#20203A" CornerRadius="8" Padding="10" Margin="0,10,0,0">
                         <StackPanel>
                             <TextBlock Text="Modifications par IA (FLUX Kontext)" Foreground="White" FontSize="12"/>
-                            <TextBlock x:Name="ComfyText" Foreground="{StaticResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,8"/>
+                            <TextBlock x:Name="ComfyText" Foreground="{StaticResource Muted}" FontSize="{DynamicResource Ui.Fs11}" TextWrapping="Wrap" Margin="0,6,0,8"/>
                             <Button x:Name="ComfyButton" Content="Choisir le dossier ComfyUI…" HorizontalAlignment="Left" Padding="10,4"
                                     Click="ComfyButton_OnClick" Cursor="Hand"/>
                         </StackPanel>
@@ -143,7 +143,7 @@
 
                 <!-- The jobs, newest first. -->
                 <DockPanel Grid.Column="1" Margin="0,0,14,0">
-                    <TextBlock DockPanel.Dock="Top" Text="DEMANDES" FontSize="10" Foreground="{StaticResource Muted}" Margin="0,0,0,6"/>
+                    <TextBlock DockPanel.Dock="Top" Text="DEMANDES" FontSize="{DynamicResource Ui.Fs10}" Foreground="{StaticResource Muted}" Margin="0,0,0,6"/>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel x:Name="JobsPanel"/>
                     </ScrollViewer>
