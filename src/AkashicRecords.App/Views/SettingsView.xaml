@@ -88,7 +88,7 @@
                 <TextBlock Style="{StaticResource SetHelpText}"
                            Text="Change les couleurs, l'écriture, les formes et la taille du style Nouveau, pour une section ou toute l'app. Partagé avec le téléphone."/>
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                    <TextBlock x:Name="LookSummaryText" Foreground="{StaticResource SetBody}" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <TextBlock x:Name="LookSummaryText" Foreground="{DynamicResource SetText}" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0"/>
                     <Button x:Name="LookEditButton" Content="Modifier…" Style="{DynamicResource ChipButtonStyle}" Padding="16,6" Click="LookEditButton_OnClick"/>
                     <Button x:Name="LookResetButton" Content="Tout remettre à l'origine" Style="{DynamicResource ChipButtonStyle}" Padding="16,6" Margin="8,0,0,0" Click="LookResetButton_OnClick"/>
                 </StackPanel>
