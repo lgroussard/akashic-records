@@ -562,6 +562,21 @@ public sealed class SyncService
         await RunAsync();
     }
 
+    /// <summary>« Changer d'adresse »: the same hub at another address (home ↔ Tailscale), no new code. Checked by
+    /// <see cref="SyncSettings.ChangeAddressAsync"/>; nothing changes if it refuses. Then syncs once.</summary>
+    public async Task ChangeAddressAsync(string hubUrl)
+    {
+        if (AppPaths.InSlot) throw new HubException("Indisponible ici.");
+        var current = Settings;
+        var cursor = File.Exists(_dbPath) ? SyncEngine.LocalCursor(_dbPath) : 0;
+        var moved = await Task.Run(() => SyncSettings.ChangeAddressAsync(current, hubUrl, cursor));
+        Settings = moved;
+        Settings.Save(_settingsPath);
+        LastError = null;
+        StateChanged?.Invoke();
+        await RunAsync();
+    }
+
     /// <summary>« Réinitialiser la synchro »: the way out when the hub is behind this computer (a new or reset hub, or
     /// one restored from an old backup) and every pass refuses. The hub's journal is read again from the start and
     /// every row here is sent again, merged with what the hub holds. Nothing is deleted. Then syncs once.</summary>

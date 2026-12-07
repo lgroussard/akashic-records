@@ -57,7 +57,9 @@ public sealed class AlbumPickerWindow : Window
 
         var list = new StackPanel();
         AddRow(list, "Sans album", null, current is null);
-        foreach (var album in new PhotoAlbumRepository(new SqliteConnectionFactory()).GetAll().OrderBy(a => a.Name, FrenchOrder.Comparer))
+        // A put-away album (« Albums rangés ») is not offered, unless the photo is already in it.
+        foreach (var album in new PhotoAlbumRepository(new SqliteConnectionFactory()).GetAll()
+                     .Where(a => !a.IsHidden || a.Id == current).OrderBy(a => a.Name, FrenchOrder.Comparer))
             AddRow(list, album.Name, album.Id, current == album.Id);
 
         _newRow = new RadioButton { Content = "Nouvel album…", GroupName = "album", Foreground = Foreground, Margin = new Thickness(0, 6, 0, 4), FontSize = 13 };
@@ -108,6 +110,7 @@ public sealed class AlbumPickerWindow : Window
             var albums = new PhotoAlbumRepository(new SqliteConnectionFactory());
             var existing = albums.GetAll().FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
             var id = existing?.Id ?? albums.Add(new PhotoAlbum { Name = name, CreatedAt = DateTime.Now });
+            if (existing is { IsHidden: true }) albums.SetHidden(existing.Id, false); // named again: it comes back out
             Result = new Choice(id, existing?.Name ?? name);
             DialogResult = true;
             return;

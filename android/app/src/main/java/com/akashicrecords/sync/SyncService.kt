@@ -429,6 +429,38 @@ object SyncService {
         run(app)
     }
 
+    /** The address as stored: « 192.168.1.200:5199 » → « http://192.168.1.200:5199 », no trailing slash. */
+    fun normalizeUrl(hubUrl: String): String {
+        val url = hubUrl.trim().trimEnd('/')
+        return if (url.startsWith("http://", true) || url.startsWith("https://", true)) url else "http://$url"
+    }
+
+    /**
+     * « Changer d'adresse »: the same hub reached another way (home Wi-Fi ↔ Tailscale), no new code. The token is
+     * kept and checked there; a hub that does not know it, or is behind this phone, is another server and is refused
+     * (pairing again with a code is the way then). Nothing changes if it refuses. Then syncs once. Same as the PC.
+     */
+    suspend fun changeAddress(context: Context, hubUrl: String) {
+        val app = context.applicationContext
+        val (_, token) = credentials(app) ?: throw HubException("Ce téléphone n'est relié à aucun serveur.")
+        val url = normalizeUrl(hubUrl)
+        withContext(Dispatchers.IO) {
+            val hub = HubClient(url, token)
+            val head = hub.health().optLong("head_seq", -1) // unreachable → a clear error
+            try { hub.deviceNames() } catch (e: HubException) {
+                if (e.status == 401) throw HubException("ce serveur ne reconnaît pas ce téléphone. Si c'est un autre serveur, relie-toi avec un code.", 401)
+                throw e
+            }
+            val cursor = mutex.withLock { SyncEngine(AkashicDatabase.default(app).openHelper.writableDatabase, hub, TABLES).localCursor() }
+            if (head in 0 until cursor)
+                throw HubException("ce serveur est en retard sur ce téléphone : ce n'est sans doute pas le même. Relie-toi avec un code.")
+        }
+        prefs(app).edit().putString("hubUrl", url).apply()
+        lastError = null
+        publish(app, busy = false)
+        run(app)
+    }
+
     /**
      * « Réinitialiser la synchro »: the way out when the hub is behind this phone (a new or reset hub, or one
      * restored from an old backup) and every run refuses. The hub's journal is read again from the start and every

@@ -151,6 +151,8 @@ public partial class SettingsView : Window
             return;
         }
         SyncHubInput.Text = Sync.SyncService.Instance.Settings.HubUrl;
+        SyncHubInput.TextChanged += (_, _) => RefreshPairLabel();
+        SyncCodeInput.TextChanged += (_, _) => RefreshPairLabel();
         Sync.SyncService.Instance.StateChanged += RefreshSyncStatus;
         RefreshSyncStatus();
     }
@@ -180,7 +182,7 @@ public partial class SettingsView : Window
         SyncStatusText.Text = sync.StatusText;
         SyncStatusText.SetResourceReference(TextBlock.ForegroundProperty, sync.LastError is null ? "SetBody" : "SetWarn");
         var paired = sync.Settings.IsPaired;
-        SyncPairButton.Content = paired ? "Relier à nouveau" : "Relier";
+        RefreshPairLabel();
         SyncNowButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
         SyncUnpairButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
         SyncResetButton.Visibility = paired ? Visibility.Visible : Visibility.Collapsed;
@@ -368,10 +370,43 @@ public partial class SettingsView : Window
         }
     }
 
+    // Paired, a different address typed and no code: the same server reached another way (home ↔ Tailscale).
+    private bool IsAddressChange()
+    {
+        var settings = Sync.SyncService.Instance.Settings;
+        var url = SyncHubInput.Text.Trim();
+        return settings.IsPaired && url.Length > 0 && SyncCodeInput.Text.Trim().Length == 0
+            && !string.Equals(global::AkashicRecords.Sync.SyncSettings.NormalizeUrl(url), settings.HubUrl, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void RefreshPairLabel() =>
+        SyncPairButton.Content = IsAddressChange() ? "Changer d'adresse"
+            : Sync.SyncService.Instance.Settings.IsPaired ? "Relier à nouveau" : "Relier";
+
     private async void SyncPairButton_OnClick(object sender, RoutedEventArgs e)
     {
         var url = SyncHubInput.Text.Trim();
         var code = SyncCodeInput.Text.Trim();
+        if (IsAddressChange())
+        {
+            SyncPairButton.IsEnabled = false;
+            SyncStatusText.Text = "Essai de la nouvelle adresse…";
+            try
+            {
+                await Sync.SyncService.Instance.ChangeAddressAsync(url);
+                SyncHubInput.Text = Sync.SyncService.Instance.Settings.HubUrl;
+            }
+            catch (Exception ex)
+            {
+                SyncStatusText.Text = "Adresse pas changée : " + ex.Message;
+            }
+            finally
+            {
+                SyncPairButton.IsEnabled = true;
+                RefreshPairLabel();
+            }
+            return;
+        }
         if (url.Length == 0 || code.Length == 0)
         {
             SyncStatusText.Text = "Il faut l'adresse du serveur (par exemple http://192.168.1.200:5199) et le code affiché par le serveur.";

@@ -15,8 +15,39 @@ using Microsoft.Win32;
 
 namespace AkashicRecords.App.Views;
 
-public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersViewState, Themes.IStyledSection
+public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersViewState, Themes.IStyledSection, ISyncedForm
 {
+    // --- A sync while a viewer field has the keyboard (see ISyncedForm) ---
+
+    private readonly SyncedFormSnapshot _syncSnapshot = new();
+
+    public void OnBeforeSync()
+    {
+        _syncSnapshot.Clear();
+        if (ViewerOverlay.Visibility != Visibility.Visible || SyncedFormSnapshot.Focused(ViewerOverlay) is null) return;
+        if (SaveViewerFields()) FlashViewerSaved();
+        _syncSnapshot.Take(ViewerTitleInput, ViewerDescriptionInput, ViewerTagsInput);
+    }
+
+    // The photo on screen takes the merged title, description, date and tags; the field being typed in keeps its
+    // text unless the sync changed it. Leaving it then compares with the fresh values, not the old ones.
+    public void OnSyncedDataChanged()
+    {
+        if (ViewerOverlay.Visibility != Visibility.Visible || CurrentPhoto is not { } photo) return;
+        if (_photoRepo.GetById(photo.Id) is not { } fresh) return;
+        photo.Title = fresh.Title;
+        photo.Description = fresh.Description;
+        photo.Tags = fresh.Tags;
+        photo.TakenDate = fresh.TakenDate;
+        _isRebuildingCombos = true;
+        _syncSnapshot.Put(ViewerTitleInput, fresh.Title);
+        _syncSnapshot.Put(ViewerDescriptionInput, fresh.Description);
+        _syncSnapshot.Put(ViewerTagsInput, fresh.Tags);
+        ViewerDatePicker.SelectedDate = fresh.TakenDate;
+        _isRebuildingCombos = false;
+        _syncSnapshot.Clear();
+    }
+
     private const double ThumbnailSize = 150;
     private const int ThumbnailDecodeWidth = 200;
 

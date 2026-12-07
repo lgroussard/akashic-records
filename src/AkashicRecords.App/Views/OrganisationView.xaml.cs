@@ -10,8 +10,90 @@ using AkashicRecords.Infrastructure.Persistence;
 
 namespace AkashicRecords.App.Views;
 
-public partial class OrganisationView : UserControl, ISearchNavigable, IRemembersViewState, Themes.IStyledSection
+public partial class OrganisationView : UserControl, ISearchNavigable, IRemembersViewState, Themes.IStyledSection, ISyncedForm
 {
+    // --- A sync while a field has the keyboard (see ISyncedForm) ---
+
+    private readonly SyncedFormSnapshot _syncSnapshot = new();
+
+    public void OnBeforeSync()
+    {
+        _syncSnapshot.Clear();
+        if (SyncedFormSnapshot.Focused(this) is not { } box) return;
+        if (box.Tag is int id)
+        {
+            // A task or step line saves only its own text.
+            if (TaskList.IsAncestorOf(box)) _taskRepo.UpdateText(id, box.Text);
+            else if (StepList.IsAncestorOf(box)) _stepRepo.UpdateText(id, box.Text);
+        }
+        else if (_selectedProject is not null && ProjectDetailPanel.IsAncestorOf(box))
+        {
+            SaveCurrentProject();
+            _syncSnapshot.Take(ProjectTitleInput, ProjectDescriptionInput);
+        }
+        else if (_selectedTransition is not null && TransitionDetailPanel.IsAncestorOf(box))
+        {
+            SaveCurrentTransition();
+            _syncSnapshot.Take(TransitionTitleInput, TransitionDescriptionInput, TransitionCurrentStateInput,
+                TransitionDesiredStateInput, TransitionNotesInput, TransitionResourcesInput, ReminderTextInput);
+        }
+    }
+
+    public void OnSyncedDataChanged()
+    {
+        var focused = SyncedFormSnapshot.Focused(this);
+        var inLine = focused?.Tag is int; // a task/step line: its list is not rebuilt under the cursor
+
+        if (_selectedProject is { } project)
+        {
+            if (_projectRepo.GetById(project.Id) is { } fresh)
+            {
+                _isInitializingDetail = true;
+                _syncSnapshot.Put(ProjectTitleInput, fresh.Title);
+                _syncSnapshot.Put(ProjectDescriptionInput, fresh.Description);
+                ProjectStatusInput.SelectedIndex = Math.Max(0, Array.IndexOf(StatusOrder, fresh.Status));
+                ProjectDeadlineInput.SelectedDate = fresh.Deadline;
+                _isInitializingDetail = false;
+                _selectedProject = fresh;
+                _selectedStatusLabel = fresh.Status.ToString();
+                UpdateDeadlineWatermark();
+                if (!inLine) RefreshTasks();
+            }
+            else
+            {
+                _selectedProject = null; // deleted on another device
+                ProjectDetailPanel.Visibility = Visibility.Collapsed;
+            }
+        }
+        RefreshProjects(_selectedProject?.Id);
+
+        if (_selectedTransition is { } transition)
+        {
+            if (_transitionRepo.GetById(transition.Id) is { } fresh)
+            {
+                _isInitializingDetail = true;
+                _syncSnapshot.Put(TransitionTitleInput, fresh.Title);
+                _syncSnapshot.Put(TransitionDescriptionInput, fresh.Description);
+                _syncSnapshot.Put(TransitionCurrentStateInput, fresh.CurrentState);
+                _syncSnapshot.Put(TransitionDesiredStateInput, fresh.DesiredState);
+                _syncSnapshot.Put(TransitionNotesInput, fresh.Notes);
+                _syncSnapshot.Put(TransitionResourcesInput, fresh.Resources);
+                _syncSnapshot.Put(ReminderTextInput, fresh.ReminderText);
+                ShowOnDesktopInput.IsChecked = fresh.ShowOnDesktop;
+                _isInitializingDetail = false;
+                _selectedTransition = fresh;
+                if (!inLine) RefreshSteps();
+            }
+            else
+            {
+                _selectedTransition = null;
+                TransitionDetailPanel.Visibility = Visibility.Collapsed;
+            }
+        }
+        RefreshTransitions(_selectedTransition?.Id);
+        _syncSnapshot.Clear();
+    }
+
     /// <summary>A step drawn as a stop on the road Depuis → Vers (Nouveau): 2 done, 1 the current one, 0 ahead.</summary>
     private sealed record StepStop(string Text, int State);
 

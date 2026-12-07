@@ -43,14 +43,45 @@ public sealed class SyncSettings
     /// </summary>
     public static async Task<SyncSettings> PairAsync(SyncSettings current, string hubUrl, string code, string deviceName, CancellationToken ct = default)
     {
-        hubUrl = hubUrl.Trim().TrimEnd('/');
-        if (!hubUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !hubUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            hubUrl = "http://" + hubUrl;
+        hubUrl = NormalizeUrl(hubUrl);
 
         using var hub = new HubClient(hubUrl);
         await hub.HealthAsync(ct); // a clear "unreachable" before spending the code
         var deviceId = current.DeviceId.Length > 0 ? current.DeviceId : Guid.NewGuid().ToString();
         var paired = await hub.PairAsync(code, deviceId, deviceName, ct);
         return new SyncSettings { HubUrl = hubUrl, DeviceId = paired.DeviceId, DeviceName = deviceName, Token = paired.Token };
+    }
+
+    /// <summary>« 192.168.1.200:5199 » → « http://192.168.1.200:5199 » (no trailing slash).</summary>
+    public static string NormalizeUrl(string hubUrl)
+    {
+        hubUrl = hubUrl.Trim().TrimEnd('/');
+        if (!hubUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !hubUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            hubUrl = "http://" + hubUrl;
+        return hubUrl;
+    }
+
+    /// <summary>
+    /// « Changer d'adresse »: the same hub reached another way (home Wi-Fi ↔ Tailscale). No new code: the token is
+    /// kept and checked there; a hub that does not know it, or is behind this device ([localCursor]), is refused,
+    /// since that is another server (pairing again with a code is the way then). Returns the settings to save.
+    /// </summary>
+    public static async Task<SyncSettings> ChangeAddressAsync(SyncSettings current, string hubUrl, long localCursor, CancellationToken ct = default)
+    {
+        hubUrl = NormalizeUrl(hubUrl);
+        using var hub = new HubClient(hubUrl, current.Token);
+        var head = (await hub.HealthAsync(ct)).HeadSeq; // unreachable → a clear error, nothing changed
+        try { await hub.DeviceNamesAsync(ct); }
+        catch (HubException e) when (e.Status == System.Net.HttpStatusCode.Unauthorized)
+        {
+            throw new HubException("ce serveur ne reconnaît pas cet appareil. Si c'est un autre serveur, relie-toi avec un code.");
+        }
+        if (head < localCursor)
+            throw new HubException("ce serveur est en retard sur cet appareil : ce n'est sans doute pas le même. Relie-toi avec un code.");
+        return new SyncSettings
+        {
+            HubUrl = hubUrl, DeviceId = current.DeviceId, DeviceName = current.DeviceName, Token = current.Token,
+            KnownDevices = current.KnownDevices,
+        };
     }
 }
