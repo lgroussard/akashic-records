@@ -273,6 +273,9 @@ object SyncService {
             return null
         }
         var report: SyncReport? = null
+        // Before anything is read: what is written during the run marks the next one as needed.
+        lastRunAt = System.currentTimeMillis()
+        LocalChanges.dirty = false
         try {
             publish(app, busy = true)
             // What is typed on the open page and not saved yet goes to the database first.
@@ -486,10 +489,12 @@ object SyncService {
         val app = context.applicationContext
         foregroundLoop?.cancel()
         foregroundLoop = scope.launch {
+            withContext(Dispatchers.IO) { LocalChanges.watch(app) }
             while (true) {
                 kotlinx.coroutines.delay(FOREGROUND_PERIOD_MS)
                 if (!_state.value.paired || _state.value.busy || com.akashicrecords.slot.ProfileSlot.active) continue
                 if (!com.akashicrecords.music.MusicLibrary.online(app)) continue
+                if (!worthRunning(app)) continue
                 run(app)
             }
         }
@@ -501,6 +506,67 @@ object SyncService {
     }
 
     private const val FOREGROUND_PERIOD_MS = 30_000L
+
+    /** However quiet things look, a whole run at least this often while the app is on screen (a change Room's
+     * tracker cannot see, a table it does not know). */
+    private const val FOREGROUND_FULL_EVERY_MS = 5 * 60_000L
+
+    /** When the last run started (any caller): the foreground loop's safety net counts from it. */
+    @Volatile
+    private var lastRunAt = 0L
+
+    /**
+     * Battery: a whole run reads and hashes every row of every synced table (twice), so the 30 s loop first asks
+     * whether there is anything to do. Something changed here (Room's tracker), the hub's journal has moved past this
+     * phone, files are still waiting, the last run failed, or 5 minutes have gone by: a run. Otherwise one small
+     * request (the hub's next row, if any) and nothing else.
+     */
+    private suspend fun worthRunning(app: Context): Boolean {
+        val (url, token) = credentials(app) ?: return false
+        // Hub out of reach (away from home with the VPN up): only the small request until it answers again; a
+        // whole run would hash everything just to fail at the network.
+        if (offline) return runCatching { withContext(Dispatchers.IO) { HubClient(url, token).health() } }.isSuccess
+        if (LocalChanges.dirty) return true
+        if (System.currentTimeMillis() - lastRunAt >= FOREGROUND_FULL_EVERY_MS) return true
+        lastFiles?.let { if (it.toSend + it.toFetch > 0) return true }
+        val hubAhead = try {
+            withContext(Dispatchers.IO) {
+                val cursor = SyncEngine(AkashicDatabase.default(app).openHelper.writableDatabase, HubClient(url, token), TABLES).localCursor()
+                val page = HubClient(url, token).pull(cursor, 1)
+                page.getJSONArray("rows").length() > 0 || page.optBoolean("has_more") || page.getLong("head_seq") < cursor
+            }
+        } catch (e: HubException) {
+            return lastError == null // newly unreachable: one run records it (« Hors ligne »); already said: nothing more
+        } catch (e: Exception) {
+            return true // anything unexpected: the run itself sorts it out (and says so)
+        }
+        return hubAhead || lastError != null // reachable again after an error: a run clears it
+    }
+
+    /** Rows of the synced tables written on this phone since the last run began (Room's invalidation tracker; the
+     * writes of the run itself count too, which costs one extra run after something was received). */
+    private object LocalChanges {
+        @Volatile
+        var dirty = true
+
+        @Volatile
+        private var watching = false
+
+        fun watch(app: Context) {
+            if (watching) return
+            watching = true
+            val tracker = AkashicDatabase.default(app).invalidationTracker
+            // One observer per table: a table Room does not know (one the sync creates itself) is skipped and left to
+            // the 5-minute run.
+            for (name in TABLES.map { it.table }.distinct()) {
+                runCatching {
+                    tracker.addObserver(object : androidx.room.InvalidationTracker.Observer(arrayOf(name)) {
+                        override fun onInvalidated(tables: Set<String>) { dirty = true }
+                    })
+                }
+            }
+        }
+    }
 
     /** A sync soon, outside the periodic pace: app brought to the front (no delay) or left (what was just
      * written, a few seconds later so the last auto-save has landed). Collapses repeated requests. */

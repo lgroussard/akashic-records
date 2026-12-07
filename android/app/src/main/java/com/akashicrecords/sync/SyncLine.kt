@@ -44,7 +44,7 @@ fun SyncLineBar(set: com.akashicrecords.style.SectionStyle? = null, onOpen: () -
     val (text, attention) = if (ProfileSlot.active) slotLine() ?: return else {
         val state by SyncService.state.collectAsState()
         // The relative time moves on by itself; the notices count is read once.
-        LaunchedEffect(Unit) {
+        com.akashicrecords.WhileOnScreen {
             SyncService.refreshConflicts(context)
             while (true) { kotlinx.coroutines.delay(60_000); SyncService.refreshLine(context) }
         }

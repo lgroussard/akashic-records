@@ -517,7 +517,7 @@ fun SlotJobsScreen(onClose: () -> Unit) {
     suspend fun refresh() {
         try { jobs = SlotJobs.list(); problem = null } catch (e: HubException) { problem = e.message }
     }
-    LaunchedEffect(Unit) {
+    com.akashicrecords.WhileOnScreen {
         while (true) {
             refresh()
             delay(15_000)

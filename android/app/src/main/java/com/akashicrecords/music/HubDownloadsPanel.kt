@@ -69,7 +69,7 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
     var renaming by remember { mutableStateOf<HubDownloads.Zone?>(null) }
 
     // Kept fresh while the sheet is open: often while the hub works, rarely otherwise.
-    LaunchedEffect(Unit) {
+    com.akashicrecords.WhileOnScreen {
         while (true) {
             HubDownloads.refresh(context)
             delay(if (HubDownloads.board.value?.busy == true) 3_000 else 15_000)

@@ -220,7 +220,8 @@ fun rememberOnline(): Boolean {
         runCatching { cm.registerDefaultNetworkCallback(callback) }
         onDispose { runCatching { cm.unregisterNetworkCallback(callback) } }
     }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    // On screen only: a request to the hub every 15 s kept the radio awake behind the music.
+    com.akashicrecords.WhileOnScreen {
         changes.collectLatest {
             while (true) {
                 online = MusicLibrary.probe(context)

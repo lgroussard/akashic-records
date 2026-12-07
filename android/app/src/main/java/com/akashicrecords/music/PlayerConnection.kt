@@ -177,8 +177,9 @@ fun rememberPlayerConnection(): PlayerConnection {
     val context = LocalContext.current.applicationContext
     val connection = remember { PlayerConnection(context) }
     DisposableEffect(connection) { onDispose { connection.release() } }
-    // Position ticker: the listener does not fire while the playhead simply advances.
-    LaunchedEffect(connection) {
+    // Position ticker: the listener does not fire while the playhead simply advances. On screen only: nothing shows it
+    // in the background (music playing, app left), where it woke the phone twice a second.
+    com.akashicrecords.WhileOnScreen(connection) {
         while (true) {
             if (connection.ui.isPlaying) connection.refreshPosition()
             delay(500)

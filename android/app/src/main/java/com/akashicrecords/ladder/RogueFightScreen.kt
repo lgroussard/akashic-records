@@ -77,6 +77,7 @@ import com.akashicrecords.style.bodyText
 import com.akashicrecords.style.displayText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -217,6 +218,9 @@ internal fun RogueGame(
         var readAt = System.currentTimeMillis()
         var kickAt = 0L
         while (true) {
+            // Paused (app left, screen off): no ticks at all until it is back, instead of 20 a second doing nothing.
+            // The farm counts the time away on return (ON_RESUME above).
+            if (!resumed) { androidx.compose.runtime.snapshotFlow { resumed }.first { it }; last = System.nanoTime() }
             delay(TICK_MS)
             val nowN = System.nanoTime()
             val dt = (nowN - last) / 1e9

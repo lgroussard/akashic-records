@@ -83,7 +83,7 @@ fun ServerScreen(onClose: () -> Unit, onPhoneTrash: (() -> Unit)? = null) {
             .onSuccess { status = it; error = null; readAt = Instant.now() }
             .onFailure { error = (it as? HubException)?.message ?: UNREACHABLE }
     }
-    LaunchedEffect(Unit) { while (true) { refresh(); delay(30_000) } }
+    com.akashicrecords.WhileOnScreen { while (true) { refresh(); delay(30_000) } }
 
     // The folder browser: null = the overview.
     var browsing by remember { mutableStateOf<String?>(null) }

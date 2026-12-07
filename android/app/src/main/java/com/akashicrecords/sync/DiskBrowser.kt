@@ -108,7 +108,7 @@ internal fun DiskBrowser(path: String, onPath: (String?) -> Unit, onClose: () ->
     }
     // While a new measure runs, look again now and then.
     val refreshing = view?.optBoolean("refreshing") == true
-    LaunchedEffect(refreshing) {
+    com.akashicrecords.WhileOnScreen(refreshing) {
         while (refreshing && !phone) { delay(15_000); load(path) }
     }
     val parent = path.trimEnd('/').substringBeforeLast('/', "").ifEmpty { "/" }

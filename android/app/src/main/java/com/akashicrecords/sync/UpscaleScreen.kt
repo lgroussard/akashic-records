@@ -75,7 +75,7 @@ fun UpscaleScreen(onClose: () -> Unit) {
     var choosing by remember { mutableStateOf(false) }
 
     // Kept fresh while open: often while something is being worked on, rarely otherwise.
-    LaunchedEffect(Unit) {
+    com.akashicrecords.WhileOnScreen {
         while (true) {
             HubCompute.refresh(context)
             delay(if (HubCompute.board.value?.busy == true) 3_000 else 15_000)
