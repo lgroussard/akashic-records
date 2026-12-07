@@ -274,7 +274,6 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
     var chapter by remember { mutableStateOf(0) }
     var page by remember { mutableStateOf(0) }
     var pages by remember { mutableStateOf(1) }
-    var chrome by remember { mutableStateOf(true) }
     var sheet by remember { mutableStateOf<String?>(null) } // "toc" | "look" | "marks"
     var edit by remember { mutableStateOf<HighlightEdit?>(null) }
     var web by remember { mutableStateOf<ReaderWeb?>(null) }
@@ -366,7 +365,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                     if (next && chapter < e.chapters.size - 1) show(chapter + 1, 0.0)
                     else if (!next && chapter > 0) show(chapter - 1, 1.0)
                 }
-                override fun onToggleChrome() { chrome = !chrome }
+                override fun onToggleChrome() {} // taps turn pages: the bars stay where they are
                 override fun onSelection(start: Int, end: Int, text: String) { edit = HighlightEdit.New(chapter, start, end, text) }
                 override fun onHighlightTapped(id: Int) { highlights.firstOrNull { it.Id == id }?.let { edit = HighlightEdit.Existing(it) } }
             }
@@ -390,7 +389,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
         val chapterTitle = e.toc.lastOrNull { it.chapter <= chapter }?.title ?: "Chapitre ${chapter + 1}"
         if (com.akashicrecords.style.isNewLook()) {
             // New look: the bars sit in the layout above and below the page (never over the text); the page keeps
-            // the reader's own colours. A tap still shows / hides them (the page re-flows and keeps its place).
+            // the reader's own colours. They always stay: a tap turns the page, so the text never jumps.
             val overall = e.overall(chapter, if (pages > 1) page.toDouble() / (pages - 1) else 0.0).toFloat()
             ReaderBarsNew(
                 look = look,
@@ -398,7 +397,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                 subtitle = chapterTitle,
                 progress = overall,
                 status = "${(overall * 100).toInt()} % · chapitre ${chapter + 1}/${e.chapters.size}",
-                showBars = chrome,
+                showBars = true,
                 onBack = onClose,
                 actions = {
                     ReaderBarAction("☰") { sheet = "toc" }
@@ -410,31 +409,27 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
             ) { pageView(Modifier.fillMaxSize()) }
             return@Box
         }
-        // Classique: the same bars, opaque and in the layout above and below the page (never over the text). A tap
-        // hides them and the page takes the whole height.
+        // Classique: the same bars, opaque and in the layout above and below the page (never over the text). They
+        // always stay: a tap turns the page, so the text never jumps.
         Column(Modifier.fillMaxSize()) {
-            if (chrome) {
-                Row(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onClose) { Text("←") }
-                    Column(Modifier.weight(1f)) {
-                        Text(b.Title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(chapterTitle, fontSize = 12.sp, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    TextButton(onClick = { sheet = "toc" }) { Text("☰") }
-                    TextButton(onClick = { sheet = "marks" }) { Text("✎") }
-                    TextButton(onClick = { sheet = "look" }) { Text("Aa") }
+            Row(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onClose) { Text("←") }
+                Column(Modifier.weight(1f)) {
+                    Text(b.Title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(chapterTitle, fontSize = 12.sp, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                TextButton(onClick = { sheet = "toc" }) { Text("☰") }
+                TextButton(onClick = { sheet = "marks" }) { Text("✎") }
+                TextButton(onClick = { sheet = "look" }) { Text("Aa") }
             }
             pageView(Modifier.fillMaxWidth().weight(1f))
-            if (chrome) {
-                Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    // The whole book, chapters weighted by their length (not one equal slice per chapter).
-                    val overall = e.overall(chapter, if (pages > 1) page.toDouble() / (pages - 1) else 0.0).toFloat()
-                    LinearProgressIndicator(progress = { overall }, Modifier.fillMaxWidth().height(4.dp), color = Palette.Accent)
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                        Text("${(overall * 100).toInt()} % du livre", fontSize = 12.sp, color = Palette.Text, modifier = Modifier.weight(1f))
-                        Text("chapitre ${chapter + 1}/${e.chapters.size}", fontSize = 12.sp, color = Palette.TextMuted)
-                    }
+            Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                // The whole book, chapters weighted by their length (not one equal slice per chapter).
+                val overall = e.overall(chapter, if (pages > 1) page.toDouble() / (pages - 1) else 0.0).toFloat()
+                LinearProgressIndicator(progress = { overall }, Modifier.fillMaxWidth().height(4.dp), color = Palette.Accent)
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Text("${(overall * 100).toInt()} % du livre", fontSize = 12.sp, color = Palette.Text, modifier = Modifier.weight(1f))
+                    Text("chapitre ${chapter + 1}/${e.chapters.size}", fontSize = 12.sp, color = Palette.TextMuted)
                 }
             }
         }

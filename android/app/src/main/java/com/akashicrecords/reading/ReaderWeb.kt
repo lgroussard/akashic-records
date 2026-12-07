@@ -252,7 +252,10 @@ class ReaderWeb(context: Context, private val epub: Epub, private val events: Re
     look = l; layout(); setTimeout(function(){ AK.goProgress(f); }, 60);
   };
 
-  // --- Swipe that follows the finger; taps on the side thirds turn pages, the middle shows/hides the controls ---
+  // --- Swipe that follows the finger; a tap turns the page: the left part goes back, anywhere else forward. Taps never
+  // show or hide anything (the layout stays still). A finger that wanders a little, or rests a moment, is still a tap;
+  // a short flick or a drag past a fraction of the screen turns too. ---
+  var TAP_SLOP = 18, TAP_MS = 650, BACK_ZONE = 0.35, TURN_SHARE = 0.12;
   var sx = 0, sy = 0, st = 0, t0 = 0, drag = false, moved = false;
   function selecting(){ var s = window.getSelection(); return s && !s.isCollapsed; }
   document.addEventListener('touchstart', function(e){
@@ -263,26 +266,26 @@ class ReaderWeb(context: Context, private val epub: Epub, private val events: Re
   document.addEventListener('touchmove', function(e){
     if (e.touches.length !== 1) return;
     var dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
-    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true;
-    if (!drag && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) && !selecting()) drag = true;
+    if (Math.abs(dx) > TAP_SLOP || Math.abs(dy) > TAP_SLOP) moved = true;
+    if (!drag && Math.abs(dx) > TAP_SLOP && Math.abs(dx) > Math.abs(dy) && !selecting()) drag = true;
     if (drag) { root().scrollLeft = st - dx; e.preventDefault(); }
   }, {passive: false});
   document.addEventListener('touchend', function(e){
     var x = (e.changedTouches[0] || {}).clientX || sx;
     if (drag) {
-      var dx = x - sx, fast = Math.abs(dx) / Math.max(1, Date.now() - t0) > 0.5;
-      var base = Math.round(st / W()), dir = (dx < -W() * 0.25 || (fast && dx < -20)) ? 1 : (dx > W() * 0.25 || (fast && dx > 20)) ? -1 : 0;
+      var dx = x - sx, fast = Math.abs(dx) / Math.max(1, Date.now() - t0) > 0.25;
+      var base = Math.round(st / W()), dir = (dx < -W() * TURN_SHARE || (fast && dx < -TAP_SLOP)) ? 1 : (dx > W() * TURN_SHARE || (fast && dx > TAP_SLOP)) ? -1 : 0;
       var target = base + dir;
       if (target < 0) { AK.go(0, true); Reader.onEdge(false); }
       else if (target > AK.pages() - 1) { AK.go(AK.pages() - 1, true); Reader.onEdge(true); }
       else AK.go(target, true);
       drag = false; return;
     }
-    if (moved || selecting() || Date.now() - t0 > 400) return;
+    if (moved || selecting() || Date.now() - t0 > TAP_MS) return;
     var mark = e.target && e.target.closest ? e.target.closest('mark.ak-hl') : null;
     if (mark) { Reader.onHighlightTapped(parseInt(mark.getAttribute('data-h'))); e.preventDefault(); return; }
     if (e.target && e.target.closest && e.target.closest('a[href]')) return;
-    if (x > W() * 2 / 3) AK.step(1); else if (x < W() / 3) AK.step(-1); else Reader.onToggleChrome();
+    AK.step(x < W() * BACK_ZONE ? -1 : 1);
     e.preventDefault();
   }, {passive: false});
 

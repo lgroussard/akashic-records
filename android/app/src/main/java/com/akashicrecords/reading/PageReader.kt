@@ -59,7 +59,7 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
     var doc by remember { mutableStateOf<PageDoc?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var page by remember { mutableStateOf(ReadingStore.parseLocator(book.Locator).first) }
-    var chrome by remember { mutableStateOf(true) }
+    // The bars always stay (a tap turns the page, so the page never jumps); they wait only for the document.
     var size by remember { mutableStateOf(IntSize.Zero) }
     // Zoom of the page on screen (1 = whole page). While zoomed, a drag pans the page instead of turning it.
     var scale by remember { mutableStateOf(1f) }
@@ -117,7 +117,8 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
                     .transformable(zoom, canPan = { scale > 1.01f })
                     .pointerInput(Unit) {
                         detectTapGestures(
-                            onTap = { chrome = !chrome },
+                            // A tap turns the page: the left part goes back, anywhere else forward (not while zoomed in).
+                            onTap = { at -> if (scale <= 1.01f) page = (page + if (at.x < size.width * 0.35f) -1 else 1).coerceIn(0, d.pageCount - 1) },
                             onDoubleTap = { at ->
                                 if (scale > 1f) { scale = 1f; offset = Offset.Zero }
                                 else { scale = 2.5f; offset = clamp(Offset(size.width / 2f - at.x, size.height / 2f - at.y) * 2.5f, 2.5f) }
@@ -153,7 +154,7 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
             progress = overall,
             status = d?.let { "Page ${page + 1}/${it.pageCount} · ${(overall * 100).toInt()} %" } ?: "",
             hint = "double tap ou deux doigts pour zoomer",
-            showBars = chrome && d != null,
+            showBars = d != null,
             onBack = onClose,
         ) { backdrop ->
             Box(Modifier.fillMaxSize().background(backdrop).onSizeChanged { size = it }) { pagesView() }
@@ -161,10 +162,10 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
         return
     }
 
-    // Classique: opaque bars in the layout above and below the page (never over it); a tap hides them and the page
-    // takes the whole height.
+    // Classique: opaque bars in the layout above and below the page (never over it), always there once the document
+    // is open.
     Column(Modifier.fillMaxSize().background(Color(0xFF0E0E12))) {
-        if (chrome && d != null) {
+        if (d != null) {
             Row(
                 Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -174,7 +175,7 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { size = it }) { pagesView() }
-        if (chrome && d != null) {
+        if (d != null) {
             Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 val overall = if (d.pageCount > 1) page.toFloat() / (d.pageCount - 1) else 1f
                 LinearProgressIndicator(progress = { overall }, Modifier.fillMaxWidth().height(3.dp), color = Palette.Accent)
