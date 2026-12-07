@@ -71,7 +71,9 @@ internal fun AlbumPickerDialog(
 ) {
     var albums by remember { mutableStateOf<List<PhotoAlbum>>(emptyList()) }
     LaunchedEffect(Unit) {
+        // A put-away album (« Albums rangés ») is not offered, unless the photo is already in it.
         albums = withContext(Dispatchers.IO) { db.photoAlbumDao().getAll() }
+            .filter { it.HiddenAt == null || it.Id == current }
             .sortedWith(compareBy(java.text.Collator.getInstance(java.util.Locale.FRENCH)) { it.Name })
     }
     // NEW = « Nouvel album… », null = « Sans album », else an album's id.
@@ -119,6 +121,7 @@ internal fun AlbumPickerDialog(
                         scope.launch {
                             val picked = withContext(Dispatchers.IO) {
                                 val existing = db.photoAlbumDao().getAll().firstOrNull { it.Name.equals(name, ignoreCase = true) }
+                                if (existing?.HiddenAt != null) db.photoAlbumDao().setHidden(existing.Id, null) // named again: back out
                                 existing?.let { AlbumChoice(it.Id, it.Name) }
                                     ?: AlbumChoice(db.photoAlbumDao().add(PhotoAlbum(Name = name, CreatedAt = nowIso())).toInt(), name)
                             }

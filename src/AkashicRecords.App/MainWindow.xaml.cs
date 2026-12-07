@@ -229,6 +229,7 @@ public partial class MainWindow : Window
         Sync.SyncService.Instance.BeforeSync += () =>
         {
             if (SectionContent.Content is JournauxView journaux) journaux.OnBeforeSync();
+            else if (SectionContent.Content is Views.ISyncedForm form) form.OnBeforeSync();
         };
         Sync.SyncService.Instance.DataChanged += _ =>
         {
@@ -237,6 +238,11 @@ public partial class MainWindow : Window
             if (SectionContent.Content is JournauxView journaux)
             {
                 journaux.OnSyncedDataChanged();
+            }
+            else if (SectionContent.Content is Views.ISyncedForm form && Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase)
+            {
+                // A save-on-blur form with a field being typed in: its fields take the merged values in place.
+                form.OnSyncedDataChanged();
             }
             else if (SectionContent.Content is not null && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase)
             {

@@ -2078,6 +2078,10 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             {
                 ReloadRecipesAfterSync();
             }
+            else if (_activeTab == "Poetry" && PoemFieldFocused())
+            {
+                RefreshPoemFieldsAfterSync();
+            }
             else if (focused is null && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase)
             {
                 // Poetry, artistic archive: no "save what is typed" hook there, so they reload only when
@@ -2098,8 +2102,47 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     // with what the other devices wrote, instead of the page later saving an outdated copy over theirs.
     public void OnBeforeSync()
     {
+        _poemSyncSnapshot.Clear();
         if (_activeTab == "Personal") FlushEntryEdits();
         else if (_activeTab == "Recipes" && _selectedRecipe is not null) SaveRecipeFields();
+        else if (_activeTab == "Poetry" && _selectedPoem is not null && PoemFieldFocused())
+        {
+            // Saved only while a poem field has the keyboard: otherwise the page already holds what is saved.
+            FlushPoemEdits();
+            _poemSyncSnapshot.Take(PoemTitleInput, PoemTagsInput);
+            _poemSavedText = _selectedPoem.Text;
+        }
+    }
+
+    private readonly SyncedFormSnapshot _poemSyncSnapshot = new();
+    private string? _poemSavedText;
+
+    private bool PoemFieldFocused() =>
+        PoemTitleInput.IsKeyboardFocusWithin || PoemTagsInput.IsKeyboardFocusWithin || PoemTextInput.IsKeyboardFocusWithin;
+
+    // A sync while a poem field has the keyboard (see ISyncedForm): the poem's title and tags take the merged values
+    // (the field being typed in only when the sync changed it); its words are reloaded only when the cursor is not
+    // in them and the sync changed them. Leaving a field then saves on top of the fresh poem, not the old one.
+    private void RefreshPoemFieldsAfterSync()
+    {
+        if (_selectedPoem is null || _poemRepository.GetById(_selectedPoem.Id) is not { } fresh) return;
+        _poemSyncSnapshot.Put(PoemTitleInput, fresh.Title);
+        _poemSyncSnapshot.Put(PoemTagsInput, fresh.Tags);
+        var reloadText = !PoemTextInput.IsKeyboardFocusWithin && _poemSavedText is not null && fresh.Text != _poemSavedText;
+        if (!reloadText)
+        {
+            // The words on screen stay the ones being worked on.
+            fresh.Text = _selectedPoem.Text;
+            fresh.RichContent = _selectedPoem.RichContent;
+        }
+        _selectedPoem = fresh;
+        if (reloadText)
+        {
+            LoadPoemContent(fresh);
+            ApplyPoemFormatting(fresh);
+        }
+        _poemSyncSnapshot.Clear();
+        _poemSavedText = null;
     }
 
     private void ReloadRecipesAfterSync()

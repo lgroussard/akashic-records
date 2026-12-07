@@ -48,7 +48,8 @@ fun SyncSettingsBlock() {
     Text(
         "Relie ce téléphone au serveur de la maison : notes, journal, recettes, photos, calendrier et le reste suivent " +
             "entre le PC et le téléphone ; la musique se télécharge à la demande. " +
-            "L'adresse et le code s'obtiennent sur le serveur ; le code ne sert qu'une fois. Fonctionne sur le Wi-Fi de la maison.",
+            "L'adresse et le code s'obtiennent sur le serveur ; le code ne sert qu'une fois. Fonctionne sur le Wi-Fi de la maison. " +
+            "Déjà relié ? Change l'adresse sans code pour joindre le même serveur autrement.",
         fontSize = 12.sp,
         color = Palette.TextMuted,
     )
@@ -118,10 +119,31 @@ fun SyncSettingsBlock() {
             pairing = false
         }
     }
+    // Paired, a different address typed and no code: the same server reached another way (home ↔ Tailscale).
+    val addressChange = state.paired && url.isNotBlank() && code.isBlank() &&
+        !SyncService.normalizeUrl(url).equals(state.hubUrl, ignoreCase = true)
+    fun changeAddress() {
+        pairing = true
+        message = "Essai de la nouvelle adresse…"
+        scope.launch {
+            message = try {
+                SyncService.changeAddress(context, url)
+                url = SyncService.normalizeUrl(url)
+                null
+            } catch (e: HubException) {
+                "Adresse pas changée : " + if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(context)) OFFLINE else e.message
+            } catch (e: Exception) {
+                android.util.Log.e("Sync", "address change failed", e)
+                "Adresse pas changée : erreur inattendue. Vérifie l'adresse et réessaie."
+            }
+            pairing = false
+        }
+    }
     run {
         Button(
             enabled = !pairing && !state.busy,
             onClick = {
+                if (addressChange) { changeAddress(); return@Button }
                 if (url.isBlank() || code.isBlank()) {
                     message = "Il faut l'adresse du serveur et le code affiché par le serveur."
                     return@Button
@@ -129,7 +151,7 @@ fun SyncSettingsBlock() {
                 // Already paired: asked first (it replaces the pairing in use).
                 if (state.paired) confirmRepair = true else pair()
             },
-        ) { Text(if (state.paired) "Relier à nouveau" else "Relier") }
+        ) { Text(if (addressChange) "Changer d'adresse" else if (state.paired) "Relier à nouveau" else "Relier") }
         if (state.paired) {
             Row {
                 TextButton(enabled = !state.busy, onClick = { message = null; scope.launch { SyncService.run(context) } }) { Text("Synchroniser maintenant") }
