@@ -1,0 +1,523 @@
+using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using AkashicRecords.Domain;
+using AkashicRecords.Infrastructure.Configuration;
+using AkashicRecords.Infrastructure.Persistence;
+using Microsoft.Win32;
+
+namespace AkashicRecords.App.Views;
+
+// « Journal personnel »: the calendar, the page of one day, its tags and photos.
+public partial class JournauxView
+{
+    // --- Journal personnel ---
+    // A calendar (chips mark days with an entry) + a "book" page showing one entry at a time,
+    // in chronological order. Opens on today so writing a new entry is immediate.
+
+    private DateTime _currentPageDate = DateTime.Today;
+
+    private void RefreshCalendarChips()
+    {
+        EntryDateBackgroundConverter.DatesWithEntries = _journalEntryRepository.GetAll()
+            .Select(entry => entry.EntryDate.Date)
+            .ToHashSet();
+
+        // WPF doesn't re-run the day-button Background binding on its own when the underlying set
+        // changes - reassigning the style forces every day cell to rebuild and re-evaluate it. Re-attached as a
+        // resource reference, so the « Style de l'app » dictionaries keep driving it.
+        EntryCalendar.CalendarDayButtonStyle = null;
+        EntryCalendar.SetResourceReference(System.Windows.Controls.Calendar.CalendarDayButtonStyleProperty, "EntryDayButtonStyle");
+        UpdateMonthStats();
+    }
+
+    // Nouveau: « 18 pages écrites ce mois · série de 6 jours » under the calendar (hidden in Classique).
+    private void UpdateMonthStats()
+    {
+        var shown = EntryCalendar.DisplayDate;
+        var dates = EntryDateBackgroundConverter.DatesWithEntries;
+        var pages = dates.Count(d => d.Year == shown.Year && d.Month == shown.Month);
+        var day = DateTime.Today;
+        if (!dates.Contains(day)) day = day.AddDays(-1);
+        var streak = 0;
+        while (dates.Contains(day)) { streak++; day = day.AddDays(-1); }
+
+        var text = pages == 0 ? "Aucune page ce mois-ci" : $"{pages} page{(pages > 1 ? "s" : "")} écrite{(pages > 1 ? "s" : "")} ce mois";
+        if (streak >= 2) text += $" · série de {streak} jours";
+        JournalMonthStats.Text = text;
+    }
+
+    // Nouveau: the page written on this day a year earlier, if any, at the foot of the left page.
+    private DateTime? _memoryDate;
+
+    private void UpdateJournalMemory(IEnumerable<JournalEntry> entries)
+    {
+        var yearAgo = _currentPageDate.AddYears(-1);
+        var memory = entries.Where(entry => entry.EntryDate.Date == yearAgo && entry.Text.Trim().Length > 0)
+            .OrderByDescending(entry => entry.Text.Length)
+            .FirstOrDefault();
+        _memoryDate = memory?.EntryDate.Date;
+        JournalMemoryBox.Visibility = memory is null ? Visibility.Collapsed : Visibility.Visible;
+        if (memory is null) return;
+        var excerpt = memory.Text.Trim().Replace('\n', ' ');
+        if (excerpt.Length > 140) excerpt = excerpt[..140].TrimEnd() + "…";
+        JournalMemoryText.Text = $"Il y a un an : « {excerpt} »";
+    }
+
+    private void JournalMemoryBox_OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_memoryDate is { } date) NavigateToDate(date);
+    }
+
+    private void NavigateToDate(DateTime date)
+    {
+        _currentPageDate = date.Date;
+        // The phone can hold several entries for one day (an empty one left beside the written one): the page shows
+        // the one with the most text, the latest on a tie, so an empty row never hides the day's writing.
+        var entries = _journalEntryRepository.GetAll();
+        _selectedEntry = entries
+            .Where(entry => entry.EntryDate.Date == _currentPageDate)
+            .OrderByDescending(entry => entry.Text.Length)
+            .ThenByDescending(entry => entry.Id)
+            .FirstOrDefault();
+        SaveActiveItem();
+
+        PageDateText.Text = _currentPageDate.ToString("dddd d MMMM yyyy", CultureInfo.CurrentCulture);
+        var heroDate = _currentPageDate.ToString(_currentPageDate.Year == DateTime.Today.Year ? "dddd d MMMM" : "dddd d MMMM yyyy", CultureInfo.CurrentCulture);
+        PageDateHero.Text = char.ToUpperInvariant(heroDate[0]) + heroDate[1..];
+        UpdateJournalMemory(entries);
+        EntryTitleInput.Text = _selectedEntry?.Title ?? string.Empty;
+        EntryTextInput.Text = _selectedEntry?.Text ?? string.Empty;
+        EntryTagsInput.Text = string.Empty; // the field adds tags; the chips show them
+        RefreshObservationButtons();
+        UpdateDeleteEntryButton();
+        RenderEntryTags();
+        RefreshEntryPhotos();
+
+        if (EntryCalendar.SelectedDate != _currentPageDate) EntryCalendar.SelectedDate = _currentPageDate;
+        if (EntryCalendar.DisplayDate.Year != _currentPageDate.Year || EntryCalendar.DisplayDate.Month != _currentPageDate.Month)
+        {
+            EntryCalendar.DisplayDate = _currentPageDate;
+        }
+    }
+
+    // Keeps the month label above the calendar in sync with the calendar's visible month.
+    private void UpdateMonthHeader()
+    {
+        var month = EntryCalendar.DisplayDate.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
+        MonthHeader.Text = char.ToUpperInvariant(month[0]) + month.Substring(1);
+        var monthName = EntryCalendar.DisplayDate.ToString("MMMM", CultureInfo.CurrentCulture);
+        MonthHeaderNewMonth.Text = char.ToUpperInvariant(monthName[0]) + monthName[1..];
+        MonthHeaderNewYear.Text = EntryCalendar.DisplayDate.Year.ToString(CultureInfo.InvariantCulture);
+        UpdateMonthStats();
+    }
+
+    // The default Calendar template renders its own month/year header + prev/next arrows, and
+    // wraps the day grid in a white PART_CalendarItemContainer Border. The app draws its own
+    // header above the grid, so we collapse the native ones. We hook PART_CalendarItem.Loaded
+    // (which fires after the CalendarItem's own template is applied) to reach the header.
+    private void HideNativeCalendarHeader()
+    {
+        EntryCalendar.Loaded += (_, _) =>
+        {
+            try
+            {
+                EntryCalendar.ApplyTemplate();
+                var calendarItem = FindChildByName(EntryCalendar, "PART_CalendarItem") as CalendarItem;
+                if (calendarItem is null) return;
+                calendarItem.ApplyTemplate();
+
+                // The CalendarItem's root Grid's first child is the white Border that wraps the
+                // header + day grid. Clear its background so the day grid sits on the card.
+                var rootGrid = FindChildByName(calendarItem, "PART_Root") as Grid;
+                if (rootGrid is not null && VisualTreeHelper.GetChild(rootGrid, 0) is Border whiteBorder)
+                {
+                    whiteBorder.Background = Brushes.Transparent;
+                    whiteBorder.BorderBrush = Brushes.Transparent;
+                    whiteBorder.BorderThickness = new Thickness(0);
+                }
+
+                // The CalendarItem and the Calendar root carry a solid white background that shows
+                // as the outer frame around the chips. Clear them, plus any nested white Border,
+                // so the day grid sits transparently on the card.
+                calendarItem.Background = Brushes.Transparent;
+                EntryCalendar.Background = Brushes.Transparent;
+                ClearWhiteBorders(EntryCalendar, new System.Text.StringBuilder());
+
+                // Hide the native month/year header button and the prev/next arrows inside the grid
+                // (the app draws its own month navigation above the grid).
+                foreach (var native in new[] { "PART_HeaderButton", "PART_PreviousButton", "PART_NextButton" })
+                {
+                    var el = FindChildByName(calendarItem, native) as FrameworkElement;
+                    if (el is not null) el.Visibility = Visibility.Collapsed;
+                }
+                RecolorCalendarDayTitles();
+            }
+            catch (Exception ex)
+            {
+                if (!AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot) // no log outside a profile slot's folder
+                System.IO.File.WriteAllText(
+                    System.IO.Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                        "AkashicRecords", "calendar-error.log"),
+                    ex.ToString());
+            }
+        };
+    }
+
+    private static void ClearWhiteBorders(DependencyObject root, System.Text.StringBuilder log)
+    {
+        if (root is Border b)
+        {
+            var bg = b.Background as SolidColorBrush;
+            var bb = b.BorderBrush as SolidColorBrush;
+            var isWhite = (bg != null && bg.Color.R > 240 && bg.Color.G > 240 && bg.Color.B > 240)
+                       || (bb != null && bb.Color.R > 240 && bb.Color.G > 240 && bb.Color.B > 240);
+            if (isWhite)
+            {
+                log.AppendLine($"clearing white bg={(bg != null ? $"#{bg.Color.R:X2}{bg.Color.G:X2}{bg.Color.B:X2}" : "null")} bb={(bb != null ? $"#{bb.Color.R:X2}{bb.Color.G:X2}{bb.Color.B:X2}" : "null")} name={b.Name}");
+                b.Background = Brushes.Transparent;
+                b.BorderBrush = Brushes.Transparent;
+                b.BorderThickness = new Thickness(0);
+            }
+        }
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            ClearWhiteBorders(VisualTreeHelper.GetChild(root, i), log);
+    }
+
+    private static FrameworkElement? FindChildByName(DependencyObject root, string name)
+    {
+        foreach (var child in Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root))
+                     .Select(i => VisualTreeHelper.GetChild(root, i)))
+        {
+            if (child is FrameworkElement el && el.Name == name) return el;
+            var found = FindChildByName(child, name);
+            if (found is not null) return found;
+        }
+        return null;
+    }
+
+    private void PreviousMonthButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        EntryCalendar.DisplayDate = EntryCalendar.DisplayDate.AddMonths(-1);
+        UpdateMonthHeader();
+    }
+
+    private void NextMonthButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        EntryCalendar.DisplayDate = EntryCalendar.DisplayDate.AddMonths(1);
+        UpdateMonthHeader();
+    }
+
+    // Renders the entry's tags as chips (a click removes one). The text box below only adds tags (comma-separated),
+    // so the tags are shown once: chips under the text in Classique, beside the date in Nouveau.
+    private void RenderEntryTags()
+    {
+        EntryTagsPanel.Children.Clear();
+        EntryHeaderTagsPanel.Children.Clear();
+
+        var tags = string.IsNullOrWhiteSpace(_selectedEntry?.Tags)
+            ? Array.Empty<string>()
+            : _selectedEntry!.Tags.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        // Two sets of the same chips: under the text (Classique) and beside the date (Nouveau); the style shows one.
+        // Resource references, so they take the colours of whichever style is on.
+        foreach (var panel in new Panel[] { EntryTagsPanel, EntryHeaderTagsPanel })
+        {
+            foreach (var tag in tags)
+            {
+                var chip = new Button
+                {
+                    Content = tag,
+                    Cursor = Cursors.Hand,
+                    Margin = panel == EntryTagsPanel ? new Thickness(0, 0, 6, 6) : new Thickness(8, 0, 0, 0),
+                    ToolTip = "Retirer ce tag"
+                };
+                chip.SetResourceReference(StyleProperty, "ChipButtonStyle");
+                chip.SetResourceReference(BackgroundProperty, "Surface3Brush");
+                chip.SetResourceReference(ForegroundProperty, "TextBrush");
+                chip.Click += (_, _) => RemoveTag(tag);
+                panel.Children.Add(chip);
+            }
+        }
+
+        UpdateEntryTagsInputPlaceholder();
+    }
+
+    private void UpdateEntryTagsInputPlaceholder()
+    {
+        // WPF TextBox has no native PlaceholderText, so we toggle an overlay TextBlock.
+        EntryTagsPlaceholder.Visibility = EntryTagsInput.Text.Length > 0
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    private void RemoveTag(string tag)
+    {
+        if (_selectedEntry is null) return;
+
+        var tags = (_selectedEntry.Tags ?? string.Empty)
+            .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(t => !string.Equals(t, tag, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        _selectedEntry.Tags = string.Join(", ", tags);
+        _journalEntryRepository.Update(_selectedEntry.Id, _selectedEntry.Title, _selectedEntry.Text, _selectedEntry.EntryDate, _selectedEntry.Tags);
+        RenderEntryTags();
+    }
+
+    // The tag editor is a plain TextBox; we just refresh the chips + placeholder live as the user
+    // types. The real save happens on lost focus (see EntryTagsInput_OnLostFocus).
+    private void EntryTagsInput_OnTextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateEntryTagsInputPlaceholder();
+    }
+
+    private void EntryCalendar_OnSelectedDatesChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (EntryCalendar.SelectedDate is { } date && date.Date != _currentPageDate)
+        {
+            NavigateToDate(date);
+        }
+    }
+
+    private void PreviousEntryButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var previous = _journalEntryRepository.GetAll()
+            .Where(entry => entry.EntryDate.Date < _currentPageDate)
+            .OrderByDescending(entry => entry.EntryDate)
+            .FirstOrDefault();
+        if (previous is not null) NavigateToDate(previous.EntryDate);
+    }
+
+    private void NextEntryButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var next = _journalEntryRepository.GetAll()
+            .Where(entry => entry.EntryDate.Date > _currentPageDate)
+            .OrderBy(entry => entry.EntryDate)
+            .FirstOrDefault();
+        if (next is not null) NavigateToDate(next.EntryDate);
+    }
+
+    // The page for "today" (or any browsed date) has no db row until the user actually writes
+    // something - avoids littering the journal with empty entries for dates merely browsed past.
+    private JournalEntry EnsureSelectedEntryExists()
+    {
+        if (_selectedEntry is not null) return _selectedEntry;
+
+        var entry = new JournalEntry { Title = string.Empty, EntryDate = _currentPageDate };
+        entry.Id = _journalEntryRepository.Add(entry);
+        _selectedEntry = entry;
+        UpdateDeleteEntryButton();
+        RefreshCalendarChips();
+        return entry;
+    }
+
+    // « Supprimer cette entrée » only where there is an entry: a day merely browsed has no row, and the
+    // button did nothing there.
+    private void UpdateDeleteEntryButton() =>
+        DeleteEntryButton.Visibility = _selectedEntry is null ? Visibility.Collapsed : Visibility.Visible;
+
+    // What is typed on the journal page and not saved yet (the focused field has had no LostFocus).
+    // A day with nothing typed still gets no row.
+    private void FlushEntryEdits()
+    {
+        var title = EntryTitleInput.Text.Trim();
+        var text = EntryTextInput.Text;
+        var typedTags = EntryTagsInput.Text.Trim();
+        var tags = typedTags.Length == 0 ? _selectedEntry?.Tags ?? string.Empty : MergedTags(typedTags);
+
+        if (_selectedEntry is null)
+        {
+            if (title.Length == 0 && text.Length == 0 && tags.Length == 0) return;
+        }
+        else if ((_selectedEntry.Title ?? string.Empty) == title && (_selectedEntry.Text ?? string.Empty) == text
+                 && (_selectedEntry.Tags ?? string.Empty) == tags)
+        {
+            return;
+        }
+
+        var entry = EnsureSelectedEntryExists();
+        entry.Title = title;
+        entry.Text = text;
+        entry.Tags = tags;
+        _journalEntryRepository.Update(entry.Id, entry.Title, entry.Text, entry.EntryDate, entry.Tags);
+    }
+
+    private void EntryTitleInput_OnLostFocus(object sender, RoutedEventArgs e)
+    {
+        var title = EntryTitleInput.Text.Trim();
+        if (_selectedEntry is null && title.Length == 0) return;
+
+        var entry = EnsureSelectedEntryExists();
+        entry.Title = title;
+        _journalEntryRepository.Update(entry.Id, entry.Title, entry.Text, entry.EntryDate, entry.Tags);
+    }
+
+    private void EntryTextInput_OnLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_selectedEntry is null && EntryTextInput.Text.Length == 0) return;
+
+        var entry = EnsureSelectedEntryExists();
+        entry.Text = EntryTextInput.Text;
+        _journalEntryRepository.Update(entry.Id, entry.Title, entry.Text, entry.EntryDate, entry.Tags);
+    }
+
+    private void EntryTagsInput_OnLostFocus(object sender, RoutedEventArgs e)
+    {
+        var typed = EntryTagsInput.Text.Trim();
+        if (typed.Length == 0) return;
+
+        var entry = EnsureSelectedEntryExists();
+        entry.Tags = MergedTags(typed);
+        _journalEntryRepository.Update(entry.Id, entry.Title, entry.Text, entry.EntryDate, entry.Tags);
+        EntryTagsInput.Text = string.Empty;
+        RenderEntryTags();
+    }
+
+    // The entry's tags plus the ones typed (comma-separated), each once.
+    private string MergedTags(string typed)
+    {
+        var split = new[] { ',' };
+        var all = (_selectedEntry?.Tags ?? string.Empty).Split(split, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Concat(typed.Split(split, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        return string.Join(", ", all);
+    }
+
+    private void RefreshEntryPhotos()
+    {
+        EntryPhotosPanel.Children.Clear();
+        EntryPhotosSummary.Text = string.Empty;
+        if (_selectedEntry is null) return;
+
+        var photos = _journalPhotoRepository.GetByEntry(_selectedEntry.Id);
+        EntryPhotosSummary.Text = photos.Count switch { 0 => string.Empty, 1 => "1 photo", var n => $"{n} photos" };
+        foreach (var photo in photos)
+        {
+            var image = new Image
+            {
+                Source = LoadImage(MediaStorage.ResolveFullPath(photo.ImagePath)),
+                Height = 90,
+                Stretch = Stretch.Uniform,
+                Margin = new Thickness(0, 0, 6, 6),
+                Cursor = Cursors.Hand,
+                ToolTip = "Ouvrir en grand"
+            };
+            // A click opens the photo large, with the entry's other photos to step through and a "save as".
+            image.MouseLeftButtonUp += (_, _) =>
+            {
+                var paths = photos.Select(p => MediaStorage.ResolveFullPath(p.ImagePath)).ToList();
+                var ids = photos.Select(p => (long)p.Id).ToList();
+                var viewer = new PhotoViewerWindow(paths, photos.ToList().IndexOf(photo), "JournalPhoto", ids) { Owner = Window.GetWindow(this) };
+                viewer.ShowDialog();
+                if (viewer.ImagesChanged) RefreshEntryPhotos();
+            };
+
+            // Right-click: edit (or undo the edit), or upscale, without opening it.
+            var menu = new ContextMenu();
+            var editItem = new MenuItem { Header = ImageEditing.EditLabel };
+            editItem.Click += (_, _) => { if (ImageEditing.Edit(this, "JournalPhoto", photo.Id) is not null) RefreshEntryPhotos(); };
+            menu.Items.Add(editItem);
+            if (ImageEditing.IsEdited(photo.ImagePath))
+            {
+                if (ImageEditing.HasPreviousStep(photo.ImagePath))
+                {
+                    var undoItem = new MenuItem { Header = ImageEditing.UndoLabel };
+                    undoItem.Click += (_, _) => { if (ImageEditing.Undo(this, "JournalPhoto", photo.Id) is not null) RefreshEntryPhotos(); };
+                    menu.Items.Add(undoItem);
+                }
+                var revertItem = new MenuItem { Header = ImageEditing.RevertLabel };
+                revertItem.Click += (_, _) => { if (ImageEditing.Revert(this, "JournalPhoto", photo.Id) is not null) RefreshEntryPhotos(); };
+                menu.Items.Add(revertItem);
+                var finalItem = new MenuItem { Header = ImageEditing.FinalLabel };
+                finalItem.Click += (_, _) => { if (ImageEditing.MakeFinal(this, "JournalPhoto", photo.Id) is not null) RefreshEntryPhotos(); };
+                menu.Items.Add(finalItem);
+            }
+            if (UpscaleAction.Available)
+            {
+                var upscaleItem = new MenuItem { Header = UpscaleAction.Label };
+                upscaleItem.Click += async (_, _) => await UpscaleAction.RequestAsync(image, "JournalPhoto", photo.Id);
+                menu.Items.Add(upscaleItem);
+            }
+            FollowSectionTheme(menu);
+            image.ContextMenu = menu;
+
+            var deleteButton = new Button
+            {
+                Content = "✕",
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = (Brush)Application.Current.FindResource("TextMutedBrush"),
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Top,
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            deleteButton.Click += (_, e) =>
+            {
+                e.Handled = true;
+                if (!ConfirmDelete.Ask("Supprimer cette photo du journal ?")) return;
+                _journalPhotoRepository.Delete(photo.Id);
+                MediaStorage.DeleteFile(photo.ImagePath);
+                RefreshEntryPhotos();
+            };
+
+            var grid = new Grid();
+            grid.Children.Add(image);
+            if (MediaKinds.IsVideo(photo.ImagePath))
+            {
+                // No editing or upscaling for a video: only the play mark over its poster.
+                image.ContextMenu = null;
+                image.ToolTip = "Lire la vidéo";
+                var badge = VideoPosters.Badge(30);
+                badge.Margin = new Thickness(0, 0, 6, 6);
+                grid.Children.Add(badge);
+            }
+            grid.Children.Add(deleteButton);
+            // A frame with no look in Classique; a print laid on the page, tilted one way or the other, in Nouveau.
+            var frame = new Border { Child = grid };
+            frame.SetResourceReference(StyleProperty, EntryPhotosPanel.Children.Count % 2 == 0 ? "JournalPhotoFrameStyleA" : "JournalPhotoFrameStyleB");
+            EntryPhotosPanel.Children.Add(frame);
+        }
+    }
+
+    private void AddEntryPhotoButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = MediaKinds.PicturesAndVideosFilter };
+        if (dialog.ShowDialog() != true) return;
+
+        var entry = EnsureSelectedEntryExists();
+        var relativePath = _mediaStorage.ImportJournalPhoto(dialog.FileName);
+        _journalPhotoRepository.Add(new JournalPhoto { EntryId = entry.Id, ImagePath = relativePath });
+        RefreshEntryPhotos();
+    }
+
+    // In a profile slot only: entries of the default root brought here (SlotIntakeWindow).
+    private void IntakeEntriesButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (SlotIntakeWindow.Show(this, SlotIntakeWindow.Kind.Entries) == 0) return;
+        RefreshCalendarChips();
+        NavigateToDate(_currentPageDate);
+    }
+
+    private void DeleteEntryButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedEntry is null) return;
+        // To the bin with its photos and observations (they stay attached to it, and come back with it).
+        if (!ConfirmDelete.ToBin($"Supprimer l'entrée du {_currentPageDate:d MMMM yyyy}, avec ses photos et ses observations ?",
+                "JournalEntry", _selectedEntry.Id)) return;
+
+        RefreshCalendarChips();
+        NavigateToDate(_currentPageDate);
+    }
+}

@@ -1,0 +1,462 @@
+using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using AkashicRecords.Domain;
+using AkashicRecords.Infrastructure.Configuration;
+using AkashicRecords.Infrastructure.Persistence;
+using Microsoft.Win32;
+
+namespace AkashicRecords.App.Views;
+
+// « Journal de recettes »: the list, the recipe page, and its Nouveau cookbook page.
+public partial class JournauxView
+{
+    // --- Journal de recettes ---
+    // A sidebar (search + category chips + title list) and a single recipe "page", like a real
+    // recipe book you flip through rather than a flat card grid.
+
+    private List<Recipe> GetFilteredRecipes()
+    {
+        var recipes = _recipeRepository.GetAll();
+        var search = RecipeSearchInput.Text.Trim();
+
+        return recipes.Where(recipe =>
+            (_selectedRecipeCategoryFilter is null || string.Equals(recipe.Category.Trim(), _selectedRecipeCategoryFilter, StringComparison.OrdinalIgnoreCase)) &&
+            (search.Length == 0 ||
+             TextFold.Contains(recipe.Title, search) ||
+             TextFold.Contains(recipe.Tags, search) ||
+             TextFold.Contains(recipe.Ingredients, search))).ToList();
+    }
+
+    private void RefreshRecipesList()
+    {
+        var allRecipes = _recipeRepository.GetAll();
+
+        // Trimmed and grouped without regard to case (the first spelling met is shown), as on the phone.
+        var categories = allRecipes
+            .Select(recipe => recipe.Category.Trim())
+            .Where(category => category.Length > 0)
+            .DistinctBy(category => category, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(category => category, FrenchOrder.Comparer)
+            .ToList();
+
+        RecipeCategoryFilterPanel.Children.Clear();
+
+        // "Toutes" chip (always first, always selected by default) - matches the mockup. In the Nouveau style it is
+        // lit only while no category is chosen, like the others.
+        var allChip = new Button { Content = "Toutes" };
+        allChip.SetResourceReference(StyleProperty,
+            !IsNewStyle || _selectedRecipeCategoryFilter is null ? "RecipeFilterChipSelectedStyle" : "RecipeFilterChipStyle");
+        allChip.Click += (_, _) =>
+        {
+            _selectedRecipeCategoryFilter = null;
+            RefreshRecipesList();
+        };
+        RecipeCategoryFilterPanel.Children.Add(allChip);
+
+        foreach (var category in categories)
+        {
+            var chip = new Button { Content = category };
+            chip.SetResourceReference(StyleProperty,
+                string.Equals(category, _selectedRecipeCategoryFilter, StringComparison.OrdinalIgnoreCase) ? "RecipeFilterChipSelectedStyle" : "RecipeFilterChipStyle");
+            chip.Click += (_, _) =>
+            {
+                _selectedRecipeCategoryFilter = string.Equals(_selectedRecipeCategoryFilter, category, StringComparison.OrdinalIgnoreCase) ? null : category;
+                RefreshRecipesList();
+            };
+            RecipeCategoryFilterPanel.Children.Add(chip);
+        }
+
+        var filtered = GetFilteredRecipes();
+        RecipeTitleList.ItemsSource = filtered;
+
+        if (_selectedRecipe is not null && filtered.Any(recipe => recipe.Id == _selectedRecipe.Id))
+        {
+            RecipeTitleList.SelectedItem = filtered.First(recipe => recipe.Id == _selectedRecipe.Id);
+        }
+        else if (filtered.Count > 0)
+        {
+            OpenRecipePage(filtered[0]);
+        }
+        else
+        {
+            OpenRecipePage(null);
+        }
+    }
+
+    private void RecipeSearchInput_OnTextChanged(object sender, TextChangedEventArgs e) => RefreshRecipesList();
+
+    private void RecipeTitleList_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (RecipeTitleList.SelectedItem is Recipe recipe) OpenRecipePage(recipe);
+    }
+
+    // Creates a recipe straight into the on-page editor (no separate popup window), the way the
+    // recipe book should feel: click -> a blank "Nouvelle recette" page opens in the detail card and
+    // the title is focused so you can start typing. Added to the db immediately so it can be flipped
+    // away to and returned to; edits persist in place via RecipeField_OnLostFocus.
+    private void NewRecipeButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        // Drop any active search/category filter first so the freshly added recipe is guaranteed
+        // to be present in the list the selection branch below looks in.
+        RecipeSearchInput.Text = string.Empty;
+        _selectedRecipeCategoryFilter = null;
+
+        var recipe = new Recipe { Title = "Nouvelle recette", CreatedAt = DateTime.Now };
+        recipe.Id = _recipeRepository.Add(recipe);
+
+        // Set the selection BEFORE refreshing: RefreshRecipesList re-fetches fresh instances from
+        // the db (so reference equality won't hold) and matches by Id to (re)open this recipe as the
+        // current page via OpenRecipePage.
+        _selectedRecipe = recipe;
+        RefreshRecipesList();
+        _recipeEditing = true; // Nouveau: a new recipe opens on its form, not on an empty cookbook page
+        UpdateRecipeMode();
+
+        // Land the caret in the title, pre-selected, so typing replaces the "Nouvelle recette" seed.
+        RecipeTitleInput.Focus();
+        RecipeTitleInput.SelectAll();
+    }
+
+    private void OpenRecipePage(Recipe? recipe)
+    {
+        // Another recipe opens on its page; the same one (the list reloads it after every field edit) keeps its form.
+        if (recipe?.Id != _selectedRecipe?.Id) _recipeEditing = false;
+        _selectedRecipe = recipe;
+        SaveActiveItem();
+
+        RecipePageTitleText.Text = recipe?.Title ?? "Aucune recette";
+        RefreshObservationButtons();
+        RecipeTitleInput.Text = recipe?.Title ?? string.Empty;
+        RecipeIngredientsInput.Text = recipe?.Ingredients ?? string.Empty;
+        RecipeInstructionsInput.Text = recipe?.Instructions ?? string.Empty;
+        RecipeNotesInput.Text = recipe?.Notes ?? string.Empty;
+        RecipeTagsInput.Text = recipe?.Tags ?? string.Empty;
+        RecipeCategoryInput.Text = recipe?.Category ?? string.Empty;
+        RecipeServingsInput.Text = recipe is { Servings: > 0 } ? recipe.Servings.ToString() : string.Empty;
+        RefreshRecipeCoverImage();
+
+        var isEnabled = recipe is not null;
+        foreach (var input in new Control[]
+                 {
+                     RecipeTitleInput, RecipeCategoryInput, RecipeIngredientsInput,
+                     RecipeInstructionsInput, RecipeNotesInput, RecipeTagsInput, RecipeServingsInput, DeleteRecipeButton
+                 })
+        {
+            input.IsEnabled = isEnabled;
+        }
+
+        RenderRecipeReadPage(recipe);
+        UpdateRecipeMode();
+    }
+
+    // --- Recettes, Nouveau style: the cookbook page in front of the form ---
+
+    // True while the form is open behind « Modifier » (Nouveau only; Classique always shows the form).
+    private bool _recipeEditing;
+
+    private void UpdateRecipeMode()
+    {
+        var reading = IsNewStyle && !_recipeEditing;
+        RecipeReadPage.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
+        RecipePageCard.Visibility = reading ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>Headless capture (App --screenshot Journaux:Recipes:Edit): the form, as « Modifier » opens it.</summary>
+    public void ShowRecipeFormForScreenshot()
+    {
+        _recipeEditing = true;
+        UpdateRecipeMode();
+    }
+
+    /// <summary>Capture `Journaux:Recipes:Scaled`: a recipe that says its portions, the stepper two people up.</summary>
+    public void ShowScaledRecipeForScreenshot()
+    {
+        void Apply()
+        {
+            var all = _recipeRepository.GetAll();
+            _selectedRecipe = all.FirstOrDefault(r => r.Servings == 0 && RecipeReadModel.ServingsOf(r) is not null)
+                              ?? all.FirstOrDefault(r => RecipeReadModel.ServingsOf(r) is not null);
+            RefreshRecipesList();
+            StepRecipePeople(+2);
+        }
+        if (IsLoaded) Apply();
+        else Loaded += (_, _) => Dispatcher.BeginInvoke(Apply, System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    private void RecipeEditButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedRecipe is null) return;
+        _recipeEditing = true;
+        UpdateRecipeMode();
+        RecipeTitleInput.Focus();
+    }
+
+    private void RecipeDoneButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedRecipe is not null) SaveRecipeFields();
+        _recipeEditing = false;
+        RefreshRecipesList(); // reopens the page from the database, read page included
+        UpdateRecipeMode();
+    }
+
+    // The portions the read page shows the ingredients for (the − N pers. + stepper), and the recipe they were
+    // set for. Display only: never saved, the recipe keeps its text and its « Portions ».
+    private int _recipePeople;
+    private (int? Id, int? Servings) _recipePeopleFor;
+
+    private void RenderRecipeIngredients(Recipe? recipe)
+    {
+        var servings = RecipeReadModel.ServingsOf(recipe);
+        var factor = servings is { } b && _recipePeople > 0 ? (double)_recipePeople / b : 1.0;
+        var ingredients = RecipeReadModel.Ingredients(recipe?.Ingredients, factor);
+        RecipeIngredientList.ItemsSource = ingredients;
+        RecipeIngredientsEmpty.Visibility = recipe is not null && ingredients.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RecipeServingsText.Text = servings is not null ? $"{_recipePeople} pers." : string.Empty;
+        RecipePeopleMinus.IsEnabled = _recipePeople > 1;
+        RecipePeoplePlus.IsEnabled = _recipePeople < 99;
+        RecipePeopleMinus.Opacity = RecipePeopleMinus.IsEnabled ? 1 : 0.4;
+        RecipePeoplePlus.Opacity = RecipePeoplePlus.IsEnabled ? 1 : 0.4;
+    }
+
+    private void RecipePeopleMinus_OnClick(object sender, RoutedEventArgs e) => StepRecipePeople(-1);
+    private void RecipePeoplePlus_OnClick(object sender, RoutedEventArgs e) => StepRecipePeople(+1);
+
+    private void StepRecipePeople(int delta)
+    {
+        _recipePeople = Math.Clamp(_recipePeople + delta, 1, 99);
+        RenderRecipeIngredients(_selectedRecipe);
+    }
+
+    private void RenderRecipeReadPage(Recipe? recipe)
+    {
+        RecipeHeroTitle.Text = recipe is null ? "Aucune recette" : recipe.Title.Length > 0 ? recipe.Title : "Sans titre";
+        var kicker = new List<string>();
+        if (recipe is not null) kicker.Add(recipe.Category.Length > 0 ? recipe.Category : "Sans catégorie");
+        // The portions as the phone says them, « pers. », from the field or a « Pour 6 … » line.
+        var servings = RecipeReadModel.ServingsOf(recipe);
+        if (servings is { } baseServings) kicker.Add($"{baseServings} pers.");
+        RecipeHeroKicker.Text = string.Join("  ·  ", kicker).ToUpper(CultureInfo.CurrentCulture);
+
+        // Another recipe (or its portions changed): the stepper starts again on what the recipe gives.
+        if (_recipePeopleFor != (recipe?.Id, servings))
+        {
+            _recipePeopleFor = (recipe?.Id, servings);
+            _recipePeople = servings ?? 0;
+        }
+        RecipeServingsPill.Visibility = servings is not null ? Visibility.Visible : Visibility.Collapsed;
+        RenderRecipeIngredients(recipe);
+
+        var steps = RecipeReadModel.Steps(recipe?.Instructions);
+        RecipeStepList.ItemsSource = steps;
+        RecipeStepsEmpty.Visibility = recipe is not null && steps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var notes = recipe?.Notes.Trim() ?? string.Empty;
+        RecipeReadNotesPanel.Visibility = notes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RecipeReadNotesText.Text = notes;
+
+        RecipeReadTagsPanel.Children.Clear();
+        foreach (var tag in (recipe?.Tags ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var label = new TextBlock { Text = tag };
+            label.SetResourceReference(TextBlock.FontFamilyProperty, "Rd.Font.Sans");
+            label.SetResourceReference(TextBlock.FontSizeProperty, "Rd.Chip.FontSize");
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Rd.TintInk");
+            var pill = new Border { Child = label, Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 6) };
+            pill.SetResourceReference(Border.BackgroundProperty, "Rd.Tint");
+            pill.SetResourceReference(Border.CornerRadiusProperty, "Rd.Radius.Pill");
+            RecipeReadTagsPanel.Children.Add(pill);
+        }
+
+        RecipeEditButton.IsEnabled = recipe is not null;
+    }
+
+    private void RecipeCategoryInput_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedRecipe is null) return;
+
+        var current = _selectedRecipe.Category.Trim();
+        var input = new Window
+        {
+            Title = "Catégorie",
+            Width = 340,
+            Height = 160,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            Background = (Brush)FindResource("Surface1Brush")
+        };
+
+        var textBox = new TextBox
+        {
+            Text = current,
+            Style = (Style)FindResource("DarkTextBoxStyle"),
+            Margin = new Thickness(8)
+        };
+        var okButton = new Button
+        {
+            Content = "Enregistrer",
+            Style = (Style)FindResource("PrimaryButtonStyle"),
+            Width = 90,
+            Margin = new Thickness(8, 8, 8, 0)
+        };
+        okButton.Click += (_, _) =>
+        {
+            _selectedRecipe.Category = textBox.Text.Trim();
+            RecipeCategoryInput.Text = _selectedRecipe.Category;
+            RecipeField_OnLostFocus(null, null);
+            input.Close();
+        };
+        var cancelButton = new Button
+        {
+            Content = "Annuler",
+            Style = (Style)FindResource("SecondaryButtonStyle"),
+            Width = 90,
+            Margin = new Thickness(8, 8, 8, 0)
+        };
+        cancelButton.Click += (_, _) => input.Close();
+
+        var stack = new StackPanel { Margin = new Thickness(8) };
+        stack.Children.Add(new Emoji.Wpf.TextBlock { Text = "Catégorie", Foreground = (Brush)FindResource("TextBrush"), Margin = new Thickness(0, 0, 0, 4) });
+        stack.Children.Add(textBox);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        buttons.Children.Add(okButton);
+        buttons.Children.Add(cancelButton);
+        stack.Children.Add(buttons);
+
+        input.Content = stack;
+        input.ShowDialog();
+    }
+
+    private void PreviousRecipeButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var filtered = GetFilteredRecipes();
+        var index = _selectedRecipe is null ? -1 : filtered.FindIndex(r => r.Id == _selectedRecipe.Id);
+        if (index > 0) RecipeTitleList.SelectedItem = filtered[index - 1];
+    }
+
+    private void NextRecipeButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var filtered = GetFilteredRecipes();
+        var index = _selectedRecipe is null ? -1 : filtered.FindIndex(r => r.Id == _selectedRecipe.Id);
+        if (index >= 0 && index < filtered.Count - 1) RecipeTitleList.SelectedItem = filtered[index + 1];
+    }
+
+    private void RecipeField_OnLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_selectedRecipe is null) return;
+
+        // A title another recipe already carries: asked once, when the title is left. « Non » puts the old title back.
+        var title = RecipeTitleInput.Text.Trim();
+        if (ReferenceEquals(sender, RecipeTitleInput) && !ConfirmDuplicate.SameName(title, _selectedRecipe.Title)
+            && !ConfirmDuplicate.Allows(_recipeRepository.GetAll().Where(r => r.Id != _selectedRecipe.Id).Select(r => r.Title), title,
+                $"Une recette « {title} » existe déjà. La garder sous ce titre quand même ?"))
+        {
+            RecipeTitleInput.Text = _selectedRecipe.Title;
+        }
+
+        SaveRecipeFields();
+        RefreshRecipesList();
+    }
+
+    // Writes the recipe page's fields to the open recipe. Also called when the section goes away, where
+    // the list must not be rebuilt.
+    private void SaveRecipeFields()
+    {
+        if (_selectedRecipe is null) return;
+
+        _selectedRecipe.Title = RecipeTitleInput.Text.Trim();
+        _selectedRecipe.Category = RecipeCategoryInput.Text.Trim();
+        _selectedRecipe.Ingredients = RecipeIngredientsInput.Text;
+        _selectedRecipe.Instructions = RecipeInstructionsInput.Text;
+        _selectedRecipe.Notes = RecipeNotesInput.Text;
+        _selectedRecipe.Tags = RecipeTagsInput.Text.Trim();
+        RecipePageTitleText.Text = _selectedRecipe.Title;
+
+        _recipeRepository.Update(_selectedRecipe.Id, _selectedRecipe.Title, _selectedRecipe.Category,
+            _selectedRecipe.Ingredients, _selectedRecipe.Instructions, _selectedRecipe.Notes, _selectedRecipe.Tags);
+
+        // Anything that is not a positive whole number means "not said" and empties the box.
+        var servings = int.TryParse(RecipeServingsInput.Text.Trim(), out var parsed) && parsed > 0 ? parsed : 0;
+        if (servings != _selectedRecipe.Servings)
+        {
+            _selectedRecipe.Servings = servings;
+            _recipeRepository.UpdateServings(_selectedRecipe.Id, servings);
+        }
+        RecipeServingsInput.Text = servings > 0 ? servings.ToString() : string.Empty;
+    }
+
+    // The cover large, to zoom into.
+    private void RecipeCoverImage_OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_selectedRecipe?.CoverImagePath is not { } path) return;
+        PhotoViewerWindow.OpenSingle(this, MediaStorage.ResolveFullPath(path));
+    }
+
+    private void PoemImage_OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_selectedPoem?.ImagePath is not { } path) return;
+        PhotoViewerWindow.OpenSingle(this, MediaStorage.ResolveFullPath(path));
+    }
+
+    private void RefreshRecipeCoverImage()
+    {
+        if (_selectedRecipe?.CoverImagePath is { } path)
+        {
+            RecipeCoverImage.Source = LoadImage(MediaStorage.ResolveFullPath(path));
+            RecipeCoverImage.Visibility = Visibility.Visible;
+            RemoveRecipeCoverButton.Visibility = Visibility.Visible;
+            RecipeHeroImage.Source = RecipeCoverImage.Source; // Nouveau: the same photo, large
+            RecipeHeroImage.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            RecipeHeroImage.Source = null;
+            RecipeHeroImage.Visibility = Visibility.Collapsed;
+            RecipeCoverImage.Visibility = Visibility.Collapsed;
+            RemoveRecipeCoverButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void SetRecipeCoverButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedRecipe is null) return;
+
+        var dialog = new OpenFileDialog { Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+        if (dialog.ShowDialog() != true) return;
+
+        var relativePath = _mediaStorage.ImportRecipePhoto(dialog.FileName);
+        _recipeRepository.UpdateCoverImage(_selectedRecipe.Id, relativePath);
+        _selectedRecipe.CoverImagePath = relativePath;
+        RefreshRecipeCoverImage();
+    }
+
+    private void RemoveRecipeCoverButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedRecipe?.CoverImagePath is not { } path) return;
+
+        _recipeRepository.UpdateCoverImage(_selectedRecipe.Id, null);
+        _selectedRecipe.CoverImagePath = null;
+        MediaStorage.DeleteFile(path);
+        RefreshRecipeCoverImage();
+    }
+
+    private void DeleteRecipeButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedRecipe is null) return;
+        if (!ConfirmDelete.ToBin($"Supprimer la recette « {_selectedRecipe.Title} » ?", "Recipe", _selectedRecipe.Id)) return;
+
+        _selectedRecipe = null;
+        RefreshRecipesList();
+    }
+}
