@@ -4,6 +4,7 @@ import com.akashicrecords.style.chipRowScroll
 import com.akashicrecords.style.keepInView
 import com.akashicrecords.style.rememberChipRowState
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -78,6 +79,9 @@ private fun FindBooksBody(db: AkashicDatabase, config: ConfigStore, onOpen: (Int
     var results by remember { mutableStateOf<List<Pair<String, List<CatalogBook>?>>>(emptyList()) }
     var downloading by remember { mutableStateOf<Set<String>>(emptySet()) }
     var added by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    // The version taken, shown on the row after the download ("PDF"); the choice open (book + its versions).
+    var formats by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var choosing by remember { mutableStateOf<Pair<CatalogBook, List<BookVersion>>?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var showSources by remember { mutableStateOf(false) }
     var expanded by remember(query) { mutableStateOf<Set<String>>(emptySet()) }
@@ -116,21 +120,43 @@ private fun FindBooksBody(db: AkashicDatabase, config: ConfigStore, onOpen: (Int
 
     fun keyOf(b: CatalogBook) = b.source + "|" + (b.downloadUrl ?: b.archiveId) + "|" + b.title
 
-    fun download(b: CatalogBook) {
+    fun download(b: CatalogBook, version: BookVersion? = null) {
         val key = keyOf(b)
         if (key in downloading) return
         downloading = downloading + key
         message = null
         scope.launch {
             try {
-                val book = ReadingStore.download(context, db, ReadingStore.Hints(b.title, b.author, b.coverUrl)) { file -> Catalog.download(b, file) }
+                val from = version?.let { b.copy(downloadUrl = it.url) } ?: b
+                val book = ReadingStore.download(context, db, ReadingStore.Hints(b.title, b.author, b.coverUrl)) { file -> Catalog.download(from, file) }
                 added = added + (key to book.Id)
+                version?.let { formats = formats + (key to it.format) }
                 message = "« ${book.Title} » ajouté à ta bibliothèque."
             } catch (e: Exception) {
                 android.util.Log.w("AkashicCatalog", "download failed: ${b.title}", e)
                 message = "« ${b.title} » : ${e.message ?: "téléchargement impossible."}"
             } finally {
                 downloading = downloading - key
+            }
+        }
+    }
+
+    // ⤓ on an Internet Archive result: its versions are looked up first; with more than one, the choice opens (the
+    // one the app would take already ticked), else it downloads straight away. Other sources have one file.
+    fun tapDownload(b: CatalogBook) {
+        val id = b.archiveId
+        if (id == null || b.downloadUrl != null) { download(b); return }
+        val key = keyOf(b)
+        if (key in downloading) return
+        downloading = downloading + key
+        message = null
+        scope.launch {
+            val versions = withContext(Dispatchers.IO) { Catalog.archiveVersions(id) }
+            downloading = downloading - key
+            when {
+                versions.size > 1 -> choosing = b to versions
+                versions.size == 1 -> download(b, versions.single())
+                else -> message = "« ${b.title} » : pas de livre téléchargeable librement (ou l'archive ne répond pas)."
             }
         }
     }
@@ -144,14 +170,14 @@ private fun FindBooksBody(db: AkashicDatabase, config: ConfigStore, onOpen: (Int
             Column(Modifier.weight(1f)) {
                 Text(b.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
-                    listOfNotNull(b.author.takeIf { it.isNotBlank() }, b.language?.uppercase(), b.source).joinToString(" · "),
+                    listOfNotNull(b.author.takeIf { it.isNotBlank() }, b.language?.uppercase(), b.source, formats[key]).joinToString(" · "),
                     fontSize = ink.small, color = ink.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             when {
                 added[key] != null -> TextButton(onClick = { onOpen(added.getValue(key)) }) { Text("Lire") }
                 key in downloading -> Text("…", modifier = Modifier.padding(12.dp), color = ink.muted)
-                else -> TextButton(onClick = { download(b) }) { Text("⤓", fontSize = 18.sp) }
+                else -> TextButton(onClick = { tapDownload(b) }) { Text("⤓", fontSize = 18.sp) }
             }
         }
     }
@@ -265,6 +291,14 @@ private fun FindBooksBody(db: AkashicDatabase, config: ConfigStore, onOpen: (Int
         }
     }
 
+    choosing?.let { (book, versions) ->
+        VersionChoice(
+            book, versions,
+            onPick = { v -> choosing = null; download(book, v) },
+            onDismiss = { choosing = null },
+        )
+    }
+
     if (showSources) {
         SourcesDialog(
             catalogs = catalogs,
@@ -344,4 +378,73 @@ internal object FindState {
     var query = ""
     var mode = SearchMode.ALL
     var language: String? = "fr"
+}
+
+// Which version of an Internet Archive book to download (Catalog.archiveVersions): one card per version, what it is,
+// its size and what you give up; the one the app would take is ticked and marked « conseillé », so « Télécharger »
+// right away does as before. A sheet from the bottom in the Nouveau look, a plain window in Classique.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VersionChoice(book: CatalogBook, versions: List<BookVersion>, onPick: (BookVersion) -> Unit, onDismiss: () -> Unit) {
+    val s = LocalProvidedSectionStyle.current?.takeIf { isNewLook() }
+    var picked by remember(book) { mutableStateOf(versions.firstOrNull { it.recommended } ?: versions.first()) }
+    val ink = s?.ink ?: Palette.Text
+    val muted = s?.inkMuted ?: Palette.TextMuted
+    val accent = s?.accentInk ?: Palette.Accent
+    val sub = listOfNotNull(book.author.takeIf { it.isNotBlank() }, "${versions.size} versions sur Internet Archive").joinToString(" · ")
+
+    @Composable
+    fun Options() {
+        versions.forEach { v ->
+            val on = v == picked
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(14.dp))
+                    .background(if (on) (s?.accentSoft ?: Palette.AccentSoft) else (s?.card ?: Palette.Surface2))
+                    .border(if (on) 2.dp else 1.dp, if (on) accent else (s?.outline?.takeIf { it.alpha > 0f } ?: Palette.BorderStrong), RoundedCornerShape(14.dp))
+                    .clickable { picked = v }.padding(horizontal = 6.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                RadioButton(selected = on, onClick = { picked = v }, colors = RadioButtonDefaults.colors(selectedColor = accent, unselectedColor = muted))
+                Column(Modifier.weight(1f).padding(top = 10.dp, end = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(v.label, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = ink)
+                        Text("  " + listOf(v.format, v.sizeText).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 13.sp, color = muted)
+                        if (v.recommended) Text(
+                            "conseillé", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = s?.onAccent ?: Color.White,
+                            modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(6.dp)).background(s?.accent ?: Palette.Accent).padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                    Text(v.note, fontSize = 13.sp, color = muted, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+        }
+    }
+
+    if (s == null) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(book.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(sub, fontSize = 12.sp, color = muted, modifier = Modifier.padding(bottom = 10.dp))
+                    Options()
+                }
+            },
+            confirmButton = { TextButton(onClick = { onPick(picked) }) { Text("Télécharger") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+        )
+        return
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = s.pageAlt, contentColor = s.ink) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 20.dp)) {
+            Text(book.title, fontFamily = s.display, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(sub, fontSize = s.base.smallSize, color = muted, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
+            Options()
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Annuler", color = accent) }
+                Spacer(Modifier.width(6.dp))
+                Button(onClick = { onPick(picked) }, colors = ButtonDefaults.buttonColors(containerColor = s.accent, contentColor = s.onAccent)) { Text("Télécharger") }
+            }
+        }
+    }
 }

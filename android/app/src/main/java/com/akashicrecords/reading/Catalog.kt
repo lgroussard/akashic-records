@@ -38,6 +38,24 @@ data class OpdsPage(val title: String, val sections: List<Pair<String, String>>,
 
 data class UserCatalog(val name: String, val url: String)
 
+// One file of an Internet Archive item a reader can open (Catalog.archiveVersions): what it is, its size, its link.
+data class BookVersion(
+    val label: String,      // "Scan des pages", "Texte seul"…
+    val format: String,     // "PDF", "epub", "CBZ"
+    val size: Long,         // bytes (0 when the archive does not say)
+    val url: String,
+    val note: String,       // one line: what you get, what you give up
+    val recommended: Boolean = false,
+) {
+    /** "15 Mo", "0,5 Mo", "820 Ko". */
+    val sizeText: String get() = when {
+        size <= 0 -> ""
+        size >= 10_000_000 -> "${size / 1_000_000} Mo"
+        size >= 100_000 -> String.format(java.util.Locale.FRANCE, "%.1f Mo", size / 1_000_000.0)
+        else -> "${size / 1000} Ko"
+    }
+}
+
 object Catalog {
     const val GUTENBERG = "Gutenberg"
     const val WIKISOURCE = "Wikisource"
@@ -237,25 +255,49 @@ object Catalog {
 
     private fun words(s: String) = norm(s).split(' ').filter { it.length > 1 }.toSet()
 
-    // The item's best public file. An EPUB that was uploaded ("original") is a real ebook, with its images. An EPUB
-    // Internet Archive generated ("derivative") from a scan holds only the recognised text — a comic becomes loose
-    // speech-bubble text — so the PDF is taken instead (it has the page images; the lightest when there are several).
-    // The derived EPUB is the last resort. CBZ comics are taken like an original EPUB.
-    private fun archiveEpub(id: String): String? {
-        val json = get("https://archive.org/metadata/$id") ?: return null
-        val files = runCatching { JSONObject(json).getJSONArray("files") }.getOrNull() ?: return null
-        data class F(val name: String, val original: Boolean, val size: Long)
+    // The item's versions a reader can open, best first (the one [archiveEpub] takes is [BookVersion.recommended]):
+    // an EPUB that was uploaded ("original") is a real ebook, with its images; a CBZ is a comic; a PDF made from a
+    // scan has the page images (only the lightest PDF: the others are the same pages); an EPUB Internet Archive
+    // generated ("derivative") from a scan holds only the recognised text — a comic becomes loose speech-bubble
+    // text — so it comes last. Encrypted (LCP) epubs and the archive's technical files are never offered.
+    fun archiveVersions(id: String): List<BookVersion> {
+        val json = get("https://archive.org/metadata/$id") ?: return emptyList()
+        val files = runCatching { JSONObject(json).getJSONArray("files") }.getOrNull() ?: return emptyList()
+        return versionsOf(id, files)
+    }
+
+    fun versionsOf(id: String, files: org.json.JSONArray): List<BookVersion> {
+        data class F(val name: String, val original: Boolean, val size: Long, val format: String)
         val public = (0 until files.length()).map { files.getJSONObject(it) }
             .filter { it.optString("private") != "true" }
-            .map { F(it.optString("name"), it.optString("source") == "original", it.optString("size").toLongOrNull() ?: Long.MAX_VALUE) }
+            .map { F(it.optString("name"), it.optString("source") == "original", it.optString("size").toLongOrNull() ?: 0L, it.optString("format")) }
+            .filter { !it.name.endsWith("_lcp.epub", true) && !it.format.contains("LCP", true) }
         fun ext(f: F) = f.name.substringAfterLast('.').lowercase()
-        val pick = public.firstOrNull { (ext(it) == "epub" || ext(it) == "cbz") && it.original }
-            ?: public.filter { ext(it) == "pdf" }.minByOrNull { it.size }
-            ?: public.firstOrNull { ext(it) == "epub" }
-            ?: return null
-        android.util.Log.d(LOG, "archive $id: ${pick.name} (${if (pick.original) "original" else "derivative"}, ${pick.size} o)")
-        return "https://archive.org/download/$id/${enc(pick.name).replace("+", "%20")}"
+        fun url(f: F) = "https://archive.org/download/$id/${enc(f.name).replace("+", "%20")}"
+        val list = mutableListOf<BookVersion>()
+        public.filter { ext(it) == "epub" && it.original }.forEach {
+            list += BookVersion("Livre numérique", "epub", it.size, url(it), "Le livre publié en epub : texte réglable, avec ses images.")
+        }
+        public.filter { ext(it) == "cbz" && it.original }.forEach {
+            list += BookVersion("Bande dessinée", "CBZ", it.size, url(it), "Les planches en images.")
+        }
+        public.filter { ext(it) == "pdf" }.minByOrNull { if (it.size > 0) it.size else Long.MAX_VALUE }?.let {
+            list += BookVersion(
+                if (it.original) "Pages du livre" else "Scan des pages", "PDF", it.size, url(it),
+                "Les vraies pages du livre, nettes, avec leur mise en page. On zoome pour lire ; taille du texte fixe.",
+            )
+        }
+        public.filter { ext(it) == "epub" && !it.original }.minByOrNull { it.size }?.let {
+            list += BookVersion(
+                "Texte seul", "epub", it.size, url(it),
+                "Le texte lu par ordinateur sur le scan : taille réglable, surlignage, mais des fautes et des restes d'en-têtes.",
+            )
+        }
+        return list.mapIndexed { i, v -> if (i == 0) v.copy(recommended = true) else v }
     }
+
+    private fun archiveEpub(id: String): String? =
+        archiveVersions(id).firstOrNull()?.also { android.util.Log.d(LOG, "archive $id: ${it.url}") }?.url
 
     // ---------------------------------------------------------------- user OPDS catalogues
 
