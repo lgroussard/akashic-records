@@ -64,6 +64,18 @@ public static class HubStatus
                 ? $"ATTENTION : pas de sauvegarde depuis {d} jours (disque debranche ?). systemctl status akashic-backup.service"
                 : "ATTENTION : aucune sauvegarde n'a jamais reussi (disque debranche ?).");
         }
+        // The monthly check of that disk (backup-check.sh -> backup-check.json).
+        if (b.CheckState is null) More("verification du disque : jamais faite (sudo systemctl start akashic-backup-check.service)");
+        else
+        {
+            var when = DateTimeOffset.TryParse(b.CheckAt, out var c) ? When(c) : "?";
+            More($"verification du disque {when} : {b.CheckState}" + (string.IsNullOrEmpty(b.CheckMessage) ? "" : $" ({b.CheckMessage})"));
+            if (b.CheckState is "problems" or "failed")
+            {
+                worry = true;
+                More("ATTENTION : la verification du disque de sauvegarde a trouve un probleme. sudo cat " + Path.Combine(options.DataDir, "backup-check.txt"));
+            }
+        }
 
         // The bookings mailbox (MailWorker): set or not, its last problem.
         var mailSet = File.Exists(MailWorker.SettingsPath(options));

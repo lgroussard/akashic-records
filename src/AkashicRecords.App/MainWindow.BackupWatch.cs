@@ -7,7 +7,8 @@ using AkashicRecords.Sync;
 namespace AkashicRecords.App;
 
 // The hub's nightly copy to the external disk (GUIDE-REPRISE.md §7, risk 15): no good copy for more than 2 days, or
-// never one, and a card like the calendar toasts says so, once a day. Asked of the hub's GET /server/backup a minute
+// never one, and a card like the calendar toasts says so, once a day. A problem found by the monthly check of that disk
+// (backup-check.sh) gets the same card, once per check. Asked of the hub's GET /server/backup a minute
 // after start, then every hour until today's check is done (hub unreachable: tried again the next hour). A hub from
 // before the route: nothing, quietly. Not from a profile slot (nothing pops up from there on the desktop).
 public partial class MainWindow
@@ -42,7 +43,15 @@ public partial class MainWindow
             using (var hub = new HubClient(s.HubUrl, s.Token)) b = await hub.ServerBackupAsync();
             _config.ServerBackupCheckDate = DateTime.Today; // done for today, said or not (an older hub stays quiet)
             _configService.Save(_config);
-            if (b is not null && BackupAlert.Warning(b) is { } warning) ShowBackupToast(warning);
+            if (b is null) return;
+            if (BackupAlert.Warning(b) is { } warning) ShowBackupToast(warning);
+            // What the monthly disk check found: once per check (it stays on the Serveur screen until the next one).
+            else if (BackupAlert.CheckWarning(b) is { } checkWarning && _config.ServerBackupCheckShown != b.CheckAt + checkWarning)
+            {
+                _config.ServerBackupCheckShown = b.CheckAt + checkWarning;
+                _configService.Save(_config);
+                ShowBackupToast(checkWarning);
+            }
         }
         catch (Exception)
         {

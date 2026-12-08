@@ -35,12 +35,23 @@ if [ "$SRC/backup.sh" -ef /opt/akashic-hub/backup.sh ]; then
 else
     install -m 755 "$SRC/backup.sh" /opt/akashic-hub/backup.sh
 fi
+# The monthly check of the disk (backup-check.sh): same way in.
+if [ -f "$SRC/backup-check.sh" ]; then
+    if [ "$SRC/backup-check.sh" -ef /opt/akashic-hub/backup-check.sh ]; then
+        chmod 755 /opt/akashic-hub/backup-check.sh
+    else
+        install -m 755 "$SRC/backup-check.sh" /opt/akashic-hub/backup-check.sh
+    fi
+    install -m 644 "$SRC/akashic-backup-check.service" /etc/systemd/system/akashic-backup-check.service
+    install -m 644 "$SRC/akashic-backup-check.timer" /etc/systemd/system/akashic-backup-check.timer
+fi
 install -m 644 "$SRC/akashic-backup.service" /etc/systemd/system/akashic-backup.service
 install -m 644 "$SRC/akashic-backup.timer" /etc/systemd/system/akashic-backup.timer
 systemctl daemon-reload
 systemctl enable --now akashic-backup.timer
-echo "Sauvegarde programmee chaque nuit a 03:30 :"
-systemctl list-timers akashic-backup.timer --no-pager | head -2 || true # (head closing the pipe must not stop the script)
+[ -f /etc/systemd/system/akashic-backup-check.timer ] && systemctl enable --now akashic-backup-check.timer
+echo "Sauvegarde programmee chaque nuit a 03:30, verification du disque le 1er de chaque mois :"
+systemctl list-timers 'akashic-backup*' --no-pager | head -3 || true # (head closing the pipe must not stop the script)
 
 if mountpoint -q "$MOUNT"; then
     echo "Premiere sauvegarde maintenant (quelques minutes pour ~25 Go)..."

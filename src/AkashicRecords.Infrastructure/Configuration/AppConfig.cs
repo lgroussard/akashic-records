@@ -117,6 +117,8 @@ public sealed class AppConfig
     public DateTime? CalendarDailyToastDate { get; set; }
     // Day of the last check of the hub's nightly backup (MainWindow.BackupWatch): its warning card shows once a day.
     public DateTime? ServerBackupCheckDate { get; set; }
+    // The monthly disk check (BackupAlert.CheckWarning) whose problem was already shown: once per check, not every day.
+    public string? ServerBackupCheckShown { get; set; }
     public int CalendarBirthdayLeadMinutes { get; set; } = 0;
     public int CalendarDeadlineLeadMinutes { get; set; } = 2880; // 2 jours avant une échéance
     public int CalendarLeadMinutesSortie { get; set; } = 120;

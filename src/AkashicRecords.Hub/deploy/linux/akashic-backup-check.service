@@ -1,0 +1,9 @@
+[Unit]
+Description=Akashic hub: monthly check of the backup disk (restore into a throw-away folder, compare, read back)
+After=local-fs.target akashic-hub.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/akashic-hub/backup-check.sh
+Nice=15
+IOSchedulingClass=idle

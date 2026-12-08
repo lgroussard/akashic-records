@@ -21,7 +21,8 @@ public static class ServerStatus
     /// <summary>Days: whole days since the last good copy (null: never). Alert: no good copy for more than
     /// <see cref="BackupAlertAfter"/>, or never one (the apps warn, and notify once a day: BackupAlert in the clients).</summary>
     public sealed record Backup(string State, string? At, string? LastOkAt, string? Message, long? Bytes, long? Files, long? DiskTotal, long? DiskFree, long? Seconds,
-        int? Days = null, bool Alert = false);
+        int? Days = null, bool Alert = false,
+        string? CheckState = null, string? CheckAt = null, string? CheckMessage = null);
 
     /// <summary>Beyond this without a good copy, the apps say so loudly (GUIDE-REPRISE.md §7, risk 15).</summary>
     public static readonly TimeSpan BackupAlertAfter = TimeSpan.FromDays(2);
@@ -141,7 +142,9 @@ public static class ServerStatus
 
     /// <summary>backup.sh writes DataDir/backup-status.json at the end of every run (done, disk absent, failed).
     /// No file: the backup was never set up (or not run since it learnt to write it).</summary>
-    public static Backup ReadBackup(HubOptions options)
+    public static Backup ReadBackup(HubOptions options) => WithCheck(options, ReadCopy(options));
+
+    private static Backup ReadCopy(HubOptions options)
     {
         var file = Path.Combine(options.DataDir, "backup-status.json");
         if (!File.Exists(file)) return new Backup("unknown", null, null, null, null, null, null, null, null, null, true);
@@ -172,4 +175,26 @@ public static class ServerStatus
             return new Backup("unknown", null, null, e.Message, null, null, null, null, null, null, true);
         }
     }
+
+    /// <summary>The monthly check of the backup disk (backup-check.sh -> DataDir/backup-check.json): the latest copy put
+    /// back in a throw-away folder and compared with the live hub, every file read back. ok / problems / failed / absent
+    /// (disk not plugged in that day). No file: the check never ran (or the server has the backup without it).</summary>
+    private static Backup WithCheck(HubOptions options, Backup b)
+    {
+        var file = Path.Combine(options.DataDir, CheckFile);
+        if (!File.Exists(file)) return b;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            var r = doc.RootElement;
+            string? S(string n) => r.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } t ? t : null;
+            return b with { CheckState = S("state") ?? "unknown", CheckAt = S("at"), CheckMessage = S("message") };
+        }
+        catch (Exception e)
+        {
+            return b with { CheckState = "failed", CheckMessage = "backup-check.json illisible : " + e.Message };
+        }
+    }
+
+    public const string CheckFile = "backup-check.json";
 }
