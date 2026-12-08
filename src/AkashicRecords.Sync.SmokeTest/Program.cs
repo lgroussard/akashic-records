@@ -1342,5 +1342,44 @@ await Scenario("23. Albums : ranger, ressortir, supprimer avec ses photos (corbe
         "plus rien a echanger, aucune ligne refusee");
 });
 
+await Scenario("24. Corbeille et doublons : un nouveau jour ne disparait pas, deux taches pareilles restent deux", async lab =>
+{
+    var tables = Lab.Tables.Where(t => t.EntityType is "Recipe" or "JournalEntry")
+        .Concat(AkashicCatalog.Tables.Where(t => t.EntityType is "PersonalProject" or "ProjectTask")).ToList();
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    foreach (var d in new[] { pc, phone })
+    {
+        d.Sql("ALTER TABLE JournalEntry ADD COLUMN DeletedAt TEXT;" +
+              "CREATE TABLE PersonalProject (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL, DeletedAt TEXT);" +
+              "CREATE TABLE ProjectTask (Id INTEGER PRIMARY KEY AUTOINCREMENT, ProjectId INTEGER NOT NULL, Text TEXT NOT NULL, IsDone INTEGER NOT NULL DEFAULT 0, DeletedAt TEXT);");
+        d.UseCatalogue(tables);
+    }
+
+    // ---- The entry of a day in the bin on both, then a new entry for that day on the phone: a row of its own on the PC.
+    pc.WriteDay("2026-12-03", "texte d'origine");
+    await pc.Sync(); await phone.Sync();
+    pc.Sql("UPDATE JournalEntry SET DeletedAt = '2026-12-04T09:00:00' WHERE substr(EntryDate, 1, 10) = '2026-12-03'");
+    await pc.Sync(); await phone.Sync();
+    phone.WriteDay("2026-12-03", "nouveau texte", time: "T08:30:00.0000000");
+    await phone.Sync(); await pc.Sync();
+    Check(pc.Long("SELECT COUNT(*) FROM JournalEntry WHERE DeletedAt IS NULL AND Text = 'nouveau texte'") == 1
+          && pc.Long("SELECT COUNT(*) FROM JournalEntry WHERE DeletedAt IS NOT NULL AND Text = 'texte d''origine'") == 1,
+        "nouvelle entree pour un jour dont l'entree est a la corbeille : visible sur le PC, l'ancienne reste a la corbeille");
+
+    // ---- Two tasks with the same text in one project, written on the phone: two on the PC.
+    phone.Sql("INSERT INTO PersonalProject (Name, CreatedAt) VALUES ('Cuisine', '2026-12-04T10:00:00')");
+    await phone.Sync(); await pc.Sync();
+    phone.Sql("INSERT INTO ProjectTask (ProjectId, Text) VALUES (1, 'acheter du tahini')");
+    await phone.Sync(); await pc.Sync();
+    phone.Sql("INSERT INTO ProjectTask (ProjectId, Text) VALUES (1, 'acheter du tahini')");
+    await phone.Sync(); await pc.Sync();
+    Check(pc.Long("SELECT COUNT(*) FROM ProjectTask WHERE Text = 'acheter du tahini'") == 2, "deux taches au meme texte sur le telephone -> deux sur le PC");
+
+    var quiet = new[] { await pc.Sync(), await phone.Sync() };
+    Check(quiet.All(x => x.NothingToDo) && pc.Long("SELECT COUNT(*) FROM sync_failed") + phone.Long("SELECT COUNT(*) FROM sync_failed") == 0,
+        "plus rien a echanger, aucune ligne refusee");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

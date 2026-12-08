@@ -378,8 +378,9 @@ object SyncService {
                 val music = MusicFiles(app, com.akashicrecords.data.ConfigStore(app).musicFolder())
                 val fileSync = FileSync(db, app.filesDir, app.cacheDir, hub, AkashicCatalog.fileColumns, music)
                 fileSync.publish(files)
-                // Newly listed files go to the hub with the rows, without waiting for the fetch.
-                if (files.uploaded > 0 || files.listed > 0) runCatching { if (mutex.tryLock()) try { SyncEngine(db, hub, TABLES).also { it.isHeld = SyncHold::held }.run() } finally { mutex.unlock() } }
+                // Newly listed files go to the hub with the rows, without waiting for the fetch. Not while sending waits
+                // for « Envoyer quand même »: the listings leave with the rest once the user answers.
+                if ((files.uploaded > 0 || files.listed > 0) && pushHold(app) == null) runCatching { if (mutex.tryLock()) try { SyncEngine(db, hub, TABLES).also { it.isHeld = SyncHold::held }.run() } finally { mutex.unlock() } }
                 fileSync.fetch(files)
             }
         } catch (e: Exception) {

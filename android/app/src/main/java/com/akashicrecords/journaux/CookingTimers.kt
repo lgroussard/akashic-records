@@ -29,6 +29,8 @@ internal data class CookTimer(
     val title: String,
     val step: Int,
     val ringing: Boolean = false,
+    // Started in the profile slot: its notifications stay « Minuteur » even when shown from the default space (after a restart).
+    val slot: Boolean = false,
 ) {
     fun leftMs(now: Long): Long = (endAt - now).coerceAtLeast(0)
 }
@@ -64,7 +66,7 @@ internal object CookingTimers {
                 val o = a.getJSONObject(i)
                 CookTimer(
                     o.getInt("id"), o.getString("label"), o.getLong("endAt"), o.getLong("totalMs"),
-                    o.optString("title"), o.optInt("step"), o.optBoolean("ringing"),
+                    o.optString("title"), o.optInt("step"), o.optBoolean("ringing"), o.optBoolean("slot"),
                 )
             }
         }.getOrDefault(emptyList())
@@ -73,7 +75,7 @@ internal object CookingTimers {
     fun start(context: Context, label: String, minutes: Int, title: String, step: Int): CookTimer {
         load(context)
         val ms = minutes * 60_000L
-        val t = CookTimer((state.value.maxOfOrNull { it.id } ?: 0) + 1, label, System.currentTimeMillis() + ms, ms, title, step)
+        val t = CookTimer((state.value.maxOfOrNull { it.id } ?: 0) + 1, label, System.currentTimeMillis() + ms, ms, title, step, slot = ProfileSlot.active)
         save(context, state.value + t)
         arm(context, t)
         showRunning(context, t)
@@ -110,6 +112,18 @@ internal object CookingTimers {
         showRinging(context, ringing)
     }
 
+    /** The phone restarted (its alarms and notifications are gone): a timer still running is armed again with its
+     * countdown, one that ran out while the phone was off rings now. One that had already rung stays « terminé ». */
+    fun rearm(context: Context) {
+        load(context)
+        val now = System.currentTimeMillis()
+        for (t in state.value) when {
+            t.ringing -> {}
+            t.endAt > now -> { arm(context, t); showRunning(context, t) }
+            else -> fire(context, t.id)
+        }
+    }
+
     /** False when the phone blocks the app's notifications: the screen then beeps itself. */
     fun notificationsOn(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
 
@@ -118,7 +132,7 @@ internal object CookingTimers {
         val a = JSONArray()
         for (t in list) a.put(
             JSONObject().put("id", t.id).put("label", t.label).put("endAt", t.endAt).put("totalMs", t.totalMs)
-                .put("title", t.title).put("step", t.step).put("ringing", t.ringing),
+                .put("title", t.title).put("step", t.step).put("ringing", t.ringing).put("slot", t.slot),
         )
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("timers", a.toString()).apply()
     }
@@ -177,8 +191,8 @@ internal object CookingTimers {
         )
     }
 
-    private fun label(t: CookTimer) = if (ProfileSlot.active) "Minuteur" else t.label
-    private fun subtitle(t: CookTimer) = if (ProfileSlot.active || t.title.isBlank()) null else "${t.title} · étape ${t.step + 1}"
+    private fun label(t: CookTimer) = if (ProfileSlot.active || t.slot) "Minuteur" else t.label
+    private fun subtitle(t: CookTimer) = if (ProfileSlot.active || t.slot || t.title.isBlank()) null else "${t.title} · étape ${t.step + 1}"
 
     private fun showRunning(context: Context, t: CookTimer) {
         if (!notificationsOn(context)) return
@@ -229,5 +243,14 @@ class CookTimerReceiver : BroadcastReceiver() {
             CookingTimers.ACTION_STOP -> CookingTimers.stop(context, id)
             CookingTimers.ACTION_ADD -> CookingTimers.addMinutes(context, id, intent.getIntExtra(CookingTimers.EXTRA_MINUTES, 1))
         }
+    }
+}
+
+/** After a restart of the phone: the timers armed again (CookingTimers.rearm). Apart from [CookTimerReceiver], which
+ * stays closed to other apps (this one has to be open for the system's BOOT_COMPLETED). */
+class CookTimerBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        CookingTimers.rearm(context.applicationContext)
     }
 }

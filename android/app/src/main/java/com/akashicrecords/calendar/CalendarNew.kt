@@ -14,6 +14,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,10 +84,10 @@ internal fun CalendarSectionNew(
     var dayItems by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
     var upcoming by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
     var version by remember { mutableStateOf(0) }
-    var editing by remember { mutableStateOf<Editing?>(null) }
+    var editing by rememberEditing(db) // open again after a rotation
     var addMenu by remember { mutableStateOf(false) }
     var remindersPanel by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable { mutableStateOf("") }
     var links by remember { mutableStateOf<Map<String, List<CalendarEventLink>>>(emptyMap()) }
     var tickets by remember { mutableStateOf<List<Ticket>>(emptyList()) }
     var eventIds by remember { mutableStateOf<Set<Int>>(emptySet()) }

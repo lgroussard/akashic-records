@@ -58,8 +58,12 @@ object AkashicBin {
     /** The tables carrying `DeletedAt` (the desktop's SchemaInitializer adds the same). */
     val TABLES: List<String> = KINDS.map { it.table }
 
-    /** The tables given `DeletedAt` by the v13 migration (PhotoAlbum got it in v15). Fixed: migrations never change. */
-    val V13_TABLES: List<String> = TABLES - "PhotoAlbum"
+    /** The tables given `DeletedAt` by the v13 migration (PhotoAlbum got it in v15). Written out, not taken from [KINDS]:
+     * migrations never change, and a kind added later has no table at v13. */
+    val V13_TABLES: List<String> = listOf(
+        "JournalEntry", "QuickNote", "CalendarEvent", "Birthday", "Recipe", "Recueil", "Poem", "Artwork", "WatchlistItem",
+        "Photo", "RefImage", "PersonalProject", "ProjectTask", "Transition", "TransitionStep",
+    )
 
     /** The rows of a kind the bin shows on their own: a photo that went with its album (same stamp, album still in
      * the bin) is shown, restored and removed with the album. Same filter on the desktop. */
@@ -85,10 +89,15 @@ object AkashicBin {
 
     private fun sql(db: AkashicDatabase): SupportSQLiteDatabase = db.openHelper.writableDatabase
 
+    /** After a write here: the raw database goes around Room, whose invalidation tracker only looks when asked. Asked now,
+     * so the sync sees the change at once (its 30 s loop runs only on a change) and open lists refresh. */
+    private fun changed(db: AkashicDatabase) = db.invalidationTracker.refreshVersionsAsync()
+
     /** Puts an item in the bin. Its children and files stay as they are. */
     suspend fun put(db: AkashicDatabase, table: String, id: Int, now: LocalDateTime = LocalDateTime.now()) = withContext(Dispatchers.IO) {
         kindOf(table)
         put(sql(db), table, id, stamp(now))
+        changed(db)
     }
 
     internal fun put(s: SupportSQLiteDatabase, table: String, id: Int, at: String) {
@@ -114,7 +123,7 @@ object AkashicBin {
      */
     suspend fun restore(db: AkashicDatabase, table: String, id: Int): String? = withContext(Dispatchers.IO) {
         kindOf(table)
-        restore(sql(db), table, id)
+        restore(sql(db), table, id).also { if (it == null) changed(db) }
     }
 
     internal fun restore(s: SupportSQLiteDatabase, table: String, id: Int): String? {
@@ -172,6 +181,7 @@ object AkashicBin {
     suspend fun purgeExpired(context: Context, db: AkashicDatabase, now: LocalDateTime = LocalDateTime.now()): Int = withContext(Dispatchers.IO) {
         val files = mutableListOf<String>()
         val n = purgeExpired(sql(db), now, files)
+        if (n > 0) changed(db)
         deleteFiles(context, files)
         n
     }
@@ -193,6 +203,7 @@ object AkashicBin {
         val all = list(s)
         val files = mutableListOf<String>()
         all.forEach { purge(s, it.table, it.id, files) }
+        if (all.isNotEmpty()) changed(db)
         deleteFiles(context, files)
         all.size
     }
@@ -202,6 +213,7 @@ object AkashicBin {
         kindOf(table)
         val files = mutableListOf<String>()
         purge(sql(db), table, id, files)
+        changed(db)
         deleteFiles(context, files)
     }
 

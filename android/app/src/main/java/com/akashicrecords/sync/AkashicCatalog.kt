@@ -15,9 +15,10 @@ object AkashicCatalog {
         matchPrefix: Int = Int.MAX_VALUE,
         decimals: List<String> = emptyList(),
         required: List<String> = emptyList(),
+        joinLinked: Boolean = true,
     ) = SyncTable(
         name, name, matchColumn = matchColumn, matchPrefix = matchPrefix, matchColumns = match, refs = refs, kindRefs = kindRefs,
-        decimalTextColumns = decimals, requiredRefs = required,
+        decimalTextColumns = decimals, requiredRefs = required, joinLinked = joinLinked,
     )
 
     /** The columns holding the path of a file of the app folder (see FileSync). */
@@ -74,9 +75,9 @@ object AkashicCatalog {
         ),
         t("Reference", listOf("ObservationId", "ProjectId"), refs = mapOf("ObservationId" to "Observation", "ProjectId" to "ArtisticProject"), required = listOf("ObservationId", "ProjectId")),
         t("PersonalProject", created),
-        t("ProjectTask", listOf("ProjectId", "Text"), refs = mapOf("ProjectId" to "PersonalProject"), required = listOf("ProjectId")),
+        t("ProjectTask", listOf("ProjectId", "Text"), refs = mapOf("ProjectId" to "PersonalProject"), required = listOf("ProjectId"), joinLinked = false),
         t("Transition", created),
-        t("TransitionStep", listOf("TransitionId", "Text"), refs = mapOf("TransitionId" to "Transition"), required = listOf("TransitionId")),
+        t("TransitionStep", listOf("TransitionId", "Text"), refs = mapOf("TransitionId" to "Transition"), required = listOf("TransitionId"), joinLinked = false),
         t("Mood", listOf("Name")),
 
         // ---- Musique (the catalogue; the audio files follow each device's own choice)

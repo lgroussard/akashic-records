@@ -279,7 +279,7 @@ public sealed class SyncService
             var held = PushHold;
             var sendAnyway = _sendAnyway;
             (int, int)? newHold = null;
-            var fetchedNames = false;
+            Dictionary<string, string>? fetchedNames = null;
             report = await Task.Run(async () =>
             {
                 using var hub = new HubClient(settings.HubUrl, settings.Token);
@@ -315,7 +315,7 @@ public sealed class SyncService
                 }
                 if (!_namesFetched)
                 {
-                    try { settings.KnownDevices = await hub.DeviceNamesAsync(); _namesFetched = fetchedNames = true; }
+                    try { fetchedNames = await hub.DeviceNamesAsync(); _namesFetched = true; }
                     catch (HubException) { /* names are a nicety: « un autre appareil » until next time */ }
                 }
                 return rows;
@@ -331,7 +331,13 @@ public sealed class SyncService
                 _sendAnyway = false;
                 LastSuccess = DateTime.Now;
             }
-            if (fetchedNames && !AppPaths.InSlot) settings.Save(_settingsPath);
+            // Only the names go into the settings as they are now: the copy this run started with may be stale (address
+            // changed or pairing dropped meanwhile) and must not be written back over them.
+            if (fetchedNames is not null && !AppPaths.InSlot && Settings.IsPaired)
+            {
+                Settings.KnownDevices = fetchedNames;
+                Settings.Save(_settingsPath);
+            }
         }
         catch (Exception ex) when (ex is HubException or SyncSafetyException)
         {
@@ -567,11 +573,17 @@ public sealed class SyncService
     public async Task ChangeAddressAsync(string hubUrl)
     {
         if (AppPaths.InSlot) throw new HubException("Indisponible ici.");
-        var current = Settings;
-        var cursor = File.Exists(_dbPath) ? SyncEngine.LocalCursor(_dbPath) : 0;
-        var moved = await Task.Run(() => SyncSettings.ChangeAddressAsync(current, hubUrl, cursor));
-        Settings = moved;
-        Settings.Save(_settingsPath);
+        // A pass under way ends first (it reads the address and moves the cursor); the one below then uses the new address.
+        await _gate.WaitAsync();
+        try
+        {
+            var current = Settings;
+            var cursor = File.Exists(_dbPath) ? SyncEngine.LocalCursor(_dbPath) : 0;
+            var moved = await Task.Run(() => SyncSettings.ChangeAddressAsync(current, hubUrl, cursor));
+            Settings = moved;
+            Settings.Save(_settingsPath);
+        }
+        finally { _gate.Release(); }
         LastError = null;
         StateChanged?.Invoke();
         await RunAsync();

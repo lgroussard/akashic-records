@@ -34,6 +34,10 @@ data class SyncTable(
     val requiredRefs: List<String> = emptyList(),
     /** Columns that are one value for a merge (a poem's Text and RichContent): whichever side wins takes them all. */
     val fieldGroups: List<List<String>> = emptyList(),
+    /** Whether an entity arriving for the first time joins a row already linked here under another entity when their match
+     * columns agree (the same thing created on two devices at once). False where one device can hold two such rows: two
+     * tasks with the same text in one project stay two. Same flag in the desktop SyncTable (JoinLinked). */
+    val joinLinked: Boolean = true,
 ) {
     val allMatchColumns: List<String> get() = matchColumn?.let(::listOf) ?: matchColumns
 
@@ -580,7 +584,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                 return
             }
             val sameThing = t.findUnmappedByKey(db, payload)
-            val linked = if (sameThing == null) t.findByKey(db, payload, mapped = true) else null
+            val linked = if (sameThing == null && t.def.joinLinked) t.findByKey(db, payload, mapped = true) else null
             if (linked != null) {
                 // Already linked here under another entity: this one becomes an alias of that row, merged below
                 // with no common ancestor (instead of a twin row the table may not even accept).
@@ -864,7 +868,12 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                                     // points at something unknown here: ours goes on top
                                     upsertMap(type, p.syncId, map.localId, current.getLong("rev"), null, false)
                                 } else {
-                                    applyRemote(p.table, p.syncId, current.getLong("rev"), theirs, current.optString("last_device", "?"), report, if (gone) null else editedAtOf(current.optJSONObject("payload")))
+                                    // Guarded like a pull (same as the desktop): a row this database refuses is set aside
+                                    // and tried again later, instead of failing every run from now on.
+                                    val device = current.optString("last_device", "?")
+                                    guarded(type, p.syncId, current.getLong("rev"), if (gone) null else current.getJSONObject("payload").toString(), device) {
+                                        applyRemote(p.table, p.syncId, current.getLong("rev"), theirs, device, report, if (gone) null else editedAtOf(current.optJSONObject("payload")))
+                                    }
                                 }
                             }
                             conflicts++
@@ -968,6 +977,8 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
          * [SyncTable.matchColumn]). Null when the table has none or nothing matches. */
         fun findUnmappedByKey(db: SupportSQLiteDatabase, payload: Map<String, Any?>): Long? = findByKey(db, payload, mapped = false)
 
+        private fun binned(v: Any?) = !(v == null || v == "" || v == 0L || v == 0.0)
+
         // Joined on a creation time alone, two different things made in the same second on two devices would become
         // one: their title / name / text must agree too (both empty counts as agreeing). Same rule in the desktop engine.
         private fun sameContent(local: Map<String, Any?>, payload: Map<String, Any?>): Boolean {
@@ -998,6 +1009,9 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                     val local = values(c)
                     if (!keys.all { k -> key(local[k]) == key(payload[k]) }) continue
                     if (!sameContent(local, payload)) continue
+                    // A linked row in the bin is not joined by a live newcomer (nor a live row by a binned one): a new
+                    // entry for a day whose entry is in the bin would vanish into it. Same rule in the desktop engine.
+                    if (mapped && local.containsKey(SyncValues.BIN_COLUMN) && binned(local[SyncValues.BIN_COLUMN]) != binned(payload[SyncValues.BIN_COLUMN])) continue
                     // Several candidates (rows created in one batch share a timestamp): the closest one.
                     val score = payload.count { (k, v) -> local[k] == v }
                     if (score > bestScore) {

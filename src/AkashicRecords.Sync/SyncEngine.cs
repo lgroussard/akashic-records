@@ -49,6 +49,11 @@ public sealed record SyncTable(string EntityType, string Table, params string[] 
     /// deletes it instead of storing a link the PC's database refuses.</summary>
     public string[] RequiredRefs { get; init; } = [];
 
+    /// <summary>Whether an entity arriving for the first time joins a row already linked here under another entity when their
+    /// match columns agree (the same thing created on two devices at once). False where one device can legitimately hold
+    /// two such rows: two tasks with the same text in one project stay two. Same flag in the phone's SyncTable.</summary>
+    public bool JoinLinked { get; init; } = true;
+
     internal IReadOnlyList<string> AllMatchColumns => MatchColumn is not null ? [MatchColumn] : MatchColumns;
 
     /// <summary>The entity type `column` points at for this row, or null when it is not a reference
@@ -738,7 +743,7 @@ public sealed class SyncEngine
             }
 
             var sameThing = t.FindUnmappedByKey(db, tx, payload);
-            if (sameThing is null && t.FindByKey(db, tx, payload, mapped: true) is { } linked)
+            if (sameThing is null && t.Def.JoinLinked && t.FindByKey(db, tx, payload, mapped: true) is { } linked)
             {
                 // Already linked here under another entity: this one becomes an alias of that row, merged
                 // below with no common ancestor (instead of a twin row the table may not even accept).
@@ -1395,6 +1400,9 @@ public sealed class SyncEngine
                 var local = ReadValues(r);
                 if (!keys.All(k => Equals(Key(local[k]), Key(payload[k])))) continue;
                 if (!SameContent(local, payload)) continue;
+                // A linked row in the bin is not joined by a live newcomer (nor a live row by a binned one): a new entry for a
+                // day whose entry is in the bin would vanish into it. Same rule in the phone engine.
+                if (mapped && local.TryGetValue(BinColumn, out var ourBin) && IsEmpty(ourBin) != IsEmpty(payload.GetValueOrDefault(BinColumn))) continue;
                 // Several candidates (rows created in one batch share a timestamp): the closest one.
                 var score = payload.Count(kv => Equals(local[kv.Key], kv.Value));
                 if (score > bestScore) { best = r.GetInt64(0); bestScore = score; }

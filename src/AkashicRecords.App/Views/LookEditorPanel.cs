@@ -50,6 +50,11 @@ public sealed class LookEditorPanel : Border
     private readonly ComboBox _picker = new() { FontSize = 15, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 2, 0, 0) };
     private readonly RadioButton _scopeSection = new() { GroupName = "LookScope", FontSize = 14 };
     private readonly RadioButton _scopeAll = new() { GroupName = "LookScope", Content = "Toute l'app", FontSize = 14 };
+    private readonly TextBlock _origin = new()
+    {
+        FontSize = 13, Foreground = new SolidColorBrush(Muted), Cursor = Cursors.Hand,
+        HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0), TextDecorations = TextDecorations.Underline,
+    };
     private bool _building;
 
     /// <summary>Raised when edit mode ends (true = « Garder »).</summary>
@@ -76,9 +81,7 @@ public sealed class LookEditorPanel : Border
             if (_building || _picker.SelectedIndex < 0) return;
             var target = Sections[_picker.SelectedIndex].Section;
             if (target == _section) return;
-            if (LookTweaks.Draft.Count > 0 &&
-                MessageBox.Show("Les changements pas encore gardés de cette section seront perdus.", "Changer de section",
-                    MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+            if (!ConfirmLeave())
             {
                 Select(_section);
                 return;
@@ -119,13 +122,8 @@ public sealed class LookEditorPanel : Border
         buttons.Children.Add(cancel);
         buttons.Children.Add(keep);
         foot.Children.Add(buttons);
-        var origin = new TextBlock
-        {
-            Text = "Revenir à l'origine pour cette section", FontSize = 13, Foreground = new SolidColorBrush(Muted), Cursor = Cursors.Hand,
-            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0), TextDecorations = TextDecorations.Underline,
-        };
-        origin.MouseLeftButtonUp += (_, _) => ResetScope();
-        foot.Children.Add(origin);
+        _origin.MouseLeftButtonUp += (_, _) => ResetScope();
+        foot.Children.Add(_origin);
         DockPanel.SetDock(footBorder, Dock.Bottom);
         root.Children.Add(footBorder);
 
@@ -152,6 +150,18 @@ public sealed class LookEditorPanel : Border
         Select(section);
         LookTweaks.StartDraft(Scope);
         Rebuild();
+    }
+
+    /// <summary>Before another section is shown: changes not kept yet are lost, so the user is asked first. False = stay.</summary>
+    public bool ConfirmLeave() =>
+        LookTweaks.Draft.Count == 0 ||
+        MessageBox.Show("Les changements pas encore gardés de cette section seront perdus.", "Changer de section",
+            MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
+
+    /// <summary>Another section was opened from the header bar: the panel now personalises that one (as its picker would).</summary>
+    public void Retarget(RedesignTheme.Section section)
+    {
+        if (section != _section) SwitchTo(section);
     }
 
     /// <summary>Edit mode: a click on the page opens the tab that controls what was clicked.</summary>
@@ -237,6 +247,7 @@ public sealed class LookEditorPanel : Border
         _scopeSection.Content = $"{SectionName} seulement";
         _scopeSection.IsChecked = !_wholeApp;
         _scopeAll.IsChecked = _wholeApp;
+        _origin.Text = _wholeApp ? "Revenir à l'origine pour toute l'app" : "Revenir à l'origine pour cette section";
         _building = false;
 
         _tabs.Children.Clear();
