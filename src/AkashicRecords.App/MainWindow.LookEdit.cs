@@ -103,6 +103,24 @@ public partial class MainWindow
         if (target is { } t) OpenSectionForScreenshot(t.Nav, t.Tab);
     }
 
+    /// <summary>Edit mode open and another section asked for (header bar, shortcut, search): unsaved changes are lost, so
+    /// asked first, as the panel's section picker does. False = stay where we are.</summary>
+    private bool MayLeaveLookSection() => _lookEditor?.ConfirmLeave() ?? true;
+
+    /// <summary>After another section was opened in edit mode: the panel follows the section now on screen, or closes
+    /// when that one has nothing to personalise. Once the new view has styled itself (its look scope is set then).</summary>
+    private void FollowLookSection()
+    {
+        if (_lookEditor is null) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (_lookEditor is null) return;
+            if (SectionStyler.FindLookScope(SectionContent) is { } scope && Enum.TryParse<RedesignTheme.Section>(scope, out var section))
+                _lookEditor.Retarget(section);
+            else CloseLookEditor();
+        }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+    }
+
     private void LookEdit_OnMouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
 
     private void LookEdit_OnMouseUp(object sender, MouseButtonEventArgs e)

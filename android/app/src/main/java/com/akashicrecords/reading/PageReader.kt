@@ -3,7 +3,9 @@ package com.akashicrecords.reading
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
@@ -49,7 +51,7 @@ fun BookReader(db: AkashicDatabase, config: ConfigStore, bookId: Int, onClose: (
     else PageReader(db, b, onClose)
 }
 
-// Scanned PDF or comic: one page per screen, the app's swipe to turn pages, pinch (or double tap) to zoom into a
+// Scanned PDF or comic: one page per screen, the app's swipe to turn pages, pinch (or double tap in the middle) to zoom into a
 // panel and drag around it, a tap to show or hide the bars. The page where reading stopped is remembered.
 // No highlights here: a scanned page has no text to select.
 @Composable
@@ -115,15 +117,34 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
                 modifier = Modifier.fillMaxSize()
                     // Two fingers zoom; one finger pans only once zoomed (otherwise it turns the page).
                     .transformable(zoom, canPan = { scale > 1.01f })
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            // A tap turns the page: the left part goes back, anywhere else forward (not while zoomed in).
-                            onTap = { at -> if (scale <= 1.01f) page = (page + if (at.x < size.width * 0.35f) -1 else 1).coerceIn(0, d.pageCount - 1) },
-                            onDoubleTap = { at ->
-                                if (scale > 1f) { scale = 1f; offset = Offset.Zero }
-                                else { scale = 2.5f; offset = clamp(Offset(size.width / 2f - at.x, size.height / 2f - at.y) * 2.5f, 2.5f) }
-                            },
-                        )
+                    .pointerInput(d) {
+                        // A tap turns the page: the left part goes back, anywhere else forward (not while zoomed in).
+                        fun turn(at: Offset) { page = (page + if (at.x < size.width * 0.35f) -1 else 1).coerceIn(0, d.pageCount - 1) }
+                        fun doubleTap(at: Offset) {
+                            if (scale > 1f) { scale = 1f; offset = Offset.Zero }
+                            else { scale = 2.5f; offset = clamp(Offset(size.width / 2f - at.x, size.height / 2f - at.y) * 2.5f, 2.5f) }
+                        }
+                        // Not detectTapGestures: with a double tap it holds every tap back for the double-tap delay, and
+                        // two quick taps zoomed instead of turning two pages. The side parts (left 35 %, right 35 %) turn
+                        // at once; the double tap zooms from the middle part, or anywhere to come back out of a zoom.
+                        awaitEachGesture {
+                            awaitFirstDown()
+                            val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                            val zoomed = scale > 1.01f
+                            fun middle(at: Offset) = at.x >= size.width * 0.35f && at.x <= size.width * 0.65f
+                            if (!zoomed && !middle(up.position)) { up.consume(); turn(up.position); return@awaitEachGesture }
+                            val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown() }
+                            if (second == null) { if (!zoomed) turn(up.position); return@awaitEachGesture }
+                            // The middle then a side quickly: two taps that each turn the page, not a zoom.
+                            if (!zoomed && !middle(second.position)) {
+                                turn(up.position)
+                                waitForUpOrCancellation()?.let { it.consume(); turn(it.position) }
+                                return@awaitEachGesture
+                            }
+                            val secondUp = waitForUpOrCancellation() ?: return@awaitEachGesture
+                            secondUp.consume()
+                            doubleTap(second.position)
+                        }
                     },
                 verticalAlignment = Alignment.CenterVertically,
                 userScrollEnabled = scale <= 1.01f,
@@ -153,7 +174,7 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
             title = book.Title,
             progress = overall,
             status = d?.let { "Page ${page + 1}/${it.pageCount} · ${(overall * 100).toInt()} %" } ?: "",
-            hint = "double tap ou deux doigts pour zoomer",
+            hint = "double tap au centre ou deux doigts pour zoomer",
             showBars = d != null,
             onBack = onClose,
         ) { backdrop ->
@@ -180,7 +201,7 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
                 val overall = if (d.pageCount > 1) page.toFloat() / (d.pageCount - 1) else 1f
                 LinearProgressIndicator(progress = { overall }, Modifier.fillMaxWidth().height(3.dp), color = Palette.Accent)
                 Text(
-                    "Page ${page + 1}/${d.pageCount} · ${(overall * 100).toInt()} % · double tap ou deux doigts pour zoomer",
+                    "Page ${page + 1}/${d.pageCount} · ${(overall * 100).toInt()} % · double tap au centre ou deux doigts pour zoomer",
                     fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(top = 4.dp),
                 )
             }

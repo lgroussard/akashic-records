@@ -59,8 +59,18 @@ public sealed class PoemRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
+        // A poem whose recueil is in the bin is read with « Sans classement » in its place (GetAll): saving it back with
+        // that stand-in keeps the binned recueil, so restoring the recueil still brings the poem back into it.
         command.CommandText =
-            "UPDATE Poem SET RecueilId = $recueilId, Title = $title, Text = $text, Tags = $tags WHERE Id = $id;";
+            """
+            UPDATE Poem SET
+                RecueilId = CASE
+                    WHEN EXISTS (SELECT 1 FROM Recueil r WHERE r.Id = Poem.RecueilId AND r.DeletedAt IS NOT NULL)
+                         AND $recueilId IS (SELECT c.Id FROM Recueil c WHERE c.Title = 'Sans classement' AND c.DeletedAt IS NULL ORDER BY c.Id LIMIT 1)
+                    THEN RecueilId ELSE $recueilId END,
+                Title = $title, Text = $text, Tags = $tags
+            WHERE Id = $id;
+            """;
         command.Parameters.AddWithValue("$recueilId", (object?)recueilId ?? DBNull.Value);
         command.Parameters.AddWithValue("$title", title);
         command.Parameters.AddWithValue("$text", text);

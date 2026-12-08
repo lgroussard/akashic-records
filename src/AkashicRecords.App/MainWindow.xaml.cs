@@ -833,11 +833,13 @@ public partial class MainWindow : Window
     private bool OpenSection(string section)
     {
         if (NavButtonFor(section) is not { } nav) return false;
+        if (_activeSection != section && !MayLeaveLookSection()) return false;
         foreach (var button in NavButtons) button.IsChecked = button == nav;
         if (_activeSection != section)
         {
             _activeSection = section;
             UpdateSectionContent();
+            FollowLookSection();
         }
         return true;
     }
@@ -1174,6 +1176,11 @@ public partial class MainWindow : Window
     private void NavButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (sender is not ToggleButton clicked || clicked.Tag is not string sectionName) return;
+        if (!MayLeaveLookSection())
+        {
+            clicked.IsChecked = _activeSection == sectionName;
+            return;
+        }
         foreach (var button in new[] { OrganisationNav, JournauxNav, ArtNav, CollectionsNav, ArchivesNav, BudgetNav, JeuxNav, CalendarNav })
         {
             if (button != clicked) button.IsChecked = false;
@@ -1181,6 +1188,7 @@ public partial class MainWindow : Window
 
         _activeSection = clicked.IsChecked == true ? sectionName : null;
         UpdateSectionContent();
+        FollowLookSection();
     }
 
     // --- Global search (§48/§51) ---------------------------------------------

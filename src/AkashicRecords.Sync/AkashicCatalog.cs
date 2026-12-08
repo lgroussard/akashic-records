@@ -78,9 +78,9 @@ public static class AkashicCatalog
         new("CanvasConnector", "CanvasConnector") { Refs = R(("ProjectId", "ArtisticProject"), ("FromElementId", "CanvasElement"), ("ToElementId", "CanvasElement")), RequiredRefs = ["ProjectId", "FromElementId", "ToElementId"], MatchColumns = ["FromElementId", "ToElementId"] },
         new("Reference", "Reference") { Refs = R(("ObservationId", "Observation"), ("ProjectId", "ArtisticProject")), RequiredRefs = ["ObservationId", "ProjectId"], MatchColumns = ["ObservationId", "ProjectId"] },
         new("PersonalProject", "PersonalProject") { MatchColumns = ["CreatedAt"] },
-        new("ProjectTask", "ProjectTask") { Refs = R(("ProjectId", "PersonalProject")), RequiredRefs = ["ProjectId"], MatchColumns = ["ProjectId", "Text"] },
+        new("ProjectTask", "ProjectTask") { Refs = R(("ProjectId", "PersonalProject")), RequiredRefs = ["ProjectId"], MatchColumns = ["ProjectId", "Text"], JoinLinked = false },
         new("Transition", "Transition") { MatchColumns = ["CreatedAt"] },
-        new("TransitionStep", "TransitionStep") { Refs = R(("TransitionId", "Transition")), RequiredRefs = ["TransitionId"], MatchColumns = ["TransitionId", "Text"] },
+        new("TransitionStep", "TransitionStep") { Refs = R(("TransitionId", "Transition")), RequiredRefs = ["TransitionId"], MatchColumns = ["TransitionId", "Text"], JoinLinked = false },
         new("Mood", "Mood") { MatchColumns = ["Name"] },
 
         // ---- Musique (the catalogue; the audio files follow each device's own choice)

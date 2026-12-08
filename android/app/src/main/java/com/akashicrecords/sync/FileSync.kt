@@ -157,10 +157,14 @@ class FileSync(
         val musicHere = music?.local()?.map { MusicFiles.key(it.path) }?.toSet() ?: emptySet()
         val musicAllowed = music != null && music.allowedNow
 
+        // Only files a row here still points to (rows in the bin included: a restore needs its file). A file whose
+        // row was purged for good stays listed on the hub but is not fetched back.
+        val referenced = referencedPaths().map { it.lowercase() }.toHashSet()
         val wanted = ArrayList<Listed>()
         for (l in listed) {
             val path = normalize(l.path) ?: continue
             if (l.hash.length != 64 || !l.hash.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) continue // not something to write to disk
+            if (!isMusic(path) && path.lowercase() !in referenced) continue
             if (isMusic(path)) {
                 if (music == null || MusicFiles.key(path) in musicHere) continue
                 if (l.keep == 0L) continue

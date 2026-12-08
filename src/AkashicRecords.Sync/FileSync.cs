@@ -290,11 +290,15 @@ public sealed class FileSync
             while (r.Read()) listed.Add((r.GetString(0), r.GetString(1), r.GetInt64(2) != 0, r.IsDBNull(3) ? null : r.GetInt64(3)));
         }
 
+        // Only files a row here still points to (rows in the bin included: a restore needs its file). A file whose
+        // row was purged for good stays listed on the hub but is not fetched back.
+        var referenced = ReferencedPaths(db).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var wanted = new List<(string Path, string Hash, string Target)>();
         foreach (var (raw, hash, wasHere, keep) in listed)
         {
             var path = Normalize(raw);
             if (path is null || hash.Length != 64 || !hash.All(Uri.IsHexDigit)) continue; // not something to write to disk
+            if (!IsMusic(path) && !referenced.Contains(path)) continue;
             var target = FullPath(path);
             if (File.Exists(target)) continue;
             if (IsMusic(path))

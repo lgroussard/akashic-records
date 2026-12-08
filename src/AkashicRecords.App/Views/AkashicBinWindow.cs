@@ -261,6 +261,8 @@ public sealed class AkashicBinWindow : Window
             if (_bin.Restore(e.Table, e.Id) is { } why) refused.Add($"« {e.Title} » : {why}");
         Reload();
         var done = items.Count - refused.Count;
+        // The section open behind shows what came back at once, as after a sync.
+        if (done > 0) Sync.SyncService.Instance.NotifyLocalChange();
         _status.Text = done == 0 ? "" : done == 1 ? "1 élément restauré : il est de retour à sa place." : $"{done} éléments restaurés : ils sont de retour à leur place.";
         if (refused.Count > 0)
             MessageBox.Show(this, string.Join("\n\n", refused), "Corbeille Akashic", MessageBoxButton.OK, MessageBoxImage.Information);

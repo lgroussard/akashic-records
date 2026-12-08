@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +68,44 @@ internal sealed interface Editing {
     data class Bday(val birthday: Birthday?, val day: LocalDate) : Editing
 }
 
+/**
+ * The open sheet, kept through a rotation (the activity is made anew): saved as what names it, "E|id|day|hour|minute|title"
+ * or "B|id|day" (id -1 = a new one), and opened again from that, the event or birthday read anew from the database.
+ * What was typed in the sheet itself is kept by its own fields (rememberSaveable in the editors).
+ */
+@Composable
+internal fun rememberEditing(db: AkashicDatabase): MutableState<Editing?> {
+    var saved by rememberSaveable { mutableStateOf<String?>(null) }
+    val editing = remember { mutableStateOf<Editing?>(null) }
+    LaunchedEffect(Unit) {
+        saved?.let { text -> editing.value = withContext(Dispatchers.IO) { runCatching { readEditing(db, text) }.getOrNull() } }
+        snapshotFlow { editing.value }.collect { e -> saved = e?.let(::writeEditing) }
+    }
+    return editing
+}
+
+private fun writeEditing(e: Editing): String = when (e) {
+    is Editing.Event -> "E|${e.event?.Id ?: -1}|${e.day}|${e.hour ?: ""}|${e.minute ?: ""}|${e.title}"
+    is Editing.Bday -> "B|${e.birthday?.Id ?: -1}|${e.day}"
+}
+
+private suspend fun readEditing(db: AkashicDatabase, text: String): Editing? {
+    val p = text.split('|', limit = 6)
+    val id = p[1].toInt()
+    val day = LocalDate.parse(p[2])
+    return when (p[0]) {
+        "E" -> {
+            val event = if (id < 0) null else db.calendarEventDao().getAll().firstOrNull { it.Id == id } ?: return null
+            Editing.Event(event, day, p[5], p[3].toIntOrNull(), p[4].toIntOrNull())
+        }
+        "B" -> {
+            val birthday = if (id < 0) null else db.birthdayDao().getAll().firstOrNull { it.Id == id } ?: return null
+            Editing.Bday(birthday, day)
+        }
+        else -> null
+    }
+}
+
 // « Style de l'app »: Nouveau = CalendarNew.kt, Classique = the screen below.
 @Composable
 fun CalendarSection(
@@ -96,7 +135,7 @@ private fun CalendarSectionClassic(
     var monthItems by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
     var upcoming by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
     var version by remember { mutableStateOf(0) }
-    var editing by remember { mutableStateOf<Editing?>(null) }
+    var editing by rememberEditing(db) // open again after a rotation
     var addMenu by remember { mutableStateOf(false) }
     var remindersPanel by remember { mutableStateOf(false) }
     // Links made on the PC (an event or a birthday → a poem, a recipe, a fiche…), by owner "Event:12" / "Birthday:12".
@@ -376,15 +415,15 @@ internal fun EventEditor(
 ) = com.akashicrecords.ClassicMaterial {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf(existing?.Title ?: initialTitle) }
-    var kind by remember { mutableStateOf(existing?.let { EventKind.of(it.Kind) } ?: EventKind.Sortie) }
-    var date by remember { mutableStateOf(existing?.let { Agenda.day(it.Date) } ?: day) }
-    var endDate by remember { mutableStateOf(existing?.let { Agenda.day(it.EndDate) }) }
-    var hour by remember { mutableStateOf(existing?.StartHour ?: initialHour) }
-    var minute by remember { mutableStateOf(existing?.StartMinute ?: initialMinute?.takeIf { initialHour != null }) }
-    var yearly by remember { mutableStateOf(existing?.RecurringYearly ?: false) }
-    var location by remember { mutableStateOf(existing?.Location ?: "") }
-    var notes by remember { mutableStateOf(existing?.Notes ?: "") }
+    var title by rememberSaveable { mutableStateOf(existing?.Title ?: initialTitle) }
+    var kind by rememberSaveable { mutableStateOf(existing?.let { EventKind.of(it.Kind) } ?: EventKind.Sortie) }
+    var date by rememberSaveable { mutableStateOf(existing?.let { Agenda.day(it.Date) } ?: day) }
+    var endDate by rememberSaveable { mutableStateOf(existing?.let { Agenda.day(it.EndDate) }) }
+    var hour by rememberSaveable { mutableStateOf(existing?.StartHour ?: initialHour) }
+    var minute by rememberSaveable { mutableStateOf(existing?.StartMinute ?: initialMinute?.takeIf { initialHour != null }) }
+    var yearly by rememberSaveable { mutableStateOf(existing?.RecurringYearly ?: false) }
+    var location by rememberSaveable { mutableStateOf(existing?.Location ?: "") }
+    var notes by rememberSaveable { mutableStateOf(existing?.Notes ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
 
     val chooseDate = pickDate(date) { date = it; if (endDate != null && endDate!! < it) endDate = it }
@@ -491,10 +530,10 @@ internal fun EventEditor(
 @Composable
 internal fun BirthdayEditor(db: AkashicDatabase, existing: Birthday?, day: LocalDate, onDone: () -> Unit) = com.akashicrecords.ClassicMaterial {
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(existing?.Name ?: "") }
-    var monthDay by remember { mutableStateOf(existing?.let { Agenda.safeDate(2024, it.Month, it.Day) } ?: day.withYear(2024)) }
-    var year by remember { mutableStateOf(existing?.BirthYear?.toString() ?: "") }
-    var notes by remember { mutableStateOf(existing?.Notes ?: "") }
+    var name by rememberSaveable { mutableStateOf(existing?.Name ?: "") }
+    var monthDay by rememberSaveable { mutableStateOf(existing?.let { Agenda.safeDate(2024, it.Month, it.Day) } ?: day.withYear(2024)) }
+    var year by rememberSaveable { mutableStateOf(existing?.BirthYear?.toString() ?: "") }
+    var notes by rememberSaveable { mutableStateOf(existing?.Notes ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
     val choose = pickDate(monthDay.withYear(LocalDate.now().year)) { monthDay = Agenda.safeDate(2024, it.monthValue, it.dayOfMonth) }
 
