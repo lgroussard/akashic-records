@@ -177,25 +177,15 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
     private void RefreshOverviewButton_OnClick(object sender, RoutedEventArgs e) => BuildOverview();
 
-    private HashSet<int> SavingsCategoryIds() =>
-        _catRepo.GetAll().Where(c => BudgetDefaults.IsSavings(c.Name)).Select(c => c.Id).ToHashSet();
-
     private void BuildOverview()
     {
         var month = SelectedMonth;
-        var txs = _txnRepo.GetAll();
-        // Money moved to (or back from) the user's own savings is neither spent nor earned: the "Épargne"
-        // category stays listed in Transactions but is left out of every total, bar and trend.
-        var cats = _catRepo.GetAll().Where(c => !BudgetDefaults.IsSavings(c.Name)).ToList();
-        var savingsIds = SavingsCategoryIds();
-        var scoped = (month is null
-            ? txs
-            : txs.Where(t => t.Date.ToString("yyyy-MM", CultureInfo.InvariantCulture) == month))
-            .Where(t => t.CategoryId is not { } cid || !savingsIds.Contains(cid)).ToList();
-
-        decimal income = scoped.Where(t => t.Amount > 0).Sum(t => t.Amount);
-        decimal expense = scoped.Where(t => t.Amount < 0).Sum(t => -t.Amount);
-        decimal net = income - expense;
+        // The arithmetic lives in BudgetTotals (checked by the Budget smoke test): savings left out of every total.
+        var summary = BudgetTotals.Summarize(_txnRepo.GetAll(), _catRepo.GetAll(), month);
+        var scoped = summary.Counted;
+        decimal income = summary.Income;
+        decimal expense = summary.Expense;
+        decimal net = summary.Net;
 
         FillSummaryCell(SummaryCell0, "REVENUS", Money(income), Color.FromRgb(0x4A, 0xDE, 0x80), 0);
         FillSummaryCell(SummaryCell1, "DÉPENSES", Money(expense), Color.FromRgb(0xFF, 0x7A, 0x8A), 16);
@@ -211,15 +201,10 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
             : null;
 
         // Spending per category (absolute of negative rows); "Non classé" gathers the rest.
-        var totals = new List<(string name, string color, decimal spent, decimal? cap)>();
-        foreach (var c in cats)
-        {
-            var spent = scoped.Where(t => t.CategoryId == c.Id && t.Amount < 0).Sum(t => -t.Amount);
-            var cap = planCaps is not null && planCaps.TryGetValue(c.Id, out var pc) ? pc : c.MonthlyCap;
-            totals.Add((c.Name, c.Color, spent, cap));
-        }
-        var uncat = scoped.Where(t => t.CategoryId is null && t.Amount < 0).Sum(t => -t.Amount);
-        if (uncat > 0) totals.Add(("Non classé", "#6F6F8C", uncat, null));
+        var capOf = _catRepo.GetAll().ToDictionary(c => c.Id, c => c.MonthlyCap);
+        var totals = summary.Spending.Select(s => (name: s.Name, color: s.Color, spent: s.Amount,
+            cap: s.CategoryId is not { } id ? null
+                : planCaps is not null && planCaps.TryGetValue(id, out var pc) ? pc : capOf.GetValueOrDefault(id))).ToList();
 
         // Without a plan only categories that saw money show. With a plan, planned-but-not-yet-spent envelopes
         // still appear (at 0) so the gap is visible instead of hidden.
@@ -238,15 +223,8 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var incomePlanCaps = _overviewPlanId is { } ipid
             ? _planRepo.GetLines(ipid).Where(l => l.MonthlyAmount > 0).ToDictionary(l => l.CategoryId, l => l.MonthlyAmount)
             : null;
-        var incomeTotals = new List<(string name, string color, decimal earned, decimal? cap)>();
-        foreach (var c in cats)
-        {
-            var earned = scoped.Where(t => t.CategoryId == c.Id && t.Amount > 0).Sum(t => t.Amount);
-            var icap = incomePlanCaps is not null && incomePlanCaps.TryGetValue(c.Id, out var ic) ? ic : (decimal?)null;
-            incomeTotals.Add((c.Name, c.Color, earned, icap));
-        }
-        var uncatIn = scoped.Where(t => t.CategoryId is null && t.Amount > 0).Sum(t => t.Amount);
-        if (uncatIn > 0) incomeTotals.Add(("Non classé", "#6F6F8C", uncatIn, null));
+        var incomeTotals = summary.Earnings.Select(s => (name: s.Name, color: s.Color, earned: s.Amount,
+            cap: s.CategoryId is { } id && incomePlanCaps is not null && incomePlanCaps.TryGetValue(id, out var ic) ? ic : (decimal?)null)).ToList();
         var shownIn = incomeTotals.Where(t => t.earned > 0 || (incomePlanCaps is not null && t.cap > 0))
                                   .OrderByDescending(t => t.earned).ToList();
         IncomeEmptyText.Visibility = shownIn.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -329,41 +307,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     // Fills the category of every still-uncategorised transaction whose label matches one of the built-in
     // merchant seeds, creating the implied category on first use. CategorizeMatching only touches NULL rows,
     // so a manual choice or a user-defined rule always wins. Returns how many rows newly got a category.
-    private int ApplyDefaultClassification()
-    {
-        var (user, system, buckets) = BuildClassificationRules();
-        return _txnRepo.CategorizeAll(user, system, buckets);
-    }
-
-    // The three rule tiers the classifier runs on — user rules, merchant seeds, operation-type buckets —
-    // creating any seed category on first use.
-    private (List<(string, int, bool?)> User, List<(string, int, bool?)> System, List<(string, int, bool?)> Buckets) BuildClassificationRules()
-    {
-        var cats = _catRepo.GetAll().ToList();
-        var nextSort = cats.Count == 0 ? 0 : cats.Max(c => c.SortOrder) + 1;
-        var system = new List<(string, int, bool?)>();
-        var buckets = new List<(string, int, bool?)>();
-        foreach (var seed in BudgetDefaults.Classification)
-        {
-            var cat = cats.FirstOrDefault(c => c.Name.Equals(seed.Category, StringComparison.OrdinalIgnoreCase));
-            if (cat is null)
-            {
-                var id = _catRepo.Add(new BudgetCategory { Name = seed.Category, Color = seed.Color, MonthlyCap = seed.Cap, SortOrder = nextSort++ });
-                cat = new BudgetCategory { Id = id, Name = seed.Category, Color = seed.Color, MonthlyCap = seed.Cap };
-                cats.Add(cat);
-            }
-            // Expense seeds may only tag money-out rows, income seeds only money-in — a merchant can
-            // never sweep a salary line into its bucket, and vice versa.
-            (seed.TypeBucket ? buckets : system).Add((seed.Keyword, cat.Id, seed.Income ? true : false));
-        }
-        // User rules are the higher tier (gate = null: they match either sign, the user picked a
-        // sign-appropriate category themselves). The whole set goes in one CategorizeAll pass so
-        // "most specific keyword wins" is decided across every rule, not by call order.
-        var user = new List<(string, int, bool?)>();
-        foreach (var rule in _ruleRepo.GetAll())
-            user.Add((rule.Keyword, rule.CategoryId, null));
-        return (user, system, buckets);
-    }
+    private int ApplyDefaultClassification() => BudgetClassification.ApplyAll(_txnRepo, _catRepo, _ruleRepo);
 
     private void AutoClassifyButton_OnClick(object sender, RoutedEventArgs e)
     {
@@ -417,20 +361,14 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     private void BuildTrend()
     {
         TrendPanel.Children.Clear();
-        var months = _txnRepo.GetDistinctMonths().ToList(); // newest first
-        if (months.Count < 2)
+        // Oldest first so the timeline reads left → right; savings left out (BudgetTotals).
+        var series = BudgetTotals.Trend(_txnRepo.GetAll(), _catRepo.GetAll())
+            .Select(m => (month: m.Month, expense: m.Expense, income: m.Income)).ToList();
+        if (series.Count < 2)
         {
             TrendEmptyText.Visibility = Visibility.Visible;
             return;
         }
-        var recent = months.Take(6).ToList();
-        recent.Reverse(); // oldest first so the timeline reads left → right
-        var savingsIds = SavingsCategoryIds(); // savings transfers are neither spend nor income (see BuildOverview)
-        var txs = _txnRepo.GetAll().Where(t => t.CategoryId is not { } cid || !savingsIds.Contains(cid)).ToList();
-        var series = recent.Select(m => (
-            month: m,
-            expense: txs.Where(t => t.Date.ToString("yyyy-MM", CultureInfo.InvariantCulture) == m && t.Amount < 0).Sum(t => -t.Amount),
-            income: txs.Where(t => t.Date.ToString("yyyy-MM", CultureInfo.InvariantCulture) == m && t.Amount > 0).Sum(t => t.Amount))).ToList();
         var max = series.Count > 0 ? Math.Max(series.Max(s => s.expense), series.Max(s => s.income)) : 0m;
         if (max <= 0)
         {
@@ -522,43 +460,10 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
             return;
         }
 
-        var source = Path.GetFileName(dialog.FileName);
-        var check = StatementCheck.Of(parse);
-        var incoming = StatementReimport.WithIds(parse.Rows);
-        string outcome;
-        if (check.Status == StatementCheckStatus.Verified
-            && parse.BankFigures is { PeriodStart: { } start, PeriodEnd: { } end })
-        {
-            // Proven complete against the bank's own totals: the statement becomes the truth for its
-            // period — leftovers of an older, worse read are relabelled or removed, not kept beside it.
-            var (user, system, buckets) = BuildClassificationRules();
-            var plan = StatementReimport.Plan(incoming, _txnRepo.GetImportedInPeriod(start, end),
-                BudgetTransactionRepository.Classifier(user, system, buckets));
-            _txnRepo.ApplyReimport(plan, source, DateTime.Now);
-            outcome = $"{plan.Inserts.Count} opération(s) ajoutée(s), {plan.Updates.Count} corrigée(s), "
-                    + $"{plan.Deletes.Count} en trop retirée(s), {plan.Unchanged} déjà à jour";
-        }
-        else
-        {
-            // Not provable (CSV, or a read that disagrees with the bank): only ever add, never remove.
-            int added = 0, dupes = 0;
-            foreach (var n in incoming)
-            {
-                if (_txnRepo.ExistsByExternalId(n.ExternalId)) { dupes++; continue; }
-                _txnRepo.Add(new BudgetTransaction
-                {
-                    Date = n.Row.Date, Label = n.Row.Label, Amount = n.Row.Amount,
-                    Source = source, ExternalId = n.ExternalId, ImportedAt = DateTime.Now
-                });
-                added++;
-            }
-            outcome = $"{added} opération(s) importée(s), {dupes} doublon(s) ignoré(s)";
-        }
-
-        // Classify the fresh rows in one managed pass: the user's own rules first (higher tier), then the
-        // built-in merchant/income seeds fill the rest. Both go through CategorizeAll so accent folding,
-        // whole-word boundaries and "most specific keyword wins" apply uniformly; only still-NULL rows move.
-        ApplyDefaultClassification();
+        // Verified re-import or add-only, then classification: StatementImport (checked by the Budget smoke test).
+        var result = StatementImport.Run(parse, Path.GetFileName(dialog.FileName), DateTime.Now, _txnRepo, _catRepo, _ruleRepo);
+        var check = result.Check;
+        var outcome = result.Text;
 
         var cols = parse.DelimiterName == "pdf"
             ? "lecture géométrique du PDF"

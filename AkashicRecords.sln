@@ -11,6 +11,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AkashicRecords.Infrastructu
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AkashicRecords.App", "src\AkashicRecords.App\AkashicRecords.App.csproj", "{E7ED2A0E-8FD9-4FD7-A9EF-C1C4D666C263}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AkashicRecords.Budget.SmokeTest", "src\AkashicRecords.Budget.SmokeTest\AkashicRecords.Budget.SmokeTest.csproj", "{6AA50372-8C40-4C6E-9B31-AF86D4DBD9B1}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -32,10 +34,15 @@ Global
 		{E7ED2A0E-8FD9-4FD7-A9EF-C1C4D666C263}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{E7ED2A0E-8FD9-4FD7-A9EF-C1C4D666C263}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{E7ED2A0E-8FD9-4FD7-A9EF-C1C4D666C263}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6AA50372-8C40-4C6E-9B31-AF86D4DBD9B1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6AA50372-8C40-4C6E-9B31-AF86D4DBD9B1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6AA50372-8C40-4C6E-9B31-AF86D4DBD9B1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6AA50372-8C40-4C6E-9B31-AF86D4DBD9B1}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{7E025C55-CD05-4EED-BDFD-30B15686E70E} = {68A786F3-C7C3-4F17-86C0-BCB13ED6F374}
 		{FC303461-04A5-4CE9-A614-77E522F23A06} = {68A786F3-C7C3-4F17-86C0-BCB13ED6F374}
 		{E7ED2A0E-8FD9-4FD7-A9EF-C1C4D666C263} = {68A786F3-C7C3-4F17-86C0-BCB13ED6F374}
+		{6AA50372-8C40-4C6E-9B31-AF86D4DBD9B1} = {68A786F3-C7C3-4F17-86C0-BCB13ED6F374}
 	EndGlobalSection
 EndGlobal
