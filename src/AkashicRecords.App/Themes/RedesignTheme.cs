@@ -125,8 +125,10 @@ public static class RedesignTheme
         // « Personnalisation »: the user's colours, title font and shapes over the section's own (LookTweaks).
         LookTweaks.Apply(section.ToString(), dark, tokens, dictionary);
         // The desktop shows through the page a little (Base.xaml: Rd.PageOpacity), cards and fields barely (Rd.SurfaceOpacity).
-        Translucent(tokens, PageKeys, layout["Rd.PageOpacity"] as double? ?? 1);
-        Translucent(tokens, SurfaceKeys, layout["Rd.SurfaceOpacity"] as double? ?? 1);
+        // « Personnalisation » may set the page's opacity; cards and fields then stay 0.08 more opaque than the page.
+        var chosen = LookTweaks.PageOpacity(section.ToString(), dark);
+        Translucent(tokens, PageKeys, chosen ?? layout["Rd.PageOpacity"] as double? ?? 1);
+        Translucent(tokens, SurfaceKeys, chosen is { } p ? Math.Min(1, p + 0.08) : layout["Rd.SurfaceOpacity"] as double? ?? 1);
         dictionary.MergedDictionaries.Add(layout);
         // Last, so a token set may also override a shared base value (Base.xaml) for its section.
         dictionary.MergedDictionaries.Add(tokens);

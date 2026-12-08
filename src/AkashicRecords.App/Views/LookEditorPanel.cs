@@ -468,6 +468,12 @@ public sealed class LookEditorPanel : Border
         _body.Children.Add(Group("Coins des cartes"));
         var corners = Current.TryGetValue("cardRadius", out var cr) && int.TryParse(cr, out var n) ? n : 14;
         _body.Children.Add(SliderRow(0, 24, corners, 1, v => $"{v:0} px", v => SetValue("cardRadius", Math.Abs(v - 14) < 0.5 ? null : ((int)Math.Round(v)).ToString(CultureInfo.InvariantCulture))));
+
+        _body.Children.Add(Group("Opacité de la page"));
+        _body.Children.Add(Small("Moins opaque : le bureau se voit derrière la page. Les cartes suivent, un peu plus opaques.", 18));
+        var opacity = LookTweaks.PageOpacity(_section.ToString(), _dark) ?? LookTweaks.OriginPageOpacity;
+        _body.Children.Add(SliderRow(LookTweaks.MinPageOpacity, 1, opacity, 0.02, v => $"{v * 100:0} %",
+            v => SetValue("pageOpacity", Math.Abs(v - LookTweaks.OriginPageOpacity) < 0.005 ? null : Math.Round(v, 2).ToString(CultureInfo.InvariantCulture))));
     }
 
     private void BuildSize()

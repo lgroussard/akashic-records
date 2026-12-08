@@ -164,6 +164,17 @@ public static class LookTweaks
             ? Math.Clamp(v, 0.9, 1.3)
             : 1;
 
+    /// <summary>« Opacité de la page » (PC only: the window lets the desktop show through): null = the section's own
+    /// (Base.xaml, Rd.PageOpacity). Cards and fields follow, a little more opaque (RedesignTheme.Create).</summary>
+    public static double? PageOpacity(string scope, bool dark) =>
+        Resolve(scope, ModeOf(dark)).TryGetValue("pageOpacity", out var s) &&
+        double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
+            ? Math.Clamp(v, MinPageOpacity, 1)
+            : null;
+
+    public const double MinPageOpacity = 0.4;
+    public const double OriginPageOpacity = 0.88;
+
     private static Color? Origin(ResourceDictionary tokens, string key) => tokens.Contains(key) && tokens[key] is SolidColorBrush b ? b.Color : null;
 
     private static SolidColorBrush Brush(Color c)
