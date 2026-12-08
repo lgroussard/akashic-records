@@ -1,0 +1,11 @@
+[Unit]
+Description=Akashic hub: monthly check of the backup disk (the 1st, 05:30)
+
+[Timer]
+OnCalendar=*-*-01 05:30:00
+# A month missed (mini-PC off that morning) runs at the next start.
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

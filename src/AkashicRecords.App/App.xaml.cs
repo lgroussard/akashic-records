@@ -395,7 +395,7 @@ public partial class App : Application
                 {
                     using var hub = new AkashicRecords.Sync.HubClient(s.HubUrl, s.Token);
                     // Off the UI thread: waiting on it here would deadlock the dispatcher.
-                    if (Task.Run(() => hub.ServerBackupAsync()).GetAwaiter().GetResult() is { } b) warning = AkashicRecords.Sync.BackupAlert.Warning(b);
+                    if (Task.Run(() => hub.ServerBackupAsync()).GetAwaiter().GetResult() is { } b) warning = AkashicRecords.Sync.BackupAlert.Warning(b) ?? AkashicRecords.Sync.BackupAlert.CheckWarning(b);
                 }
                 catch (Exception) { }
             }

@@ -30,6 +30,7 @@ object BackupAlert {
     private const val CHANNEL = "server"
     private const val PREFS = "akashic_backup_alert"
     private const val KEY_DAY = "checkedDay"
+    private const val KEY_CHECK = "checkShown"
     private const val NOTIFICATION_ID = 4200
 
     fun lastOk(b: JSONObject): Instant? = b.str("last_ok_at")?.let { s ->
@@ -47,6 +48,39 @@ object BackupAlert {
         val age = Duration.between(t, now)
         if (age <= LIMIT) return null
         return "La sauvegarde du serveur n'a pas eu lieu depuis ${age.toDays()} jours $hint"
+    }
+
+    /** The monthly check of the backup disk (the hub's backup-check.sh): beyond this without one, say so. */
+    val CHECK_LIMIT: Duration = Duration.ofDays(40)
+
+    private fun parse(s: String?): Instant? = s?.let {
+        runCatching { Instant.parse(it) }.getOrNull() ?: runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull()
+    }
+
+    /** « Vérification du disque : le 01/12 à 05:31, tout est complet », or null when the hub never ran it. */
+    fun checkLine(b: JSONObject, now: ZonedDateTime = ZonedDateTime.now()): String? {
+        val state = b.str("check_state") ?: return null
+        val at = parse(b.str("check_at"))?.let { whenAt(it, now) } ?: "?"
+        val what = when (state) {
+            "ok" -> "tout est complet et se relit"
+            "absent" -> "disque non branché ce jour-là"
+            "problems" -> "problème trouvé"
+            else -> "la vérification a échoué"
+        }
+        return "Vérification du disque : $at, $what"
+    }
+
+    /** What the monthly check found wrong, or null (nothing while the hub never ran one). Same words as the PC. */
+    fun checkWarning(b: JSONObject, now: Instant = Instant.now()): String? {
+        when (b.str("check_state")) {
+            null -> return null
+            "problems" -> return "La vérification du disque de sauvegarde a trouvé un problème : " + (b.str("check_message") ?: "voir l'écran Serveur")
+            "ok", "absent" -> {}
+            else -> return "La vérification du disque de sauvegarde a échoué (voir l'écran Serveur)"
+        }
+        val t = parse(b.str("check_at")) ?: return null
+        val age = Duration.between(t, now)
+        return if (age > CHECK_LIMIT) "Le disque de sauvegarde n'a pas été vérifié depuis ${age.toDays()} jours" else null
     }
 
     /** "à l'instant", "il y a 5 min", "aujourd'hui à 03:12", "hier à 03:12", "le 24/11 à 03:30". */
@@ -79,8 +113,14 @@ object BackupAlert {
             return // out of reach: the next run tries again
         }
         prefs.edit().putString(KEY_DAY, today).apply()
-        val text = b?.let { warning(it) } ?: return
-        notify(context, text)
+        if (b == null) return
+        warning(b)?.let { notify(context, it); return }
+        // What the monthly disk check found: once per check (it stays on the Serveur screen until the next one).
+        val check = checkWarning(b) ?: return
+        val key = (b.str("check_at") ?: "") + check
+        if (prefs.getString(KEY_CHECK, null) == key) return
+        prefs.edit().putString(KEY_CHECK, key).apply()
+        notify(context, check)
     }
 
     private fun notify(context: Context, text: String) {

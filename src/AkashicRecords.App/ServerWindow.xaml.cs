@@ -174,6 +174,9 @@ public partial class ServerWindow : Window
         // The last good copy, and past 2 days without one (or never) a warning (BackupAlert; also a daily toast).
         backup.Children.Add(Text(BackupAlert.LastLine(b), 13, Brushes.White));
         if (BackupAlert.Warning(b) is { } warning) backup.Children.Add(Text("⚠ " + warning, 13, Warn, bold: true));
+        // The monthly check of that disk (the hub's backup-check.sh): when, what it found.
+        if (BackupAlert.CheckLine(b) is { } checkLine) backup.Children.Add(Text(checkLine, 13, Brushes.White));
+        if (BackupAlert.CheckWarning(b) is { } checkWarning) backup.Children.Add(Text("⚠ " + checkWarning, 13, Warn, bold: true));
         if (b.At is not null) backup.Children.Add(Text($"Dernier passage : {When(b.At)}", 12, Muted));
         if (!string.IsNullOrEmpty(b.Message)) backup.Children.Add(Text(b.Message, 12, Muted));
         if (b.Bytes is { } bytes) backup.Children.Add(Text($"Copie : {Size(bytes)}, {b.Files} fichiers du catalogue" + (b.Seconds is { } sec ? $", en {Duration(sec)}" : ""), 12, Muted));

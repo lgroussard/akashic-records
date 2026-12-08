@@ -39,4 +39,25 @@ class BackupAlertTest {
             BackupAlert.warning(JSONObject().put("state", "unknown"), now.toInstant()),
         )
     }
+
+    // The monthly check of the disk (hub backup-check.sh), same words as the PC (hub smoke test, scenario 16c).
+    private fun check(state: String, d: Int, m: Int = 11, message: String = "") = at(2026, 12, 2, 3, 12)
+        .put("check_state", state).put("check_message", message)
+        .put("check_at", ZonedDateTime.of(2026, m, d, 5, 31, 0, 0, paris).toInstant().toString())
+
+    @Test fun monthlyCheck() {
+        assertNull(BackupAlert.checkLine(at(2026, 12, 2, 3, 12), now))
+        assertNull(BackupAlert.checkWarning(at(2026, 12, 2, 3, 12), now.toInstant()))
+        assertEquals("Vérification du disque : le 01/12 à 05:31, tout est complet et se relit", BackupAlert.checkLine(check("ok", 1, 12), now))
+        assertNull(BackupAlert.checkWarning(check("ok", 1, 12), now.toInstant()))
+        assertEquals(
+            "La vérification du disque de sauvegarde a trouvé un problème : 2 fichier(s) du catalogue illisible(s)",
+            BackupAlert.checkWarning(check("problems", 1, 12, "2 fichier(s) du catalogue illisible(s)"), now.toInstant()),
+        )
+        assertEquals("Le disque de sauvegarde n'a pas été vérifié depuis 42 jours", BackupAlert.checkWarning(check("ok", 22, 10), now.toInstant()))
+        assertEquals(
+            "La vérification du disque de sauvegarde a échoué (voir l'écran Serveur)",
+            BackupAlert.checkWarning(check("failed", 1, 12), now.toInstant()),
+        )
+    }
 }

@@ -1112,6 +1112,46 @@ await Scenario("16b. Alerte sauvegarde : GET /server/backup et la commande statu
     Check(code4 == 1 && text4.Contains("NE REPOND PAS"), "status : service muet -> NE REPOND PAS, code 1");
 });
 
+await Scenario("16c. Verification mensuelle du disque de sauvegarde (backup-check.sh -> backup-check.json)", async hub =>
+{
+    var phone = await hub.Device("phone");
+    var options = new HubOptions { DataDir = hub.DataDir, Url = hub.Address.ToString().TrimEnd('/'), Downloads = false };
+    var fresh = DateTime.UtcNow.AddHours(-3).ToString("yyyy-MM-ddTHH:mm:ssZ");
+    await System.IO.File.WriteAllTextAsync(Path.Combine(hub.DataDir, "backup-status.json"), $$"""{"state": "ok", "at": "{{fresh}}", "last_ok_at": "{{fresh}}"}""");
+    using var client = new AkashicRecords.Sync.HubClient(hub.Address.ToString(), phone.Token);
+
+    var none = await client.ServerBackupAsync();
+    Check(none is { CheckState: null } && AkashicRecords.Sync.BackupAlert.CheckWarning(none) is null && AkashicRecords.Sync.BackupAlert.CheckLine(none) is null,
+        "jamais verifie (hub sans la verification) : ni ligne ni avertissement");
+
+    var checkFile = Path.Combine(hub.DataDir, ServerStatus.CheckFile);
+    var at = DateTime.UtcNow.AddDays(-5).ToString("yyyy-MM-ddTHH:mm:ssZ");
+    await System.IO.File.WriteAllTextAsync(checkFile,
+        $$"""{"state": "ok", "at": "{{at}}", "message": "copie du 2026-12-08 : bases, 3184 fichiers et coffres relus et complets", "problems": [], "backup_head": 12061, "smart_reallocated": 144}""");
+    var ok = await client.ServerBackupAsync();
+    Check(ok is { CheckState: "ok" } && AkashicRecords.Sync.BackupAlert.CheckWarning(ok) is null
+          && AkashicRecords.Sync.BackupAlert.CheckLine(ok)?.EndsWith("tout est complet et se relit") == true,
+        "verification d'il y a 5 jours, tout bon : ligne, pas d'avertissement");
+
+    await System.IO.File.WriteAllTextAsync(checkFile,
+        $$"""{"state": "problems", "at": "{{at}}", "message": "1 fichier(s) du catalogue illisible(s) sur le disque (endroit abime)", "problems": ["1 fichier(s) du catalogue illisible(s) sur le disque (endroit abime)"]}""");
+    var bad = await client.ServerBackupAsync();
+    Check(AkashicRecords.Sync.BackupAlert.CheckWarning(bad!) == "La vérification du disque de sauvegarde a trouvé un problème : 1 fichier(s) du catalogue illisible(s) sur le disque (endroit abime)"
+          && AkashicRecords.Sync.BackupAlert.Warning(bad!) is null,
+        "probleme trouve : l'avertissement le dit, la copie de nuit reste bonne");
+    var w = new StringWriter();
+    var code = await HubStatus.RunAsync(options, w);
+    Check(code == 1 && w.ToString().Contains("la verification du disque de sauvegarde a trouve un probleme"), "status : probleme trouve -> ATTENTION, code 1");
+
+    var old = DateTime.UtcNow.AddDays(-45).ToString("yyyy-MM-ddTHH:mm:ssZ");
+    await System.IO.File.WriteAllTextAsync(checkFile, $$"""{"state": "ok", "at": "{{old}}", "message": ""}""");
+    Check(AkashicRecords.Sync.BackupAlert.CheckWarning((await client.ServerBackupAsync())!) == "Le disque de sauvegarde n'a pas été vérifié depuis 45 jours",
+        "pas de verification depuis 45 jours : avertissement");
+    await System.IO.File.WriteAllTextAsync(checkFile, "{ pas du json");
+    Check(AkashicRecords.Sync.BackupAlert.CheckWarning((await client.ServerBackupAsync())!) == "La vérification du disque de sauvegarde a échoué (voir l'écran Serveur)",
+        "backup-check.json illisible : compte comme une verification echouee");
+});
+
 await Scenario("18. Ecran Serveur : parcourir le disque dossier par dossier", async hub =>
 {
     JsonElement Json(HttpResponseMessage r) => JsonDocument.Parse(r.Content.ReadAsStringAsync().Result).RootElement;

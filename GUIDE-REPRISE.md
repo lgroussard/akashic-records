@@ -271,6 +271,10 @@ Pour chacun : à quoi il sert, où il est, ce qui le menace, et comment réparer
 - **Alerte** : plus de 2 jours sans bonne copie (ou jamais), l'écran Serveur affiche un avertissement, et une fois
   par jour le PC (petite carte en bas à droite, comme les rappels du calendrier) et le téléphone (notification
   « Serveur ») disent « La sauvegarde du serveur n'a pas eu lieu depuis N jours (disque débranché ?) ».
+- **Vérification mensuelle** (depuis le 8 décembre 2026) : le 1er de chaque mois à 05:30, le serveur remet la
+  dernière copie dans un dossier jetable et la compare au hub en service, relit chaque fichier du disque et lit la
+  santé du disque (§6, « La vérification mensuelle »). Un problème : l'écran Serveur l'affiche, et le PC et le
+  téléphone le disent une fois.
 
 ### 4.3 Tailscale (le tunnel privé)
 - **Quoi** : un réseau privé chiffré entre tes appareils. Le serveur y a l'adresse fixe `<IP-TAILSCALE>` ; l'expiration
@@ -456,6 +460,34 @@ eux, ne sont pas chiffrés : ce sont tes journaux, photos, musique… en clair. 
 Si le PC est encore vivant, lui aussi a presque tout (toutes les données et tous les fichiers) : un serveur neuf et
 vide, une fois le PC réappairé, se remplit depuis le PC. Le disque de sauvegarde sert quand les deux sont perdus.
 
+### La vérification mensuelle (automatique)
+
+La copie de nuit ne relit jamais ce qu'elle a déjà écrit. Une fois par mois (le 1er à 05:30, ou au démarrage suivant
+si le serveur était éteint), `backup-check.sh` fait une petite répétition tout seul, sans rien écrire sur le disque :
+1. l'âge de la dernière copie (plus de 2 jours : la copie de nuit ne tourne plus) ;
+2. les bases remises dans un dossier jetable (`/var/tmp/akashic-verification.…`, effacé à la fin) : contrôle
+   d'intégrité SQLite, puis chaque ligne du hub en service qui n'a pas changé depuis la copie doit y être, à la même
+   révision ;
+3. un hub d'essai lancé sur ces bases (`127.0.0.1:5299`, rien téléchargé ni calculé) doit répondre avec le
+   `head_seq` de la copie ;
+4. chaque fichier du catalogue relu en entier (son nom est l'empreinte de son contenu), et chaque fichier du hub plus
+   ancien que la copie doit y être ;
+5. les coffres (chaque fichier relu, chaque index contrôlé), `reglages/`, et `fichiers/` (chaque fichier relu, chaque
+   fichier de `~/fichiers` plus ancien que la copie présent) ;
+6. la santé du disque (SMART) : les endroits remplacés et illisibles ne doivent pas augmenter d'un mois à l'autre.
+
+Environ 7 minutes pour 26 Go. Le résultat va dans `/var/lib/akashic-hub/backup-check.json` (lu par l'écran Serveur :
+« Vérification du disque : le 01/12 à 05:31, tout est complet et se relit ») et le rapport complet dans
+`backup-check.txt` à côté. Un problème : l'écran Serveur l'affiche, et le PC (petite carte) et le téléphone
+(notification) le disent une fois par vérification. Pas de vérification depuis 40 jours : ils le disent aussi.
+
+- La lancer tout de suite : `sudo systemctl start akashic-backup-check.service`, puis
+  `sudo cat /var/lib/akashic-hub/backup-check.txt`.
+- Installée par `sudo bash setup-backup.sh` (avec la sauvegarde de nuit) ; elle ne tourne jamais en même temps que
+  la copie de nuit (les deux prennent le même verrou).
+- Essayée le 8 décembre 2026 sur le vrai disque (sans `sudo`, contre une copie de la base) : bases intactes, hub
+  d'essai au bon `head_seq` (12061), 3184 fichiers du catalogue et 4540 fichiers personnels relus sans erreur.
+
 ### La répétition du 2 décembre 2026
 
 Faite sur le serveur lui-même, sans toucher au vrai : la sauvegarde remise dans un dossier d'essai (`~/repetition`),
@@ -491,7 +523,7 @@ Tailscale.
 | # | Risque | Gravité | Proposition |
 |---|---|---|---|
 | 1 | ~~La sauvegarde de nuit oublie les Documents scellés~~ **Corrigé le 1er décembre 2026** (branche `feat/backup-sealed`) : la copie de nuit prend aussi les coffres chiffrés, `hub.local.json` et `mail-state.json` (pas `mail.json`). Vérifié le 2 décembre 2026 : le disque contient `cache/` et `reglages/`, et ils se remettent (§6, « La répétition »). | — | — |
-| 2 | ~~La restauration n'a jamais été essayée.~~ **Répétée le 2 décembre 2026** (§6, « La répétition ») : bases, fichiers, coffres et reconstruction d'un appareil neuf vérifiés. | — | La refaire de temps en temps (une fois par an, ou après un gros changement du serveur). |
+| 2 | ~~La restauration n'a jamais été essayée.~~ **Répétée le 2 décembre 2026** (§6, « La répétition ») : bases, fichiers, coffres et reconstruction d'un appareil neuf vérifiés. | — | La refaire de temps en temps (une fois par an, ou après un gros changement du serveur). Depuis le 8 décembre 2026, une petite répétition se fait seule chaque mois (§6, « La vérification mensuelle »). |
 | 3 | **Aucune copie hors de la maison.** Serveur et disque au même endroit : incendie, vol, surtension. L'archive vers Drive prévue au départ n'existe pas. | Haute | Une copie chiffrée hors site (Drive, ou un disque chez quelqu'un), au moins des bases et des Documents. |
 | 4 | **Phrase des Documents** : un seul point de défaillance, par conception. | Haute (si oubli) | La noter (§0). |
 | 5 | **Mis à jour le 2 décembre 2026 : `dev` est entièrement sur GitHub**, toutes les branches d'essai y sont fusionnées et aucun dossier de travail n'a de changement non enregistré. Restent hors de tout dépôt : `D:\workspace\akashic records.md` (le document de vision), `projets.txt`, `poemes\`. *Avant :* 2 commits de `dev` non envoyés, ~17 sur des branches d'essai de refonte, des changements non enregistrés dans 6 dossiers de travail ; et hors de tout dépôt : `D:\workspace\akashic records.md` (le document de vision), `projets.txt`, `poemes\`. | Moyenne | Pousser `dev` ; décider pour chaque branche d'essai (garder → pousser, abandonner → supprimer) ; mettre le document de vision dans le dépôt ou sur Drive. |
@@ -505,7 +537,7 @@ Tailscale.
 | 13 | ~~`uninstall.sh` laisse la sauvegarde de nuit pointer vers un script effacé~~ **Corrigé le 2 décembre 2026** : il arrête aussi la sauvegarde de nuit (les copies sur le disque restent) ; après une réinstallation, `sudo bash setup-backup.sh` dans le dossier copié (`~/hub-AAAA-MM-JJ`). | — | — |
 | 14 | **Les relevés de banque** dépendent de leur mise en page. | Faible | Rien à faire avant que ça casse ; l'appli prévient. |
 | 15 | ~~Un disque débranché ne prévient personne.~~ **Corrigé le 3 décembre 2026** (branche `r2/server`) : après 2 jours sans bonne copie (ou jamais), l'écran Serveur affiche un avertissement et le PC et le téléphone le disent une fois par jour (§4.2). Actif quand le hub, le PC et le téléphone ont la nouvelle version (un ancien hub : pas de notification, l'écran Serveur avertit quand même). *Avant :* après la coupure de courant du 1er décembre 2026, STOCKAGE n'était plus branché : la nuit suivante n'a rien copié, et seul l'écran Serveur le montrait. | — | — |
-| 16 | **STOCKAGE s'use** (vu le 2 décembre 2026 : « Medium Error » sur un fichier de musique). Son bilan de santé (`sudo smartctl -H -A -d sat /dev/sdb`, outil installé ce jour-là) : verdict « PASSED » mais **144 endroits déjà remplacés et 192 illisibles en attente** (un disque sain : 0 et 0). La copie de nuit ne relit jamais ce qu'elle a déjà copié, donc un fichier abîmé sur le disque passe inaperçu. Le disque porte aussi tes films et fichiers. | Haute | Le fichier abîmé a été recopié (il se relit juste). **Remplacer le disque de sauvegarde** ; d'ici là, mettre ailleurs tout fichier personnel qui n'existe que sur STOCKAGE, et relire le bilan de temps en temps (les deux nombres ne doivent pas monter). |
+| 16 | **STOCKAGE s'use** (vu le 2 décembre 2026 : « Medium Error » sur un fichier de musique). Son bilan de santé (`sudo smartctl -H -A -d sat /dev/sdb`, outil installé ce jour-là) : verdict « PASSED » mais **144 endroits déjà remplacés et 192 illisibles en attente** (un disque sain : 0 et 0). La copie de nuit ne relit jamais ce qu'elle a déjà copié ; depuis le 8 décembre 2026 la vérification mensuelle relit tout le disque et suit ces deux nombres (§6), et prévient s'ils montent ou si un fichier ne se relit plus. Le disque porte aussi tes films et fichiers. | Haute | Le fichier abîmé a été recopié (il se relit juste). **Remplacer le disque de sauvegarde** ; d'ici là, mettre ailleurs tout fichier personnel qui n'existe que sur STOCKAGE, et relire le bilan de temps en temps (les deux nombres ne doivent pas monter). |
 
 ---
 
@@ -523,6 +555,7 @@ Tailscale.
 | Tout l'état d'un coup (service, place, sauvegarde, boite mail, appareils) | `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub status` |
 | Dernière sauvegarde | `systemctl status akashic-backup.service` (ou la ligne « Sauvegarde » de `status`) |
 | Lancer une sauvegarde tout de suite | `sudo systemctl start akashic-backup.service` |
+| Vérifier le disque de sauvegarde tout de suite (§6) | `sudo systemctl start akashic-backup-check.service`, puis `sudo cat /var/lib/akashic-hub/backup-check.txt` |
 | Remettre le serveur depuis le disque (§6) | `sudo bash restore.sh STOCKAGE --dry-run`, puis sans `--dry-run` |
 | Tailscale | `tailscale status` / `sudo tailscale up` |
 | Mettre à jour Ubuntu | `sudo apt update && sudo apt upgrade` |

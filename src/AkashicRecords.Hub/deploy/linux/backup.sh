@@ -57,6 +57,10 @@ if ! touch "$MOUNT/.akashic-test" 2>/dev/null; then
 fi
 rm -f "$MOUNT/.akashic-test"
 
+# The monthly check (backup-check.sh) reads the disk under the same lock: never both at once.
+exec 9>/run/akashic-backup.lock
+flock 9
+
 mkdir -p "$DEST/base" "$DEST/blobs" "$DEST/fichiers"
 day=$(date +%F)
 

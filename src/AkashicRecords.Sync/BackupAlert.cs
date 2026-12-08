@@ -32,6 +32,40 @@ public static class BackupAlert
         return $"La sauvegarde du serveur n'a pas eu lieu depuis {(int)Math.Floor(age.TotalDays)} jours {hint}";
     }
 
+    /// <summary>The monthly check of the backup disk (the hub's backup-check.sh): beyond this without one, say so.</summary>
+    public static readonly TimeSpan CheckLimit = TimeSpan.FromDays(40);
+
+    /// <summary>« Vérification du disque : le 01/12 à 05:31, tout est complet », or null when the hub never ran it.</summary>
+    public static string? CheckLine(HubBackupStatus b, DateTime? now = null)
+    {
+        if (b.CheckState is null) return null;
+        var when = DateTimeOffset.TryParse(b.CheckAt, out var t) ? When(t, now ?? DateTime.Now) : "?";
+        var what = b.CheckState switch
+        {
+            "ok" => "tout est complet et se relit",
+            "absent" => "disque non branché ce jour-là",
+            "problems" => "problème trouvé",
+            _ => "la vérification a échoué",
+        };
+        return $"Vérification du disque : {when}, {what}";
+    }
+
+    /// <summary>What the monthly check found wrong, or null: a problem, a check that failed, or no check for
+    /// <see cref="CheckLimit"/> (nothing while the hub never ran one: it may not have the check yet).</summary>
+    public static string? CheckWarning(HubBackupStatus b, DateTimeOffset? now = null)
+    {
+        switch (b.CheckState)
+        {
+            case null: return null;
+            case "problems": return "La vérification du disque de sauvegarde a trouvé un problème : " + (b.CheckMessage ?? "voir l'écran Serveur");
+            case "ok" or "absent": break;
+            default: return "La vérification du disque de sauvegarde a échoué (voir l'écran Serveur)";
+        }
+        if (!DateTimeOffset.TryParse(b.CheckAt, out var t)) return null;
+        var age = (now ?? DateTimeOffset.Now) - t;
+        return age > CheckLimit ? $"Le disque de sauvegarde n'a pas été vérifié depuis {(int)age.TotalDays} jours" : null;
+    }
+
     /// <summary>"à l'instant", "il y a 5 min", "aujourd'hui à 03:12", "hier à 03:12", "le 24/11 à 03:30".</summary>
     public static string When(DateTimeOffset t, DateTime now)
     {
