@@ -69,6 +69,9 @@ class ReaderWeb(context: Context, private val epub: Epub, private val events: Re
                 val url = request.url
                 if (url.host != HOST) return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 val path = Epub.resolve("", url.encodedPath.orEmpty()).substringBefore('#')
+                epub.madeChapter(path)?.let { made -> // a scanned book's rebuilt chapter (ScanBook)
+                    return WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(inject(made.decodeToString()).encodeToByteArray()))
+                }
                 val entry = zip.getEntry(path) ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 val bytes = zip.getInputStream(entry).use { it.readBytes() }
                 // Wikisource exports name their images without an extension: the book's own declaration decides then.

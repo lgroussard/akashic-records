@@ -24,8 +24,13 @@ class Epub private constructor(
     private val weights: List<Long>,
     // Declared type of each file (zip path -> "image/jpeg"…): some books name their files without an extension.
     val mediaTypes: Map<String, String> = emptyMap(),
+    // Chapters made here rather than read from the zip (a page-per-file scan rebuilt by ScanBook): path -> document.
+    private val made: Map<String, ByteArray> = emptyMap(),
 ) {
-    fun read(path: String): ByteArray? = ZipFile(file).use { zip -> zip.getEntry(path)?.let { e -> zip.getInputStream(e).use { it.readBytes() } } }
+    fun read(path: String): ByteArray? = made[path] ?: ZipFile(file).use { zip -> zip.getEntry(path)?.let { e -> zip.getInputStream(e).use { it.readBytes() } } }
+
+    /** A chapter this reader made itself (see [made]), or null for the book's own files. */
+    fun madeChapter(path: String): ByteArray? = made[path]
 
     private val total = weights.sum().coerceAtLeast(1L).toDouble()
 
@@ -74,6 +79,26 @@ class Epub private constructor(
             val cover = items.values.firstOrNull { "cover-image" in it.props.split(' ') }?.href
                 ?: coverId?.let { items[it]?.href }
                 ?: items.values.firstOrNull { it.type.startsWith("image/") && "cover" in it.href.lowercase() }?.href
+
+            // A page-per-file scan (Internet Archive): rebuilt into the book's own chapters, headers and page numbers out.
+            if (ScanBook.looksScanned(chapters)) {
+                val parts = runCatching { ScanBook.build(chapters.filter(ScanBook::isPageFile).map { ScanBook.textOf(text(it).orEmpty()) }) }.getOrDefault(emptyList())
+                if (parts.isNotEmpty()) {
+                    val made = parts.withIndex().associate { (i, p) -> "akashic-scan/part-${i + 1}.html" to p.html.encodeToByteArray() }
+                    val paths = made.keys.toList()
+                    return@use Epub(
+                        file,
+                        title.ifBlank { file.nameWithoutExtension },
+                        author,
+                        cover?.takeIf { zip.getEntry(it) != null },
+                        paths,
+                        parts.withIndex().map { (i, p) -> TocEntry(p.title, i, 0) },
+                        paths.map { made.getValue(it).size.toLong().coerceAtLeast(1L) },
+                        items.values.filter { it.type.isNotBlank() }.associate { it.href to it.type },
+                        made,
+                    )
+                }
+            }
 
             val chapterIndex = chapters.withIndex().associate { (i, p) -> p to i }
             fun chapterOf(href: String) = chapterIndex[href.substringBefore('#')]

@@ -41,6 +41,7 @@ Order of application: origin < `*` < the section's own scope.
 | `buttonShape` | "" | `pill` `round` `square` | buttons and chips: fully round / 10 px corners / 3 px corners |
 | `cardRadius` | "" | integer `0`–`24` | card corners (px PC, dp phone) |
 | `textScale` | "" | `0.9`–`1.3` (dot decimal) | everything a bit bigger / smaller (PC: zoom of the section; phone: font scale) |
+| `pageOpacity` | "" | `0.4`–`1` (dot decimal) | PC only: how opaque the section page is (origin 0.88, the desktop shows through the rest); cards and fields = min(1, value + 0.08). The phone ignores it (its pages are opaque). Edited in Formes. |
 
 Unknown keys or bad values are ignored (a newer device may write keys an older one doesn't know).
 
