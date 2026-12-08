@@ -27,7 +27,7 @@ public sealed class BudgetTransactionRepository
         command.Parameters.AddWithValue("$amount", MoneyText.Format(tx.Amount));
         command.Parameters.AddWithValue("$category", (object?)tx.CategoryId ?? DBNull.Value);
         command.Parameters.AddWithValue("$source", tx.Source);
-        command.Parameters.AddWithValue("$external", tx.ExternalId);
+        command.Parameters.AddWithValue("$external", (object?)tx.ExternalId ?? DBNull.Value); // a row typed by hand has none
         command.Parameters.AddWithValue("$imported", tx.ImportedAt.ToString("O"));
         return Convert.ToInt32((long)command.ExecuteScalar()!);
     }
