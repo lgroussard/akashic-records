@@ -181,7 +181,32 @@ object PapersSession {
         store = PapersStore(File(folder(context), keys.storeId), keys) { client }
     }
 
-    fun lock() { store = null }
+    fun lock() { store = null; stepOutUntil = 0L }
+
+    // Handing over to the camera or the file picker stops Akashic like putting it away would, and locking then would
+    // drop what comes back. [stepOut] marks such a handover: a stop within [STEP_OUT_MS] keeps the documents open;
+    // later (or any other stop) locks as before.
+    private const val STEP_OUT_MS = 3 * 60_000L
+    @Volatile private var stepOutUntil = 0L
+    private val lockLater = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Just before launching the camera or the picker. */
+    fun stepOut() { stepOutUntil = System.currentTimeMillis() + STEP_OUT_MS }
+
+    /** ON_STOP: locks, unless a handover is under way (then locks when its time is up, if still away). */
+    fun onAppStopped() {
+        val left = stepOutUntil - System.currentTimeMillis()
+        if (left <= 0) { lock(); return }
+        lockLater.removeCallbacksAndMessages(null)
+        lockLater.postDelayed({ if (stepOutUntil != 0L && System.currentTimeMillis() >= stepOutUntil) lock() }, left)
+    }
+
+    /** ON_START: back from the handover (too late: locked). */
+    fun onAppStarted() {
+        lockLater.removeCallbacksAndMessages(null)
+        if (stepOutUntil != 0L && System.currentTimeMillis() > stepOutUntil) lock()
+        stepOutUntil = 0L
+    }
 
     /** « Oublier sur ce téléphone »: the kept key and the sealed copies here go; the hub keeps its copy. */
     fun forget(context: Context) {

@@ -64,9 +64,18 @@ private val SHORT_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 internal fun DocumentsScreenNew() {
     val context = LocalContext.current
     var version by remember { mutableIntStateOf(0) }
+    val openShown = remember { booleanArrayOf(false) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) { PapersSession.lock(); version++ } }
+        // Camera and file picker (PapersSession.stepOut) keep them open while away; anything else locks. [openShown]: the
+        // documents were on screen (only then does a lock on return need a redraw; the locked screen would ask again).
+        val observer = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_STOP -> { PapersSession.onAppStopped(); if (PapersSession.store == null) version++ }
+                Lifecycle.Event.ON_START -> { PapersSession.onAppStarted(); if (openShown[0] && PapersSession.store == null) version++ }
+                else -> {}
+            }
+        }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer); PapersSession.lock() }
     }
@@ -74,6 +83,7 @@ internal fun DocumentsScreenNew() {
     ProvideSectionStyle(DocumentsStyles) {
         key(version) {
             val store = PapersSession.store
+            openShown[0] = store != null
             if (store == null) LockedNew(context as Activity) { version++ } else OpenedNew(store) { version++ }
         }
     }
@@ -230,6 +240,12 @@ private fun OpenedNew(store: PapersStore, onLocked: () -> Unit) {
         }
     }
 
+    // « Photographier »: a shot of the paper, then the same form as an added file.
+    val photograph = rememberDocumentCamera { bytes ->
+        addingTitle = "Photo du " + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH))
+        adding = bytes to ".jpg"
+    }
+
     val open = docs.firstOrNull { it.id == openId }
     if (open != null) {
         BackHandler { openId = null }
@@ -305,10 +321,11 @@ private fun OpenedNew(store: PapersStore, onLocked: () -> Unit) {
                 color = s.inkMuted, size = s.base.chipText,
             )
         }
-        PillButton(
-            "Ajouter un papier", { pick.launch(arrayOf("application/pdf", "image/*")) },
-            Modifier.fillMaxWidth().padding(horizontal = g * 2.25f, vertical = g * 1.5f),
-        )
+        // « Photographier » beside « Ajouter un papier », in the bottom bar (never over the page).
+        Row(Modifier.fillMaxWidth().padding(horizontal = g * 2.25f, vertical = g * 1.5f), horizontalArrangement = Arrangement.spacedBy(g)) {
+            PillButton("Photographier", photograph, Modifier.weight(1f), primary = false)
+            PillButton("Ajouter un papier", { PapersSession.stepOut(); pick.launch(arrayOf("application/pdf", "image/*")) }, Modifier.weight(1f))
+        }
     }
 
     adding?.let { (bytes, ext) ->

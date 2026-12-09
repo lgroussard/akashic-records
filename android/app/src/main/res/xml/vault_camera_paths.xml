@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- « Photographier » (Documents): the camera app writes the shot here; read, sealed and deleted at once. -->
+<paths>
+    <cache-path name="vault_camera" path="vault-camera/" />
+</paths>

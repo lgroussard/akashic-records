@@ -64,15 +64,25 @@ fun DocumentsScreen() {
 private fun DocumentsScreenClassic() {
     val context = LocalContext.current
     var version by remember { mutableIntStateOf(0) }
+    val openShown = remember { booleanArrayOf(false) }
     // Locked whenever the app is put away, and when the screen goes.
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) { PapersSession.lock(); version++ } }
+        // Camera and file picker (PapersSession.stepOut) keep them open while away; anything else locks. [openShown]: the
+        // documents were on screen (only then does a lock on return need a redraw; the locked screen would ask again).
+        val observer = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_STOP -> { PapersSession.onAppStopped(); if (PapersSession.store == null) version++ }
+                Lifecycle.Event.ON_START -> { PapersSession.onAppStarted(); if (openShown[0] && PapersSession.store == null) version++ }
+                else -> {}
+            }
+        }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer); PapersSession.lock() }
     }
     key(version) {
         val store = PapersSession.store
+        openShown[0] = store != null
         if (store == null) Locked(context as Activity) { version++ } else Opened(store) { version++ }
     }
 }
@@ -190,6 +200,12 @@ private fun Opened(store: PapersStore, onLocked: () -> Unit) {
         }
     }
 
+    // « Photographier »: a shot of the paper, then the same form as an added file.
+    val photograph = rememberDocumentCamera { bytes ->
+        addingTitle = "Photo du " + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH))
+        adding = bytes to ".jpg"
+    }
+
     val open = docs.firstOrNull { it.id == openId }
     if (open != null) {
         BackHandler { openId = null }
@@ -202,7 +218,8 @@ private fun Opened(store: PapersStore, onLocked: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { pick.launch(arrayOf("application/pdf", "image/*")) }) { Text("＋ Ajouter") }
+            TextButton(onClick = photograph) { Text("Photographier") }
+            TextButton(onClick = { PapersSession.stepOut(); pick.launch(arrayOf("application/pdf", "image/*")) }) { Text("＋ Ajouter") }
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { PapersSession.lock(); onLocked() }) { Text("Verrouiller") }
             TextButton(onClick = { confirmForget = true }) { Text("Oublier ici") }
