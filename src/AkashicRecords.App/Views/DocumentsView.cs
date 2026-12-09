@@ -12,7 +12,8 @@ namespace AkashicRecords.App.Views;
 
 /// <summary>
 /// Archives › Documents: official papers (identity, health, housing…), sealed on disk and on the hub, opened with
-/// Windows Hello (or the documents' phrase). Locked while the tab is not shown. Pictures and PDF pages zoom.
+/// Windows Hello (or the documents' phrase). Locked while the tab is not shown, after 5 minutes without input and when
+/// Windows is locked (DocumentsView.IdleLock.cs). Pictures and PDF pages zoom.
 /// </summary>
 public sealed partial class DocumentsView : UserControl
 {
@@ -45,6 +46,7 @@ public sealed partial class DocumentsView : UserControl
             else { PapersSession.Lock(); _selected = null; }
         };
         Unloaded += (_, _) => PapersSession.Lock();
+        StartIdleLock();
     }
 
     private bool _showing;
@@ -88,6 +90,7 @@ public sealed partial class DocumentsView : UserControl
               "Choisis une phrase : elle n'est demandée qu'une fois par appareil (la même sur le téléphone), ensuite Windows Hello suffit. " +
               "Sans la phrase et sans appareil ouvert, les documents sont perdus : garde-la en lieu sûr."
             : hello ? "Ouvre avec Windows Hello (visage, empreinte ou code PIN)." : "Windows Hello n'est pas disponible sur cet ordinateur : tape la phrase des documents."));
+        if (_lockedWhy is { } why) { panel.Children.Add(Muted(why, 12, new Thickness(0, 6, 0, 0))); _lockedWhy = null; }
         var error = new TextBlock { Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
 
         if (hello)

@@ -284,5 +284,15 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_crossword" />
         </receiver>
+        <!-- Documents « Photographier »: lends the camera app one file in the cache (res/xml/vault_camera_paths.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.vaultcamera"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/vault_camera_paths" />
+        </provider>
     </application>
 </manifest>
