@@ -603,6 +603,22 @@ public partial class MainWindow : Window
 
     private void OnReminderRefreshRequested() => _reminderWidget?.SetReminders(LoadReminderItems());
 
+    /// <summary>A transition's « Afficher sur le bureau » was just ticked or unticked (OrganisationView): the desktop note
+    /// follows at once instead of at the next start. Ticking one shows the note again even if it was closed with ✕;
+    /// the last one unticked hides it.</summary>
+    public void OnTransitionDesktopChanged(bool shown)
+    {
+        var items = LoadReminderItems();
+        if (shown && !_config.ShowDesktopReminders)
+        {
+            _config.ShowDesktopReminders = true;
+            _configService.Save(_config);
+        }
+        _trayIcon?.SetRemindersChecked(_config.ShowDesktopReminders && items.Count > 0);
+        if (items.Count == 0) _reminderWidget?.Hide();
+        else if (_config.ShowDesktopReminders) ShowReminderWidget(items);
+    }
+
     private void OnRemindersToggled(bool on)
     {
         _config.ShowDesktopReminders = on;

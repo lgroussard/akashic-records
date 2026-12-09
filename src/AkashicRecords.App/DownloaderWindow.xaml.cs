@@ -183,10 +183,10 @@ public partial class DownloaderWindow : Window
         if (folderId is not null)
         {
             var id = folderId.Value;
-            var rename = new Button { Content = "✎", Style = SmallButton(), ToolTip = "Renomer la zone" };
+            var rename = new Button { Content = "✎", Style = SmallButton(), ToolTip = "Renommer la zone" };
             rename.Click += (_, _) =>
             {
-                var name2 = PromptForText("Renomer la zone", "Nom de la zone", _folders.First(f => f.Id == id).Name);
+                var name2 = PromptForText("Renommer la zone", "Nom de la zone", _folders.First(f => f.Id == id).Name);
                 if (string.IsNullOrWhiteSpace(name2)) return;
                 _folderRepo.Update(id, name2.Trim(), _folders.First(f => f.Id == id).Subfolder);
                 RefreshQueue();
@@ -262,10 +262,10 @@ public partial class DownloaderWindow : Window
             _repository.UpdateStatus(item.Id, next);
             RefreshQueue();
         };
-        var title = new Button { Content = "✎", Style = SmallButton(), ToolTip = "Renomer la fiche" };
+        var title = new Button { Content = "✎", Style = SmallButton(), ToolTip = "Renommer la fiche" };
         title.Click += (_, _) =>
         {
-            var t = PromptForText("Renomer la fiche", "Titre", DisplayOf(item));
+            var t = PromptForText("Renommer la fiche", "Titre", DisplayOf(item));
             if (t is null) return;
             _repository.UpdateTitle(item.Id, t.Trim());
             RefreshQueue();

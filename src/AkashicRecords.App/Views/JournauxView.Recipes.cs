@@ -113,8 +113,10 @@ public partial class JournauxView
         RecipeSearchInput.Text = string.Empty;
         _selectedRecipeCategoryFilter = null;
 
+        DropFreshRecipeIfUntouched(refresh: false); // an earlier blank one, before this one is added
         var recipe = new Recipe { Title = "Nouvelle recette", CreatedAt = DateTime.Now };
         recipe.Id = _recipeRepository.Add(recipe);
+        _freshRecipeId = recipe.Id;
 
         // Set the selection BEFORE refreshing: RefreshRecipesList re-fetches fresh instances from
         // the db (so reference equality won't hold) and matches by Id to (re)open this recipe as the
@@ -129,8 +131,29 @@ public partial class JournauxView
         RecipeTitleInput.SelectAll();
     }
 
+    // The recipe « Nouvelle recette » just created here: removed if it is left as it came (as the phone does).
+    private int? _freshRecipeId;
+
+    /// <summary>Removes the recipe « Nouvelle recette » created here if it was left as it came: default title, every
+    /// field empty, no cover, no observation. It used to stay behind, then triggered the duplicate-title question and
+    /// could be drawn as a dish of the week. Same rule as the phone (RecipesNew.kt, dropRecipeIfUntouched).</summary>
+    private void DropFreshRecipeIfUntouched(bool refresh)
+    {
+        if (_freshRecipeId is not { } id) return;
+        _freshRecipeId = null;
+        if (_recipeRepository.GetById(id) is not { } r) return;
+        var untouched = r.Title == "Nouvelle recette" && r.Ingredients.Trim() == "" && r.Instructions.Trim() == ""
+            && r.Notes.Trim() == "" && r.Tags.Trim() == "" && r.CoverImagePath is null && r.Servings == 0
+            && _observationRepository.GetByOwner(Observation.RecipeOwner, id).Count == 0;
+        if (!untouched) return;
+        _recipeRepository.Delete(id);
+        // Not from inside the list's own selection change: the list is rebuilt just after.
+        if (refresh) Dispatcher.BeginInvoke(() => RefreshRecipesList(), System.Windows.Threading.DispatcherPriority.Background);
+    }
+
     private void OpenRecipePage(Recipe? recipe)
     {
+        if (_freshRecipeId is { } fresh && recipe?.Id != fresh) DropFreshRecipeIfUntouched(refresh: true);
         // Another recipe opens on its page; the same one (the list reloads it after every field edit) keeps its form.
         if (recipe?.Id != _selectedRecipe?.Id) _recipeEditing = false;
         _selectedRecipe = recipe;

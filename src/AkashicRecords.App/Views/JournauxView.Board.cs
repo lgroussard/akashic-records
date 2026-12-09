@@ -192,12 +192,13 @@ public partial class JournauxView
     private void AddTextNoteButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_currentProject is null) return;
+        var at = NewPlace(DefaultTextWidth, DefaultTextHeight);
         AddElement(new CanvasElement
         {
             ProjectId = _currentProject.Id,
             Type = CanvasElementType.TextNote,
-            X = 100,
-            Y = 100,
+            X = at.X,
+            Y = at.Y,
             TextContent = "Nouvelle note",
             Width = DefaultTextWidth,
             Height = DefaultTextHeight
@@ -212,12 +213,13 @@ public partial class JournauxView
         if (dialog.ShowDialog() != true) return;
 
         var relativePath = _mediaStorage.ImportArtwork(dialog.FileName);
+        var at = NewPlace(DefaultImageWidth, DefaultImageHeight);
         AddElement(new CanvasElement
         {
             ProjectId = _currentProject.Id,
             Type = CanvasElementType.Image,
-            X = 100,
-            Y = 100,
+            X = at.X,
+            Y = at.Y,
             ImagePath = relativePath,
             Width = DefaultImageWidth,
             Height = DefaultImageHeight
@@ -264,12 +266,13 @@ public partial class JournauxView
             return;
         }
 
+        var at = NewPlace(DefaultReferenceWidth, DefaultReferenceHeight);
         AddElement(new CanvasElement
         {
             ProjectId = _currentProject.Id,
             Type = CanvasElementType.ObservationReference,
-            X = 100,
-            Y = 100,
+            X = at.X,
+            Y = at.Y,
             ObservationId = summary.ObservationId,
             Width = DefaultReferenceWidth,
             Height = DefaultReferenceHeight
@@ -312,6 +315,23 @@ public partial class JournauxView
             _isConnectMode = false;
             DrawArrowButton.Content = "Tracer une flèche";
         }
+    }
+
+    /// <summary>Where a new note, image or observation goes: in the middle of the part of the board on screen (it used to
+    /// be always 100,100, so new items stacked there, maybe out of sight), moved down-right a step while another item
+    /// already starts at that spot.</summary>
+    private (double X, double Y) NewPlace(double width, double height)
+    {
+        var x = CanvasScrollViewer.HorizontalOffset + Math.Max(0, (CanvasScrollViewer.ViewportWidth - width) / 2);
+        var y = CanvasScrollViewer.VerticalOffset + Math.Max(0, (CanvasScrollViewer.ViewportHeight - height) / 2);
+        if (_currentProject is null) return (Math.Round(x), Math.Round(y));
+        var taken = _canvasRepository.GetByProject(_currentProject.Id).Select(e => (e.X, e.Y)).ToList();
+        for (var i = 0; i < 20 && taken.Any(t => Math.Abs(t.X - x) < 12 && Math.Abs(t.Y - y) < 12); i++)
+        {
+            x += 24;
+            y += 24;
+        }
+        return (Math.Round(x), Math.Round(y));
     }
 
     private void AddElement(CanvasElement element)

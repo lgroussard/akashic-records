@@ -220,7 +220,7 @@
                             <TextBlock Grid.Column="0" Text="ENVELOPPES" Style="{DynamicResource Budget.Overline}"/>
                             <TextBlock Grid.Column="2" Text="Plan de référence :" FontSize="{DynamicResource Ui.Fs11}" Foreground="{DynamicResource TextFaintBrush}" VerticalAlignment="Center" Margin="0,0,6,0" Style="{DynamicResource ClassiqueOnly}"/>
                             <ComboBox Grid.Column="3" x:Name="PlanPicker" Width="150" ToolTip="Plan de référence" Style="{DynamicResource DarkComboBoxStyle}" SelectionChanged="PlanPicker_OnSelectionChanged" VerticalAlignment="Center"/>
-                            <Button Grid.Column="4" x:Name="AutoClassifyButton" Content="Classer auto" ToolTip="Classe automatiquement les dépenses d'aprés le marchand et les revenus (salaire, rembourserment, virement recu…). Ne touche pas aux lignes déja classées."
+                            <Button Grid.Column="4" x:Name="AutoClassifyButton" Content="Classer auto" ToolTip="Classe automatiquement les dépenses d'après le marchand et les revenus (salaire, remboursement, virement reçu…). Ne touche pas aux lignes déjà classées."
                                     Style="{DynamicResource SecondaryButtonStyle}" Padding="10,4" Margin="8,0,0,0" Click="AutoClassifyButton_OnClick"/>
                         </Grid>
                         <StackPanel x:Name="CategoryBarsPanel"/>
@@ -304,7 +304,7 @@
                         <TextBlock Text="RÈGLES DE CLASSEMENT" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}"/>
                         <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextFaintBrush}" FontSize="{DynamicResource Ui.Fs11}" LineHeight="15" Margin="0,4,0,0">
                             Un mot-clé trouvé dans un libellé classe l'opération dans la catégorie choisie —
-                            y compris pour tout le catalogue déja importé.
+                            y compris pour tout le catalogue déjà importé.
                         </TextBlock>
                     </StackPanel>
                     <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
@@ -367,7 +367,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="PlanDetailTitle" Grid.Column="0" Text="Choisis un plan" FontSize="14" FontWeight="Bold"
                                    Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
-                        <Button x:Name="RenamePlanButton" Grid.Column="1" Content="Renomer" Style="{DynamicResource SecondaryButtonStyle}"
+                        <Button x:Name="RenamePlanButton" Grid.Column="1" Content="Renommer" Style="{DynamicResource SecondaryButtonStyle}"
                                 Padding="10,4" Margin="8,0,0,0" Visibility="Collapsed" Click="RenamePlanButton_OnClick"/>
                         <Button x:Name="DeletePlanButton" Grid.Column="2" Content="✕" Width="28" Height="26" Padding="0"
                                 Style="{DynamicResource SecondaryButtonStyle}" Margin="8,0,0,0" Visibility="Collapsed" Click="DeletePlanButton_OnClick"/>

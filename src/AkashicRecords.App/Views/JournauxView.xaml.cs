@@ -594,6 +594,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         FlushPoemEdits();
         FlushEntryEdits();
         SaveRecipeFields();
+        DropFreshRecipeIfUntouched(refresh: false);
 
         if (PresentationSource.FromVisual(this) is HwndSource hwndSource)
         {

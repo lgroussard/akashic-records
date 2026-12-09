@@ -782,7 +782,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         name = name.Trim();
         if (_albumRepo.GetAll().Any(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase)))
         {
-            MessageBox.Show($"Un album « {name} » existe déja.", "Nouvel album", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show($"Un album « {name} » existe déjà.", "Nouvel album", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 

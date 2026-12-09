@@ -626,7 +626,9 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         var text = NewTaskInput.Text.Trim();
         if (text.Length == 0) return;
 
-        var nextOrder = _taskRepo.GetByProject(_selectedProject.Id).Count;
+        // After the highest one, not at the count: once a task is deleted the count is an order already taken.
+        var existing = _taskRepo.GetByProject(_selectedProject.Id);
+        var nextOrder = existing.Count == 0 ? 0 : existing.Max(t => t.SortOrder) + 1;
         _taskRepo.Add(new ProjectTask { ProjectId = _selectedProject.Id, Text = text, SortOrder = nextOrder });
 
         NewTaskInput.Clear();
@@ -789,7 +791,11 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
 
     private void TransitionField_OnLostFocus(object sender, RoutedEventArgs e) => SaveCurrentTransition();
 
-    private void ShowOnDesktopInput_OnClick(object sender, RoutedEventArgs e) => SaveCurrentTransition();
+    private void ShowOnDesktopInput_OnClick(object sender, RoutedEventArgs e)
+    {
+        SaveCurrentTransition();
+        (Application.Current.MainWindow as MainWindow)?.OnTransitionDesktopChanged(ShowOnDesktopInput.IsChecked == true);
+    }
 
     private void DeleteTransitionButton_OnClick(object sender, RoutedEventArgs e)
     {
@@ -830,7 +836,8 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         var text = NewStepInput.Text.Trim();
         if (text.Length == 0) return;
 
-        var nextOrder = _stepRepo.GetByTransition(_selectedTransition.Id).Count;
+        var existingSteps = _stepRepo.GetByTransition(_selectedTransition.Id);
+        var nextOrder = existingSteps.Count == 0 ? 0 : existingSteps.Max(s => s.SortOrder) + 1;
         _stepRepo.Add(new TransitionStep { TransitionId = _selectedTransition.Id, Text = text, SortOrder = nextOrder });
 
         NewStepInput.Clear();
@@ -843,7 +850,6 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         if (sender is not CheckBox { Tag: int id } checkBox) return;
 
         _stepRepo.SetDone(id, checkBox.IsChecked == true);
-        RefreshSteps();
         if (_selectedTransition is not null) RefreshTransitions(_selectedTransition.Id);
         RefreshSteps();
     }
