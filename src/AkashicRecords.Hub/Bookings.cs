@@ -8,10 +8,11 @@ namespace AkashicRecords.Hub;
 /// same when the same booking comes again (a reminder mail, a forward, a new time for it). The key leaves the time out:
 /// it is the booking's reference (its number and route, or the invitation's UID), so a reschedule finds the event it
 /// moves. Reference = the booking number as written ("" when none); Stem = the title without a train or flight number
-/// (a reschedule may change it); Cancelled = a cancellation of that booking.</summary>
+/// (a reschedule may change it); Cancelled = a cancellation of that booking. OldKey = the key the hub gave the same
+/// booking before 9 December 2026 (it held the departure time): mail-state.json still lists bookings under it.</summary>
 public sealed record Booking(
     string Key, string Title, int Kind, DateTime Date, DateTime? EndDate, int? Hour, int? Minute, string Location, string Notes,
-    string Reference = "", string Stem = "", bool Cancelled = false);
+    string Reference = "", string Stem = "", bool Cancelled = false, string OldKey = "");
 
 /// <summary>
 /// Reads bookings out of a mail, the way mail apps do: the schema.org data booking sites put in their HTML
@@ -189,8 +190,9 @@ public static class Bookings
         // Without the time: a new time for the same booking (same number, same route) is the same key. Without a
         // number, the title and the day stand in for it.
         var key = Hash(type + "|" + (number.Length > 0 ? number + "|" + stem : title + "|" + s.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+        var oldKey = Hash(type + "|" + (number.Length > 0 ? number : title) + "|" + s.ToString("s", CultureInfo.InvariantCulture));
         return new Booking(key, Clean(title), kind, s.Date, e is { } ed && ed.Date > s.Date ? ed.Date : null,
-            timed ? s.Hour : null, timed ? s.Minute : null, Clean(location), notes, number, stem, cancelled);
+            timed ? s.Hour : null, timed ? s.Minute : null, Clean(location), notes, number, stem, cancelled, oldKey);
     }
 
     // The hub runs without cultures (globalization-invariant): French month names written out.
@@ -214,11 +216,17 @@ public static class Bookings
         var text = Regex.Replace(ics.Replace("\r\n", "\n"), @"\n[ \t]", "");
         // METHOD:CANCEL (the organiser called it off) or an event's STATUS:CANCELLED: a cancellation.
         var cancelAll = Regex.IsMatch(text, @"^METHOD:CANCEL\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
-        foreach (Match ev in Regex.Matches(text, @"BEGIN:VEVENT\n(.*?)END:VEVENT", RegexOptions.Singleline))
+        var events = Regex.Matches(text, @"BEGIN:VEVENT\n(.*?)END:VEVENT", RegexOptions.Singleline).Select(m => m.Groups[1].Value.Split('\n')).ToList();
+        static string? FieldOf(string[] lines, string name) =>
+            lines.FirstOrDefault(l => l.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase) || l.StartsWith(name + ";", StringComparison.OrdinalIgnoreCase));
+        static string Value(string? line) => line is null ? "" : Unescape(line[(line.IndexOf(':') + 1)..]);
+        // Events of one invitation sharing a UID without a RECURRENCE-ID (a series written as separate events): per UID,
+        // how many. Only those get their start in the key; a series' main event (alone without RECURRENCE-ID) keeps the UID.
+        var plainPerUid = events.Where(l => FieldOf(l, "RECURRENCE-ID") is null).Select(l => Value(FieldOf(l, "UID")))
+            .Where(u => u.Length > 0).GroupBy(u => u).ToDictionary(g => g.Key, g => g.Count());
+        foreach (var lines in events)
         {
-            var lines = ev.Groups[1].Value.Split('\n');
-            string? Field(string name) => lines.FirstOrDefault(l => l.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase) || l.StartsWith(name + ";", StringComparison.OrdinalIgnoreCase));
-            string Value(string? line) => line is null ? "" : Unescape(line[(line.IndexOf(':') + 1)..]);
+            string? Field(string name) => FieldOf(lines, name);
             var cancelled = cancelAll || Value(Field("STATUS")).Equals("CANCELLED", StringComparison.OrdinalIgnoreCase);
             var (start, timed) = IcsTime(Field("DTSTART"));
             if (start is not { } s) continue;
@@ -227,13 +235,20 @@ public static class Bookings
             var title = summary.Length > 0 ? summary : subject;
             var uid = Value(Field("UID"));
             // The UID stays the same when the invitation is moved or cancelled (RFC 5545): it is the key, without the time.
-            var key = Hash("ics|" + (uid.Length > 0 ? uid : title + "|" + s.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+            // One occurrence of a series (RECURRENCE-ID: the start it had in the series, unchanged when it moves) or one of
+            // several events written under the same UID: the UID and that start, else they would merge into one event.
+            var occurrence = IcsTime(Field("RECURRENCE-ID")).When
+                ?? (uid.Length > 0 && plainPerUid.GetValueOrDefault(uid) > 1 ? s : null);
+            var key = Hash("ics|" + (uid.Length > 0
+                ? uid + (occurrence is { } o ? "|" + o.ToString("s", CultureInfo.InvariantCulture) : "")
+                : title + "|" + s.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
+            var oldKey = Hash("ics|" + (uid.Length > 0 ? uid : title) + "|" + s.ToString("s", CultureInfo.InvariantCulture));
             var e = end;
             // An all-day DTEND is the day after the last one.
             if (!timed && e is { } ad) e = ad.AddDays(-1);
             yield return new Booking(key, Clean(title), Autre, s.Date, e is { } ed && ed.Date > s.Date ? ed.Date : null,
                 timed ? s.Hour : null, timed ? s.Minute : null, Clean(Value(Field("LOCATION"))),
-                $"Ajouté depuis un mail reçu le {FrenchDay(received)} {received.Year}.", "", Clean(title), cancelled);
+                $"Ajouté depuis un mail reçu le {FrenchDay(received)} {received.Year}.", "", Clean(title), cancelled, oldKey);
         }
     }
 

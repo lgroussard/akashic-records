@@ -152,14 +152,16 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
     {
         var outcomes = new List<string>();
         var pending = pdfs.ToList(); // the PDFs not placed yet
-        async Task<List<(string Name, string Hash, long Size)>> TakeTickets()
+        async Task<List<(string Name, string Hash, long Size)>> TakeTickets(string? eventId = null)
         {
             var list = new List<(string Name, string Hash, long Size)>();
+            // The files of the event's tickets: a booking added before Pdfs was kept has its tickets there only.
+            var onEvent = eventId is null ? new HashSet<string>() : TicketHashes(store, eventId);
             foreach (var (name, bytes) in pending)
             {
                 using var s = new MemoryStream(bytes);
                 var saved = await blobs.SaveAsync(s, null, long.MaxValue, ct);
-                if (state.Pdfs.Contains(saved.Hash)) continue; // the same ticket came before (a reminder)
+                if (state.Pdfs.Contains(saved.Hash) || onEvent.Contains(saved.Hash)) continue; // the same ticket came before (a reminder)
                 list.Add((name, saved.Hash, saved.Size));
             }
             pending.Clear();
@@ -173,15 +175,22 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
             if (b.Cancelled)
             {
                 if (eventId is null || store.Current("CalendarEvent", eventId) is not { } row) { outcomes.Add(Seen); continue; }
-                var bin = Set(row, new() { ["DeletedAt"] = DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) });
-                if (!Ok(store.Push(HubStore.HubDevice, [Change("CalendarEvent", eventId, store.Rev("CalendarEvent", eventId), bin)]))) continue;
+                // Its tickets go to the bin with it, under the same stamp (as an album takes its photos along).
+                var stamp = new Dictionary<string, object?> { ["DeletedAt"] = DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) };
+                var bin = new List<Mutation> { Change("CalendarEvent", eventId, store.Rev("CalendarEvent", eventId), Set(row, stamp)) };
+                foreach (var t in store.LiveIdsWhere("Ticket", ("EventId", eventId)))
+                    if (store.Current("Ticket", t) is { } ticket && !Binned(ticket))
+                        bin.Add(Change("Ticket", t, store.Rev("Ticket", t), Set(ticket, stamp)));
+                if (!Ok(store.Push(HubStore.HubDevice, bin))) continue;
                 state.Events.Remove(b.Key);
                 outcomes.Add(Cancelled);
                 continue;
             }
             if (eventId is null)
             {
-                if (state.Added.Contains(b.Key)) { outcomes.Add(Seen); continue; }
+                // Added before (under its key, or its key from before 9 December 2026) and no longer in the calendar: the
+                // user removed it, nothing comes back.
+                if (state.Added.Contains(b.Key) || (b.OldKey.Length > 0 && state.Added.Contains(b.OldKey))) { outcomes.Add(Seen); continue; }
                 var tickets = await TakeTickets();
                 var rows = Rows(b, tickets);
                 if (!Ok(store.Push(HubStore.HubDevice, rows))) continue;
@@ -208,10 +217,11 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
                 outcome = Moved;
             }
             state.Events[b.Key] = new BookedEvent { EventId = eventId, When = WhenOf(b), Title = b.Title };
+            if (!state.Added.Contains(b.Key)) state.Added.Add(b.Key);
             // Tickets sent later for a booking already in (the e-tickets after the confirmation).
             if (pending.Count > 0)
             {
-                var tickets = await TakeTickets();
+                var tickets = await TakeTickets(eventId);
                 if (tickets.Count > 0 && Ok(store.Push(HubStore.HubDevice, TicketRows(b, eventId, Text(store.Current("CalendarEvent", eventId)!.Value, "Title"), tickets))))
                 {
                     state.Pdfs.AddRange(tickets.Select(t => t.Hash));
@@ -256,13 +266,33 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
     /// <summary>
     /// The live event a booking already became: the one remembered for its key, else (a booking added before the
     /// events were remembered) a hub-made event whose notes carry the same booking number and whose title has the same
-    /// route. Events put in the bin are not found (a new booking adds a new one).
+    /// route. A booking listed under its key from before 9 December 2026 (that key held the time, so this is the same
+    /// time): the hub-made event of that title on that day. Events put in the bin are not found (a new booking adds a new one).
     /// </summary>
     private static (string? EventId, BookedEvent? Record) FindEvent(HubStore store, State state, Booking b)
     {
         if (state.Events.TryGetValue(b.Key, out var rec) && store.Current("CalendarEvent", rec.EventId) is { } row && !Binned(row))
             return (rec.EventId, rec);
-        if (b.Reference.Length == 0) return (null, null);
+        if (b.Reference.Length > 0
+            && FirstEvent(store, p => Text(p, "Notes").Contains($"Réservation {b.Reference}.", StringComparison.Ordinal)
+                                      && Text(p, "Title").StartsWith(b.Stem, StringComparison.Ordinal)) is { } byNumber)
+            return (byNumber, null);
+        if (b.OldKey.Length > 0 && state.Added.Contains(b.OldKey))
+        {
+            // Not an event another booking already holds (two bookings of one title on one day stay two).
+            var held = state.Events.Values.Select(v => v.EventId).ToHashSet();
+            var day = b.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return (FirstEvent(store, (id, p) => !held.Contains(id) && Text(p, "Title") == b.Title && Text(p, "Date").StartsWith(day, StringComparison.Ordinal)
+                                                 && Text(p, "Notes").Contains("Ajouté depuis un mail", StringComparison.Ordinal)), null);
+        }
+        return (null, null);
+    }
+
+    private static string? FirstEvent(HubStore store, Func<JsonElement, bool> match) => FirstEvent(store, (_, p) => match(p));
+
+    /// <summary>The first live calendar event (not in the bin) that matches; null when none.</summary>
+    private static string? FirstEvent(HubStore store, Func<string, JsonElement, bool> match)
+    {
         string? afterType = null, afterId = null;
         while (true)
         {
@@ -270,15 +300,24 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
             foreach (var e in page.Entities)
             {
                 if (e.Deleted || e.Payload is not { } p || Binned(p)) continue;
-                if (Text(p, "Notes").Contains($"Réservation {b.Reference}.", StringComparison.Ordinal) && Text(p, "Title").StartsWith(b.Stem, StringComparison.Ordinal))
-                    return (e.EntityId, null);
+                if (match(e.EntityId, p)) return e.EntityId;
             }
-            if (!page.HasMore) return (null, null);
+            if (!page.HasMore) return null;
             (afterType, afterId) = (page.NextAfterType, page.NextAfterId);
         }
     }
 
     private static bool Binned(JsonElement row) => Text(row, "DeletedAt").Length > 0;
+
+    /// <summary>The content hashes of the files of an event's tickets (those not in the bin).</summary>
+    private static HashSet<string> TicketHashes(HubStore store, string eventId)
+    {
+        var hashes = new HashSet<string>();
+        foreach (var id in store.LiveIdsWhere("Ticket", ("EventId", eventId)))
+            if (store.Current("Ticket", id) is { } t && !Binned(t) && Text(t, "FilePath") is { Length: > 0 } path && store.FileHash(path) is { } hash)
+                hashes.Add(hash);
+        return hashes;
+    }
 
     /// <summary>A row with some fields changed, every other field kept as it is.</summary>
     private static JsonElement Set(JsonElement row, Dictionary<string, object?> change)
