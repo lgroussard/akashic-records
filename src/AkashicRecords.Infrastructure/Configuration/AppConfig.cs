@@ -96,6 +96,13 @@ public sealed class AppConfig
     public DateTime? RecipeOfTheWeekStart { get; set; }
     // « Autres idées » on this PC this week (WeekDishes shift; 0 = the pair the phone shows too). Reset each Monday.
     public int RecipeWeekShift { get; set; }
+
+    // Music player (PC), as last left: volume, « Aléatoire », the queue (library files) with its song and position.
+    public double MusicVolume { get; set; } = 0.5;
+    public bool MusicShuffle { get; set; }
+    public List<string> MusicQueuePaths { get; set; } = new();
+    public int MusicQueueIndex { get; set; } = -1;
+    public double MusicQueuePosition { get; set; }
     public double? RecipeWidgetLeft { get; set; }
     public double? RecipeWidgetTop { get; set; }
 
