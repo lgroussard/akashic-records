@@ -601,9 +601,8 @@ public partial class JournauxView
             deleteButton.Click += (_, e) =>
             {
                 e.Handled = true;
-                if (!ConfirmDelete.Ask("Supprimer cette photo du journal ?")) return;
-                _journalPhotoRepository.Delete(photo.Id);
-                MediaStorage.DeleteFile(photo.ImagePath);
+                if (!ConfirmDelete.ToBin("Supprimer cette photo du journal ?")) return;
+                _journalPhotoRepository.Delete(photo.Id); // to the bin: the file stays until the bin lets it go
                 RefreshEntryPhotos();
             };
 

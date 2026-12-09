@@ -27,6 +27,8 @@ data class Ticket(
     val CreatedAt: String,
     val Hour: Int? = null,
     val Minute: Int? = null,
+    // « Corbeille Akashic » (schema v22): the ticket waits in the bin, its file kept until the purge (data/AkashicBin).
+    val DeletedAt: String? = null,
 ) {
     val isPdf: Boolean get() = MimeType == "application/pdf"
     val timeText: String get() = Hour?.let { "%02d:%02d".format(it, Minute ?: 0) } ?: ""
@@ -40,13 +42,13 @@ interface TicketDao {
     @Update
     suspend fun update(t: Ticket)
 
-    @Query("SELECT * FROM Ticket ORDER BY Date, Hour IS NULL, Hour, Minute, CreatedAt")
+    @Query("SELECT * FROM Ticket WHERE DeletedAt IS NULL ORDER BY Date, Hour IS NULL, Hour, Minute, CreatedAt")
     suspend fun getAll(): List<Ticket>
 
-    @Query("SELECT * FROM Ticket WHERE Date >= :from ORDER BY Date, Hour IS NULL, Hour, Minute, CreatedAt")
+    @Query("SELECT * FROM Ticket WHERE DeletedAt IS NULL AND Date >= :from ORDER BY Date, Hour IS NULL, Hour, Minute, CreatedAt")
     suspend fun from(from: String): List<Ticket>
 
-    @Query("SELECT * FROM Ticket WHERE Date < :before ORDER BY Date DESC, Hour IS NULL, Hour, Minute, CreatedAt")
+    @Query("SELECT * FROM Ticket WHERE DeletedAt IS NULL AND Date < :before ORDER BY Date DESC, Hour IS NULL, Hour, Minute, CreatedAt")
     suspend fun before(before: String): List<Ticket>
 
     @Query("DELETE FROM Ticket WHERE Id = :id")

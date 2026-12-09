@@ -84,6 +84,26 @@ if (-not $AllowPartial) {
 }
 $commit = (git -C $repo log -1 --format='%h %cs %s').Trim()
 
+# ---- The signing key: the one the phone's app was signed with (same check as build-mobile.ps1) -----------------
+# A kit with a missing or different debug.keystore could not rebuild an APK that installs over the phone's app.
+$key = Join-Path $env:USERPROFILE '.android\debug.keystore'
+$keyBackup = $null
+foreach ($root in @((Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Root }) + $env:USERPROFILE)) {
+    foreach ($name in 'Mon Drive', 'My Drive') {
+        $p = Join-Path $root "$name\Akashic\cle-signature\debug.keystore"
+        if (-not $keyBackup -and (Test-Path $p)) { $keyBackup = $p }
+    }
+}
+if (-not (Test-Path $key)) {
+    Write-Host "Cle de signature introuvable ($key) : remets la copie du Drive (Akashic\cle-signature\debug.keystore). Kit non construit." -ForegroundColor Red
+    exit 1
+}
+if ($keyBackup -and (Get-FileHash $key -Algorithm SHA256).Hash -ne (Get-FileHash $keyBackup -Algorithm SHA256).Hash) {
+    Write-Host "La cle de signature de ce PC ($key) n'est pas celle du Drive ($keyBackup) : remets celle du Drive. Kit non construit." -ForegroundColor Red
+    exit 1
+}
+if (-not $keyBackup) { Write-Host "Cle de signature : pas de copie sur le Drive pour comparer." -ForegroundColor Yellow }
+
 if (Test-Path $kit) { Remove-Item $kit -Recurse -Force }
 New-Item -ItemType Directory -Force $kit | Out-Null
 
@@ -117,9 +137,7 @@ if (Test-Path $Apk) {
 } else {
     Write-Host "  Pas d'APK ($Apk) : lance build-mobile.ps1 d'abord. Le kit part sans." -ForegroundColor Yellow
 }
-$key = Join-Path $env:USERPROFILE '.android\debug.keystore'
-if (Test-Path $key) { Copy-Item $key (Join-Path $kit 'debug.keystore') }
-else { Write-Host "  Cle de signature introuvable ($key) : le kit part sans." -ForegroundColor Yellow }
+Copy-Item $key (Join-Path $kit 'debug.keystore')   # checked above: present, and the same as on Drive
 # Plan B if Android refuses to open the APK on the phone (developer verification, 2026-2027): install it from a
 # Windows PC over a USB cable with adb, which stays allowed. The script, and adb itself (Android SDK platform-tools,
 # ~5 MB) so no Android Studio is needed. GUIDE-REPRISE.md, part 3.7.

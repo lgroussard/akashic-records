@@ -129,6 +129,10 @@ public static class AkashicCatalog
         new("QuickNote", "QuickNote") { MatchColumns = ["CreatedAt"] },
         new("CookLog", "CookLog") { Refs = R(("RecipeId", "Recipe")), RequiredRefs = ["RecipeId"], MatchColumns = ["CreatedAt"] }, // cooking mode, « C'est prêt ! »
         new("LookTweak", "LookTweak") { MatchColumns = ["Scope", "Mode", "Key"] }, // « Personnalisation » (edit mode)
+        // Learning games: the words (in the Akashic bin as « Mot ») and one review card per game and item (ItemKey is the
+        // same on every device: never a row id). Latest edit wins.
+        new("LearnWord", "LearnWord") { MatchColumns = ["CreatedAt"] },
+        new("LearnCard", "LearnCard") { MatchColumns = ["Game", "ItemKey"] },
 
         // ---- Profile slot only (empty elsewhere): the styles of the Qwen image engine; their files are media\styles\...
         new("Style", "Style") { MatchColumns = ["CreatedAt"] },
@@ -164,7 +168,7 @@ public static class AkashicCatalog
         ["BudgetPlanLine"] = "Ligne de budget", ["BudgetRule"] = "Règle de budget", ["BudgetTransaction"] = "Opération bancaire",
         ["CrosswordGame"] = "Mots croisés", ["ShoppingItem"] = "Article de courses", ["QuickNote"] = "Note rapide", ["CookLog"] = "Fois en cuisine", ["LookTweak"] = "Personnalisation",
         ["Style"] = "Style", ["LadderGame"] = "Partie", ["LadderStage"] = "Étape", ["LadderTool"] = "Outil", ["LadderShot"] = "Image de partie",
-        ["LadderPreset"] = "Partie enregistrée", ["SyncNotice"] = "Avis de synchro",
+        ["LadderPreset"] = "Partie enregistrée", ["SyncNotice"] = "Avis de synchro", ["LearnWord"] = "Mot", ["LearnCard"] = "Carte de révision",
     };
 
     /// <summary>The French name of <paramref name="entityType"/>'s items (the type itself if unknown).</summary>

@@ -764,6 +764,69 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
     Check(!new ArchiveDuplicates(factory).Contains(ArchiveDuplicates.HashOf(dupA)), "doublons : une photo mise à la corbeille peut être réimportée");
     bin.Empty();
     Directory.Delete(dupDir, true);
+
+    // The bin's cascades, the SAME cases as the phone's AkashicBinTest (tests/bin-purge.tsv).
+    {
+        var fixtureDir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (fixtureDir is not null && !File.Exists(Path.Combine(fixtureDir.FullName, "tests", "bin-purge.tsv"))) fixtureDir = fixtureDir.Parent;
+        Check(fixtureDir is not null, "corbeille : tests/bin-purge.tsv trouvé");
+        if (fixtureDir is not null)
+        {
+            var lines = File.ReadAllLines(Path.Combine(fixtureDir.FullName, "tests", "bin-purge.tsv")).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.Split('\t')).ToList();
+            var baseSql = lines.First(p => p[0] == "SETUP_BASE")[1];
+            string[] wipe = ["CanvasConnector", "CanvasElement", "Reference", "Observation", "ArtisticProject", "JournalPhoto", "JournalEntry", "BookHighlight", "Book", "Ticket", "LearnCard", "LearnWord", "CalendarEventLink", "Artwork"];
+            foreach (var p in lines.Where(p => p[0] != "SETUP_BASE"))
+            {
+                using (var c = factory.CreateOpenConnection())
+                {
+                    foreach (var t in wipe) Run(c, $"DELETE FROM \"{t}\"");
+                    Run(c, p[1] == "BASE" ? baseSql : p[1]);
+                }
+                foreach (var step in p[2].Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var w = step.Split(' ');
+                    switch (w[0])
+                    {
+                        case "put": bin.Put(w[1], int.Parse(w[2]), DateTime.Now.AddDays(-int.Parse(w[3]))); break;
+                        case "restore": bin.Restore(w[1], int.Parse(w[2])); break;
+                        case "purge": bin.Purge(w[1], int.Parse(w[2])); break;
+                        case "expire": bin.PurgeExpired(); break;
+                        default: Check(false, $"corbeille [{p[0]}] : étape inconnue « {step} »"); break;
+                    }
+                }
+                foreach (var check in p[3].Split(" | "))
+                {
+                    var (sql, expected) = (check.Split(" => ")[0], long.Parse(check.Split(" => ")[1]));
+                    var got = sql == "LIST" ? bin.List().Count : Count(sql);
+                    Check(got == expected, $"corbeille [{p[0]}] : {sql} = {got}, attendu {expected}");
+                }
+            }
+            using (var c = factory.CreateOpenConnection()) foreach (var t in wipe) Run(c, $"DELETE FROM \"{t}\"");
+        }
+    }
+
+    // The learning games' tables (LearnRepository): words in the bin as « Mot », one card per game + item.
+    {
+        var learn = new LearnRepository(factory);
+        var wordId = learn.AddWord("sérendipité", "Trouver ce qu'on ne cherchait pas", source: "Dictionnaire");
+        Check(learn.GetWords().Single(w => w.Id == wordId).Source == "Dictionnaire", "apprendre : un mot ajouté se relit");
+        var wordKey = learn.GetWords().Single(w => w.Id == wordId).CreatedAt;
+        learn.UpsertCard(new LearnCard(0, "mots", wordKey, null, 0, 2.5, 0, 0, null, ""));
+        learn.UpsertCard(new LearnCard(0, "mots", wordKey, "2026-01-01", 3, 2.6, 1, 0, "2025-12-29", ""));
+        Check(learn.GetCard("mots", wordKey) is { Reps: 1, Due: "2026-01-01" } && learn.DueCards("mots", new DateTime(2026, 1, 1)).Count == 1
+              && learn.DueCards("mots", new DateTime(2025, 12, 31)).Count == 0, "apprendre : une carte par jeu et élément, due au bon jour");
+        learn.DeleteWord(wordId);
+        Check(learn.GetWords().All(w => w.Id != wordId) && bin.List().Any(e => e.Table == "LearnWord" && e.Kind == "Mot" && e.Title == "sérendipité"),
+            "apprendre : un mot supprimé va dans la corbeille (« Mot »)");
+        bin.Purge("LearnWord", wordId);
+        Check(learn.GetCard("mots", wordKey) is null, "apprendre : purgé, sa carte part avec lui");
+    }
+
+    // The purge waits for a sync of this run when paired (PurgeAllowed).
+    var startedAt = new DateTime(2026, 12, 9, 8, 0, 0);
+    Check(AkashicBin.PurgeAllowed(false, null, startedAt) && !AkashicBin.PurgeAllowed(true, null, startedAt)
+          && !AkashicBin.PurgeAllowed(true, startedAt.AddDays(-2), startedAt) && AkashicBin.PurgeAllowed(true, startedAt.AddMinutes(1), startedAt),
+        "corbeille : appareil relié, la purge attend la première synchro réussie de la session");
     SqliteConnection.ClearAllPools(); // pooled on the plain engine: closed before the slot switches engines
 }
 

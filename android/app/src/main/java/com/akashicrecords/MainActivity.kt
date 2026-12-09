@@ -28,6 +28,7 @@ import com.akashicrecords.calendar.Reminders
 import com.akashicrecords.widgets.Widgets
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -109,7 +110,16 @@ class MainActivity : ComponentActivity() {
         val db = AkashicDatabase.get(applicationContext)
         val config = ConfigStore(applicationContext)
         // What has been in the Akashic bin for 30 days goes for good (the slot's bin, in a slot); the deletes travel.
-        lifecycleScope.launch { runCatching { com.akashicrecords.data.AkashicBin.purgeExpired(applicationContext, db) } }
+        // Paired: only after the first successful sync of this run, so a restore made elsewhere is here first.
+        val binSession = System.currentTimeMillis()
+        lifecycleScope.launch {
+            runCatching {
+                val sync = com.akashicrecords.sync.SyncService
+                if (sync.credentials(applicationContext) != null)
+                    sync.state.first { com.akashicrecords.data.AkashicBin.purgeAllowed(true, sync.lastSuccessAt(applicationContext), binSession) }
+                com.akashicrecords.data.AkashicBin.purgeExpired(applicationContext, db)
+            }
+        }
         Reminders.schedule(applicationContext)
         // Sync with the hub, when this phone is paired (settings): steady background pace from here on.
         // (Never from a profile slot: SyncService treats this process as not paired.)

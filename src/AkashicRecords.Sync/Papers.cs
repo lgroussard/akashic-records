@@ -41,6 +41,10 @@ public sealed record PaperDoc
     [JsonPropertyName("added")] public string Added { get; init; } = "";
     [JsonPropertyName("updated")] public string Updated { get; init; } = "";
     [JsonPropertyName("deleted")] public bool Deleted { get; init; }
+    /// <summary>In the documents' own bin since then (round-trip UTC), null when in use: still sealed, with its file, for
+    /// <see cref="PapersStore.KeepDays"/> days, then a tombstone. An older device that does not know the field shows it
+    /// as in use and, if it writes the index, takes it out of the bin: the safe way round.</summary>
+    [JsonPropertyName("binned")] public string? Binned { get; init; }
 
     public bool IsPdf => Ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase);
 }
@@ -70,8 +74,24 @@ public sealed class PapersStore
         _all = ReadLocalIndex() ?? new();
     }
 
-    /// <summary>The documents (not deleted), by category then title.</summary>
-    public IReadOnlyList<PaperDoc> Docs => _all.Where(d => !d.Deleted).OrderBy(d => d.Category).ThenBy(d => d.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+    /// <summary>How long a document waits in the documents' bin (the same 30 days as the Corbeille Akashic).</summary>
+    public const int KeepDays = 30;
+
+    /// <summary>The line under the question before a document goes to the bin (the phone shows the same one).</summary>
+    public const string BinLine = "Direction la corbeille des documents, en bas de la liste : récupérable 30 jours, toujours chiffré.";
+
+    /// <summary>The documents in use (neither deleted nor in the bin), by category then title.</summary>
+    public IReadOnlyList<PaperDoc> Docs => _all.Where(d => !d.Deleted && d.Binned is null).OrderBy(d => d.Category).ThenBy(d => d.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>The documents in the bin, the latest first. Only shown inside the unlocked vault: their titles never
+    /// leave it (the Corbeille Akashic does not list them).</summary>
+    public IReadOnlyList<PaperDoc> Binned => _all.Where(d => !d.Deleted && d.Binned is not null).OrderByDescending(d => d.Binned, StringComparer.Ordinal).ToList();
+
+    /// <summary>Whole days before a binned document goes for good (0 = at the next sync).</summary>
+    public static int DaysLeft(PaperDoc d, DateTime utcNow) =>
+        DateTime.TryParse(d.Binned, null, System.Globalization.DateTimeStyles.RoundtripKind, out var at)
+            ? Math.Max(0, (int)Math.Ceiling((at.ToUniversalTime().AddDays(KeepDays) - utcNow).TotalDays))
+            : 0;
 
     /// <summary>True when the hub already holds documents for this phrase (setting up a second device with the same phrase).</summary>
     public async Task<bool> ExistsOnHubAsync(CancellationToken ct = default)
@@ -144,20 +164,64 @@ public sealed class PapersStore
         finally { _gate.Release(); }
     }
 
-    /// <summary>Removes a document everywhere (a tombstone stays in the index; the file goes here and on the hub).</summary>
-    public async Task DeleteAsync(string id)
+    /// <summary>Puts a document in the documents' bin, on every device at the next sync. Nothing else changes: it stays
+    /// sealed, here and on the hub, and <see cref="RestoreAsync"/> brings it back as it was.</summary>
+    public Task DeleteAsync(string id) => ChangeAsync(id, d => d.Binned is null ? d with { Binned = Now(), Updated = Now() } : null);
+
+    /// <summary>Takes a document out of the bin.</summary>
+    public Task RestoreAsync(string id) => ChangeAsync(id, d => d.Binned is not null && !d.Deleted ? d with { Binned = null, Updated = Now() } : null);
+
+    /// <summary>« Supprimer définitivement »: removes a document everywhere (a tombstone stays in the index; the file
+    /// goes here now and from the hub at the next sync). Only for a document in the bin.</summary>
+    public async Task PurgeAsync(string id)
     {
         await _gate.WaitAsync();
         try
         {
             var i = _all.FindIndex(d => d.Id == id);
-            if (i < 0) return;
-            var doc = _all[i];
-            _all[i] = doc with { Deleted = true, Updated = Now(), Title = "", Note = "", Size = 0 };
+            if (i < 0 || _all[i].Binned is null) return;
+            Tombstone(i);
             WriteLocalIndex();
-            var path = Path.Combine(_folder, FileName(doc.File));
-            if (File.Exists(path)) File.Delete(path);
         }
+        finally { _gate.Release(); }
+    }
+
+    private async Task ChangeAsync(string id, Func<PaperDoc, PaperDoc?> change)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var i = _all.FindIndex(d => d.Id == id);
+            if (i < 0 || change(_all[i]) is not { } changed) return;
+            _all[i] = changed;
+            WriteLocalIndex();
+        }
+        finally { _gate.Release(); }
+    }
+
+    private void Tombstone(int i)
+    {
+        var doc = _all[i];
+        _all[i] = doc with { Deleted = true, Binned = null, Updated = Now(), Title = "", Note = "", Size = 0 };
+        var path = Path.Combine(_folder, FileName(doc.File));
+        if (File.Exists(path)) File.Delete(path);
+    }
+
+    /// <summary>The documents that have waited <see cref="KeepDays"/> days in the bin become tombstones. Run after the
+    /// merge with the hub (a restore made on another device has arrived by then), or at once when not paired. Under the gate.</summary>
+    private bool PurgeExpired(DateTime utcNow)
+    {
+        var any = false;
+        for (var i = 0; i < _all.Count; i++)
+            if (!_all[i].Deleted && _all[i].Binned is not null && DaysLeft(_all[i], utcNow) == 0) { Tombstone(i); any = true; }
+        return any;
+    }
+
+    /// <summary>For the tests: what <see cref="SyncAsync"/> does to the bin, at a chosen time.</summary>
+    public async Task<bool> PurgeExpiredAsync(DateTime utcNow)
+    {
+        await _gate.WaitAsync();
+        try { var any = PurgeExpired(utcNow); if (any) WriteLocalIndex(); return any; }
         finally { _gate.Release(); }
     }
 
@@ -184,7 +248,12 @@ public sealed class PapersStore
     /// </summary>
     public async Task<string?> SyncAsync(CancellationToken ct = default)
     {
-        if (_hub() is not { } hub) return "Pas de serveur relié : les documents restent sur cet appareil.";
+        if (_hub() is not { } hub)
+        {
+            // No one to hear a restore from: the bin's 30 days are counted here alone.
+            await PurgeExpiredAsync(DateTime.UtcNow);
+            return "Pas de serveur relié : les documents restent sur cet appareil.";
+        }
         await _gate.WaitAsync(ct);
         try
         {
@@ -197,7 +266,10 @@ public sealed class PapersStore
             var merged = _all.ToDictionary(d => d.Id);
             foreach (var r in remote)
                 if (!merged.TryGetValue(r.Id, out var mine) || string.CompareOrdinal(r.Updated, mine.Updated) > 0) merged[r.Id] = r;
-            var all = merged.Values.ToList();
+            // Merged first, so a document restored elsewhere is not purged here: then what waited 30 days in the bin goes.
+            _all = merged.Values.ToList();
+            PurgeExpired(DateTime.UtcNow);
+            var all = _all;
 
             var objects = (await hub.ListAsync(ct)).Select(o => o.Name).ToHashSet();
             foreach (var d in all)
@@ -222,7 +294,7 @@ public sealed class PapersStore
     }
 
     private static bool SameDocs(List<PaperDoc> a, List<PaperDoc> b) =>
-        a.Count == b.Count && a.All(x => b.Any(y => y.Id == x.Id && y.Updated == x.Updated && y.Deleted == x.Deleted));
+        a.Count == b.Count && a.All(x => b.Any(y => y.Id == x.Id && y.Updated == x.Updated && y.Deleted == x.Deleted && y.Binned == x.Binned));
 
     private sealed class IndexFile
     {

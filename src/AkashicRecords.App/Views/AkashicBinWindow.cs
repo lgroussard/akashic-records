@@ -135,7 +135,9 @@ public sealed class AkashicBinWindow : Window
     {
         try
         {
-            _bin.PurgeExpired();
+            // Paired: only once a sync of this run has succeeded (a restore made elsewhere has arrived), as at startup.
+            var sync = Sync.SyncService.Instance;
+            if (AkashicBin.PurgeAllowed(sync.Settings.IsPaired, sync.LastSuccess, AkashicBin.SessionStart)) _bin.PurgeExpired();
             _all = _bin.List().ToList();
             _status.Text = "";
         }

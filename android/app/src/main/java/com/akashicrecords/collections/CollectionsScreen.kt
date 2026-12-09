@@ -340,13 +340,13 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
             onBack()
         }
     }, onDismiss = { confirm = false })
-    // An observation has no bin (no DeletedAt column, here or on the PC): asked first, then removed for good with its
-    // project links and canvas boxes (deleteObservation).
+    // To the Akashic bin (schema v22): its project links and canvas boxes stay and come back with it; AkashicBin.purge
+    // removes them with it after 30 days.
     removingObservation?.let { o ->
-        ConfirmDelete(if (o.Subject.isNotBlank()) "l'observation « ${o.Subject} »" else "cette observation", onConfirm = {
+        com.akashicrecords.corbeille.ConfirmToBin(if (o.Subject.isNotBlank()) "l'observation « ${o.Subject} »" else "cette observation", onConfirm = {
             removingObservation = null
             scope.launch {
-                withContext(Dispatchers.IO) { db.deleteObservation(o.Id) }
+                db.deleteObservation(o.Id)
                 reloadObservations()
             }
         }, onDismiss = { removingObservation = null })

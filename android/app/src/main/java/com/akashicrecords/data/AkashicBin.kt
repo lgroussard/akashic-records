@@ -53,6 +53,15 @@ object AkashicBin {
         Kind("TransitionStep", "Étape", "Text", "COALESCE((SELECT 'Transition « ' || t.Title || ' »' FROM `Transition` t WHERE t.Id = TransitionId), '')"),
         // Since v15: an album goes to the bin with its photos (the same stamp); the bin lists it as one item.
         Kind("PhotoAlbum", "Album photo", "Name", "(SELECT COUNT(*) FROM Photo p WHERE p.AlbumId = PhotoAlbum.Id AND p.DeletedAt = PhotoAlbum.DeletedAt) || ' photo(s)'"),
+        // Since v22 (V22_TABLES). A highlight goes with its observation, a book with its highlights (the same stamp).
+        Kind("Observation", "Observation", "CASE WHEN trim(Subject) <> '' THEN Subject ELSE Content END", "CASE WHEN trim(Subject) <> '' THEN substr(Content, 1, 120) ELSE '' END"),
+        Kind("JournalPhoto", "Photo du journal", "COALESCE((SELECT CASE WHEN trim(e.Title) <> '' THEN e.Title ELSE 'Journal du ' || substr(e.EntryDate, 1, 10) END FROM JournalEntry e WHERE e.Id = EntryId), 'Photo du journal')", "''"),
+        Kind("Book", "Livre", "Title", "Author"),
+        Kind("BookHighlight", "Passage surligné", "Text", "COALESCE((SELECT 'Livre « ' || b.Title || ' »' FROM Book b WHERE b.Id = BookId), '')"),
+        Kind("Ticket", "Billet", "Title", "substr(Date, 1, 10)"),
+        // The learning games' words (data/Learn.kt, created with the column in v22).
+        Kind("LearnWord", "Mot", "Word", "substr(Definition, 1, 120)"),
+        Kind("ArtisticProject", "Projet artistique", "Title", "(SELECT COUNT(*) FROM CanvasElement e WHERE e.ProjectId = ArtisticProject.Id) || ' élément(s) sur la toile'"),
     )
 
     /** The tables carrying `DeletedAt` (the desktop's SchemaInitializer adds the same). */
@@ -65,10 +74,26 @@ object AkashicBin {
         "Photo", "RefImage", "PersonalProject", "ProjectTask", "Transition", "TransitionStep",
     )
 
+    /**
+     * Whether [purgeExpired] may run now. A phone closed for weeks must not remove for good an item another device
+     * restored meanwhile: paired, it waits for its first successful sync after [sessionStart] (the restore has arrived by
+     * then); not paired, it purges at once. Offline all along: nothing goes (the items only wait longer). Same rule on
+     * the desktop (AkashicBin.PurgeAllowed).
+     */
+    fun purgeAllowed(paired: Boolean, lastSuccess: Long?, sessionStart: Long): Boolean = !paired || (lastSuccess != null && lastSuccess >= sessionStart)
+
+    /** The tables given `DeletedAt` by the v22 migration (written out, for the same reason). */
+    val V22_TABLES: List<String> = listOf("Observation", "JournalPhoto", "Book", "BookHighlight", "Ticket", "ArtisticProject")
+
     /** The rows of a kind the bin shows on their own: a photo that went with its album (same stamp, album still in
-     * the bin) is shown, restored and removed with the album. Same filter on the desktop. */
-    private fun shown(table: String) =
-        if (table == "Photo") " AND NOT EXISTS (SELECT 1 FROM PhotoAlbum a WHERE a.Id = Photo.AlbumId AND a.DeletedAt = Photo.DeletedAt)" else ""
+     * the bin) is shown, restored and removed with the album; so are a highlight's observation and a book's
+     * highlights. Same filter on the desktop. */
+    private fun shown(table: String) = when (table) {
+        "Photo" -> " AND NOT EXISTS (SELECT 1 FROM PhotoAlbum a WHERE a.Id = Photo.AlbumId AND a.DeletedAt = Photo.DeletedAt)"
+        "Observation" -> " AND NOT EXISTS (SELECT 1 FROM BookHighlight h WHERE h.ObservationId = Observation.Id AND h.DeletedAt = Observation.DeletedAt)"
+        "BookHighlight" -> " AND NOT EXISTS (SELECT 1 FROM Book b WHERE b.Id = BookHighlight.BookId AND b.DeletedAt = BookHighlight.DeletedAt)"
+        else -> ""
+    }
 
     /** One item in the bin. [deletedAt] as stored ("yyyy-MM-ddTHH:mm:ss", local time). */
     data class Entry(val table: String, val id: Int, val kind: String, val title: String, val detail: String, val deletedAt: String) {
@@ -109,6 +134,17 @@ object AkashicBin {
                     "UPDATE Photo SET DeletedAt = ? WHERE AlbumId = ? AND DeletedAt IS NULL AND EXISTS (SELECT 1 FROM PhotoAlbum WHERE Id = ? AND DeletedAt IS NULL)",
                     arrayOf<Any?>(at, id, id),
                 )
+            // A book takes its highlights along; a highlight its observation (the one it mirrors in Collections).
+            if (table == "Book")
+                s.execSQL(
+                    "UPDATE BookHighlight SET DeletedAt = ? WHERE BookId = ? AND DeletedAt IS NULL AND EXISTS (SELECT 1 FROM Book WHERE Id = ? AND DeletedAt IS NULL)",
+                    arrayOf<Any?>(at, id, id),
+                )
+            if (table == "BookHighlight")
+                s.execSQL(
+                    "UPDATE Observation SET DeletedAt = ? WHERE DeletedAt IS NULL AND Id = (SELECT ObservationId FROM BookHighlight WHERE Id = ? AND DeletedAt IS NULL)",
+                    arrayOf<Any?>(at, id),
+                )
             s.execSQL("UPDATE `$table` SET DeletedAt = ? WHERE Id = ? AND DeletedAt IS NULL", arrayOf<Any?>(at, id))
             s.setTransactionSuccessful()
         } finally {
@@ -132,6 +168,12 @@ object AkashicBin {
                     "AND substr(o.EntryDate, 1, 10) = substr(b.EntryDate, 1, 10)", arrayOf<Any?>(id),
             ).use { it.moveToFirst() }
         ) return "Une autre entrée existe déjà pour ce jour-là dans le journal. Supprime-la d'abord (elle ira dans la corbeille), puis restaure celle-ci."
+        // A journal photo comes back with its entry when that is in the bin too (or it would stay out of sight).
+        if (table == "JournalPhoto") {
+            val entry = s.query("SELECT e.Id FROM JournalPhoto p, JournalEntry e WHERE p.Id = ? AND e.Id = p.EntryId AND e.DeletedAt IS NOT NULL", arrayOf<Any?>(id))
+                .use { c -> if (c.moveToFirst()) c.getInt(0) else null }
+            if (entry != null) restore(s, "JournalEntry", entry)?.let { return it }
+        }
         s.beginTransaction()
         try {
             // An album: the photos that went with it (same stamp) come back too. A photo: its album too when that is in
@@ -140,6 +182,22 @@ object AkashicBin {
                 s.execSQL("UPDATE Photo SET DeletedAt = NULL WHERE AlbumId = ? AND DeletedAt = (SELECT DeletedAt FROM PhotoAlbum WHERE Id = ?)", arrayOf<Any?>(id, id))
             if (table == "Photo")
                 s.execSQL("UPDATE PhotoAlbum SET DeletedAt = NULL WHERE Id = (SELECT AlbumId FROM Photo WHERE Id = ?) AND DeletedAt IS NOT NULL", arrayOf<Any?>(id))
+            // A book: the highlights that went with it come back. A highlight: its observation (same stamp), and its book
+            // when that is in the bin.
+            if (table == "Book")
+                s.execSQL("UPDATE BookHighlight SET DeletedAt = NULL WHERE BookId = ? AND DeletedAt = (SELECT DeletedAt FROM Book WHERE Id = ?)", arrayOf<Any?>(id, id))
+            if (table == "BookHighlight") {
+                s.execSQL(
+                    "UPDATE Observation SET DeletedAt = NULL WHERE Id = (SELECT ObservationId FROM BookHighlight WHERE Id = ?) AND DeletedAt = (SELECT DeletedAt FROM BookHighlight WHERE Id = ?)",
+                    arrayOf<Any?>(id, id),
+                )
+                s.execSQL(
+                    "UPDATE BookHighlight SET DeletedAt = NULL WHERE BookId = (SELECT BookId FROM BookHighlight WHERE Id = ?) " +
+                        "AND DeletedAt = (SELECT b.DeletedAt FROM Book b, BookHighlight h WHERE h.Id = ? AND b.Id = h.BookId)",
+                    arrayOf<Any?>(id, id),
+                )
+                s.execSQL("UPDATE Book SET DeletedAt = NULL WHERE Id = (SELECT BookId FROM BookHighlight WHERE Id = ?) AND DeletedAt IS NOT NULL", arrayOf<Any?>(id))
+            }
             s.execSQL("UPDATE `$table` SET DeletedAt = NULL WHERE Id = ?", arrayOf<Any?>(id))
             if (table == "ProjectTask")
                 s.execSQL("UPDATE PersonalProject SET DeletedAt = NULL WHERE Id = (SELECT ProjectId FROM ProjectTask WHERE Id = ?)", arrayOf<Any?>(id))
@@ -232,6 +290,19 @@ object AkashicBin {
             ).use { c -> buildList { while (c.moveToNext()) add(c.getInt(0)) } }
             withIt.forEach { purge(s, "Photo", it, files) }
         }
+        // A book: first its highlights in the bin (each with the observation that went with it). A highlight: first the
+        // observation that went to the bin with it (same stamp).
+        if (table == "Book") {
+            val highlights = s.query("SELECT Id FROM BookHighlight WHERE BookId = ? AND DeletedAt IS NOT NULL", arrayOf<Any?>(id))
+                .use { c -> buildList { while (c.moveToNext()) add(c.getInt(0)) } }
+            highlights.forEach { purge(s, "BookHighlight", it, files) }
+        }
+        if (table == "BookHighlight") {
+            val withIt = s.query(
+                "SELECT o.Id FROM BookHighlight h, Observation o WHERE h.Id = ? AND o.Id = h.ObservationId AND o.DeletedAt = h.DeletedAt", arrayOf<Any?>(id),
+            ).use { c -> if (c.moveToFirst()) c.getInt(0) else null }
+            withIt?.let { purge(s, "Observation", it, files) }
+        }
         fun filesOf(q: String) = s.query(q, arrayOf<Any?>(id)).use { c -> while (c.moveToNext()) if (!c.isNull(0)) files += c.getString(0) }
         fun run(q: String) = s.execSQL(q, arrayOf<Any?>(id))
         fun observations(owner: String) {
@@ -269,6 +340,37 @@ object AkashicBin {
                 "RefImage" -> { filesOf("SELECT ImagePath FROM RefImage WHERE Id = ?"); observations("RefImage"); linksTo("RefImage") }
                 "PersonalProject" -> { run("DELETE FROM ProjectTask WHERE ProjectId = ?"); linksTo("PersonalProject") }
                 "Transition" -> { run("DELETE FROM TransitionStep WHERE TransitionId = ?"); linksTo("Transition") }
+                // What pointed at it goes (its project links, its boxes on the canvases with their arrows, a calendar
+                // link); a book highlight that mirrored it stays in the book, without its observation.
+                "Observation" -> {
+                    run("DELETE FROM Reference WHERE ObservationId = ?")
+                    run(
+                        "DELETE FROM CanvasConnector WHERE FromElementId IN (SELECT Id FROM CanvasElement WHERE ObservationId = ?1) " +
+                            "OR ToElementId IN (SELECT Id FROM CanvasElement WHERE ObservationId = ?1)",
+                    )
+                    run("DELETE FROM CanvasElement WHERE ObservationId = ?")
+                    run("DELETE FROM CalendarEventLink WHERE Kind = 'Observation' AND SecondaryId = ?")
+                    run("UPDATE BookHighlight SET ObservationId = NULL WHERE ObservationId = ?")
+                }
+                "JournalPhoto" -> filesOf("SELECT ImagePath FROM JournalPhoto WHERE Id = ?")
+                // Its highlights still here (in the bin ones went first, above); the observations they fed stay in the
+                // Collections fiche, notes of their own by then.
+                "Book" -> {
+                    filesOf("SELECT FilePath FROM Book WHERE Id = ?")
+                    filesOf("SELECT CoverPath FROM Book WHERE Id = ?")
+                    run("DELETE FROM BookHighlight WHERE BookId = ?")
+                }
+                "Ticket" -> filesOf("SELECT FilePath FROM Ticket WHERE Id = ?")
+                // Its review state in the « mots » game (keyed by the word's CreatedAt, the same on every device).
+                "LearnWord" -> run("DELETE FROM LearnCard WHERE Game = 'mots' AND ItemKey = (SELECT CreatedAt FROM LearnWord WHERE Id = ?)")
+                // Its canvas (boxes, with their image files, and arrows) and its Fil links; the observations stay.
+                "ArtisticProject" -> {
+                    filesOf("SELECT ImagePath FROM CanvasElement WHERE ProjectId = ?")
+                    run("DELETE FROM CanvasConnector WHERE ProjectId = ?")
+                    run("DELETE FROM CanvasElement WHERE ProjectId = ?")
+                    run("DELETE FROM Reference WHERE ProjectId = ?")
+                    linksTo("ArtisticProject")
+                }
             }
             run("DELETE FROM `$table` WHERE Id = ?")
             s.setTransactionSuccessful()

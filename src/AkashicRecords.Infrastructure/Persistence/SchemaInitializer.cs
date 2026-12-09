@@ -508,6 +508,38 @@ public sealed class SchemaInitializer
             notices.ExecuteNonQuery();
         }
 
+        // Room v22 (phone): the learning games (LearnRepository). A word goes to the Akashic bin (« Mot »); a card is the
+        // spaced-repetition state of one item in one game, one per Game + ItemKey. Same tables, synced (AkashicCatalog).
+        using (var learn = connection.CreateCommand())
+        {
+            learn.CommandText = """
+                CREATE TABLE IF NOT EXISTS LearnWord (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    Word TEXT NOT NULL,
+                    Definition TEXT NOT NULL,
+                    Example TEXT,
+                    Source TEXT,
+                    CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL,
+                    DeletedAt TEXT
+                );
+                CREATE TABLE IF NOT EXISTS LearnCard (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    Game TEXT NOT NULL,
+                    ItemKey TEXT NOT NULL,
+                    Due TEXT,
+                    IntervalDays REAL NOT NULL,
+                    Ease REAL NOT NULL,
+                    Reps INTEGER NOT NULL,
+                    Lapses INTEGER NOT NULL,
+                    LastSeen TEXT,
+                    UpdatedAt TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS index_LearnCard_Game_ItemKey ON LearnCard (Game, ItemKey);
+                """;
+            learn.ExecuteNonQuery();
+        }
+
         AddColumnIfMissing(connection, "Artwork", "CoverImagePath", "TEXT");
         AddColumnIfMissing(connection, "Artwork", "WatchPriority", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "MusicTrack", "Album", "TEXT NOT NULL DEFAULT ''");

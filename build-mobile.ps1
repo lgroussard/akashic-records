@@ -129,6 +129,29 @@ if (-not $NoDrive) {
     }
 }
 
+# ---- Signing key: the one every installed APK was signed with ----------------------------------------------
+# The phone only accepts an update signed with the same key. A missing ~/.android/debug.keystore makes Gradle
+# create a NEW key silently; a different one gives an APK the phone refuses (or that must be uninstalled first,
+# with its data). So: stop if the key is missing, or if its fingerprint differs from the copy kept on Drive.
+if (-not $SkipApk) {
+    $key = Join-Path $env:USERPROFILE '.android\debug.keystore'
+    $keyBackup = if ($drive) { Join-Path $drive 'cle-signature\debug.keystore' } else { $null }
+    $keyProblem = $null
+    if (-not (Test-Path $key)) {
+        $keyProblem = "Cle de signature introuvable ($key). Remets la copie du Drive (cle-signature\debug.keystore) ou du kit de reprise a cet endroit (GUIDE-REPRISE.md, partie 3.5)."
+    } elseif ($keyBackup -and (Test-Path $keyBackup) -and (Get-FileHash $key -Algorithm SHA256).Hash -ne (Get-FileHash $keyBackup -Algorithm SHA256).Hash) {
+        $keyProblem = "La cle de signature de ce PC ($key) n'est pas celle du Drive ($keyBackup) : l'APK ne s'installerait pas par-dessus l'appli du telephone. Remets la cle du Drive a la place."
+    } elseif (-not $keyBackup -or -not (Test-Path $keyBackup)) {
+        Write-Host "Cle de signature : pas de copie sur le Drive pour comparer (elle y sera copiee apres le build si le Drive est la)." -ForegroundColor Yellow
+    } else {
+        Write-Host "Cle de signature : la meme que celle du Drive." -ForegroundColor DarkGray
+    }
+    if ($keyProblem) {
+        Write-Host $keyProblem -ForegroundColor Red
+        if (-not $DryRun) { exit 1 }
+    }
+}
+
 # ---- Dry run: the plan, nothing done --------------------------------------------
 if ($DryRun) {
     Write-Host "== Essai (-DryRun) : rien n'est construit ni copie ==" -ForegroundColor Cyan

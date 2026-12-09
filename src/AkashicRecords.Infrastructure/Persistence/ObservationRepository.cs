@@ -53,7 +53,7 @@ public sealed class ObservationRepository
                    WHEN 'MusicTrack' THEN CASE WHEN m.Artist <> '' THEN m.Title || ' — ' || m.Artist ELSE m.Title END
                END,
                o.Subject, o.Content, o.CreatedAt
-        FROM Observation o
+        FROM (SELECT * FROM Observation WHERE DeletedAt IS NULL) o
         LEFT JOIN Artwork a ON o.OwnerKind = 'Artwork' AND a.Id = o.OwnerId AND a.DeletedAt IS NULL
         LEFT JOIN JournalEntry j ON o.OwnerKind = 'JournalEntry' AND j.Id = o.OwnerId AND j.DeletedAt IS NULL
         LEFT JOIN Poem p ON o.OwnerKind = 'Poem' AND p.Id = o.OwnerId AND p.DeletedAt IS NULL
@@ -145,7 +145,7 @@ public sealed class ObservationRepository
             SELECT o.OwnerId, COUNT(*)
             FROM Observation o
             JOIN Artwork a ON a.Id = o.OwnerId
-            WHERE o.OwnerKind = 'Artwork' AND a.Category = $category
+            WHERE o.OwnerKind = 'Artwork' AND a.Category = $category AND o.DeletedAt IS NULL
             GROUP BY o.OwnerId;
             """;
         command.Parameters.AddWithValue("$category", (int)category);
@@ -165,7 +165,7 @@ public sealed class ObservationRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT {Columns} FROM Observation WHERE OwnerKind = $kind AND OwnerId = $ownerId ORDER BY CreatedAt;";
+        command.CommandText = $"SELECT {Columns} FROM Observation WHERE OwnerKind = $kind AND OwnerId = $ownerId AND DeletedAt IS NULL ORDER BY CreatedAt;";
         command.Parameters.AddWithValue("$kind", ownerKind);
         command.Parameters.AddWithValue("$ownerId", ownerId);
 
@@ -182,28 +182,17 @@ public sealed class ObservationRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT {Columns} FROM Observation WHERE Id = $id;";
+        command.CommandText = $"SELECT {Columns} FROM Observation WHERE Id = $id AND DeletedAt IS NULL;";
         command.Parameters.AddWithValue("$id", id);
 
         using var reader = command.ExecuteReader();
         return reader.Read() ? ReadObservation(reader) : null;
     }
 
-    // Its project links (Reference rows) and its boxes on canvases (CanvasElement, with their arrows) go
-    // with it: those tables reference Observation ON DELETE CASCADE and foreign keys are enforced. The
-    // Reference delete is spelled out so the Fil never depends on that.
-    public void Delete(int id)
-    {
-        using var connection = _connectionFactory.CreateOpenConnection();
-        using var command = connection.CreateCommand();
-        command.CommandText =
-            """
-            DELETE FROM Reference WHERE ObservationId = $id;
-            DELETE FROM Observation WHERE Id = $id;
-            """;
-        command.Parameters.AddWithValue("$id", id);
-        command.ExecuteNonQuery();
-    }
+    // To the « Corbeille Akashic » for 30 days: every read above leaves it out, its project links and canvas boxes stay
+    // (a box shows « observation supprimée » meanwhile) and come back with it. AkashicBin.Purge removes it for good with
+    // what points at it, and unlinks a book highlight that mirrored it.
+    public void Delete(int id) => new AkashicBin(_connectionFactory).Put("Observation", id);
 
     // Called when an item is deleted, so its observations (and their project links) go with it. The owner
     // is not a foreign key (it can be any table), so nothing cascades from the owner's own delete.
