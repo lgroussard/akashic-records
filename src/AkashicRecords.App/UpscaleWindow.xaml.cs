@@ -204,6 +204,7 @@ public partial class UpscaleWindow : Window
             Title = "Dossier de ComfyUI portable (celui qui contient python_embeded et ComfyUI)",
             InitialDirectory = ComputeService.Instance.ComfyUiDir ?? "",
         };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog(this) == true) ComputeService.Instance.SetComfyUiDir(dialog.FolderName);
     }
 
@@ -408,6 +409,7 @@ public partial class UpscaleWindow : Window
     {
         if (Selected() is not { Status: "done" } j) return;
         var dialog = new Microsoft.Win32.SaveFileDialog { FileName = j.ResultName, Filter = "Image PNG|*.png", DefaultExt = ".png" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog(this) != true) return;
         try
         {
@@ -444,6 +446,7 @@ public partial class UpscaleWindow : Window
     private void DropZone_OnClick(object sender, MouseButtonEventArgs e)
     {
         var dialog = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Filter = "Images|*.jpg;*.jpeg;*.png;*.webp" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog(this) == true) Pick(dialog.FileNames);
     }
 

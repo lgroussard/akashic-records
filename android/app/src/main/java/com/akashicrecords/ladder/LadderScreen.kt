@@ -137,7 +137,14 @@ fun LadderSection(onExit: () -> Unit) {
             // One short row (back, then the two tabs): the fight's picture keeps the height.
             Row(Modifier.fillMaxWidth().padding(horizontal = s.base.grid), verticalAlignment = Alignment.CenterVertically) {
                 TextAction("‹ Jeux", onClick = onExit, color = s.inkMuted)
-                Spacer(Modifier.weight(1f))
+                // What the PC is preparing, one line in the bar (never over the picture); a failure offers « Réessayer ».
+                val work by LadderJobs.status.collectAsState()
+                val workLine = if (tab == "game") work.error ?: work.text else ""
+                Text(
+                    workLine, style = small(s, if (work.error != null) s.accentInk else s.inkMuted, 12.sp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                )
+                if (tab == "game" && work.error != null) TextAction("Réessayer", onClick = { LadderJobs.retry(context) }, size = 13.sp)
                 for ((label, key) in listOf("Partie" to "game", "Galerie" to "gallery"))
                     TextAction(label, onClick = { tab = key }, color = if (tab == key) s.ink else s.inkMuted)
             }
@@ -382,7 +389,11 @@ internal fun RoguePreparation(data: RogueData, run: RogueRun, onSetup: () -> Uni
         }
         val workLine = work.error ?: work.text
         if (workLine.isNotEmpty()) Text(workLine, style = muted, modifier = Modifier.padding(top = 14.dp))
-        Row(Modifier.padding(top = 22.dp)) { TextAction("Nouvelle partie", onClick = onSetup) }
+        val context = LocalContext.current
+        Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(s.base.grid)) {
+            if (work.error != null) TextAction("Réessayer", onClick = { LadderJobs.retry(context) })
+            TextAction("Nouvelle partie", onClick = onSetup)
+        }
     }
 }
 

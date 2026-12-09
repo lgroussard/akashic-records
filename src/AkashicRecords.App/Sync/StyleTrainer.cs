@@ -18,7 +18,9 @@ namespace AkashicRecords.App.Sync;
 ///  - the trainer (ai-toolkit, the folder next to ComfyUI's) runs with the recipe tested by hand (Qwen Image 2.1
 ///    Turbo int8 + turbo training adapter, rank 32, 512 px, masks), memory watched;
 ///  - the result is stored as a style (encrypted, synced), then the work folder — the pictures in clear, the caches,
-///    the checkpoints — is deleted. A folder left by a run that was cut is deleted at the next run.
+///    the checkpoints — is deleted. A folder left by a run that was cut is deleted at the next start; one whose
+///    training finished while the profile was closed is cut down to its result at the next start (any mode) and
+///    imported at the next opening of the profile.
 /// </summary>
 public sealed class StyleTrainer
 {
@@ -175,7 +177,8 @@ public sealed class StyleTrainer
 
     public sealed record Progress(int Step, int Total, string Remaining, string Phase);
 
-    // What a work folder says about itself (job.txt): the style's name and trigger, for an import after a restart.
+    // What a work folder says about itself (job.txt): the style's name and trigger, for an import after a restart;
+    // in a profile it is in the SlotFile format (readable only with that profile's key), so the folder names nothing.
     private const string JobFile = "job.txt";
     private static string ResultOf(string work) => Path.Combine(work, "out", "s", "s.safetensors");
 
@@ -195,7 +198,6 @@ public sealed class StyleTrainer
             Finished?.Invoke(style.Name, null);
             return style;
         }
-        catch (AppClosing) { throw; }
         catch (Exception ex)
         {
             Finished?.Invoke(null, ex.Message);
@@ -236,7 +238,6 @@ public sealed class StyleTrainer
             read = ReadNew(Path.Combine(work, "log.txt"), read, pending, Line);
         }
         var finished = File.Exists(ResultOf(work)) && File.Exists(Path.Combine(work, JobFile));
-        var name = finished ? File.ReadAllText(Path.Combine(work, JobFile)).Split('\n')[0].Trim() : null;
         Sweep(toolkit); // imports it (and says so) when it finished
         if (!finished) Finished?.Invoke(null, "L'entraînement s'est arrêté avant la fin.");
     }
@@ -252,7 +253,6 @@ public sealed class StyleTrainer
 
         Sweep(toolkit);
         var work = Path.Combine(toolkit, ".local", WorkPrefix + Guid.NewGuid().ToString("N")[..12]);
-        var keepFolder = false;
         try
         {
             progress.Report(new Progress(0, 0, "", "Préparation des images"));
@@ -265,22 +265,21 @@ public sealed class StyleTrainer
                 await File.WriteAllTextAsync(Path.Combine(set, stem + ".txt"), $"{trigger}, {kept[i].Caption}".TrimEnd(' ', ','), cancel);
                 await File.WriteAllBytesAsync(Path.Combine(set, "masks", stem + ".png"), TrainingMask(kept[i]), cancel);
             }
-            await File.WriteAllTextAsync(Path.Combine(work, JobFile), name + "\n" + trigger, cancel);
+            WriteJob(work, name + "\n" + trigger);
             var steps = Math.Clamp((int)Math.Round(kept.Count * 80 / 50.0) * 50, 800, 1500);
             var config = Path.Combine(work, "s.yaml");
             await File.WriteAllTextAsync(config, Config(toolkit, work, set, trigger, steps), cancel);
 
             progress.Report(new Progress(0, steps, "", "Libération de la carte graphique"));
             await ComfyUi.Instance.StopForTrainingAsync();
-            try { await RunAsync(toolkit, work, config, steps, progress, cancel); }
-            catch (AppClosing) { keepFolder = true; throw; }
+            await RunAsync(toolkit, work, config, steps, progress, cancel);
 
             progress.Report(new Progress(steps, steps, "", "Chiffrement du style"));
             return await Task.Run(() => Store(name, trigger, ResultOf(work)), CancellationToken.None);
         }
         finally
         {
-            if (!keepFolder) DeleteFolder(work);
+            DeleteFolder(work);
         }
     }
 
@@ -301,12 +300,6 @@ public sealed class StyleTrainer
         SyncService.Instance.NotifyLocalChange();
         return style;
     }
-
-    private sealed class AppClosing : Exception;
-    private volatile bool _closing;
-
-    /// <summary>Akashic closes during a training: the trainer goes on alone, its result is imported next time.</summary>
-    public void Detach() => _closing = true;
 
     /// <summary>Stops the training in progress (its work folder is then deleted).</summary>
     public void Stop()
@@ -496,7 +489,6 @@ public sealed class StyleTrainer
             else progress.Report(new Progress(0, steps, "", phase));
         }
 
-        _closing = false;
         using var shell = Process.Start(psi) ?? throw new InvalidOperationException("L'outil d'entraînement n'a pas pu démarrer.");
         await File.WriteAllTextAsync(Path.Combine(work, "pid.txt"), shell.Id.ToString(), CancellationToken.None);
         string? stoppedFor = null;
@@ -507,7 +499,6 @@ public sealed class StyleTrainer
         while (!shell.HasExited)
         {
             await Task.Delay(1000);
-            if (_closing) throw new AppClosing();
             read = ReadNew(log, read, pending, Line);
             low = AvailableMegabytes() < 150 ? low + 1 : 0;
             if (low >= 20) { stoppedFor = "Arrêté : la mémoire de l'ordinateur était pleine (ferme d'autres programmes, puis réessaie)."; Kill(work); }
@@ -558,23 +549,68 @@ public sealed class StyleTrainer
         return GlobalMemoryStatusEx(ref s) ? (long)(s.AvailPhys / (1024 * 1024)) : long.MaxValue;
     }
 
-    // Work folders left behind: one still training is left alone; one finished while Akashic was closed is imported
-    // (in the profile only); any other is deleted.
+    // Work folders left behind: one still training is left alone. Once its trainer has stopped, a folder with a
+    // result keeps only that result and job.txt (the pictures, captions, masks, caches, checkpoints and log are wiped,
+    // in normal mode too); in the profile whose key reads its job.txt, the result is imported and the folder deleted.
+    // A folder with no result is deleted. A result another profile made stays (trimmed) until that profile opens.
     private void Sweep(string toolkit)
     {
         foreach (var d in WorkFolders(toolkit).ToList())
         {
             if (TrainerOf(d) is not null) continue;
-            var job = Path.Combine(d, JobFile);
-            if (AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot && File.Exists(ResultOf(d)) && File.Exists(job))
-            {
-                var parts = File.ReadAllText(job).Split('\n');
-                if (parts.Length < 2) { DeleteFolder(d); continue; }
-                try { var style = Store(parts[0].Trim(), parts[1].Trim(), ResultOf(d)); Finished?.Invoke(style.Name, null); }
-                catch (Exception ex) when (ex is IOException or InvalidOperationException) { continue; }
-            }
+            if (!File.Exists(ResultOf(d))) { DeleteFolder(d); continue; }
+            Trim(d);
+            if (!AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot) continue;
+            var job = ReadJob(d);
+            if (job is null) continue; // not this profile's
+            var parts = job.Split('\n');
+            if (parts.Length < 2) { DeleteFolder(d); continue; }
+            try { var style = Store(parts[0].Trim(), parts[1].Trim(), ResultOf(d)); Finished?.Invoke(style.Name, null); }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException) { continue; }
             DeleteFolder(d);
         }
+    }
+
+    // job.txt: in a profile, in the SlotFile format under the profile's file key; outside one, plain.
+    private static void WriteJob(string work, string text)
+    {
+        var path = Path.Combine(work, JobFile);
+        if (AkashicRecords.Infrastructure.Configuration.AppPaths.Slot is { } slot)
+            AkashicRecords.Infrastructure.Storage.SlotFile.WriteAllBytes(path, Encoding.UTF8.GetBytes(text), slot.FileKey);
+        else File.WriteAllText(path, text);
+    }
+
+    // job.txt as this profile reads it; null when absent or written under another profile's key.
+    private static string? ReadJob(string work)
+    {
+        var path = Path.Combine(work, JobFile);
+        try
+        {
+            if (!File.Exists(path)) return null;
+            if (!AkashicRecords.Infrastructure.Storage.SlotFile.HasHeader(path)) return File.ReadAllText(path); // older plain file
+            if (AkashicRecords.Infrastructure.Configuration.AppPaths.Slot is not { } slot) return null;
+            return Encoding.UTF8.GetString(AkashicRecords.Infrastructure.Storage.SlotFile.ReadAllBytes(path, slot.FileKey));
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>Wipes everything in a work folder but its result (out\s\s.safetensors) and job.txt.</summary>
+    internal static void Trim(string work)
+    {
+        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { Path.GetFullPath(ResultOf(work)), Path.GetFullPath(Path.Combine(work, JobFile)) };
+        foreach (var f in Directory.EnumerateFiles(work, "*", SearchOption.AllDirectories).ToList())
+            if (!keep.Contains(Path.GetFullPath(f))) AkashicRecords.Infrastructure.Storage.Wipe.File(f);
+        foreach (var sub in Directory.EnumerateDirectories(work, "*", SearchOption.AllDirectories).OrderByDescending(s => s.Length).ToList())
+            if (!Directory.EnumerateFileSystemEntries(sub).Any())
+                try { Directory.Delete(sub); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    // Normal mode: a training still running when the profile closed is trimmed as soon as its trainer stops.
+    private static async Task TrimWhenDoneAsync(string work)
+    {
+        while (TrainerOf(work) is not null) await Task.Delay(5000);
+        if (Directory.Exists(work)) { if (File.Exists(ResultOf(work))) Trim(work); else DeleteFolder(work); }
     }
 
     private static void DeleteFolder(string dir)
@@ -585,14 +621,16 @@ public sealed class StyleTrainer
         }
     }
 
-    /// <summary>At start: deletes what a cut run left (no training can be running yet).</summary>
+    /// <summary>At start: deletes what a cut run left (a training started before may still be running: watched).</summary>
     public static void SweepLeftovers()
     {
         try
         {
-            if (!AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot || ToolkitDir is not { } t) return;
+            if (ToolkitDir is not { } t) return;
             Instance.Sweep(t);
-            if (RunningJob(t) is { } running) _ = Instance.WatchAsync(t, running);
+            if (RunningJob(t) is not { } running) return;
+            if (AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot) _ = Instance.WatchAsync(t, running);
+            else _ = Task.Run(() => TrimWhenDoneAsync(running));
         }
         catch (Exception) { }
     }

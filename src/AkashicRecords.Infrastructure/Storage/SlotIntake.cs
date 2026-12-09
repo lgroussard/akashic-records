@@ -441,6 +441,11 @@ public sealed class SlotIntake
             foreach (var file in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (referenced.Contains(prefix + Path.GetFileName(file).ToLowerInvariant())) continue;
+                // The PC's poster of a video (cache\posters) is keyed by the file's path, length and date: found
+                // before the file goes, then wiped with it (both spellings of the path the app may have used).
+                if (MediaKinds.IsVideo(Path.GetFileName(file)))
+                    foreach (var asUsed in new[] { file, file.Equals(full, StringComparison.OrdinalIgnoreCase) ? Path.Combine(_normalRoot, path) : file }.Distinct(StringComparer.OrdinalIgnoreCase))
+                        if (VideoFrames.PosterCacheFile(_normalRoot, asUsed) is { } poster) Wipe.File(poster);
                 try { if (File.Exists(file)) File.Delete(file); }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }

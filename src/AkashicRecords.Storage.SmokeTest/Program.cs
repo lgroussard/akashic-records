@@ -1164,6 +1164,25 @@ Check(!File.Exists(Path.Combine(normalRoot, @"media\photos\j.jpg")), "intake: th
 Check(SlotIntake.RetryPendingAsync(hubDown).GetAwaiter().GetResult() == 3 && SlotIntake.RetryPendingAsync(hubUp).GetAwaiter().GetResult() == 0
       && sentToHub.Contains(new("JournalEntry", "sj1", null)) && sentToHub.Contains(new("JournalPhoto", "sjp1", null)) && sentToHub.Contains(new(null, null, H(journalPic))),
     "intake: the kept request is sent at the next try, then forgotten");
+{
+    // A moved video takes the PC's poster of it (cache\posters, keyed by path, length and date) with it.
+    var videoFull = Path.Combine(normalRoot, @"media\archive\v.mp4");
+    File.WriteAllBytes(videoFull, RandomNumberGenerator.GetBytes(4096));
+    var poster = VideoFrames.PosterCacheFile(normalRoot, videoFull)!;
+    Directory.CreateDirectory(Path.GetDirectoryName(poster)!);
+    File.WriteAllBytes(poster, [1, 2, 3]);
+    long videoId;
+    using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = normalDb, Pooling = false }.ToString()))
+    {
+        n.Open();
+        using var ins = n.CreateCommand();
+        ins.CommandText = @"INSERT INTO Photo (ImagePath, Title, ImportedAt) VALUES ('media\archive\v.mp4', 'Vidéo', '2026-07-17T00:00:00'); SELECT last_insert_rowid();";
+        videoId = (long)ins.ExecuteScalar()!;
+    }
+    var videoMove = intake.MovePhotosAsync([(int)videoId], hubUp).GetAwaiter().GetResult();
+    Check(videoMove.Moved == 1 && !File.Exists(videoFull) && !File.Exists(poster) && poster.StartsWith(Path.Combine(normalRoot, "cache", "posters")),
+        "intake: a moved video's poster cache file is deleted with it");
+}
 SqliteConnection.ClearAllPools();
 var normalFilesAfter = Directory.EnumerateFiles(normalRoot, "*", SearchOption.AllDirectories).ToList();
 Check(normalFilesAfter.All(normalFilesBefore.Contains), "intake: nothing new written under the default root (only deletions)");
@@ -1593,6 +1612,26 @@ try
         File.WriteAllText(vectorPath, styleVector.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"    style vectors written to {vectorPath}");
     }
+
+    // « Détruire »: what the slot's records point to in the box (the style copy, a request's job and result, a game
+    // job) is found with the slot's keys and removed; another box object stays.
+    var waitJob = ComputeBox.NewJobName();
+    var ladderJob = ComputeBox.NewJobName();
+    var otherJob = ComputeBox.NewJobName();
+    foreach (var n in new[] { waitJob, ComputeBox.ResultName(waitJob), ladderJob, otherJob }) await phoneBox.PutAsync(n, [1, 2, 3], ComputeBox.JobLabel);
+    var waitId = SealedJobs.NewId();
+    var waitRecord = keys3.Keyed("job\n" + waitId);
+    await phoneSlot.PutAsync(waitRecord, Encoding.UTF8.GetBytes(keys3.Seal(Encoding.UTF8.GetBytes($"{{\"id\":\"{waitId}\",\"box_name\":\"{waitJob}\"}}"), "job\n" + waitRecord)), "wait/" + waitId);
+    var ladderId = SealedJobs.NewId();
+    var ladderRecord = keys3.Keyed("ladder\n" + ladderId);
+    await phoneSlot.PutAsync(ladderRecord, Encoding.UTF8.GetBytes(keys3.Seal(Encoding.UTF8.GetBytes($"{{\"id\":\"{ladderId}\",\"box_name\":\"{ladderJob}\"}}"), "ladder\n" + ladderRecord)), "ladder/" + ladderId);
+    var leftovers = await ComputeBox.LeftoversAsync(pcSlot);
+    Check(leftovers.Contains(boxName) && leftovers.Contains(waitJob) && leftovers.Contains(ComputeBox.ResultName(waitJob)) && leftovers.Contains(ladderJob)
+          && !leftovers.Contains(otherJob), "destroy: the slot's box objects are found through its records (style copy, request, game job, results)");
+    await ComputeBox.RemoveLeftoversAsync(pcSlot, pcBox);
+    Check(await pcBox.HeadAsync(boxName) is null && await pcBox.HeadAsync(waitJob) is null && await pcBox.HeadAsync(ComputeBox.ResultName(waitJob)) is null
+          && await pcBox.HeadAsync(ladderJob) is null && await pcBox.HeadAsync(otherJob) is not null,
+        "destroy: those box objects are removed, another device's stays");
 }
 finally
 {

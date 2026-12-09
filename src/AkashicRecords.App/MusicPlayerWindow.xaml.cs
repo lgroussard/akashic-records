@@ -1487,6 +1487,7 @@ public partial class MusicPlayerWindow : Window
     private void PickCover(MusicTrack track)
     {
         var dialog = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.gif" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
 
         try

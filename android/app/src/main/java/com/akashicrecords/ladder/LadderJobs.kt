@@ -36,8 +36,8 @@ import java.security.SecureRandom
  * each piece is a "blind" job of the compute box ([ComputeBox]), as the slot's AI edits are. The same plan as the PC's
  * LadderWorker, one piece at a time: the run's 15 stages ("ask", [LadderPrompts.runStagesQuestion], one retry), a
  * missing ally tier ("ask", [RoguePlan.tiersWanted]), then what [RoguePlan.next] says: an enemy picture ("generate",
- * [LadderPrompts.ENEMY_SIDE]), a stage picture (stage 1 "generate", then an "edit" of the previous one with
- * [LadderPrompts.runEditPrompt], or "generate" when the previous is gone), weak points ("see" with the stored picture,
+ * [LadderPrompts.ENEMY_SIDE]), a stage picture ("generate" from its own sentence, every stage; a record with "from" left by
+ * an older version is still sent as an "edit"), weak points ("see" with the stored picture,
  * [LadderPrompts.weakSpotQuestion] → parseBoxes → cleanZones; the hint first, the AI's own pick while fewer than 2),
  * an ally's icon ("generate", kept at 192 px). An older game (its state not a run) gets nothing more.
  *
@@ -121,6 +121,13 @@ object LadderJobs {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** « Réessayer » after a failure: the pause after an error is lifted and a pass runs now. */
+    fun retry(context: Context) {
+        pauseUntil = 0L
+        say("Nouvel essai…")
+        kick(context, queue = true)
+    }
+
     /** A [pass] in the background (the game screen asks every few seconds; it reads the rows on its own clock). */
     fun kick(context: Context, queue: Boolean) {
         val app = context.applicationContext
@@ -180,7 +187,11 @@ object LadderJobs {
             }
         }
         if (waiting != null) {
-            say(describe(waiting) + " : en préparation sur le PC…")
+            // The PC renews its offer every 10 minutes while it runs: an older one means it is off (or Akashic closed).
+            val offer = ComputeBox.readOffer(box)
+            val away = if (offer == null) AWAY_UNKNOWN else awayMinutes(offer.at, System.currentTimeMillis())
+            if (away == null) say(describe(waiting) + " : en préparation sur le PC…")
+            else say(describe(waiting) + " : en attente du PC" + (if (away == AWAY_UNKNOWN) " (pas annoncé)." else ", éteint depuis ${awayText(away)}."))
             return
         }
         if (!queue || System.currentTimeMillis() < pauseUntil) return
@@ -193,10 +204,30 @@ object LadderJobs {
         send(context, client, box, next)
     }
 
-    // A job left a day ago without an answer (lost with the box, or locked for a PC that is gone): withdrawn, asked anew.
+    // A job left 6 hours ago without an answer (lost with the box, or locked for a PC key that is gone): withdrawn,
+    // asked anew (locked for the key the PC announces then). Was a day: a run waited that long for nothing.
     private fun stale(record: JSONObject): Boolean = runCatching {
-        java.time.LocalDateTime.parse(record.optString("added_at").take(19)).isBefore(java.time.LocalDateTime.now().minusDays(1))
+        java.time.LocalDateTime.parse(record.optString("added_at").take(19)).isBefore(java.time.LocalDateTime.now().minusHours(STALE_HOURS))
     }.getOrDefault(false)
+
+    private const val STALE_HOURS = 6L
+    private const val AWAY_AFTER_MINUTES = 15L
+    internal const val AWAY_UNKNOWN = -1L
+
+    /** Minutes since the PC's offer was written ([at], UTC "yyyy-MM-ddTHH:mm:ssZ") when that is over 15 (the PC renews
+     *  it every 10 while it runs), else null; [AWAY_UNKNOWN] when [at] cannot be read. */
+    internal fun awayMinutes(at: String, nowMs: Long): Long? {
+        val then = runCatching { java.time.Instant.parse(at).toEpochMilli() }.getOrNull() ?: return AWAY_UNKNOWN
+        val minutes = (nowMs - then) / 60_000
+        return if (minutes > AWAY_AFTER_MINUTES) minutes else null
+    }
+
+    /** « 20 min », « 3 h », « 2 j ». */
+    internal fun awayText(minutes: Long): String = when {
+        minutes < 60 -> "$minutes min"
+        minutes < 48 * 60 -> "${minutes / 60} h"
+        else -> "${minutes / (24 * 60)} j"
+    }
 
     /** True when the piece [record] asks for is already there (made here, by the PC, or by another device), or belongs
      *  to a run that is over. */

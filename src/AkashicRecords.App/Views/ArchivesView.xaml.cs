@@ -802,6 +802,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             Multiselect = true,
             Filter = MediaKinds.PicturesAndVideosFilter
         };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
         await ImportFilesAsync(dialog.FileNames);
     }

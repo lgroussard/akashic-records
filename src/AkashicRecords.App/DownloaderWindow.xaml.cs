@@ -416,6 +416,7 @@ public partial class DownloaderWindow : Window
     private void BrowseToolButton_OnClick(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "yt-dlp|yt-dlp.exe|Exécutables|*.exe|Tous|*.*" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() == true) ToolPathInput.Text = dialog.FileName;
     }
 

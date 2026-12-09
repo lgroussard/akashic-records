@@ -407,6 +407,7 @@ public sealed partial class DocumentsView : UserControl
         var save = Pill("Enregistrer une copie…", "SecondaryPillButtonStyle", async () =>
         {
             var dialog = new SaveFileDialog { FileName = Safe(d.Title) + d.Ext, Filter = "Document|*" + d.Ext };
+            ProfileDialogs.Quiet(dialog);
             if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
             if (await store.ReadAsync(d) is { } bytes) await File.WriteAllBytesAsync(dialog.FileName, bytes);
             else _status.Text = "Ce document n'est ni ici ni joignable sur le serveur.";
@@ -508,6 +509,7 @@ public sealed partial class DocumentsView : UserControl
     {
         if (PapersSession.Store is null) return;
         var pick = new OpenFileDialog { Filter = "PDF ou image|*.pdf;*.jpg;*.jpeg;*.png;*.webp;*.heic;*.bmp;*.tif;*.tiff|Tous|*.*", Title = "Ajouter des documents", Multiselect = true };
+        ProfileDialogs.Quiet(pick);
         if (pick.ShowDialog(Window.GetWindow(this)) != true) return;
         await AddFilesAsync(pick.FileNames);
     }

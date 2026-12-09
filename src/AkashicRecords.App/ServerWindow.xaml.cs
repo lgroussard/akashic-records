@@ -545,6 +545,7 @@ public partial class ServerWindow : Window
         name = name[(name.LastIndexOf('/') + 1)..];
         if (BlobLike(name)) name = "fichier";
         var dialog = new Microsoft.Win32.SaveFileDialog { FileName = name, Filter = "Tous les fichiers|*.*" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog(this) != true) return;
         try
         {

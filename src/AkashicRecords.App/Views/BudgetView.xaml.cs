@@ -469,6 +469,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     private void ImportButton_OnClick(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "Exports bancaires|*.csv;*.txt;*.ofx;*.pdf|Tous les fichiers|*.*" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
 
         var parse = new StatementImporter().ParseFile(dialog.FileName);

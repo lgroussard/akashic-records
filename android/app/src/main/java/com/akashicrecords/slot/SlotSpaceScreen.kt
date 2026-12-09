@@ -223,7 +223,7 @@ private fun DestroyDialog(onDismiss: () -> Unit, onBusy: (Boolean) -> Unit) {
             runCatching { kotlinx.coroutines.withTimeout(3_000) { com.akashicrecords.journaux.PendingEdits.flushAll() } }
             SlotSync.halt()
             val failure = withContext(Dispatchers.IO) {
-                try { SlotSpace.destroy(context, client); null } catch (e: HubException) { e }
+                try { SlotSpace.destroy(context, client, client?.let { ComputeBox.client(context) }); null } catch (e: HubException) { e }
             }
             if (failure != null) {
                 // Nothing was touched: the slot goes on as before, its passes too.
