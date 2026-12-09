@@ -198,8 +198,8 @@ public sealed class LadderWorker
         return missing.Count == 0 ? prompt : prompt.TrimEnd().TrimEnd('.') + ". " + string.Join(", ", missing) + ".";
     }
 
-    // A stage picture: stage 1 from its sentence, each next one an edit of the one before (from its sentence again when
-    // that one is gone, e.g. deleted from the gallery). Its weak points are found at once, from the picture in memory.
+    // A stage picture: generated from its own sentence, every stage (an edit of the one before kept the same pose).
+    // Its weak points are found at once, from the picture in memory.
     private async Task<bool> PictureAsync(LadderRepository repo, LadderGame game, RogueRun run, int stage, List<LadderStage> stages, List<LadderShot> shots)
     {
         Say($"Image de l'étage {stage} en préparation…");
