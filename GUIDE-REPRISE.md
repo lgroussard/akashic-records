@@ -22,6 +22,8 @@ Ces points-là, aucune réparation ne les rattrape après coup. Coche-les tant q
 | ☐ | **Écrire la phrase des Documents sur papier**, rangée chez toi (ou dans un gestionnaire de mots de passe). | Les papiers scellés (Archives › Documents) ne s'ouvrent qu'avec elle. Phrase oubliée = documents perdus pour toujours, sur tous les appareils. Le doigt ou Windows Hello ne font que la retenir *sur un appareil donné*. |
 | ☐ | **Avoir une 3ᵉ copie de la clé de signature du téléphone** (`debug.keystore`). Elle est sur ce PC (`C:\Users\<toi>\.android\debug.keystore`) et sur Drive (`Mon Drive\Akashic\cle-signature\`). Ajoute une copie sur le disque STOCKAGE ou une clé USB. | Sans elle, une nouvelle version de l'appli ne peut pas s'installer par-dessus l'ancienne : il faut désinstaller, ce qui efface les données du téléphone qui ne sont pas encore sur le serveur. |
 | ☐ | **Noter tes identifiants** de : GitHub (`lgroussard`), Tailscale, Infomaniak (et le mot de passe d'appareil « Akashic hub »), Google Drive, la box internet, le mini-PC (utilisateur `lgroussard` + son mot de passe). | Voir §2. Ce sont les clés de toute la chaîne. |
+| ☐ | **Garder les codes de secours de la double authentification** (GitHub, Google, Tailscale, Infomaniak…), sur le même papier que la phrase. | Si le téléphone perdu était ton second facteur, sans ces codes tu ne rentres plus dans les comptes dont la reprise a besoin. |
+| ☐ | **Relancer `build-restore-kit.cmd` après un gros changement** (nouvelle appli PC ou téléphone). Fait le 9 décembre 2026. | Le disque de sauvegarde garde le dernier kit envoyé (§6, « Le kit de reprise ») : c'est lui qui servira. |
 | ☐ | **Noter la clé TMDB** (dans `config\config.json` du PC, champ `TmdbApiKey`), ou savoir la recréer sur themoviedb.org. | Les réglages du PC ne passent pas par le serveur (§3.3). |
 | ☐ | **Pousser le travail non envoyé sur GitHub** (§7, risque 5). | Du code qui n'existe que sur ce PC disparaît avec lui. |
 | ✔ | **Installer la sauvegarde corrigée sur le serveur** (§7, risque 1). Fait : la copie du 2 décembre 2026 contient `cache/` et `reglages/`. | Avant lui, la copie de nuit oubliait les Documents scellés. |
@@ -260,8 +262,9 @@ Pour chacun : à quoi il sert, où il est, ce qui le menace, et comment réparer
 ### 4.2 Le disque de sauvegarde STOCKAGE
 - **Quoi** : disque USB Toshiba ~930 Go (NTFS), monté sur `/mnt/akashic-sauvegarde`. Chaque nuit : copie des bases
   (7 jours gardés), de tous les fichiers du catalogue, des coffres chiffrés (`cache/`), des réglages du serveur
-  (`reglages/`, sans le mot de passe de la boite mail) et de `~/fichiers`. Résumé lisible depuis n'importe quel
-  ordinateur : `akashic-sauvegarde/DERNIERE-SAUVEGARDE.txt`.
+  (`reglages/`, sans le mot de passe de la boite mail), de `~/fichiers` et du **kit de reprise** (`kit/` : le hub
+  prêt à installer, et ce que le PC a envoyé : appli Windows, APK, clé de signature, code ; §6). Résumé lisible depuis
+  n'importe quel ordinateur : `akashic-sauvegarde/DERNIERE-SAUVEGARDE.txt`.
 - **Menaces** : débranché (la sauvegarde ne se fait pas ; après 2 jours sans copie, le PC et le téléphone préviennent : §7, risque 15), usé (un endroit
   illisible trouvé le 2 décembre 2026 : §7, risque 16), branché sur Windows puis arraché (devient en
   lecture seule pour Linux : le rebrancher sur Windows, l'éjecter proprement), plein, **même lieu que le serveur**
@@ -387,8 +390,14 @@ Aujourd'hui c'est la seule autre copie. Le dépôt ne documentait pas encore cet
 déduites des fichiers de sauvegarde. **Répétées le 2 décembre 2026** sur une copie (voir « La répétition » plus bas) :
 elles marchent, avec les précisions ajoutées ci-dessous.
 
+**Si tu as tout perdu (serveur, PC, téléphone)** : le disque suffit. Ouvre `akashic-sauvegarde/kit/LISEZ-MOI.txt`
+(lisible depuis n'importe quel ordinateur) : il donne les commandes dans l'ordre, sans PC, sans GitHub, sans rien
+construire. Voir « Le kit de reprise » plus bas.
+
 1. Nouvelle machine sous **Ubuntu Server 24.04**, connectée au réseau, SSH activé.
-2. Sur le PC : `.\build-hub.ps1`, copier `linux-x64` sur la machine, `sudo bash install.sh`.
+2. Le hub à installer : **sur le disque**, `akashic-sauvegarde/kit/hub-linux-x64` (la version qui tournait, celle qui
+   va avec les données) : le copier sur la machine (`cp -r`), puis `sudo bash install.sh` dedans. (Sinon, sur un PC :
+   `.\build-hub.ps1`, copier `linux-x64` sur la machine, `sudo bash install.sh`.)
 3. à 9. **Avec le script** (dans le même dossier `linux-x64`), STOCKAGE branché sur la machine :
    ```
    sudo bash restore.sh STOCKAGE --dry-run     # d'abord : ce qu'il ferait, sans rien changer
@@ -460,6 +469,31 @@ eux, ne sont pas chiffrés : ce sont tes journaux, photos, musique… en clair. 
 Si le PC est encore vivant, lui aussi a presque tout (toutes les données et tous les fichiers) : un serveur neuf et
 vide, une fois le PC réappairé, se remplit depuis le PC. Le disque de sauvegarde sert quand les deux sont perdus.
 
+### Le kit de reprise (depuis le 9 décembre 2026)
+
+Pour que le disque suffise seul, même sans PC ni GitHub, la sauvegarde de nuit y range aussi
+`akashic-sauvegarde/kit/` :
+
+| Dans `kit/` | D'où | Sert à |
+|---|---|---|
+| `LISEZ-MOI.txt` | écrit par la sauvegarde | les commandes de la reprise, dans l'ordre |
+| `hub-linux-x64/` | le hub qui tourne sur le serveur, recopié chaque nuit (sans `hub.local.json`, qui est dans `reglages/`) | réinstaller le serveur (`install.sh`, `restore.sh`, `setup-backup.sh` y sont) |
+| `pc/appli-pc-win-x64.zip` | `build-restore-kit.ps1` sur le PC | l'appli Windows, autonome : décompresser, lancer `AkashicRecords.App.exe`, rien à installer |
+| `pc/akashic-records.apk` | idem (la dernière faite par `build-mobile.ps1`) | l'appli du téléphone |
+| `pc/debug.keystore` | idem | la clé de signature de l'APK (§2) |
+| `pc/akashic-records.bundle` | idem | tout le code et son historique : `git clone akashic-records.bundle akashic-records` |
+| `pc/GUIDE-REPRISE.md`, `CONTENU.txt`, `SHA256SUMS` | idem | ce guide ; dates et versions ; l'empreinte de chaque fichier |
+
+- **Le mettre à jour** : sur le PC, `build-restore-kit.cmd` (double-clic) ou `.\build-restore-kit.ps1`. Il construit
+  le kit (environ 180 Mo, quelques minutes), l'envoie par SSH dans `~/kit-reprise` sur le serveur (il ne remplace
+  l'ancien qu'une fois le nouveau arrivé entier et vérifié), et la sauvegarde de la nuit suivante le met sur le disque.
+  À refaire après un gros changement des applis. Il refuse de partir d'un dossier qui n'a pas tout `dev`.
+- **Vérifié chaque mois** par la vérification automatique (point 7) : le hub du disque doit être celui en service, et
+  chaque fichier du kit du PC se relire avec la bonne empreinte. Kit du PC jamais envoyé ou abîmé : l'écran Serveur et
+  les notifications le disent.
+- **Ce qu'il ne contient pas** : la phrase des Documents, les mots de passe et comptes (§2), les réglages des appareils.
+- Le disque n'est pas chiffré : la clé de signature y est lisible, comme tes photos. Garde le disque chez toi.
+
 ### La vérification mensuelle (automatique)
 
 La copie de nuit ne relit jamais ce qu'elle a déjà écrit. Une fois par mois (le 1er à 05:30, ou au démarrage suivant
@@ -474,7 +508,9 @@ si le serveur était éteint), `backup-check.sh` fait une petite répétition to
    ancien que la copie doit y être ;
 5. les coffres (chaque fichier relu, chaque index contrôlé), `reglages/`, et `fichiers/` (chaque fichier relu, chaque
    fichier de `~/fichiers` plus ancien que la copie présent) ;
-6. la santé du disque (SMART) : les endroits remplacés et illisibles ne doivent pas augmenter d'un mois à l'autre.
+6. la santé du disque (SMART) : les endroits remplacés et illisibles ne doivent pas augmenter d'un mois à l'autre ;
+7. le kit de reprise (`kit/`) : le hub présent et identique à celui en service, chaque fichier du kit du PC relu
+   contre son empreinte.
 
 Environ 7 minutes pour 26 Go. Le résultat va dans `/var/lib/akashic-hub/backup-check.json` (lu par l'écran Serveur :
 « Vérification du disque : le 01/12 à 05:31, tout est complet et se relit ») et le rapport complet dans
@@ -538,6 +574,7 @@ Tailscale.
 | 14 | **Les relevés de banque** dépendent de leur mise en page. | Faible | Rien à faire avant que ça casse ; l'appli prévient. |
 | 15 | ~~Un disque débranché ne prévient personne.~~ **Corrigé le 3 décembre 2026** (branche `r2/server`) : après 2 jours sans bonne copie (ou jamais), l'écran Serveur affiche un avertissement et le PC et le téléphone le disent une fois par jour (§4.2). Actif quand le hub, le PC et le téléphone ont la nouvelle version (un ancien hub : pas de notification, l'écran Serveur avertit quand même). *Avant :* après la coupure de courant du 1er décembre 2026, STOCKAGE n'était plus branché : la nuit suivante n'a rien copié, et seul l'écran Serveur le montrait. | — | — |
 | 16 | **STOCKAGE s'use** (vu le 2 décembre 2026 : « Medium Error » sur un fichier de musique). Son bilan de santé (`sudo smartctl -H -A -d sat /dev/sdb`, outil installé ce jour-là) : verdict « PASSED » mais **144 endroits déjà remplacés et 192 illisibles en attente** (un disque sain : 0 et 0). La copie de nuit ne relit jamais ce qu'elle a déjà copié ; depuis le 8 décembre 2026 la vérification mensuelle relit tout le disque et suit ces deux nombres (§6), et prévient s'ils montent ou si un fichier ne se relit plus. Le disque porte aussi tes films et fichiers. | Haute | Le fichier abîmé a été recopié (il se relit juste). **Remplacer le disque de sauvegarde** ; d'ici là, mettre ailleurs tout fichier personnel qui n'existe que sur STOCKAGE, et relire le bilan de temps en temps (les deux nombres ne doivent pas monter). |
+| 17 | ~~Le disque de sauvegarde ne suffit pas seul~~ **Corrigé le 9 décembre 2026** : sans PC, il fallait un nouveau PC Windows, GitHub et un build pour réinstaller le serveur et les applis. Le disque porte maintenant le kit de reprise (§6, « Le kit de reprise ») : hub prêt à installer, appli Windows, APK, clé de signature, code. Actif sur le serveur après la prochaine installation du hub. | — | Relancer `build-restore-kit.cmd` après un gros changement des applis. |
 
 ---
 
@@ -568,4 +605,5 @@ Tailscale.
 | Construire l'appli téléphone | `.\build-mobile.ps1` (`-DryRun` : voir sans rien faire ; `-WithData` : aussi l'ancien paquet des données) |
 | Construire le serveur | `.\build-hub.ps1` |
 | Préparer le modèle d'agrandissement | `.\build-compute-seed.ps1` |
+| Mettre à jour le kit de reprise sur le disque (§6) | `.\build-restore-kit.ps1` (ou double-clic sur `build-restore-kit.cmd`) |
 | Récupérer le dernier code | `git pull` |

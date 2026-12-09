@@ -7,6 +7,8 @@
 #       fichiers/                                         the user's own folder (~lgroussard/fichiers)
 #       cache/                                            the keyed cache stores, encrypted (see below)
 #       reglages/                                         hub.local.json, mail-state.json (no password)
+#       kit/                                              the restore kit: the hub itself, and what build-restore-kit.ps1 sent
+#                                                         from the PC (Windows app, APK, signing key, source, guide)
 #       DERNIERE-SAUVEGARDE.txt                           when and what, readable from any computer
 #
 # The databases are copied with SQLite's online backup (consistent while the hub runs). The catalogue's files follow the
@@ -19,6 +21,8 @@ set -euo pipefail
 MOUNT=/mnt/akashic-sauvegarde
 DATA=/var/lib/akashic-hub
 USER_FILES=/home/lgroussard/fichiers
+KIT_SRC=/home/lgroussard/kit-reprise     # sent by build-restore-kit.ps1 on the PC
+APP_DIR=/opt/akashic-hub
 DEST="$MOUNT/akashic-sauvegarde"
 KEEP=7
 
@@ -127,6 +131,38 @@ for f in /opt/akashic-hub/hub.local.json "$DATA/mail-state.json"; do
     [ -f "$f" ] && cp -f "$f" "$DEST/reglages/"
 done
 
+# The restore kit (GUIDE-REPRISE.md §6): what it takes to start again when the server AND every device are lost, so the
+# disk alone is enough (no PC, no GitHub, no build). The hub that runs here, always the version that matches the
+# data (without hub.local.json: that one is in reglages/), and what the PC sent with build-restore-kit.ps1 (Windows
+# app, APK, signing key, source code, guide), taken only when it arrived whole (SHA256SUMS is written last).
+mkdir -p "$DEST/kit"
+rsync -rt --delete --exclude hub.local.json --exclude '*.avant-restauration' "$APP_DIR/" "$DEST/kit/hub-linux-x64/"
+if [ -f "$KIT_SRC/SHA256SUMS" ]; then
+    rsync -rt --delete "$KIT_SRC/" "$DEST/kit/pc/"
+fi
+cat > "$DEST/kit/LISEZ-MOI.txt" <<'TXT'
+KIT DE REPRISE AKASHIC : repartir de ce seul disque (serveur et appareils perdus)
+Le detail : pc/GUIDE-REPRISE.md, partie 6. En bref :
+
+1. Une machine sous Ubuntu Server 24.04, reliee au reseau, SSH active. Brancher ce disque dessus, puis :
+     sudo mkdir -p /mnt/s && sudo mount -t ntfs3 -o ro LABEL=STOCKAGE /mnt/s
+     cp -r /mnt/s/akashic-sauvegarde/kit/hub-linux-x64 ~/hub && cd ~/hub
+     sudo bash install.sh                        (installe le serveur, vide)
+     sudo bash restore.sh /mnt/s --dry-run       (ce qu'il ferait)
+     sudo bash restore.sh /mnt/s                 (remet les donnees)
+     sudo umount /mnt/s && sudo bash setup-backup.sh    (la sauvegarde de nuit, avec ce disque)
+   Puis : sudo tailscale up (si Tailscale), sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub mail (boite des reservations),
+   et un code par appareil : sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub pair
+2. PC Windows : decompresser pc/appli-pc-win-x64.zip n'importe ou, lancer AkashicRecords.App.exe,
+   Reglages -> Synchronisation : adresse du serveur (http://<adresse>:5199) + code -> Appairer. Tout revient.
+3. Telephone Android : copier pc/akashic-records.apk dessus, l'installer, Plus -> Reglages -> Synchronisation, pareil.
+4. Documents scelles : la phrase (sur papier). Elle n'est nulle part ailleurs.
+5. Le code : git clone pc/akashic-records.bundle akashic-records ; pc/debug.keystore = la cle pour signer l'APK.
+
+Contenu et dates du kit du PC : pc/CONTENU.txt. Verifier les fichiers : cd pc && sha256sum -c SHA256SUMS
+TXT
+kit_pc="jamais envoye (build-restore-kit.ps1 sur le PC)"
+[ -f "$DEST/kit/pc/CONTENU.txt" ] && kit_pc=$(head -1 "$DEST/kit/pc/CONTENU.txt" | tr -d '\r')
 blobs=$(find "$DEST/blobs" -type f | wc -l)
 size=$(du -sh "$DEST" | cut -f1)
 {
@@ -135,6 +171,7 @@ size=$(du -sh "$DEST" | cut -f1)
     echo "Taille totale : $size"
     echo "Fichiers du catalogue : $blobs"
     echo "Bases gardees : $(ls -1 "$DEST/base" | tr '\n' ' ')"
+    echo "Kit de reprise : hub du serveur copie ; kit du PC : $kit_pc (voir kit/LISEZ-MOI.txt)"
 } > "$DEST/DERNIERE-SAUVEGARDE.txt"
 log "sauvegarde faite : $size, $blobs fichiers du catalogue"
 status ok "" "$(du -sb "$DEST" | cut -f1)" "$blobs"
