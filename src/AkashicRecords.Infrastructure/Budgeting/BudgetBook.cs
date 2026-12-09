@@ -109,6 +109,14 @@ public static class BudgetClassification
         var (user, system, buckets) = Rules(categories, rules);
         return transactions.CategorizeAll(user, system, buckets);
     }
+
+    // After a row typed by hand or a new rule (« ＋ Régler »): the user's rules only, all at once so the most precise
+    // keyword wins (not the first rule in the list); rows still without a category only. Returns how many got one.
+    public static int ApplyUserRules(BudgetTransactionRepository transactions, BudgetRuleRepository rules)
+    {
+        var user = rules.GetAll().Select(r => (r.Keyword, r.CategoryId, (bool?)null)).ToList();
+        return transactions.CategorizeAll(user, []);
+    }
 }
 
 // What one import did. Replaced = the statement was proven against the bank's figures and now is the truth for its

@@ -132,11 +132,32 @@ public partial class MusicPlayerWindow : Window
 
     // --- Playback ------------------------------------------------------------
 
-    // Entry point for global search: play a single track by its id (queue = just that track).
+    // Entry point for global search: play a track by its id now, slipped in right after the current song so the queue
+    // (and the saved session) stays as it was; with nothing queued yet it starts a queue of its own.
     public void PlayTrackById(int trackId)
     {
         var track = _trackRepository.GetById(trackId);
-        if (track is not null) PlayQueue(new[] { track }, 0);
+        if (track is null) return;
+        if (_currentIndex < 0 || _queue.Count == 0)
+        {
+            PlayQueue(new[] { track }, 0);
+            return;
+        }
+        var current = _queue[_currentIndex];
+        if (current.Local?.Id == track.Id)
+        {
+            // Already the song on screen (e.g. a restored session's): just play it.
+            if (!_isPlaying) PlayPauseButton_OnClick(this, new RoutedEventArgs());
+            return;
+        }
+        var entry = new QueueEntry { Local = track };
+        if (_unshuffled is not null)
+        {
+            // Also in the order before shuffling, after the current song, so « shuffle off » keeps it in place.
+            var inOrder = _unshuffled.IndexOf(current);
+            _unshuffled.Insert(inOrder < 0 ? _unshuffled.Count : inOrder + 1, entry);
+        }
+        PlayNext(entry);
     }
 
     private void PlayQueue(IReadOnlyList<MusicTrack> tracks, int startIndex)

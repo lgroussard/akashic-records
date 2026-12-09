@@ -646,8 +646,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         {
             Date = date, Label = label, Amount = amount, Source = "manuel", ExternalId = null, ImportedAt = DateTime.Now
         });
-        foreach (var rule in _ruleRepo.GetAll())
-            _txnRepo.CategorizeMatching(rule.Keyword, rule.CategoryId);
+        BudgetClassification.ApplyUserRules(_txnRepo, _ruleRepo); // the most precise keyword wins
         ShowTab("Transactions");
         TransactionsTab.IsChecked = true; OverviewTab.IsChecked = false; PlansTab.IsChecked = false;
         RefreshAll();
@@ -680,7 +679,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var catId = ChooseCategory("Catégorie pour « " + keyword + " »");
         if (catId is not { } id) return;
         _ruleRepo.Add(new BudgetRule { Keyword = keyword, CategoryId = id });
-        _txnRepo.CategorizeMatching(keyword, id); // apply to the whole back-catalog now
+        BudgetClassification.ApplyUserRules(_txnRepo, _ruleRepo); // the whole back-catalog now; the most precise keyword wins
         RuleKeywordInput.Text = string.Empty;
         RefreshTransactions();
         if (OverviewTab.IsChecked == true) RefreshOverview();

@@ -14,12 +14,20 @@ public static class BudgetAutoFile
         return rules.GetAll().Any(r => r.CategoryId == categoryId && LabelMatcher.Fold(r.Keyword) == folded);
     }
 
-    /// <summary>The other rows of <paramref name="keyword"/> filed elsewhere (or not filed): the ones « aussi » would move.</summary>
-    public static List<BudgetTransaction> Others(string keyword, int categoryId, int exceptId, BudgetTransactionRepository transactions)
+    /// <summary>
+    /// The other rows of <paramref name="keyword"/> filed elsewhere by the rules (or not filed): the ones « aussi » would
+    /// move. A row filed by hand (its category is not the one the rules would give it, as the re-import tells them apart)
+    /// is the user's choice and never offered.
+    /// </summary>
+    public static List<BudgetTransaction> Others(string keyword, int categoryId, int exceptId, BudgetTransactionRepository transactions,
+        BudgetCategoryRepository categories, BudgetRuleRepository rules)
     {
         var folded = LabelMatcher.Fold(keyword);
+        var (user, system, buckets) = BudgetClassification.Rules(categories, rules);
+        var automatic = BudgetTransactionRepository.Classifier(user, system, buckets);
         return transactions.GetAll()
             .Where(t => t.Id != exceptId && t.CategoryId != categoryId && LabelMatcher.Matches(LabelMatcher.Fold(t.Label), folded))
+            .Where(t => t.CategoryId is null || t.CategoryId == automatic(t.Label, t.Amount))
             .ToList();
     }
 
