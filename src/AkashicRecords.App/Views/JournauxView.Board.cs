@@ -800,11 +800,29 @@ public partial class JournauxView
 
     private FrameworkElement CreateImageContent(CanvasElement element)
     {
-        return new Image
-        {
-            Source = LoadImage(MediaStorage.ResolveFullPath(element.ImagePath!)),
-            Stretch = Stretch.Uniform
-        };
+        // A picture whose file is missing (not arrived yet from the other device, or removed) must not stop the
+        // whole board from opening: it shows a placeholder until the file is there.
+        ImageSource? source = null;
+        try { source = LoadImage(MediaStorage.ResolveFullPath(element.ImagePath!)); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException) { }
+        return new Image { Source = source ?? MissingImagePlaceholder, Stretch = Stretch.Uniform };
+    }
+
+    // A small neutral tile for a canvas picture whose file can't be read.
+    private static readonly DrawingImage MissingImagePlaceholder = CreateMissingImagePlaceholder();
+
+    private static DrawingImage CreateMissingImagePlaceholder()
+    {
+        var group = new DrawingGroup();
+        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(0xE4, 0xE1, 0xDA)), null,
+            new RectangleGeometry(new Rect(0, 0, 160, 120))));
+        var text = new FormattedText("Image absente", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"),
+            FlowDirection.LeftToRight, new Typeface("Segoe UI"), 14, new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55)), 1.0);
+        group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55)), null,
+            text.BuildGeometry(new Point((160 - text.Width) / 2, (120 - text.Height) / 2))));
+        var image = new DrawingImage(group);
+        image.Freeze();
+        return image;
     }
 
     // The board's pictures in reading order (top to bottom, then left to right), opened large on this one, with
