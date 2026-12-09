@@ -30,6 +30,7 @@ public static class SettingsBackup
         nameof(AppConfig.FilmOfTheDayDate), nameof(AppConfig.RecipeOfTheWeekIds), nameof(AppConfig.RecipeOfTheWeekStart), nameof(AppConfig.RecipeWeekShift), nameof(AppConfig.MusicQueuePaths), nameof(AppConfig.MusicQueueIndex), nameof(AppConfig.MusicQueuePosition),
         nameof(AppConfig.CalendarDailyToastDate), nameof(AppConfig.ServerBackupCheckDate), nameof(AppConfig.ServerBackupCheckShown), nameof(AppConfig.ServerDiskHealthShown),
         nameof(AppConfig.CalendarNotifiedKeys),
+        nameof(AppConfig.MusicQueueUnshuffledPaths),
     };
 
     /// <summary>What is sent: config.json without the skipped entries.</summary>

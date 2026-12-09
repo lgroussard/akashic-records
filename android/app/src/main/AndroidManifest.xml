@@ -110,6 +110,21 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Share → « Télécharger la musique »: a YouTube link (or several) to the server's download board
+             (music.MusicShare); nothing opens. Same activity; MainActivity tells it apart by this alias's name. -->
+        <activity-alias
+            android:name=".ShareMusic"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher"
+            android:label="Télécharger la musique"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+
         <!-- Restart of the app on another data root (slot.ProfileSlotSession): a short-lived second process. -->
         <activity
             android:name=".slot.RestartActivity"

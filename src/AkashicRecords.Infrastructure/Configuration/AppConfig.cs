@@ -109,6 +109,8 @@ public sealed class AppConfig
     public List<string> MusicQueuePaths { get; set; } = new();
     public int MusicQueueIndex { get; set; } = -1;
     public double MusicQueuePosition { get; set; }
+    // With « Aléatoire » on: the same queue in its order before shuffling, so turning it off after a restart still works.
+    public List<string> MusicQueueUnshuffledPaths { get; set; } = new();
     public double? RecipeWidgetLeft { get; set; }
     public double? RecipeWidgetTop { get; set; }
 

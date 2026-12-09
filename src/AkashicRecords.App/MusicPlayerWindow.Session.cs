@@ -83,6 +83,9 @@ public partial class MusicPlayerWindow
             kept.Add(track.FilePath);
         }
         _sessionConfig.MusicQueuePaths = kept;
+        _sessionConfig.MusicQueueUnshuffledPaths = _shuffle && _unshuffled is not null
+            ? _unshuffled.Where(q => q.Local is not null).Select(q => q.Local!.FilePath).ToList()
+            : new List<string>();
         _sessionConfig.MusicQueueIndex = index;
         _sessionConfig.MusicQueuePosition = index < 0 ? 0
             : _restoredNotOpened ? _resumeSeconds : Math.Max(0, _mediaPlayer.Position.TotalSeconds);
@@ -114,10 +117,32 @@ public partial class MusicPlayerWindow
         _lastArtist = _queue[_currentIndex].Artist;
         _restoredNotOpened = true;
         _resumeSeconds = current is null ? 0 : config.MusicQueuePosition;
+        if (_shuffle) _unshuffled = RebuildUnshuffled(config.MusicQueueUnshuffledPaths);
         UpdateNowPlaying(_queue[_currentIndex].Local!);
         ElapsedText.Text = FormatTime(_resumeSeconds);
         RefreshQueue();
         UpdateSmtcDisplay();
+    }
+
+    /// <summary>
+    /// The order before shuffling, from the saved paths, made of the restored queue's own entries (Unshuffle matches
+    /// them by reference). Restored songs missing from the saved order (or an older config without it) keep their place
+    /// at the end; with nothing saved, null (turning shuffle off then leaves the order as it is).
+    /// </summary>
+    private List<QueueEntry>? RebuildUnshuffled(IReadOnlyList<string>? paths)
+    {
+        if (paths is not { Count: > 0 }) return null;
+        var unused = _queue.ToList();
+        var order = new List<QueueEntry>();
+        foreach (var path in paths)
+        {
+            var match = unused.FirstOrDefault(q => string.Equals(q.Local?.FilePath, path, StringComparison.OrdinalIgnoreCase));
+            if (match is null) continue;
+            unused.Remove(match);
+            order.Add(match);
+        }
+        order.AddRange(unused);
+        return order;
     }
 
     /// <summary>▶ on a queue brought back from the last session: opens its song, then goes on from where it was.</summary>
@@ -214,7 +239,10 @@ public partial class MusicPlayerWindow
         {
             // Older Windows or no media service: the player works without the keys.
             _smtc = null;
+            return;
         }
+        // Created on the first ▶: the song already on screen (a restored session's) gets its title in the overlay.
+        UpdateSmtcDisplay();
     }
 
     private void OnMediaKey(SystemMediaTransportControlsButton button)

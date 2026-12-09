@@ -86,6 +86,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         if (sender is not ToggleButton btn) return;
         var tag = btn.Tag as string;
         _config.BudgetActiveTab = tag;
+        _txScope = null; // an envelope opened from the overview lasts until the tabs are used
         _configService.Save(_config);
         OverviewTab.IsChecked = tag == "Overview";
         TransactionsTab.IsChecked = tag == "Transactions";
@@ -219,7 +220,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
         // Spending per category (absolute of negative rows); "Non classé" gathers the rest.
         var capOf = _catRepo.GetAll().ToDictionary(c => c.Id, c => c.MonthlyCap);
-        var totals = summary.Spending.Select(s => (name: s.Name, color: s.Color, spent: s.Amount,
+        var totals = summary.Spending.Select(s => (id: s.CategoryId, name: s.Name, color: s.Color, spent: s.Amount,
             cap: s.CategoryId is not { } id ? null
                 : planCaps is not null && planCaps.TryGetValue(id, out var pc) ? pc : capOf.GetValueOrDefault(id))).ToList();
 
@@ -230,9 +231,9 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         OverviewEmptyText.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var max = shown.Count > 0 ? shown.Max(t => t.spent) : 0m;
         foreach (var row in shown)
-            CategoryBarsPanel.Children.Add(_styler.IsNew
+            CategoryBarsPanel.Children.Add(Clickable(_styler.IsNew
                 ? BuildEnvelope(row.name, row.spent, row.cap, max)
-                : BuildCategoryBar(row.name, row.color, row.spent, row.cap, max));
+                : BuildCategoryBar(row.name, row.color, row.spent, row.cap, max), row.id, row.name));
 
         // Income breakdown (money-in), the mirror of the expense bars: a budget cannot be steered without
         // seeing where the money coming in comes from. Same plan reference drives the planned-vs-received caps.
@@ -240,16 +241,16 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var incomePlanCaps = _overviewPlanId is { } ipid
             ? _planRepo.GetLines(ipid).Where(l => l.MonthlyAmount > 0).ToDictionary(l => l.CategoryId, l => l.MonthlyAmount)
             : null;
-        var incomeTotals = summary.Earnings.Select(s => (name: s.Name, color: s.Color, earned: s.Amount,
+        var incomeTotals = summary.Earnings.Select(s => (id: s.CategoryId, name: s.Name, color: s.Color, earned: s.Amount,
             cap: s.CategoryId is { } id && incomePlanCaps is not null && incomePlanCaps.TryGetValue(id, out var ic) ? ic : (decimal?)null)).ToList();
         var shownIn = incomeTotals.Where(t => t.earned > 0 || (incomePlanCaps is not null && t.cap > 0))
                                   .OrderByDescending(t => t.earned).ToList();
         IncomeEmptyText.Visibility = shownIn.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var maxIn = shownIn.Count > 0 ? shownIn.Max(t => t.earned) : 0m;
         foreach (var row in shownIn)
-            IncomeBarsPanel.Children.Add(_styler.IsNew
+            IncomeBarsPanel.Children.Add(Clickable(_styler.IsNew
                 ? BuildEnvelope(row.name, row.earned, row.cap, maxIn, income: true)
-                : BuildCategoryBar(row.name, row.color, row.earned, row.cap, maxIn, overIsBad: false));
+                : BuildCategoryBar(row.name, row.color, row.earned, row.cap, maxIn, overIsBad: false), row.id, row.name));
 
         BuildTrend();
     }
@@ -519,11 +520,51 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         RefreshTransactions();
     }
 
+    // The overview line opened in Transactions (category null = « Non classé »), until ✕ or another tab visit clears it.
+    private (int? CategoryId, string Name, string? Month)? _txScope;
+
+    private void TxUncategorizedOnly_OnChanged(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded) RefreshTransactions();
+    }
+
+    private void TxScopeClear_OnClick(object sender, RoutedEventArgs e)
+    {
+        _txScope = null;
+        RefreshTransactions();
+    }
+
+    // A click on an envelope (or a bar, in Classique): the Transactions tab with that category's operations of the month.
+    private void OpenCategoryOperations(int? categoryId, string name)
+    {
+        _txScope = (categoryId, name, SelectedMonth);
+        TxSearch.Text = string.Empty; _txFilter = string.Empty;
+        TxUncategorizedOnly.IsChecked = false;
+        TransactionsTab.IsChecked = true; OverviewTab.IsChecked = false; PlansTab.IsChecked = false;
+        ShowTab("Transactions");
+        RefreshTransactions();
+    }
+
+    // Makes an overview line clickable (hand cursor, tooltip) to open its operations.
+    private FrameworkElement Clickable(FrameworkElement line, int? categoryId, string name)
+    {
+        line.Cursor = System.Windows.Input.Cursors.Hand;
+        line.ToolTip = "Voir les opérations";
+        if (line is Panel { Background: null } panel) panel.Background = Brushes.Transparent; // the gaps catch the click too
+        line.MouseLeftButtonUp += (_, _) => OpenCategoryOperations(categoryId, name);
+        return line;
+    }
+
     private const int MaxRows = 500;
     private void RefreshTransactions()
     {
         RefreshRules(); // the rules panel sits beside the list (it used to fill only from Plans: « Aucune règle »)
-        var all = _txnRepo.GetAll();
+        IReadOnlyList<BudgetTransaction> all = _txnRepo.GetAll();
+        // An envelope clicked in the overview: its operations that month; « Non classé seulement »: the rows to file.
+        if (_txScope is { } scope) all = BudgetTotals.InCategory(all, scope.CategoryId, scope.Month);
+        if (TxUncategorizedOnly.IsChecked == true) all = all.Where(t => t.CategoryId is null).ToList();
+        TxScopeChip.Visibility = _txScope is null ? Visibility.Collapsed : Visibility.Visible;
+        TxScopeText.Text = _txScope is { } s ? (s.Month is { } m ? $"{s.Name} · {MonthLabel(m, "MMMM yyyy")}" : s.Name) : string.Empty;
         var filtered = string.IsNullOrEmpty(_txFilter)
             ? all
             : all.Where(t => t.Label.Contains(_txFilter, StringComparison.OrdinalIgnoreCase)
@@ -534,6 +575,8 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var cats = _catRepo.GetAll().ToDictionary(c => c.Id);
         TxListPanel.Children.Clear();
         TxEmptyText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TxEmptyText.Text = _txScope is null && TxUncategorizedOnly.IsChecked != true && _txFilter.Length == 0
+            ? "Aucune opération importée pour l'instant." : "Aucune opération ici.";
         foreach (var t in filtered.Take(MaxRows))
             TxListPanel.Children.Add(BuildTransactionRow(t, cats));
         // The list stops at MaxRows: say so, instead of silently leaving the older ones out.
@@ -583,7 +626,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var names = new List<string> { "— Non classé" };
         var ids = new List<int?> { null };
         int selected = 0;
-        foreach (var c in cats.Values) // the categories read once per list, not once per row
+        foreach (var c in cats.Values.OrderBy(c => c.Name, FrenchOrder.Comparer)) // read once per list, not per row; by name (French order)
         {
             names.Add(c.Name); ids.Add(c.Id);
             if (t.CategoryId == c.Id) selected = names.Count - 1;
@@ -646,8 +689,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         {
             Date = date, Label = label, Amount = amount, Source = "manuel", ExternalId = null, ImportedAt = DateTime.Now
         });
-        foreach (var rule in _ruleRepo.GetAll())
-            _txnRepo.CategorizeMatching(rule.Keyword, rule.CategoryId);
+        BudgetClassification.ApplyUserRules(_txnRepo, _ruleRepo); // the most precise keyword wins
         ShowTab("Transactions");
         TransactionsTab.IsChecked = true; OverviewTab.IsChecked = false; PlansTab.IsChecked = false;
         RefreshAll();
@@ -680,7 +722,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var catId = ChooseCategory("Catégorie pour « " + keyword + " »");
         if (catId is not { } id) return;
         _ruleRepo.Add(new BudgetRule { Keyword = keyword, CategoryId = id });
-        _txnRepo.CategorizeMatching(keyword, id); // apply to the whole back-catalog now
+        BudgetClassification.ApplyUserRules(_txnRepo, _ruleRepo); // the whole back-catalog now; the most precise keyword wins
         RuleKeywordInput.Text = string.Empty;
         RefreshTransactions();
         if (OverviewTab.IsChecked == true) RefreshOverview();
@@ -919,7 +961,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
 
     private int? ChooseCategory(string title)
     {
-        var cats = _catRepo.GetAll();
+        var cats = _catRepo.GetAll().OrderBy(c => c.Name, FrenchOrder.Comparer).ToList(); // by name, French order
         if (cats.Count == 0) return null;
         var names = cats.Select(c => c.Name).ToList();
         var combo = new ComboBox { ItemsSource = names, SelectedIndex = 0 };

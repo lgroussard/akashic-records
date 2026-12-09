@@ -143,6 +143,12 @@ class MainActivity : ComponentActivity() {
             ProfileSlotSession.restart(this, null, intent)
             return
         }
+        // « Partager → Télécharger la musique »: queued, a message, and straight back to the app that shared.
+        if (isMusicShare(intent)) {
+            if (savedInstanceState == null) com.akashicrecords.music.MusicShare.receive(applicationContext, intent)
+            finish()
+            return
+        }
         launch = Launch.from(intent)
         ticketShare = sharedTickets(intent)
         share = if (!isTicketShare(intent) && !com.akashicrecords.archives.ShareToArchives.isFor(intent)) SharedRef.from(intent) else null
@@ -221,6 +227,7 @@ class MainActivity : ComponentActivity() {
             ProfileSlotSession.restart(this, null, intent)
             return
         }
+        if (isMusicShare(intent)) { com.akashicrecords.music.MusicShare.receive(applicationContext, intent); return }
         launch = Launch.from(intent)
         if (isTicketShare(intent)) sharedTickets(intent)?.let { ticketShare = it }
         else if (com.akashicrecords.archives.ShareToArchives.isFor(intent)) com.akashicrecords.archives.ShareToArchives.handle(this, intent) { openArchivesPhotos() }
@@ -228,6 +235,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isTicketShare(intent: Intent?) = intent?.component?.className?.endsWith(".ShareTicket") == true
+    private fun isMusicShare(intent: Intent?) = intent?.component?.className?.endsWith(".ShareMusic") == true
 
     private fun openArchivesPhotos() {
         ConfigStore(applicationContext).saveArchivesTab("Photos")
