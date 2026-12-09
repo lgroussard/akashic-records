@@ -246,6 +246,26 @@
         <Setter Property="Margin" Value="0,0,12,0"/>
     </Style>
     <Style x:Key="OrgStepCheckStyle" TargetType="CheckBox" BasedOn="{StaticResource OrgTaskCheckStyle}"/>
+    <Style x:Key="OrgStepDateStyle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Rd.InkFaint}"/>
+        <Setter Property="FontFamily" Value="{DynamicResource Rd.Font.Sans}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="4,0,8,0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding DoneAt}" Value="{x:Null}">
+                <Setter Property="Visibility" Value="Collapsed"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsDone}" Value="False">
+                <Setter Property="Visibility" Value="Collapsed"/>
+            </DataTrigger>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource Rd.InkSoft}"/>
+                <Setter Property="TextDecorations" Value="Underline"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
     <Style x:Key="OrgRowTextStyle" TargetType="TextBox">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Foreground" Value="{DynamicResource Rd.Ink}"/>

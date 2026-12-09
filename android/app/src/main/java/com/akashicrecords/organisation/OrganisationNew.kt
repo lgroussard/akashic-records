@@ -94,7 +94,7 @@ private fun ProgressLine(share: Float, color: Color, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun CheckLine(text: String, done: Boolean, onToggle: () -> Unit, onDelete: () -> Unit) {
+private fun CheckLine(text: String, done: Boolean, onToggle: () -> Unit, onDelete: () -> Unit, note: String? = null, onNote: (() -> Unit)? = null) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = g * 0.75f), verticalAlignment = Alignment.CenterVertically) {
@@ -111,6 +111,8 @@ private fun CheckLine(text: String, done: Boolean, onToggle: () -> Unit, onDelet
             style = s.bodyText(if (done) s.inkFaint else s.ink).copy(textDecoration = if (done) TextDecoration.LineThrough else null),
             modifier = Modifier.weight(1f),
         )
+        // « fait le 9 déc. 2026 » (transition steps): a tap picks another day.
+        if (note != null) TextAction(note, onNote ?: {}, enabled = onNote != null, color = s.inkFaint, size = s.base.chipText)
         TextAction("✕", onDelete, color = s.inkFaint)
     }
 }
@@ -407,16 +409,19 @@ private fun TransitionPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) 
 
         SubHeading("Étapes")
         if (steps.isNotEmpty()) ProgressLine(steps.count { it.IsDone }.toFloat() / steps.size, s.accent, Modifier.padding(bottom = g))
+        val context = LocalContext.current
         steps.forEach { st ->
             CheckLine(st.Text, st.IsDone,
-                onToggle = { scope.launch { withContext(Dispatchers.IO) { db.transitionStepDao().update(st.copy(IsDone = !st.IsDone)) }; reloadSteps() } },
+                onToggle = { scope.launch { withContext(Dispatchers.IO) { db.transitionStepDao().update(TransitionSteps.toggled(st)) }; reloadSteps() } },
                 onDelete = { scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "TransitionStep", st.Id); reloadSteps() } },
+                note = TransitionSteps.doneLabel(st),
+                onNote = { pickStepDay(context, st) { picked -> scope.launch { withContext(Dispatchers.IO) { db.transitionStepDao().update(picked) }; reloadSteps() } } },
             )
         }
         AddLineNew("Nouvelle étape") { text ->
             scope.launch {
                 withContext(Dispatchers.IO) {
-                    db.transitionStepDao().add(TransitionStep(TransitionId = id, Text = text, IsDone = false, SortOrder = (steps.maxOfOrNull { it.SortOrder } ?: -1) + 1))
+                    db.transitionStepDao().add(TransitionSteps.new(id, text, (steps.maxOfOrNull { it.SortOrder } ?: -1) + 1))
                 }
                 reloadSteps()
             }

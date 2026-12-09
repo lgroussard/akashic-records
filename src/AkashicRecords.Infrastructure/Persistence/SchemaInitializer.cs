@@ -169,7 +169,9 @@ public sealed class SchemaInitializer
                     TransitionId INTEGER NOT NULL REFERENCES Transition(Id) ON DELETE CASCADE,
                     Text TEXT NOT NULL,
                     IsDone INTEGER NOT NULL DEFAULT 0,
-                    SortOrder INTEGER NOT NULL DEFAULT 0
+                    SortOrder INTEGER NOT NULL DEFAULT 0,
+                    CreatedAt TEXT,
+                    DoneAt TEXT
                 );
 
                 CREATE TABLE IF NOT EXISTS PhotoAlbum (
@@ -551,6 +553,10 @@ public sealed class SchemaInitializer
         // Room v15 (phone): « Ranger l'album ». When an album was put away (out of the list and of « Tout », kept);
         // NULL = in view. (Its `DeletedAt` comes with the loop above: albums go to the bin since v15 too.)
         AddColumnIfMissing(connection, "PhotoAlbum", "HiddenAt", "TEXT");
+        // Room v21 (phone): when a transition step was added and when it was marked done (cleared when unmarked).
+        // NULL = unknown (older steps, older devices); DoneAt is also NULL while the step is not done.
+        AddColumnIfMissing(connection, "TransitionStep", "CreatedAt", "TEXT");
+        AddColumnIfMissing(connection, "TransitionStep", "DoneAt", "TEXT");
 
         // Budget amounts written by a French Windows carry a comma ("-45,90"): rewritten with a point, the
         // one form MoneyText writes. Harmless to run again (no row matches once done).

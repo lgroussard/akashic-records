@@ -854,6 +854,33 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         RefreshSteps();
     }
 
+    // A click on « fait le … » opens a calendar under it; the day picked replaces the recorded one.
+    private void StepDate_OnClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is not TextBlock { Tag: int id, DataContext: TransitionStep step } label || step.DoneAt is not { } doneAt) return;
+
+        var calendar = new System.Windows.Controls.Calendar
+        {
+            SelectedDate = doneAt.Date, DisplayDate = doneAt.Date, DisplayDateEnd = doneAt.Date > DateTime.Today ? doneAt.Date : DateTime.Today,
+            Language = System.Windows.Markup.XmlLanguage.GetLanguage("fr-FR")
+        };
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            Child = calendar, PlacementTarget = label, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            StaysOpen = false, AllowsTransparency = true
+        };
+        calendar.SelectedDatesChanged += (_, _) =>
+        {
+            if (calendar.SelectedDate is not { } picked) return;
+            popup.IsOpen = false;
+            if (picked.Date == doneAt.Date) return;
+            _stepRepo.SetDoneAt(id, picked);
+            RefreshSteps();
+        };
+        popup.IsOpen = true;
+        e.Handled = true;
+    }
+
     private void StepText_OnLostFocus(object sender, RoutedEventArgs e)
     {
         if (sender is not TextBox { Tag: int id } textBox) return;

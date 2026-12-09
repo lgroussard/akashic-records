@@ -145,6 +145,26 @@
             <Setter Property="FontSize" Value="14"/>
         </Style>
         <Style x:Key="OrgStepOuterStyle" TargetType="Border"/>
+        <!-- The « fait le … » date beside a done step (Nouveau: Themes\Redesign\Organisation.xaml). -->
+        <Style x:Key="OrgStepDateStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="4,0,8,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding DoneAt}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsDone}" Value="False">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="TextDecorations" Value="Underline"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <views:StepDateLabelConverter x:Key="StepDateLabel"/>
         <Style x:Key="OrgStepInnerStyle" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource Surface2Brush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource AppBorderBrush}"/>
@@ -208,7 +228,12 @@
                     <Border Style="{DynamicResource OrgStepInnerStyle}">
                         <DockPanel>
                             <TextBox Tag="{Binding Id}" Text="{Binding Text}" Style="{DynamicResource OrgRowTextStyle}"
+                                     ToolTip="{Binding Converter={StaticResource StepDateLabel}, ConverterParameter=tip}"
                                      LostFocus="StepText_OnLostFocus"/>
+                            <!-- « fait le 9 déc. 2026 »: recorded when the step is ticked; a click picks another day -->
+                            <TextBlock Tag="{Binding Id}" Text="{Binding Converter={StaticResource StepDateLabel}, ConverterParameter=done}"
+                                       ToolTip="{Binding Converter={StaticResource StepDateLabel}, ConverterParameter=tip}"
+                                       Style="{DynamicResource OrgStepDateStyle}" MouseLeftButtonUp="StepDate_OnClick"/>
                             <Button DockPanel.Dock="Right" Content="×" Tag="{Binding Id}" ToolTip="Retirer l'étape"
                                     Click="DeleteStepButton_OnClick" Style="{DynamicResource OrgRowDeleteStyle}"/>
                         </DockPanel>

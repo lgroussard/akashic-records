@@ -223,6 +223,10 @@ data class TransitionStep(
     val SortOrder: Int,
     // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
     val DeletedAt: String? = null,
+    // Schema v21: when the step was added / marked done (desktop "O" shape, see nowIso). Null = unknown (older steps,
+    // older devices); DoneAt is also null while the step is not done.
+    val CreatedAt: String? = null,
+    val DoneAt: String? = null,
 )
 
 // ---- Archives (photos) ----

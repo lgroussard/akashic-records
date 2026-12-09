@@ -262,16 +262,19 @@ private fun TransitionPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
 
         Text("ÉTAPES", fontSize = 11.sp, color = Palette.TextFaint, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
         if (steps.isNotEmpty()) Progress(steps.count { it.IsDone }.toFloat() / steps.size)
+        val context = LocalContext.current
         steps.forEach { s ->
             CheckRow(s.Text, s.IsDone,
-                onToggle = { scope.launch { withContext(Dispatchers.IO) { db.transitionStepDao().update(s.copy(IsDone = !s.IsDone)) }; reloadSteps() } },
+                onToggle = { scope.launch { withContext(Dispatchers.IO) { db.transitionStepDao().update(TransitionSteps.toggled(s)) }; reloadSteps() } },
                 onDelete = { scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "TransitionStep", s.Id); reloadSteps() } },
+                note = TransitionSteps.doneLabel(s),
+                onNote = { pickStepDay(context, s) { picked -> scope.launch { withContext(Dispatchers.IO) { db.transitionStepDao().update(picked) }; reloadSteps() } } },
             )
         }
         AddLine("Nouvelle étape") { text ->
             scope.launch {
                 withContext(Dispatchers.IO) {
-                    db.transitionStepDao().add(TransitionStep(TransitionId = id, Text = text, IsDone = false, SortOrder = (steps.maxOfOrNull { it.SortOrder } ?: -1) + 1))
+                    db.transitionStepDao().add(TransitionSteps.new(id, text, (steps.maxOfOrNull { it.SortOrder } ?: -1) + 1))
                 }
                 reloadSteps()
             }
@@ -328,7 +331,7 @@ private fun TitleField(value: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun CheckRow(text: String, done: Boolean, onToggle: () -> Unit, onDelete: () -> Unit) {
+private fun CheckRow(text: String, done: Boolean, onToggle: () -> Unit, onDelete: () -> Unit, note: String? = null, onNote: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = done, onCheckedChange = { onToggle() })
         Text(
@@ -336,6 +339,8 @@ private fun CheckRow(text: String, done: Boolean, onToggle: () -> Unit, onDelete
             color = if (done) Palette.TextMuted else Palette.Text,
             textDecoration = if (done) TextDecoration.LineThrough else null,
         )
+        // « fait le 9 déc. 2026 » (transition steps): a tap picks another day.
+        if (note != null) TextButton(onClick = { onNote?.invoke() }, enabled = onNote != null) { Text(note, fontSize = 12.sp, color = Palette.TextMuted) }
         TextButton(onClick = onDelete) { Text("✕", color = Palette.TextFaint) }
     }
 }
