@@ -56,14 +56,10 @@ fun CollectionsNew(
     onCategory: (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-<<<<<<< HEAD
-    var open by rememberSaveable { mutableStateOf<Int?>(null) }
+    var open by rememberSaveable { mutableStateOf(openWork) } // [openWork]: a work opened from a search hit or a link
     // A fiche asked from outside (CollectionsLink: « Rechercher » → a work or one of its observations).
     var focusObservation by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) { CollectionsLink.take()?.let { open = it.artworkId; focusObservation = it.observationId } }
-=======
-    var open by rememberSaveable { mutableStateOf(openWork) }
->>>>>>> feat/shell-review
     var works by remember { mutableStateOf<List<Artwork>>(emptyList()) }
     var watch by remember { mutableStateOf<List<WatchlistItem>>(emptyList()) }
     // The phone's shift of the day, shared with the widget's ↻ (FilmPickShift): « Autre chose » here moves both.

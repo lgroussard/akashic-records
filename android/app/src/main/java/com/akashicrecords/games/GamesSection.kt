@@ -33,14 +33,10 @@ private val SLOT_GAMES = listOf(
 )
 
 val GAMES = listOf(
-<<<<<<< HEAD
-    Game("Crosswords", "Mots croisés", "Grilles de 7 à 9 cases, ou importées (.ipuz)", com.akashicrecords.R.drawable.g_white_crossword, 0xFF3CB6C9, "pin_crossword"),
-    // Phone only, never in a profile slot (Modules.SLOT_OFF): rereading your own poems (games/vers).
-    Game("Vers", "Vers manquant", "Retrouve le vers caché de tes poèmes", com.akashicrecords.R.drawable.g_white_poetry, 0xFF6F7FC8, ""),
-=======
     Game("Crosswords", "Mots croisés", "Grilles de 7 à 9 cases, ou importées (.ipuz)", com.akashicrecords.R.drawable.g_white_crossword, 0xFF3CB6C9, "pin_crossword",
         com.akashicrecords.R.drawable.pin_crossword),
->>>>>>> feat/shell-review
+    // Phone only, never in a profile slot (Modules.SLOT_OFF): rereading your own poems (games/vers).
+    Game("Vers", "Vers manquant", "Retrouve le vers caché de tes poèmes", com.akashicrecords.R.drawable.g_white_poetry, 0xFF6F7FC8, ""),
 )
 
 // Plus → Jeux: every game in one place, each with a button to put its own icon on the home screen.
