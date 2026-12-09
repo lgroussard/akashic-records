@@ -43,11 +43,13 @@ import java.util.Locale
 private val FIL_DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.FRENCH)
 
 @Composable
-internal fun ArtisticJournalNew(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit) {
+internal fun ArtisticJournalNew(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit, openProjectId: Int? = null) {
     var projects by remember { mutableStateOf<List<ArtisticProject>>(emptyList()) }
     var counts by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     var filCounts by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     var open by remember { mutableStateOf<ArtisticProject?>(null) }
+    // Opened on a given project (search, a link): read once, the list stays behind it.
+    LaunchedEffect(openProjectId) { openProjectId?.let { id -> withContext(Dispatchers.IO) { db.artisticProjectDao().getById(id) }?.let { open = it } } }
     var naming by remember { mutableStateOf(false) }
     var newTitle by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
@@ -63,7 +65,7 @@ internal fun ArtisticJournalNew(db: AkashicDatabase, onOpenItem: (String, Int, I
         val s = LocalSectionStyle.current
         val g = s.base.grid
         open?.let { p ->
-            CanvasPageNew(db, p, onBack = { open = null; refresh++ }, onOpenItem = onOpenItem)
+            CanvasPageNew(db, p, onBack = { open = null; refresh++ }, onOpenItem = onOpenItem, onRenamed = { open = it })
             return@ProvideSectionStyle
         }
         LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
@@ -125,13 +127,19 @@ internal fun ArtisticJournalNew(db: AkashicDatabase, onOpenItem: (String, Int, I
 }
 
 @Composable
-private fun CanvasPageNew(db: AkashicDatabase, project: ArtisticProject, onBack: () -> Unit, onOpenItem: (String, Int, Int?) -> Unit) {
+private fun CanvasPageNew(db: AkashicDatabase, project: ArtisticProject, onBack: () -> Unit, onOpenItem: (String, Int, Int?) -> Unit, onRenamed: (ArtisticProject) -> Unit) {
     BackHandler(onBack = onBack)
     val s = LocalSectionStyle.current
     val g = s.base.grid
     var fil by rememberSaveable(project.Id) { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    if (renaming) RenameProjectDialog(db, project, onDismiss = { renaming = false }, onRenamed = onRenamed)
     Column(Modifier.fillMaxSize().background(s.page)) {
-        TextAction("‹ Projets", onClick = onBack, color = s.inkMuted, modifier = Modifier.padding(start = g, top = g * 0.5f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextAction("‹ Projets", onClick = onBack, color = s.inkMuted, modifier = Modifier.padding(start = g, top = g * 0.5f))
+            Spacer(Modifier.weight(1f))
+            TextAction("Renommer", onClick = { renaming = true }, color = s.inkMuted, modifier = Modifier.padding(end = g, top = g * 0.5f))
+        }
         Row(Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = g * 2), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 project.Title.uppercase(),

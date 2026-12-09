@@ -33,16 +33,18 @@ import kotlinx.coroutines.withContext
 // — and its « Fil »: everything it references, as a list. [onOpenItem] (kind, id, Collections category) opens the
 // item a card is about.
 @Composable
-internal fun ArtisticJournal(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit = { _, _, _ -> }) {
-    if (com.akashicrecords.style.isNewLook()) ArtisticJournalNew(db, onOpenItem) else ArtisticJournalClassic(db, onOpenItem)
+internal fun ArtisticJournal(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit = { _, _, _ -> }, openProjectId: Int? = null) {
+    if (com.akashicrecords.style.isNewLook()) ArtisticJournalNew(db, onOpenItem, openProjectId) else ArtisticJournalClassic(db, onOpenItem, openProjectId)
 }
 
 @Composable
-private fun ArtisticJournalClassic(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit) {
+private fun ArtisticJournalClassic(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit, openProjectId: Int? = null) {
     var projects by remember { mutableStateOf<List<ArtisticProject>>(emptyList()) }
     var counts by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     var filCounts by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     var open by remember { mutableStateOf<ArtisticProject?>(null) }
+    // Opened on a given project (search, a link): read once, the list stays behind it.
+    LaunchedEffect(openProjectId) { openProjectId?.let { id -> withContext(Dispatchers.IO) { db.artisticProjectDao().getById(id) }?.let { open = it } } }
     var naming by remember { mutableStateOf(false) }
     var newTitle by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
@@ -54,7 +56,7 @@ private fun ArtisticJournalClassic(db: AkashicDatabase, onOpenItem: (String, Int
             filCounts = projects.associate { it.Id to db.referenceDao().forProject(it.Id).map { r -> r.ObservationId }.distinct().size }
         }
     }
-    open?.let { p -> CanvasPage(db, p, onBack = { open = null; refresh++ }, onOpenItem = onOpenItem); return }
+    open?.let { p -> CanvasPage(db, p, onBack = { open = null; refresh++ }, onOpenItem = onOpenItem, onRenamed = { open = it }); return }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -164,13 +166,16 @@ private fun FilList(db: AkashicDatabase, project: ArtisticProject, onOpenItem: (
 }
 
 @Composable
-private fun CanvasPage(db: AkashicDatabase, project: ArtisticProject, onBack: () -> Unit, onOpenItem: (String, Int, Int?) -> Unit) {
+private fun CanvasPage(db: AkashicDatabase, project: ArtisticProject, onBack: () -> Unit, onOpenItem: (String, Int, Int?) -> Unit, onRenamed: (ArtisticProject) -> Unit) {
     BackHandler(onBack = onBack)
     var fil by rememberSaveable(project.Id) { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    if (renaming) RenameProjectDialog(db, project, onDismiss = { renaming = false }, onRenamed = onRenamed)
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("← Projets") }
             Text(project.Title, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            TextButton(onClick = { renaming = true }) { Text("Renommer", color = Palette.TextMuted) }
         }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(selected = !fil, onClick = { fil = false }, label = { Text("Tableau") })
@@ -179,4 +184,27 @@ private fun CanvasPage(db: AkashicDatabase, project: ArtisticProject, onBack: ()
         }
         if (fil) FilList(db, project, onOpenItem) else CanvasEditor(db, project, onOpenItem)
     }
+}
+
+/** « Renommer » a project (both looks): the new title is written at once and handed back to the page. */
+@Composable
+internal fun RenameProjectDialog(db: AkashicDatabase, project: ArtisticProject, onDismiss: () -> Unit, onRenamed: (ArtisticProject) -> Unit) {
+    var title by remember(project.Id) { mutableStateOf(project.Title) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Renommer le projet") },
+        text = { OutlinedTextField(title, { title = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = {
+            TextButton(onClick = {
+                val t = title.trim()
+                if (t.isNotEmpty() && t != project.Title) {
+                    val renamed = project.copy(Title = t)
+                    AppScope.launch { db.artisticProjectDao().update(renamed) } // outlives the dialog closing below
+                    onRenamed(renamed)
+                }
+                onDismiss()
+            }, enabled = title.isNotBlank()) { Text("Renommer") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
 }
