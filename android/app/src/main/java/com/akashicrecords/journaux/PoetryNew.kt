@@ -101,6 +101,7 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     var recueils by remember { mutableStateOf<List<Recueil>>(emptyList()) }
     var search by rememberSaveable { mutableStateOf("") }
     var recueilFilter by rememberSaveable { mutableStateOf<Int?>(null) }
+    var byDate by rememberSaveable { mutableStateOf(false) } // « Par date »: the poems in the order they were written
     var openId by rememberSaveable { mutableStateOf(initialOpen) }
     var newRecueil by remember { mutableStateOf(false) }
     // The poem « + Nouveau poème » just created: removed if left as it came (see dropPoemIfUntouched).
@@ -136,7 +137,7 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
             BackHandler(onBack = close)
             // An open poem swipes through the poems of ITS recueil (whatever the list filter was), in list order.
             val book = poems.firstOrNull { it.Id == open }?.RecueilId
-            val siblings = poems.filter { it.RecueilId == book }.ifEmpty { listOfNotNull(poems.firstOrNull { it.Id == open }) }
+            val siblings = orderPoems(poems.filter { it.RecueilId == book }, byDate).ifEmpty { listOfNotNull(poems.firstOrNull { it.Id == open }) }
             val index = siblings.indexOfFirst { it.Id == open }
             Column(Modifier.fillMaxSize().background(s.page)) {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -192,7 +193,7 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                         val id = withContext(Dispatchers.IO) {
                             db.poemDao().add(
                                 Poem(
-                                    RecueilId = recueilFilter, Title = NEW_POEM_TITLE, Text = "", Tags = "", ImagePath = null,
+                                    RecueilId = recueilForNewPoem(recueils, recueilFilter), Title = NEW_POEM_TITLE, Text = "", Tags = "", ImagePath = null,
                                     CreatedAt = nowIso(), TextAlignment = "Left", Margin = 0.0, FontSize = 19.0,
                                     FontFamily = "Georgia", Bold = false, Italic = true, RichContent = "", EditorWidth = 900.0,
                                 ),
@@ -218,6 +219,7 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                     recueils.forEach { r ->
                         PillChip(r.Title, selected = recueilFilter == r.Id, modifier = Modifier.keepInView(chipRow, recueilFilter == r.Id), onClick = { recueilFilter = if (recueilFilter == r.Id) null else r.Id })
                     }
+                    PillChip("Par date", selected = byDate, onClick = { byDate = !byDate })
                 }
             }
             Spacer(Modifier.height(g))
@@ -227,7 +229,7 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                 onPageChange = { recueilFilter = books[it] },
                 modifier = Modifier.fillMaxWidth().weight(1f),
             ) { page ->
-                val shown = poems.filter { inBook(it, books[page]) }
+                val shown = orderPoems(poems.filter { inBook(it, books[page]) }, byDate)
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = g)) {
                     if (shown.isEmpty()) item {
                         Text(
@@ -357,18 +359,23 @@ private fun PoemPageNew(db: AkashicDatabase, original: Poem, recueils: List<Recu
             Spacer(Modifier.height(s.base.titleTop))
             // « le 28 novembre 2026 » in gold, and the recueil at the right (« Loire ▾ », its picker), by hand.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(poemDateLong(p), style = s.handText(22.sp, s.accentInk), modifier = Modifier.weight(1f))
+                // A tap on the date changes it (« écrit le »: CreatedAt, the date picker).
+                val context = androidx.compose.ui.platform.LocalContext.current
+                Text(
+                    poemDateLong(p).ifEmpty { "écrit le …" }, style = s.handText(22.sp, s.accentInk),
+                    modifier = Modifier.weight(1f).heightIn(min = MIN_TOUCH).clip(s.pillShape)
+                        .clickable { pickWrittenDay(context, p.CreatedAt) { p = p.copy(CreatedAt = it) } }.wrapContentHeight(),
+                )
                 Box {
                     Text(
-                        (recueils.firstOrNull { it.Id == p.RecueilId }?.Title ?: "sans recueil") + " ▾",
+                        recueilName(recueils, p.RecueilId) + " ▾",
                         style = s.handText(19.sp, s.inkMuted),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.heightIn(min = MIN_TOUCH).clip(s.pillShape).clickable { recueilMenu = true }.wrapContentHeight().padding(horizontal = g),
                     )
                     DropdownMenu(expanded = recueilMenu, onDismissRequest = { recueilMenu = false }) {
-                        DropdownMenuItem(text = { Text("Aucun") }, onClick = { p = p.copy(RecueilId = null); recueilMenu = false })
-                        recueils.forEach { r ->
-                            DropdownMenuItem(text = { Text(r.Title) }, onClick = { p = p.copy(RecueilId = r.Id); recueilMenu = false })
+                        recueilChoices(recueils).forEach { (id, title) ->
+                            DropdownMenuItem(text = { Text(title) }, onClick = { p = p.copy(RecueilId = id); recueilMenu = false })
                         }
                     }
                 }

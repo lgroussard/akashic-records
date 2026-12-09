@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -54,6 +55,7 @@ private fun PoetryJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     var recueils by remember { mutableStateOf<List<Recueil>>(emptyList()) }
     var search by remember { mutableStateOf("") }
     var recueilFilter by remember { mutableStateOf<Int?>(null) }
+    var byDate by rememberSaveable { mutableStateOf(false) } // « Par date »: the poems in the order they were written
     var openId by remember { mutableStateOf(initialOpen) }
     var newRecueil by remember { mutableStateOf(false) }
 
@@ -74,7 +76,7 @@ private fun PoetryJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
         BackHandler { openId = null; scope.launch { reload() } }
         // An open poem swipes through the poems of ITS recueil (whatever the list filter was), in list order.
         val book = poems.firstOrNull { it.Id == open }?.RecueilId
-        val siblings = poems.filter { it.RecueilId == book }.ifEmpty { listOfNotNull(poems.firstOrNull { it.Id == open }) }
+        val siblings = orderPoems(poems.filter { it.RecueilId == book }, byDate).ifEmpty { listOfNotNull(poems.firstOrNull { it.Id == open }) }
         val index = siblings.indexOfFirst { it.Id == open }
         PageNav(
             onBack = { openId = null; scope.launch { reload() } },
@@ -116,7 +118,7 @@ private fun PoetryJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
                     val id = withContext(Dispatchers.IO) {
                         db.poemDao().add(
                             Poem(
-                                RecueilId = recueilFilter, Title = "Sans titre", Text = "", Tags = "", ImagePath = null,
+                                RecueilId = recueilForNewPoem(recueils, recueilFilter), Title = "Sans titre", Text = "", Tags = "", ImagePath = null,
                                 CreatedAt = nowIso(), TextAlignment = "Left", Margin = 0.0, FontSize = 19.0,
                                 FontFamily = "Georgia", Bold = false, Italic = true, RichContent = "", EditorWidth = 900.0,
                             ),
@@ -144,6 +146,7 @@ private fun PoetryJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
                 )
             }
             TextButton(onClick = { newRecueil = true }) { Text("+ recueil") }
+            FilterChip(selected = byDate, onClick = { byDate = !byDate }, label = { Text("Par date") })
         }
         val names = recueils.associate { it.Id to it.Title }
         SwipePages(
@@ -152,7 +155,7 @@ private fun PoetryJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
             onPageChange = { recueilFilter = books[it] },
             modifier = Modifier.fillMaxWidth().weight(1f),
         ) { page ->
-            val shown = poems.filter { inBook(it, books[page]) }
+            val shown = orderPoems(poems.filter { inBook(it, books[page]) }, byDate)
             LazyColumn(Modifier.fillMaxSize()) {
                 if (shown.isEmpty()) item {
                     Text(
@@ -274,14 +277,18 @@ private fun PoemPage(db: AkashicDatabase, original: Poem, recueils: List<Recueil
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box {
                     TextButton(onClick = { recueilMenu = true }) {
-                        Text("Recueil : " + (recueils.firstOrNull { it.Id == p.RecueilId }?.Title ?: "aucun") + " ▾", fontSize = 12.sp)
+                        Text("Recueil : " + recueilName(recueils, p.RecueilId) + " ▾", fontSize = 12.sp)
                     }
                     DropdownMenu(expanded = recueilMenu, onDismissRequest = { recueilMenu = false }) {
-                        DropdownMenuItem(text = { Text("Aucun") }, onClick = { p = p.copy(RecueilId = null); recueilMenu = false })
-                        recueils.forEach { r ->
-                            DropdownMenuItem(text = { Text(r.Title) }, onClick = { p = p.copy(RecueilId = r.Id); recueilMenu = false })
+                        recueilChoices(recueils).forEach { (id, title) ->
+                            DropdownMenuItem(text = { Text(title) }, onClick = { p = p.copy(RecueilId = id); recueilMenu = false })
                         }
                     }
+                }
+                // « écrit le »: the day the poem was written (CreatedAt), changed with the date picker.
+                val context = androidx.compose.ui.platform.LocalContext.current
+                TextButton(onClick = { pickWrittenDay(context, p.CreatedAt) { p = p.copy(CreatedAt = it) } }) {
+                    Text("écrit le " + (datePart(p.CreatedAt)?.let { d -> frenchDate(d).replaceFirstChar { it.lowercase() } } ?: "—"), fontSize = 12.sp, color = Palette.TextMuted)
                 }
         }
         BasicTextField(
