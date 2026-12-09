@@ -522,6 +522,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     private const int MaxRows = 500;
     private void RefreshTransactions()
     {
+        RefreshRules(); // the rules panel sits beside the list (it used to fill only from Plans: « Aucune règle »)
         var all = _txnRepo.GetAll();
         var filtered = string.IsNullOrEmpty(_txFilter)
             ? all
