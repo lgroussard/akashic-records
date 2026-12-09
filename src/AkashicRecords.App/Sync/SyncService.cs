@@ -118,6 +118,11 @@ public sealed class SyncService
     /// <summary>A computer back after this long asks before sending changes that meet changes made elsewhere.</summary>
     private static readonly TimeSpan LongAway = TimeSpan.FromDays(7);
     private bool _sendAnyway;
+    /// <summary>« C'était voulu : envoyer ces suppressions »: the next run sends the deletions the brake stopped (once).</summary>
+    private bool _allowDeletes;
+
+    /// <summary>The delete brake stopped the last run: this many deletions wait for the user's word (0 = none).</summary>
+    public int BrakeDeletes { get; private set; }
     private bool _persistedLoaded;
     private bool _namesFetched;
 
@@ -280,6 +285,7 @@ public sealed class SyncService
             var since = LastSuccess;
             var held = PushHold;
             var sendAnyway = _sendAnyway;
+            var allowDeletes = _allowDeletes;
             (int, int)? newHold = null;
             Dictionary<string, string>? fetchedNames = null;
             var appConfig = new ConfigService().Load();
@@ -294,7 +300,7 @@ public sealed class SyncService
                 // The files never stop the rows: a file that cannot move is counted (FileSync), anything else that goes
                 // wrong with them is noted and the rows still go (they then say whether the hub is there).
                 if (held is null || sendAnyway) await FilesApart(() => fileSync.PublishAsync(files), files, upload: true);
-                var engine = new SyncEngine(_dbPath, hub, Tables) { PullOnly = held is not null && !sendAnyway };
+                var engine = new SyncEngine(_dbPath, hub, Tables) { PullOnly = held is not null && !sendAnyway, AllowMassDelete = allowDeletes };
                 // Back after a long time: changes of this computer that met changes made elsewhere are not sent before
                 // the user has looked (the merge is done here; only the sending waits).
                 if (!sendAnyway && since is { } last && DateTime.Now - last > LongAway)
@@ -331,6 +337,8 @@ public sealed class SyncService
             LastReport = report;
             LastError = null;
             Offline = false;
+            BrakeDeletes = 0;
+            if (allowDeletes) _allowDeletes = false;
             if (newHold is { } nh) PushHold = nh;
             else if (!report.PushHeld && (held is null || sendAnyway))
             {
@@ -350,6 +358,8 @@ public sealed class SyncService
         {
             LastError = ex.Message;
             Offline = ex is HubException { Offline: true };
+            BrakeDeletes = ex is SyncSafetyException { BrakeDeletes: > 0 } brake ? brake.BrakeDeletes : 0;
+            _allowDeletes = false;
         }
         catch (Exception ex)
         {
@@ -530,6 +540,13 @@ public sealed class SyncService
         return RunAsync();
     }
 
+    /// <summary>« C'était voulu : envoyer ces suppressions » (see <see cref="BrakeDeletes"/>): the next run sends them, once.</summary>
+    public Task<SyncReport?> SendDeletesAnyway()
+    {
+        _allowDeletes = true;
+        return RunAsync();
+    }
+
     /// <summary>« Nom de cet appareil »: kept here and given to the hub, so the other devices name this one by it.
     /// Returns a message when the hub could not be told (the name is kept here and sent with the next rename).</summary>
     public async Task<string?> RenameAsync(string name)
@@ -669,14 +686,16 @@ public sealed class SyncService
 
     /// <summary>« Réinitialiser la synchro »: the way out when the hub is behind this computer (a new or reset hub, or
     /// one restored from an old backup) and every pass refuses. The hub's journal is read again from the start and
-    /// every row here is sent again, merged with what the hub holds. Nothing is deleted. Then syncs once.</summary>
+    /// every row here is sent again, merged with what the hub holds. Nothing is deleted; rows gone from here since the last
+    /// sync come back from the hub instead of being sent as deletions (the way out of the delete brake). Then syncs once.</summary>
     public async Task ResetSyncAsync()
     {
         if (AppPaths.InSlot || !Settings.IsPaired) return;
         await _gate.WaitAsync();
-        try { await Task.Run(() => { if (File.Exists(_dbPath)) SyncEngine.ResetForHub(_dbPath); }); }
+        try { await Task.Run(() => { if (File.Exists(_dbPath)) SyncEngine.ResetForHub(_dbPath, Tables); }); }
         finally { _gate.Release(); }
         LastError = null;
+        BrakeDeletes = 0;
         StateChanged?.Invoke();
         await RunAsync();
     }

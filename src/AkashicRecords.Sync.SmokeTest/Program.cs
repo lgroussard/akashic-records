@@ -220,6 +220,21 @@ await Scenario("5. Garde-fous", async lab =>
     await pc.Sync();
     Check(stopped && pc.Count() == 10, "10 recettes disparues d'un coup : la synchro s'arrete, rien n'est supprime ailleurs");
 
+    // Way out 1: « Réinitialiser la synchro » forgets those deletions; the recipes come back from the hub.
+    SyncEngine.ResetForHub(phone.DbPath, Lab.Tables);
+    await phone.Sync(); await pc.Sync();
+    Check(phone.Count() == 10 && pc.Count() == 10 && phone.Dump() == pc.Dump(), "« Reinitialiser » : les recettes reviennent du serveur, plus de blocage");
+
+    // Way out 2: they were deleted on purpose: « C'était voulu : envoyer ces suppressions », once.
+    foreach (var n in names) phone.DeleteByTitle(n);
+    var brake = 0;
+    try { await phone.Sync(); } catch (SyncSafetyException ex) { brake = ex.BrakeDeletes; }
+    phone.Engine.AllowMassDelete = true;
+    var wanted = await phone.Sync();
+    phone.Engine.AllowMassDelete = false;
+    await pc.Sync();
+    Check(brake == 10 && wanted.PushedDeletes == 10 && pc.Count() == 0, $"« C'etait voulu » : le compte est donne ({brake}) et les suppressions partent [{wanted}]");
+
     // Deleting a couple of recipes on purpose still works.
     var (pc2, phone2) = await lab.SeededPair(names.Select(n => "B " + n).ToArray());
     phone2.DeleteByTitle("B Recette 1"); phone2.DeleteByTitle("B Recette 2");

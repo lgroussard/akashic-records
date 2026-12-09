@@ -114,7 +114,12 @@ public sealed record SyncRevived(string EntityType, string SyncId, string Label,
 public sealed record SyncConflict(long Id, string EntityType, long? LocalId, string Label, string Field, string? KeptValue, string? LostValue, string LostDevice, string CreatedAt);
 
 /// <summary>Raised instead of doing something that looks like a mistake (see MaxDeleteShare).</summary>
-public sealed class SyncSafetyException(string message) : Exception(message);
+public sealed class SyncSafetyException(string message, int brakeDeletes = 0) : Exception(message)
+{
+    /// <summary>The delete brake stopped the run (see MaxDeleteShare): this many deletions wait. 0 = another safety stop.
+    /// The way out, when they are wanted: « C'était voulu : envoyer ces suppressions » (SyncEngine.AllowMassDelete, once).</summary>
+    public int BrakeDeletes { get; } = brakeDeletes;
+}
 
 /// <summary>
 /// Keeps the tables listed in `tables` of one local SQLite database in step with the hub.
@@ -147,6 +152,9 @@ public sealed class SyncEngine
     /// the engine looks exactly like "the user deleted everything".</summary>
     public double MaxDeleteShare { get; set; } = 0.90;
     public int MinDeletesForBrake { get; set; } = 5;
+
+    /// <summary>The user said the deletions the brake stopped are wanted (« C'était voulu ») : this run sends them. Set for one run.</summary>
+    public bool AllowMassDelete { get; set; }
 
     /// <summary>Receive only: nothing is sent to the hub (for checks on a copy of a real database).</summary>
     public bool PullOnly { get; set; }
@@ -447,13 +455,30 @@ public sealed class SyncEngine
     /// the hub holds (merged field by field where it changed there too). Sync ids are kept, so a hub that still
     /// knows a row recognises it instead of getting a copy. Nothing is deleted, here or on the hub. Same as the phone.
     /// </summary>
-    public static void ResetForHub(string dbPath)
+    public static void ResetForHub(string dbPath, IReadOnlyList<SyncTable>? tables = null)
     {
         using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
         EnsureSchema(db);
         using var tx = db.BeginTransaction();
+        if (tables is not null) ForgetPendingDeletes(db, tx, tables);
         ResetState(db, tx);
         tx.Commit();
+    }
+
+    /// <summary>
+    /// « Réinitialiser » by hand (`tables` given): rows gone from this database since the last sync are not sent as
+    /// deletions any more (what the delete brake stopped stays stopped); they come back from the hub instead, as rows
+    /// this database never had. Without this a device stopped by the brake stayed stopped after a reset.
+    /// </summary>
+    private static void ForgetPendingDeletes(SqliteConnection db, SqliteTransaction tx, IReadOnlyList<SyncTable> tables)
+    {
+        foreach (var t in tables)
+        {
+            using (var exists = Cmd(db, tx, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $n", ("$n", t.Table)))
+                if ((long)exists.ExecuteScalar()! == 0) continue;
+            Exec(db, tx, $"DELETE FROM sync_map WHERE entity_type = $t AND deleted = 0 AND local_id IS NOT NULL AND local_id NOT IN (SELECT rowid FROM \"{t.Table}\")",
+                ("$t", t.EntityType));
+        }
     }
 
     private static void ResetState(SqliteConnection db, SqliteTransaction tx)
@@ -1260,10 +1285,10 @@ public sealed class SyncEngine
     /// through; it used to stop every sync of the device, its other changes included.</summary>
     private void CheckDeleteBrake()
     {
-        if (_scanDeleted > MinDeletesForBrake && _scanDeleted > _scanLinked * MaxDeleteShare)
+        if (!AllowMassDelete && _scanDeleted > MinDeletesForBrake && _scanDeleted > _scanLinked * MaxDeleteShare)
             throw new SyncSafetyException(
                 $"{_scanDeleted} lignes sur {_scanLinked} ont disparu de cette base depuis la derniere synchro. " +
-                "Cela ressemble a une base remplacee plutot qu'a des suppressions voulues : rien n'a ete envoye au hub.");
+                "Cela ressemble a une base remplacee plutot qu'a des suppressions voulues : rien n'a ete envoye au hub.", _scanDeleted);
     }
 
     private List<Pending> Scan(SqliteConnection db, TableInfo t)

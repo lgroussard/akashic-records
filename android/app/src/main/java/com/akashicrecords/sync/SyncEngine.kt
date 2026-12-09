@@ -93,7 +93,7 @@ class SyncReport {
 data class SyncRevived(val entityType: String, val syncId: String, val label: String, val deletedHere: Boolean, val device: String)
 
 /** Raised instead of doing something that looks like a mistake (see [SyncEngine.maxDeleteShare]). */
-class SyncSafetyException(message: String) : Exception(message)
+class SyncSafetyException(message: String, /** The delete brake stopped the run: this many deletions wait (0 = another safety stop). */ val brakeDeletes: Int = 0) : Exception(message)
 
 /**
  * Keeps the listed tables of the phone database in step with the hub. Same method as the desktop engine
@@ -117,6 +117,9 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
      * like "the user deleted everything". */
     var maxDeleteShare = 0.90
     var minDeletesForBrake = 5
+
+    /** The user said the deletions the brake stopped are wanted (« C'était voulu ») : this run sends them. Set for one run. */
+    var allowMassDelete = false
 
     /** A row being edited right now (entity type, row id): left out of this run, neither sent nor taken for deleted
      * (SyncHold). Nothing is held by default. */
@@ -201,9 +204,26 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
      * the hub holds (merged field by field where it changed there too). Sync ids are kept, so a hub that still
      * knows a row recognises it instead of getting a copy. Nothing is deleted, here or on the hub.
      */
-    fun resetForHub() {
+    fun resetForHub(forgetDeletes: Boolean = false) {
         ensureSchema()
-        transaction { resetState() }
+        transaction {
+            if (forgetDeletes) forgetPendingDeletes()
+            resetState()
+        }
+    }
+
+    /** « Réinitialiser » by hand ([resetForHub] with forgetDeletes): rows gone from this database since the last sync are
+     * not sent as deletions any more (what the delete brake stopped stays stopped); they come back from the hub instead.
+     * Same as the desktop's ForgetPendingDeletes. */
+    private fun forgetPendingDeletes() {
+        for (t in tables) {
+            val exists = db.query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", arrayOf<Any?>(t.table)).use { c -> c.moveToFirst() && c.getLong(0) > 0 }
+            if (!exists) continue
+            db.execSQL(
+                "DELETE FROM sync_map WHERE entity_type = ? AND deleted = 0 AND local_id IS NOT NULL AND local_id NOT IN (SELECT rowid FROM `${t.table}`)",
+                arrayOf<Any?>(t.entityType),
+            )
+        }
     }
 
     private fun resetState() {
@@ -884,10 +904,11 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
      * ordinary use and goes through; it used to stop every sync of the phone, its other changes included.
      */
     private fun checkDeleteBrake() {
-        if (scanDeleted > minDeletesForBrake && scanDeleted > scanLinked * maxDeleteShare) {
+        if (!allowMassDelete && scanDeleted > minDeletesForBrake && scanDeleted > scanLinked * maxDeleteShare) {
             throw SyncSafetyException(
                 "$scanDeleted lignes sur $scanLinked ont disparu de ce téléphone depuis la dernière synchro. " +
                     "Cela ressemble à une base remplacée plutôt qu'à des suppressions voulues : rien n'a été envoyé au serveur.",
+                scanDeleted,
             )
         }
     }
