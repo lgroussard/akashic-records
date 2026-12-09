@@ -250,49 +250,24 @@
 
                                         <StackPanel Margin="0,0,0,20">
                                             <TextBlock Text="ÉVALUATIONS" Style="{DynamicResource PanelSectionHeaderStyle}"/>
-                                            <ListBox x:Name="EvaluationsList" Background="Transparent" Foreground="{DynamicResource TextBrush}"
-                                                     BorderThickness="0" MaxHeight="160" Margin="0,10,0,0"
-                                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                                <ListBox.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Border Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource AppBorderBrush}"
-                                                                BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,6">
-                                                            <DockPanel>
-                                                                <Button DockPanel.Dock="Right" Content="✕" Tag="{Binding Id}"
-                                                                        Click="DeleteEvaluationButton_OnClick"
-                                                                        Background="Transparent" BorderThickness="0"
-                                                                        Foreground="{DynamicResource TextFaintBrush}" Cursor="Hand"/>
-                                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap"
-                                                                           Foreground="{DynamicResource TextBrush}"/>
-                                                            </DockPanel>
-                                                        </Border>
-                                                    </DataTemplate>
-                                                </ListBox.ItemTemplate>
-                                            </ListBox>
+                                            <!-- One row per axis: its name, five stars (click one to change the score), ✕. No overall score. -->
+                                            <StackPanel x:Name="EvaluationsPanel" Margin="0,10,0,0"/>
                                             <Grid Margin="0,10,0,0">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*"/>
                                                     <ColumnDefinition Width="Auto"/>
-                                                    <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
                                                     <TextBlock Text="Axe existant" Style="{DynamicResource FieldLabelStyle}"/>
                                                     <ComboBox x:Name="AxisPicker" DisplayMemberPath="Name" Style="{DynamicResource DarkComboBoxStyle}" Margin="0,0,0,6"/>
                                                     <TextBlock Text="Ou nouvel axe" Style="{DynamicResource FieldLabelStyle}"/>
                                                     <TextBox x:Name="NewAxisNameInput" Style="{DynamicResource DarkTextBoxStyle}"/>
                                                 </StackPanel>
-                                                <StackPanel Grid.Column="1" Margin="0,0,6,0" VerticalAlignment="Bottom">
-                                                    <TextBlock Text="Score" Style="{DynamicResource FieldLabelStyle}"/>
-                                                    <ComboBox x:Name="ScoreInput" Width="56" SelectedIndex="4" Style="{DynamicResource DarkComboBoxStyle}">
-                                                        <ComboBoxItem Content="1"/>
-                                                        <ComboBoxItem Content="2"/>
-                                                        <ComboBoxItem Content="3"/>
-                                                        <ComboBoxItem Content="4"/>
-                                                        <ComboBoxItem Content="5"/>
-                                                    </ComboBox>
+                                                <!-- Clicking a star adds the axis with that score. -->
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Bottom">
+                                                    <TextBlock Text="Noter" Style="{DynamicResource FieldLabelStyle}"/>
+                                                    <StackPanel x:Name="NewAxisStars" Orientation="Horizontal"/>
                                                 </StackPanel>
-                                                <Button Grid.Column="2" Content="Ajouter" Click="AddEvaluationButton_OnClick"
-                                                        Style="{DynamicResource SecondaryButtonStyle}" VerticalAlignment="Bottom"/>
                                             </Grid>
                                         </StackPanel>
 

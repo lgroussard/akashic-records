@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.sp
 import com.akashicrecords.Palette
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.Artwork
-import com.akashicrecords.data.ArtworkEvaluation
 import com.akashicrecords.data.Observation
 import com.akashicrecords.data.deleteObservation
 import com.akashicrecords.journaux.AppScope
@@ -166,7 +165,6 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var work by remember { mutableStateOf<Artwork?>(null) }
-    var scores by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var observations by remember { mutableStateOf<List<Observation>>(emptyList()) }
     var confirm by remember { mutableStateOf(false) }
     var removingObservation by remember { mutableStateOf<Observation?>(null) }
@@ -185,8 +183,6 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
     LaunchedEffect(id) {
         withContext(Dispatchers.IO) {
             work = db.artworkDao().getById(id)
-            val axes = db.evaluationAxisDao().getAll().associate { it.Id to it.Name }
-            scores = db.artworkEvaluationDao().forArtwork(id).map { (axes[it.AxisId] ?: "Axe") to it.Score }
         }
         reloadObservations()
     }
@@ -304,10 +300,7 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
             }
         }
 
-        if (scores.isNotEmpty()) {
-            Text("NOTES", fontSize = 11.sp, color = Palette.TextFaint, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
-            scores.forEach { (axis, score) -> Text("$axis : $score", color = Palette.TextMuted) }
-        }
+        ArtworkScores(db, id)
 
         Text("OBSERVATIONS", fontSize = 11.sp, color = Palette.TextFaint, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
         observations.forEach { o ->
