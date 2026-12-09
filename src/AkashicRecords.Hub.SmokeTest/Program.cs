@@ -1910,5 +1910,59 @@ await Scenario("26. Reglages des appareils : gardes par appareil, repris par une
     Check(hub.Store.HeadSeq() == 0, "rien dans le catalogue synchronise : chaque appareil garde ses reglages");
 });
 
+await Scenario("27. Reservations par mail : rappel, nouvel horaire, annulation, billets seuls", async hub =>
+{
+    var store = hub.Store;
+    var blobs = hub.Get<BlobStore>();
+    var state = new MailWorker.State();
+    var received = new DateTime(2026, 12, 1, 9, 0, 0);
+    string Train(string departure, string arrival, string status = "Confirmed", string number = "TEST-777") => $$$"""
+        <html><head><script type="application/ld+json">
+        {"@context":"http://schema.org","@type":"TrainReservation","reservationNumber":"{{{number}}}","reservationStatus":"http://schema.org/Reservation{{{status}}}",
+         "reservationFor":{"@type":"TrainTrip","trainNumber":"8823","departureStation":{"name":"Nantes"},"departureTime":"{{{departure}}}",
+                           "arrivalStation":{"name":"Rennes"},"arrivalTime":"{{{arrival}}}"}}
+        </script></head><body>test</body></html>
+        """;
+    Task<List<string>> Apply(string html, List<(string, byte[])>? pdfs = null) =>
+        MailWorker.ApplyAsync(store, blobs, state, Bookings.Read(html, [], "Votre train", received), pdfs ?? [], "Votre train", received, CancellationToken.None);
+    List<string> Live(string type) => store.Snapshot(type, null, null, 500).Entities.Where(e => !e.Deleted).Select(e => e.EntityId).ToList();
+    string Field(string type, string id, string f) => store.Current(type, id) is { } p && p.TryGetProperty(f, out var v) ? (v.ValueKind == JsonValueKind.String ? v.GetString()! : v.GetRawText()) : "";
+
+    var first = Train("2026-12-22T07:00:00+01:00", "2026-12-22T08:15:00+01:00");
+    var pdf = ("e-billet", Encoding.UTF8.GetBytes("%PDF-1.4 billet de test"));
+    Check((await Apply(first, [pdf])).SequenceEqual([MailWorker.Added]), "premier mail : l'evenement est ajoute avec son billet");
+    var events = Live("CalendarEvent");
+    var id = events.Single();
+    Check(Field("CalendarEvent", id, "StartHour") == "7" && Field("CalendarEvent", id, "Notes").Contains("Arrivée à 08:15."), "heure de depart, arrivee dans les notes");
+    Check(Live("Ticket").Count == 1, "un billet");
+
+    Check((await Apply(first, [pdf])).SequenceEqual([MailWorker.Seen]) && Live("CalendarEvent").Count == 1 && Live("Ticket").Count == 1,
+        "le meme mail (rappel) : rien de neuf, ni evenement ni billet en double");
+
+    var later = Train("2026-12-23T09:30:00+01:00", "2026-12-23T10:45:00+01:00");
+    Check((await Apply(later)).SequenceEqual([MailWorker.Moved]), "nouvel horaire : l'evenement est deplace");
+    Check(Live("CalendarEvent").Count == 1 && Field("CalendarEvent", id, "Date").StartsWith("2026-12-23") && Field("CalendarEvent", id, "StartHour") == "9",
+        "toujours un seul evenement, au nouveau jour et a la nouvelle heure");
+    var ticket = Live("Ticket").Single();
+    Check(Field("Ticket", ticket, "Date") == "2026-12-23" && Field("Ticket", ticket, "Hour") == "9", "le billet suit l'evenement");
+
+    // A booking added before events were remembered (only its old key): found by its number and route.
+    var legacy = new MailWorker.State();
+    var moved = await MailWorker.ApplyAsync(store, blobs, legacy, Bookings.Read(Train("2026-12-24T07:00:00+01:00", "2026-12-24T08:00:00+01:00"), [], "", received), [], "", received, CancellationToken.None);
+    Check(moved.SequenceEqual([MailWorker.Moved]) && Live("CalendarEvent").Count == 1, "evenement ajoute avant ce changement : retrouve par son numero, deplace");
+
+    Check((await Apply(Train("2026-12-24T07:00:00+01:00", "2026-12-24T08:00:00+01:00", status: "Cancelled"))).SequenceEqual([MailWorker.Cancelled]),
+        "annulation : l'evenement est annule");
+    Check(Field("CalendarEvent", id, "DeletedAt").Length > 0 && Field("CalendarEvent", id, "Title").StartsWith("Train Nantes"),
+        "il va a la corbeille Akashic (recuperable), le reste de la ligne garde");
+    Check((await Apply(Train("2026-12-24T07:00:00+01:00", "2026-12-24T08:00:00+01:00", status: "Cancelled"))).SequenceEqual([MailWorker.Seen]),
+        "la meme annulation une deuxieme fois : rien");
+
+    var only = await MailWorker.ApplyAsync(store, blobs, state, [], [("billet-concert", Encoding.UTF8.GetBytes("%PDF-1.4 autre billet"))], "Vos billets", received, CancellationToken.None);
+    var alone = Live("Ticket").Where(t => Field("Ticket", t, "EventTitle") == "Vos billets").ToList();
+    Check(only.SequenceEqual([MailWorker.TicketsOnly]) && alone.Count == 1 && Field("Ticket", alone[0], "Date") == "2026-12-01" && Field("Ticket", alone[0], "EventId") == "null",
+        "un mail avec seulement des PDF : les billets gardes, au jour du mail");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;
