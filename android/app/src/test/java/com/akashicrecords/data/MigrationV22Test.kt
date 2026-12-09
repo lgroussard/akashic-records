@@ -28,6 +28,7 @@ class MigrationV22Test {
             "Book (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, Title TEXT NOT NULL)",
             "BookHighlight (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, BookId INTEGER NOT NULL)",
             "Ticket (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, Title TEXT NOT NULL)",
+            "ArtisticProject (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, Title TEXT NOT NULL, CreatedAt TEXT NOT NULL)",
         ).forEach { jvm.exec("CREATE TABLE $it") }
         jvm.exec("INSERT INTO Ticket (Id, Title) VALUES (1, 'Train')")
 

@@ -61,6 +61,7 @@ object AkashicBin {
         Kind("Ticket", "Billet", "Title", "substr(Date, 1, 10)"),
         // The learning games' words (data/Learn.kt, created with the column in v22).
         Kind("LearnWord", "Mot", "Word", "substr(Definition, 1, 120)"),
+        Kind("ArtisticProject", "Projet artistique", "Title", "(SELECT COUNT(*) FROM CanvasElement e WHERE e.ProjectId = ArtisticProject.Id) || ' élément(s) sur la toile'"),
     )
 
     /** The tables carrying `DeletedAt` (the desktop's SchemaInitializer adds the same). */
@@ -82,7 +83,7 @@ object AkashicBin {
     fun purgeAllowed(paired: Boolean, lastSuccess: Long?, sessionStart: Long): Boolean = !paired || (lastSuccess != null && lastSuccess >= sessionStart)
 
     /** The tables given `DeletedAt` by the v22 migration (written out, for the same reason). */
-    val V22_TABLES: List<String> = listOf("Observation", "JournalPhoto", "Book", "BookHighlight", "Ticket")
+    val V22_TABLES: List<String> = listOf("Observation", "JournalPhoto", "Book", "BookHighlight", "Ticket", "ArtisticProject")
 
     /** The rows of a kind the bin shows on their own: a photo that went with its album (same stamp, album still in
      * the bin) is shown, restored and removed with the album; so are a highlight's observation and a book's
@@ -362,6 +363,14 @@ object AkashicBin {
                 "Ticket" -> filesOf("SELECT FilePath FROM Ticket WHERE Id = ?")
                 // Its review state in the « mots » game (keyed by the word's CreatedAt, the same on every device).
                 "LearnWord" -> run("DELETE FROM LearnCard WHERE Game = 'mots' AND ItemKey = (SELECT CreatedAt FROM LearnWord WHERE Id = ?)")
+                // Its canvas (boxes, with their image files, and arrows) and its Fil links; the observations stay.
+                "ArtisticProject" -> {
+                    filesOf("SELECT ImagePath FROM CanvasElement WHERE ProjectId = ?")
+                    run("DELETE FROM CanvasConnector WHERE ProjectId = ?")
+                    run("DELETE FROM CanvasElement WHERE ProjectId = ?")
+                    run("DELETE FROM Reference WHERE ProjectId = ?")
+                    linksTo("ArtisticProject")
+                }
             }
             run("DELETE FROM `$table` WHERE Id = ?")
             s.setTransactionSuccessful()

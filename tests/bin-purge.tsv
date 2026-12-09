@@ -20,3 +20,5 @@ journal-photo-brings-back-its-entry	BASE	put JournalPhoto 1 1; put JournalEntry 
 journal-photo-expires	BASE	put JournalPhoto 1 31; put Ticket 1 29; expire	SELECT COUNT(*) FROM JournalPhoto => 1 | SELECT COUNT(*) FROM Ticket => 1 | LIST => 1
 ticket-expires	BASE	put Ticket 1 31; expire	SELECT COUNT(*) FROM Ticket => 0 | LIST => 0
 word-purge-takes-its-card	BASE	put LearnWord 1 0; purge LearnWord 1	SELECT COUNT(*) FROM LearnWord => 0 | SELECT COUNT(*) FROM LearnCard => 1 | SELECT COUNT(*) FROM LearnCard WHERE Game = 'vers' => 1
+artistic-project-restore	BASE	put ArtisticProject 1 0; restore ArtisticProject 1	LIST => 0 | SELECT COUNT(*) FROM ArtisticProject WHERE DeletedAt IS NULL => 1 | SELECT COUNT(*) FROM CanvasElement => 2
+artistic-project-purge	BASE	put ArtisticProject 1 0; purge ArtisticProject 1	SELECT COUNT(*) FROM ArtisticProject => 0 | SELECT COUNT(*) FROM CanvasElement => 0 | SELECT COUNT(*) FROM CanvasConnector => 0 | SELECT COUNT(*) FROM Reference => 0 | SELECT COUNT(*) FROM Observation => 1

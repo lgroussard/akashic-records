@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 22,
-    "identityHash": "efe809dfdf02fae2747ed71c1849ec7c",
+    "identityHash": "6ac27a31fa7c48d122a8b94c9e0847d0",
     "entities": [
       {
         "tableName": "Artwork",
@@ -515,7 +515,7 @@
       },
       {
         "tableName": "ArtisticProject",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `Title` TEXT NOT NULL, `CreatedAt` TEXT NOT NULL)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `Title` TEXT NOT NULL, `CreatedAt` TEXT NOT NULL, `DeletedAt` TEXT)",
         "fields": [
           {
             "fieldPath": "Id",
@@ -534,6 +534,11 @@
             "columnName": "CreatedAt",
             "affinity": "TEXT",
             "notNull": true
+          },
+          {
+            "fieldPath": "DeletedAt",
+            "columnName": "DeletedAt",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -2871,7 +2876,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'efe809dfdf02fae2747ed71c1849ec7c')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6ac27a31fa7c48d122a8b94c9e0847d0')"
     ]
   }
 }

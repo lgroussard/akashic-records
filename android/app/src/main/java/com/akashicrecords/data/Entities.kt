@@ -147,6 +147,8 @@ data class ArtisticProject(
     @PrimaryKey(autoGenerate = true) val Id: Int = 0,
     val Title: String,
     val CreatedAt: String,
+    // « Corbeille Akashic » (schema v22): when it was deleted, null while in use; its canvas and Fil come back with it.
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "Reference")

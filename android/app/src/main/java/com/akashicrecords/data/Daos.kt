@@ -214,10 +214,10 @@ interface ArtisticProjectDao {
     @Query("DELETE FROM ArtisticProject WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM ArtisticProject ORDER BY Title")
+    @Query("SELECT * FROM ArtisticProject WHERE DeletedAt IS NULL ORDER BY Title")
     suspend fun getAll(): List<ArtisticProject>
 
-    @Query("SELECT * FROM ArtisticProject WHERE Id = :id")
+    @Query("SELECT * FROM ArtisticProject WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): ArtisticProject?
 }
 

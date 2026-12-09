@@ -42,8 +42,8 @@ class AkashicBinTest {
             "JournalPhoto (Id INTEGER PRIMARY KEY, EntryId INTEGER NOT NULL, ImagePath TEXT NOT NULL, DeletedAt TEXT)",
             "Observation (Id INTEGER PRIMARY KEY, ArtworkId INTEGER NOT NULL DEFAULT 0, Subject TEXT NOT NULL DEFAULT '', Content TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL DEFAULT '', OwnerKind TEXT NOT NULL, OwnerId INTEGER NOT NULL, DeletedAt TEXT)",
             "Reference (Id INTEGER PRIMARY KEY, ObservationId INTEGER NOT NULL, ProjectId INTEGER NOT NULL DEFAULT 0)",
-            "ArtisticProject (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, CreatedAt TEXT NOT NULL)",
-            "CanvasElement (Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL, Type INTEGER NOT NULL, X REAL NOT NULL, Y REAL NOT NULL, ObservationId INTEGER)",
+            "ArtisticProject (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, CreatedAt TEXT NOT NULL, DeletedAt TEXT)",
+            "CanvasElement (Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL, Type INTEGER NOT NULL, X REAL NOT NULL, Y REAL NOT NULL, ImagePath TEXT, ObservationId INTEGER)",
             "CanvasConnector (Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL, FromElementId INTEGER NOT NULL, ToElementId INTEGER NOT NULL)",
             "Book (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, Author TEXT NOT NULL, FilePath TEXT NOT NULL, CoverPath TEXT, AddedAt TEXT NOT NULL, Progress REAL NOT NULL, DeletedAt TEXT)",
             "BookHighlight (Id INTEGER PRIMARY KEY, BookId INTEGER NOT NULL, Chapter INTEGER NOT NULL, Text TEXT NOT NULL, Note TEXT NOT NULL, Locator TEXT NOT NULL, CreatedAt TEXT NOT NULL, ObservationId INTEGER, DeletedAt TEXT)",
@@ -65,8 +65,8 @@ class AkashicBinTest {
     fun everyKindOfTheBinHasItsTableAndColumn() {
         // list() reads every kind: one query per table, all of them valid on this schema.
         assertTrue(AkashicBin.list(s).isEmpty())
-        assertEquals(22, AkashicBin.TABLES.size)
-        assertEquals(5, AkashicBin.V22_TABLES.size)
+        assertEquals(23, AkashicBin.TABLES.size)
+        assertEquals(6, AkashicBin.V22_TABLES.size)
         assertEquals(15, AkashicBin.V13_TABLES.size)
     }
 

@@ -53,7 +53,7 @@ object PhoneSearch {
                 SearchHit("RefImage", "Art", c.s(1).ifBlank { "(image sans titre)" }, SearchCore.snippet(q, c.s(1), c.s(2), c.s(3)), c.getInt(0))
             }
         }
-        each("SELECT Id, Title FROM ArtisticProject") { c ->
+        each("SELECT Id, Title FROM ArtisticProject WHERE ${alive("ArtisticProject")}") { c ->
             add(SearchCore.rank(q, c.s(1))) { SearchHit("ArtisticProject", "Art", c.s(1), SearchCore.snippet(q, c.s(1)), c.getInt(0)) }
         }
         each("SELECT e.TextContent, p.Id, p.Title FROM CanvasElement e JOIN ArtisticProject p ON p.Id = e.ProjectId WHERE e.Type = 0 AND trim(ifnull(e.TextContent, '')) <> ''") { c ->

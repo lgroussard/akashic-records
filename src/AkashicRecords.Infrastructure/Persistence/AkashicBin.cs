@@ -61,6 +61,7 @@ public sealed class AkashicBin
         new("Ticket", "Billet", "Title", "substr(Date, 1, 10)"),
         // The learning games' words (LearnRepository, created with the column).
         new("LearnWord", "Mot", "Word", "substr(Definition, 1, 120)"),
+        new("ArtisticProject", "Projet artistique", "Title", "(SELECT COUNT(*) FROM CanvasElement e WHERE e.ProjectId = ArtisticProject.Id) || ' élément(s) sur la toile'"),
     ];
 
     public static IEnumerable<string> Tables => Kinds.Select(k => k.Table);
@@ -370,6 +371,17 @@ public sealed class AkashicBin
                 case "LearnWord":
                     // Its review state in the « mots » game (keyed by the word's CreatedAt, the same on every device).
                     Run("DELETE FROM LearnCard WHERE Game = 'mots' AND ItemKey = (SELECT CreatedAt FROM LearnWord WHERE Id = $id)");
+                    break;
+                case "ArtisticProject":
+                    // Its canvas (boxes, with their image files, and arrows) and its Fil links - the foreign keys would
+                    // cascade, spelled out as on the phone; the observations stay.
+                    FilesOf("SELECT ImagePath FROM CanvasElement WHERE ProjectId = $id AND ImagePath IS NOT NULL");
+                    Run("""
+                        DELETE FROM CanvasConnector WHERE ProjectId = $id;
+                        DELETE FROM CanvasElement WHERE ProjectId = $id;
+                        DELETE FROM Reference WHERE ProjectId = $id;
+                        """);
+                    LinksTo("ArtisticProject");
                     break;
             }
             Run($"DELETE FROM \"{table}\" WHERE Id = $id");
