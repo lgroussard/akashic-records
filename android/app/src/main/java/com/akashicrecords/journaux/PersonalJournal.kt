@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +62,7 @@ private fun PersonalJournalClassic(db: AkashicDatabase) {
     var showCalendar by remember { mutableStateOf(false) }
     var intake by remember { mutableStateOf(false) }
     var intakeDone by remember { mutableStateOf(0) }
+    val search = rememberJournalSearch()
 
     suspend fun reload() {
         entries = withContext(Dispatchers.IO) { db.journalEntryDao().getAll() }
@@ -75,6 +78,8 @@ private fun PersonalJournalClassic(db: AkashicDatabase) {
         reload()
         loadedFor = date
     }
+    // The search reads every entry: again when it opens, after the page left has saved its last keystrokes.
+    LaunchedEffect(search.open) { if (search.open) { awaitPendingWrites(); reload() } }
     if (intake) {
         com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Entries) { moved -> intake = false; if (moved > 0) intakeDone++ }
         return
@@ -102,7 +107,19 @@ private fun PersonalJournalClassic(db: AkashicDatabase) {
             )
             if (date != LocalDate.now()) TextButton(onClick = { go(LocalDate.now()) }) { Text("Auj.") }
             TextButton(onClick = { next?.let(::go) }, enabled = next != null) { Text("›") }
+            // Search in the journal (title, text, tags) and filter by tag: it takes the page's place while open.
+            IconToggleButton(checked = search.open, onCheckedChange = { search.open = it }) {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = if (search.open) "Fermer la recherche" else "Chercher dans le journal",
+                    tint = if (search.open) Palette.Accent else Palette.TextMuted,
+                )
+            }
             if (com.akashicrecords.slot.ProfileSlot.active) TextButton(onClick = { intake = true }) { Text("Importer…") }
+        }
+        if (search.open) {
+            JournalSearchClassic(entries, search) { go(it); search.open = false }
+            return@Column
         }
         if (showCalendar) {
             MonthCalendar(month, date, byDate.keys, onMonth = { month = it }) { go(it); showCalendar = false }

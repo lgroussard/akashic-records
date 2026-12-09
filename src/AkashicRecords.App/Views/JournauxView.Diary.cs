@@ -253,6 +253,114 @@ public partial class JournauxView
         }
 
         UpdateEntryTagsInputPlaceholder();
+        RefreshJournalSearch();
+    }
+
+    // --- Search and tags of the journal (left page) ---
+    // A search field (title, text, tags; no case, no accents) and the tags in use as chips (a click filters, again
+    // clears). While either is on, the matching pages, newest first, take the calendar's place; a click opens one.
+    // The rules are JournalSearch's, the same as the phone's.
+
+    private const int JournalTagChipsShown = 12;
+    private string? _journalTagFilter;
+    private bool _showAllJournalTags;
+
+    private bool JournalFilterActive => _journalTagFilter is not null || JournalSearchInput.Text.Trim().Length > 0;
+
+    private void RefreshJournalSearch()
+    {
+        var entries = _journalEntryRepository.GetAll()
+            .OrderByDescending(entry => entry.EntryDate)
+            .ThenByDescending(entry => entry.Text.Length)
+            .ToList();
+
+        // The chips: the most used tags first; the chosen one always shown, even beyond the first ones.
+        var tags = JournalSearch.TagsInUse(entries.Select(entry => entry.Tags));
+        if (_journalTagFilter is not null && !tags.Any(t => TextFold.Fold(t) == TextFold.Fold(_journalTagFilter)))
+            _journalTagFilter = null; // its last page lost it
+        JournalTagFilterPanel.Children.Clear();
+        var shown = _showAllJournalTags ? tags : tags.Take(JournalTagChipsShown)
+            .Concat(tags.Skip(JournalTagChipsShown).Where(t => TextFold.Fold(t) == TextFold.Fold(_journalTagFilter ?? string.Empty)))
+            .ToList();
+        foreach (var tag in shown)
+        {
+            var selected = _journalTagFilter is not null && TextFold.Fold(tag) == TextFold.Fold(_journalTagFilter);
+            var chip = new Button { Content = tag, Margin = new Thickness(0, 0, 6, 6), ToolTip = selected ? "Retirer ce filtre" : "Les pages avec ce tag" };
+            chip.SetResourceReference(StyleProperty, selected ? "RecipeFilterChipSelectedStyle" : "RecipeFilterChipStyle");
+            chip.Click += (_, _) =>
+            {
+                _journalTagFilter = selected ? null : tag;
+                RefreshJournalSearch();
+            };
+            JournalTagFilterPanel.Children.Add(chip);
+        }
+        if (tags.Count > JournalTagChipsShown)
+        {
+            var more = new Button
+            {
+                Content = _showAllJournalTags ? "Moins" : $"+{tags.Count - JournalTagChipsShown}",
+                Margin = new Thickness(0, 0, 6, 6),
+                ToolTip = _showAllJournalTags ? "Ne montrer que les tags les plus utilisés" : "Montrer tous les tags",
+            };
+            more.SetResourceReference(StyleProperty, "RecipeFilterChipStyle");
+            more.Click += (_, _) => { _showAllJournalTags = !_showAllJournalTags; RefreshJournalSearch(); };
+            JournalTagFilterPanel.Children.Add(more);
+        }
+        JournalTagFilterPanel.Visibility = tags.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        var active = JournalFilterActive;
+        JournalSearchResultsPanel.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        JournalCalendarArea.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+        JournalMonthHeaderRow.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+        JournalSearchResultsList.Children.Clear();
+        if (!active) return;
+
+        var query = JournalSearchInput.Text.Trim();
+        var folded = TextFold.Fold(query);
+        // One line per day (the page shows the day's fullest entry), newest first.
+        var found = entries
+            .Where(entry => JournalSearch.Matches(query, _journalTagFilter, entry.Title, entry.Text, entry.Tags))
+            .DistinctBy(entry => entry.EntryDate.Date)
+            .ToList();
+        JournalSearchCount.Text = found.Count switch { 0 => "Aucune page trouvée", 1 => "1 page", var n => $"{n} pages" };
+        foreach (var entry in found)
+        {
+            var date = entry.EntryDate.Date;
+            var dateText = date.ToString(date.Year == DateTime.Today.Year ? "ddd d MMMM" : "ddd d MMMM yyyy", CultureInfo.CurrentCulture);
+            var line = folded.Length > 0
+                ? SearchCore.Snippet(folded, entry.Title, entry.Text, entry.Tags)
+                : SearchCore.Clip(entry.Text.Trim().Length > 0 ? entry.Text : entry.Tags, string.Empty);
+
+            var head = new TextBlock { Text = entry.Title.Trim().Length > 0 ? $"{dateText} · {entry.Title.Trim()}" : dateText, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+            head.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            var body = new TextBlock { Text = line, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxHeight = 34, Margin = new Thickness(0, 2, 0, 0) };
+            body.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            var stack = new StackPanel();
+            stack.Children.Add(head);
+            if (line.Length > 0) stack.Children.Add(body);
+
+            var item = new Border { Child = stack, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 4), CornerRadius = new CornerRadius(6), Cursor = Cursors.Hand, ToolTip = "Ouvrir cette page" };
+            if (date == _currentPageDate) item.SetResourceReference(Border.BackgroundProperty, "Surface3Brush");
+            else item.Background = Brushes.Transparent;
+            item.MouseEnter += (_, _) => item.SetResourceReference(Border.BackgroundProperty, "Surface3Brush");
+            item.MouseLeave += (_, _) =>
+            {
+                if (date == _currentPageDate) return;
+                item.ClearValue(Border.BackgroundProperty);
+                item.Background = Brushes.Transparent;
+            };
+            item.MouseLeftButtonUp += (_, _) => { FlushEntryEdits(); NavigateToDate(date); };
+            JournalSearchResultsList.Children.Add(item);
+        }
+    }
+
+    private void JournalSearchInput_OnTextChanged(object sender, TextChangedEventArgs e) => RefreshJournalSearch();
+
+    private void ClearJournalSearchButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        _journalTagFilter = null;
+        JournalSearchInput.Text = string.Empty; // refreshes
+        RefreshJournalSearch();
     }
 
     private void UpdateEntryTagsInputPlaceholder()
@@ -362,6 +470,7 @@ public partial class JournauxView
         var entry = EnsureSelectedEntryExists();
         entry.Title = title;
         _journalEntryRepository.Update(entry.Id, entry.Title, entry.Text, entry.EntryDate, entry.Tags);
+        if (JournalFilterActive) RefreshJournalSearch();
     }
 
     private void EntryTextInput_OnLostFocus(object sender, RoutedEventArgs e)
@@ -371,6 +480,7 @@ public partial class JournauxView
         var entry = EnsureSelectedEntryExists();
         entry.Text = EntryTextInput.Text;
         _journalEntryRepository.Update(entry.Id, entry.Title, entry.Text, entry.EntryDate, entry.Tags);
+        if (JournalFilterActive) RefreshJournalSearch();
     }
 
     private void EntryTagsInput_OnLostFocus(object sender, RoutedEventArgs e)

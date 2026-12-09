@@ -1,0 +1,20 @@
+# Personal journal search and tags, shared by the PC (Storage smoke test) and the phone (JournalSearchTest).
+# tags	Tags column	expected tags (separated by |)
+# inuse	Tags columns of several entries (separated by |)	expected tags in use (separated by |)
+# match	query	tag (empty = any)	title	text	tags	yes / no
+tags	pluie, Paisible ,, pluie	pluie|Paisible
+tags	  	
+tags	Été,ete, ÉTÉ,mer	Été|mer
+inuse	pluie, mer|Mer, famille|Pluie|famille,mer	mer|famille|pluie
+inuse	zèbre|abricot|Ébène	abricot|Ébène|zèbre
+match	marche		Promenade	Une longue marche au port.	mer	yes
+match	MARCHE		Promenade	Une longue marche au port.	mer	yes
+match	cafe		Le café	Rien	mer	yes
+match	velo		Promenade	Une longue marche.	mer	no
+match	famille		Dimanche	Repas.	Famille, pluie	yes
+match		pluie	Dimanche	Repas.	Famille, Pluie	yes
+match		ete	Dimanche	Repas.	Été	yes
+match		pluie	Dimanche	Repas.	Famille, pluies	no
+match	repas	famille	Dimanche	Repas.	Famille	yes
+match	repas	mer	Dimanche	Repas.	Famille	no
+match			Dimanche	Repas.		yes

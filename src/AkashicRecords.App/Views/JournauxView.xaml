@@ -329,8 +329,16 @@
                 <!-- Calendar card: month header + prev/next + a compact 7-day grid, "＋ Aujourd'hui" pinned bottom -->
                 <Border Grid.Column="0" Style="{DynamicResource JournalCalendarCardStyle}">
                     <DockPanel LastChildFill="True">
+                        <!-- Search in the journal (title, text, tags; no case, no accents) + the tags in use as chips:
+                             while either is on, the list of matching pages takes the calendar's place (JournalSearch). -->
+                        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                            <TextBox x:Name="JournalSearchInput" Style="{DynamicResource DarkTextBoxStyle}"
+                                     views:TextHint.Text="Chercher dans le journal…" TextChanged="JournalSearchInput_OnTextChanged"/>
+                            <WrapPanel x:Name="JournalTagFilterPanel" Margin="0,8,0,0"/>
+                        </StackPanel>
+
                         <!-- Month header + prev/next (top) -->
-                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <DockPanel x:Name="JournalMonthHeaderRow" DockPanel.Dock="Top" Margin="0,0,0,12">
                             <TextBlock x:Name="MonthHeader" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextBrush}"
                                        VerticalAlignment="Center" Style="{DynamicResource ClassiqueOnly}"/>
                             <TextBlock x:Name="MonthHeaderNew" Style="{DynamicResource NouveauOnly}" VerticalAlignment="Center"
@@ -350,6 +358,19 @@
                              Classique: only row 0 has height. Nouveau (rows set in ApplyAppStyle): the calendar
                              at its own height, the month's count under it, « il y a un an » at the page's foot. -->
                         <Grid>
+                        <!-- The pages found (search or tag), newest first; a click opens the page. -->
+                        <DockPanel x:Name="JournalSearchResultsPanel" Visibility="Collapsed">
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Content="Effacer" Style="{DynamicResource MiniButtonStyle}"
+                                        Click="ClearJournalSearchButton_OnClick" ToolTip="Revenir au calendrier"/>
+                                <TextBlock x:Name="JournalSearchCount" VerticalAlignment="Center" FontSize="12.5"
+                                           Foreground="{DynamicResource TextMutedBrush}"/>
+                            </DockPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="JournalSearchResultsList"/>
+                            </ScrollViewer>
+                        </DockPanel>
+                        <Grid x:Name="JournalCalendarArea">
                             <Grid.RowDefinitions>
                                 <RowDefinition x:Name="CalendarRow" Height="*"/>
                                 <RowDefinition Height="Auto"/>
@@ -371,6 +392,7 @@
                                                FontSize="15" LineHeight="22" Foreground="{DynamicResource Rd.TintInk}" TextWrapping="Wrap"/>
                                 </Border>
                             </Grid>
+                        </Grid>
                         </Grid>
                     </DockPanel>
                 </Border>
