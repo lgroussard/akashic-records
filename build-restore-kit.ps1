@@ -12,6 +12,8 @@
 #           appli-pc-win-x64.zip     the Windows app, self-contained (no .NET to install): unzip, run AkashicRecords.App.exe
 #           akashic-records.apk      the phone app (the latest one built by build-mobile.ps1)
 #           debug.keystore           the APK signing key (without it, no update of the phone app installs over the old one)
+#           installer-telephone-par-cable.cmd/.ps1, outils-android-adb.zip
+#                                    the phone app installed from a PC over USB (adb), if Android refuses to open the APK
 #           akashic-records.bundle   the whole source code with its history (git clone akashic-records.bundle)
 #           GUIDE-REPRISE.md, README.md
 #           CONTENU.txt              versions, dates, sizes; SHA256SUMS: the fingerprint of each file
@@ -118,6 +120,18 @@ if (Test-Path $Apk) {
 $key = Join-Path $env:USERPROFILE '.android\debug.keystore'
 if (Test-Path $key) { Copy-Item $key (Join-Path $kit 'debug.keystore') }
 else { Write-Host "  Cle de signature introuvable ($key) : le kit part sans." -ForegroundColor Yellow }
+# Plan B if Android refuses to open the APK on the phone (developer verification, 2026-2027): install it from a
+# Windows PC over a USB cable with adb, which stays allowed. The script, and adb itself (Android SDK platform-tools,
+# ~5 MB) so no Android Studio is needed. GUIDE-REPRISE.md, part 3.7.
+foreach ($f in 'installer-telephone-par-cable.cmd', 'installer-telephone-par-cable.ps1') { Copy-Item (Join-Path $repo $f) $kit }
+$sdk = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, (Join-Path $env:LOCALAPPDATA 'Android\Sdk')) |
+    Where-Object { $_ -and (Test-Path (Join-Path $_ 'platform-tools\adb.exe')) } | Select-Object -First 1
+if ($sdk) {
+    $pt = Join-Path $sdk 'platform-tools'
+    $adbFiles = 'adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll', 'libwinpthread-1.dll', 'NOTICE.txt', 'source.properties' |
+        ForEach-Object { Join-Path $pt $_ } | Where-Object { Test-Path $_ }
+    Compress-Archive -Path $adbFiles -DestinationPath (Join-Path $kit 'outils-android-adb.zip') -CompressionLevel Optimal
+} else { Write-Host "  adb introuvable (Android SDK) : le kit part sans outils-android-adb.zip." -ForegroundColor Yellow }
 
 # ---- 3. The source code, whole ---------------------------------------------------------------------------------
 Step "Code source (git bundle)"
@@ -149,6 +163,8 @@ $lines = @(
     'appli-pc-win-x64.zip   : decompresser n''importe ou, lancer AkashicRecords.App.exe (rien a installer).',
     '                         Ses donnees se rangent a cote de lui. Reglages -> Synchronisation pour le relier au serveur.',
     'akashic-records.apk    : l''appli du telephone. La copier sur le telephone et l''ouvrir pour l''installer.',
+    '                         Si Android refuse de l''ouvrir : installer-telephone-par-cable.cmd sur un PC Windows, telephone',
+    '                         branche en USB (outils-android-adb.zip y sert ; GUIDE-REPRISE.md, partie 3.7).',
     'debug.keystore         : a remettre dans C:\Users\<toi>\.android\ AVANT de reconstruire l''APK (GUIDE-REPRISE.md, partie 3.5).',
     'akashic-records.bundle : tout le code. git clone akashic-records.bundle akashic-records ; cd akashic-records ; git switch dev',
     'SHA256SUMS             : verifier les fichiers : sha256sum -c SHA256SUMS (Linux) ; Get-FileHash (Windows).'
