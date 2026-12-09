@@ -128,6 +128,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
     // Long press on an album chip: its actions in the bar at the top (« Ranger l'album » / « Ressortir », « Supprimer l'album… »).
     var albumActions by remember { mutableStateOf<PhotoAlbum?>(null) }
     var binning by remember { mutableStateOf<PhotoAlbum?>(null) }
+    var renaming by remember { mutableStateOf<PhotoAlbum?>(null) } // « Renommer » (album held)
     var putAwayOpen by remember { mutableStateOf(false) } // « Albums rangés (N) » open
     val online = rememberOnline()
 
@@ -184,6 +185,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
             }
         }, onDismiss = { binning = null })
     }
+    renaming?.let { album -> RenameAlbumDialog(db, album) { renamed -> renaming = null; if (renamed) version++ } }
     if (moving) AlbumPickerDialog(
         db, title = "Déplacer vers…", current = filter.takeIf { it >= 0 },
         question = "${selected.size} photo(s) sélectionnée(s).",
@@ -238,6 +240,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
                         version++
                     }
                 }) { Text(if (putAway) "Ressortir" else "Ranger l'album") }
+                TextButton(onClick = { albumActions = null; renaming = album }) { Text("Renommer") }
                 TextButton(onClick = { albumActions = null; binning = album }) { Text("Supprimer…") }
             }
         } else {

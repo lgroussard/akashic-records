@@ -69,6 +69,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
     // Long press on an album chip: its actions in the bar at the top (« Ranger l'album » / « Ressortir », « Supprimer l'album… »).
     var albumActions by remember { mutableStateOf<PhotoAlbum?>(null) }
     var binning by remember { mutableStateOf<PhotoAlbum?>(null) }
+    var renaming by remember { mutableStateOf<PhotoAlbum?>(null) } // « Renommer » (album held)
     var putAwayOpen by remember { mutableStateOf(false) } // « Albums rangés (N) » open
     val online = rememberOnline()
 
@@ -127,6 +128,9 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
                 }
             }, onDismiss = { binning = null })
         }
+    }
+    renaming?.let { album ->
+        ProvideSectionStyle(PhotosStyles) { RenameAlbumDialog(db, album) { renamed -> renaming = null; if (renamed) version++ } }
     }
     // In the section's colours (its Material scheme), like every dialog of a redesigned screen.
     if (moving) ProvideSectionStyle(PhotosStyles) { AlbumPickerDialog(
@@ -194,6 +198,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
                         version++
                     }
                 }, size = s.base.chipText)
+                TextAction("Renommer", { albumActions = null; renaming = album }, size = s.base.chipText)
                 TextAction("Supprimer…", { albumActions = null; binning = album }, size = s.base.chipText)
             }
         }
