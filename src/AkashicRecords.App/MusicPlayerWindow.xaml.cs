@@ -67,7 +67,8 @@ public partial class MusicPlayerWindow : Window
     private int _currentIndex = -1;
     private bool _isPlaying;
 
-    private int? _selectedMoodId;
+    // The ambiances picked (several mix: a song of any of them); empty = « Toutes ».
+    private readonly HashSet<int> _selectedMoodIds = new();
     private string _librarySearch = string.Empty;
     private bool _updatingPositionFromTimer;
 
@@ -282,8 +283,26 @@ public partial class MusicPlayerWindow : Window
         RefreshObservationsButton();
     }
 
+    // ☾ next to ✎: the ambiances of the song playing, ticked on or off right there (no need to find it in the library).
+    private void MoodTagButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_observedTrack is not { } track) return;
+        var panel = BuildMoodEditPanel(track);
+        panel.Margin = new Thickness(0);
+        MoodTagHost.Content = panel;
+        MoodTagPopup.IsOpen = true;
+    }
+
+    // An ambiance filter on the library shows the change once the choice is made.
+    private void MoodTagPopup_OnClosed(object? sender, EventArgs e)
+    {
+        MoodTagHost.Content = null;
+        if (_selectedMoodIds.Count > 0) RefreshLibrary();
+    }
+
     private void RefreshObservationsButton()
     {
+        MoodTagButton.Visibility = _observedTrack is null ? Visibility.Collapsed : Visibility.Visible;
         ObservationsButton.Visibility = _observedTrack is null ? Visibility.Collapsed : Visibility.Visible;
         if (_observedTrack is null) return;
         var label = Views.ObservationsDialog.ButtonLabel(Observation.MusicTrackOwner, _observedTrack.Id);
@@ -1261,8 +1280,9 @@ public partial class MusicPlayerWindow : Window
 
     private IReadOnlyList<MusicTrack> CurrentLibraryTracks()
     {
-        IEnumerable<MusicTrack> tracks = _selectedMoodId is { } moodId
-            ? _trackRepository.GetByMood(moodId).Where(MusicLibraryScanner.IsOnThisDevice)
+        IEnumerable<MusicTrack> tracks = _selectedMoodIds.Count > 0
+            ? _selectedMoodIds.SelectMany(_trackRepository.GetByMood).DistinctBy(t => t.Id)
+                .OrderBy(t => t.Title, FrenchOrder.Comparer).Where(MusicLibraryScanner.IsOnThisDevice)
             : AllTracks();
         if (!string.IsNullOrWhiteSpace(_librarySearch))
         {
@@ -1306,7 +1326,7 @@ public partial class MusicPlayerWindow : Window
         LibraryPanel.Children.Clear();
         AddMissingTracksLine();
 
-        if (_selectedMoodId is null && string.IsNullOrWhiteSpace(_librarySearch))
+        if (_selectedMoodIds.Count == 0 && string.IsNullOrWhiteSpace(_librarySearch))
         {
             foreach (var group in AllTracks()
                          .GroupBy(t => t.Album)
@@ -1532,7 +1552,7 @@ public partial class MusicPlayerWindow : Window
     // Selected ambiance stays highlighted; user ambiances get a trashcan (with confirmation).
     private FrameworkElement BuildMoodChip(string label, int? moodId, Mood? mood)
     {
-        var isSelected = _selectedMoodId == moodId;
+        var isSelected = moodId is { } id ? _selectedMoodIds.Contains(id) : _selectedMoodIds.Count == 0;
         var container = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 6, 6) };
 
         if (mood is not null)
@@ -1548,7 +1568,7 @@ public partial class MusicPlayerWindow : Window
             {
                 if (!Views.ConfirmDelete.Ask($"Supprimer l'ambiance « {mood.Name} » ?")) return;
                 _moodRepository.Delete(mood.Id);
-                if (_selectedMoodId == mood.Id) _selectedMoodId = null;
+                _selectedMoodIds.Remove(mood.Id);
                 RefreshMoods();
                 RefreshLibrary();
             };
@@ -1559,11 +1579,14 @@ public partial class MusicPlayerWindow : Window
         {
             Content = label,
             Style = ChipButton(),
-            Background = isSelected ? Accent() : InputBg()
+            Background = isSelected ? Accent() : InputBg(),
+            ToolTip = moodId is null ? "Toute la bibliothèque" : "Cliquer pour ajouter ou retirer cette ambiance du mélange"
         };
         chip.Click += (_, _) =>
         {
-            _selectedMoodId = moodId;
+            // « Toutes » clears the mix; an ambiance joins it or leaves it.
+            if (moodId is not { } id) _selectedMoodIds.Clear();
+            else if (!_selectedMoodIds.Remove(id)) _selectedMoodIds.Add(id);
             RefreshMoods();
             RefreshLibrary();
         };

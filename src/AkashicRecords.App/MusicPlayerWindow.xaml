@@ -214,6 +214,15 @@
                         <Button x:Name="ObservationsButton" Content="✎" Style="{DynamicResource PlayerGhostButton}"
                                 Visibility="Collapsed" Click="ObservationsButton_OnClick"
                                 ToolTip="Observations sur ce titre"/>
+                        <Button x:Name="MoodTagButton" Content="☾" Style="{DynamicResource PlayerGhostButton}"
+                                Visibility="Collapsed" Click="MoodTagButton_OnClick"
+                                ToolTip="Ambiances de ce titre"/>
+                        <Popup x:Name="MoodTagPopup" PlacementTarget="{Binding ElementName=MoodTagButton}"
+                               Placement="Bottom" StaysOpen="False" AllowsTransparency="True" Closed="MoodTagPopup_OnClosed">
+                            <Border Style="{DynamicResource PlayerPopupStyle}" BorderThickness="1" CornerRadius="6" Padding="8" MaxWidth="280">
+                                <ContentControl x:Name="MoodTagHost"/>
+                            </Border>
+                        </Popup>
                         <Button x:Name="ExpandButton" Content="▾" Style="{DynamicResource PlayerIconButton}"
                                 Click="ExpandButton_OnClick" ToolTip="Développer"/>
                         <Button Content="✕" Style="{DynamicResource PlayerIconButton}"
