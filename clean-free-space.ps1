@@ -7,12 +7,13 @@
 param(
     [string]$Drive = 'D',
     [string[]]$Folders = @(
-        'D:\workspace\tools\ComfyUI_windows_portable\ComfyUI\input',
-        'D:\workspace\tools\ComfyUI_windows_portable\ComfyUI\output',
-        'D:\workspace\tools\ComfyUI_windows_portable\ComfyUI\temp',
-        'D:\workspace\tools\ComfyUI_windows_portable\ComfyUI\models\loras',
-        'D:\workspace\tools\ComfyUI_windows_portable\ComfyUI\user',
-        'D:\workspace\tools\ai-toolkit\.local'),
+        # The AI tools folder sits beside the repository (..\tools).
+        (Join-Path $PSScriptRoot '..\tools\ComfyUI_windows_portable\ComfyUI\input'),
+        (Join-Path $PSScriptRoot '..\tools\ComfyUI_windows_portable\ComfyUI\output'),
+        (Join-Path $PSScriptRoot '..\tools\ComfyUI_windows_portable\ComfyUI\temp'),
+        (Join-Path $PSScriptRoot '..\tools\ComfyUI_windows_portable\ComfyUI\models\loras'),
+        (Join-Path $PSScriptRoot '..\tools\ComfyUI_windows_portable\ComfyUI\user'),
+        (Join-Path $PSScriptRoot '..\tools\ai-toolkit\.local')),
     [string]$Log = ''
 )
 

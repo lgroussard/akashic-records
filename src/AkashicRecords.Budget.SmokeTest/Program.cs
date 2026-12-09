@@ -297,11 +297,21 @@ return failures == 0 ? 0 : 1;
 // The user's own statements, read locally. See the top of this file.
 static class RealStatements
 {
+    // ..\akashic-tools\budget-statements\snapshots next to the repository (the folder holding AkashicRecords.sln).
+    private static string DefaultSnapshots()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "AkashicRecords.sln"))) dir = dir.Parent;
+        var parent = dir?.Parent?.FullName ?? Directory.GetCurrentDirectory();
+        return Path.Combine(parent, "akashic-tools", "budget-statements", "snapshots");
+    }
+
     public static int Run(string[] args)
     {
         var folder = args[0];
         string? db = null;
-        var snapshots = @"D:\workspace\akashic-tools\budget-statements\snapshots";
+        // Default: akashic-tools beside the repository (check-budget.ps1 passes --snapshots the same way).
+        var snapshots = DefaultSnapshots();
         for (var i = 1; i < args.Length - 1; i++)
         {
             if (args[i] == "--db") db = args[++i];

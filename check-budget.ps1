@@ -15,7 +15,7 @@
 param(
     [string]$Statements = (Join-Path $env:USERPROFILE 'Downloads'),
     [string]$Db = (Join-Path $PSScriptRoot 'src\AkashicRecords.App\bin\Debug\net8.0-windows\data\akashic.db'),
-    [string]$Snapshots = 'D:\workspace\akashic-tools\budget-statements\snapshots',
+    [string]$Snapshots = (Join-Path (Split-Path $PSScriptRoot -Parent) 'akashic-tools\budget-statements\snapshots'),
     [switch]$SkipReal
 )
 $ErrorActionPreference = 'Stop'

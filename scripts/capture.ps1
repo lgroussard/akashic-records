@@ -33,7 +33,7 @@ $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
 $graphics = [System.Drawing.Graphics]::FromImage($bmp)
 $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-$bmp.Save("d:\workspace\akashic-records\capture.png", [System.Drawing.Imaging.ImageFormat]::Png)
+$bmp.Save((Join-Path (Split-Path $PSScriptRoot -Parent) 'capture.png'),[System.Drawing.Imaging.ImageFormat]::Png)
 $graphics.Dispose()
 $bmp.Dispose()
 Write-Output "Saved"
