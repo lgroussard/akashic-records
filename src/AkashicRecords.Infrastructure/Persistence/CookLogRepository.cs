@@ -32,8 +32,9 @@ public sealed class CookLogRepository
         return map.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<DateTime>)kv.Value);
     }
 
-    /// <summary>« Cuisinée 3× · 14 nov. » or « Jamais testée », as the phone writes it.</summary>
+    /// <summary>« Cuisinée 3× · 14 nov. » (« 14 nov. 2025 » another year) or « Jamais testée », as the phone writes it
+    /// (CookStats.cardLine).</summary>
     public static string Summary(IReadOnlyList<DateTime>? cooked) =>
         cooked is not { Count: > 0 } ? "Jamais testée"
-        : $"Cuisinée {cooked.Count}× · {cooked[0].ToString("d MMM", CultureInfo.GetCultureInfo("fr-FR"))}";
+        : $"Cuisinée {cooked.Count}× · {cooked[0].ToString(cooked[0].Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy", CultureInfo.GetCultureInfo("fr-FR"))}";
 }
