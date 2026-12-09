@@ -24,17 +24,19 @@ public partial class JournauxView
 {
     // Re-syncs the toolbar picker with the repository. The board itself never hides: arriving on the
     // artistic tab lands straight on the canvas, with the newest project open when none is current.
+    // The picker lists the projects in French alphabetical order, as the phone does.
     private void RefreshProjectsList()
     {
-        var projects = _projectRepository.GetAll();
+        var byDate = _projectRepository.GetAll(); // CreatedAt-ascending
+        var projects = byDate.OrderBy(p => p.Title, FrenchOrder.Comparer).ToList();
         ArtisticProject? toSelect = null;
         if (_currentProject is not null)
         {
             foreach (var p in projects) if (p.Id == _currentProject.Id) toSelect = p;
         }
-        else if (projects.Count > 0)
+        else if (byDate.Count > 0)
         {
-            toSelect = projects[projects.Count - 1]; // newest: GetAll orders CreatedAt-ascending
+            toSelect = projects.First(p => p.Id == byDate[^1].Id); // the newest
         }
         _suppressProjectEvent = true;
         ProjectPicker.ItemsSource = projects;
@@ -53,6 +55,8 @@ public partial class JournauxView
         CanvasHistoryPanel.Visibility = hasProject && !_filMode ? Visibility.Visible : Visibility.Collapsed;
         FilAddButton.Visibility = hasProject && _filMode ? Visibility.Visible : Visibility.Collapsed;
         NoProjectHint.Visibility = hasProject ? Visibility.Collapsed : Visibility.Visible;
+        RenameProjectButton.Visibility = hasProject ? Visibility.Visible : Visibility.Collapsed;
+        DeleteProjectButton.Visibility = RenameProjectButton.Visibility;
     }
 
     private void NewProjectButton_OnClick(object sender, RoutedEventArgs e)
@@ -115,6 +119,7 @@ public partial class JournauxView
         _pendingConnectFromId = null;
         DrawArrowButton.Content = "Tracer une flèche";
         _artBoardLookNew = IsArtBoardNew;
+        _selectedConnectorId = null;
 
         ElementCanvas.Children.Clear();
 
@@ -141,6 +146,7 @@ public partial class JournauxView
     {
         if (e.Key == Key.Escape)
         {
+            if (_selectedConnectorId is not null) { SelectConnector(null); e.Handled = true; }
             if (_isConnectMode)
             {
                 DrawArrowButton_OnClick(sender, e);
@@ -160,6 +166,15 @@ public partial class JournauxView
         {
             Redo();
             e.Handled = true;
+        }
+        else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && e.Key == Key.V)
+        {
+            // A copied picture or picture files land on the board.
+            if (PasteBoardImages()) e.Handled = true;
+        }
+        else if (e.Key is Key.Delete or Key.Back && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            if (DeleteSelectedConnector()) e.Handled = true;
         }
     }
 
@@ -238,9 +253,7 @@ public partial class JournauxView
             var linked = _referenceRepository.GetByProject(_currentProject.Id).Select(r => r.ObservationId).ToHashSet();
             all = all.Where(o => !linked.Contains(o.ObservationId)).ToList();
         }
-        ObservationPickerList.ItemsSource = all;
-        ReferencePickerOverlay.Visibility = Visibility.Visible;
-        ReferencePickerOverlay.Focus();
+        ShowObservationPicker(all);
     }
 
     private void ReferencePickerOverlay_OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -323,8 +336,9 @@ public partial class JournauxView
     /// already starts at that spot.</summary>
     private (double X, double Y) NewPlace(double width, double height)
     {
-        var x = CanvasScrollViewer.HorizontalOffset + Math.Max(0, (CanvasScrollViewer.ViewportWidth - width) / 2);
-        var y = CanvasScrollViewer.VerticalOffset + Math.Max(0, (CanvasScrollViewer.ViewportHeight - height) / 2);
+        // In board units: the view is scaled by the zoom.
+        var x = CanvasScrollViewer.HorizontalOffset / BoardScale + Math.Max(0, (CanvasScrollViewer.ViewportWidth / BoardScale - width) / 2);
+        var y = CanvasScrollViewer.VerticalOffset / BoardScale + Math.Max(0, (CanvasScrollViewer.ViewportHeight / BoardScale - height) / 2);
         if (_currentProject is null) return (Math.Round(x), Math.Round(y));
         var taken = _canvasRepository.GetByProject(_currentProject.Id).Select(e => (e.X, e.Y)).ToList();
         for (var i = 0; i < 20 && taken.Any(t => Math.Abs(t.X - x) < 12 && Math.Abs(t.Y - y) < 12); i++)
@@ -487,19 +501,10 @@ public partial class JournauxView
         var arrowHead = new Polygon { Fill = connectorBrush };
         if (IsArtBoardNew) ApplyArtThread(line, arrowHead);
 
-        void DeleteThisConnector()
-        {
-            Execute(new CanvasCommand(
-                doAction: () => RemoveConnectorVisual(connector.Id),
-                undoAction: () =>
-                {
-                    _connectorRepository.Restore(connector);
-                    AddConnectorVisual(connector);
-                }));
-        }
-
-        line.MouseLeftButtonDown += (_, e) => { e.Handled = true; DeleteThisConnector(); };
-        arrowHead.MouseLeftButtonDown += (_, e) => { e.Handled = true; DeleteThisConnector(); };
+        // A click chooses the arrow (drawn thicker); Suppr then removes it — a stray click no longer deletes one.
+        line.ToolTip = "Cliquer pour choisir la flèche, puis Suppr pour l'effacer";
+        line.MouseLeftButtonDown += (_, e) => { e.Handled = true; SelectConnector(connector.Id); };
+        arrowHead.MouseLeftButtonDown += (_, e) => { e.Handled = true; SelectConnector(connector.Id); };
 
         Panel.SetZIndex(line, 0);
         Panel.SetZIndex(arrowHead, 0);
@@ -516,6 +521,7 @@ public partial class JournauxView
             ElementCanvas.Children.Remove(visual.Line);
             ElementCanvas.Children.Remove(visual.ArrowHead);
             _connectorVisuals.Remove(connectorId);
+            if (_selectedConnectorId == connectorId) _selectedConnectorId = null;
         }
         _connectorRepository.Delete(connectorId);
     }
@@ -646,6 +652,7 @@ public partial class JournauxView
 
         border.PreviewMouseLeftButtonDown += (_, e) =>
         {
+            if (_selectedConnectorId is not null) { SelectConnector(null); e.Handled = true; }
             if (_isConnectMode)
             {
                 e.Handled = true;

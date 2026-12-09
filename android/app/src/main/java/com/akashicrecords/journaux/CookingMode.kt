@@ -496,16 +496,39 @@ private fun DonePhase(db: AkashicDatabase, c: CookingSession, startedAt: Long, o
     val chosen = chosenText.split('|').filter { it.isNotEmpty() }
     var note by rememberSaveable { mutableStateOf("") }
     var photo by rememberSaveable { mutableStateOf<String?>(null) }
+    // The picture taken at the end becomes the recipe's photo, never silently over an existing one: with a cover
+    // already there, « Remplacer la couverture ? » asks first (no, and the new file is let go; the cover stays).
+    var askReplace by rememberSaveable { mutableStateOf<String?>(null) } // the imported file waiting for the answer
+    suspend fun setCover(rel: String) {
+        withContext(Dispatchers.IO) {
+            val r = db.recipeDao().getById(c.recipeId) ?: return@withContext
+            db.recipeDao().update(r.copy(CoverImagePath = rel))
+            if (!r.CoverImagePath.isNullOrBlank() && r.CoverImagePath != rel)
+                MediaFiles.delete(context, r.CoverImagePath) // only after the DB points at the new file
+        }
+        photo = "Photo de la recette changée ✓"
+    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null && c.recipeId > 0) scope.launch {
-            withContext(Dispatchers.IO) {
-                val rel = MediaFiles.import(context, uri, "recipes")
-                val r = db.recipeDao().getById(c.recipeId) ?: return@withContext
-                db.recipeDao().update(r.copy(CoverImagePath = rel))
-                MediaFiles.delete(context, r.CoverImagePath) // only after the DB points at the new file
+            val (rel, hasCover) = withContext(Dispatchers.IO) {
+                MediaFiles.import(context, uri, "recipes") to !db.recipeDao().getById(c.recipeId)?.CoverImagePath.isNullOrBlank()
             }
-            photo = "Photo de la recette changée ✓"
+            if (hasCover) askReplace = rel else setCover(rel)
         }
+    }
+    askReplace?.let { rel ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askReplace = null; AppScope.launch { MediaFiles.delete(context, rel) } },
+            title = { Text("Remplacer la couverture ?") },
+            text = { Text("La recette a déjà une photo. La nouvelle peut prendre sa place (l'ancienne est alors supprimée).") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { askReplace = null; scope.launch { setCover(rel) } }) { Text("Remplacer") } },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    askReplace = null; photo = "Couverture gardée"
+                    AppScope.launch { MediaFiles.delete(context, rel) }
+                }) { Text("Garder l'ancienne") }
+            },
+        )
     }
     val muted = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.deepMuted)
 

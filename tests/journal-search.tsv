@@ -2,6 +2,8 @@
 # tags	Tags column	expected tags (separated by |)
 # inuse	Tags columns of several entries (separated by |)	expected tags in use (separated by |)
 # match	query	tag (empty = any)	title	text	tags	yes / no
+# suggest	Tags field being typed	tags in use (separated by |)	expected suggestions (separated by |)
+# complete	Tags field being typed	tag picked	expected field	end (keeps the trailing space of the field)
 tags	pluie, Paisible ,, pluie	pluie|Paisible
 tags	  	
 tags	Été,ete, ÉTÉ,mer	Été|mer
@@ -18,3 +20,10 @@ match		pluie	Dimanche	Repas.	Famille, pluies	no
 match	repas	famille	Dimanche	Repas.	Famille	yes
 match	repas	mer	Dimanche	Repas.	Famille	no
 match			Dimanche	Repas.		yes
+suggest	pl	pluie|Paisible|plage|soupe	pluie|plage
+suggest	pluie, P	pluie|Paisible|plage|soupe|Sup	Paisible|plage|soupe|Sup
+suggest	mer, 	pluie|mer	
+suggest	ete	Été|Fête|été	Fête
+suggest	pluie	pluie|pluies	pluies
+complete	pl	pluie	pluie, 	end
+complete	mer ,  pa	Paisible	mer, Paisible, 	end

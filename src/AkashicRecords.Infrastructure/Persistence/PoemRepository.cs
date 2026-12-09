@@ -79,6 +79,17 @@ public sealed class PoemRepository
         command.ExecuteNonQuery();
     }
 
+    /// <summary>« écrit le »: the day a poem was written, changed by hand (PC and phone).</summary>
+    public void UpdateCreatedAt(int id, DateTime createdAt)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Poem SET CreatedAt = $createdAt WHERE Id = $id;";
+        command.Parameters.AddWithValue("$createdAt", createdAt.ToString("O"));
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
     public void UpdateImage(int id, string? imagePath)
     {
         using var connection = _connectionFactory.CreateOpenConnection();

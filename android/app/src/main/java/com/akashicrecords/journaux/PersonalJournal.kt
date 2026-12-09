@@ -32,6 +32,8 @@ import com.akashicrecords.data.JournalPhoto
 import com.akashicrecords.calendar.MONTH_TITLE
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
+import com.akashicrecords.style.bodyText
+import com.akashicrecords.style.cardShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -57,8 +59,8 @@ private fun PersonalJournalClassic(db: AkashicDatabase, startDate: LocalDate? = 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
-    var date by remember { mutableStateOf(startDate ?: LocalDate.now()) } // [startDate]: a day opened from a search hit or a link
-    var month by remember { mutableStateOf(YearMonth.from(startDate ?: LocalDate.now())) }
+    var date by remember(startDate) { mutableStateOf(startDate ?: LocalDate.now()) }
+    var month by remember(startDate) { mutableStateOf(YearMonth.from(startDate ?: LocalDate.now())) }
     var showCalendar by remember { mutableStateOf(false) }
     var intake by remember { mutableStateOf(false) }
     var intakeDone by remember { mutableStateOf(0) }
@@ -67,25 +69,27 @@ private fun PersonalJournalClassic(db: AkashicDatabase, startDate: LocalDate? = 
     suspend fun reload() {
         entries = withContext(Dispatchers.IO) { db.journalEntryDao().getAll() }
     }
-    // Re-read on every date change so a page reopened after editing never shows a stale copy
-    // (the previous page flushes its last edit before leaving).
-    var loadedFor by remember { mutableStateOf<LocalDate?>(null) }
-    // Also after a sync that received something: the page was saved just before it ran (PendingEdits), so the
-    // row holds the merged result and the page restarts from it.
+    // The page is built from a fresh read of the database: on every date change and after an intake ([page] = the
+    // day and intake it was read for; until then the old page stays or nothing shows). A sync only reads the list
+    // again (arrows, calendar): the open page refreshes itself in place from the database (EntryEditor.refreshFromDb),
+    // never from this list, so what is being typed is neither reverted nor saved over with an older copy.
+    var page by remember { mutableStateOf<Pair<LocalDate, Int>?>(null) }
     val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
-    LaunchedEffect(date, synced, intakeDone) {
+    LaunchedEffect(date, intakeDone) {
         awaitPendingWrites()
         reload()
-        loadedFor = date
+        page = date to intakeDone
     }
+    LaunchedEffect(synced) { awaitPendingWrites(); reload() }
     // The search reads every entry: again when it opens, after the page left has saved its last keystrokes.
     LaunchedEffect(search.open) { if (search.open) { awaitPendingWrites(); reload() } }
     if (intake) {
-        com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Entries) { moved -> intake = false; if (moved > 0) intakeDone++ }
+        com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Entries) { moved -> intake = false; if (moved > 0) { page = null; intakeDone++ } }
         return
     }
 
     val byDate = entriesByDay(entries)
+    val tagsInUse = remember(entries) { JournalSearch.tagsInUse(entries.sortedByDescending { it.EntryDate }.map { it.Tags }) }
     val datesWithEntries = byDate.keys.sorted()
     val prev = datesWithEntries.lastOrNull { it < date }
     val next = datesWithEntries.firstOrNull { it > date }
@@ -125,9 +129,12 @@ private fun PersonalJournalClassic(db: AkashicDatabase, startDate: LocalDate? = 
             MonthCalendar(month, date, byDate.keys, onMonth = { month = it }) { go(it); showCalendar = false }
         }
 
-        if (loadedFor == date) key(date, synced, intakeDone) {
-            EntryPage(db, date, byDate[date], onChanged = { scope.launch { reload() } }, context = context)
-        }
+        page?.takeIf { it.first == date }?.let { built -> key(built) {
+            EntryPage(
+                db, date, byDate[date], onChanged = { scope.launch { reload() } }, context = context, synced = synced,
+                tagsInUse = tagsInUse, pastYears = sameDayPastYears(byDate, date), onGo = ::go,
+            )
+        } }
     }
 }
 
@@ -138,15 +145,19 @@ private fun EntryPage(
     existing: JournalEntry?,
     onChanged: () -> Unit,
     context: android.content.Context,
+    synced: Int = 0,
+    tagsInUse: List<String> = emptyList(),
+    pastYears: List<Pair<Int, JournalEntry>> = emptyList(),
+    onGo: (LocalDate) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    val ed = rememberEntryEditor(db, date, existing, onChanged, context)
+    val ed = rememberEntryEditor(db, date, existing, onChanged, context, synced)
     var confirmPhoto by remember { mutableStateOf<JournalPhoto?>(null) }
     var confirmEntry by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<Int?>(null) } // index of the photo opened large
 
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { ed.addPhoto(uri) }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        if (uris.isNotEmpty()) scope.launch { ed.addPhotos(uris) }
     }
 
     // The day's text; sideways it fills the right of the screen from top to bottom, title, tags and photos stay at its left.
@@ -166,7 +177,7 @@ private fun EntryPage(
     ) {
         Field("Titre", ed.title, { ed.title = it })
         if (!landscape) writing(Modifier.fillMaxWidth().padding(vertical = 3.dp), 10)
-        Field("Tags (séparés par des virgules)", ed.tags, { ed.tags = it })
+        TagsWithSuggestions(ed.tags, { ed.tags = it }, tagsInUse)
 
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
             ed.photos.forEachIndexed { i, p ->
@@ -190,6 +201,15 @@ private fun EntryPage(
             ) { Text("+ Photo") }
         }
         ed.entryId?.let { ObservationsBlock(db, "JournalEntry", it) }
+        // « Ce jour-là »: this day in every past year that has a page, the most recent first; a tap opens it.
+        pastYears.forEach { (years, old) ->
+            Text(
+                "${yearsAgoLabel(years)} : « ${old.Text.ifBlank { old.Title }.trim().take(160)}${if (old.Text.length > 160) "…" else ""} »",
+                fontSize = 13.sp, color = Palette.TextMuted, maxLines = 4,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Surface1)
+                    .clickable { onGo(date.minusYears(years.toLong())) }.padding(10.dp),
+            )
+        }
         if (ed.entryId != null) {
             TextButton(onClick = { confirmEntry = true }) { Text("Supprimer cette entrée", color = Palette.TextMuted) }
         }
@@ -230,6 +250,31 @@ internal class EntryEditor(
     var tags by mutableStateOf(existing?.Tags ?: "")
     var photos by mutableStateOf<List<JournalPhoto>>(emptyList())
     private val lock = Mutex()
+    private var entryDate: String? = existing?.EntryDate
+    // What the database holds for this page as far as the page knows: read at opening, then every save.
+    private var lastSaved = EntryFields(title, text, tags)
+
+    fun fields() = EntryFields(title, text, tags)
+
+    /**
+     * After a sync: reads the day's entry from the database (never the list read before the typing) and takes it only
+     * when the page holds nothing unsaved (refreshedFields). Being written, the page keeps its text.
+     */
+    suspend fun refreshFromDb() {
+        val fresh = withContext(Dispatchers.IO) {
+            val dao = db.journalEntryDao()
+            entryId?.let { dao.getById(it) } ?: pickDayEntry(dao.getAll().filter { datePart(it.EntryDate) == date })
+        }
+        val inDb = fresh?.let { EntryFields(it.Title, it.Text, it.Tags) } ?: EntryFields("", "", "")
+        val adopt = refreshedFields(fields(), lastSaved, inDb)
+        if (adopt != null || (fresh != null && entryId == null && fields() == lastSaved)) {
+            entryId = fresh?.Id
+            entryDate = fresh?.EntryDate
+            lastSaved = inDb
+            title = inDb.title; text = inDb.text; tags = inDb.tags
+        }
+        reloadPhotos()
+    }
 
     // Creates the row on first need (typing or adding a photo), never just by browsing.
     // One row per day. Not cancellable: the auto-save calling this is cancelled by the next keystroke, and a
@@ -239,19 +284,28 @@ internal class EntryEditor(
     suspend fun ensureEntry(t: String, x: String, g: String): Int = lock.withLock {
         entryId ?: withContext(NonCancellable + Dispatchers.IO) {
             val dao = db.journalEntryDao()
-            pickDayEntry(dao.getAll().filter { datePart(it.EntryDate) == date })?.Id
+            pickDayEntry(dao.getAll().filter { datePart(it.EntryDate) == date })?.also { entryDate = it.EntryDate }?.Id
                 ?: dao.add(JournalEntry(Title = t, Text = x, EntryDate = dateIso(date), Tags = g)).toInt()
         }.also { entryId = it; onChanged() }
     }
 
     suspend fun save(t: String, x: String, g: String) {
         val id = entryId
+        val value = EntryFields(t, x, g)
         if (id == null) {
-            if (t.isNotBlank() || x.isNotBlank() || g.isNotBlank()) ensureEntry(t, x, g)
-        } else {
+            if (t.isBlank() && x.isBlank() && g.isBlank()) return
+            val newId = ensureEntry(t, x, g)
             withContext(Dispatchers.IO) {
-                db.journalEntryDao().update(JournalEntry(Id = id, Title = t, Text = x, EntryDate = existing?.EntryDate ?: dateIso(date), Tags = g))
+                db.journalEntryDao().update(JournalEntry(Id = newId, Title = t, Text = x, EntryDate = entryDate ?: dateIso(date), Tags = g))
             }
+            lastSaved = value
+        } else {
+            // Unchanged from the database (e.g. just taken from it after a sync): nothing to write, nothing to send.
+            if (value == lastSaved) return
+            withContext(Dispatchers.IO) {
+                db.journalEntryDao().update(JournalEntry(Id = id, Title = t, Text = x, EntryDate = entryDate ?: dateIso(date), Tags = g))
+            }
+            lastSaved = value
         }
     }
 
@@ -259,11 +313,14 @@ internal class EntryEditor(
         entryId?.let { id -> photos = withContext(Dispatchers.IO) { db.journalPhotoDao().forEntry(id) } }
     }
 
-    suspend fun addPhoto(uri: android.net.Uri) {
+    /** Several photos chosen at once: added in the order given. */
+    suspend fun addPhotos(uris: List<android.net.Uri>) {
         val id = ensureEntry(title, text, tags)
         withContext(Dispatchers.IO) {
-            val rel = MediaFiles.import(context, uri, "photos")
-            db.journalPhotoDao().add(JournalPhoto(EntryId = id, ImagePath = rel))
+            for (uri in uris) {
+                val rel = runCatching { MediaFiles.import(context, uri, "photos") }.getOrNull() ?: continue
+                db.journalPhotoDao().add(JournalPhoto(EntryId = id, ImagePath = rel))
+            }
         }
         photos = withContext(Dispatchers.IO) { db.journalPhotoDao().forEntry(id) }
     }
@@ -280,6 +337,7 @@ internal class EntryEditor(
         com.akashicrecords.corbeille.BinUndo.put(db, "JournalEntry", id)
         entryId = null
         title = ""; text = ""; tags = ""; photos = emptyList()
+        lastSaved = EntryFields("", "", ""); entryDate = null
         onChanged()
     }
 }
@@ -287,10 +345,19 @@ internal class EntryEditor(
 @Composable
 internal fun rememberEntryEditor(
     db: AkashicDatabase, date: LocalDate, existing: JournalEntry?, onChanged: () -> Unit, context: android.content.Context,
+    /** SyncService.dataVersion: when it moves, the page reads its entry again from the database (refreshFromDb). */
+    synced: Int = 0,
 ): EntryEditor {
     val latestOnChanged by rememberUpdatedState(onChanged)
-    val ed = remember { EntryEditor(db, date, existing, { latestOnChanged() }, context) }
+    // Keyed by the day only: a sync never rebuilds the editor from an older copy, it refreshes it in place.
+    val ed = remember(date) { EntryEditor(db, date, existing, { latestOnChanged() }, context) }
     LaunchedEffect(ed.entryId) { ed.reloadPhotos() }
+    val openedAt = remember(date) { synced }
+    LaunchedEffect(synced) {
+        if (synced == openedAt) return@LaunchedEffect
+        awaitPendingWrites()
+        ed.refreshFromDb()
+    }
     AutoSave(Triple(ed.title, ed.text, ed.tags)) { (t, x, g) -> ed.save(t, x, g) }
     return ed
 }
@@ -347,6 +414,72 @@ private fun MonthCalendar(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+/** The three typed fields of a journal page, compared as one value. */
+internal data class EntryFields(val title: String, val text: String, val tags: String)
+
+/**
+ * What the open page takes after a sync landed: the database's copy of its entry when the page holds nothing unsaved
+ * and that copy differs; null = the page stays as it is. Being written (what is on the page differs from what was last
+ * read or saved), the page keeps what is typed: it is the newest text and the next auto-save writes it. Never the
+ * in-memory list of entries read before the typing (it reverted the page and the next keystroke saved the old text).
+ */
+internal fun refreshedFields(onPage: EntryFields, lastSaved: EntryFields, inDb: EntryFields): EntryFields? =
+    if (onPage != lastSaved || inDb == onPage) null else inDb
+
+/**
+ * The page's Tags field (both looks) with the tags already used in the journal offered while one is typed
+ * (JournalSearch.suggestTags): a tap completes it and puts the cursor at the end, ready for the next one.
+ */
+@Composable
+internal fun TagsWithSuggestions(tags: String, onTags: (String) -> Unit, inUse: List<String>, modifier: Modifier = Modifier) {
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(tags, androidx.compose.ui.text.TextRange(tags.length))) }
+    if (field.text != tags) field = androidx.compose.ui.text.input.TextFieldValue(tags, androidx.compose.ui.text.TextRange(tags.length))
+    val suggestions = remember(tags, inUse) { JournalSearch.suggestTags(tags, inUse) }
+    val pick: (String) -> Unit = { t -> onTags(JournalSearch.completeTag(tags, t)) }
+    val change: (androidx.compose.ui.text.input.TextFieldValue) -> Unit = { v -> field = v; if (v.text != tags) onTags(v.text) }
+    Column(modifier.fillMaxWidth()) {
+        if (com.akashicrecords.style.isNewLook()) {
+            val s = com.akashicrecords.style.LocalSectionStyle.current
+            val g = s.base.grid
+            Text(
+                "Tags (séparés par des virgules)",
+                style = androidx.compose.ui.text.TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, fontWeight = FontWeight.SemiBold, color = s.inkMuted),
+                modifier = Modifier.padding(bottom = g / 2),
+            )
+            androidx.compose.foundation.text.BasicTextField(
+                value = field, onValueChange = change, singleLine = true,
+                textStyle = s.bodyText(),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(s.accentInk),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    Box(
+                        Modifier.clip(s.cardShape).background(s.card).padding(horizontal = g * 1.5f, vertical = g * 1.25f).fillMaxWidth()
+                            .defaultMinSize(minHeight = s.base.buttonHeight - g * 2.5f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (field.text.isEmpty()) Text("paisible, pluie…", style = s.bodyText(s.inkFaint), maxLines = 1)
+                        inner()
+                    }
+                },
+            )
+            if (suggestions.isNotEmpty()) Row(
+                Modifier.padding(top = g / 2).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(g),
+            ) { suggestions.forEach { t -> com.akashicrecords.style.PillChip(t, onClick = { pick(t) }) } }
+        } else {
+            OutlinedTextField(
+                value = field, onValueChange = change, singleLine = true,
+                label = { Text("Tags (séparés par des virgules)") },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            )
+            if (suggestions.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState())) {
+                suggestions.forEach { t ->
+                    SuggestionChip(onClick = { pick(t) }, label = { Text(t) }, modifier = Modifier.padding(end = 6.dp))
                 }
             }
         }
