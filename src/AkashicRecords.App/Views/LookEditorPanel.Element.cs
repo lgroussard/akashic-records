@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using AkashicRecords.App.Themes;
+using static AkashicRecords.App.Views.EditorPalette;
 
 namespace AkashicRecords.App.Views;
 
@@ -336,8 +337,8 @@ public sealed partial class LookEditorPanel
     private static Border Note(string text) => new()
     {
         Margin = new Thickness(18, 0, 18, 8), Padding = new Thickness(12, 9, 12, 9), CornerRadius = new CornerRadius(10),
-        Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF4, 0xFF)),
-        Child = new TextBlock { Text = text, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0x3B, 0x2F, 0x7A)) },
+        Background = new SolidColorBrush(Wash),
+        Child = new TextBlock { Text = text, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(DeepInk) },
     };
 
     private void Refuse(string why)

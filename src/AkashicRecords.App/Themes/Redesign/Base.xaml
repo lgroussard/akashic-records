@@ -49,8 +49,6 @@
     <!-- Spacing, on the 8 grid -->
     <Thickness x:Key="Rd.Space.Chip">12,5,12,5</Thickness>
     <Thickness x:Key="Rd.Space.Button">20,0,20,0</Thickness>
-    <Thickness x:Key="Rd.Space.Card">24</Thickness>
-    <Thickness x:Key="Rd.Space.Field">10,0,10,0</Thickness>
     <Thickness x:Key="Rd.Space.Tabs">24,0,24,0</Thickness>
     <Thickness x:Key="Rd.Space.Tab">0,0,24,0</Thickness>
 </ResourceDictionary>

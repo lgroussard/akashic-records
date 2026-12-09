@@ -15,49 +15,13 @@
         MouseLeftButtonDown="Root_OnMouseLeftButtonDown"
         Closing="RecipeOfTheWeekWidget_OnClosing">
     <Window.Resources>
-        <!-- « Style des widgets » = Classique: the card as it always was. Nouveau points these keys at the Recettes
-             tokens (Themes\WidgetStyler, on WidgetCard). -->
-        <SolidColorBrush x:Key="W.Bg" Color="#EE1A1A2E"/>
-        <SolidColorBrush x:Key="W.Line" Color="#553B82F6"/>
-        <SolidColorBrush x:Key="W.Header" Color="#8888AA"/>
-        <SolidColorBrush x:Key="W.Ink" Color="White"/>
-        <SolidColorBrush x:Key="W.Muted" Color="#AAAAAA"/>
-        <SolidColorBrush x:Key="W.Tile" Color="#2A2A45"/>
-        <SolidColorBrush x:Key="W.TileHover" Color="#34345A"/>
-        <SolidColorBrush x:Key="W.ButtonBg" Color="#2A2A45"/>
-        <SolidColorBrush x:Key="W.ButtonInk" Color="White"/>
-        <SolidColorBrush x:Key="W.ButtonHoverBg" Color="#3B82F6"/>
-        <SolidColorBrush x:Key="W.ButtonHoverInk" Color="White"/>
-        <CornerRadius x:Key="W.Radius">10</CornerRadius>
-        <x:Static x:Key="W.Font" Member="SystemFonts.MessageFontFamily"/>
-        <x:Static x:Key="W.Font.Title" Member="SystemFonts.MessageFontFamily"/>
-        <sys:Double x:Key="W.Size.Header">9</sys:Double>
-        <sys:Double x:Key="W.Size.Body">11</sys:Double>
-        <sys:Double x:Key="W.Size.Title">13</sys:Double>
-        <x:Static x:Key="W.Weight.Title" Member="FontWeights.SemiBold"/>
-
-        <Style x:Key="WidgetIconButton" TargetType="Button">
-            <Setter Property="Foreground" Value="{DynamicResource W.ButtonInk}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Width" Value="22"/>
-            <Setter Property="Height" Value="22"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="{DynamicResource W.ButtonBg}" CornerRadius="11">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource W.ButtonHoverBg}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource W.ButtonHoverInk}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <ResourceDictionary>
+            <!-- « Style des widgets » = Classique: the shared dark card (Themes\ClassicWidget.xaml), in its own colours below. Nouveau points
+                 these keys at the Recettes tokens (Themes\WidgetStyler, on WidgetCard). -->
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Themes/ClassicWidget.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <x:Static x:Key="W.Weight.Title" Member="FontWeights.SemiBold"/>
 
         <!-- One recipe row: clickable, opens the recipe in the journal. -->
         <Style x:Key="RecipeRowButton" TargetType="Button">
@@ -79,6 +43,7 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Border x:Name="WidgetCard" Background="{DynamicResource W.Bg}" CornerRadius="{DynamicResource W.Radius}"
@@ -93,9 +58,9 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Text="PLATS DE LA SEMAINE" Foreground="{DynamicResource W.Header}"
                            FontSize="{DynamicResource W.Size.Header}" FontWeight="Bold" VerticalAlignment="Center"/>
-                <Button Grid.Column="1" Content="↻" Style="{StaticResource WidgetIconButton}" Margin="0,0,4,0"
+                <Button Grid.Column="1" Content="↻" Style="{StaticResource W.IconButton}" Margin="0,0,4,0"
                         Click="RerollButton_OnClick" ToolTip="Tirer d'autres plats"/>
-                <Button Grid.Column="2" Content="✕" Style="{StaticResource WidgetIconButton}"
+                <Button Grid.Column="2" Content="✕" Style="{StaticResource W.IconButton}"
                         Click="HideButton_OnClick" ToolTip="Masquer"/>
             </Grid>
 
