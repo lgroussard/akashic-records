@@ -280,6 +280,7 @@ public sealed class SyncService
             var sendAnyway = _sendAnyway;
             (int, int)? newHold = null;
             Dictionary<string, string>? fetchedNames = null;
+            var appConfig = new ConfigService().Load();
             report = await Task.Run(async () =>
             {
                 using var hub = new HubClient(settings.HubUrl, settings.Token);
@@ -313,6 +314,8 @@ public sealed class SyncService
                     SyncNotices.Publish(_dbPath, settings.DeviceId, rows.Revived);
                     SyncNotices.SetState(_dbPath, "push_hold", $"{h.Item1}|{h.Item2}");
                 }
+                // This computer's own settings, kept by the hub for a reinstall (SettingsBackup): sent when they changed.
+                await SendSettingsAsync(hub, appConfig);
                 if (!_namesFetched)
                 {
                     try { fetchedNames = await hub.DeviceNamesAsync(); _namesFetched = true; }
@@ -530,6 +533,63 @@ public sealed class SyncService
         }
         catch (HubException ex) { return "Nom gardé ici ; le serveur n'a pas pu être prévenu : " + ex.Message; }
         finally { StateChanged?.Invoke(); }
+    }
+
+    // ---- This computer's settings on the hub (SettingsBackup; GUIDE-REPRISE risk 10). Never in a profile slot.
+
+    private async Task SendSettingsAsync(HubClient hub, AppConfig config)
+    {
+        if (AppPaths.InSlot) return;
+        try
+        {
+            var mine = SettingsBackup.Collect(config);
+            var print = SettingsBackup.Fingerprint(mine);
+            if (SyncNotices.GetState(_dbPath, "settings_sent") == print) return;
+            if (await hub.SaveSettingsAsync(SettingsBackup.Kind, System.Text.Json.JsonSerializer.SerializeToElement(mine)))
+                SyncNotices.SetState(_dbPath, "settings_sent", print);
+        }
+        catch (HubException) { /* sent at the next pass */ }
+    }
+
+    /// <summary>« Reprendre les réglages de… »: the other PCs whose settings the hub keeps, newest first. Empty when not
+    /// paired, in a slot, or when the hub cannot say (too old, unreachable).</summary>
+    public async Task<List<HubSavedSettings>> OtherSettingsAsync()
+    {
+        if (AppPaths.InSlot || !Settings.IsPaired) return new();
+        if (Settings.Token == "demo") // headless captures (--sync-demo): two older PCs, no hub
+            return new() { new("old-pc", "LOHAN-ANCIEN", SettingsBackup.Kind, DateTime.UtcNow.AddDays(-2).ToString("yyyy-MM-ddTHH:mm:ssZ"), true),
+                           new("laptop", "Portable", SettingsBackup.Kind, "2026-10-14T18:20:00Z", false) };
+        var settings = Settings;
+        try
+        {
+            return await Task.Run(async () =>
+            {
+                using var hub = new HubClient(settings.HubUrl, settings.Token);
+                return (await hub.SavedSettingsAsync(SettingsBackup.Kind)).Where(s => s.DeviceId != settings.DeviceId).ToList();
+            });
+        }
+        catch (HubException) { return new(); }
+    }
+
+    /// <summary>Takes the settings saved by another PC (put over config.json at the next start, the place in each section aside).
+    /// Returns a message when it could not; otherwise the caller restarts the app.</summary>
+    public async Task<string?> TakeSettingsAsync(string deviceId)
+    {
+        if (AppPaths.InSlot || !Settings.IsPaired) return "Indisponible ici.";
+        var settings = Settings;
+        try
+        {
+            var saved = await Task.Run(async () =>
+            {
+                using var hub = new HubClient(settings.HubUrl, settings.Token);
+                return await hub.SettingsOfAsync(deviceId);
+            });
+            if (saved is not { } json) return "Le serveur ne garde plus ces réglages.";
+            SettingsBackup.SavePending(json); // put over config.json at the next start (the caller restarts)
+            SyncNotices.SetState(_dbPath, "settings_sent", null); // they are this PC's now: sent at the next pass
+            return null;
+        }
+        catch (HubException ex) { return "Réglages pas repris : " + ex.Message; }
     }
 
     public void Dismiss(long id)

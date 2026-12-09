@@ -92,3 +92,7 @@ public static class MutationStatus
 
 /// <summary>POST /media/missing: the contents (SHA-256) a device asks about; the answer lists those the hub does not hold.</summary>
 public sealed record MissingRequest(List<string>? Hashes);
+
+/// <summary>PUT /devices/me/settings: the calling device's own settings (risk 10 of GUIDE-REPRISE). `Kind` is "pc" or
+/// "phone"; `Settings` is opaque JSON for the hub, like a payload. Only a device of the same kind reads it back.</summary>
+public sealed record DeviceSettingsRequest(string? Kind, JsonElement? Settings);

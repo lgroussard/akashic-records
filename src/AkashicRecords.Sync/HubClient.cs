@@ -18,6 +18,9 @@ public sealed record HubPairResponse(string DeviceId, string Token);
 public sealed record HubHealth(string Status, string? Version, long HeadSeq);
 public sealed record HubDevice(string DeviceId, string Name);
 public sealed record HubDeviceList(List<HubDevice> Devices);
+public sealed record HubSavedSettings(string DeviceId, string Name, string Kind, string SavedAt, bool Revoked);
+public sealed record HubSavedSettingsList(List<HubSavedSettings> Settings);
+public sealed record HubSettingsOf(string Kind, string SavedAt, JsonElement Settings);
 public sealed record HubDownloadZone(string Id, string Name, string Folder);
 public sealed record HubDownloadJob(string Id, string Query, string Label, string? ZoneId, string Status, string? Error,
     string AddedBy, string? Folder, string? TrackPath, string? FinishedAt);
@@ -133,6 +136,33 @@ public sealed class HubClient : IDisposable, IRowTransport
         if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return false; }
         await Ensure(resp, ct);
         return true;
+    }
+
+    // ---- Each device's own settings, kept by the hub for a reinstall (GUIDE-REPRISE risk 10; the hub's HubStore.Settings).
+
+    /// <summary>Saves this device's settings. False when the hub is too old to keep them.</summary>
+    public async Task<bool> SaveSettingsAsync(string kind, JsonElement settings, CancellationToken ct = default)
+    {
+        var resp = await Send(() => _http.PutAsJsonAsync("devices/me/settings", new { kind, settings }, Wire, ct));
+        if (resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed) { resp.Dispose(); return false; }
+        await Ensure(resp, ct);
+        return true;
+    }
+
+    /// <summary>Whose settings of this kind the hub keeps (no content). Empty when the hub is too old.</summary>
+    public async Task<List<HubSavedSettings>> SavedSettingsAsync(string kind, CancellationToken ct = default)
+    {
+        var resp = await Send(() => _http.GetAsync($"devices/settings?kind={Uri.EscapeDataString(kind)}", ct));
+        if (resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed) { resp.Dispose(); return new(); }
+        return (await Read<HubSavedSettingsList>(resp, ct)).Settings;
+    }
+
+    /// <summary>One device's saved settings (the object it sent), or null.</summary>
+    public async Task<JsonElement?> SettingsOfAsync(string deviceId, CancellationToken ct = default)
+    {
+        var resp = await Send(() => _http.GetAsync($"devices/{Uri.EscapeDataString(deviceId)}/settings", ct));
+        if (resp.StatusCode == HttpStatusCode.NotFound) { resp.Dispose(); return null; }
+        return (await Read<HubSettingsOf>(resp, ct)).Settings;
     }
 
     // ---- The download board shared by every device; the hub itself downloads (see the hub's Downloads.cs).

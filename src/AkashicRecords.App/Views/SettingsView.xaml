@@ -163,6 +163,13 @@
                     <TextBlock x:Name="SyncNameHelp" Style="{StaticResource SetHelpText}" Margin="0,4,0,0"
                                Text="Les autres appareils l'affichent à côté de ce que celui-ci a écrit (versions en conflit, éléments gardés)."/>
                 </StackPanel>
+                <!-- « Reprendre les réglages de… »: the other PCs whose settings the server keeps (Sync.SettingsBackup). -->
+                <StackPanel x:Name="SyncTakeRow" Margin="0,0,0,16" Visibility="Collapsed">
+                    <TextBlock Text="Reprendre les réglages d'un autre PC" Style="{StaticResource SetFieldLabel}"/>
+                    <TextBlock x:Name="SyncTakeHelp" Style="{StaticResource SetHelpText}" Margin="0,0,0,6"
+                               Text="Modules, apparence, widgets, rappels du calendrier, téléchargements et clés, tels que ce PC-là les avait. Les réglages de ce PC sont remplacés et Akashic redémarre."/>
+                    <WrapPanel x:Name="SyncTakeList"/>
+                </StackPanel>
                 </StackPanel>
 
                 <!-- Shown in a profile slot only, in place of the synchronisation block (see SlotSpaceWindow). -->

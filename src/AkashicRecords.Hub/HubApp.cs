@@ -147,6 +147,30 @@ public static class HubApp
             return Results.Ok(new { name });
         });
 
+        // A device's own settings (GUIDE-REPRISE risk 10): saved after each change, taken back by a reinstalled device of
+        // the same kind (« Reprendre les réglages de… »). Never merged between devices.
+        app.MapPut("/devices/me/settings", (DeviceSettingsRequest? req, HttpContext ctx) =>
+        {
+            if (req is null || !HubStore.IsSettingsKind(req.Kind)) return Results.BadRequest(new { error = "kind must be pc or phone" });
+            if (req.Settings is not { ValueKind: JsonValueKind.Object } settings) return Results.BadRequest(new { error = "settings must be an object" });
+            var json = settings.GetRawText();
+            if (json.Length > HubStore.MaxSettingsBytes) return Results.BadRequest(new { error = "settings too large" });
+            store.SaveSettings((string)ctx.Items[DeviceItem]!, req.Kind!, json);
+            return Results.Ok(new { saved = true });
+        });
+
+        // Whose settings are kept, without their content: the list « Reprendre les réglages de… » offers.
+        app.MapGet("/devices/settings", (string? kind) => Results.Ok(new
+        {
+            settings = store.SettingsList().Where(s => kind is null || s.Kind == kind)
+                .Select(s => new { device_id = s.DeviceId, name = s.Name, kind = s.Kind, saved_at = s.SavedAt, revoked = s.Revoked }),
+        }));
+
+        app.MapGet("/devices/{id}/settings", (string id) =>
+            store.Settings(id) is { } s
+                ? Results.Text($"{{\"kind\":{JsonSerializer.Serialize(s.Kind)},\"saved_at\":{JsonSerializer.Serialize(s.SavedAt)},\"settings\":{s.Json}}}", "application/json")
+                : Results.NotFound(new { error = "no settings for this device" }));
+
         app.MapPost("/sync/push", (PushRequest? req, HttpContext ctx) =>
         {
             var device = (string)ctx.Items[DeviceItem]!;

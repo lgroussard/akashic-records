@@ -127,6 +127,8 @@ public partial class App : Application
             return;
         }
 
+        // « Reprendre les réglages de… » chose another PC's settings: put over config.json before anything reads it.
+        if (!AkashicRecords.Infrastructure.Configuration.AppPaths.InSlot) AkashicRecords.App.Sync.SettingsBackup.TakePending();
         // The previous process has let go of the slot's files: its store may be asked about now (see CheckStore).
         ProfileSlotSession.CheckStore();
         // Style trainings left behind: one finished while Akashic was closed becomes a style (said by the card),
