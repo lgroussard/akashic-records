@@ -10,7 +10,8 @@
 #
 # What it does, in order:
 #   3. stops the service akashic-hub
-#   5. puts back the most recent databases (base/hub-AAAA-MM-JJ.db, downloads-…), without their -wal/-shm files
+#   5. puts back the most recent databases (base/hub-AAAA-MM-JJ.db, downloads-…; --date=AAAA-MM-JJ: an older one),
+#      without their -wal/-shm files
 #      and gives the journal a new id, so the devices that survived start over with it (HubStore.Journal.cs)
 #   6. copies the catalogue's files (blobs/), the sealed stores (cache/) and the mailbox state (reglages/mail-state.json),
 #      one part after the other: a file the disk cannot read any more is skipped and listed, the rest carries on
@@ -34,17 +35,20 @@ MOUNT="${AKASHIC_MOUNT:-/mnt/akashic-restauration}"
 SERVICE=akashic-hub
 
 usage() {
-    echo "Usage : sudo bash restore.sh <etiquette du disque | dossier> [--dry-run] [--force]"
+    echo "Usage : sudo bash restore.sh <etiquette du disque | dossier> [--dry-run] [--force] [--date=AAAA-MM-JJ]"
+    echo "  --date : une copie plus ancienne de la base (voir les dates dans base/), au lieu de la plus recente"
     echo "  ex. : sudo bash restore.sh STOCKAGE --dry-run"
 }
 
 SOURCE_ARG=""
 DRY=0
 FORCE=0
+WANT_DATE=""
 for a in "$@"; do
     case "$a" in
         --dry-run|-n) DRY=1 ;;
         --force) FORCE=1 ;;
+        --date=*) WANT_DATE=${a#--date=} ;;
         -h|--help) usage; exit 0 ;;
         -*) echo "Option inconnue : $a" >&2; usage >&2; exit 2 ;;
         *) if [ -n "$SOURCE_ARG" ]; then echo "Un seul disque ou dossier a la fois." >&2; exit 2; fi; SOURCE_ARG="$a" ;;
@@ -105,6 +109,17 @@ SRC="$(cd "$SRC" && pwd)"
 latest() { { ls -1 "$SRC/base/$1-"*.db 2>/dev/null || true; } | sort | tail -1; }
 HUB_DB=$(latest hub)
 DL_DB=$(latest downloads)
+# --date: an older copy (backup.sh keeps each day of the last week, each week of the last 5, each month of the year).
+if [ -n "$WANT_DATE" ]; then
+    HUB_DB="$SRC/base/hub-$WANT_DATE.db"
+    if [ ! -f "$HUB_DB" ]; then
+        echo "Pas de copie du $WANT_DATE. Les dates gardees :" >&2
+        ls -1 "$SRC/base/" | sed -n 's/^hub-\(.*\)\.db$/  \1/p' >&2
+        exit 1
+    fi
+    # The downloads list of that day, or the closest one before it.
+    DL_DB=$({ ls -1 "$SRC/base/downloads-"*.db 2>/dev/null || true; } | sort | awk -v max="$SRC/base/downloads-$WANT_DATE.db" '$0 <= max' | tail -1)
+fi
 [ -n "$HUB_DB" ] || { echo "Aucune base hub-AAAA-MM-JJ.db dans $SRC/base." >&2; exit 1; }
 
 # Tools: sqlite3 to read the journal's head, rsync to copy (cp otherwise). A fresh server may lack them.
@@ -119,7 +134,7 @@ BACKUP_HEAD=$(head_of "$HUB_DB")
 
 say "Sauvegarde : $SRC"
 [ -f "$SRC/DERNIERE-SAUVEGARDE.txt" ] && sed 's/^/  /' "$SRC/DERNIERE-SAUVEGARDE.txt"
-say "Base la plus recente : $(basename "$HUB_DB") ($(human "$(bytes_of "$HUB_DB")"), head_seq $BACKUP_HEAD)"
+say "Base $([ -n "$WANT_DATE" ] && echo "choisie (--date)" || echo "la plus recente") : $(basename "$HUB_DB") ($(human "$(bytes_of "$HUB_DB")"), head_seq $BACKUP_HEAD)"
 [ -n "$DL_DB" ] && say "Telechargements : $(basename "$DL_DB")"
 say "Fichiers du catalogue : $(count_files "$SRC/blobs") ($(human "$(bytes_of "$SRC/blobs")"))"
 [ -d "$SRC/cache" ] && say "Coffres chiffres : $(count_files "$SRC/cache") fichiers"
@@ -234,6 +249,13 @@ fi
 # ---------------------------------------------------------------- 6. files, sealed stores, mailbox state
 step "6. Fichiers, coffres chiffres, etat de la boite mail"
 copy_tree blobs "$SRC/blobs" "$DATA/blobs"
+# An older database may point at files the hub has deleted since: those the backup kept aside (effaces/) come back too.
+# The ones nothing uses any more leave again by themselves (BlobCleaner, 30 days).
+if [ -n "$WANT_DATE" ] && [ -d "$SRC/effaces" ]; then
+    for kept in "$SRC/effaces"/*/blobs; do
+        [ -d "$kept" ] && copy_tree "effaces/$(basename "$(dirname "$kept")")" "$kept" "$DATA/blobs"
+    done
+fi
 copy_tree cache "$SRC/cache" "$DATA/compute/models/.cache"
 copy_file "reglages/mail-state.json" "$SRC/reglages/mail-state.json" "$DATA/mail-state.json" || true
 

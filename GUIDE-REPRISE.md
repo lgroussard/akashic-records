@@ -195,7 +195,8 @@ l'appli ouverte pendant ce temps.
 Drive → ouvrir le fichier → autoriser « installer des applis inconnues » pour Drive → Installer. (Sinon : câble USB,
 copier l'APK dans « Téléchargements ».)
 
-Si l'APK n'existe plus nulle part, il faut le reconstruire sur le PC (§3.5).
+Si l'APK n'existe plus nulle part, il faut le reconstruire sur le PC (§3.5). Si Android refuse de l'installer
+(« développeur non vérifié » ou équivalent), passer par le câble USB : §3.7.
 
 **b. Autorisations** : notifications (demandées au démarrage) ; musique (écran Musique) ; photos/vidéos (Plus →
 Corbeille du téléphone). Pour les Documents, il faut une empreinte ou un verrouillage d'écran configuré.
@@ -244,6 +245,28 @@ sur un code incomplet effacerait des fonctions du téléphone).
   dernière sauvegarde, appareils.
 - Sur le serveur : `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub devices` montre les deux nouveaux appareils.
 
+### 3.7 Si Android refuse l'APK (plan B, depuis le 9 décembre 2026)
+
+Google fait refuser par Android les applis installées hors du Play Store quand leur développeur n'est pas
+enregistré chez lui : à partir du 30 septembre 2026 au Brésil, en Indonésie, à Singapour et en Thaïlande, puis
+partout en 2027 (pas encore de date pour la France au 9 décembre 2026). Akashic est dans ce cas. Deux chemins
+restent ouverts, dans l'ordre :
+
+1. **Installer depuis un PC Windows par câble USB (adb)** : Google laisse cette voie ouverte (c'est celle des
+   développeurs). Une fois sur le téléphone : Réglages → À propos du téléphone → Informations sur le logiciel →
+   toucher 7 fois « Numéro de version » ; puis Réglages → Options de développement → **Débogage USB** activé.
+   Brancher le câble (un câble de données, pas seulement de charge), puis double-clic sur
+   **`installer-telephone-par-cable.cmd`** : à la racine du dépôt, ou dans `kit/pc/` du disque de sauvegarde (il y
+   a aussi `outils-android-adb.zip`, l'outil adb lui-même : pas besoin d'Android Studio). Accepter « Autoriser le
+   débogage USB » sur le téléphone. C'est une mise à jour : les données du téléphone restent. Le débogage USB peut
+   être désactivé après.
+2. **Si un jour même adb ne suffit plus** : un compte développeur Android **gratuit** à « diffusion limitée »
+   (sans pièce d'identité, jusqu'à 20 appareils) permet de faire reconnaître l'appli par Android. Il se crée sur la
+   console développeur Android de Google ; l'APK doit alors être signé avec la clé enregistrée (`debug.keystore`,
+   §2). Voir developer.android.com/developer-verification au moment venu : les règles bougent encore.
+
+Le PC Windows reste l'appli complète dans tous les cas, et le serveur n'est pas concerné.
+
 ---
 
 ## 4. Les outils extérieurs, un par un
@@ -267,7 +290,9 @@ Pour chacun : à quoi il sert, où il est, ce qui le menace, et comment réparer
 
 ### 4.2 Le disque de sauvegarde STOCKAGE
 - **Quoi** : disque USB Toshiba ~930 Go (NTFS), monté sur `/mnt/akashic-sauvegarde`. Chaque nuit : copie des bases
-  (7 jours gardés), de tous les fichiers du catalogue, des coffres chiffrés (`cache/`), des réglages du serveur
+  (gardées comme un calendrier : chaque jour de la dernière semaine, chaque semaine des 5 dernières, chaque mois de
+  la dernière année), de tous les fichiers du catalogue (ceux que le serveur efface pour de bon passent dans
+  `effaces/` et y restent 6 mois), des coffres chiffrés (`cache/`), des réglages du serveur
   (`reglages/`, sans le mot de passe de la boite mail), de `~/fichiers` et du **kit de reprise** (`kit/` : le hub
   prêt à installer, et ce que le PC a envoyé : appli Windows, APK, clé de signature, code ; §6). Résumé lisible depuis
   n'importe quel ordinateur : `akashic-sauvegarde/DERNIERE-SAUVEGARDE.txt`.
@@ -275,6 +300,13 @@ Pour chacun : à quoi il sert, où il est, ce qui le menace, et comment réparer
   illisible trouvé le 2 décembre 2026 : §7, risque 16), branché sur Windows puis arraché (devient en
   lecture seule pour Linux : le rebrancher sur Windows, l'éjecter proprement), plein, **même lieu que le serveur**
   (incendie, vol, surtension : les deux disparaissent ensemble ; §7 risque 3).
+- **Retrouver une chose perdue** (une erreur remarquée tard : import raté, suppression en masse, une recette
+  écrasée) : les dates gardées sont dans `akashic-sauvegarde/base/`. Pour **regarder** une ancienne copie sans rien
+  changer, l'ouvrir avec sqlite3 (sur le serveur ou un PC : `sqlite3 hub-2026-11-30.db`, tables `entities`) et
+  recopier à la main ce qui manque. Pour **remettre tout le serveur** à une date (seulement quand aucun appareil n'a
+  survécu : sinon ils renvoient leurs données actuelles au serveur remis, voir §6) :
+  `sudo bash restore.sh STOCKAGE --date=2026-11-30 --dry-run`, puis sans `--dry-run` ; les fichiers effacés depuis
+  reviennent de `effaces/`. Le plus simple : demander à Claude de chercher dans l'ancienne copie.
 - **Vérifier** : écran Serveur des applis (« Dernière sauvegarde : hier à 03:31 »), sur le serveur
   `sudo -u akashic /opt/akashic-hub/AkashicRecords.Hub status`, ou `systemctl status akashic-backup.service`.
 - **Alerte** : plus de 2 jours sans bonne copie (ou jamais), l'écran Serveur affiche un avertissement, et une fois
@@ -593,6 +625,8 @@ Tailscale.
 | 17 | ~~Le disque de sauvegarde ne suffit pas seul~~ **Corrigé le 9 décembre 2026** : sans PC, il fallait un nouveau PC Windows, GitHub et un build pour réinstaller le serveur et les applis. Le disque porte maintenant le kit de reprise (§6, « Le kit de reprise ») : hub prêt à installer, appli Windows, APK, clé de signature, code. Actif sur le serveur après la prochaine installation du hub. | — | Relancer `build-restore-kit.cmd` après un gros changement des applis. |
 | 18 | ~~Un serveur remis depuis la sauvegarde pouvait désynchroniser en silence les appareils restés en vie~~ **Corrigé le 9 décembre 2026** : le journal remis redonnait les mêmes numéros ; dès qu'un appareil renvoyait ses changements, l'autre ne voyait plus que le serveur était « en retard » et continuait avec des trous (reproduit par le test de synchro, scénario 25 : 18 recettes au lieu de 21 sur le téléphone, sans erreur). Chaque restauration donne maintenant un nouvel identifiant au journal, et chaque appareil repart de lui-même (§6, « Les appareils qui ont survécu »). Actif quand le serveur, le PC et le téléphone ont la nouvelle version. | — | Restauration à la main : ne pas oublier `new-journal` (§6, étape 5). |
 | 19 | ~~Le SSD du serveur s'use sans que personne le voie~~ **Corrigé le 9 décembre 2026** : smartd tournait, mais ses alertes partaient dans une boîte mail root que personne ne lit. Le serveur relève maintenant la santé de son propre disque chaque jour à 04:45 et à chaque démarrage (`akashic-disk-health.timer`, en root, lecture seule) : usure, température, endroits remplacés ou illisibles. L'écran Serveur l'affiche sous « Disque du serveur » ; le PC et le téléphone préviennent si le disque se dit en panne, est presque usé, chauffe, a des endroits illisibles, ou si un compteur d'erreurs monte (l'avertissement reste une semaine), et aussi si le relevé n'a pas eu lieu depuis 3 jours. `AkashicRecords.Hub status` le dit aussi. | — | Si l'avertissement apparaît : faire une sauvegarde à la main (`sudo systemctl start akashic-backup.service`), puis préparer le remplacement du SSD (§6 et la reprise complète). |
+| 20 | ~~La sauvegarde n'avait que 7 jours de mémoire~~ **Corrigé le 9 décembre 2026** : une erreur synchronisée partout (import raté, suppression en masse) et remarquée après 8 jours était déjà dans toutes les copies, et un fichier effacé quittait le disque la nuit même où le serveur l'effaçait. Les bases sont maintenant gardées comme un calendrier (chaque jour de la semaine, chaque semaine du mois, chaque mois de l'année, ~25 copies de ~11 Mo) et les fichiers effacés restent 6 mois dans `effaces/` ; `restore.sh --date=AAAA-MM-JJ` remet une copie plus ancienne avec ses fichiers (§4.2). | — | — |
+| 21 | ~~Pas de plan si Android refuse l'APK~~ **Corrigé le 9 décembre 2026** : Google exige un développeur enregistré pour les applis hors Play Store (2026 dans quelques pays, partout en 2027). `installer-telephone-par-cable.cmd` installe l'appli depuis un PC par câble USB (adb, qui reste permis), et le kit de reprise emporte adb lui-même ; en dernier recours, un compte développeur gratuit à diffusion limitée (§3.7). | Moyenne (2027) | Rien avant que ça arrive ; à ce moment-là, §3.7. |
 
 ---
 

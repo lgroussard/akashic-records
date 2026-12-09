@@ -2,8 +2,10 @@
 # Nightly copy of the hub to the external disk (run by akashic-backup.timer, as root).
 #
 #   <disk>/akashic-sauvegarde/
-#       base/hub-AAAA-MM-JJ.db, downloads-AAAA-MM-JJ.db   the databases, the last 7 days kept
+#       base/hub-AAAA-MM-JJ.db, downloads-AAAA-MM-JJ.db   the databases: each day of the last week, each week of
+#                                                         the last 5, each month of the last year (keep_history)
 #       blobs/                                            every file of the catalogue (music, photos, books…)
+#       effaces/AAAA-MM-JJ/blobs/                         catalogue files that left blobs/ that night, kept 6 months
 #       fichiers/                                         the user's own folder (~lgroussard/fichiers)
 #       cache/                                            the keyed cache stores, encrypted (see below)
 #       reglages/                                         hub.local.json, mail-state.json (no password)
@@ -12,9 +14,9 @@
 #       DERNIERE-SAUVEGARDE.txt                           when and what, readable from any computer
 #
 # The databases are copied with SQLite's online backup (consistent while the hub runs). The catalogue's files follow the
-# hub (removed here once the hub removed them for good, 30 days after they stopped being used). The user's own
-# files are only added
-# or updated, never removed from the copy: a file deleted by mistake there is still on the disk.
+# hub (moved to effaces/ once the hub removed them for good, 30 days after they stopped being used, and kept there
+# 6 months more). The user's own files are only added or updated, never removed from the copy: a file deleted by
+# mistake there is still on the disk.
 # No disk plugged in: nothing happens, the next night tries again.
 set -euo pipefail
 
@@ -24,9 +26,30 @@ USER_FILES=/home/lgroussard/fichiers
 KIT_SRC=/home/lgroussard/kit-reprise     # sent by build-restore-kit.ps1 on the PC
 APP_DIR=/opt/akashic-hub
 DEST="$MOUNT/akashic-sauvegarde"
-KEEP=7
+EFFACES_DAYS=183   # deleted catalogue files kept aside this long (effaces/)
 
 log() { echo "$(date '+%F %T') $*"; }
+# History of the databases, like a calendar: every day of the last week, then the last copy of each week for 5 weeks,
+# then the last copy of each month for a year (about 25 copies of ~11 MB). A mistake noticed late (a wrong import, a
+# mass delete synced everywhere) can still be looked up in a copy from before it (GUIDE-REPRISE.md §6, restore.sh --date).
+# keep_history <folder> <prefix> [today AAAA-MM-JJ]: removes the other <prefix>-AAAA-MM-JJ.db files.
+keep_history() {
+    local dir=$1 prefix=$2 today=${3:-$(date +%F)} now f d age week month
+    now=$(date -u -d "$today" +%s)
+    declare -A weeks=() months=()
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        d=${f##*/$prefix-}; d=${d%.db}
+        [[ $d =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue
+        age=$(( (now - $(date -u -d "$d" +%s)) / 86400 ))
+        week=$(date -d "$d" +%G-%V); month=${d:0:7}
+        if [ "$age" -lt 7 ]; then :
+        elif [ "$age" -lt 35 ] && [ -z "${weeks[$week]:-}" ]; then :
+        elif [ "$age" -lt 366 ] && [ -z "${months[$month]:-}" ]; then :
+        else rm -f "$f"; continue; fi
+        weeks[$week]=1; months[$month]=1
+    done < <(ls -1 "$dir/$prefix-"*.db 2>/dev/null | sort -r)
+}
 
 # What the apps' "Serveur" screen shows (ServerStatus.cs): the last run's outcome, written after every run.
 STATUS="$DATA/backup-status.json"
@@ -74,10 +97,7 @@ for db in hub downloads; do
         mv -f "$DEST/base/$db-$day.db.part" "$DEST/base/$db-$day.db"
     fi
 done
-# Only the last $KEEP days of each database.
-for db in hub downloads; do
-    { ls -1 "$DEST/base/$db-"*.db 2>/dev/null || true; } | sort | head -n -"$KEEP" | xargs -r rm -f
-done
+for db in hub downloads; do keep_history "$DEST/base" "$db"; done
 
 # Content-addressed blobs never change once written. The copy follows the hub: a file the hub removed for good
 # (BlobCleaner.cs, 30 days after nothing used it any more) leaves the copy too.
@@ -89,7 +109,17 @@ if [ "$there" -gt 100 ] && [ $((here * 2)) -lt "$there" ]; then
     log "frein : le hub n'a que $here fichiers contre $there dans la copie, rien n'est retire de la copie"
     rsync -rt --size-only --exclude tmp/ "$DATA/blobs/" "$DEST/blobs/"
 else
-    rsync -rt --size-only --delete --exclude tmp/ "$DATA/blobs/" "$DEST/blobs/"
+    # What leaves the copy is not lost at once: it goes to effaces/AAAA-MM-JJ/blobs/ and stays there EFFACES_DAYS days,
+    # so a photo deleted by mistake can still be found months later (with an older database: restore.sh --date).
+    rsync -rt --size-only --delete --backup --backup-dir="$DEST/effaces/$day/blobs" --exclude tmp/ "$DATA/blobs/" "$DEST/blobs/"
+fi
+# The deleted files kept aside: removed for good after EFFACES_DAYS days.
+if [ -d "$DEST/effaces" ]; then
+    for old in "$DEST/effaces"/*/; do
+        old=${old%/}; d=${old##*/}
+        [[ $d =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue
+        if [ $(( ( $(date -u -d "$day" +%s) - $(date -u -d "$d" +%s) ) / 86400 )) -ge "$EFFACES_DAYS" ]; then rm -rf "$old"; fi
+    done
 fi
 [ -d "$USER_FILES" ] && rsync -rt "$USER_FILES/" "$DEST/fichiers/"
 
@@ -156,6 +186,7 @@ Le detail : pc/GUIDE-REPRISE.md, partie 6. En bref :
 2. PC Windows : decompresser pc/appli-pc-win-x64.zip n'importe ou, lancer AkashicRecords.App.exe,
    Reglages -> Synchronisation : adresse du serveur (http://<adresse>:5199) + code -> Appairer. Tout revient.
 3. Telephone Android : copier pc/akashic-records.apk dessus, l'installer, Plus -> Reglages -> Synchronisation, pareil.
+   Si Android refuse de l'ouvrir : sur un PC Windows, pc/installer-telephone-par-cable.cmd, telephone branche en USB.
 4. Documents scelles : la phrase (sur papier). Elle n'est nulle part ailleurs.
 5. Le code : git clone pc/akashic-records.bundle akashic-records ; pc/debug.keystore = la cle pour signer l'APK.
 
@@ -171,6 +202,7 @@ size=$(du -sh "$DEST" | cut -f1)
     echo "Taille totale : $size"
     echo "Fichiers du catalogue : $blobs"
     echo "Bases gardees : $(ls -1 "$DEST/base" | tr '\n' ' ')"
+    [ -d "$DEST/effaces" ] && echo "Fichiers effaces gardes a part : $(find "$DEST/effaces" -type f | wc -l) (dossier effaces, 6 mois)"
     echo "Kit de reprise : hub du serveur copie ; kit du PC : $kit_pc (voir kit/LISEZ-MOI.txt)"
 } > "$DEST/DERNIERE-SAUVEGARDE.txt"
 log "sauvegarde faite : $size, $blobs fichiers du catalogue"
