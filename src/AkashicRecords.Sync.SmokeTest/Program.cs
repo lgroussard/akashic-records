@@ -1556,5 +1556,41 @@ await Scenario("27. Un fichier verrouille n'arrete ni les autres fichiers ni les
     Check(pc.LastFiles.FailedUploads == 0 && phone.FileBytes("media/photos/a.jpg") is not null, "deverrouille, il part a la synchro suivante");
 });
 
+// 28. Collections' « Envies » (WishItem: À lire, À jouer, À acheter) and Art › Inspirations (Inspiration), the tables of
+// schema v23, with the real catalogue entries and the PC's columns: a new row, an edit, the bin and a « Lu ✓ » (row gone).
+await Scenario("28. Envies et inspirations : ajout, modification, corbeille et rangement passent d'un appareil a l'autre", async lab =>
+{
+    var tables = AkashicCatalog.Tables.Where(t => t.EntityType is "WishItem" or "Inspiration").ToList();
+    Check(tables.Count == 2 && tables.All(t => t.MatchColumns is ["CreatedAt"]), "le catalogue synchronise WishItem et Inspiration, reconnus par leur date de creation");
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    foreach (var d in new[] { pc, phone })
+    {
+        d.Sql("CREATE TABLE WishItem (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, List TEXT NOT NULL, Title TEXT NOT NULL, Kind TEXT NOT NULL, Priority INTEGER NOT NULL, CoverImagePath TEXT, Note TEXT NOT NULL, CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL, DeletedAt TEXT);" +
+              "CREATE TABLE Inspiration (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, Kind TEXT NOT NULL, Title TEXT NOT NULL, Body TEXT NOT NULL, Author TEXT, Tags TEXT NOT NULL, CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL, DeletedAt TEXT);");
+        d.UseCatalogue(tables);
+    }
+    phone.Sql("INSERT INTO WishItem (List, Title, Kind, Priority, CoverImagePath, Note, CreatedAt, UpdatedAt) VALUES ('Lire', 'Tower Dungeon', 'Manga', 3, NULL, '', '2026-12-09T10:00:00.0000000', '2026-12-09T10:00:00.0000000');" +
+              "INSERT INTO WishItem (List, Title, Kind, Priority, CoverImagePath, Note, CreatedAt, UpdatedAt) VALUES ('Acheter', 'Nana', 'Manga', 2, NULL, '', '2026-12-09T10:01:00.0000000', '2026-12-09T10:01:00.0000000');");
+    pc.Sql("INSERT INTO Inspiration (Kind, Title, Body, Author, Tags, CreatedAt, UpdatedAt) VALUES ('Citation', '', 'Ce n''est pas le danger\nque j''aime.', 'Antoine de Saint-Exupéry', 'courage', '2026-12-09T11:00:00.0000000', '2026-12-09T11:00:00.0000000')");
+    await phone.Sync(); await pc.Sync(); await phone.Sync();
+    Check(pc.Long("SELECT COUNT(*) FROM WishItem WHERE List = 'Lire' AND Kind = 'Manga' AND Priority = 3") == 1 && pc.Long("SELECT COUNT(*) FROM WishItem") == 2,
+        "les envies du telephone arrivent sur le PC, liste, sorte et priorite comprises");
+    Check(phone.Text("SELECT Body FROM Inspiration") == "Ce n'est pas le danger\nque j'aime." && phone.Text("SELECT Author FROM Inspiration") == "Antoine de Saint-Exupéry",
+        "l'inspiration du PC arrive sur le telephone, texte tel quel");
+
+    // PC: « Acheté ✓ » on the manga moves it to « À lire »; phone: the quote goes to the bin; PC: « Lu ✓ » on Tower Dungeon (row gone).
+    pc.Sql("UPDATE WishItem SET List = 'Lire', UpdatedAt = '2026-12-09T12:00:00.0000000' WHERE Title = 'Nana'");
+    phone.Sql("UPDATE Inspiration SET DeletedAt = '2026-12-09T12:05:00'");
+    await pc.Sync(); await phone.Sync(); await pc.Sync();
+    Check(phone.Long("SELECT COUNT(*) FROM WishItem WHERE List = 'Lire'") == 2 && pc.Text("SELECT DeletedAt FROM Inspiration") == "2026-12-09T12:05:00",
+        "le changement de liste et la mise a la corbeille passent");
+    pc.Sql("DELETE FROM WishItem WHERE Title = 'Tower Dungeon'");
+    await pc.Sync(); await phone.Sync();
+    Check(phone.Long("SELECT COUNT(*) FROM WishItem WHERE Title = 'Tower Dungeon'") == 0 && phone.Long("SELECT COUNT(*) FROM WishItem") == 1, "range dans Collections : la ligne part aussi du telephone");
+    var quiet = new[] { await pc.Sync(), await phone.Sync() };
+    Check(quiet.All(x => x.NothingToDo) && pc.Long("SELECT COUNT(*) FROM sync_failed") + phone.Long("SELECT COUNT(*) FROM sync_failed") == 0, "plus rien a echanger, aucune ligne refusee");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

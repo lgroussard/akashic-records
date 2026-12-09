@@ -2001,5 +2001,25 @@ await Scenario("27. Reservations par mail : rappel, nouvel horaire, annulation, 
         "un mail avec seulement des PDF : les billets gardes, au jour du mail");
 });
 
+// Schema v23: Collections' « Envies » (WishItem) and Art › Inspirations (Inspiration) are plain rows to the hub; the wish's
+// cover counts as a file in use (FileColumns), so the clean-up never removes it while the row lives.
+await Scenario("Envies et inspirations : deux nouveaux types, la couverture d'une envie est un fichier en usage", async hub =>
+{
+    var pc = await hub.Device("pc");
+    var phone = await hub.Device("phone");
+    var wish = Guid.NewGuid().ToString();
+    var card = Guid.NewGuid().ToString();
+    phone.SaveAs("WishItem", wish, new { List = "Lire", Title = "Tower Dungeon", Kind = "Manga", Priority = 3, CoverImagePath = @"media\covers\tower.jpg", Note = "", CreatedAt = "2026-12-09T10:00:00.0000000", UpdatedAt = "2026-12-09T10:00:00.0000000", DeletedAt = (string?)null });
+    pc.SaveAs("Inspiration", card, new { Kind = "Citation", Title = "", Body = "Ce n'est pas le danger\nque j'aime.", Author = "Antoine de Saint-Exupéry", Tags = "courage", CreatedAt = "2026-12-09T11:00:00.0000000", UpdatedAt = "2026-12-09T11:00:00.0000000", DeletedAt = (string?)null });
+    await phone.SyncAsync(); await pc.SyncAsync(); await phone.SyncAsync();
+    Check(pc.State[wish].Type == "WishItem" && pc.State[wish].PayloadJson!.Contains("Tower Dungeon") && phone.State[card].Type == "Inspiration"
+          && phone.State[card].PayloadJson!.Contains("que j'aime"), "une envie et une inspiration voyagent par le journal");
+    Check(HubStore.FileColumns.Contains(("WishItem", "CoverImagePath")) && hub.Store.ReferencedPaths().Contains("media/covers/tower.jpg"),
+        "la couverture d'une envie est comptee comme un fichier en usage");
+    phone.Delete(wish);
+    await phone.SyncAsync(); await pc.SyncAsync();
+    Check(pc.State[wish].Deleted && !hub.Store.ReferencedPaths().Contains("media/covers/tower.jpg"), "l'envie rangee (ligne retiree) : sa couverture n'est plus comptee ici");
+}, h => h.EntityTypes.AddRange(["WishItem", "Inspiration"]));
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;
