@@ -60,9 +60,11 @@ public sealed record HubComputeFile(string Path, string Hash, long Size);
 public sealed record HubComputeModelFiles(string Name, string Label, bool Hub, List<HubComputeFile> Files);
 public sealed record HubComputeManifest(List<HubComputeModelFiles> Models);
 
-public sealed class HubException(string message, HttpStatusCode? status = null) : Exception(message)
+public sealed class HubException(string message, HttpStatusCode? status = null, bool offline = false) : Exception(message)
 {
     public HttpStatusCode? Status { get; } = status;
+    /// <summary>The hub could not be reached at all (no answer, connection refused, time out): « Hors ligne », not an error.</summary>
+    public bool Offline { get; } = offline;
 }
 
 /// <summary>Talks to the hub over HTTP. One instance per device; the token goes in every call.</summary>
@@ -414,8 +416,8 @@ public sealed class HubClient : IDisposable, IRowTransport
     private static async Task<HttpResponseMessage> Send(Func<Task<HttpResponseMessage>> call)
     {
         try { return await call(); }
-        catch (HttpRequestException ex) { throw new HubException("Hub injoignable : " + ex.Message); }
-        catch (TaskCanceledException) { throw new HubException("Hub injoignable : delai depasse."); }
+        catch (HttpRequestException ex) { throw new HubException("Hub injoignable : " + ex.Message, offline: true); }
+        catch (TaskCanceledException) { throw new HubException("Hub injoignable : delai depasse.", offline: true); }
     }
 
     private static async Task Ensure(HttpResponseMessage resp, CancellationToken ct)

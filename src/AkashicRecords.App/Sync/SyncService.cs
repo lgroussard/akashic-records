@@ -249,7 +249,9 @@ public sealed class SyncService
             var note = ToRead == 0 ? "" : $" {ToRead} point(s) à relire ci-dessous.";
             // Files listed but missing on the hub: said once, plainly, never as a count « à recevoir » that cannot move.
             var missing = LastFiles?.MissingLine is { } m ? " " + m : "";
-            return $"{head} Dernière synchro {SyncNotices.Relative(LastSuccess.Value, DateTime.Now)} ({LastSuccess:HH:mm}) : {what}.{note}{missing}";
+            // Files that could not move at this run (the rest did): « 1 fichier non envoyé : … ».
+            var failed = LastFiles?.FailedLine is { } fl ? " " + char.ToUpperInvariant(fl[0]) + fl[1..] : "";
+            return $"{head} Dernière synchro {SyncNotices.Relative(LastSuccess.Value, DateTime.Now)} ({LastSuccess:HH:mm}) : {what}.{note}{missing}{failed}";
         }
     }
 
@@ -289,7 +291,9 @@ public sealed class SyncService
                 // This computer holds the whole music library: every track of the catalogue is wanted here.
                 var fileSync = new FileSync(_dbPath, AppPaths.Root, hub, AkashicCatalog.FileColumns) { Music = MusicPolicy.All };
                 // Sending waits while the user has not answered « Envoyer quand même » (PushHold): rows still arrive.
-                if (held is null || sendAnyway) await fileSync.PublishAsync(files);
+                // The files never stop the rows: a file that cannot move is counted (FileSync), anything else that goes
+                // wrong with them is noted and the rows still go (they then say whether the hub is there).
+                if (held is null || sendAnyway) await FilesApart(() => fileSync.PublishAsync(files), files, upload: true);
                 var engine = new SyncEngine(_dbPath, hub, Tables) { PullOnly = held is not null && !sendAnyway };
                 // Back after a long time: changes of this computer that met changes made elsewhere are not sent before
                 // the user has looked (the merge is done here; only the sending waits).
@@ -301,7 +305,7 @@ public sealed class SyncService
                         return false;
                     };
                 var rows = await engine.RunAsync();
-                await fileSync.FetchAsync(files);
+                await FilesApart(() => fileSync.FetchAsync(files), files, upload: false);
                 if (!rows.PushHeld && !engine.PullOnly)
                 {
                     // What the engine set aside or kept becomes a notice every device lists; sent at once.
@@ -345,7 +349,7 @@ public sealed class SyncService
         catch (Exception ex) when (ex is HubException or SyncSafetyException)
         {
             LastError = ex.Message;
-            Offline = ex is HubException { Status: null } && ex.Message.StartsWith("Hub injoignable", StringComparison.Ordinal);
+            Offline = ex is HubException { Offline: true };
         }
         catch (Exception ex)
         {
@@ -363,6 +367,20 @@ public sealed class SyncService
         StateChanged?.Invoke();
         if (report is not null && report.Inserted + report.Updated + report.Deleted + (LastFiles?.Downloaded ?? 0) > 0) DataChanged?.Invoke(report);
         return report;
+    }
+
+    /// <summary>A file pass whose failure (the hub's list of contents not answered, a database busy…) is noted in `files`
+    /// instead of stopping the run: the rows still synchronise and the last success is still written. Only a device no
+    /// longer paired stops everything.</summary>
+    private static async Task FilesApart(Func<Task> pass, FileSyncReport files, bool upload)
+    {
+        try { await pass(); }
+        catch (Exception ex) when (ex is not HubException { Status: System.Net.HttpStatusCode.Unauthorized } and not OperationCanceledException { CancellationToken.IsCancellationRequested: true })
+        {
+            System.Diagnostics.Trace.WriteLine($"[sync] fichiers ({(upload ? "envoi" : "reception")}) : {ex}");
+            files.LastFailure = FileSync.Reason(ex);
+            if (upload) files.FailedUploads = Math.Max(files.FailedUploads, 1); else files.FailedDownloads = Math.Max(files.FailedDownloads, 1);
+        }
     }
 
     /// <summary>
@@ -398,7 +416,7 @@ public sealed class SyncService
         catch (Exception ex) when (ex is HubException or SyncSafetyException)
         {
             LastError = ex.Message;
-            Offline = ex is HubException { Status: null } && ex.Message.StartsWith("Hub injoignable", StringComparison.Ordinal);
+            Offline = ex is HubException { Offline: true };
             gone = CacheClient.IsGone(ex);
         }
         catch (Exception ex)

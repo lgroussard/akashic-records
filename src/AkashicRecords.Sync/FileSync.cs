@@ -20,6 +20,36 @@ public sealed class FileSyncReport
     public int ToFetch;
     /// <summary>Of those, music tracks (for « Musique : 12 fichiers à envoyer »).</summary>
     public int ToSendMusic, ToFetchMusic;
+    /// <summary>Files that could not be sent (a file locked by another program, a time out, a refusal of the hub) or
+    /// received (a refusal, a content different from its fingerprint) at this run. The others still moved, and so did
+    /// the rows; these are tried again at the next run. Same as the phone's FileSyncReport.failed.</summary>
+    public int FailedUploads, FailedDownloads;
+    /// <summary>The last of those, « chemin : raison », for the status line.</summary>
+    public string? LastFailure;
+
+    /// <summary>« 1 fichier non envoyé : … » for the status text, null when every file moved.</summary>
+    public string? FailedLine
+    {
+        get
+        {
+            if (FailedUploads + FailedDownloads == 0) return null;
+            static string Part(int n, string what) => n == 1 ? $"1 fichier non {what}" : $"{n} fichiers non {what}s";
+            var parts = new List<string>();
+            if (FailedUploads > 0) parts.Add(Part(FailedUploads, "envoyé"));
+            if (FailedDownloads > 0) parts.Add(Part(FailedDownloads, "reçu"));
+            var head = string.Join(", ", parts);
+            if (LastFailure is null) return head + " (nouvel essai à la prochaine synchro).";
+            return (FailedUploads + FailedDownloads == 1 ? $"{head} : {LastFailure}" : $"{head}, dont {LastFailure}") + " (nouvel essai à la prochaine synchro).";
+        }
+    }
+
+    /// <summary>Notes one file that did not move (see FailedUploads).</summary>
+    public void Fail(bool upload, string path, Exception ex)
+    {
+        if (upload) FailedUploads++; else FailedDownloads++;
+        LastFailure = $"{path} ({FileSync.Reason(ex)})";
+    }
+
     public override string ToString() =>
         $"fichiers : {Uploaded} envoye(s) (dont {Resent} renvoye(s)), {Downloaded} recu(s), {MissingOnHub} manquant(s) sur le hub, reste {ToSend} a envoyer et {ToFetch} a recevoir";
 
@@ -244,31 +274,65 @@ public sealed class FileSync
                 return;
             }
 
-            var (hash, uploaded) = Cached(db, path, file);
-            if (hash is null)
+            try
             {
-                hash = await HashAsync(file.FullName, ct);
-                Exec(db, "INSERT OR REPLACE INTO sync_file_local(path, size, modified, hash, uploaded) VALUES ($p, $s, $m, $h, 0)",
-                    ("$p", path), ("$s", file.Length), ("$m", file.LastWriteTimeUtc.Ticks), ("$h", hash));
-                uploaded = false;
-            }
-            if (!uploaded)
-            {
-                // The content first, the listing after: a device that sees the listing can fetch at once.
-                if (!await _hub.HasFileAsync(hash, ct))
+                var (hash, uploaded) = Cached(db, path, file);
+                if (hash is null)
                 {
-                    await _hub.UploadFileAsync(file.FullName, hash, ct);
-                    report.Uploaded++;
-                    if (resend.Contains(hash.ToLowerInvariant())) report.Resent++;
+                    hash = await HashAsync(file.FullName, ct);
+                    Exec(db, "INSERT OR REPLACE INTO sync_file_local(path, size, modified, hash, uploaded) VALUES ($p, $s, $m, $h, 0)",
+                        ("$p", path), ("$s", file.Length), ("$m", file.LastWriteTimeUtc.Ticks), ("$h", hash));
+                    uploaded = false;
                 }
-                Exec(db, "UPDATE sync_file_local SET uploaded = 1 WHERE path = $p", ("$p", path));
+                if (!uploaded)
+                {
+                    // The content first, the listing after: a device that sees the listing can fetch at once.
+                    if (!await _hub.HasFileAsync(hash, ct))
+                    {
+                        await _hub.UploadFileAsync(file.FullName, hash, ct);
+                        report.Uploaded++;
+                        if (resend.Contains(hash.ToLowerInvariant())) report.Resent++;
+                    }
+                    Exec(db, "UPDATE sync_file_local SET uploaded = 1 WHERE path = $p", ("$p", path));
+                }
+                // Listed once. A path whose listing says another content keeps the listing: a clash means
+                // the same file re-encoded somewhere, not a new one.
+                if (listed.Add(path)) // not when another device already listed it under another case
+                    Exec(db, "INSERT OR IGNORE INTO sync_file(Path, Hash, Size) VALUES ($p, $h, $s)", ("$p", path), ("$h", hash), ("$s", file.Length));
             }
-            // Listed once. A path whose listing says another content keeps the listing: a clash means
-            // the same file re-encoded somewhere, not a new one.
-            if (listed.Add(path)) // not when another device already listed it under another case
-                Exec(db, "INSERT OR IGNORE INTO sync_file(Path, Hash, Size) VALUES ($p, $h, $s)", ("$p", path), ("$h", hash), ("$s", file.Length));
+            catch (Exception ex) when (!Fatal(ex, ct))
+            {
+                // One file that cannot go (locked by another program, too slow, refused) does not stop the others nor
+                // the rows: it is tried again at the next run. A hub that no longer answers at all: the rest waits too.
+                report.Fail(upload: true, path, ex);
+                System.Diagnostics.Trace.WriteLine($"[sync] fichier non envoye {path} : {ex.Message}");
+                if (ex is HubException { Offline: true } && !await StillThereAsync(ct)) return;
+            }
         }
     }
+
+    /// <summary>What stops a whole file pass instead of one file: cancelled by the caller, or this device no longer paired.</summary>
+    private static bool Fatal(Exception ex, CancellationToken ct) =>
+        ct.IsCancellationRequested || ex is HubException { Status: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Gone };
+
+    /// <summary>After a file timed out: does the hub still answer? (A large file over a slow link, not a hub gone away.)</summary>
+    private async Task<bool> StillThereAsync(CancellationToken ct)
+    {
+        try { await _hub.HealthAsync(ct); return true; }
+        catch (HubException) { return false; }
+    }
+
+    /// <summary>A failure in a few plain words for the status line.</summary>
+    public static string Reason(Exception ex) => ex switch
+    {
+        IOException => "fichier utilisé par un autre programme ou illisible",
+        UnauthorizedAccessException => "accès refusé",
+        HubException { Offline: true } => "le serveur n'a pas répondu à temps",
+        HubException { Status: { } s } => $"refusé par le serveur ({(int)s})",
+        HubException h => h.Message,
+        OperationCanceledException => "délai dépassé",
+        _ => ex.Message,
+    };
 
     /// <summary>Fetches the listed files that are missing here and wanted here. Run AFTER the row engine.</summary>
     public async Task FetchAsync(FileSyncReport report, CancellationToken ct = default)
@@ -358,20 +422,31 @@ public sealed class FileSync
         {
             if (i > 0 && clock.Elapsed > Budget) { report.ToFetch = order.Count - i; report.ToFetchMusic = order.Skip(i).Count(w => IsMusic(w.Path)); return; }
             var (path, hash, target) = order[i];
-            if (await _hub.DownloadFileAsync(hash, target, ct))
+            try
             {
-                var file = new FileInfo(target);
-                Exec(db, "INSERT OR REPLACE INTO sync_file_local(path, size, modified, hash, uploaded) VALUES ($p, $s, $m, $h, 1)",
-                    ("$p", path), ("$s", file.Length), ("$m", file.LastWriteTimeUtc.Ticks), ("$h", hash));
-                Exec(db, "DELETE FROM sync_file_missing WHERE path = $p", ("$p", path));
-                report.Downloaded++;
+                if (await _hub.DownloadFileAsync(hash, target, ct))
+                {
+                    var file = new FileInfo(target);
+                    Exec(db, "INSERT OR REPLACE INTO sync_file_local(path, size, modified, hash, uploaded) VALUES ($p, $s, $m, $h, 1)",
+                        ("$p", path), ("$s", file.Length), ("$m", file.LastWriteTimeUtc.Ticks), ("$h", hash));
+                    Exec(db, "DELETE FROM sync_file_missing WHERE path = $p", ("$p", path));
+                    report.Downloaded++;
+                }
+                else
+                {
+                    // Not on the hub: said in the settings, asked for again later (see above).
+                    Mark(path, hash);
+                    report.Missing++;
+                    report.MissingOnHub++;
+                }
             }
-            else
+            catch (Exception ex) when (!Fatal(ex, ct))
             {
-                // Not on the hub: said in the settings, asked for again later (see above).
-                Mark(path, hash);
-                report.Missing++;
-                report.MissingOnHub++;
+                // A refusal, a time out, a content different from its fingerprint, a folder that cannot be written: this
+                // file waits for the next run, the others go on.
+                report.Fail(upload: false, path, ex);
+                System.Diagnostics.Trace.WriteLine($"[sync] fichier non recu {path} : {ex.Message}");
+                if (ex is HubException { Offline: true } && !await StillThereAsync(ct)) return;
             }
         }
     }

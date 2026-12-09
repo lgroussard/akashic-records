@@ -361,8 +361,8 @@ object SyncService {
             lastError = null
             offline = false
         } catch (e: HubException) {
-            offline = e.message == UNREACHABLE
-            lastError = if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(app)) OFFLINE else e.message
+            offline = e.offline
+            lastError = if (e.offline && !com.akashicrecords.music.MusicLibrary.online(app)) OFFLINE else e.message
         } catch (e: SyncSafetyException) {
             lastError = e.message
             offline = false

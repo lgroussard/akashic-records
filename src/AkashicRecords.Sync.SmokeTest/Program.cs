@@ -1509,5 +1509,27 @@ await Scenario("26. Une colonne ajoutee par une mise a jour n'efface jamais la v
     Check(pc.Get("Falafels")?.Servings == 8, "une valeur mise ensuite sur l'appareil mis a jour arrive normalement");
 });
 
+// 27. One bad file (locked by another program while the sync runs) used to stop the PC's whole run: the other files, the
+// rows, and the « last success » that keeps the PC from believing it was away.
+await Scenario("27. Un fichier verrouille n'arrete ni les autres fichiers ni les lignes", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    pc.AddPhoto("media/photos/a.jpg", [1, 2, 3], "a");
+    pc.AddPhoto("media/photos/b.jpg", [4, 5, 6], "b");
+    pc.Add("Houmous");
+    using (new FileStream(Path.Combine(pc.BaseDir, "media", "photos", "a.jpg"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+    {
+        await pc.Sync();
+        var f = pc.LastFiles;
+        Check(f.FailedUploads == 1 && f.Uploaded == 1 && f.FailedLine is { } line && line.StartsWith("1 fichier non envoyé : media/photos/a.jpg"),
+            $"le fichier verrouille est compte, l'autre part ({f.FailedLine})");
+    }
+    await phone.Sync();
+    Check(phone.Get("Houmous") is not null && phone.FileBytes("media/photos/b.jpg") is not null, "les lignes et l'autre fichier sont arrives");
+    await pc.Sync(); await phone.Sync();
+    Check(pc.LastFiles.FailedUploads == 0 && phone.FileBytes("media/photos/a.jpg") is not null, "deverrouille, il part a la synchro suivante");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

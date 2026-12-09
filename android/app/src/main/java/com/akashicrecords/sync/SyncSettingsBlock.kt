@@ -111,7 +111,7 @@ fun SyncSettingsBlock() {
                 code = "" // used up
                 null
             } catch (e: HubException) {
-                "Liaison impossible : " + if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(context)) OFFLINE else e.message
+                "Liaison impossible : " + if (e.offline && !com.akashicrecords.music.MusicLibrary.online(context)) OFFLINE else e.message
             } catch (e: Exception) {
                 android.util.Log.e("Sync", "pairing failed", e)
                 "Liaison impossible : erreur inattendue. Vérifie l'adresse et réessaie."
@@ -131,7 +131,7 @@ fun SyncSettingsBlock() {
                 url = SyncService.normalizeUrl(url)
                 null
             } catch (e: HubException) {
-                "Adresse pas changée : " + if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(context)) OFFLINE else e.message
+                "Adresse pas changée : " + if (e.offline && !com.akashicrecords.music.MusicLibrary.online(context)) OFFLINE else e.message
             } catch (e: Exception) {
                 android.util.Log.e("Sync", "address change failed", e)
                 "Adresse pas changée : erreur inattendue. Vérifie l'adresse et réessaie."
