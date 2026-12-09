@@ -44,9 +44,9 @@ object LookTweaks {
 
     private fun rowOf(t: LookTweak) = TweakRow(t.Scope, t.Mode, t.Key, t.Value)
 
-    fun start(scope: String) { draft = LookDraft(scope) }
+    fun start(scope: String) { draft = LookDraft(scope); LookElements.selected = null }
 
-    fun cancel() { draft = null }
+    fun cancel() { draft = null; LookElements.selected = null }
 
     /** « Garder »: the draft written to the table, then closed. */
     suspend fun keep(db: AkashicDatabase) {
@@ -61,6 +61,7 @@ object LookTweaks {
         }
         reload(db)
         draft = null
+        LookElements.selected = null
     }
 
     /** « Tout remettre à l'origine »: every row deleted. */
@@ -69,11 +70,30 @@ object LookTweaks {
         reload(db)
     }
 
-    /** How many sections have values of their own (the whole app's "*" not counted). */
-    fun changedSections(): Int = rows.map { it.scope }.filter { it != LookKeys.ALL }.distinct().size
+    /** How many sections have values of their own (the whole app's "*" not counted; elements and icons apart). */
+    fun changedSections(): Int =
+        rows.filter { !LookElements.isElementKey(it.key) && !LookElements.isNavKey(it.key) }.map { it.scope }.filter { it != LookKeys.ALL }.distinct().size
 
-    /** True when values for the whole app are stored. */
-    fun hasAppWide(): Boolean = rows.any { it.scope == LookKeys.ALL }
+    /** True when values for the whole app are stored (section icons not counted). */
+    fun hasAppWide(): Boolean = rows.any { it.scope == LookKeys.ALL && !LookElements.isNavKey(it.key) }
+
+    /** How many elements have a look of their own (§7.1), and how many icons are set (§7.2). */
+    fun changedCounts(): Pair<Int, Int> {
+        val elements = rows.mapNotNull { r -> LookElements.parse(r.key)?.let { Triple(r.scope, it.first, LookElements.fold(it.second)) } }.distinct().size
+        val icons = rows.count { LookElements.isNavKey(it.key) || LookElements.parse(it.key)?.third == "icon" }
+        return elements to icons
+    }
+
+    /** A section icon of the bottom bar (§7.2), null = its own. */
+    fun navIcon(section: String): String? = LookElements.navIcon(rows, section)
+
+    /** A section icon, written at once (outside the draft, §7.3); null = back to the origin. */
+    suspend fun saveNavIcon(db: AkashicDatabase, section: String, value: String?) {
+        val dao = db.lookTweakDao()
+        if (value == null) dao.delete(LookKeys.ALL, "", LookElements.navIconKey(section))
+        else dao.upsert(LookKeys.ALL, "", LookElements.navIconKey(section), value)
+        reload(db)
+    }
 
     /** The rows as the screen shows them now: the stored ones with the draft on top. */
     fun effectiveRows(): List<TweakRow> = draft?.applyTo(rows) ?: rows

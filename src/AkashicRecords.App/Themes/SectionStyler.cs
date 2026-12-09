@@ -79,6 +79,8 @@ public sealed class SectionStyler
         var scale = want is { } w ? LookTweaks.Scale(w.Item1.ToString(), w.Item2) : 1;
         _root.LayoutTransform = Math.Abs(scale - 1) < 0.001 ? null : new System.Windows.Media.ScaleTransform(scale, scale);
         _root.SetValue(LookScopeProperty, want is { } on ? on.Item1.ToString() : null);
+        // Elements with a look of their own (SPEC §7.1), once the screen is laid out.
+        LookElements.Schedule(_root, want is { } own ? own.Item1.ToString() : null, want?.Item2 ?? false);
         _appliedTheme = want;
         RedesignTheme.RaisePageOwnershipChanged();
         return true;

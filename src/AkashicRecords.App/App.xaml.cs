@@ -595,6 +595,26 @@ public partial class App : Application
             return;
         }
 
+        // `LookIcons:<app|emoji>`: « Personnalisation »'s icon picker (SPEC §7.2) for « Quotidien », a cooking icon chosen.
+        if (section == "LookIcons")
+        {
+            var picker = new Views.LookIconPicker("Icône de la section", "Quotidien", subTab == "emoji" ? "emoji:🍋" : "app:cuisine", "Quotidien")
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0,
+            };
+            picker.Show();
+            var pickerSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            pickerSettle.Tick += (_, _) =>
+            {
+                pickerSettle.Stop();
+                try { CaptureElement((FrameworkElement)picker.Content, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { picker.Close(); Shutdown(); }
+            };
+            pickerSettle.Start();
+            return;
+        }
+
         var window = new MainWindow(screenshotMode: true)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,

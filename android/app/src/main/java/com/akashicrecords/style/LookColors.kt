@@ -330,9 +330,11 @@ data class LookDraft(
         if (resetSection) out += Op.DeleteScope(scope)
         for ((mk, value) in values) {
             val (mode, key) = mk
-            val target = if (toAll) LookKeys.ALL else scope
+            // An element's rows (« el|… », §7.1) always stay in the section, even with « Toute l'app ».
+            val element = LookElements.isElementKey(key)
+            val target = if (toAll && !element) LookKeys.ALL else scope
             out += if (value == null) Op.Delete(target, mode, key) else Op.Put(target, mode, key, value)
-            if (toAll) out += Op.Delete(scope, mode, key)
+            if (toAll && !element) out += Op.Delete(scope, mode, key)
         }
         return out
     }

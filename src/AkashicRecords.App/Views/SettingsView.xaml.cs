@@ -590,10 +590,33 @@ public partial class SettingsView : Window
     {
         LookBlock.Visibility = Themes.RedesignTheme.IsNew(_config) ? Visibility.Visible : Visibility.Collapsed;
         var scopes = Themes.LookTweaks.ChangedScopes;
-        LookSummaryText.Text = scopes.Count == 0 ? "Rien de changé."
-            : scopes.Contains(Themes.LookTweaks.AllScope) ? (scopes.Count == 1 ? "Toute l'app changée." : $"Toute l'app + {scopes.Count - 1} section(s) changée(s).")
-            : $"{scopes.Count} section(s) changée(s).";
-        LookResetButton.IsEnabled = scopes.Count > 0;
+        var (elements, icons) = Themes.LookTweaks.ChangedCounts();
+        var parts = new List<string>();
+        if (scopes.Contains(Themes.LookTweaks.AllScope)) parts.Add("toute l'app");
+        var sections = scopes.Count(s => s != Themes.LookTweaks.AllScope);
+        if (sections > 0) parts.Add(sections == 1 ? "1 section" : $"{sections} sections");
+        if (elements > 0) parts.Add(elements == 1 ? "1 élément" : $"{elements} éléments");
+        if (icons > 0) parts.Add(icons == 1 ? "1 icône" : $"{icons} icônes");
+        LookSummaryText.Text = parts.Count == 0 ? "Rien de changé." : "Changé : " + string.Join(" · ", parts) + ".";
+        LookResetButton.IsEnabled = parts.Count > 0;
+        _loadingLook = true;
+        LookHeaderIconsInput.IsChecked = _config.LookHeaderIcons;
+        _loadingLook = false;
+    }
+
+    private bool _loadingLook;
+
+    /// <summary>« Icônes des sections dans l'en-tête »: MainWindow redraws its header bar.</summary>
+    public event Action? LookHeaderIconsChanged;
+
+    private void LookHeaderIconsInput_OnChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loadingLook) return;
+        var on = LookHeaderIconsInput.IsChecked == true;
+        if (_config.LookHeaderIcons == on) return;
+        _config.LookHeaderIcons = on;
+        _configService.Save(_config);
+        LookHeaderIconsChanged?.Invoke();
     }
 
     private void LookEditButton_OnClick(object sender, RoutedEventArgs e) => LookEditRequested?.Invoke();

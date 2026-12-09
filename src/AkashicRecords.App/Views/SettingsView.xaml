@@ -92,6 +92,9 @@
                     <Button x:Name="LookEditButton" Content="Modifier…" Style="{DynamicResource ChipButtonStyle}" Padding="16,6" Click="LookEditButton_OnClick"/>
                     <Button x:Name="LookResetButton" Content="Tout remettre à l'origine" Style="{DynamicResource ChipButtonStyle}" Padding="16,6" Margin="8,0,0,0" Click="LookResetButton_OnClick"/>
                 </StackPanel>
+                <CheckBox x:Name="LookHeaderIconsInput" Foreground="{DynamicResource SetText}" FontSize="13" Margin="0,-6,0,16"
+                          Content="Icônes des sections dans l'en-tête (celles que tu as choisies)"
+                          Checked="LookHeaderIconsInput_OnChanged" Unchecked="LookHeaderIconsInput_OnChanged"/>
                 </StackPanel>
 
                 <TextBlock Text="Style des widgets" Style="{StaticResource SetSectionTitle}"/>

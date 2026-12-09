@@ -76,12 +76,54 @@ public static class LookTweaks
         Changed?.Invoke();
     }
 
+    /// <summary>The section being edited (element rows, « el|… », always go there, even when the draft is moved to the
+    /// whole app: SPEC §7.1).</summary>
+    public static string? DraftSection { get; private set; }
+
     public static void StartDraft(string scope)
     {
         Draft.Clear();
         DraftScope = scope;
+        if (scope != AllScope) DraftSection = scope;
         Bump();
     }
+
+    /// <summary>Writes one value at once, outside the draft (a section icon: SPEC §7.3).</summary>
+    public static void SaveNow(string scope, string mode, string key, string? value)
+    {
+        Repo.Save(scope, new[] { (mode, key, value) });
+        _stored = Repo.GetAll().ToList();
+        Bump();
+    }
+
+    /// <summary>The rows of elements (« el|… ») for <paramref name="section"/> in <paramref name="mode"/>, the draft on
+    /// top: key → value.</summary>
+    public static Dictionary<string, string> ElementValues(string section, string mode)
+    {
+        var values = new Dictionary<string, string>();
+        foreach (var t in Stored)
+            if (t.Scope == section && LookElements.IsElementKey(t.Key) && (t.Mode == "" || t.Mode == mode)) values[t.Key] = t.Value;
+        if (DraftSection == section && DraftScope is not null)
+            foreach (var ((m, key), value) in Draft)
+            {
+                if (!LookElements.IsElementKey(key) || (m != "" && m != mode)) continue;
+                if (value is null) values.Remove(key);
+                else values[key] = value;
+            }
+        return values;
+    }
+
+    /// <summary>True when some element has rows somewhere (or in the draft): otherwise the per-element pass is skipped.</summary>
+    public static bool AnyElementRows =>
+        Stored.Any(t => LookElements.IsElementKey(t.Key)) || Draft.Keys.Any(k => LookElements.IsElementKey(k.Key));
+
+    /// <summary>Screenshots only: section icons shown without being saved.</summary>
+    public static Dictionary<string, string> PreviewNavIcons { get; } = new();
+
+    /// <summary>A section icon (« nav|&lt;Section&gt;|icon » in the whole app's scope), null = the origin.</summary>
+    public static string? NavIcon(string navSection) =>
+        PreviewNavIcons.TryGetValue(navSection, out var preview) ? preview :
+        Stored.FirstOrDefault(t => t.Scope == AllScope && t.Key == LookElements.NavIconKey(navSection))?.Value is { } v && LookIcons.Valid(v) ? v : null;
 
     public static void SetDraft(string mode, string key, string? value)
     {
@@ -102,6 +144,7 @@ public static class LookTweaks
         if (DraftScope is null && Draft.Count == 0) return;
         Draft.Clear();
         DraftScope = null;
+        DraftSection = null;
         Bump();
     }
 
@@ -112,13 +155,17 @@ public static class LookTweaks
     {
         if (DraftScope is { } scope && Draft.Count > 0)
         {
-            var values = Draft.Select(d => (d.Key.Mode, d.Key.Key, d.Value)).ToList();
-            Repo.Save(scope, values);
-            if (scope == AllScope && section is not null)
+            var all = Draft.Select(d => (d.Key.Mode, d.Key.Key, d.Value)).ToList();
+            var values = all.Where(v => !LookElements.IsElementKey(v.Key)).ToList();
+            var elements = all.Where(v => LookElements.IsElementKey(v.Key)).ToList();
+            if (values.Count > 0) Repo.Save(scope, values);
+            if (elements.Count > 0 && DraftSection is { } own) Repo.Save(own, elements);
+            if (scope == AllScope && section is not null && values.Count > 0)
                 Repo.Save(section, values.Select(v => (v.Mode, v.Key, (string?)null)).ToList());
         }
         Draft.Clear();
         DraftScope = null;
+        DraftSection = null;
         _stored = Repo.GetAll().ToList();
         Bump();
     }
@@ -132,8 +179,19 @@ public static class LookTweaks
         Bump();
     }
 
-    /// <summary>The sections that have stored changes (« * » included).</summary>
-    public static IReadOnlyList<string> ChangedScopes => Stored.Select(t => t.Scope).Distinct().ToList();
+    /// <summary>The sections that have stored changes of their own colours, fonts, shapes or size (« * » included;
+    /// element rows and section icons are counted apart).</summary>
+    public static IReadOnlyList<string> ChangedScopes =>
+        Stored.Where(t => !LookElements.IsElementKey(t.Key) && !LookElements.IsNavKey(t.Key)).Select(t => t.Scope).Distinct().ToList();
+
+    /// <summary>How many elements have their own look (each kind + label once), and how many icons are set.</summary>
+    public static (int Elements, int Icons) ChangedCounts()
+    {
+        var elements = Stored.Where(t => LookElements.IsElementKey(t.Key)).Select(t => LookElements.Parse(t.Key))
+            .Where(p => p is not null).Select(p => (p!.Value.Kind, LookElements.Fold(p.Value.Label))).Distinct().Count();
+        var icons = Stored.Count(t => LookElements.IsNavKey(t.Key) || (LookElements.Parse(t.Key) is { Prop: "icon" }));
+        return (elements, icons);
+    }
 
     /// <summary>The values that apply to <paramref name="scope"/> in <paramref name="mode"/> (light/dark), drafts included.
     /// <paramref name="includeDraft"/> false = what is saved.</summary>

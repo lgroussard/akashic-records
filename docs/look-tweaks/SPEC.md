@@ -84,6 +84,65 @@ user can still change each colour.
   opens the tab that controls it (button → Couleurs/principale, title → Écriture, card → Formes, else Couleurs).
 - Colours are edited for the theme in use (light or dark); the panel says « en clair » / « en sombre ».
 
-## 7. Not in v1
+## 7. Part 2 (2026-12-09): one element on its own, own icons
 
-Changing one single element on its own; own icons; « Signatures » look packs.
+Approved mockup: `D:\workspace\akashic-tools\mockups\personnalisation-2\Personnalisation-v2.png`. Same table, new keys.
+
+### 7.1 Elements
+
+An element is named by its **kind** and its **label** (the text it shows), so the PC and the phone find the same button
+when both have it:
+
+- kinds: `button` (PC: Rd.PrimaryButton / SecondaryButton / HeroButton; phone: PillButton), `title` (PC: a TextBlock in
+  the display font; phone: SectionTitle), `tab` (PC: Rd.TabButton; phone: StyleTabs), `chip` (PC: Rd.Chip /
+  ChipSelected; phone: PillChip).
+- label = the text, with leading symbols that are not letters or digits removed (« + Nouvelle recette » → « Nouvelle
+  recette »), spaces collapsed, `|` replaced by a space, at most 40 characters. Elements with no label are not offered.
+- matching: two labels are the same element when their **folded** forms are equal (lower case, accents removed).
+
+Keys, only in a section's scope (never `*`): `el|<kind>|<label>|<prop>`.
+
+| Kind | Prop | Mode | Value |
+|---|---|---|---|
+| button, chip, tab | `bg` | light/dark | `#RRGGBB`: the fill (button; chip and tab when chosen); the text on it = onAccent of §4. PC tabs are text only: there it is the chosen tab's text colour. |
+| button, chip, tab | `shape` | "" | `pill` `round` `square` |
+| button | `icon` | "" | an icon (§7.2), shown before the label in place of a leading symbol |
+| title | `font` | "" | one of the §3 fonts |
+| title | `color` | light/dark | `#RRGGBB`, refused under 4.5:1 on the page |
+| title | `size` | "" | `0.8`–`1.6` (dot decimal), times the title's own size |
+
+Order: origin < `*` < section < the element's own row. « Tous les boutons principaux / tous les titres / toutes les
+pastilles / tous les onglets » in the panel edit the section keys of §3 instead (`accent`, `buttonShape`, `titleFont`).
+
+### 7.2 Icons
+
+Value of an `icon` row: `app:<name>` (one of the 16 shared icons below, drawn as strokes in the element's text colour),
+`emoji:<text>` (1–8 characters), or `img:<base64 PNG>` (the user's image, cropped square, 96×96, at most 48 KB of
+base64; kept in colour). Anything else is ignored.
+
+Section icons: scope `*`, mode "", key `nav|<Section>|icon` with the navigation name (`Journaux`, `Musique`,
+`Calendrier`, `Lecture`, `Art`, `Organisation`, `Collections`, `Archives`, `Budget`, `Jeux`). The phone shows it in the
+bottom bar and in « Plus »; the PC in its header bar when « Icônes dans l'en-tête du PC » is on (a PC setting, not
+synced; on by default).
+
+Shared icons (24×24, stroke 1.8, round caps; the same path data on both devices, LookIcons.cs / LookIcons.kt):
+`livre, cuisine, horloge, courbe, calendrier, musique, photo, coeur, grille, etoile, feuille, document, sourire,
+maison, eclat, tasse`.
+
+### 7.3 Editor
+
+- New first tab **« Cet élément »**. PC: a click on a button, title, tab or chip in edit mode selects it (purple
+  outline) and opens this tab. Phone: a tap on one does the same (the element doesn't act while editing).
+- With nothing selected the tab says how to select, and lists the section icons (« Icônes des sections ») with
+  « Changer… ».
+- With an element: its name (« Bouton « Nouvelle recette » »), a switch « Ce bouton seulement / Tous les boutons
+  principaux », then its props. « Changés dans cette section »: every element with rows in the section, each with ↺.
+- The icon picker: tabs « Icônes de l'app », « Emoji », « Ma propre image » (PNG/JPEG on the PC, the photo picker on
+  the phone), and a preview; Garder / Annuler / « Revenir à l'icône d'origine ».
+- Element rows go through the same draft as the rest (Annuler drops them). Section icons are written at once by the
+  picker's Garder (they live in `*`, not in the section's draft).
+- « Revenir à l'origine pour cette section » also removes its element rows; « Tout remettre à l'origine » removes icons.
+
+## 8. Not done yet
+
+Hiding or moving elements; « Signatures » look packs.

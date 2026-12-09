@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -56,8 +57,12 @@ import androidx.compose.ui.unit.em
  * switching the theme recomposes it with the other set. The screen paints its own paper ([SectionStyle.page]).
  */
 @Composable
-fun ProvideSectionStyle(styles: SectionStyles, content: @Composable () -> Unit) =
-    ProvideSectionStyle(rememberSectionStyle(styles), content)
+fun ProvideSectionStyle(styles: SectionStyles, content: @Composable () -> Unit) {
+    // The section's « Personnalisation » scope, for the elements with a look of their own (LookElements.kt).
+    CompositionLocalProvider(LocalLookScope provides LookScopes.scopeOf(styles)) {
+        ProvideSectionStyle(rememberSectionStyle(styles), content)
+    }
+}
 
 /**
  * The section style handed down by the nearest [ProvideSectionStyle], or null outside one (a classic screen). Shared
@@ -149,12 +154,18 @@ fun SectionStyle.displayText(size: TextUnit, italic: Boolean = false, color: and
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, maxLines: Int = 2) {
     val s = LocalSectionStyle.current
+    // « Personnalisation »: this title's own font, colour and size (LookElements.kt); a tap selects it while editing.
+    val el = rememberElementLook(LookElements.TITLE, text)
+    var style = s.displayText(s.base.titleSize * (el.size ?: 1f), italic = s.displayItalic)
+    el.font?.let { style = style.copy(fontFamily = it) }
+    el.colour("color")?.let { style = style.copy(color = it) }
+    val click = if (el.editing) el.click {} else onClick
     Text(
         text,
-        style = s.displayText(s.base.titleSize, italic = s.displayItalic),
+        style = style,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        modifier = modifier.then(el.outline(RoundedCornerShape(4.dp))).then(if (click != null) Modifier.clickable(onClick = click) else Modifier),
     )
 }
 
@@ -179,35 +190,74 @@ fun Kicker(text: String, modifier: Modifier = Modifier, color: androidx.compose.
 @Composable
 fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = true, enabled: Boolean = true) {
     val s = LocalSectionStyle.current
-    val bg = if (primary) s.accent else s.accentSoft
-    val fg = if (primary) s.onAccent else s.accentInk
+    // « Personnalisation »: this button's own fill, shape and icon (LookElements.kt); a tap selects it while editing.
+    val el = rememberElementLook(LookElements.BUTTON, text)
+    val own = el.colour("bg")?.toArgb()
+    val bg = when {
+        own == null -> if (primary) s.accent else s.accentSoft
+        primary -> androidx.compose.ui.graphics.Color(own)
+        else -> androidx.compose.ui.graphics.Color(LookColors.mix(s.page.toArgb(), own, 0.14))
+    }
+    val fg = when {
+        own == null -> if (primary) s.onAccent else s.accentInk
+        primary -> androidx.compose.ui.graphics.Color(LookColors.onAccent(own))
+        else -> androidx.compose.ui.graphics.Color(LookColors.accentText(own, s.ink.toArgb(), s.page.toArgb()))
+    }
+    val shape = el.shape ?: s.pillShape
+    val icon = el.icon
     Box(
         modifier
             .height(s.base.buttonHeight)
-            .clip(s.pillShape)
+            .then(el.outline(shape))
+            .clip(shape)
             .background(if (enabled) bg else s.chip)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled || el.editing, onClick = el.click(onClick))
             .padding(horizontal = s.base.grid * 2.5f),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text,
-            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.buttonText, fontWeight = FontWeight.SemiBold, color = if (enabled) fg else s.inkFaint),
-            maxLines = 1,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                LookIcon(icon, if (enabled) fg else s.inkFaint, 18.dp)
+                androidx.compose.foundation.layout.Spacer(Modifier.padding(start = 8.dp))
+            }
+            Text(
+                if (icon != null) el.label ?: text else text,
+                style = TextStyle(fontFamily = s.base.body, fontSize = s.base.buttonText, fontWeight = FontWeight.SemiBold, color = if (enabled) fg else s.inkFaint),
+                maxLines = 1,
+            )
+        }
     }
 }
 
 /** Filter chip / tag: pill, 13 sp. */
 @Composable
-fun PillChip(text: String, selected: Boolean = false, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, onClick: (() -> Unit)? = null) {
+fun PillChip(
+    text: String, selected: Boolean = false, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, onClick: (() -> Unit)? = null,
+    /** « Personnalisation »'s kind: a filter chip, or one of [StyleTabs]. */
+    kind: String = LookElements.CHIP,
+) {
     val s = LocalSectionStyle.current
-    if (onClick != null) {
+    // This chip's own fill (when chosen) and shape (LookElements.kt); a tap selects it while editing.
+    val el = rememberElementLook(kind, text)
+    val own = el.colour("bg")?.toArgb()
+    val bg = when {
+        own == null -> if (selected) s.accent else s.chip
+        selected -> androidx.compose.ui.graphics.Color(own)
+        else -> androidx.compose.ui.graphics.Color(LookColors.mix(s.page.toArgb(), own, 0.14))
+    }
+    val fg = when {
+        own == null -> if (selected) s.onAccent else s.chipInk
+        selected -> androidx.compose.ui.graphics.Color(LookColors.onAccent(own))
+        else -> s.chipInk
+    }
+    val shape = el.shape ?: s.pillShape
+    val tap = if (el.editing) el.click {} else onClick
+    if (tap != null) {
         // Tappable: the chip keeps its look, the touch area is 48 dp high.
-        TapTarget(onClick, modifier, shape = s.pillShape, onLongClick = onLongClick, visual = Modifier.background(if (selected) s.accent else s.chip).padding(horizontal = s.base.grid * 1.5f, vertical = s.base.grid * 0.75f)) {
+        TapTarget(tap, modifier, shape = shape, onLongClick = if (el.editing) null else onLongClick, visual = Modifier.then(el.outline(shape)).clip(shape).background(bg).padding(horizontal = s.base.grid * 1.5f, vertical = s.base.grid * 0.75f)) {
             Text(
                 text,
-                style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = if (selected) s.onAccent else s.chipInk),
+                style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = fg),
                 maxLines = 1,
             )
         }
@@ -215,14 +265,13 @@ fun PillChip(text: String, selected: Boolean = false, modifier: Modifier = Modif
     }
     Box(
         modifier
-            .clip(s.pillShape)
-            .background(if (selected) s.accent else s.chip)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .clip(shape)
+            .background(bg)
             .padding(horizontal = s.base.grid * 1.5f, vertical = s.base.grid * 0.75f),
     ) {
         Text(
             text,
-            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = if (selected) s.onAccent else s.chipInk),
+            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = fg),
             maxLines = 1,
         )
     }
@@ -370,7 +419,7 @@ fun StyleTabs(options: List<Pair<String, String>>, active: String, onSelect: (St
             .padding(horizontal = s.base.grid * 2, vertical = s.base.grid),
         horizontalArrangement = Arrangement.spacedBy(s.base.grid * 0.75f),
     ) {
-        options.forEach { (label, tag) -> PillChip(label, selected = tag == active, modifier = Modifier.keepInView(chipRow, tag == active), onClick = { onSelect(tag) }) }
+        options.forEach { (label, tag) -> PillChip(label, selected = tag == active, modifier = Modifier.keepInView(chipRow, tag == active), onClick = { onSelect(tag) }, kind = LookElements.TAB) }
     }
 }
 
