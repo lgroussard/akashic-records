@@ -19,7 +19,7 @@ public sealed class TicketRepository(SqliteConnectionFactory connectionFactory)
         {
             using var connection = connectionFactory.CreateOpenConnection();
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT Id, Title, FilePath, Date, EventId FROM Ticket WHERE EventId IS NOT NULL ORDER BY Date, Id;";
+            command.CommandText = "SELECT Id, Title, FilePath, Date, EventId FROM Ticket WHERE EventId IS NOT NULL AND DeletedAt IS NULL ORDER BY Date, Id;";
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {

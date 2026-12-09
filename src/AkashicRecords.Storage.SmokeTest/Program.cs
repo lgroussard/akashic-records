@@ -931,6 +931,22 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
         Check(learn.GetCard("mots", wordKey) is null, "apprendre : purgé, sa carte part avec lui");
     }
 
+    // The calendar's ticket chips (TicketRepository): a ticket in the bin no longer shows on its event.
+    {
+        using (var c = factory.CreateOpenConnection())
+        {
+            Run(c, "DELETE FROM Ticket");
+            Run(c, "INSERT INTO Ticket (Id, Title, FilePath, MimeType, Date, EventId, EventTitle, CreatedAt) VALUES " +
+                   "(901, 'Train', 'tickets/a.pdf', 'application/pdf', '2026-12-10', 77, 'Festival', '2026-12-01T10:00:00'), " +
+                   "(902, 'Entrée', 'tickets/b.pdf', 'application/pdf', '2026-12-11', 77, 'Festival', '2026-12-01T10:00:00')");
+        }
+        var tickets = new TicketRepository(factory);
+        Check(tickets.ByEvent()[77].Count == 2, "billets : les deux billets d'un événement s'affichent");
+        bin.Put("Ticket", 902);
+        Check(tickets.ByEvent()[77].Select(t => t.Id).SequenceEqual([901]), "billets : un billet mis à la corbeille ne s'affiche plus sur l'agenda");
+        using (var c = factory.CreateOpenConnection()) Run(c, "DELETE FROM Ticket");
+    }
+
     // Collections' « Envies » (WishItem) and Art › Inspirations (Inspiration): add, move, done, bin.
     {
         var wishes = new WishItemRepository(factory);
