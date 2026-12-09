@@ -87,8 +87,8 @@ object LearnScheduler {
 
 /**
  * Which item to ask next. Due cards first (the most overdue first, a little shuffled), then new items (at most
- * [newPerDay] a day, at random), else nothing: the day's work is done ([extra] then picks the card due soonest, for
- * someone who wants to keep playing, and the widget).
+ * [newPerDay] a day, at random), else nothing: the day's work is done ([extra] then picks the already-seen card due
+ * soonest, for someone who wants to keep playing, and the widget; never a new item past the day's limit).
  */
 object LearnPicker {
     const val NEW_PER_DAY = 8
@@ -115,10 +115,12 @@ object LearnPicker {
             return Pick(fresh.random(random), isNew = true)
         }
         if (!extra) return null
-        val ahead = free(keys).ifEmpty { keys }
-        val soonest = ahead.shuffled(random).sortedBy { cards[it]?.Due ?: "" }
-        val k = soonest.take(3).random(random)
-        return Pick(k, isNew = LearnScheduler.isNew(cards[k]), ahead = true)
+        // Extra practice: only items already seen (new ones come in only within the day's limit, above).
+        val seen = keys.filter { !LearnScheduler.isNew(cards[it]) }
+        if (seen.isEmpty()) return null
+        val ahead = seen.filter { it !in avoid }.ifEmpty { seen }
+        val soonest = ahead.shuffled(random).sortedBy { cards[it]?.Due }
+        return Pick(soonest.take(3).random(random), isNew = false, ahead = true)
     }
 
     /** What is left for today: due cards and the new items still allowed. */
