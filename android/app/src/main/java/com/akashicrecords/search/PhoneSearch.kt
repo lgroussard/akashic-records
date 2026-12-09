@@ -25,6 +25,8 @@ object PhoneSearch {
     fun moduleOf(kind: String, category: Int?): String = when (kind) {
         "Artwork", "Observation" -> category?.let { Modules.COLLECTION_KEYS.getOrNull(it) }?.let { "Collections.$it" } ?: "Collections"
         "WatchlistItem" -> "Collections.Watchlist"
+        "WishItem" -> "Collections." + when (category) { 1 -> "ToPlay"; 2 -> "ToBuy"; else -> "ToRead" }
+        "Inspiration" -> "Art.Inspirations"
         "Poem" -> "Art.Poetry"
         "ArtisticProject" -> "Art.Artistic"
         "RefImage" -> "Art.References"
@@ -64,6 +66,13 @@ object PhoneSearch {
         each("SELECT Id, Title FROM WatchlistItem WHERE ${alive("WatchlistItem")}") { c ->
             add(SearchCore.rank(q, c.s(1))) { SearchHit("WatchlistItem", "Collections", c.s(1), SearchCore.snippet(q, c.s(1)), c.getInt(0)) }
         }
+        // The other « Envies » (À lire, À jouer, À acheter): category = the list's place in WishLists.ALL, for its tab.
+        each("SELECT Id, Title, Note, List, Kind FROM WishItem WHERE ${alive("WishItem")}") { c ->
+            add(SearchCore.rank(q, c.s(1), c.s(2))) {
+                SearchHit("WishItem", "Collections", c.s(1), "${com.akashicrecords.data.WishLists.label(c.s(3))} · ${com.akashicrecords.data.WishLists.kindLabel(c.s(4))}",
+                    c.getInt(0), com.akashicrecords.data.WishLists.ALL.indexOf(c.s(3)).coerceAtLeast(0))
+            }
+        }
         // The day of a journal entry's observation, so the hit opens that day.
         each("SELECT o.Subject, o.Content, o.OwnerKind, o.OwnerId, a.Category, o.Id, " +
             "(SELECT substr(j.EntryDate, 1, 10) FROM JournalEntry j WHERE o.OwnerKind = 'JournalEntry' AND j.Id = o.OwnerId) " +
@@ -75,6 +84,13 @@ object PhoneSearch {
             }
         }
 
+        // Art › Inspirations: quotes, memories, ideas…
+        each("SELECT Id, Title, Body, Author, Tags FROM Inspiration WHERE ${alive("Inspiration")}") { c ->
+            val title = c.s(1).ifBlank { SearchCore.noteTitle(c.s(2)) }
+            add(SearchCore.rank(q, c.s(1), c.s(2), c.s(3), c.s(4))) {
+                SearchHit("Inspiration", "Art", title, SearchCore.snippet(q, c.s(1), c.s(2), c.s(3), c.s(4)), c.getInt(0))
+            }
+        }
         // Art: references, artistic projects and the notes on their canvas, poems.
         each("SELECT Id, Title, Author, Note FROM RefImage WHERE ${alive("RefImage")}") { c ->
             add(SearchCore.rank(q, c.s(1), c.s(2), c.s(3))) {

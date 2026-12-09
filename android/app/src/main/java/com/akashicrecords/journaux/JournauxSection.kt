@@ -22,11 +22,11 @@ fun JournauxSection(db: AkashicDatabase, config: ConfigStore, openItem: Int? = n
 
 @Composable
 fun ArtSection(db: AkashicDatabase, config: ConfigStore, openTab: String? = null, openItem: Int? = null, onOpenItem: (String, Int, Int?) -> Unit = { _, _, _ -> }) =
-    TabbedJournals(db, config, "Art", listOf("Poésie" to "Poetry", "Archive artistique" to "Artistic", "Références" to "References"), "Poetry",
+    TabbedJournals(db, config, "Art", listOf("Poésie" to "Poetry", "Archive artistique" to "Artistic", "Références" to "References", "Inspirations" to "Inspirations"), "Poetry",
         restored = openTab ?: config.artTab(), save = config::saveArtTab, openItem = openItem, onOpenItem = onOpenItem)
 
 /** True for the tabs that now live in "Art" (links and widgets that still say "Journaux" are sent there). */
-fun isArtTab(tab: String?) = tab in setOf("Poetry", "Artistic", "References")
+fun isArtTab(tab: String?) = tab in setOf("Poetry", "Artistic", "References", "Inspirations")
 
 @Composable
 private fun TabbedJournals(
@@ -59,6 +59,7 @@ private fun TabbedJournals(
                     // Only on the tab the section was opened on: an item id meant for another tab (a poem) never opens a project.
                     "Artistic" -> ArtisticJournal(db, onOpenItem, openProjectId = openItem.takeIf { restored == "Artistic" })
                     "References" -> com.akashicrecords.references.ReferencesJournal(db)
+                    "Inspirations" -> InspirationsJournal(db, openItem.takeIf { restored == "Inspirations" })
                 }
             }
         }
@@ -73,6 +74,7 @@ private fun newLookOf(tab: String): com.akashicrecords.style.SectionStyles? = wh
     "Poetry" -> com.akashicrecords.style.PoetryStyles
     "Artistic" -> com.akashicrecords.style.ArtStyles
     "References" -> com.akashicrecords.style.ReferencesStyles
+    "Inspirations" -> com.akashicrecords.style.ArtStyles // the Art archive's gold, as on the PC
     else -> null
 }
 

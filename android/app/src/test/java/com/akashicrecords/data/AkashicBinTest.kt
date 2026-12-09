@@ -51,6 +51,8 @@ class AkashicBinTest {
             "LearnWord (Id INTEGER PRIMARY KEY, Word TEXT NOT NULL, Definition TEXT NOT NULL, Example TEXT, Source TEXT, CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL, DeletedAt TEXT)",
             "LearnCard (Id INTEGER PRIMARY KEY, Game TEXT NOT NULL, ItemKey TEXT NOT NULL, Due TEXT, IntervalDays REAL NOT NULL, Ease REAL NOT NULL, Reps INTEGER NOT NULL, Lapses INTEGER NOT NULL, LastSeen TEXT, UpdatedAt TEXT NOT NULL)",
             "ArtworkEvaluation (Id INTEGER PRIMARY KEY, ArtworkId INTEGER NOT NULL)",
+            "WishItem (Id INTEGER PRIMARY KEY, List TEXT NOT NULL, Title TEXT NOT NULL, Kind TEXT NOT NULL, Priority INTEGER NOT NULL, CoverImagePath TEXT, Note TEXT NOT NULL, CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL, DeletedAt TEXT)",
+            "Inspiration (Id INTEGER PRIMARY KEY, Kind TEXT NOT NULL, Title TEXT NOT NULL, Body TEXT NOT NULL, Author TEXT, Tags TEXT NOT NULL, CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL, DeletedAt TEXT)",
             "CalendarEventLink (Id INTEGER PRIMARY KEY, OwnerType TEXT NOT NULL DEFAULT 'Event', OwnerId INTEGER NOT NULL DEFAULT 0, Kind TEXT NOT NULL DEFAULT '', Section TEXT NOT NULL DEFAULT '', Title TEXT NOT NULL DEFAULT '', PrimaryId INTEGER NOT NULL DEFAULT 0, SecondaryId INTEGER)",
         ).forEach { jvm.exec("CREATE TABLE $it") }
     }
@@ -65,7 +67,7 @@ class AkashicBinTest {
     fun everyKindOfTheBinHasItsTableAndColumn() {
         // list() reads every kind: one query per table, all of them valid on this schema.
         assertTrue(AkashicBin.list(s).isEmpty())
-        assertEquals(23, AkashicBin.TABLES.size)
+        assertEquals(25, AkashicBin.TABLES.size)
         assertEquals(6, AkashicBin.V22_TABLES.size)
         assertEquals(15, AkashicBin.V13_TABLES.size)
     }
@@ -189,7 +191,7 @@ class AkashicBinTest {
         val file = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "tests/bin-purge.tsv") }.first { it.exists() }
         val lines = file.readLines(Charsets.UTF_8).filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t') }
         val base = lines.first { it[0] == "SETUP_BASE" }[1]
-        val wipe = listOf("CanvasConnector", "CanvasElement", "Reference", "Observation", "ArtisticProject", "JournalPhoto", "JournalEntry", "BookHighlight", "Book", "Ticket", "LearnCard", "LearnWord", "CalendarEventLink", "Artwork")
+        val wipe = listOf("CanvasConnector", "CanvasElement", "Reference", "Observation", "ArtisticProject", "JournalPhoto", "JournalEntry", "BookHighlight", "Book", "Ticket", "LearnCard", "LearnWord", "CalendarEventLink", "Artwork", "WishItem", "Inspiration")
         val cases = lines.filter { it[0] != "SETUP_BASE" }
         assertTrue(cases.size >= 15)
         for (p in cases) {

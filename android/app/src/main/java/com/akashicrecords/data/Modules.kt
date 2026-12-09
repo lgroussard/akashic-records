@@ -27,6 +27,7 @@ object Modules {
             AppModule("Art.Poetry", "Poésie"),
             AppModule("Art.Artistic", "Archive artistique"),
             AppModule("Art.References", "Références"),
+            AppModule("Art.Inspirations", "Inspirations"),
         )),
         AppModule("Musique", "Musique"),
         AppModule("Calendrier", "Calendrier"),
@@ -49,6 +50,10 @@ object Modules {
             AppModule("Collections.TvSeries", "Séries"),
             // The watchlist (WatchlistItem), as the PC's « À voir » tab.
             AppModule("Collections.Watchlist", "À voir"),
+            // The other « Envies » (WishItem), as on the PC.
+            AppModule("Collections.ToRead", "À lire"),
+            AppModule("Collections.ToPlay", "À jouer"),
+            AppModule("Collections.ToBuy", "À acheter"),
         )),
         AppModule("Organisation", "Organisation", listOf(
             AppModule("Organisation.Projets", "Projets"),

@@ -59,9 +59,20 @@ internal fun nextPriority(p: Int) = when {
     p == PRIORITY_WANT -> PRIORITY_NEED
     else -> PRIORITY_SOMEDAY
 }
-private fun watchCategoryLabel(c: Int) = if (c == 1) "Film d'animation" else "Film"
+/** « À voir » kinds (WatchlistItem.Category): 0 Film, 1 Film d'animation, 2 Série, 3 Anime — as the PC's WatchlistCategory. */
+internal fun watchCategoryLabel(c: Int) = when (c) { 1 -> "Film d'animation"; 2 -> "Série"; 3 -> "Anime"; else -> "Film" }
 
-private val TIER_LETTERS = listOf("S", "A", "B", "C", "D")
+/** The ranked list (Artwork.Category) « Vu ✓ » files it in: Films, Films d'animation, Séries (5), Anime/manga (2).
+ *  The same rule as the PC's WatchlistItem.SeenCategory (tests/collections-rules.tsv, « watchmove »). */
+internal fun watchSeenCategory(c: Int) = when (c) { 1 -> 1; 2 -> 5; 3 -> 2; else -> 0 }
+
+/** The ranked list's name, for « rangé dans … ». */
+internal fun watchSeenListName(c: Int) = when (c) { 1 -> "Films d'animation"; 2 -> "Séries"; 3 -> "Anime / manga"; else -> "Films" }
+
+/** The « À voir » kind a ranked tab's hero picks from (Artwork.Category → WatchlistItem.Category), null for Livres / Jeux. */
+internal fun watchCategoryFor(artworkCategory: Int): Int? = when (artworkCategory) { 0 -> 0; 1 -> 1; 5 -> 2; 2 -> 3; else -> null }
+
+internal val TIER_LETTERS = listOf("S", "A", "B", "C", "D")
 
 /**
  * Adding a work: its title first (and its tier, B unless said otherwise), then the fiche opens on a real work — no
@@ -128,7 +139,11 @@ internal suspend fun addWork(db: AkashicDatabase, category: Int, title: String, 
  * its priority, give it a poster from the phone, remove it. Same table as the PC (WatchlistItem), synchronised.
  */
 @Composable
-internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? = null) {
+internal fun WatchlistScreen(
+    db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? = null,
+    /** Nouveau: the hero above the list (« Ce soir »), given the rows and « Vu ✓ ». */
+    header: (@Composable (items: List<WatchlistItem>, onWatched: (WatchlistItem) -> Unit) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<WatchlistItem>>(emptyList()) }
@@ -153,7 +168,7 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
         if (t.isEmpty()) return
         if (!force) {
             scope.launch {
-                val seen = withContext(Dispatchers.IO) { db.artworkDao().getAll().filter { it.Category <= 1 }.map { it.Title } }
+                val seen = withContext(Dispatchers.IO) { db.artworkDao().getAll().filter { it.Category == watchSeenCategory(category) }.map { it.Title } }
                 duplicate = watchDuplicate(t, items.map { it.Title }, seen)
                 if (duplicate == null) add(force = true)
             }
@@ -171,7 +186,7 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
             looking = looking + id
             val app = context.applicationContext
             AppScope.launch {
-                val path = CoverSearch.findAndStore(app, t, cat)
+                val path = CoverSearch.findAndStore(app, t, watchSeenCategory(cat))
                 withContext(Dispatchers.IO) {
                     val row = db.watchlistItemDao().getAll().firstOrNull { it.Id == id }
                     if (path != null && row != null && row.CoverImagePath == null) db.watchlistItemDao().update(row.copy(CoverImagePath = path))
@@ -201,7 +216,7 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
         looking = looking + w.Id
         val app = context.applicationContext
         AppScope.launch {
-            val path = CoverSearch.findAndStore(app, w.Title, w.Category)
+            val path = CoverSearch.findAndStore(app, w.Title, watchSeenCategory(w.Category))
             withContext(Dispatchers.IO) {
                 val row = db.watchlistItemDao().getAll().firstOrNull { it.Id == w.Id }
                 if (path != null && row != null) {
@@ -243,14 +258,19 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
         val s = LocalSectionStyle.current
         val g = s.base.grid
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = s.pageInsetStart, end = s.base.gutter, bottom = g * 3)) {
+            if (header != null) item(key = "header") { Column { header(items) { watched = it } } }
             item(key = "add") {
                 Column {
-                    TokenTextField(title, { title = it }, label = "Ajouter à voir", placeholder = "Titre du film", singleLine = true)
+                    TokenTextField(title, { title = it }, label = "Ajouter à voir", placeholder = "Titre du film, de la série…", singleLine = true)
                     Spacer(Modifier.height(g))
                     Row(horizontalArrangement = Arrangement.spacedBy(g / 2), verticalAlignment = Alignment.CenterVertically) {
                         PillChip("Film", selected = category == 0, onClick = { category = 0 })
                         PillChip("Animation", selected = category == 1, onClick = { category = 1 })
-                        Spacer(Modifier.width(g))
+                        PillChip("Série", selected = category == 2, onClick = { category = 2 })
+                        PillChip("Anime", selected = category == 3, onClick = { category = 3 })
+                    }
+                    Spacer(Modifier.height(g / 2))
+                    Row(horizontalArrangement = Arrangement.spacedBy(g / 2), verticalAlignment = Alignment.CenterVertically) {
                         PillChip("Envie", selected = priority == PRIORITY_WANT, onClick = { priority = PRIORITY_WANT })
                         PillChip("Absolument", selected = priority == PRIORITY_NEED, onClick = { priority = PRIORITY_NEED })
                     }
@@ -288,7 +308,11 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
                     OutlinedTextField(title, { title = it }, label = { Text("Ajouter à voir (titre)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(selected = category == 0, onClick = { category = 0 }, label = { Text("Film") }, modifier = Modifier.padding(end = 4.dp))
-                        FilterChip(selected = category == 1, onClick = { category = 1 }, label = { Text("Animation") }, modifier = Modifier.padding(end = 12.dp))
+                        FilterChip(selected = category == 1, onClick = { category = 1 }, label = { Text("Animation") }, modifier = Modifier.padding(end = 4.dp))
+                        FilterChip(selected = category == 2, onClick = { category = 2 }, label = { Text("Série") }, modifier = Modifier.padding(end = 4.dp))
+                        FilterChip(selected = category == 3, onClick = { category = 3 }, label = { Text("Anime") }, modifier = Modifier.padding(end = 4.dp))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(selected = priority == PRIORITY_WANT, onClick = { priority = PRIORITY_WANT }, label = { Text("Envie") }, modifier = Modifier.padding(end = 4.dp))
                         FilterChip(selected = priority == PRIORITY_NEED, onClick = { priority = PRIORITY_NEED }, label = { Text("Absolument") })
                     }
@@ -334,11 +358,11 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
 /** The work a film seen becomes: same title, Film or Film d'animation (same ordinals as WatchlistItem.Category), the
  * tier chosen, the SAME poster file (the watchlist row is removed for good, not binned: the bin's purge would delete it). */
 internal fun watchedArtwork(w: WatchlistItem, tier: Int, now: String): Artwork =
-    Artwork(Title = w.Title, Category = if (w.Category == 1) 1 else 0, Tier = tier, CreatedAt = now, CoverImagePath = w.CoverImagePath, WatchPriority = 0)
+    Artwork(Title = w.Title, Category = watchSeenCategory(w.Category), Tier = tier, CreatedAt = now, CoverImagePath = w.CoverImagePath, WatchPriority = 0)
 
 /** « « Titre » rangé dans Films (tier A) ». */
 internal fun watchedMessage(w: WatchlistItem, tier: Int): String =
-    "« ${w.Title} » rangé dans ${if (w.Category == 1) "Films d'animation" else "Films"} (tier ${TIER_LETTERS.getOrElse(tier) { "?" }})"
+    "« ${w.Title} » rangé dans ${watchSeenListName(w.Category)} (tier ${TIER_LETTERS.getOrElse(tier) { "?" }})"
 
 /** In one transaction: the work added, the watchlist row deleted. Returns the work's id. */
 internal suspend fun markWatched(db: AkashicDatabase, w: WatchlistItem, tier: Int): Int = withContext(Dispatchers.IO) {
@@ -359,13 +383,13 @@ internal suspend fun unmarkWatched(db: AkashicDatabase, w: WatchlistItem, artwor
 
 /** « Vu ✓ »: which tier (S … D); a tap on one files the film at once. */
 @Composable
-internal fun WatchedTierDialog(title: String, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+internal fun WatchedTierDialog(title: String, onDismiss: () -> Unit, verb: String = "Vu ✓", onPick: (Int) -> Unit) {
     if (isNewLook()) ProvideSectionStyle(CollectionsStyles) {
         val s = LocalSectionStyle.current
         val g = s.base.grid
         Dialog(onDismissRequest = onDismiss) {
             Column(Modifier.fillMaxWidth().clip(s.cardShape).background(s.card).padding(g * 2.5f)) {
-                Text("Vu ✓ — « $title »", style = s.displayText(s.base.headingSize), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text("$verb — « $title »", style = s.displayText(s.base.headingSize), maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(g * 1.5f))
                 Text("Dans quel tier le ranger ?", style = s.bodyText(s.inkMuted))
                 Spacer(Modifier.height(g))
@@ -379,7 +403,7 @@ internal fun WatchedTierDialog(title: String, onDismiss: () -> Unit, onPick: (In
     } else com.akashicrecords.ClassicMaterial {
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Vu ✓ — « $title »") },
+            title = { Text("$verb — « $title »") },
             text = {
                 Column {
                     Text("Dans quel tier le ranger ?", color = Palette.TextMuted)
