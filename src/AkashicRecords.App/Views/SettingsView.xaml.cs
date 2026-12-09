@@ -155,6 +155,7 @@ public partial class SettingsView : Window
         SyncCodeInput.TextChanged += (_, _) => RefreshPairLabel();
         Sync.SyncService.Instance.StateChanged += RefreshSyncStatus;
         RefreshSyncStatus();
+        _ = LoadTakeListAsync();
     }
 
     // « Corbeille Akashic »: the deleted items, kept 30 days (the slot's own bin in a slot).
@@ -216,6 +217,40 @@ public partial class SettingsView : Window
         };
         SlotSyncText.SetResourceReference(TextBlock.ForegroundProperty, sync.LastError is null || sync.Offline ? "SetBody" : "SetWarn");
         RefreshSetAside(SlotAsidePanel);
+    }
+
+    /// <summary>The app must start again (settings taken from another PC wait for the next start).</summary>
+    public event Action? RestartRequested;
+
+    // « Reprendre les réglages d'un autre PC »: one button per older PC whose settings the server keeps. Hidden when
+    // there is none (or the server cannot say). True when there is at least one.
+    private async Task<bool> LoadTakeListAsync()
+    {
+        var others = await Sync.SyncService.Instance.OtherSettingsAsync();
+        SyncTakeList.Children.Clear();
+        foreach (var other in others)
+        {
+            var when = DateTime.TryParse(other.SavedAt, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at)
+                ? at.ToLocalTime().ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) : other.SavedAt;
+            var button = Mini($"{other.Name}  ·  {when}", () => _ = TakeSettingsAsync(other, when));
+            button.Margin = new Thickness(0, 0, 8, 6);
+            button.ToolTip = other.Revoked ? "Ce PC n'est plus relié au serveur ; ses derniers réglages sont gardés." : "Ce PC est encore relié au serveur.";
+            SyncTakeList.Children.Add(button);
+        }
+        SyncTakeRow.Visibility = others.Count > 0 && Sync.SyncService.Instance.Settings.IsPaired ? Visibility.Visible : Visibility.Collapsed;
+        return others.Count > 0;
+    }
+
+    private async Task TakeSettingsAsync(AkashicRecords.Sync.HubSavedSettings other, string when)
+    {
+        var sure = MessageBox.Show(Window.GetWindow(this),
+            $"Reprendre les réglages de « {other.Name} » (gardés le {when}) ?\n\nCeux de ce PC sont remplacés : modules, apparence, widgets, rappels, téléchargements et clés. Akashic redémarre pour les prendre.",
+            "Reprendre les réglages", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (sure != MessageBoxResult.OK) return;
+        var problem = await Sync.SyncService.Instance.TakeSettingsAsync(other.DeviceId);
+        if (problem is not null) { SyncTakeHelp.Text = problem; return; }
+        RestartRequested?.Invoke();
     }
 
     private async void SyncNameButton_OnClick(object sender, RoutedEventArgs e)
@@ -420,6 +455,8 @@ public partial class SettingsView : Window
             await Sync.SyncService.Instance.PairAsync(url, code);
             SyncCodeInput.Text = string.Empty; // used up
             SyncHubInput.Text = Sync.SyncService.Instance.Settings.HubUrl;
+            // A fresh install: the settings of an older PC are offered right under the pairing.
+            if (await LoadTakeListAsync()) SyncTakeRow.BringIntoView();
         }
         catch (Exception ex)
         {
@@ -446,7 +483,7 @@ public partial class SettingsView : Window
         }
     }
 
-    public void ScrollToSyncForScreenshot() => SyncUnpairButton.BringIntoView();
+    public void ScrollToSyncForScreenshot() { if (SyncTakeRow.Visibility == Visibility.Visible) SyncTakeRow.BringIntoView(); else SyncUnpairButton.BringIntoView(); }
 
     /// <summary>From the header's sync line: the synchronisation block (in a slot, the profile's block) at the top.</summary>
     public void ShowSync()

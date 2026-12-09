@@ -173,8 +173,10 @@ l'appli ouverte pendant ce temps.
 
 **e. Ce qui ne revient PAS du serveur, à refaire à la main**
 
-- **Réglages** (`config\config.json`) : clé TMDB, modules activés, widgets et leurs positions, notifications du
-  calendrier, style. À refaire dans l'appli.
+- **Réglages** (`config\config.json`) : ils reviennent du serveur **en un clic** (depuis le 9 décembre 2026). Juste après
+  **Appairer**, le bloc Synchronisation montre « Reprendre les réglages d'un autre PC » : choisir l'ancien PC (avec sa
+  date) → Akashic redémarre avec ses modules, son style, ses widgets, ses rappels, ses téléchargements et ses clés
+  (TMDB, Pinterest). Seule la page où tu étais dans chaque section ne revient pas.
 - **Démarrage avec Windows** : clic droit sur l'icône près de l'horloge → cocher « Start with Windows ».
 - **Documents** : Archives › Documents → taper **la phrase**. Les papiers reviennent du serveur ; Windows Hello la
   retient ensuite pour ce PC.
@@ -203,6 +205,9 @@ Corbeille du téléphone). Pour les Documents, il faut une empreinte ou un verro
 `100.x` ne répond pas.
 
 **d. Après** :
+- **Réglages** : juste après **Appairer**, le bloc Synchronisation montre « Reprendre les réglages d'un autre
+  téléphone » : choisir l'ancien → Akashic redémarre avec ses modules, son style, la lecture, la barre du bas, les
+  rappels et les clés (depuis le 9 décembre 2026).
 - **Documents** : ouvrir, taper la phrase une fois ; l'empreinte prend le relais.
 - **Musique / albums hors ligne** : rechoisir ce que tu veux garder sur le téléphone (onglet « Hors ligne »). Ces
   choix sont propres à chaque appareil et ne reviennent pas.
@@ -567,7 +572,7 @@ Tailscale.
 | 7 | ~~.NET 8 n'est plus maintenu depuis le 10 novembre 2026.~~ **Corrigé le 9 décembre 2026** : l'appli PC, le serveur et les outils sont passés à .NET 10 (version longue durée, maintenue jusqu'en novembre 2028). Le dossier de l'appli garde son nom `net8.0-windows`, pour que les données ne bougent pas. Le serveur n'a rien à installer (le hub emporte son .NET). | — | — |
 | 8 | ~~MailKit 4.8.0 a une faille connue~~ **Corrigé le 2 décembre 2026** : MailKit 4.18.2 ; plus aucune faille connue dans les bibliothèques du serveur (`dotnet list package --vulnerable`), les mails de test se lisent à l'identique. | — | Actif sur le serveur après la prochaine installation du hub. |
 | 9 | **Le jeton des appareils circule en clair** sur le Wi-Fi de la maison (pas de HTTPS). Par Tailscale, c'est chiffré. | Faible | Utiliser l'adresse Tailscale partout (§3.2). |
-| 10 | **Les réglages du PC et du téléphone ne sont sauvegardés nulle part** (modules, widgets, clés). | Faible | Les noter ; ou les faire passer par le serveur plus tard. |
+| 10 | ~~Les réglages du PC et du téléphone ne sont sauvegardés nulle part.~~ **Corrigé le 9 décembre 2026** : chaque appareil envoie ses réglages au serveur (table `device_settings` de `hub.db`, donc dans la sauvegarde de nuit), clés comprises ; un appareil réinstallé les reprend depuis Réglages → Synchronisation (« Reprendre les réglages de… »). Jamais depuis un profil à part, jamais mélangés entre appareils. | Faible | Rien. |
 | 11 | ~~La liste des colonnes de fichiers du ménage du serveur doit rester alignée à la main avec les applis.~~ **Corrigé le 9 décembre 2026** : le test de synchronisation (partie 0) compare les listes du serveur, du PC et du téléphone, et vérifie que chaque colonne qui ressemble à un fichier dans le schéma du PC y figure. Il a trouvé un écart le jour même (deux colonnes du jeu de profil absentes du serveur), corrigé. | — | — |
 | 12 | ~~Bibliothèques Android vieillissantes (Kotlin 1.9).~~ **Corrigé le 9 décembre 2026** : Kotlin 2.5, outil de build Android 9.5, Room 2.8, Compose et Media3 à jour. La cible reste Android 14 exprès : au-delà, Android 15+ dessine l'appli sous les barres du haut et du bas, à reprendre écran par écran le jour venu. | Faible | Rien, sauf si un futur Android refuse l'installation. |
 | 13 | ~~`uninstall.sh` laisse la sauvegarde de nuit pointer vers un script effacé~~ **Corrigé le 2 décembre 2026** : il arrête aussi la sauvegarde de nuit (les copies sur le disque restent) ; après une réinstallation, `sudo bash setup-backup.sh` dans le dossier copié (`~/hub-AAAA-MM-JJ`). | — | — |

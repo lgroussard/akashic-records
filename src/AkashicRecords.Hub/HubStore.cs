@@ -75,6 +75,7 @@ public sealed partial class HubStore
             );
             """;
         cmd.ExecuteNonQuery();
+        EnsureSettingsTable(c);
     }
 
     public long HeadSeq()

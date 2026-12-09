@@ -1808,6 +1808,44 @@ await Scenario("25. Stockage cle retire en entier : tout part, les memes cles re
     Check(hub.Store.HeadSeq() == 0, "le catalogue normal n'a rien recu");
 });
 
+await Scenario("26. Reglages des appareils : gardes par appareil, repris par une reinstallation du meme genre", async hub =>
+{
+    JsonElement Json(HttpResponseMessage r) => JsonDocument.Parse(r.Content.ReadAsStringAsync().Result).RootElement;
+    var oldPhone = await hub.Device("phone-old");
+    var pc = await hub.Device("pc");
+    var put = await oldPhone.Http.PutAsJsonAsync("/devices/me/settings",
+        new { kind = "phone", settings = new Dictionary<string, string> { ["DisabledModules"] = "Budget", ["AppTheme"] = "Dark", ["TmdbApiKey"] = "k-123" } });
+    Check(put.StatusCode == HttpStatusCode.OK, "le telephone envoie ses reglages");
+    await pc.Http.PutAsJsonAsync("/devices/me/settings", new { kind = "pc", settings = new { AppStyle = "Classique" } });
+    var again = await oldPhone.Http.PutAsJsonAsync("/devices/me/settings", new { kind = "phone", settings = new Dictionary<string, string> { ["DisabledModules"] = "Budget,Art", ["AppTheme"] = "Dark", ["TmdbApiKey"] = "k-123" } });
+    Check(again.StatusCode == HttpStatusCode.OK, "un nouvel envoi remplace le precedent");
+
+    Check((await pc.Http.PutAsJsonAsync("/devices/me/settings", new { kind = "tablet", settings = new { } })).StatusCode == HttpStatusCode.BadRequest,
+        "genre inconnu -> 400");
+    Check((await pc.Http.PutAsJsonAsync("/devices/me/settings", new { kind = "pc", settings = "x" })).StatusCode == HttpStatusCode.BadRequest,
+        "reglages qui ne sont pas un objet -> 400");
+    Check((await pc.Http.PutAsJsonAsync("/devices/me/settings", new { kind = "pc", settings = new { Big = new string('x', HubStore.MaxSettingsBytes) } })).StatusCode == HttpStatusCode.BadRequest,
+        "reglages trop gros -> 400");
+
+    // The old phone is gone (revoked); a fresh install pairs as a new device and lists what it can take back.
+    hub.Store.Revoke(oldPhone.Id);
+    var newPhone = await hub.Device("phone-new");
+    var list = Json(await newPhone.Http.GetAsync("/devices/settings?kind=phone")).GetProperty("settings").EnumerateArray().ToList();
+    Check(list.Count == 1 && list[0].GetProperty("device_id").GetString() == oldPhone.Id && list[0].GetProperty("revoked").GetBoolean()
+          && list[0].GetProperty("name").GetString() == "simule phone-old" && !list[0].TryGetProperty("settings", out _),
+        "la liste des telephones : l'ancien, retire, avec son nom, sans le contenu");
+    var all = Json(await newPhone.Http.GetAsync("/devices/settings")).GetProperty("settings").GetArrayLength();
+    Check(all == 2, "sans genre : tous les appareils (2)");
+
+    var got = Json(await newPhone.Http.GetAsync($"/devices/{oldPhone.Id}/settings"));
+    var s = got.GetProperty("settings");
+    Check(got.GetProperty("kind").GetString() == "phone" && s.GetProperty("DisabledModules").GetString() == "Budget,Art"
+          && s.GetProperty("TmdbApiKey").GetString() == "k-123", "le nouveau telephone recoit les derniers reglages de l'ancien, cles comprises");
+    Check((await newPhone.Http.GetAsync("/devices/nobody/settings")).StatusCode == HttpStatusCode.NotFound, "appareil sans reglages -> 404");
+    Check((await hub.Anonymous().GetAsync("/devices/settings")).StatusCode == HttpStatusCode.Unauthorized
+          && (await hub.Anonymous().GetAsync($"/devices/{oldPhone.Id}/settings")).StatusCode == HttpStatusCode.Unauthorized, "sans jeton -> 401");
+    Check(hub.Store.HeadSeq() == 0, "rien dans le catalogue synchronise : chaque appareil garde ses reglages");
+});
 
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

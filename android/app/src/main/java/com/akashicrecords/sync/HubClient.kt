@@ -9,6 +9,9 @@ import java.net.URL
 /** A failure worth showing to the user as it is (French, no stack trace). */
 class HubException(message: String, val status: Int? = null) : Exception(message)
 
+/** A device whose settings the hub keeps (« Reprendre les réglages de… »); `savedAt` is UTC ISO. */
+data class SavedSettings(val deviceId: String, val name: String, val savedAt: String, val revoked: Boolean)
+
 /** The hub could not be reached: a plain French message for the screen, the technical cause (« Failed to connect to
  * /10.0.2.2:5299 », in English) in logcat only. */
 internal fun unreachable(e: Exception): HubException {
@@ -86,6 +89,28 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
     /** « Nom de cet appareil »: renames this device on the hub. False from a hub without the route. */
     fun renameDevice(name: String): Boolean =
         try { call("PUT", "/devices/me", JSONObject().put("name", name)); true } catch (e: HubException) { if (e.status == 404) false else throw e }
+
+    // ---- Each device's own settings, kept by the hub for a reinstall (SettingsBackup; the hub's HubStore.Settings).
+
+    /** Saves this phone's settings. False from a hub without the route. */
+    fun saveSettings(kind: String, settings: JSONObject): Boolean =
+        try { call("PUT", "/devices/me/settings", JSONObject().put("kind", kind).put("settings", settings)); true }
+        catch (e: HubException) { if (e.status == 404 || e.status == 405) false else throw e }
+
+    /** Whose settings of this kind the hub keeps, newest first (no content). Empty from a hub without the route. */
+    fun savedSettings(kind: String): List<SavedSettings> {
+        val r = try { call("GET", "/devices/settings?kind=" + java.net.URLEncoder.encode(kind, "UTF-8"), null) }
+        catch (e: HubException) { if (e.status == 404 || e.status == 405) return emptyList() else throw e }
+        val list = r.optJSONArray("settings") ?: return emptyList()
+        return (0 until list.length()).map { list.getJSONObject(it) }.map {
+            SavedSettings(it.getString("device_id"), it.optString("name"), it.optString("saved_at"), it.optBoolean("revoked"))
+        }
+    }
+
+    /** One device's saved settings (the object it sent), or null. */
+    fun settingsOf(deviceId: String): JSONObject? =
+        try { call("GET", "/devices/" + java.net.URLEncoder.encode(deviceId, "UTF-8") + "/settings", null).optJSONObject("settings") }
+        catch (e: HubException) { if (e.status == 404) null else throw e }
 
     // ---- The download board shared by every device; the hub itself downloads (see the hub's Downloads.cs).
 

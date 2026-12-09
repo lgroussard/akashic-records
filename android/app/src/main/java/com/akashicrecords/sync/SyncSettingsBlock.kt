@@ -160,6 +160,7 @@ fun SyncSettingsBlock() {
             }
             TextButton(enabled = !state.busy, onClick = { confirmReset = true }) { Text("Réinitialiser la synchro") }
             DeviceNameField()
+            TakeSettingsField(state.paired)
         }
     }
     if (confirmRepair) {
@@ -220,6 +221,61 @@ private fun DeviceNameField() {
         note ?: "Les autres appareils l'affichent à côté de ce que celui-ci a écrit (versions en conflit, éléments gardés).",
         fontSize = 12.sp, color = Palette.TextMuted,
     )
+}
+
+// « Reprendre les réglages d'un autre téléphone »: one line per older phone whose settings the server keeps (SettingsBackup).
+// Shown only when there is one: right after pairing a fresh install, that is the old phone.
+@Composable
+private fun TakeSettingsField(paired: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var others by remember { mutableStateOf<List<SavedSettings>>(emptyList()) }
+    var asking by remember { mutableStateOf<SavedSettings?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(paired) { others = if (paired) SyncService.otherSettings(context) else emptyList() }
+    if (others.isEmpty()) return
+
+    Spacer(Modifier.height(8.dp))
+    Text("Reprendre les réglages d'un autre téléphone", fontSize = 13.sp)
+    Text(
+        note ?: "Modules, apparence, lecture, barre du bas, rappels et clés, tels que ce téléphone-là les avait. " +
+            "Ceux de ce téléphone sont remplacés et Akashic redémarre.",
+        fontSize = 12.sp, color = Palette.TextMuted,
+    )
+    others.forEach { other ->
+        TextButton(onClick = { asking = other }) { Text("${other.name}  ·  ${savedDay(other.savedAt)}") }
+    }
+    asking?.let { other ->
+        AlertDialog(
+            onDismissRequest = { asking = null },
+            title = { Text("Reprendre les réglages ?") },
+            text = {
+                Text("Ceux de « ${other.name} » (gardés le ${savedDay(other.savedAt)}) remplacent les réglages de ce téléphone. Akashic redémarre pour les prendre.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = null
+                    scope.launch {
+                        val problem = SyncService.takeSettings(context, other.deviceId)
+                        if (problem != null) note = problem
+                        else (context.findActivity())?.let { com.akashicrecords.slot.ProfileSlotSession.restart(it, null) }
+                    }
+                }) { Text("Reprendre") }
+            },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text("Annuler") } },
+        )
+    }
+}
+
+private fun savedDay(iso: String): String = runCatching {
+    java.time.Instant.parse(iso).atZone(java.time.ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH))
+}.getOrDefault(iso)
+
+private tailrec fun android.content.Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /** What the sync wants read, in plain words (sync settings, and the sync screen opened from the bar). */

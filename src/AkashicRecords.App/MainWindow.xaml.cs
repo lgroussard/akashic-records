@@ -1029,6 +1029,7 @@ public partial class MainWindow : Window
                 OpenLookEditor();
             };
             _settingsView.ProfileSlotRequested += RestartInto;
+            _settingsView.RestartRequested += () => RestartInto(null);
             _settingsView.Show();
             return;
         }
