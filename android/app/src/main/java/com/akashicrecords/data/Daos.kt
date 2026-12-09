@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.withTransaction
 
 // One DAO per entity. Idiom mirrors the desktop repos: Add returns the new rowid
 // (call-sites must back-fill entity.Id themselves — see repo notes), reads are
@@ -61,8 +62,24 @@ interface ObservationDao {
     @Update
     suspend fun update(e: Observation)
 
+    // Only the row: to remove an observation use [deleteObservation], which takes what points at it along.
     @Query("DELETE FROM Observation WHERE Id = :id")
     suspend fun deleteById(id: Int)
+
+    @Query("DELETE FROM Reference WHERE ObservationId = :id")
+    suspend fun deleteReferencesTo(id: Int)
+
+    @Query(
+        "DELETE FROM CanvasConnector WHERE FromElementId IN (SELECT Id FROM CanvasElement WHERE ObservationId = :id) " +
+            "OR ToElementId IN (SELECT Id FROM CanvasElement WHERE ObservationId = :id)",
+    )
+    suspend fun deleteCanvasConnectorsTo(id: Int)
+
+    @Query("DELETE FROM CanvasElement WHERE ObservationId = :id")
+    suspend fun deleteCanvasElementsTo(id: Int)
+
+    @Query("UPDATE BookHighlight SET ObservationId = NULL WHERE ObservationId = :id")
+    suspend fun unlinkHighlightsFrom(id: Int)
 
     @Query("SELECT * FROM Observation WHERE ArtworkId = :artworkId ORDER BY CreatedAt")
     suspend fun forArtwork(artworkId: Int): List<Observation>
@@ -85,6 +102,21 @@ interface ObservationDao {
             "ORDER BY CreatedAt DESC, Id DESC",
     )
     suspend fun getAll(): List<Observation>
+}
+
+/**
+ * Removes an observation for good (it has no bin: no DeletedAt column on either side), as the desktop's
+ * ObservationRepository.Delete: its project links (Reference) go with it, and so do its boxes on the canvases with
+ * their arrows (ON DELETE CASCADE on the PC; spelled out here, the phone has no foreign keys). A book highlight that
+ * mirrored it stays in the book, without its observation (BookHighlight.ObservationId is optional for the sync too).
+ */
+suspend fun AkashicDatabase.deleteObservation(id: Int) = withTransaction {
+    val dao = observationDao()
+    dao.deleteReferencesTo(id)
+    dao.deleteCanvasConnectorsTo(id)
+    dao.deleteCanvasElementsTo(id)
+    dao.unlinkHighlightsFrom(id)
+    dao.deleteById(id)
 }
 
 @Dao

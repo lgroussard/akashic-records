@@ -17,13 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Observations on any item (Observation.OwnerKind / OwnerId). On the phone they are read-only outside the
-// Collections fiche and the book highlights: they are written on the PC and arrive with an import.
-
-// Reference images are not shared between the devices yet (RefBoard / RefImage are phone-owned, DesktopImport skips
-// them), so an observation the PC attached to one of ITS images carries an id that means another image here, or
-// none. Until the sync carries those tables, such an observation is shown without resolving its image, and the
-// phone's image viewer shows no observations. Turn this on when both sides hold the same RefImage rows.
-internal const val REF_IMAGES_SHARED = false
+// Collections fiche and the book highlights: they are written on the PC and arrive with the sync (reference images
+// included: RefBoard / RefImage travel with it, so an observation's OwnerId names the same image on both sides).
 
 // The item an observation is about: what a Fil card and the canvas label show, and where a tap goes
 // (kind + id are the coordinates MainActivity's openItem understands; category is the Collections one).
@@ -54,8 +49,7 @@ internal suspend fun ownerOf(db: AkashicDatabase, o: Observation): ObservationOw
         "Recipe" -> db.recipeDao().getById(id)?.let { ObservationOwner("Recipe", id, it.Title, it.CoverImagePath) } ?: missing("Recette")
         "Photo" -> db.photoDao().getById(id)?.let { ObservationOwner("Photo", id, it.Title.ifBlank { "Photo" }, it.ImagePath) } ?: missing("Photo")
         "RefImage" ->
-            if (!REF_IMAGES_SHARED) ObservationOwner("RefImage", id, "Image de référence (sur le PC)")
-            else db.refImageDao().getById(id)?.let { ObservationOwner("RefImage", id, it.Title.ifBlank { "Image de référence" }, it.ImagePath) } ?: missing("Image de référence")
+            db.refImageDao().getById(id)?.let { ObservationOwner("RefImage", id, it.Title.ifBlank { "Image de référence" }, it.ImagePath) } ?: missing("Image de référence")
         "MusicTrack" -> db.musicTrackDao().getById(id)?.let {
             ObservationOwner("MusicTrack", id, listOf(it.Title, it.Artist).filter { s -> s.isNotBlank() }.joinToString(" — "), it.CoverImagePath)
         } ?: missing("Morceau")

@@ -27,10 +27,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.akashicrecords.containsFolded
 import com.akashicrecords.Palette
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.QuickNote
 import com.akashicrecords.data.checklistText
+import com.akashicrecords.data.isEmptyNote
 import com.akashicrecords.data.items
 import com.akashicrecords.data.preview
 import com.akashicrecords.slot.ProfileSlot
@@ -60,6 +62,9 @@ private fun NotesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     var notes by remember { mutableStateOf<List<QuickNote>>(emptyList()) }
     var search by remember { mutableStateOf("") }
     var openId by remember { mutableStateOf<Int?>(null) }
+    // The note « ＋ » just created, until something is written in it: dropped if left empty (see dropNoteIfEmpty).
+    var fresh by remember { mutableStateOf<Int?>(null) }
+    com.akashicrecords.collections.DropUntouchedOnLeave({ fresh }) { dropNoteIfEmpty(db, it) }
 
     suspend fun reload() {
         notes = withContext(Dispatchers.IO) { db.quickNoteDao().getAll() }
@@ -71,7 +76,15 @@ private fun NotesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
             db.quickNoteDao().add(QuickNote(Text = if (checklist) "[ ] " else "", IsChecklist = checklist, IsPinned = false, CreatedAt = now, UpdatedAt = now)).toInt()
         }
         reload()
+        fresh = id
         openId = id
+    }
+    LaunchedEffect(openId) {
+        val f = fresh ?: return@LaunchedEffect
+        if (openId == f) return@LaunchedEffect
+        fresh = null
+        dropNoteIfEmpty(db, f)
+        reload()
     }
     LaunchedEffect(initialOpen) {
         reload()
@@ -88,11 +101,11 @@ private fun NotesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     val open = notes.firstOrNull { it.Id == openId }
     if (openId != null && open != null) {
         BackHandler { openId = null; scope.launch { reload() } }
-        NoteEditor(db, open, onClose = { openId = null; scope.launch { reload() } })
+        NoteEditor(db, open, onWritten = { if (fresh == open.Id) fresh = null }, onClose = { openId = null; scope.launch { reload() } })
         return
     }
 
-    val shown = if (search.isBlank()) notes else notes.filter { it.Text.contains(search, true) }
+    val shown = if (search.isBlank()) notes else notes.filter { it.Text.containsFolded(search) }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(search, { search = it }, placeholder = { Text("Chercher") }, singleLine = true, modifier = Modifier.weight(1f))
@@ -120,13 +133,13 @@ private fun NotesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
 }
 
 @Composable
-private fun NoteEditor(db: AkashicDatabase, start: QuickNote, onClose: () -> Unit) {
+private fun NoteEditor(db: AkashicDatabase, start: QuickNote, onWritten: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var note by remember(start.Id) { mutableStateOf(start) }
     var dirty by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    fun change(n: QuickNote) { note = n.copy(UpdatedAt = nowIso()); dirty = true }
+    fun change(n: QuickNote) { note = n.copy(UpdatedAt = nowIso()); dirty = true; if (!n.isEmptyNote()) onWritten() }
     suspend fun save() {
         if (!dirty) return
         dirty = false
@@ -204,5 +217,16 @@ private fun ChecklistBody(note: QuickNote, onChange: (QuickNote) -> Unit) {
                 if (items.any { it.first }) TextButton(onClick = { write(items.filter { !it.first }.ifEmpty { listOf(false to "") }) }) { Text("Retirer les faits") }
             }
         }
+    }
+}
+
+/** A note just created with « ＋ » and left with nothing written in it is removed once its page has closed, so backing
+ * out leaves no « Note vide » behind (as « + Nouvelle recette »). Only such a note: the screens stop asking as soon as
+ * something is written, even if it is erased afterwards. */
+internal suspend fun dropNoteIfEmpty(db: AkashicDatabase, id: Int) {
+    awaitPendingWrites()
+    withContext(Dispatchers.IO) {
+        val n = db.quickNoteDao().getById(id) ?: return@withContext
+        if (n.isEmptyNote()) db.quickNoteDao().delete(n)
     }
 }

@@ -1,5 +1,6 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.containsFolded
 import com.akashicrecords.style.chipRowScroll
 import com.akashicrecords.style.keepInView
 import com.akashicrecords.style.rememberChipRowState
@@ -83,7 +84,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     val categories = recipeCategories(recipes)
     fun inCategory(r: Recipe, c: String?) =
         (c == null || sameCategory(r.Category, c)) &&
-            (search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients).any { it.contains(search, true) })
+            (search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients).any { it.containsFolded(search) })
     val filtered = recipes.filter { inCategory(it, category) }
     val closePage = { openId = null; scope.launch { reload() }; Unit }
 

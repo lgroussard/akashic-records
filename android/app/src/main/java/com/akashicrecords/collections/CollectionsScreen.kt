@@ -34,6 +34,7 @@ import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.Artwork
 import com.akashicrecords.data.ArtworkEvaluation
 import com.akashicrecords.data.Observation
+import com.akashicrecords.data.deleteObservation
 import com.akashicrecords.journaux.AppScope
 import com.akashicrecords.journaux.AutoSave
 import com.akashicrecords.journaux.awaitPendingWrites
@@ -168,6 +169,7 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
     var scores by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var observations by remember { mutableStateOf<List<Observation>>(emptyList()) }
     var confirm by remember { mutableStateOf(false) }
+    var removingObservation by remember { mutableStateOf<Observation?>(null) }
     var subject by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
     // Online cover: [autoPath] is the cover the automatic lookup put there (replaced if the title changes; one the user
@@ -314,7 +316,7 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
                     if (o.Subject.isNotBlank()) Text(o.Subject, fontWeight = FontWeight.SemiBold)
                     Text(o.Content, color = Palette.TextMuted, fontSize = 14.sp)
                 }
-                TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { db.observationDao().deleteById(o.Id) }; reloadObservations() } }) {
+                TextButton(onClick = { removingObservation = o }) {
                     Text("✕", color = Palette.TextFaint)
                 }
             }
@@ -345,4 +347,15 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
             onBack()
         }
     }, onDismiss = { confirm = false })
+    // An observation has no bin (no DeletedAt column, here or on the PC): asked first, then removed for good with its
+    // project links and canvas boxes (deleteObservation).
+    removingObservation?.let { o ->
+        ConfirmDelete(if (o.Subject.isNotBlank()) "l'observation « ${o.Subject} »" else "cette observation", onConfirm = {
+            removingObservation = null
+            scope.launch {
+                withContext(Dispatchers.IO) { db.deleteObservation(o.Id) }
+                reloadObservations()
+            }
+        }, onDismiss = { removingObservation = null })
+    }
 }

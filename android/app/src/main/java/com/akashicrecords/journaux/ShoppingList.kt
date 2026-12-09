@@ -135,12 +135,20 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
         }
     }
 
-    fun removeDone() {
+    // The lines go at once, with « Annuler » in the bottom bar for a few seconds (BinUndo): the table has no bin.
+    fun remove(gone: List<ShoppingItem>, message: String) {
+        if (gone.isEmpty()) return
         scope.launch {
-            withContext(Dispatchers.IO) { db.shoppingItemDao().deleteDone() }
+            withContext(Dispatchers.IO) { db.shoppingItemDao().deleteIds(gone.map { it.Id }) }
             reload()
+            com.akashicrecords.corbeille.BinUndo.offer(message) {
+                withContext(Dispatchers.IO) { db.shoppingItemDao().restore(gone) }
+                reload()
+            }
         }
     }
+
+    fun removeDone() = remove(items.filter { it.IsDone }, "Cochés retirés de la liste")
 
     if (newLook) ShoppingListNew(
         todo = todo,
@@ -183,12 +191,7 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
                 item {
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Dans le panier (${done.size})", fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.weight(1f))
-                        TextButton(onClick = {
-                            scope.launch {
-                                withContext(Dispatchers.IO) { db.shoppingItemDao().deleteDone() }
-                                reload()
-                            }
-                        }) { Text("Retirer les cochés") }
+                        TextButton(onClick = { removeDone() }) { Text("Retirer les cochés") }
                     }
                 }
                 items(done) { ShoppingRow(it) { toggle(it) } }
@@ -202,12 +205,13 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
     }
 
     if (confirmClear) {
-        ConfirmDelete("toute la liste de courses", onConfirm = {
-            scope.launch {
-                withContext(Dispatchers.IO) { db.shoppingItemDao().deleteAll() }
-                reload()
-            }
-        }, onDismiss = { confirmClear = false })
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Vider la liste de courses ?") },
+            text = { Text("Elle pourra être rétablie quelques secondes (« Annuler », en bas de l'écran).") },
+            confirmButton = { TextButton(onClick = { confirmClear = false; remove(items, "Liste de courses vidée") }) { Text("Vider") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Annuler") } },
+        )
     }
 }
 

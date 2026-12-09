@@ -1,5 +1,6 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.containsFolded
 import com.akashicrecords.style.chipRowScroll
 import com.akashicrecords.style.keepInView
 import com.akashicrecords.style.rememberChipRowState
@@ -55,11 +56,21 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     var category by remember { mutableStateOf<String?>(null) }
     var openId by remember { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING }) }
     var shopping by remember { mutableStateOf(initialOpen == OPEN_SHOPPING) }
+    // The recipe « + » just created: removed if left as it came, as in the Nouveau look (dropRecipeIfUntouched).
+    var fresh by remember { mutableStateOf<Int?>(null) }
+    com.akashicrecords.collections.DropUntouchedOnLeave({ fresh }) { dropRecipeIfUntouched(db, it) }
 
     suspend fun reload() {
         recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }.sortedByFrench { it.Title }
     }
     LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(openId) {
+        val f = fresh ?: return@LaunchedEffect
+        if (openId == f) return@LaunchedEffect
+        fresh = null
+        dropRecipeIfUntouched(db, f)
+        reload()
+    }
     // A sync wrote recipes coming from another device: the list follows (and the open page, see RecipeLoader).
     val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
     LaunchedEffect(synced) { if (synced > 0) reload() }
@@ -67,7 +78,7 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     val categories = recipeCategories(recipes)
     fun inCategory(r: Recipe, c: String?) =
         (c == null || sameCategory(r.Category, c)) &&
-            (search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients).any { it.contains(search, true) })
+            (search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients).any { it.containsFolded(search) })
     val filtered = recipes.filter { inCategory(it, category) }
 
     val open = openId
@@ -124,13 +135,15 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
                     val id = withContext(Dispatchers.IO) {
                         db.recipeDao().add(
                             Recipe(
-                                Title = "Nouvelle recette", Category = category ?: "", Ingredients = "", Instructions = "",
+                                Title = NEW_RECIPE_TITLE, Category = category ?: "", Ingredients = "", Instructions = "",
                                 Notes = "", Tags = "", CoverImagePath = null, CreatedAt = nowIso(),
                             ),
                         ).toInt()
                     }
+                    com.akashicrecords.sync.SyncHold.touch("Recipe", id) // just created: not sent before a word is in it
                     reload()
                     search = ""
+                    fresh = id
                     openId = id
                 }
             }) { Text("+") }

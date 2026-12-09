@@ -28,7 +28,6 @@ import com.akashicrecords.sortedByFrench
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.WatchlistItem
 import com.akashicrecords.journaux.AppScope
-import com.akashicrecords.journaux.ConfirmDelete
 import com.akashicrecords.journaux.nowIso
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
@@ -246,13 +245,11 @@ internal fun WatchlistScreen(db: AkashicDatabase) {
     }
 
     removing?.let { w ->
-        ConfirmDelete("« ${w.Title} » de la liste À voir", onConfirm = {
+        // To the Akashic bin, as on the PC: the poster stays until the item is removed for good (AkashicBin.purge).
+        com.akashicrecords.corbeille.ConfirmToBin("« ${w.Title} » de la liste À voir", onConfirm = {
             removing = null
             scope.launch {
-                withContext(Dispatchers.IO) {
-                    db.watchlistItemDao().deleteById(w.Id)
-                    MediaFiles.delete(context, w.CoverImagePath) // as the PC: the poster goes with it
-                }
+                com.akashicrecords.corbeille.BinUndo.put(db, "WatchlistItem", w.Id)
                 version++
             }
         }, onDismiss = { removing = null })

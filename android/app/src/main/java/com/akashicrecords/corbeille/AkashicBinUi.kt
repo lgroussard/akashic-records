@@ -102,7 +102,11 @@ fun ConfirmToBin(what: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
 
 /** The last item put in the bin, offered back for a few seconds by [BinUndoBar]. */
 object BinUndo {
-    data class Pending(val table: String, val id: Int, val serial: Long)
+    /** [undo] set: something without a bin (see [offer]), given back by [undo] instead of [AkashicBin.restore]. */
+    data class Pending(
+        val table: String, val id: Int, val serial: Long,
+        val message: String = "Supprimé · dans la corbeille Akashic", val undo: (suspend () -> Unit)? = null,
+    )
 
     private var serial = 0L
     var pending by mutableStateOf<Pending?>(null)
@@ -112,6 +116,14 @@ object BinUndo {
     suspend fun put(db: AkashicDatabase, table: String, id: Int) {
         AkashicBin.put(db, table, id)
         pending = Pending(table, id, ++serial)
+    }
+
+    /**
+     * For what has no bin (lines of the shopping list): already removed by the caller, offered back the same way for a
+     * few seconds; « Annuler » runs [undo], which writes the rows again and refreshes its own screen.
+     */
+    fun offer(message: String, undo: suspend () -> Unit) {
+        pending = Pending("", 0, ++serial, message, undo)
     }
 
     fun dismiss() { pending = null }
@@ -133,10 +145,11 @@ fun BinUndoBar(db: AkashicDatabase, onRestored: () -> Unit) {
         if (BinUndo.pending?.serial == p.serial) BinUndo.dismiss()
     }
     Row(Modifier.fillMaxWidth().background(c.bar).heightIn(min = 48.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Supprimé · dans la corbeille Akashic", fontSize = 14.sp, color = c.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(p.message, fontSize = 14.sp, color = c.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         TextButton(onClick = {
             BinUndo.dismiss()
             scope.launch {
+                p.undo?.let { it(); return@launch }
                 val refused = AkashicBin.restore(db, p.table, p.id)
                 if (refused != null) android.widget.Toast.makeText(context, refused, android.widget.Toast.LENGTH_LONG).show()
                 onRestored()
