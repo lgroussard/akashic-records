@@ -251,6 +251,16 @@ Section("5. Import dans la base : relevé prouvé = vérité de sa période, cho
     var byUserRules = BudgetClassification.ApplyUserRules(txRepo, ruleRepo);
     Check(byUserRules == 2 && Row("CB ZEPHYRMART CAFE 2611").CategoryId == fun && Row("CB ZEPHYRMART 2711").CategoryId == food,
         "ajout à la main / « Régler » : le mot-clé le plus précis gagne");
+
+    // A click on an envelope: that category's operations of that month, newest first; « Non classé seulement ».
+    var funNov = BudgetTotals.InCategory(txRepo.GetAll(), fun, "2026-11");
+    var allRows = txRepo.GetAll();
+    Check(funNov.Count > 0 && funNov.All(t => t.CategoryId == fun && t.Date.Month == 11)
+          && funNov.Count == allRows.Count(t => t.CategoryId == fun && BudgetTotals.MonthOf(t.Date) == "2026-11")
+          && funNov.Zip(funNov.Skip(1)).All(p => p.First.Date >= p.Second.Date)
+          && BudgetTotals.InCategory(allRows, fun, "2026-10").Count == 0
+          && BudgetTotals.InCategory(allRows, null, null).Count == allRows.Count(t => t.CategoryId is null),
+        $"une enveloppe cliquée : ses {funNov.Count} opérations du mois ; « Non classé seulement »");
 }
 
 // ------------------------------------------------------------------ Shop names for « toujours ranger ici ? »

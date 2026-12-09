@@ -60,6 +60,12 @@ public static class BudgetTotals
         return new BudgetSummary(scoped, income, expense, spending, earnings);
     }
 
+    // The operations behind one line of the overview: one category (null = « Non classé ») in one month ("yyyy-MM",
+    // null = all), newest first. Also « Non classé seulement » in Transactions (null category, any month).
+    public static IReadOnlyList<BudgetTransaction> InCategory(IEnumerable<BudgetTransaction> txs, int? categoryId, string? month) =>
+        txs.Where(t => t.CategoryId == categoryId && (month is null || MonthOf(t.Date) == month))
+            .OrderByDescending(t => t.Date).ThenByDescending(t => t.Id).ToList();
+
     // Spend and income of the last `count` months that hold rows, oldest first. Savings left out.
     public static IReadOnlyList<BudgetMonth> Trend(IReadOnlyList<BudgetTransaction> txs, IReadOnlyList<BudgetCategory> categories, int count = 6)
     {
