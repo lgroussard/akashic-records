@@ -225,12 +225,14 @@ object SlotSpace {
     /**
      * « Détruire »: the hub's store goes first (refused with a [HubException] when the hub cannot be reached, refuses,
      * or is not set up: nothing is touched then), then this slot's folder, database included. The caller then leaves
-     * the slot (the process ends).
+     * the slot (the process ends). With [box] (the compute box), what the store points to there goes before the store:
+     * its style copies and the jobs and results of its requests ([ComputeBox.removeLeftovers]).
      */
-    fun destroy(context: Context, client: CacheClient?) {
+    fun destroy(context: Context, client: CacheClient?, box: CacheClient? = null) {
         val k = ProfileSlot.key() ?: return
         if (!hubGone(context)) {
             if (client == null) throw HubException("Aucun serveur relié : rien n'a été effacé.")
+            if (box != null) ComputeBox.removeLeftovers(client, box)
             client.removeStore()
         }
         SlotObjects.configure(context, null)
