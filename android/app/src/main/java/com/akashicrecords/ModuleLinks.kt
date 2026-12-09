@@ -19,17 +19,19 @@ import com.akashicrecords.widgets.WidgetCatalog
  */
 object ModuleLinks {
     /** A launcher shortcut (long press on the app icon). They used to be static (res/xml/shortcuts.xml), which can't be
-     * switched off at run time; same ids, so copies dragged onto the home screen keep working. */
-    data class Shortcut(val id: String, val short: Int, val long: Int, val iconRes: Int, val section: String, val tab: String?, val module: String?)
+     * switched off at run time. Android keeps a pinned copy of a removed static shortcut as "immutable": the app may
+     * no longer publish, enable or disable anything under its id (the whole call is refused), so these use new ids
+     * ([legacy] = the old static id, still disabled/enabled one by one for a pinned dynamic copy made in between). */
+    data class Shortcut(val id: String, val short: Int, val long: Int, val iconRes: Int, val section: String, val tab: String?, val module: String?, val legacy: String? = null)
 
     val shortcuts = listOf(
         Shortcut("search", R.string.sc_search_short, R.string.sc_search_long, R.drawable.pin_search, Launch.SEARCH, null, null),
-        Shortcut("poetry", R.string.sc_poetry_short, R.string.sc_poetry_long, R.drawable.pin_poetry, "Art", "Poetry", "Art.Poetry"),
-        Shortcut("calendar", R.string.sc_calendar_short, R.string.sc_calendar_long, R.drawable.pin_calendar, "Calendrier", null, "Calendrier"),
-        Shortcut("music", R.string.sc_music_short, R.string.sc_music_long, R.drawable.pin_music, "Musique", "Library", "Musique"),
-        Shortcut("downloads", R.string.sc_download_short, R.string.sc_download_long, R.drawable.pin_download, "Musique", "Downloads", "Musique"),
-        Shortcut("reading", R.string.sc_reading_short, R.string.sc_reading_long, R.drawable.pin_reading, "Lecture", null, "Lecture"),
-        Shortcut("tickets", R.string.sc_tickets_short, R.string.sc_tickets_long, R.drawable.pin_tickets, Launch.TICKETS, null, "Calendrier"),
+        Shortcut("sc_poetry", R.string.sc_poetry_short, R.string.sc_poetry_long, R.drawable.pin_poetry, "Art", "Poetry", "Art.Poetry", "poetry"),
+        Shortcut("sc_calendar", R.string.sc_calendar_short, R.string.sc_calendar_long, R.drawable.pin_calendar, "Calendrier", null, "Calendrier", "calendar"),
+        Shortcut("sc_music", R.string.sc_music_short, R.string.sc_music_long, R.drawable.pin_music, "Musique", "Library", "Musique", "music"),
+        Shortcut("sc_downloads", R.string.sc_download_short, R.string.sc_download_long, R.drawable.pin_download, "Musique", "Downloads", "Musique", "downloads"),
+        Shortcut("sc_reading", R.string.sc_reading_short, R.string.sc_reading_long, R.drawable.pin_reading, "Lecture", null, "Lecture", "reading"),
+        Shortcut("sc_tickets", R.string.sc_tickets_short, R.string.sc_tickets_long, R.drawable.pin_tickets, Launch.TICKETS, null, "Calendrier", "tickets"),
     )
 
     /** Whether something tied to [module] (null = always there) is on with these modules off. */
@@ -45,26 +47,31 @@ object ModuleLinks {
         runCatching { applyWidgets(context, disabled) }
     }
 
+    // Every call on its own (and one id at a time to switch off or on): an id Android refuses (an old pinned static
+    // shortcut) costs only itself, never the long-press menu.
     private fun applyShortcuts(context: Context, disabled: Set<String>) {
         val (on, off) = shortcuts.partition { isOn(disabled, it.module) }
         val (iconsOn, iconsOff) = HomeIcons.all.partition { isOn(disabled, it.module) }
-        val offIds = off.map { it.id } + iconsOff.map { it.id }
-        if (offIds.isNotEmpty()) runCatching { ShortcutManagerCompat.disableShortcuts(context, offIds, OFF_MESSAGE) }
+        val offIds = off.flatMap { listOfNotNull(it.id, it.legacy) } + iconsOff.map { it.id }
+        for (id in offIds) runCatching { ShortcutManagerCompat.disableShortcuts(context, listOf(id), OFF_MESSAGE) }
         // Pinned copies switched off earlier come back (enabling one that is not pinned does nothing).
-        val pinnedOn = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED).filter { !it.isEnabled }.map { it.id }.toSet()
-        val back = on.filter { it.id in pinnedOn }.map { build(context, it) } + iconsOn.filter { it.id in pinnedOn }.map { HomeIcons.info(context, it) }
-        if (back.isNotEmpty()) runCatching { ShortcutManagerCompat.enableShortcuts(context, back) }
+        val pinnedOff = runCatching {
+            ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_PINNED).filter { !it.isEnabled }.map { it.id }.toSet()
+        }.getOrDefault(emptySet())
+        val back = on.flatMap { s -> listOfNotNull(s.id, s.legacy).filter { it in pinnedOff }.map { build(context, s, it) } } +
+            iconsOn.filter { it.id in pinnedOff }.map { HomeIcons.info(context, it) }
+        for (info in back) runCatching { ShortcutManagerCompat.enableShortcuts(context, listOf(info)) }
         val max = runCatching { ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) }.getOrDefault(4).coerceAtLeast(1)
-        ShortcutManagerCompat.setDynamicShortcuts(context, on.take(max).map { build(context, it) })
+        runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, on.take(max).map { build(context, it) }) }
     }
 
-    private fun build(context: Context, s: Shortcut): ShortcutInfoCompat {
+    private fun build(context: Context, s: Shortcut, id: String = s.id): ShortcutInfoCompat {
         val intent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             putExtra(Reminders.EXTRA_SECTION, s.section)
             s.tab?.let { putExtra(Launch.EXTRA_TAB, it) }
         }
-        return ShortcutInfoCompat.Builder(context, s.id)
+        return ShortcutInfoCompat.Builder(context, id)
             .setShortLabel(context.getString(s.short))
             .setLongLabel(context.getString(s.long))
             .setIcon(IconCompat.createWithResource(context, s.iconRes))
