@@ -69,6 +69,8 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
     // Long press on an album chip: its actions in the bar at the top (« Ranger l'album » / « Ressortir », « Supprimer l'album… »).
     var albumActions by remember { mutableStateOf<PhotoAlbum?>(null) }
     var binning by remember { mutableStateOf<PhotoAlbum?>(null) }
+    var renaming by remember { mutableStateOf<PhotoAlbum?>(null) } // « Renommer » (album held)
+    var opening by remember { mutableStateOf<Int?>(null) } // « Voir » of a ×4 that arrived: opened once it is in the list
     var putAwayOpen by remember { mutableStateOf(false) } // « Albums rangés (N) » open
     val online = rememberOnline()
 
@@ -105,6 +107,11 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
         }
     }
 
+    LaunchedEffect(opening, shown) {
+        val id = opening ?: return@LaunchedEffect
+        val i = shown.indexOfFirst { it.Id == id }
+        if (i >= 0) { opening = null; viewing = shown to i }
+    }
     viewing?.let { (list, start) ->
         Viewer(db, list, start, state, albumNames, onChanged = { version++ }, onClose = { viewing = null })
         return
@@ -127,6 +134,9 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
                 }
             }, onDismiss = { binning = null })
         }
+    }
+    renaming?.let { album ->
+        ProvideSectionStyle(PhotosStyles) { RenameAlbumDialog(db, album) { renamed -> renaming = null; if (renamed) version++ } }
     }
     // In the section's colours (its Material scheme), like every dialog of a redesigned screen.
     if (moving) ProvideSectionStyle(PhotosStyles) { AlbumPickerDialog(
@@ -167,6 +177,14 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
         val small = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted)
         val releasable = remember(photos, here, state, albums) { HubPhotos.releasable(context, photos.filter { it.Id in here }, albumNames, state) }
         Column(Modifier.fillMaxSize().background(s.page)) {
+        com.akashicrecords.media.UpscaleArrivedBar("Photo", s.bar, s.ink, s.accentInk) { id ->
+            opening = id
+            scope.launch {
+                val p = withContext(Dispatchers.IO) { db.photoDao().getById(id) }
+                filter = p?.AlbumId?.takeIf { a -> albums.any { it.Id == a } } ?: ALL
+                version++
+            }
+        }
         // Selecting (long press): a bar pinned above the grid, how many and « Déplacer vers… ».
         if (selected.isNotEmpty()) Row(
             Modifier.fillMaxWidth().background(s.bar).padding(horizontal = s.pageInsetStart - g, vertical = g / 2),
@@ -194,6 +212,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
                         version++
                     }
                 }, size = s.base.chipText)
+                TextAction("Renommer", { albumActions = null; renaming = album }, size = s.base.chipText)
                 TextAction("Supprimer…", { albumActions = null; binning = album }, size = s.base.chipText)
             }
         }

@@ -137,7 +137,7 @@ fun UpscaleScreen(onClose: () -> Unit) {
                     val pcs = m.runners.filter { it != "hub" }
                     val who = when {
                         pcs.isNotEmpty() -> "${pcs.joinToString(", ")} est là : quelques secondes par photo."
-                        m.hub -> "Ton PC n'est pas là : le serveur s'en charge, plus lentement (quelques minutes par photo)."
+                        m.hub -> "Ton PC n'est pas là : le serveur s'en charge, plus lentement (environ 2 minutes par photo)."
                         else -> "Attendra que ton PC soit allumé avec Akashic ouvert."
                     }
                     Text("${m.description} $who", fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(top = 6.dp))

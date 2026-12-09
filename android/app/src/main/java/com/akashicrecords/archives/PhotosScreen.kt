@@ -128,6 +128,8 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
     // Long press on an album chip: its actions in the bar at the top (« Ranger l'album » / « Ressortir », « Supprimer l'album… »).
     var albumActions by remember { mutableStateOf<PhotoAlbum?>(null) }
     var binning by remember { mutableStateOf<PhotoAlbum?>(null) }
+    var renaming by remember { mutableStateOf<PhotoAlbum?>(null) } // « Renommer » (album held)
+    var opening by remember { mutableStateOf<Int?>(null) } // « Voir » of a ×4 that arrived: opened once it is in the list
     var putAwayOpen by remember { mutableStateOf(false) } // « Albums rangés (N) » open
     val online = rememberOnline()
 
@@ -163,6 +165,11 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
         }
     }
 
+    LaunchedEffect(opening, shown) {
+        val id = opening ?: return@LaunchedEffect
+        val i = shown.indexOfFirst { it.Id == id }
+        if (i >= 0) { opening = null; viewing = i }
+    }
     viewing?.let { start ->
         Viewer(db, shown, start, state, albumNames, onChanged = { version++ }, onClose = { viewing = null })
         return
@@ -184,6 +191,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
             }
         }, onDismiss = { binning = null })
     }
+    renaming?.let { album -> RenameAlbumDialog(db, album) { renamed -> renaming = null; if (renamed) version++ } }
     if (moving) AlbumPickerDialog(
         db, title = "Déplacer vers…", current = filter.takeIf { it >= 0 },
         question = "${selected.size} photo(s) sélectionnée(s).",
@@ -216,6 +224,14 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
     }
 
     Column(Modifier.fillMaxSize()) {
+        com.akashicrecords.media.UpscaleArrivedBar("Photo", Palette.Surface2, Palette.Text, Palette.Accent) { id ->
+            opening = id
+            scope.launch {
+                val p = withContext(Dispatchers.IO) { db.photoDao().getById(id) }
+                filter = p?.AlbumId?.takeIf { a -> albums.any { it.Id == a } } ?: ALL
+                version++
+            }
+        }
         if (selected.isNotEmpty()) {
             // Selecting (long press): the bar at the top says how many and offers the move, instead of the albums.
             Row(Modifier.fillMaxWidth().background(Palette.Surface2).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -238,6 +254,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
                         version++
                     }
                 }) { Text(if (putAway) "Ressortir" else "Ranger l'album") }
+                TextButton(onClick = { albumActions = null; renaming = album }) { Text("Renommer") }
                 TextButton(onClick = { albumActions = null; binning = album }) { Text("Supprimer…") }
             }
         } else {
@@ -388,7 +405,6 @@ internal fun Viewer(
     var page by remember { mutableStateOf(start.coerceIn(0, (photos.size - 1).coerceAtLeast(0))) }
     // Local copy, so ★ and deletions show at once.
     var list by remember { mutableStateOf(photos) }
-    var confirm by remember { mutableStateOf(false) }
     val paired = remember { HubCompute.canAsk(context) }
     var upscaling by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) } // the answer to « ×4 », under the photo
@@ -477,7 +493,8 @@ internal fun Viewer(
             }) { Text(if (isKept) "✓ Gardée" else "⤓ Garder", fontSize = 13.sp, color = if (isKept) Palette.Accent else Palette.Text) }
             // Upscale ×4 on the PC or the hub: the result is added to the same album, here at the next sync.
             val video = Videos.isVideo(current.ImagePath)
-            if (paired && !video) TextButton(enabled = !upscaling, onClick = {
+            // Not on a picture that already is a ×4 result (the hub refuses it: same rule, media/UpscaleArrivals).
+            if (paired && !video && !com.akashicrecords.media.UpscaleArrivals.isUpscaled(current.ImagePath, current.AlbumId?.let { names[it] })) TextButton(enabled = !upscaling, onClick = {
                 val id = current.Id
                 upscaling = true
                 note = "Envoi pour agrandissement…"
@@ -489,6 +506,15 @@ internal fun Viewer(
                 TextButton(enabled = !reverting, onClick = { menu = true }) { Text("⋮", fontSize = 18.sp) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Changer d'album…") }, onClick = { menu = false; choosingAlbum = current })
+                    if (!com.akashicrecords.slot.ProfileSlot.active) DropdownMenuItem(text = { Text("Partager") }, onClick = {
+                        menu = false
+                        val p = current
+                        scope.launch {
+                            val file = withContext(Dispatchers.IO) { HubPhotos.original(context, p, state.hashes[HubPhotos.key(p)]) }
+                            note = if (file == null) "La photo n'est ni sur ce téléphone ni sur le serveur."
+                            else com.akashicrecords.media.ShareFiles.share(context, listOf(com.akashicrecords.media.ShareFiles.Item(file, com.akashicrecords.media.ShareFiles.nameFor(p.Title, "Photo", p.ImagePath))))
+                        }
+                    })
                     if (!video) DropdownMenuItem(text = { Text("Modifier") }, onClick = { menu = false; editing = current })
                     if (!video && ImageEdits.hasPreviousStep(current.ImagePath)) DropdownMenuItem(text = { Text("Annuler la dernière étape") }, onClick = {
                         menu = false
@@ -523,7 +549,13 @@ internal fun Viewer(
                 list = list.map { if (it.Id == updated.Id) updated else it }
                 scope.launch { withContext(Dispatchers.IO) { db.photoDao().update(updated) }; onChanged() }
             }) { Text(if (current.IsFavorite) "★" else "☆", fontSize = 22.sp, color = if (current.IsFavorite) Color(0xFFF2C14E) else Palette.Text) }
-            TextButton(onClick = { confirm = true }) { Text("🗑") }
+            // Straight to the Corbeille Akashic, « Supprimé · Annuler » in the bottom bar (no question first).
+            TextButton(onClick = {
+                val gone = current
+                list = list.filter { it.Id != gone.Id }
+                page = page.coerceAtMost((list.size - 1).coerceAtLeast(0))
+                scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "Photo", gone.Id); reload++; onChanged() }
+            }) { Text("🗑") }
         }
         // Pinch / double tap to zoom (media/Zoomable.kt); while the shown photo is zoomed a drag moves around it
         // instead of going to the next one.
@@ -537,6 +569,30 @@ internal fun Viewer(
         }
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             note?.let { Text(it, fontSize = 12.sp, color = Palette.Accent, modifier = Modifier.padding(bottom = 4.dp)) }
+            // « La version ×4 est arrivée » (media/UpscaleArrivals), in the layout under the photo, with « Voir ».
+            com.akashicrecords.media.UpscaleArrivals.arrived?.takeIf { it.table == "Photo" }?.let { a ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(a.text, fontSize = 13.sp, color = Palette.Accent, modifier = Modifier.weight(1f))
+                    a.rowId?.let { id ->
+                        TextButton(onClick = {
+                            com.akashicrecords.media.UpscaleArrivals.dismiss()
+                            scope.launch {
+                                val p = withContext(Dispatchers.IO) { db.photoDao().getById(id) } ?: return@launch
+                                val at = list.indexOfFirst { it.Id == p.Id }
+                                if (at >= 0) page = at
+                                else {
+                                    val i = page.coerceIn(0, list.lastIndex) + 1
+                                    list = list.take(i) + p + list.drop(i)
+                                    page = i
+                                }
+                                reload++
+                                onChanged()
+                            }
+                        }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Voir", fontSize = 13.sp) }
+                    }
+                    TextButton(onClick = { com.akashicrecords.media.UpscaleArrivals.dismiss() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("OK", fontSize = 13.sp) }
+                }
+            }
             if (current.Title.isNotBlank()) Text(current.Title, fontSize = 16.sp)
             val date = current.TakenDate?.let(::datePart)
             if (date != null) Text(frenchDate(date), fontSize = 12.sp, color = Palette.TextMuted)
@@ -575,11 +631,4 @@ internal fun Viewer(
             onDismiss = { finalizing = null },
         )
     }
-    if (confirm) com.akashicrecords.corbeille.ConfirmToBin("cette photo", onConfirm = {
-        confirm = false
-        val gone = current
-        list = list.filter { it.Id != gone.Id }
-        page = page.coerceAtMost((list.size - 1).coerceAtLeast(0))
-        scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "Photo", gone.Id); reload++; onChanged() }
-    }, onDismiss = { confirm = false })
 }

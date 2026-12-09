@@ -158,8 +158,10 @@ object HubCompute {
             syncId = syncIdOf(context, table, localId) ?: return@withContext "Cette image n'a pas encore pu être envoyée au serveur : réessaie dans un moment."
         }
         try {
-            hub.addComputeJobFrom(table, syncId)
+            val job = hub.addComputeJobFrom(table, syncId)
             refresh(context)
+            // Followed until the result is here: « La version ×4 est arrivée » with « Voir » (media/UpscaleArrivals).
+            com.akashicrecords.media.UpscaleArrivals.watch(context, table, localId, job.optString("id"))
             null
         } catch (e: Exception) {
             e.message ?: e.javaClass.simpleName
@@ -171,7 +173,7 @@ object HubCompute {
     suspend fun upscaleNote(context: Context, table: String, localId: Long): String =
         if (com.akashicrecords.slot.ProfileSlot.active)
             com.akashicrecords.slot.SlotJobs.request(context, "upscale", table, localId).failure ?: "Envoyée au PC : la version ×4 arrivera à côté de l'original."
-        else requestFrom(context, table, localId) ?: "Envoyée : la version ×4 arrivera à côté de l'original."
+        else requestFrom(context, table, localId) ?: com.akashicrecords.media.UpscaleArrivals.etaText()
 
     /** Pictures of the app can be sent to the ×4 and the AI: paired, or in a profile slot whose store is reachable. */
     fun canAsk(context: Context): Boolean = SyncService.credentials(context) != null || com.akashicrecords.slot.SlotJobs.available()
