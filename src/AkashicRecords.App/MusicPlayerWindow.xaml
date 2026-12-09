@@ -260,6 +260,8 @@
                         <Button x:Name="PlayPauseButton" Content="▶" Style="{DynamicResource PlayerPlayButton}"
                                 Click="PlayPauseButton_OnClick"/>
                         <Button Content="⏭" Style="{DynamicResource PlayerTransportButton}" Click="NextButton_OnClick"/>
+                        <!-- Aléatoire: the songs still to come in a random order (dim when off). -->
+                        <Button x:Name="ShuffleButton" Content="⇄" Style="{DynamicResource PlayerTransportButton}" Click="ShuffleButton_OnClick"/>
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">

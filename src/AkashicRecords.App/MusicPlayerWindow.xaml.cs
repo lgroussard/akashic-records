@@ -94,7 +94,7 @@ public partial class MusicPlayerWindow : Window
         _scanner = new MusicLibraryScanner(_trackRepository);
         ClearStreamCache();
 
-        _mediaPlayer.Volume = VolumeSlider.Value;
+        InitSession(config); // volume and shuffle as last left (MusicPlayerWindow.Session.cs)
         _mediaPlayer.MediaOpened += MediaPlayer_OnMediaOpened;
         _mediaPlayer.MediaEnded += MediaPlayer_OnMediaEnded;
         _mediaPlayer.MediaFailed += MediaPlayer_OnMediaFailed;
@@ -110,6 +110,7 @@ public partial class MusicPlayerWindow : Window
             RefreshMoods();
             RefreshLibrary();
             RefreshQueue();
+            RestoreSession(); // the queue of the last session, paused where it was
         };
     }
 
@@ -149,6 +150,18 @@ public partial class MusicPlayerWindow : Window
         _runAlbum = tracks.Count > 0 ? tracks[Math.Clamp(startIndex, 0, tracks.Count - 1)].Album : string.Empty;
         _queue.Clear();
         _queue.AddRange(tracks.Select(t => new QueueEntry { Local = t }));
+        _unshuffled = null;
+        if (_shuffle && _queue.Count > 1)
+        {
+            // Aléatoire: the chosen song first, the others in a random order (their order kept to undo it).
+            var first = _queue[Math.Clamp(startIndex, 0, _queue.Count - 1)];
+            _unshuffled = _queue.ToList();
+            var rest = _queue.Where(q => q != first).OrderBy(_ => ShuffleRandom.Next()).ToList();
+            _queue.Clear();
+            _queue.Add(first);
+            _queue.AddRange(rest);
+            startIndex = 0;
+        }
         RefreshQueue();
         if (_queue.Count == 0)
         {
@@ -163,6 +176,7 @@ public partial class MusicPlayerWindow : Window
         if (index < 0 || index >= _queue.Count) return;
         var token = ++_playToken;
         _currentIndex = index;
+        _restoredNotOpened = false;
         var entry = _queue[index];
         _playedKeys.Add(Normalize(entry.Title));
         _lastTitle = entry.Title;
@@ -198,6 +212,9 @@ public partial class MusicPlayerWindow : Window
         }
         UpdateSaveButton();
         RefreshQueue();
+        UpdateSmtcStatus();
+        UpdateSmtcDisplay();
+        SaveSessionSoon();
     }
 
     // Slider back to a neutral baseline before opening anything. Otherwise MediaOpened lowering
@@ -220,6 +237,7 @@ public partial class MusicPlayerWindow : Window
         _isPlaying = true;
         PlayPauseButton.Content = "⏸";
         _positionTimer.Start();
+        UpdateSmtcStatus();
     }
 
     private void StopPlayback()
@@ -231,6 +249,7 @@ public partial class MusicPlayerWindow : Window
         PlayPauseButton.Content = "▶";
         StatusText.Visibility = Visibility.Collapsed;
         ResetPosition();
+        UpdateSmtcStatus();
     }
 
     // The library track on screen, if any: observations attach to library tracks, not to streamed suggestions.
@@ -330,6 +349,7 @@ public partial class MusicPlayerWindow : Window
         }
 
         if (_isResolving) return;
+        if (PlayRestored()) return; // the song of the last session, from where it was
 
         if (_isPlaying)
         {
@@ -344,6 +364,8 @@ public partial class MusicPlayerWindow : Window
             _positionTimer.Start();
         }
         PlayPauseButton.Content = _isPlaying ? "⏸" : "▶";
+        UpdateSmtcStatus();
+        SaveSessionSoon(); // where the song was paused
     }
 
     private void PrevButton_OnClick(object sender, RoutedEventArgs e)
@@ -1117,6 +1139,7 @@ public partial class MusicPlayerWindow : Window
     private void VolumeSlider_OnValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         _mediaPlayer.Volume = e.NewValue;
+        SaveSessionSoon();
     }
 
     // --- Header buttons ------------------------------------------------------
@@ -1627,6 +1650,7 @@ public partial class MusicPlayerWindow : Window
     // Lets MainWindow truly close (and dispose) the player on real app exit.
     public void ForceClose()
     {
+        SaveSessionNow(); // the queue and where the song was, for next time
         _isExiting = true;
         Close();
     }
@@ -1648,6 +1672,7 @@ public partial class MusicPlayerWindow : Window
 
     private void MusicPlayerWindow_OnClosed(object? sender, EventArgs e)
     {
+        DisposeSmtc();
         _positionTimer.Stop();
         _mediaPlayer.Stop();
         _mediaPlayer.Close();
