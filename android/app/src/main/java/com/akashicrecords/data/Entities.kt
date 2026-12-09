@@ -281,6 +281,8 @@ data class TrackMood(
     val MoodId: Int,
 )
 
+// Playlists were never built into a screen and were removed (2026-12-09). The two tables stay: sync still lists them
+// (older apps and the server know them), and they are empty.
 @Entity(tableName = "Playlist")
 data class Playlist(
     @PrimaryKey(autoGenerate = true) val Id: Int = 0,

@@ -457,30 +457,6 @@ interface TrackMoodDao {
 }
 
 @Dao
-interface PlaylistDao {
-    @Insert
-    suspend fun add(e: Playlist): Long
-
-    @Query("DELETE FROM Playlist WHERE Id = :id")
-    suspend fun deleteById(id: Int)
-
-    @Query("SELECT * FROM Playlist ORDER BY CreatedAt")
-    suspend fun getAll(): List<Playlist>
-}
-
-@Dao
-interface PlaylistTrackDao {
-    @Insert
-    suspend fun add(e: PlaylistTrack): Long
-
-    @Query("DELETE FROM PlaylistTrack WHERE Id = :id")
-    suspend fun deleteById(id: Int)
-
-    @Query("SELECT * FROM PlaylistTrack WHERE PlaylistId = :playlistId ORDER BY SortOrder")
-    suspend fun forPlaylist(playlistId: Int): List<PlaylistTrack>
-}
-
-@Dao
 interface DownloadItemDao {
     @Insert
     suspend fun add(e: DownloadItem): Long

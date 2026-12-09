@@ -274,7 +274,7 @@ val SECTION_LABELS = mapOf("Journaux" to "Quotidien", "Musique" to "Musique", "C
 private val MORE_SUBTITLES = mapOf(
     "Journaux" to "Journal intime et recettes", "Musique" to "Bibliothèque, recherche, hors ligne", "Calendrier" to "Agenda et billets",
     "Lecture" to "Livres", "Art" to "Poésie, archive artistique, références", "Organisation" to "Projets et transitions",
-    "Collections" to "Films, séries, livres, jeux — par tier", "Archives" to "Photos et archive familiale", "Jeux" to "Mots croisés",
+    "Collections" to "Films, séries, livres, jeux — par tier", "Archives" to "Photos et documents", "Jeux" to "Mots croisés",
 )
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -542,7 +542,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                 // « Appareils »: the server (when paired) and this phone, with the phone's own trash (not in a profile slot).
                 if (com.akashicrecords.sync.SyncService.credentials(context) != null || !com.akashicrecords.slot.ProfileSlot.active)
                     MoreRow("Appareils", "Serveur, ce téléphone et sa corbeille") { showMore = false; showServer = true }
-                MoreRow("Réglages", "Modules, icônes, widgets, import des données du PC") { showMore = false; showSettings = true }
+                MoreRow("Réglages", "Modules, icônes, widgets, synchro") { showMore = false; showSettings = true }
             }
         }
     }
@@ -773,27 +773,20 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
 
 @Composable
 private fun ArchivesSection(db: AkashicDatabase, config: ConfigStore) {
-    val restored = remember { config.load().archivesActiveTab }
+    val restored = remember { config.load().archivesActiveTab?.takeIf { it == "Photos" || it == "Documents" } } // « Familiale » (removed) → Photos
     val disabled = remember { config.disabledModules() }
     var tab by remember { mutableStateOf(Modules.pickTab(disabled, "Archives", restored, "Photos")) }
     SubTabs(
-        Modules.visibleTabs(disabled, "Archives", listOf("Photos" to "Photos", "Archive familiale" to "Familiale", "Documents" to "Documents")),
+        Modules.visibleTabs(disabled, "Archives", listOf("Photos" to "Photos", "Documents" to "Documents")),
         tab,
     ) { tab = it; config.saveArchivesTab(if (it == "Documents") "Photos" else it) } // Documents always reopen locked
 
-    if (tab == "Photos") {
-        // Gallery, full-screen viewer, favourites, adding from the phone (archives/PhotosScreen.kt).
-        Box(Modifier.fillMaxSize()) { com.akashicrecords.archives.PhotosTab(db) }
-    } else if (tab == "Documents") {
+    if (tab == "Documents") {
         // Official papers, sealed and locked (papers/DocumentsScreen.kt).
         com.akashicrecords.papers.DocumentsScreen()
     } else {
-        // Same as the desktop: the family-blog archive (scraper) is not built yet. Calendar events
-        // and birthdays live in the Calendrier section, not here.
-        Text(
-            "Archive familiale : à venir (l'import du blog familial n'est pas encore construit, ni sur PC ni ici).",
-            color = Palette.TextMuted,
-            modifier = Modifier.padding(16.dp),
-        )
+        // Gallery, full-screen viewer, favourites, adding from the phone (archives/PhotosScreen.kt). Also for a tab
+        // saved before « Archive familiale » was removed (2026-12-09).
+        Box(Modifier.fillMaxSize()) { com.akashicrecords.archives.PhotosTab(db) }
     }
 }

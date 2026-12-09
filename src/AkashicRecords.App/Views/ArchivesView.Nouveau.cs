@@ -9,7 +9,7 @@ using AkashicRecords.Infrastructure.Persistence;
 
 namespace AkashicRecords.App.Views;
 
-// « Style de l'app » = Nouveau: Archives (Themes\Redesign\Photos.* for Photos and Archive familiale, Documents.* for
+// « Style de l'app » = Nouveau: Archives (Themes\Redesign\Photos.* for Photos, Documents.* for
 // Documents; the open tab picks the set). Photos: the albums as a quiet list of folders, « Il y a un an aujourd'hui »,
 // the photos by month under serif headings, the years on the right to jump through them. The grid keeps everything it
 // had: async thumbnails, Ctrl+click picking, drag onto an album, the zoomable viewer. Classique never runs any of this.

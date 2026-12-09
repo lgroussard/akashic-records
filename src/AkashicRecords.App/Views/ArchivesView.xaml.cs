@@ -160,10 +160,8 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     {
         // Photos tab.
         PhotosTab.IsChecked = true;
-        FamilialeTab.IsChecked = false;
         DocumentsTab.IsChecked = false;
         PhotosRoot.Visibility = Visibility.Visible;
-        FamilialeRoot.Visibility = Visibility.Collapsed;
         DocumentsRoot.Visibility = Visibility.Collapsed;
 
         // Clear every filter so the target photo is guaranteed to be in the viewer's set.
@@ -184,7 +182,6 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         if (sender is not ToggleButton clicked || clicked.Tag is not string tab) return;
 
         PhotosTab.IsChecked = clicked == PhotosTab;
-        FamilialeTab.IsChecked = clicked == FamilialeTab;
         DocumentsTab.IsChecked = clicked == DocumentsTab;
         // The tab's colours first (Nouveau): Documents builds its screen as soon as it is shown. Leaving Documents, they
         // come after it is hidden: it locks first, and is not rebuilt open on its way out.
@@ -192,7 +189,6 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         if (toDocuments) ApplySectionStyle();
 
         PhotosRoot.Visibility = tab == "Photos" ? Visibility.Visible : Visibility.Collapsed;
-        FamilialeRoot.Visibility = tab == "Familiale" ? Visibility.Visible : Visibility.Collapsed;
         DocumentsRoot.Visibility = tab == "Documents" ? Visibility.Visible : Visibility.Collapsed;
         // The photo filters and import belong to the photos.
         PhotoFilters.Visibility = ImportPhotosButton.Visibility = tab == "Documents" ? Visibility.Collapsed : Visibility.Visible;
@@ -207,7 +203,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     // Archives returns them to the same view, not just the right sub-tab.
     private void SaveActiveItem()
     {
-        _config.ArchivesActiveTab = FamilialeTab.IsChecked == true ? "Familiale" : "Photos";
+        _config.ArchivesActiveTab = "Photos";
         _config.ArchivesAlbumFilterId = _albumFilterId;
         _config.ArchivesFavoritesOnly = _favoritesOnly;
         _config.ArchivesActivePhotoId = CurrentPhoto?.Id;
@@ -262,13 +258,11 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     private void RestoreActiveItem()
     {
         var savedTab = _config.ArchivesActiveTab;
-        _config.ArchivesActiveTab = ModuleTabs.Apply(_config, "Archives", savedTab, "Photos", PhotosTab, FamilialeTab, DocumentsTab);
+        _config.ArchivesActiveTab = ModuleTabs.Apply(_config, "Archives", savedTab, "Photos", PhotosTab, DocumentsTab);
         // The photo viewer belongs to the Photos tab: not reopened if that tab was just swapped for another.
         if (_config.ArchivesActiveTab != savedTab) _config.ArchivesActivePhotoId = null;
-        PhotosTab.IsChecked = _config.ArchivesActiveTab != "Familiale";
-        FamilialeTab.IsChecked = _config.ArchivesActiveTab == "Familiale";
+        PhotosTab.IsChecked = true; // Documents always reopen locked: Archives comes back on Photos
         PhotosRoot.Visibility = PhotosTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        FamilialeRoot.Visibility = PhotosTab.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
 
         _favoritesOnly = _config.ArchivesFavoritesOnly;
         FavoritesToggle.IsChecked = _favoritesOnly;

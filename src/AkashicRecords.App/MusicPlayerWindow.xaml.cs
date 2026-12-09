@@ -28,8 +28,6 @@ public partial class MusicPlayerWindow : Window
     private readonly MusicTrackRepository _trackRepository = new(new SqliteConnectionFactory());
     private readonly MoodRepository _moodRepository = new(new SqliteConnectionFactory());
     private readonly TrackMoodRepository _trackMoodRepository = new(new SqliteConnectionFactory());
-    private readonly PlaylistRepository _playlistRepository = new(new SqliteConnectionFactory());
-    private readonly PlaylistTrackRepository _playlistTrackRepository = new(new SqliteConnectionFactory());
     private readonly DownloadItemRepository _downloadRepository = new(new SqliteConnectionFactory());
     private readonly DownloadFolderRepository _folderRepository = new(new SqliteConnectionFactory());
     private readonly MediaStorage _mediaStorage = new();
@@ -1215,7 +1213,7 @@ public partial class MusicPlayerWindow : Window
         var remove = new Button { Content = "Retirer", Style = SmallButton(), Margin = new Thickness(8, 0, 0, 0) };
         remove.Click += (_, _) =>
         {
-            if (!Views.ConfirmDelete.Ask($"Retirer de la bibliothèque {(_missingTracks == 1 ? "le morceau" : $"les {_missingTracks} morceaux")} dont le fichier n'est plus dans le dossier music ? Ambiances, places dans les playlists et observations partent avec.")) return;
+            if (!Views.ConfirmDelete.Ask($"Retirer de la bibliothèque {(_missingTracks == 1 ? "le morceau" : $"les {_missingTracks} morceaux")} dont le fichier n'est plus dans le dossier music ? Ambiances et observations partent avec.")) return;
             _scanner.RemoveMissingTracks();
             InvalidateLibrary();
             RefreshMoods();

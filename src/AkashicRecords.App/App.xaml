@@ -102,7 +102,7 @@
             </Setter>
         </Style>
 
-        <!-- Segmented sub-tab (view sub-navigation, e.g. Archives Photos / Archive familiale) -->
+        <!-- Segmented sub-tab (view sub-navigation, e.g. Archives Photos / Documents) -->
         <Style x:Key="SubTabStyle" TargetType="ToggleButton">
             <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
             <Setter Property="Background" Value="Transparent"/>
