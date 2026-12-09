@@ -131,7 +131,8 @@ data class StyleBase(
     val buttonText: TextUnit = 14.sp,
     val cardRadius: Dp = 14.dp,
     val photoRadius: Dp = 10.dp,
-    val buttonHeight: Dp = 44.dp,
+    /** Height of the tappable pills, fields and buttons: 48 dp, the minimum touch target. */
+    val buttonHeight: Dp = 48.dp,
     /** Soft shadow under cards; no borders. 0 in the dark: the cards get a faint [SectionStyle.outline] instead. */
     val cardShadow: Dp = 2.dp,
     /** Width of [SectionStyle.outline] (drawn only when that colour is not transparent). */
