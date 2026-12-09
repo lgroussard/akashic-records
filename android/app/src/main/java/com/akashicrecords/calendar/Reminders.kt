@@ -51,6 +51,12 @@ object Reminders {
     private const val KEY_SUMMARY_DAY = "summaryDay"
     private const val KEY_SUMMARY_AT = "summaryAt"
     private const val SUMMARY_HOUR = 8
+    private const val KEY_SNOOZED = "snoozed"
+
+    // The two buttons of a reminder notification, handled by ReminderAlarmReceiver.
+    const val ACTION_SNOOZE = "com.akashicrecords.reminder.SNOOZE"
+    const val ACTION_SEEN = "com.akashicrecords.reminder.SEEN"
+    const val EXTRA_PING = "akashic.ping"
 
     const val EXTRA_SECTION = "akashic.section"
     const val EXTRA_DATE = "akashic.date"
@@ -139,21 +145,44 @@ object Reminders {
         notified.removeAll { k -> runCatching { LocalDate.parse(k.substringAfterLast(':')) < cutoff }.getOrDefault(true) }
         prefs.edit().putStringSet(KEY_NOTIFIED, notified).apply()
 
-        armAlarm(context, nextReminderAt(items, now, leads))
+        // « Plus tard (1 h) »: the snoozed ones whose hour has come are shown again, as they were.
+        val (due, waiting) = ReminderPing.splitDue(prefs.getStringSet(KEY_SNOOZED, emptySet())!!, now)
+        for (ping in due) post(context, ping.copy(dueAt = null))
+        prefs.edit().putStringSet(KEY_SNOOZED, waiting.map { it.encode() }.toSet()).apply()
+
+        armAlarm(context, ReminderPing.nextWake(nextReminderAt(items, now, leads), waiting))
+    }
+
+    /** « Plus tard (1 h) » on a notification: it goes away and comes back in an hour. */
+    suspend fun snooze(context: Context, ping: ReminderPing) {
+        NotificationManagerCompat.from(context).cancel(ping.id)
+        checking.withLock {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val saved = prefs.getStringSet(KEY_SNOOZED, emptySet())!!
+                .filter { ReminderPing.decode(it)?.id != ping.id }.toMutableSet()
+            saved += ping.copy(dueAt = LocalDateTime.now().plusMinutes(ReminderPing.SNOOZE_MINUTES)).encode()
+            prefs.edit().putStringSet(KEY_SNOOZED, saved).apply()
+        }
+        check(context) // re-arms the alarm for it
     }
 
     // The periodic work is put off for hours while the phone sleeps (Doze): the next reminder also
-    // gets an alarm that goes through it. Inexact on purpose (it may come a few minutes late): an
-    // exact one needs a special permission. Every check re-arms it, so it follows the notifications
-    // and the edits; nothing left to remind: no alarm.
+    // gets an alarm that goes through it. Exact (the app holds USE_EXACT_ALARM, SCHEDULE_EXACT_ALARM
+    // before Android 13) so a reminder is on time; if the phone refuses exact alarms, an inexact one
+    // (a few minutes late at worst). Every check re-arms it, so it follows the notifications and the
+    // edits; nothing left to remind: no alarm.
     private fun armAlarm(context: Context, at: LocalDateTime?) {
         val alarms = context.getSystemService(AlarmManager::class.java)
         val intent = PendingIntent.getBroadcast(
             context, 0, Intent(context, ReminderAlarmReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        if (at == null) alarms.cancel(intent)
-        else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), intent)
+        if (at == null) { alarms.cancel(intent); return }
+        val ms = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        runCatching {
+            if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, intent)
+            else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, intent)
+        }.onFailure { alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, intent) }
     }
 
     private fun canNotify(context: Context) =
@@ -189,7 +218,6 @@ object Reminders {
     }
 
     private fun notifyItem(context: Context, item: AgendaItem) {
-        if (!canNotify(context)) return
         val birthday = item.source == AgendaSource.Birthday
         val ticket = item.source == AgendaSource.Ticket
         val whenText = when (item.date) {
@@ -198,18 +226,45 @@ object Reminders {
             else -> "Le ${item.date.dayOfMonth}/${item.date.monthValue}" + if (item.timeText.isNotEmpty()) " à ${item.timeText}" else ""
         }
         val text = listOf(whenText, item.subtitle).filter { it.isNotBlank() }.joinToString(" · ")
+        post(
+            context,
+            ReminderPing(
+                id = item.notificationKey.hashCode(),
+                kind = if (birthday) ReminderPing.Kind.Birthday else if (ticket) ReminderPing.Kind.Ticket else ReminderPing.Kind.Event,
+                title = item.title,
+                text = text,
+                date = item.date,
+                // A ticket's reminder opens the tickets of the day, ready to show.
+                section = if (ticket) com.akashicrecords.Launch.TICKETS else "Calendrier",
+            ),
+        )
+    }
+
+    // A reminder notification, with « Plus tard (1 h) » and « Vu ».
+    private fun post(context: Context, ping: ReminderPing) {
+        if (!canNotify(context)) return
+        val birthday = ping.kind == ReminderPing.Kind.Birthday
+        val ticket = ping.kind == ReminderPing.Kind.Ticket
         val n = NotificationCompat.Builder(context, if (birthday) CHANNEL_BIRTHDAYS else if (ticket) CHANNEL_DEPARTURES else CHANNEL_AGENDA)
             .setSmallIcon(if (birthday) R.drawable.ic_cake else R.drawable.ic_calendar)
-            .setContentTitle(if (birthday) "🎂 ${item.title}" else if (ticket) "🎫 ${item.title}" else item.title)
-            .setContentText(text)
+            .setContentTitle(if (birthday) "🎂 ${ping.title}" else if (ticket) "🎫 ${ping.title}" else ping.title)
+            .setContentText(ping.text)
             .setPriority(if (birthday || ticket) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(if (birthday || ticket) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_EVENT)
-            // A ticket's reminder opens the tickets of the day, ready to show.
-            .setContentIntent(openCalendar(context, item.date, item.notificationKey.hashCode(), if (ticket) com.akashicrecords.Launch.TICKETS else "Calendrier"))
+            .setContentIntent(openCalendar(context, ping.date, ping.id, ping.section))
+            .addAction(0, "Plus tard (1 h)", action(context, ACTION_SNOOZE, ping))
+            .addAction(0, "Vu", action(context, ACTION_SEEN, ping))
             .setAutoCancel(true)
             .build()
-        NotificationManagerCompat.from(context).notify(item.notificationKey.hashCode(), n)
+        NotificationManagerCompat.from(context).notify(ping.id, n)
     }
+
+    private fun action(context: Context, action: String, ping: ReminderPing): PendingIntent =
+        PendingIntent.getBroadcast(
+            context, ping.id,
+            Intent(context, ReminderAlarmReceiver::class.java).setAction(action).putExtra(EXTRA_PING, ping.encode()),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 }
 
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -222,13 +277,20 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
 }
 
 // The alarm of the next reminder (Reminders.armAlarm), and the phone restarting, which drops it:
-// both run the check, which notifies what is due and arms the following one.
+// both run the check, which notifies what is due and arms the following one. Also the notification's
+// buttons: « Vu » just puts it away, « Plus tard (1 h) » brings it back in an hour.
 class ReminderAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val ping = intent.getStringExtra(Reminders.EXTRA_PING)?.let(ReminderPing::decode)
+        if (intent.action == Reminders.ACTION_SEEN) {
+            ping?.let { NotificationManagerCompat.from(context).cancel(it.id) }
+            return
+        }
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                Reminders.check(context.applicationContext)
+                if (intent.action == Reminders.ACTION_SNOOZE && ping != null) Reminders.snooze(context.applicationContext, ping)
+                else Reminders.check(context.applicationContext)
             } finally {
                 pending.finish()
             }
