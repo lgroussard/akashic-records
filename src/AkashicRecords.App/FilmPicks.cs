@@ -29,4 +29,8 @@ internal static class FilmPicks
 
     public static WatchlistItem? Pick(WatchlistItemRepository repository, WatchlistCategory category, AppConfig config) =>
         TonightPick.Pick(repository.GetByCategory(category), DateOnly.FromDateTime(DateTime.Today), Shift(config));
+
+    /// <summary>The « À voir » tab's own « Ce soir »: any kind (films, series, animes). The widget stays films-only (Pick).</summary>
+    public static WatchlistItem? PickAny(WatchlistItemRepository repository, AppConfig config) =>
+        TonightPick.Pick(repository.GetAll(), DateOnly.FromDateTime(DateTime.Today), Shift(config));
 }

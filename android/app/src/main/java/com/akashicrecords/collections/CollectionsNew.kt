@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.Artwork
 import com.akashicrecords.data.WatchlistItem
+import com.akashicrecords.data.WishItem
+import com.akashicrecords.data.WishLists
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
 import com.akashicrecords.style.*
@@ -67,22 +69,31 @@ fun CollectionsNew(
     var version by remember { mutableStateOf(0) }
     var fresh by remember { mutableStateOf<Int?>(null) }
     var watched by remember { mutableStateOf<WatchlistItem?>(null) } // « Vu ✓ » on « Ce soir »: asking its tier
+    var wishes by remember { mutableStateOf<List<WishItem>>(emptyList()) } // Livres / Jeux vidéo: their « Envies » list
+    var wishShift by remember { mutableStateOf(0) }
+    var wishDone by remember { mutableStateOf<WishItem?>(null) }
     val filters = remember { mutableStateMapOf<Int, String>() }
     var menuFor by remember { mutableStateOf<Int?>(null) } // the work whose long-press tier menu is open
     DropUntouchedOnLeave(db) { fresh }
     LaunchedEffect(version, open, category) {
         if (open != null) return@LaunchedEffect
-        if (category == WATCHLIST_TAB) return@LaunchedEffect
+        if (category < 0) return@LaunchedEffect // « À voir » and the other « Envies »: their own screens
         fresh?.let { dropIfUntouched(db, it); fresh = null }
         shift = FilmPickShift.get(appContext) // the widget's ↻ may have moved it meanwhile
+        val wishList = WishLists.forArtworkCategory(category)
+        wishShift = wishList?.let { WishPickShift.get(appContext, it) } ?: 0
         withContext(Dispatchers.IO) {
             works = db.artworkDao().getAll().filter { it.Category == category }
-            // « À voir » holds films (0) and animated films (1), the same ordinals as these two categories.
-            watch = if (category <= 1) runCatching { db.watchlistItemDao().getAll() }.getOrDefault(emptyList()).filter { it.Category == category } else emptyList()
+            // The hero of a ranked tab: « Ce soir » from « À voir » of its kind (Films, Films d'animation, Séries, Anime),
+            // « À lire » for Livres, « À jouer » for Jeux vidéo.
+            val kind = watchCategoryFor(category)
+            watch = if (kind != null) runCatching { db.watchlistItemDao().getAll() }.getOrDefault(emptyList()).filter { it.Category == kind } else emptyList()
+            wishes = if (wishList != null) runCatching { db.wishItemDao().byList(wishList) }.getOrDefault(emptyList()) else emptyList()
         }
     }
 
     WatchedFlow(db, watched, onDismiss = { watched = null }, onChanged = { version++ }, onOpenWork = { open = it })
+    WishDoneFlow(db, wishDone, onDismiss = { wishDone = null }, onChanged = { version++ }, onOpenWork = { open = it })
     open?.let { id -> ArtworkPage(db, id, autoCover = id == fresh, focusObservation = focusObservation, onBack = { open = null; focusObservation = null; version++ }); return }
 
     // « + Œuvre » / the « + » of a shelf: the title (and tier) first, in a small dialog; then the fiche.
@@ -108,20 +119,48 @@ fun CollectionsNew(
                 Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = g * 2, vertical = g),
                 horizontalArrangement = Arrangement.spacedBy(g),
             ) {
-                categories.forEach { (label, ord) -> PillChip(label, selected = ord == category, modifier = Modifier.keepInView(chipRow, ord == category), onClick = { onCategory(ord) }) }
+                categories.forEachIndexed { i, (label, ord) ->
+                    // CLASSÉS (the ranked lists) | ENVIES (À voir, À lire, À jouer, À acheter), as on the PC: a thin rule between them.
+                    if (ord < 0 && i > 0 && categories[i - 1].second >= 0) Box(Modifier.padding(vertical = g / 2).width(1.dp).height(g * 3).background(s.divider))
+                    PillChip(label, selected = ord == category, modifier = Modifier.keepInView(chipRow, ord == category), onClick = { onCategory(ord) })
+                }
             }
         }
         if (category == WATCHLIST_TAB) {
             Column(Modifier.fillMaxSize().background(s.page)) {
                 chips()
-                SectionTitle("À voir", Modifier.padding(start = s.pageInsetStart, end = s.base.gutter, top = s.base.titleTop, bottom = g * 2))
-                WatchlistScreen(db, onOpenWork = { open = it })
+                // « Ce soir » on « À voir » may pick any kind (film, animation, série, anime); the widget stays films only.
+                WatchlistScreen(db, onOpenWork = { open = it }, header = { items, onWatched ->
+                    val pick = TonightPick.pick(items, shift = shift)
+                    SectionTitle(if (pick != null) "Ce soir" else "À voir", Modifier.padding(top = s.base.titleTop, bottom = g * 2))
+                    if (pick != null) Box(Modifier.padding(bottom = g * 3)) {
+                        PickHero(pick.CoverImagePath, pick.Title, "${watchCategoryLabel(pick.Category)} · dans ta liste « À voir »", "Vu ✓", { onWatched(pick) },
+                            if (items.size > 1) ({ shift = FilmPickShift.next(appContext); com.akashicrecords.journaux.AppScope.launch { com.akashicrecords.widgets.Widgets.refreshWatchlist(appContext) } }) else null, inset = false)
+                    }
+                })
+            }
+            return@ProvideSectionStyle
+        }
+        wishListOfTab(category)?.let { list ->
+            Column(Modifier.fillMaxSize().background(s.page)) {
+                chips()
+                var listShift by remember(list) { mutableStateOf(WishPickShift.get(appContext, list)) }
+                WishesScreen(db, list, onOpenWork = { open = it }, header = { items, onDone, _ ->
+                    val pick = WishLists.pick(items, java.time.LocalDate.now(), listShift)
+                    SectionTitle(if (pick != null) WishLists.pickKicker(list) else WishLists.label(list), Modifier.padding(top = s.base.titleTop, bottom = g * 2))
+                    if (pick != null) Box(Modifier.padding(bottom = g * 3)) {
+                        PickHero(pick.CoverImagePath, pick.Title, "${WishLists.kindLabel(pick.Kind)} · ${WishLists.priorityLabel(list, pick.Priority)}", WishLists.doneLabel(list), { onDone(pick) },
+                            if (items.size > 1) ({ listShift = WishPickShift.next(appContext, list) }) else null, inset = false)
+                    }
+                })
             }
             return@ProvideSectionStyle
         }
         val filter = filters[category].orEmpty()
         val shown = filterByTitle(works, filter)
         val tonight = TonightPick.pick(watch, shift = shift)
+        val wishList = WishLists.forArtworkCategory(category)
+        val wishPick = if (wishList != null) WishLists.pick(wishes, java.time.LocalDate.now(), wishShift) else null
         LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
             item(key = "chips") { chips() }
             item(key = "title") {
@@ -129,12 +168,26 @@ fun CollectionsNew(
                     Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = s.base.gutter - g, top = s.base.titleTop, bottom = g),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SectionTitle(if (tonight != null) "Ce soir" else categories.firstOrNull { it.second == category }?.first ?: "Collections", Modifier.weight(1f))
+                    val heading = when {
+                        tonight != null -> "Ce soir"
+                        wishPick != null && wishList != null -> WishLists.pickKicker(wishList)
+                        else -> categories.firstOrNull { it.second == category }?.first ?: "Collections"
+                    }
+                    SectionTitle(heading, Modifier.weight(1f))
                     PillButton("+ Œuvre", { add() }, primary = false)
                 }
             }
+            if (wishPick != null && wishList != null) {
+                item(key = "wishpick") {
+                    PickHero(wishPick.CoverImagePath, wishPick.Title, "${WishLists.kindLabel(wishPick.Kind)} · dans ta liste « ${WishLists.label(wishList)} »", WishLists.doneLabel(wishList), { wishDone = wishPick },
+                        if (wishes.size > 1) ({ wishShift = WishPickShift.next(appContext, wishList) }) else null)
+                }
+            }
             if (tonight != null) {
-                item(key = "tonight") { Tonight(tonight, onOther = if (watch.size > 1) ({ shift = FilmPickShift.next(appContext); com.akashicrecords.journaux.AppScope.launch { com.akashicrecords.widgets.Widgets.refreshWatchlist(appContext) } }) else null, onWatched = { watched = tonight }) }
+                item(key = "tonight") {
+                    PickHero(tonight.CoverImagePath, tonight.Title, "Dans ta liste « À voir »", "Vu ✓", { watched = tonight },
+                        if (watch.size > 1) ({ shift = FilmPickShift.next(appContext); com.akashicrecords.journaux.AppScope.launch { com.akashicrecords.widgets.Widgets.refreshWatchlist(appContext) } }) else null)
+                }
                 val next = (1..3).mapNotNull { TonightPick.pick(watch, shift = shift + it) }.distinct().filter { it != tonight }
                 if (next.isNotEmpty()) {
                     item(key = "next") {
@@ -223,24 +276,28 @@ private fun Poster(path: String?, title: String, modifier: Modifier) {
     }
 }
 
-/** « Ce soir »: the pick as a large poster, its title over the darkened foot; « Vu ✓ » and « Autre chose » under it. */
+/** « Ce soir » / « À lire » / « Envie du moment »: the pick as a large poster, its title over the darkened foot ([sub]
+ *  under it); the done action and « Autre chose » under it. A tap on the poster shows it large (zoomable). */
 @Composable
-private fun Tonight(item: WatchlistItem, onOther: (() -> Unit)?, onWatched: () -> Unit) {
+internal fun PickHero(cover: String?, title: String, sub: String, primary: String, onPrimary: () -> Unit, onOther: (() -> Unit)?, inset: Boolean = true) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     val context = LocalContext.current
-    val hasCover = remember(item.CoverImagePath) { MediaFiles.resolve(context, item.CoverImagePath)?.let { com.akashicrecords.slot.DataFiles.exists(it) } == true }
-    Column(Modifier.padding(horizontal = s.pageInsetStart)) {
+    val hasCover = remember(cover) { MediaFiles.resolve(context, cover)?.let { com.akashicrecords.slot.DataFiles.exists(it) } == true }
+    var zoom by remember { mutableStateOf(false) }
+    if (zoom) PosterViewer(title, cover, emptyList(), onDismiss = { zoom = false })
+    Column(if (inset) Modifier.padding(horizontal = s.pageInsetStart) else Modifier) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(if (hasCover) 2f / 3f else 16f / 9f).clip(s.cardShape).background(s.card),
+            Modifier.fillMaxWidth().aspectRatio(if (hasCover) 2f / 3f else 16f / 9f).clip(s.cardShape).background(s.card)
+                .then(if (hasCover) Modifier.clickable { zoom = true } else Modifier),
             contentAlignment = Alignment.BottomStart,
         ) {
-            if (hasCover) LocalImage(item.CoverImagePath, Modifier.fillMaxSize(), maxSide = 1200)
+            if (hasCover) LocalImage(cover, Modifier.fillMaxSize(), maxSide = 1200)
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to CollectionsScrim)))
             Column(Modifier.padding(g * 2.25f)) {
-                Text(item.Title, style = s.displayText(s.base.titleSize * 1.2f, color = s.onPhoto), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(title, style = s.displayText(s.base.titleSize * 1.2f, color = s.onPhoto), maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "Dans ta liste « À voir »",
+                    sub,
                     style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.onPhoto.copy(alpha = 0.8f)),
                     modifier = Modifier.padding(top = g * 0.75f),
                 )
@@ -248,7 +305,7 @@ private fun Tonight(item: WatchlistItem, onOther: (() -> Unit)?, onWatched: () -
         }
         Spacer(Modifier.height(g * 2))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(g)) {
-            PillButton("Vu ✓", onWatched, Modifier.weight(1f))
+            PillButton(primary, onPrimary, Modifier.weight(1f))
             if (onOther != null) PillButton("Autre chose", onOther, Modifier.weight(1f), primary = false)
         }
     }

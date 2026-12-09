@@ -30,6 +30,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     private readonly ArtworkEvaluationRepository _evaluationRepository = new(new SqliteConnectionFactory());
     private readonly ObservationRepository _observationRepository = new(new SqliteConnectionFactory());
     private readonly WatchlistItemRepository _watchlistRepository = new(new SqliteConnectionFactory());
+    private readonly WishItemRepository _wishRepository = new(new SqliteConnectionFactory());
     private readonly ImageSearchService _imageSearchService;
     private readonly MediaStorage _mediaStorage = new();
 
@@ -123,7 +124,8 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     private void SaveActiveItem()
     {
         if (_screenshotMode) return;
-        _config.CollectionsActiveCategory = WatchlistTab.IsChecked == true ? "Watchlist" : _selectedCategory.ToString();
+        _config.CollectionsActiveCategory = WatchlistTab.IsChecked == true ? "Watchlist"
+            : _wishList is { } list ? WishTag(list) : _selectedCategory.ToString();
         _config.CollectionsActiveFilmId = _selectedFilm?.Id;
     }
 
@@ -138,14 +140,14 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
         var savedCategory = _config.CollectionsActiveCategory;
         _config.CollectionsActiveCategory = ModuleTabs.Apply(_config, "Collections", savedCategory, "Film",
-            FilmsTab, FilmAnimationTab, SeriesTab, AnimesTab, LivresTab, VideoGameTab, WatchlistTab);
+            AllTabs);
         // The fiche belonged to a category that is now hidden: don't reopen it over another one.
         if (_config.CollectionsActiveCategory != savedCategory) _config.CollectionsActiveFilmId = null;
 
-        if (_config.CollectionsActiveCategory == "Watchlist")
+        // « À voir » and the other « Envies »: the real tab path (closes any fiche, swaps the tier list for the list).
+        if (AllTabs.FirstOrDefault(t => t.Tag as string == _config.CollectionsActiveCategory && !IsRankedTab(t)) is { } listTab)
         {
-            // Real tab path: closes any fiche, swaps the tier list for the watchlist.
-            CategoryTab_OnClick(WatchlistTab, new RoutedEventArgs());
+            CategoryTab_OnClick(listTab, new RoutedEventArgs());
             return;
         }
 
@@ -154,7 +156,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         {
             _selectedCategory = category;
             ApplyCategoryHeader();
-            foreach (var tab in new[] { FilmsTab, FilmAnimationTab, SeriesTab, AnimesTab, LivresTab, VideoGameTab, WatchlistTab })
+            foreach (var tab in AllTabs)
             {
                 // WatchlistTab's tag ("Watchlist") isn't an ArtworkCategory, so match via TryParse.
                 tab.IsChecked = Enum.TryParse<ArtworkCategory>((string)tab.Tag, out var tabCategory) && tabCategory == _selectedCategory;
@@ -187,31 +189,23 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
     private void ApplySearchResult(SearchResult result)
     {
-        // An "À voir" item: its tab (the id is a watchlist id, never an artwork's).
+        // An "À voir" item: its tab (the id is a watchlist id, never an artwork's). An « Envie »: its list's tab
+        // (Category = its list's place in WishLists.All).
         if (result.Kind == SearchResultKind.WatchlistItem)
         {
-            CategoryTab_OnClick(WatchlistTab, new RoutedEventArgs());
+            ShowList(WatchlistTab);
+            return;
+        }
+        if (result.Kind == SearchResultKind.WishItem)
+        {
+            ShowList(WishTab(WishLists.All[Math.Clamp(result.Category ?? 0, 0, WishLists.All.Count - 1)]));
             return;
         }
 
         if (result.Category is int categoryInt)
         {
-            var category = (ArtworkCategory)categoryInt;
-            foreach (var tab in new[] { FilmsTab, FilmAnimationTab, SeriesTab, AnimesTab, LivresTab, VideoGameTab })
-            {
-                tab.IsChecked = Enum.Parse<ArtworkCategory>((string)tab.Tag) == category;
-            }
-            WatchlistTab.IsChecked = false;
-            ListRoot.Visibility = Visibility.Visible;
-            WatchlistRoot.Visibility = Visibility.Collapsed;
-            // Back from « À voir » (e.g. « Vu ✓ »): the category's header, filter and « Ajouter » again.
-            WatchlistHeader.Visibility = Visibility.Collapsed;
-            AddWorkButton.Visibility = Visibility.Visible;
-            TitleFilterInput.Visibility = Visibility.Visible;
-            CategoryHeaderText.Visibility = Visibility.Visible;
-            CategorySubText.Visibility = Visibility.Visible;
-            _selectedCategory = category;
-            ApplyCategoryHeader();
+            // Back from a list (e.g. « Vu ✓ »): the category's header, filter and « Ajouter » again.
+            ShowRanked((ArtworkCategory)categoryInt);
             RefreshArtworks();
         }
 
@@ -253,24 +247,14 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     {
         _screenshotMode = true;
 
-        if (category == "Watchlist")
+        if (AllTabs.FirstOrDefault(t => t.Tag as string == category && !IsRankedTab(t)) is { } listTab)
         {
-            // CategoryTab_OnClick already closes the fiche and hides the tier list.
-            CategoryTab_OnClick(WatchlistTab, new RoutedEventArgs());
+            // ShowList already closes the fiche and hides the tier list.
+            ShowList(listTab);
             return;
         }
 
-        foreach (var tab in new[] { FilmsTab, FilmAnimationTab, SeriesTab, AnimesTab, LivresTab, VideoGameTab, WatchlistTab })
-        {
-            tab.IsChecked = tab.Tag is string t && t == category;
-        }
-
-        _selectedCategory = Enum.Parse<ArtworkCategory>(category);
-        ApplyCategoryHeader();
-        ListRoot.Visibility = Visibility.Visible;
-        WatchlistRoot.Visibility = Visibility.Collapsed;
-        WatchlistHeader.Visibility = Visibility.Collapsed;
-        TabsRow.Visibility = Visibility.Visible;
+        ShowRanked(Enum.Parse<ArtworkCategory>(category));
         RefreshArtworks();
 
         // Auto-open the first work so the fiche is visible, not just the tier list.
@@ -278,47 +262,83 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         if (films.Count > 0) OpenFiche(films[0]);
     }
 
+    private ToggleButton[] AllTabs => [FilmsTab, FilmAnimationTab, SeriesTab, AnimesTab, LivresTab, VideoGameTab, WatchlistTab, ToReadTab, ToPlayTab, ToBuyTab];
+
+    /// <summary>A ranked list's tab (its tag is an ArtworkCategory); the others are the « Envies » lists.</summary>
+    private static bool IsRankedTab(ToggleButton tab) => tab.Tag is string tag && Enum.TryParse<ArtworkCategory>(tag, out _);
+
+    // The « Envies » tabs' tags ↔ the lists (WishItem.List).
+    private static string WishTag(string list) => list switch { WishLists.Read => "ToRead", WishLists.Play => "ToPlay", _ => "ToBuy" };
+
+    private static string? WishListOf(string tag) => tag switch { "ToRead" => WishLists.Read, "ToPlay" => WishLists.Play, "ToBuy" => WishLists.Buy, _ => null };
+
+    private ToggleButton WishTab(string list) => list switch { WishLists.Read => ToReadTab, WishLists.Play => ToPlayTab, _ => ToBuyTab };
+
     private void CategoryTab_OnClick(object sender, RoutedEventArgs e)
     {
         if (sender is not ToggleButton clicked || clicked.Tag is not string tag) return;
 
-        foreach (var tab in new[] { FilmsTab, FilmAnimationTab, SeriesTab, AnimesTab, LivresTab, VideoGameTab, WatchlistTab })
+        if (!IsRankedTab(clicked))
         {
-            tab.IsChecked = tab == clicked;
-        }
-
-        if (tag == "Watchlist")
-        {
-            // NB: call CloseFiche() first — it forces ListRoot back to Visible,
-            // so the Collapsed below must come after it.
-            CloseFiche();
-            ListRoot.Visibility = Visibility.Collapsed;
-            WatchlistRoot.Visibility = Visibility.Visible;
-            WatchlistHeader.Visibility = Visibility.Visible;
-            // TabsRow STAYS visible: hiding it (the old behaviour) made the Films/Séries/Anime tray
-            // vanish the moment the user clicked "À voir", with no way back except guesswork.
-            AddWorkButton.Visibility = Visibility.Collapsed; // the watchlist has its own "Ajouter"
-            TitleFilterInput.Visibility = Visibility.Collapsed;
-            CategoryHeaderText.Visibility = Visibility.Collapsed;
-            CategorySubText.Visibility = Visibility.Collapsed;
-            RefreshWatchlist();
-            SaveActiveItem();
+            ShowList(clicked);
             return;
         }
 
+        CloseFiche();
+        ShowRanked(Enum.Parse<ArtworkCategory>(tag));
+        SaveActiveItem();
+        RefreshArtworks();
+    }
+
+    /// <summary>A ranked list (tier shelves): its tab checked, its header, filter and « Ajouter une œuvre ».</summary>
+    private void ShowRanked(ArtworkCategory category)
+    {
+        foreach (var tab in AllTabs) tab.IsChecked = tab.Tag as string == category.ToString();
+        _wishList = null;
         ListRoot.Visibility = Visibility.Visible;
         WatchlistRoot.Visibility = Visibility.Collapsed;
+        WishRoot.Visibility = Visibility.Collapsed;
         WatchlistHeader.Visibility = Visibility.Collapsed;
         TabsRow.Visibility = Visibility.Visible;
         AddWorkButton.Visibility = Visibility.Visible;
         TitleFilterInput.Visibility = Visibility.Visible;
         CategoryHeaderText.Visibility = Visibility.Visible;
         CategorySubText.Visibility = Visibility.Visible;
-        CloseFiche();
-        _selectedCategory = Enum.Parse<ArtworkCategory>(tag);
+        _selectedCategory = category;
         ApplyCategoryHeader();
+    }
+
+    /// <summary>« À voir » or one of the other « Envies » lists in place of the tier shelves.</summary>
+    private void ShowList(ToggleButton listTab)
+    {
+        foreach (var tab in AllTabs) tab.IsChecked = tab == listTab;
+        // NB: CloseFiche() first — it forces ListRoot back to Visible, so the Collapsed below must come after it.
+        CloseFiche();
+        _wishList = WishListOf((string)listTab.Tag);
+        ListRoot.Visibility = Visibility.Collapsed;
+        WatchlistRoot.Visibility = _wishList is null ? Visibility.Visible : Visibility.Collapsed;
+        WishRoot.Visibility = _wishList is null ? Visibility.Collapsed : Visibility.Visible;
+        WatchlistHeader.Visibility = Visibility.Visible;
+        // TabsRow STAYS visible: hiding it (the old behaviour) made the tabs vanish the moment the user clicked
+        // "À voir", with no way back except guesswork.
+        AddWorkButton.Visibility = Visibility.Collapsed; // each list has its own "Ajouter"
+        TitleFilterInput.Visibility = Visibility.Collapsed;
+        CategoryHeaderText.Visibility = Visibility.Collapsed;
+        CategorySubText.Visibility = Visibility.Collapsed;
+        if (_wishList is { } list)
+        {
+            WatchlistHeaderTitle.Text = WishLists.Label(list).ToUpperInvariant();
+            WatchlistHeaderSub.Text = WishSubtitle(list);
+            PrepareWishPickers(list);
+            RefreshWishes();
+        }
+        else
+        {
+            WatchlistHeaderTitle.Text = "À VOIR";
+            WatchlistHeaderSub.Text = "Films, séries et animes à découvrir — ajoute-les ici pour les retrouver plus tard.";
+            RefreshWatchlist();
+        }
         SaveActiveItem();
-        RefreshArtworks();
     }
 
     private void TierScroll_OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -836,14 +856,14 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     {
         var title = WatchlistTitleInput.Text.Trim();
         if (title.Length == 0) return;
-        // Already in « À voir », or already seen (in Films / Films d'animation): asked first.
+        // Already in « À voir », or already seen (in the ranked list « Vu ✓ » would file it in): asked first.
         if (!ConfirmDuplicate.Allows(_watchlistRepository.GetAll().Select(w => w.Title), title,
                 $"« {title} » est déjà dans la liste À voir. L'ajouter quand même ?")) return;
         if (!ConfirmDuplicate.Allows(
-                _artworkRepository.GetByCategory(ArtworkCategory.Film).Concat(_artworkRepository.GetByCategory(ArtworkCategory.FilmAnimation)).Select(a => a.Title),
+                _artworkRepository.GetByCategory(WatchlistItem.SeenCategory((WatchlistCategory)Math.Max(0, WatchlistCategoryPicker.SelectedIndex))).Select(a => a.Title),
                 title, $"« {title} » est déjà dans tes Collections (vu). L'ajouter quand même à la liste À voir ?")) return;
 
-        var category = WatchlistCategoryPicker.SelectedIndex == 1 ? WatchlistCategory.FilmAnimation : WatchlistCategory.Film;
+        var category = (WatchlistCategory)Math.Max(0, WatchlistCategoryPicker.SelectedIndex); // Film, Film d'animation, Série, Anime
         var priority = WatchlistPriorityPicker.SelectedIndex switch
         {
             0 => WatchPriority.ShouldWatchSomeday,
@@ -864,12 +884,18 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         await TryFetchWatchlistCoverAsync(item);
     }
 
+    private static ImageSearchKind WatchSearchKind(WatchlistCategory category) => category switch
+    {
+        WatchlistCategory.FilmAnimation => ImageSearchKind.AnimatedFilm,
+        WatchlistCategory.Series => ImageSearchKind.TvSeries,
+        WatchlistCategory.Anime => ImageSearchKind.Anime,
+        _ => ImageSearchKind.Film,
+    };
+
     // Auto-fetches a cover for a watchlist item from the web (best effort, offline-safe).
     private async Task TryFetchWatchlistCoverAsync(WatchlistItem item)
     {
-        var kind = item.Category == WatchlistCategory.FilmAnimation
-            ? ImageSearchKind.AnimatedFilm
-            : ImageSearchKind.Film;
+        var kind = WatchSearchKind(item.Category);
         var result = await _imageSearchService.TryFindImageAsync(item.Title, kind);
         if (result is null) return;
 
@@ -899,7 +925,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             {
                 var id = _watchlistRepository.MoveToCollections(item, tier);
                 WatchlistChanged();
-                var category = item.Category == WatchlistCategory.FilmAnimation ? ArtworkCategory.FilmAnimation : ArtworkCategory.Film;
+                var category = WatchlistItem.SeenCategory(item.Category);
                 ApplySearchResult(new SearchResult(SearchResultKind.Artwork, "Collections", item.Title, string.Empty, id, null, (int)category));
             };
             menu.Items.Add(entry);
@@ -945,6 +971,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     {
         if (_notifyingFilmPicks || !IsLoaded) return;
         if (WatchlistRoot.Visibility == Visibility.Visible) RefreshWatchlist();
+        else if (WishRoot.Visibility == Visibility.Visible) RefreshWishes();
         else RefreshArtworks();
     }
 
@@ -956,7 +983,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         button.Content = "Recherche…";
         try
         {
-            var kind = item.Category == WatchlistCategory.FilmAnimation ? ImageSearchKind.AnimatedFilm : ImageSearchKind.Film;
+            var kind = WatchSearchKind(item.Category);
             var result = await _imageSearchService.TryFindImageAsync(item.Title, kind);
             if (result is null)
             {
@@ -1016,14 +1043,10 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         row.Children.Add(cover);
 
         // Info in the middle.
-        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        info.Children.Add(new Emoji.Wpf.TextBlock { Text = item.Title, Foreground = (Brush)StyleRoot.FindResource("TextBrush"), FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        info.Children.Add(new Emoji.Wpf.TextBlock
-        {
-            Text = item.Category == WatchlistCategory.Film ? "Film" : "Film d'animation",
-            Foreground = (Brush)StyleRoot.FindResource("TextMutedBrush"),
-            FontSize = 10
-        }.SmallText());
+        // Its title, then its kind as a small coloured label (Film, Film d'animation, Série, Anime).
+        var info = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        info.Children.Add(new Emoji.Wpf.TextBlock { Text = item.Title, Foreground = (Brush)StyleRoot.FindResource("TextBrush"), FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+        info.Children.Add(KindPills.Pill(WatchlistItem.Label(item.Category), "Watch" + item.Category));
         Grid.SetColumn(info, 1);
         row.Children.Add(info);
 

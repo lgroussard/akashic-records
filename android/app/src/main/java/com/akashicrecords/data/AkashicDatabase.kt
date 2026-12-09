@@ -64,8 +64,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LookTweak::class,
         LearnWord::class,
         LearnCard::class,
+        WishItem::class,
+        Inspiration::class,
     ],
-    version = 22,
+    version = 23,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -117,6 +119,8 @@ abstract class AkashicDatabase : RoomDatabase() {
     abstract fun ladderDao(): LadderDao
     abstract fun learnWordDao(): LearnWordDao
     abstract fun learnCardDao(): LearnCardDao
+    abstract fun wishItemDao(): WishItemDao
+    abstract fun inspirationDao(): InspirationDao
 
     companion object {
         @Volatile
@@ -143,7 +147,7 @@ abstract class AkashicDatabase : RoomDatabase() {
             val pass = "x'${key.dbKeyHex}'".toByteArray(Charsets.US_ASCII)
             return Room.databaseBuilder(context.applicationContext, AkashicDatabase::class.java, file.absolutePath)
                 .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(pass))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
@@ -174,7 +178,7 @@ abstract class AkashicDatabase : RoomDatabase() {
                 context.applicationContext,
                 AkashicDatabase::class.java,
                 "akashic.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23).build().also { instance = it }
 
         // v2: phone-only poem formatting next to the PC columns (the desktop schema has the same
         // columns, so imports and the future sync carry both layouts).
@@ -423,6 +427,21 @@ abstract class AkashicDatabase : RoomDatabase() {
                         "`Lapses` INTEGER NOT NULL, `LastSeen` TEXT, `UpdatedAt` TEXT NOT NULL)",
                 )
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_LearnCard_Game_ItemKey` ON `LearnCard` (`Game`, `ItemKey`)")
+            }
+        }
+
+        /** v23: Collections' « Envies » (À lire, À jouer, À acheter) and Art › Inspirations; same columns as the desktop. */
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `WishItem` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `List` TEXT NOT NULL, `Title` TEXT NOT NULL, " +
+                        "`Kind` TEXT NOT NULL, `Priority` INTEGER NOT NULL, `CoverImagePath` TEXT, `Note` TEXT NOT NULL, `CreatedAt` TEXT NOT NULL, " +
+                        "`UpdatedAt` TEXT NOT NULL, `DeletedAt` TEXT)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `Inspiration` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `Kind` TEXT NOT NULL, `Title` TEXT NOT NULL, " +
+                        "`Body` TEXT NOT NULL, `Author` TEXT, `Tags` TEXT NOT NULL, `CreatedAt` TEXT NOT NULL, `UpdatedAt` TEXT NOT NULL, `DeletedAt` TEXT)",
+                )
             }
         }
     }

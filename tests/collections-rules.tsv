@@ -11,3 +11,39 @@ filmshift		5	2026-12-09	0
 shown	1	1	Film|Animation
 shown	0	1	Animation
 shown	1	0	Film
+# watchmove: « À voir » kind (0 Film, 1 Film d'animation, 2 Série, 3 Anime) -> the ranked list « Vu ✓ » files it in
+watchmove	0	Film
+watchmove	1	FilmAnimation
+watchmove	2	TvSeries
+watchmove	3	Anime
+# wishkinds: list -> its kinds (codes)
+wishkinds	Lire	Livre|Manga|BD
+wishkinds	Jouer	JeuVideo|JeuSociete
+wishkinds	Acheter	Livre|Manga|BD|Artbook|Jeu|Objet|Autre
+# wishdone: list, kind -> the ranked list « Lu ✓ » / « Joué ✓ » files it in (- = none: « Acheté ✓ » files nothing)
+wishdone	Lire	Livre	Livre
+wishdone	Lire	Manga	Anime
+wishdone	Lire	BD	Livre
+wishdone	Jouer	JeuVideo	VideoGame
+wishdone	Jouer	JeuSociete	VideoGame
+wishdone	Acheter	Manga	-
+wishdone	Acheter	Objet	-
+# wishtoread: list, kind -> « Acheté ✓ » offers to put it in « À lire »
+wishtoread	Acheter	Livre	yes
+wishtoread	Acheter	Manga	yes
+wishtoread	Acheter	BD	yes
+wishtoread	Acheter	Artbook	no
+wishtoread	Acheter	Objet	no
+wishtoread	Lire	Livre	no
+# wishpick: items (CreatedAt~Title~Priority, separated by |), day, shift -> the title picked (TonightPick's rule)
+wishpick	2026-12-01T10:00:00~Tower Dungeon~3|2026-12-02T11:00:00~Ushijima~2|2026-12-03T09:00:00~Starting Point~1	2026-12-09	0	Ushijima
+wishpick	2026-12-01T10:00:00~Tower Dungeon~3|2026-12-02T11:00:00~Ushijima~2|2026-12-03T09:00:00~Starting Point~1	2026-12-09	1	Starting Point
+wishpick	2026-12-01T10:00:00~Tower Dungeon~3|2026-12-02T11:00:00~Ushijima~2|2026-12-03T09:00:00~Starting Point~1	2026-12-10	0	Starting Point
+wishpick	2026-12-01T10:00:00~Tower Dungeon~3|2026-12-02T11:00:00~Ushijima~2|2026-12-03T09:00:00~Starting Point~1	2026-12-10	2	Ushijima
+wishpick		2026-12-09	0	
+# inspmatch: query, title, body, author, tags -> every word found (accents and case ignored)
+inspmatch	saint exupery		Ce n'est pas le danger que j'aime	Antoine de Saint-Exupéry		yes
+inspmatch	ROLE	Le JDR du MussoFreePost	L'article, le pitch		jeu de rôle	yes
+inspmatch	piano squelette	La mort en tant que transition	Un personnage entre squelette et vie qui joue du piano			yes
+inspmatch	piano violon	La mort	Un piano			no
+inspmatch		Rien	Rien			yes

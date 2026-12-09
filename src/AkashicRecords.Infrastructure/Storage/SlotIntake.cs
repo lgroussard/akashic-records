@@ -37,7 +37,7 @@ public sealed class SlotIntake
     /// <summary>The columns of the default layout holding a file path (same list as the sync catalogue's).</summary>
     private static readonly (string Table, string Column)[] FileColumns =
     [
-        ("Recipe", "CoverImagePath"), ("Artwork", "CoverImagePath"), ("WatchlistItem", "CoverImagePath"),
+        ("Recipe", "CoverImagePath"), ("Artwork", "CoverImagePath"), ("WatchlistItem", "CoverImagePath"), ("WishItem", "CoverImagePath"),
         ("Poem", "ImagePath"), ("JournalPhoto", "ImagePath"), ("Photo", "ImagePath"), ("CanvasElement", "ImagePath"),
         ("RefImage", "ImagePath"), ("Book", "FilePath"), ("Book", "CoverPath"), ("Ticket", "FilePath"),
         ("MusicTrack", "FilePath"), ("MusicTrack", "CoverImagePath"),

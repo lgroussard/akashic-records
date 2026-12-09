@@ -25,7 +25,7 @@ object AkashicCatalog {
     val fileColumns: List<Pair<String, String>> = listOf(
         "Recipe" to "CoverImagePath", "Artwork" to "CoverImagePath", "WatchlistItem" to "CoverImagePath",
         "Poem" to "ImagePath", "JournalPhoto" to "ImagePath", "Photo" to "ImagePath", "CanvasElement" to "ImagePath",
-        "RefImage" to "ImagePath", "Book" to "FilePath", "Book" to "CoverPath", "Ticket" to "FilePath",
+        "RefImage" to "ImagePath", "Book" to "FilePath", "Book" to "CoverPath", "Ticket" to "FilePath", "WishItem" to "CoverImagePath",
         // Same as the PC and the hub. A track's audio (music/...) is never sent from this list: publish() skips music
         // paths and sends only the phone's own music folder, under its own rules; its cover goes like any picture.
         "MusicTrack" to "FilePath", "MusicTrack" to "CoverImagePath",
@@ -49,6 +49,9 @@ object AkashicCatalog {
         t("EvaluationAxis", listOf("Name")),
         t("ArtworkEvaluation", listOf("ArtworkId", "AxisId"), refs = mapOf("ArtworkId" to "Artwork", "AxisId" to "EvaluationAxis"), required = listOf("ArtworkId", "AxisId")),
         t("WatchlistItem", listOf("AddedAt")),
+        // « Envies » À lire / À jouer / À acheter (one table, List names the list) and Art › Inspirations (data/Wishes.kt).
+        t("WishItem", created),
+        t("Inspiration", created),
 
         // ---- Archives
         t("PhotoAlbum", created),
@@ -161,7 +164,7 @@ object AkashicCatalog {
         "Style" to "Style", "LadderGame" to "Partie", "LadderStage" to "Étape", "LadderTool" to "Outil", "LadderShot" to "Image de partie",
         "LadderPreset" to "Partie enregistrée",
         "SyncNotice" to "Avis de synchro",
-        "LearnWord" to "Mot", "LearnCard" to "Carte de révision",
+        "LearnWord" to "Mot", "LearnCard" to "Carte de révision", "WishItem" to "Envie", "Inspiration" to "Inspiration",
     )
 
     /** The French name of [entityType]'s items (the type itself if unknown). */

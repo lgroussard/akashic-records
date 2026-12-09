@@ -62,6 +62,9 @@ object AkashicBin {
         // The learning games' words (data/Learn.kt, created with the column in v22).
         Kind("LearnWord", "Mot", "Word", "substr(Definition, 1, 120)"),
         Kind("ArtisticProject", "Projet artistique", "Title", "(SELECT COUNT(*) FROM CanvasElement e WHERE e.ProjectId = ArtisticProject.Id) || ' élément(s) sur la toile'"),
+        // Since v23 (created with the column): Collections' « Envies » and Art › Inspirations (data/Wishes.kt).
+        Kind("WishItem", "Envie", "Title", "CASE List WHEN 'Lire' THEN 'À lire' WHEN 'Jouer' THEN 'À jouer' ELSE 'À acheter' END"),
+        Kind("Inspiration", "Inspiration", "CASE WHEN trim(Title) <> '' THEN Title ELSE substr(Body, 1, 80) END", "substr(Body, 1, 120)"),
     )
 
     /** The tables carrying `DeletedAt` (the desktop's SchemaInitializer adds the same). */
@@ -361,6 +364,7 @@ object AkashicBin {
                     run("DELETE FROM BookHighlight WHERE BookId = ?")
                 }
                 "Ticket" -> filesOf("SELECT FilePath FROM Ticket WHERE Id = ?")
+                "WishItem" -> filesOf("SELECT CoverImagePath FROM WishItem WHERE Id = ?")
                 // Its review state in the « mots » game (keyed by the word's CreatedAt, the same on every device).
                 "LearnWord" -> run("DELETE FROM LearnCard WHERE Game = 'mots' AND ItemKey = (SELECT CreatedAt FROM LearnWord WHERE Id = ?)")
                 // Its canvas (boxes, with their image files, and arrows) and its Fil links; the observations stay.

@@ -62,6 +62,9 @@ public sealed class AkashicBin
         // The learning games' words (LearnRepository, created with the column).
         new("LearnWord", "Mot", "Word", "substr(Definition, 1, 120)"),
         new("ArtisticProject", "Projet artistique", "Title", "(SELECT COUNT(*) FROM CanvasElement e WHERE e.ProjectId = ArtisticProject.Id) || ' élément(s) sur la toile'"),
+        // Since Room v23: Collections' « Envies » lists (À lire, À jouer, À acheter) and Art › Inspirations.
+        new("WishItem", "Envie", "Title", "CASE List WHEN 'Lire' THEN 'À lire' WHEN 'Jouer' THEN 'À jouer' ELSE 'À acheter' END"),
+        new("Inspiration", "Inspiration", "CASE WHEN trim(Title) <> '' THEN Title ELSE substr(Body, 1, 80) END", "substr(Body, 1, 120)"),
     ];
 
     public static IEnumerable<string> Tables => Kinds.Select(k => k.Table);
@@ -318,6 +321,9 @@ public sealed class AkashicBin
                     break;
                 case "WatchlistItem":
                     FilesOf("SELECT CoverImagePath FROM WatchlistItem WHERE Id = $id");
+                    break;
+                case "WishItem":
+                    FilesOf("SELECT CoverImagePath FROM WishItem WHERE Id = $id");
                     break;
                 case "Photo":
                     FilesOf("SELECT ImagePath FROM Photo WHERE Id = $id");

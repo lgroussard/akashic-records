@@ -103,7 +103,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     private static readonly SolidColorBrush PendingConnectBrush = Brushes.Gold;
 
     /// <summary>The tabs of the "Art" section; the others make up "Quotidien".</summary>
-    public static readonly string[] ArtTabs = { "Poetry", "Artistic", "References" };
+    public static readonly string[] ArtTabs = { "Poetry", "Artistic", "References", "Inspirations" };
     public static bool IsArtTab(string? tab) => tab is not null && ArtTabs.Contains(tab);
 
     private readonly bool _art;
@@ -117,8 +117,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         _config = config;
         _styler = new Themes.SectionStyler(StyleRoot, null, config);
         _art = art;
-        var mine = art ? new[] { PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab } : new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab };
-        var others = art ? new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab } : new[] { PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab };
+        var mine = art ? new[] { PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab, InspirationsJournalTab } : new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab };
+        var others = art ? new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab } : new[] { PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab, InspirationsJournalTab };
         // This section's last tab; before the split there was only JournauxActiveTab.
         var saved = art ? config.ArtActiveTab : config.QuotidienActiveTab;
         if (saved is null && IsArtTab(config.JournauxActiveTab) == art) saved = config.JournauxActiveTab;
@@ -137,6 +137,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                 "Poetry" => PoetryJournalTab,
                 "Artistic" => ArtisticJournalTab,
                 "References" => ReferencesJournalTab,
+                "Inspirations" => InspirationsJournalTab,
                 _ => null
             };
             if (tab is not null) SwitchJournalTab(tab, _activeTab);
@@ -230,6 +231,11 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
                 ReferencesPane.OpenImage(result.PrimaryId);
                 break;
 
+            case SearchResultKind.Inspiration:
+                SwitchJournalTab(InspirationsJournalTab, "Inspirations");
+                InspirationsPane.OpenCard(result.PrimaryId);
+                break;
+
             case SearchResultKind.QuickNote:
                 SwitchJournalTab(NotesJournalTab, "Notes");
                 NotesPane.OpenNote(result.PrimaryId);
@@ -247,6 +253,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             "Poetry" => PoetryJournalTab,
             "Artistic" => ArtisticJournalTab,
             "References" => ReferencesJournalTab,
+            "Inspirations" => InspirationsJournalTab,
             "Fil" => ArtisticJournalTab, // the artistic tab, on a project's Fil instead of its canvas
             _ => PersonalJournalTab
         };
@@ -328,7 +335,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     // Mirrors JournalTypeTab_OnClick without needing the original event args, for deep-linking.
     private void SwitchJournalTab(ToggleButton tab, string type)
     {
-        foreach (var t in new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab, PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab })
+        foreach (var t in new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab, PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab, InspirationsJournalTab })
         {
             t.IsChecked = t == tab;
         }
@@ -339,6 +346,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         PoetryRoot.Visibility = type == "Poetry" ? Visibility.Visible : Visibility.Collapsed;
         ArtisticJournalRoot.Visibility = type == "Artistic" ? Visibility.Visible : Visibility.Collapsed;
         ReferencesRoot.Visibility = type == "References" ? Visibility.Visible : Visibility.Collapsed;
+        InspirationsRoot.Visibility = type == "Inspirations" ? Visibility.Visible : Visibility.Collapsed;
 
         _activeTab = type;
         _config.JournauxActiveTab = type;
@@ -385,6 +393,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             "Poetry" => Themes.RedesignTheme.Section.Poesie,
             "Artistic" => Themes.RedesignTheme.Section.ArchiveArt,
             "References" => Themes.RedesignTheme.Section.References,
+            "Inspirations" => Themes.RedesignTheme.Section.ArchiveArt,
             _ => null,
         };
         _styler.Apply();
@@ -394,6 +403,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         CalendarFillerRow.Height = isNew ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
         RecolorCalendarDayTitles();
         NotesPane.ApplyStyle(isNew);
+        InspirationsPane.DialogTheme = _styler.Applied;
+        InspirationsPane.ApplyStyle(isNew && _activeTab == "Inspirations");
         ArrangePoetry(isNew);
         SyncArtBoardLook(isNew);
         UpdateRecipeMode();
@@ -553,7 +564,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
     {
         if (sender is not ToggleButton clicked || clicked.Tag is not string type) return;
 
-        foreach (var tab in new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab, PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab })
+        foreach (var tab in new[] { PersonalJournalTab, RecipesJournalTab, NotesJournalTab, PoetryJournalTab, ArtisticJournalTab, ReferencesJournalTab, InspirationsJournalTab })
         {
             tab.IsChecked = tab == clicked;
         }
@@ -563,6 +574,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         if (type == "Recipes") RefreshRecipesList();
         if (type == "Poetry") RefreshPoetry();
         if (type == "References") ReferencesPane.Refresh();
+        if (type == "Inspirations") InspirationsPane.Refresh();
         if (type == "Notes") NotesPane.Refresh();
 
         // Re-point at what the new tab shows, so the item of the tab just left can't drag the user back there.

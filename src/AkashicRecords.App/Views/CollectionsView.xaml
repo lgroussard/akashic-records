@@ -55,9 +55,9 @@
 
         <!-- Watchlist header (shown only when the "À voir" tab is active) -->
         <StackPanel x:Name="WatchlistHeader" Visibility="Collapsed" Margin="0,0,0,4">
-            <TextBlock Text="À VOIR" FontSize="20" FontWeight="Bold"
+            <TextBlock x:Name="WatchlistHeaderTitle" Text="À VOIR" FontSize="20" FontWeight="Bold"
                        Foreground="{DynamicResource TextBrush}"/>
-            <TextBlock Text="Films et séries à découvrir — ajoute-les ici pour les retrouver plus tard."
+            <TextBlock x:Name="WatchlistHeaderSub" Text="Films, séries et animes à découvrir — ajoute-les ici pour les retrouver plus tard."
                        Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource Ui.Fs11_5}" Margin="0,3,0,0"/>
         </StackPanel>
         </Grid>
@@ -76,6 +76,9 @@
 
             <Border Grid.Column="0" Style="{DynamicResource CollTabStripStyle}">
                 <StackPanel Orientation="Horizontal">
+                    <!-- CLASSÉS (what was seen, read, played: ranked by tier) | ENVIES (what is wanted next). -->
+                    <TextBlock Text="CLASSÉS" FontSize="10.5" VerticalAlignment="Center" Margin="6,0,10,0"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
                     <ToggleButton x:Name="FilmsTab" Content="Films" Tag="Film" IsChecked="True"
                                   Style="{DynamicResource NavButtonStyle}" Click="CategoryTab_OnClick"/>
                     <ToggleButton x:Name="FilmAnimationTab" Content="Films d'animation" Tag="FilmAnimation"
@@ -88,7 +91,16 @@
                                   Style="{DynamicResource NavButtonStyle}" Click="CategoryTab_OnClick"/>
                     <ToggleButton x:Name="VideoGameTab" Content="Jeux vidéo" Tag="VideoGame"
                                   Style="{DynamicResource NavButtonStyle}" Click="CategoryTab_OnClick"/>
+                    <Border Width="1" Margin="4,6,14,6" Background="{DynamicResource BorderStrongBrush}"/>
+                    <TextBlock Text="ENVIES" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,10,0"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
                     <ToggleButton x:Name="WatchlistTab" Content="À voir" Tag="Watchlist"
+                                  Style="{DynamicResource NavButtonStyle}" Click="CategoryTab_OnClick"/>
+                    <ToggleButton x:Name="ToReadTab" Content="À lire" Tag="ToRead"
+                                  Style="{DynamicResource NavButtonStyle}" Click="CategoryTab_OnClick"/>
+                    <ToggleButton x:Name="ToPlayTab" Content="À jouer" Tag="ToPlay"
+                                  Style="{DynamicResource NavButtonStyle}" Click="CategoryTab_OnClick"/>
+                    <ToggleButton x:Name="ToBuyTab" Content="À acheter" Tag="ToBuy"
                                   Style="{DynamicResource NavButtonStyle}" Click="CategoryTab_OnClick"/>
                 </StackPanel>
             </Border>
@@ -303,6 +315,8 @@
                           Style="{DynamicResource DarkComboBoxStyle}">
                     <ComboBoxItem Content="Film"/>
                     <ComboBoxItem Content="Film d'animation"/>
+                    <ComboBoxItem Content="Série"/>
+                    <ComboBoxItem Content="Anime"/>
                 </ComboBox>
                 <ComboBox x:Name="WatchlistPriorityPicker" Width="160" SelectedIndex="1" Margin="0,0,8,0"
                           Style="{DynamicResource DarkComboBoxStyle}">
@@ -315,6 +329,27 @@
 
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="WatchlistPanel"/>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- « Envies » À lire / À jouer / À acheter (WishItem): the same shape as « À voir », one list shown at a time
+             (CollectionsView.Wishes.cs fills the pickers for the open list). -->
+        <Grid x:Name="WishRoot" Grid.Row="2" Visibility="Collapsed" Style="{DynamicResource CollWatchlistRootStyle}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,14">
+                <TextBox x:Name="WishTitleInput" views:TextHint.Text="Titre à ajouter" Width="220" Margin="0,0,8,0" Style="{DynamicResource DarkTextBoxStyle}"
+                         KeyDown="WishTitleInput_OnKeyDown"/>
+                <ComboBox x:Name="WishKindPicker" Width="150" Margin="0,0,8,0" Style="{DynamicResource DarkComboBoxStyle}"/>
+                <ComboBox x:Name="WishPriorityPicker" Width="170" Margin="0,0,8,0" Style="{DynamicResource DarkComboBoxStyle}"/>
+                <Button Content="Ajouter" Click="AddWishButton_OnClick" Style="{DynamicResource PrimaryButtonStyle}"/>
+            </StackPanel>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="WishPanel"/>
             </ScrollViewer>
         </Grid>
 

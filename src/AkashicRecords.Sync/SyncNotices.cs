@@ -402,7 +402,8 @@ public static class SyncNotices
     /// <summary>French items whose name is feminine (« Recette … supprimée »); the others agree in the masculine.</summary>
     public static bool IsFeminine(string entityType) => entityType is "Recipe" or "Photo" or "Artwork" or "Observation" or "QuickNote"
         or "ProjectTask" or "TransitionStep" or "Mood" or "Playlist" or "ArtworkEvaluation" or "RefImage" or "RefBoard" or "Reference"
-        or "BudgetTransaction" or "BudgetCategory" or "BudgetPlanLine" or "BudgetRule" or "Transition" or "JournalPhoto" or "TrackMood";
+        or "BudgetTransaction" or "BudgetCategory" or "BudgetPlanLine" or "BudgetRule" or "Transition" or "JournalPhoto" or "TrackMood"
+        or "WishItem" or "Inspiration";
 
     /// <summary>A field's name for the reader (« texte », « étapes »…), the column itself when not known.</summary>
     public static string FieldName(string field) => field switch

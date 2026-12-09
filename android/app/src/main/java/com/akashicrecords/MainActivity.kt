@@ -467,6 +467,11 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             }
             "ArtisticProject" -> Launch("Art", "Artistic", null, id)
             "RefImage" -> Launch("Art", "References", null, null)
+            "Inspiration" -> Launch("Art", "Inspirations", null, id)
+            "WishItem" -> {
+                config.saveCollectionsCategory(com.akashicrecords.collections.wishTabOf(com.akashicrecords.data.WishLists.ALL.getOrElse(category ?: 0) { "Lire" }).toString())
+                Launch("Collections", null, null, null)
+            }
             "Artwork", "Observation" -> {
                 category?.let { config.saveCollectionsCategory(it.toString()) }
                 // The work's fiche, landed on the observation the hit was found in (taken by the list when it appears).
@@ -848,13 +853,13 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
     val disabled = remember { config.disabledModules() }
     // The categories by ordinal, then « À voir » (the watchlist, -1) as on the PC's last tab.
     val watch = com.akashicrecords.collections.WATCHLIST_TAB
-    fun keyOf(ord: Int) = if (ord == watch) "Watchlist" else Modules.COLLECTION_KEYS.getOrNull(ord)
-    fun ordOf(key: String) = if (key == "Watchlist") watch else Modules.COLLECTION_KEYS.indexOf(key).coerceAtLeast(0)
+    fun keyOf(ord: Int) = if (ord == watch) "Watchlist" else com.akashicrecords.collections.wishTabKey(ord) ?: Modules.COLLECTION_KEYS.getOrNull(ord)
+    fun ordOf(key: String) = if (key == "Watchlist") watch else com.akashicrecords.collections.wishTabOfKey(key) ?: Modules.COLLECTION_KEYS.indexOf(key).coerceAtLeast(0)
     var cat by remember {
         val saved = restored?.toIntOrNull()?.let(::keyOf)
         mutableStateOf(ordOf(Modules.pickTab(disabled, "Collections", saved, "Film")))
     }
-    val shown = (COLLECTION_CATEGORIES + ("À voir" to watch)).filter { (_, ord) -> Modules.isEnabled(disabled, "Collections", keyOf(ord)!!) }
+    val shown = (COLLECTION_CATEGORIES + ("À voir" to watch) + com.akashicrecords.collections.wishTabChips()).filter { (_, ord) -> Modules.isEnabled(disabled, "Collections", keyOf(ord)!!) }
     // « Style de l'app »: Nouveau = collections/CollectionsNew.kt (its own chips), Classique = the chips and grid below.
     if (com.akashicrecords.style.isNewLook()) {
         com.akashicrecords.collections.CollectionsNew(
@@ -882,6 +887,7 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
     }
     // Covers grouped by tier, a fiche per work, + to add one (collections/CollectionsScreen.kt); « À voir »: its list.
     if (cat == watch) com.akashicrecords.collections.WatchlistScreen(db)
+    else if (com.akashicrecords.collections.wishListOfTab(cat) != null) com.akashicrecords.collections.WishesScreen(db, com.akashicrecords.collections.wishListOfTab(cat)!!)
     else com.akashicrecords.collections.CollectionGrid(db, cat, COLLECTION_CATEGORIES.firstOrNull { it.second == cat }?.first ?: "Collections")
 }
 

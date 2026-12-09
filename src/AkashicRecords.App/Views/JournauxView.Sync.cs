@@ -53,6 +53,7 @@ public partial class JournauxView
                 if (_activeTab == "Poetry") RefreshPoetry();
                 else if (_activeTab == "Artistic") ReloadArtAfterSync();
                 else if (_activeTab == "References") ReferencesPane.Refresh();
+                else if (_activeTab == "Inspirations") InspirationsPane.Refresh();
             }
         }
         finally
