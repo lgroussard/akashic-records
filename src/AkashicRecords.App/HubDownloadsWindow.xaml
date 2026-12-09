@@ -93,7 +93,7 @@
             <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_OnMouseLeftButtonDown" Margin="0,0,0,10">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="TÉLÉCHARGEMENTS" FontWeight="Bold" Foreground="White" FontSize="14"/>
-                    <TextBlock Text="  ·  sur le serveur, pour tous tes appareils" Foreground="{StaticResource Faint}" FontSize="12" VerticalAlignment="Center"/>
+                    <TextBlock Text="  ·  sur le serveur, pour tous tes appareils" Foreground="{DynamicResource Faint}" FontSize="12" VerticalAlignment="Center"/>
                 </StackPanel>
                 <Button Content="✕" HorizontalAlignment="Right" Style="{StaticResource Flat}" Click="Close_OnClick" ToolTip="Fermer"/>
             </Grid>
@@ -109,7 +109,7 @@
                              VerticalScrollBarVisibility="Auto" Background="#12121F" Foreground="White" BorderBrush="#3A3A5A"
                              CaretBrush="White" Padding="8,6" FontSize="13" PreviewKeyDown="InputBox_OnPreviewKeyDown"/>
                     <TextBlock x:Name="InputHint" Text="Un lien, ou « titre artiste », par ligne   (Ctrl+Entrée pour ajouter)"
-                               Foreground="{StaticResource Faint}" Margin="11,8,0,0" IsHitTestVisible="False" FontSize="13"/>
+                               Foreground="{DynamicResource Faint}" Margin="11,8,0,0" IsHitTestVisible="False" FontSize="13"/>
                 </Grid>
                 <StackPanel Grid.Column="1" Margin="10,0,0,0" Width="250">
                     <Button x:Name="TargetButton" Style="{StaticResource Btn}" HorizontalContentAlignment="Left" Click="TargetButton_OnClick"
@@ -135,7 +135,7 @@
                 <DockPanel>
                     <Button x:Name="DoneToggle" DockPanel.Dock="Left" Style="{StaticResource Flat}" Click="DoneToggle_OnClick"/>
                     <Button x:Name="ClearDoneButton" DockPanel.Dock="Right" Content="Vider" Style="{StaticResource Flat}" HorizontalAlignment="Right" Click="ClearDone_OnClick"/>
-                    <TextBlock x:Name="ToolText" Foreground="{StaticResource Faint}" FontSize="{DynamicResource Ui.Fs10}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="ToolText" Foreground="{DynamicResource Faint}" FontSize="{DynamicResource Ui.Fs10}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0"/>
                 </DockPanel>
                 <ScrollViewer x:Name="DoneScroll" MaxHeight="140" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                     <StackPanel x:Name="DonePanel"/>

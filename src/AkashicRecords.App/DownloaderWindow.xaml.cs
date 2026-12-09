@@ -142,7 +142,7 @@ public partial class DownloaderWindow : Window
             listHost.Children.Add(new Emoji.Wpf.TextBlock
             {
                 Text = "Deposer une fiche ici.",
-                Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x88)),
+                Foreground = SmallTextExtensions.FaintText(new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x88))),
                 FontSize = 10, FontStyle = FontStyles.Italic, Margin = new Thickness(2)
             }.SmallText());
 

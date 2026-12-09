@@ -92,7 +92,7 @@
             <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_OnMouseLeftButtonDown" Margin="0,0,0,12">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="AGRANDIR DES IMAGES" FontWeight="Bold" Foreground="White" FontSize="14"/>
-                    <TextBlock Text="  ·  gardées sur le serveur, calculées par l'appareil le plus fort présent" Foreground="{StaticResource Faint}" FontSize="12" VerticalAlignment="Center"/>
+                    <TextBlock Text="  ·  gardées sur le serveur, calculées par l'appareil le plus fort présent" Foreground="{DynamicResource Faint}" FontSize="12" VerticalAlignment="Center"/>
                 </StackPanel>
                 <Button Content="✕" HorizontalAlignment="Right" Style="{StaticResource Flat}" Click="Close_OnClick" ToolTip="Fermer"/>
             </Grid>
@@ -168,7 +168,7 @@
                         <Grid>
                             <!-- Wheel / drag / double-click / + - 0 zoom and pan; « Avant » / « Après » keep the zoom -->
                             <views:ZoomableImage x:Name="PreviewImage" Margin="6"/>
-                            <TextBlock x:Name="PreviewText" Foreground="{StaticResource Faint}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"
+                            <TextBlock x:Name="PreviewText" Foreground="{DynamicResource Faint}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20"/>
                         </Grid>
                     </Border>

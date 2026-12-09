@@ -90,7 +90,7 @@
             <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="TitleBar_OnMouseLeftButtonDown" Margin="0,0,0,12">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="SERVEUR" FontWeight="Bold" Foreground="White" FontSize="14"/>
-                    <TextBlock x:Name="Subtitle" Text="  ·  le mini-PC qui garde tout" Foreground="{StaticResource Faint}" FontSize="12" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="Subtitle" Text="  ·  le mini-PC qui garde tout" Foreground="{DynamicResource Faint}" FontSize="12" VerticalAlignment="Center"/>
                 </StackPanel>
                 <!-- Which disks: the mini-PC's (the hub's state and its folders) or this PC's own. -->
                 <Border HorizontalAlignment="Center" Background="#20203A" CornerRadius="7" Padding="2">
@@ -117,7 +117,7 @@
                 </Grid>
             </ScrollViewer>
 
-            <TextBlock x:Name="Footer" Grid.Row="2" Foreground="{StaticResource Faint}" FontSize="{DynamicResource Ui.Fs11}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+            <TextBlock x:Name="Footer" Grid.Row="2" Foreground="{DynamicResource Faint}" FontSize="{DynamicResource Ui.Fs11}" Margin="0,10,0,0" TextWrapping="Wrap"/>
         </Grid>
     </Border>
 </Window>

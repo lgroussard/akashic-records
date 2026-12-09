@@ -27,6 +27,7 @@ public partial class HubDownloadsWindow : Window
     private static readonly Brush CardBg = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x45));
     private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xB5));
     private static readonly Brush Faint = new SolidColorBrush(Color.FromRgb(0x6B, 0x6B, 0x85));
+    private static Brush FaintInk = Faint; // set when the window opens (SmallTextExtensions.FaintText)
     private static readonly Brush Warn = new SolidColorBrush(Color.FromRgb(0xF8, 0x71, 0x71));
     private static readonly Brush Accent = new SolidColorBrush(Color.FromRgb(0x3B, 0x82, 0xF6));
 
@@ -46,6 +47,7 @@ public partial class HubDownloadsWindow : Window
     {
         InitializeComponent();
         this.UseStyleSizes();
+        FaintInk = SmallTextExtensions.FaintText(Faint); // small text: readable grey in Nouveau (bars keep Faint)
         InputBox.TextChanged += (_, _) => InputHint.Visibility = InputBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         _timer.Tick += async (_, _) => await RefreshAsync();
         IsVisibleChanged += async (_, _) =>
@@ -169,7 +171,7 @@ public partial class HubDownloadsWindow : Window
         header.Children.Add(actions);
         var title = new StackPanel();
         title.Children.Add(new TextBlock { Text = "📁 " + (zone?.Name ?? "Musique (sans dossier)") + (jobs.Count > 0 ? $"  ·  {jobs.Count}" : ""), Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
-        title.Children.Add(new TextBlock { Text = zone is null ? "Musique / (racine)" : $"Musique / {zone.Folder}", Foreground = Faint, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }.SmallText());
+        title.Children.Add(new TextBlock { Text = zone is null ? "Musique / (racine)" : $"Musique / {zone.Folder}", Foreground = FaintInk, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }.SmallText());
         header.Children.Add(title);
         body.Children.Add(header);
 
@@ -185,7 +187,7 @@ public partial class HubDownloadsWindow : Window
         var cards = new StackPanel();
         foreach (var j in jobs) cards.Children.Add(Card(j));
         if (jobs.Count == 0)
-            cards.Children.Add(new TextBlock { Text = "Vide. Choisis « Ranger les ajouts ici », ou dépose une fiche.", Foreground = Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 4, 2, 4) }.SmallText());
+            cards.Children.Add(new TextBlock { Text = "Vide. Choisis « Ranger les ajouts ici », ou dépose une fiche.", Foreground = FaintInk, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 4, 2, 4) }.SmallText());
         body.Children.Add(new ScrollViewer { Content = cards, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
 
         var column = new Border
@@ -212,7 +214,7 @@ public partial class HubDownloadsWindow : Window
         panel.Children.Add(new TextBlock
         {
             Text = running ? "téléchargement en cours…" : failed ? "échec : " + (job.Error ?? "inconnu") : "en attente",
-            Foreground = failed ? Warn : running ? Accent : Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxHeight = 30, TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = failed ? Warn : running ? Accent : FaintInk, FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxHeight = 30, TextTrimming = TextTrimming.CharacterEllipsis,
             ToolTip = job.Error,
         }.SmallText());
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
