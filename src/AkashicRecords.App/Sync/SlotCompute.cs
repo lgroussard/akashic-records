@@ -58,7 +58,9 @@ public sealed class SlotCompute
                 finally { CryptographicOperations.ZeroMemory(picture); }
             });
             Say(owner, "Modification en cours sur ce PC : l'image changera d'elle-même d'ici une à deux minutes"
-                       + (ai.Tries > 1 ? $", puis tu choisiras parmi les {ai.Tries} versions." : "."));
+                       + (ai.Tries > 1 ? $", puis tu choisiras parmi les {ai.Tries} versions." : ".")
+                       // The game may be finishing a step of its preparation: this edit goes right after it.
+                       + (ComfyUi.Instance.HeldByBackground ? " La carte graphique finit d'abord une étape du jeu, ta modification passe juste après." : ""));
             var versions = await run;
             var kept = versions.Count == 1 ? versions[0] : Choose(owner, versions);
             if (kept is not null) Store(table, id, kept);

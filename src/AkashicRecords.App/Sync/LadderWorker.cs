@@ -44,13 +44,38 @@ public sealed class LadderWorker
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;
         _ = Task.Run(async () =>
         {
+            // The game's work is background work: what the user asks elsewhere goes first (ComfyUi.EnterAsync).
+            ComfyUi.Background.Value = true;
             try { while (await StepAsync()) { } }
             finally
             {
                 Interlocked.Exchange(ref _running, 0);
-                Say("");
+                Say(_yielded ? YieldedText : "");
+                // What it stepped aside for may already be done (its end came before this loop stopped).
+                if (_yielded && !ComfyUi.Instance.UserWaiting && !ComfyUi.Instance.Busy)
+                {
+                    _yielded = false;
+                    Kick();
+                }
             }
         });
+    }
+
+    private const string YieldedText = "Tes autres demandes passent d'abord : la suite du jeu attend qu'elles soient faites.";
+
+    /// <summary>The worker stopped to let something the user asked go first; it starts again once that is done.</summary>
+    private volatile bool _yielded;
+
+    private LadderWorker()
+    {
+        ComfyUi.Instance.TurnChanged += () =>
+        {
+            if (_yielded && !ComfyUi.Instance.UserWaiting && !ComfyUi.Instance.Busy)
+            {
+                _yielded = false;
+                Kick();
+            }
+        };
     }
 
     public bool Running => Volatile.Read(ref _running) != 0;
@@ -67,6 +92,13 @@ public sealed class LadderWorker
         var repo = new LadderRepository(new SqliteConnectionFactory());
         var game = repo.Current();
         if (game is null || RogueRun.FromJson(game.State) is not { } run) return false; // an older game: nothing more to make
+        // A run given up (or ended): nothing more to prepare until the next one starts (it kicks the worker again).
+        if (run.Over) return false;
+        if (ComfyUi.Instance.UserWaiting)
+        {
+            _yielded = true;
+            return false;
+        }
         if (ComfyUi.Instance.Missing() is { } missing) { Error = "Rien ne peut être préparé sur ce PC : " + missing; Changed?.Invoke(); return false; }
         if (StyleTrainer.Busy) { Say("La carte graphique est occupée : la suite attend."); return false; }
         try
