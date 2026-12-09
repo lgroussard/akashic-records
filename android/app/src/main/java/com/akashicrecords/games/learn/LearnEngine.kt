@@ -87,8 +87,8 @@ object LearnScheduler {
 
 /**
  * Which item to ask next. Due cards first (the most overdue first, a little shuffled), then new items (at most
- * [newPerDay] a day, at random), else nothing: the day's work is done ([extra] then picks the card due soonest, for
- * someone who wants to keep playing, and the widget).
+ * [newPerDay] a day, at random), else nothing: the day's work is done ([extra] then picks the already-seen card due
+ * soonest, for someone who wants to keep playing, and the widget; never a new item past the day's limit).
  */
 object LearnPicker {
     const val NEW_PER_DAY = 8
@@ -115,11 +115,22 @@ object LearnPicker {
             return Pick(fresh.random(random), isNew = true)
         }
         if (!extra) return null
-        val ahead = free(keys).ifEmpty { keys }
-        val soonest = ahead.shuffled(random).sortedBy { cards[it]?.Due ?: "" }
-        val k = soonest.take(3).random(random)
-        return Pick(k, isNew = LearnScheduler.isNew(cards[k]), ahead = true)
+        // Extra practice: only items already seen (new ones come in only within the day's limit, above).
+        val seen = keys.filter { !LearnScheduler.isNew(cards[it]) }
+        if (seen.isEmpty()) return null
+        val ahead = seen.filter { it !in avoid }.ifEmpty { seen }
+        val soonest = ahead.shuffled(random).sortedBy { cards[it]?.Due }
+        return Pick(soonest.take(3).random(random), isNew = false, ahead = true)
     }
+
+    /**
+     * « Mots »: is the next step a dictionary card? Only when few of your own words are left for today ([left] under
+     * [low]), every fourth step ([steps] taken so far). Once the day's words are done ([left] 0), none: the game says
+     * « C'est tout pour aujourd'hui » first, and they come back only after « Continuer quand même » ([extra]).
+     * No words of your own at all ([words] 0): the dictionary is all there is, every step.
+     */
+    fun dictionaryTurn(words: Int, left: Int, steps: Int, extra: Boolean, low: Int): Boolean =
+        words == 0 || (left < low && steps % 4 == 3 && (left > 0 || extra))
 
     /** What is left for today: due cards and the new items still allowed. */
     fun leftToday(keys: List<String>, cards: Map<String, LearnCard>, today: LocalDate, newPerDay: Int = NEW_PER_DAY): Int {

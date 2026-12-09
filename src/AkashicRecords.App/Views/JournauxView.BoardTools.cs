@@ -235,7 +235,7 @@ public partial class JournauxView
         menu.IsOpen = true;
     }
 
-    // --- Zoom: Ctrl+molette around the mouse, « Recentrer » back to 100 % on the board's items ---
+    // --- Zoom: Ctrl+molette around the mouse, « Recentrer » on all the board's items (100 %, or less when they do not fit) ---
 
     private const double MinBoardScale = 0.3, MaxBoardScale = 2.0;
     private readonly ScaleTransform _boardScale = new(1, 1);
@@ -263,31 +263,50 @@ public partial class JournauxView
 
     private void RecenterBoardButton_OnClick(object sender, RoutedEventArgs e)
     {
+        FitBoard();
+        CanvasRoot.Focus();
+    }
+
+    /// <summary>
+    /// « Recentrer », also when a board opens: every item in view. At 100 % when they fit; zoomed out just enough
+    /// otherwise (not under <see cref="MinBoardScale"/>, where the top-left of the items shows), their middle in the
+    /// middle of the view.
+    /// </summary>
+    private void FitBoard()
+    {
         _boardScale.ScaleX = _boardScale.ScaleY = 1;
         ElementCanvas.LayoutTransform = _boardScale;
         CanvasScrollViewer.UpdateLayout();
-        var boxes = _elementVisuals.Values.Select(GetBounds).Where(r => !double.IsNaN(r.X) && !double.IsNaN(r.Y)).ToList();
-        if (boxes.Count == 0)
+        var (viewW, viewH) = (CanvasScrollViewer.ViewportWidth, CanvasScrollViewer.ViewportHeight);
+        // A text note sizes itself: its laid-out size then.
+        var boxes = _elementVisuals.Values.Select(v => GetBounds(v) is var r && (double.IsNaN(r.Width) || double.IsNaN(r.Height))
+                ? new Rect(r.X, r.Y, double.IsNaN(r.Width) ? v.ActualWidth : r.Width, double.IsNaN(r.Height) ? v.ActualHeight : r.Height) : r)
+            .Where(r => !double.IsNaN(r.X) && !double.IsNaN(r.Y)).ToList();
+        if (boxes.Count == 0 || viewW <= 0 || viewH <= 0)
         {
             CanvasScrollViewer.ScrollToHorizontalOffset(0);
             CanvasScrollViewer.ScrollToVerticalOffset(0);
         }
         else
         {
-            var left = boxes.Min(r => r.Left);
-            var top = boxes.Min(r => r.Top);
-            var right = boxes.Max(r => r.Right);
-            var bottom = boxes.Max(r => r.Bottom);
-            // The items' middle in the middle of the view; when they do not fit, their top-left corner in view.
-            var x = Math.Min((left + right) / 2 - CanvasScrollViewer.ViewportWidth / 2, left - 24);
-            var y = Math.Min((top + bottom) / 2 - CanvasScrollViewer.ViewportHeight / 2, top - 24);
-            if (right - left < CanvasScrollViewer.ViewportWidth) x = (left + right) / 2 - CanvasScrollViewer.ViewportWidth / 2;
-            if (bottom - top < CanvasScrollViewer.ViewportHeight) y = (top + bottom) / 2 - CanvasScrollViewer.ViewportHeight / 2;
+            const double margin = 24;
+            var left = boxes.Min(r => r.Left) - margin;
+            var top = boxes.Min(r => r.Top) - margin;
+            var right = boxes.Max(r => r.Right) + margin;
+            var bottom = boxes.Max(r => r.Bottom) + margin;
+            var scale = Math.Clamp(Math.Min(viewW / (right - left), viewH / (bottom - top)), MinBoardScale, 1);
+            if (scale < 1)
+            {
+                _boardScale.ScaleX = _boardScale.ScaleY = scale;
+                CanvasScrollViewer.UpdateLayout();
+            }
+            // The items' middle in the middle of the view; when they still do not fit, their top-left corner in view.
+            var x = (right - left) * scale <= viewW ? (left + right) / 2 * scale - viewW / 2 : left * scale;
+            var y = (bottom - top) * scale <= viewH ? (top + bottom) / 2 * scale - viewH / 2 : top * scale;
             CanvasScrollViewer.ScrollToHorizontalOffset(Math.Max(0, x));
             CanvasScrollViewer.ScrollToVerticalOffset(Math.Max(0, y));
         }
         UpdateZoomLabel();
-        CanvasRoot.Focus();
     }
 
     // --- Observation picker filter ---

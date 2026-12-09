@@ -1,6 +1,8 @@
 package com.akashicrecords.journaux
 
+import androidx.room.withTransaction
 import com.akashicrecords.data.Poem
+import com.akashicrecords.data.moveLearnCard
 
 // Formatting the phone shows for a poem: the phone's own columns when set (schema v2), else the
 // PC's. The phone only ever writes the Mobile* columns, so the PC layout is never touched.
@@ -58,6 +60,18 @@ internal fun orderPoems(poems: List<com.akashicrecords.data.Poem>, byDate: Boole
 /** CreatedAt with its day changed to [day] (« écrit le »), its time and offset kept. */
 internal fun withWrittenDay(createdAt: String, day: java.time.LocalDate): String =
     if (datePart(createdAt) != null) day.toString() + createdAt.drop(10) else dateIso(day)
+
+/**
+ * « écrit le » changed: [poem] (with its new CreatedAt) saved at once, and its « Vers manquant » card (keyed on the
+ * CreatedAt) moved from [oldCreatedAt] with it, in one transaction, so the game keeps what it knew of the poem.
+ */
+internal suspend fun saveWrittenDay(db: com.akashicrecords.data.AkashicDatabase, poem: Poem, oldCreatedAt: String) =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        db.withTransaction {
+            db.poemDao().update(poem)
+            db.moveLearnCard(com.akashicrecords.games.learn.LearnGame.VERS, oldCreatedAt, poem.CreatedAt, nowIso())
+        }
+    }
 
 /** « écrit le … »: the system date picker on the poem's day; [onPick] gets the new CreatedAt. */
 internal fun pickWrittenDay(context: android.content.Context, createdAt: String, onPick: (String) -> Unit) {

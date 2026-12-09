@@ -403,7 +403,7 @@ public static class SyncNotices
     public static bool IsFeminine(string entityType) => entityType is "Recipe" or "Photo" or "Artwork" or "Observation" or "QuickNote"
         or "ProjectTask" or "TransitionStep" or "Mood" or "Playlist" or "ArtworkEvaluation" or "RefImage" or "RefBoard" or "Reference"
         or "BudgetTransaction" or "BudgetCategory" or "BudgetPlanLine" or "BudgetRule" or "Transition" or "JournalPhoto" or "TrackMood"
-        or "WishItem" or "Inspiration";
+        or "WishItem" or "Inspiration" or "LearnCard";
 
     /// <summary>A field's name for the reader (« texte », « étapes »…), the column itself when not known.</summary>
     public static string FieldName(string field) => field switch

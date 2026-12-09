@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -43,13 +44,25 @@ internal static class UndoToast
             WindowStartupLocation = WindowStartupLocation.Manual, Topmost = false,
         };
         window.Loaded += (_, _) => Place(window, owner);
-        button.Click += (_, _) => { Close(); action(); };
+        button.Click += (_, _) => { Close(); SaveTyping(owner); action(); };
         close.Click += (_, _) => Close();
         _shown = window;
         window.Show();
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
         _timer.Tick += (_, _) => Close();
         _timer.Start();
+    }
+
+    /// <summary>
+    /// A text field of the main window still holding what is being typed (a title...): it leaves the field, so its
+    /// save-on-blur handler writes it before « Annuler » reloads the open view (the restore rebuilds it, as after a
+    /// sync, and would otherwise put the old text back). Clicking the toast does not take that focus by itself.
+    /// </summary>
+    private static void SaveTyping(Window owner)
+    {
+        if (FocusManager.GetFocusedElement(owner) is not System.Windows.Controls.Primitives.TextBoxBase box) return;
+        FocusManager.SetFocusedElement(FocusManager.GetFocusScope(box), null); // LostFocus: the field saves
+        if (box.IsKeyboardFocusWithin) Keyboard.ClearFocus(); // and the view may be reloaded (MainWindow's DataChanged)
     }
 
     private static void Place(Window window, Window owner)

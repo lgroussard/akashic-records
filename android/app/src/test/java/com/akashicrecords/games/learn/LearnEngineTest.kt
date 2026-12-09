@@ -91,6 +91,63 @@ class LearnEngineTest {
     }
 
     @Test
+    fun extraNeverBringsNewItemsPastTheDailyLimit() {
+        val keys = (1..20).map { "k$it" }
+        // The day's 3 new ones are done (not due before tomorrow or later); 17 never seen.
+        val seen = mapOf(
+            "k1" to card("k1", "2026-12-12", reps = 1, interval = 1.0, lastSeen = now),
+            "k2" to card("k2", "2026-12-10", reps = 1, interval = 1.0, lastSeen = now),
+            "k3" to card("k3", "2026-12-20", reps = 1, interval = 1.0, lastSeen = now),
+        )
+        repeat(50) { seed ->
+            val p = LearnPicker.next(keys, seen, today, newPerDay = 3, extra = true, random = Random(seed))!!
+            assertTrue(p.key in seen)
+            assertFalse(p.isNew)
+            assertTrue(p.ahead)
+        }
+        // k2 was just asked: one of the other seen cards, never a new one.
+        val p = LearnPicker.next(keys, seen, today, recent = listOf("k2"), newPerDay = 3, extra = true, random = Random(1))!!
+        assertTrue(p.key == "k1" || p.key == "k3")
+        // Room left in the day: extra still introduces a new item (within the limit).
+        val within = LearnPicker.next(keys, seen, today, newPerDay = 4, extra = true, random = Random(1))!!
+        assertTrue(within.isNew)
+        assertFalse(within.ahead)
+        // Nothing seen and no room: nothing at all, even in extra.
+        assertNull(LearnPicker.next(keys, emptyMap(), today, newPerDay = 0, extra = true))
+    }
+
+    @Test
+    fun extraTakesTheSoonestDueSeenCard() {
+        val keys = listOf("soon", "late", "later", "latest", "new")
+        val cards = mapOf(
+            "soon" to card("soon", "2026-12-10", reps = 1),
+            "late" to card("late", "2027-01-10", reps = 2),
+            "later" to card("later", "2027-02-10", reps = 2),
+            "latest" to card("latest", "2027-06-10", reps = 3),
+        )
+        repeat(30) { seed ->
+            val p = LearnPicker.next(keys, cards, today, newPerDay = 0, extra = true, random = Random(seed))!!
+            assertTrue(p.key in setOf("soon", "late", "later"))
+        }
+    }
+
+    @Test
+    fun dictionaryCardsWaitForTheEndOfDayMessage() {
+        // Few words left: every fourth step.
+        assertTrue(LearnPicker.dictionaryTurn(words = 30, left = 5, steps = 3, extra = false, low = 20))
+        assertFalse(LearnPicker.dictionaryTurn(words = 30, left = 5, steps = 2, extra = false, low = 20))
+        // Plenty left: never.
+        assertFalse(LearnPicker.dictionaryTurn(words = 300, left = 25, steps = 3, extra = false, low = 20))
+        // Today's words done: never (« C'est tout pour aujourd'hui » comes), whatever the step.
+        repeat(8) { assertFalse(LearnPicker.dictionaryTurn(words = 30, left = 0, steps = it, extra = false, low = 20)) }
+        // After « Continuer quand même »: back every fourth step.
+        assertTrue(LearnPicker.dictionaryTurn(words = 30, left = 0, steps = 7, extra = true, low = 20))
+        assertFalse(LearnPicker.dictionaryTurn(words = 30, left = 0, steps = 6, extra = true, low = 20))
+        // No words of your own: the dictionary every step.
+        assertTrue(LearnPicker.dictionaryTurn(words = 0, left = 0, steps = 0, extra = false, low = 20))
+    }
+
+    @Test
     fun pickerNeverRepeatsTheLastItemWhenThereIsAnother() {
         val keys = listOf("a", "b")
         val cards = keys.associateWith { card(it, "2026-12-01", reps = 1) }

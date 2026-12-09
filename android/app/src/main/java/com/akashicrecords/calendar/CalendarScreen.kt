@@ -459,7 +459,7 @@ internal fun EventEditor(
                 )
                 if (existing == null) db.calendarEventDao().add(row) else db.calendarEventDao().update(row)
                 // Its tickets move with it (same number of days) and take its new name.
-                if (existing != null) com.akashicrecords.tickets.TicketStore.followEvents(context, db, Agenda.day(existing.Date)?.let { mapOf(existing.Id to it) }.orEmpty())
+                if (existing != null) com.akashicrecords.tickets.TicketStore.followEvents(context, db, Agenda.day(existing.Date)?.let { mapOf(existing.Id to com.akashicrecords.tickets.TicketStore.Span.of(it, Agenda.day(existing.EndDate))) }.orEmpty())
             }
             onDone()
         }

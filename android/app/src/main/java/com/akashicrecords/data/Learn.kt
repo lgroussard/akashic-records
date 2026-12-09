@@ -90,3 +90,16 @@ suspend fun AkashicDatabase.upsertLearnCard(card: LearnCard): LearnCard = withTr
     if (existing != null) card.copy(Id = existing.Id).also { dao.update(it) }
     else card.copy(Id = dao.add(card.copy(Id = 0)).toInt())
 }
+
+/**
+ * An item's key changed (a poem's « écrit le » rewrites its CreatedAt, its « Vers manquant » key): its card follows,
+ * the same row, so the sync sends an edit of that card, not a new one (rows already linked are matched by their sync
+ * id, not by Game + ItemKey). Nothing when there is no card under [oldKey], or [newKey] already has one.
+ */
+suspend fun AkashicDatabase.moveLearnCard(game: String, oldKey: String, newKey: String, now: String) = withTransaction {
+    if (oldKey == newKey || oldKey.isBlank() || newKey.isBlank()) return@withTransaction
+    val dao = learnCardDao()
+    val card = dao.get(game, oldKey) ?: return@withTransaction
+    if (dao.get(game, newKey) != null) return@withTransaction
+    dao.update(card.copy(ItemKey = newKey, UpdatedAt = now))
+}

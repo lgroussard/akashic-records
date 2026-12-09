@@ -50,7 +50,8 @@ fun MotsSection(db: AkashicDatabase, onExit: () -> Unit) {
     LearnFrame(look, "Mots", onExit, tabs = listOf("play" to "Jouer", "list" to "Mes mots", "import" to "Importer"), tab = tab, onTab = { tab = it }) {
         when (tab) {
             "list" -> WordListPane(db, look, version, onEdit = { editing = it })
-            "import" -> WordImport(db, look, shared) { version++; tab = "list" }
+            // Saved: stay here, so « N mots ajoutés » shows (the list reads them again on its tab).
+            "import" -> WordImport(db, look, shared) { version++ }
             else -> key(version) {
                 Text("Tes mots, trois façons de les revoir. Ceux qui t'échappent reviennent plus souvent.", style = look.bodyStyle(look.muted))
                 MotsPlay(db, look) { w, d -> editing = WordDraft(null, w.lowercase(), d, "", "Dictionnaire") }
@@ -142,6 +143,7 @@ private fun WordImport(db: AkashicDatabase, look: LearnLook, shared: String?, on
     var existing by remember { mutableStateOf<List<LearnWord>>(emptyList()) }
     var merge by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
@@ -208,18 +210,25 @@ private fun WordImport(db: AkashicDatabase, look: LearnLook, shared: String?, on
         }
     }
     val count = fresh.size + if (merge) dupes.size else 0
-    if (count > 0) LearnButton("Ajouter $count mot${if (count > 1) "s" else ""}", look, primary = true) {
+    // One import per tap: the button does nothing while it saves (a double tap would add every word twice).
+    if (count > 0) LearnButton(if (saving) "Ajout en cours…" else "Ajouter $count mot${if (count > 1) "s" else ""}", look, primary = !saving) {
+        if (saving) return@LearnButton
+        saving = true
         scope.launch {
-            val stamps = LearnData.stamps(fresh.size)
-            fresh.forEachIndexed { i, e -> LearnData.addWord(db, e.word, e.definition, e.example, source, stamps[i]) }
-            if (merge) dupes.forEach { e ->
-                val old = byFold.getValue(Fold.of(e.word))
-                val m = WordParser.merge(ParsedWord(old.Word, old.Definition, old.Example), e.definition, e.example)
-                LearnData.saveWord(db, old.copy(Definition = m.definition, Example = m.example))
+            try {
+                val stamps = LearnData.stamps(fresh.size)
+                fresh.forEachIndexed { i, e -> LearnData.addWord(db, e.word, e.definition, e.example, source, stamps[i]) }
+                if (merge) dupes.forEach { e ->
+                    val old = byFold.getValue(Fold.of(e.word))
+                    val m = WordParser.merge(ParsedWord(old.Word, old.Definition, old.Example), e.definition, e.example)
+                    LearnData.saveWord(db, old.copy(Definition = m.definition, Example = m.example))
+                }
+                saved = "$count mot${if (count > 1) "s" else ""} ajouté${if (count > 1) "s" else ""}."
+                text = ""; preview = null
+                onSaved()
+            } finally {
+                saving = false
             }
-            saved = "$count mot${if (count > 1) "s" else ""} ajouté${if (count > 1) "s" else ""}."
-            text = ""; preview = null
-            onSaved()
         }
     }
 }

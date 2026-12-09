@@ -240,7 +240,7 @@ public sealed partial class NotesView : UserControl
         {
             var toProject = Pill("Vers projet", "SecondaryPillButtonStyle", () => ToProject(note));
             toProject.Margin = new Thickness(8, 0, 0, 0);
-            toProject.ToolTip = "Créer un projet dans Organisation, une tâche par ligne (la liste reste ici)";
+            toProject.ToolTip = "Créer un projet dans Organisation : la première ligne pour titre, une tâche par ligne suivante (la liste reste ici)";
             bar.Children.Add(toProject);
         }
         bar.Children.Add(delete);
@@ -273,17 +273,17 @@ public sealed partial class NotesView : UserControl
         ShowEditor();
     }
 
-    // « Vers projet »: a project named after the list's first line, one task per line (ticked ones done), opened in
+    // « Vers projet »: a project named after the list's first line (its title), one task per other line (ticked ones done), opened in
     // Organisation. The list itself stays in Notes.
     private void ToProject(QuickNote note)
     {
         SaveOpen();
-        var items = QuickNoteChecklist.Items(note.Text);
-        if (items.Count == 0) return;
+        if (QuickNoteChecklist.ToProject(note.Text) is not { } project) return;
+        var (title, items) = project;
         var factory = new SqliteConnectionFactory();
         var projectId = new PersonalProjectRepository(factory).Add(new PersonalProject
         {
-            Title = items[0].Text, Status = ProjectStatus.Active, CreatedAt = DateTime.Now,
+            Title = title, Status = ProjectStatus.Active, CreatedAt = DateTime.Now,
         });
         var tasks = new ProjectTaskRepository(factory);
         for (var i = 0; i < items.Count; i++)

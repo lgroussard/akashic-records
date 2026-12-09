@@ -253,6 +253,11 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     var listItems = QuickNoteChecklist.Items("[ ] Cartons\n[x] Bail signé\n\n[ ]   \nÉlectricité");
     Check(listItems.Count == 3 && listItems[0] == ("Cartons", false) && listItems[1] == ("Bail signé", true) && listItems[2] == ("Électricité", false),
         "notes : « Vers projet » lit une tâche par ligne, faites comprises, vides ignorées");
+    var toProject = QuickNoteChecklist.ToProject("[ ] Déménagement\n[ ] Cartons\n[x] Bail signé");
+    Check(toProject is { Title: "Déménagement" } projectOf3 && projectOf3.Tasks.Count == 2 && projectOf3.Tasks[0] == ("Cartons", false) && projectOf3.Tasks[1] == ("Bail signé", true),
+        "notes : « Vers projet » prend la première ligne pour titre, pas aussi pour première tâche");
+    Check(QuickNoteChecklist.ToProject("[ ] Cartons") is { Title: "Cartons" } projectOf1 && projectOf1.Tasks.Count == 1 && QuickNoteChecklist.ToProject("\n[ ]  ") is null,
+        "notes : « Vers projet » d'une seule ligne garde sa tâche ; liste vide, rien");
 }
 
 // ---- « Plats de la semaine »: the PC and the phone pick the same dishes (WeekDishes). The SAME cases are read by
@@ -929,6 +934,39 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
             "apprendre : un mot supprimé va dans la corbeille (« Mot »)");
         bin.Purge("LearnWord", wordId);
         Check(learn.GetCard("mots", wordKey) is null, "apprendre : purgé, sa carte part avec lui");
+
+        // « écrit le » changed: the poem's « Vers manquant » card (keyed on its CreatedAt) follows, the same row.
+        var verse = new PoemRepository(factory);
+        var poemId = verse.Add(new Poem { Title = "Vers de test", Text = "un\ndeux\ntrois\nquatre", CreatedAt = new DateTime(2026, 3, 1, 9, 30, 0) });
+        string PoemKey() { using var c = factory.CreateOpenConnection(); return (string)Scalar(c, $"SELECT CreatedAt FROM Poem WHERE Id = {poemId}")!; }
+        var oldKey = PoemKey();
+        learn.UpsertCard(new LearnCard(0, "vers", oldKey, "2026-12-20", 3, 2.7, 2, 1, "2026-12-17", ""));
+        var cardId = learn.GetCard("vers", oldKey)!.Id;
+        verse.UpdateCreatedAt(poemId, new DateTime(2026, 2, 14, 9, 30, 0));
+        var newKey = PoemKey();
+        Check(newKey != oldKey && learn.GetCard("vers", oldKey) is null && learn.GetCard("vers", newKey) is { Reps: 2, Lapses: 1, Due: "2026-12-20" } c2 && c2.Id == cardId,
+            "apprendre : changer « écrit le » d'un poème garde sa carte « Vers manquant » (même ligne, nouvelle clé)");
+        // Another card already on the new key (two poems written at the same instant): nothing moves, nothing breaks.
+        learn.UpsertCard(new LearnCard(0, "vers", new DateTime(2026, 1, 5, 9, 30, 0).ToString("O"), null, 0, 2.5, 0, 0, null, ""));
+        verse.UpdateCreatedAt(poemId, new DateTime(2026, 1, 5, 9, 30, 0));
+        Check(PoemKey() == new DateTime(2026, 1, 5, 9, 30, 0).ToString("O") && learn.GetCard("vers", newKey)?.Id == cardId,
+            "apprendre : la clé déjà prise, la date change quand même et aucune carte n'est écrasée");
+    }
+
+    // The calendar's ticket chips (TicketRepository): a ticket in the bin no longer shows on its event.
+    {
+        using (var c = factory.CreateOpenConnection())
+        {
+            Run(c, "DELETE FROM Ticket");
+            Run(c, "INSERT INTO Ticket (Id, Title, FilePath, MimeType, Date, EventId, EventTitle, CreatedAt) VALUES " +
+                   "(901, 'Train', 'tickets/a.pdf', 'application/pdf', '2026-12-10', 77, 'Festival', '2026-12-01T10:00:00'), " +
+                   "(902, 'Entrée', 'tickets/b.pdf', 'application/pdf', '2026-12-11', 77, 'Festival', '2026-12-01T10:00:00')");
+        }
+        var tickets = new TicketRepository(factory);
+        Check(tickets.ByEvent()[77].Count == 2, "billets : les deux billets d'un événement s'affichent");
+        bin.Put("Ticket", 902);
+        Check(tickets.ByEvent()[77].Select(t => t.Id).SequenceEqual([901]), "billets : un billet mis à la corbeille ne s'affiche plus sur l'agenda");
+        using (var c = factory.CreateOpenConnection()) Run(c, "DELETE FROM Ticket");
     }
 
     // Collections' « Envies » (WishItem) and Art › Inspirations (Inspiration): add, move, done, bin.

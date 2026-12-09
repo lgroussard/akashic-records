@@ -331,6 +331,7 @@ private fun PoemPageNew(db: AkashicDatabase, original: Poem, recueils: List<Recu
     }
     var recueilMenu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     AutoSave(p) { v -> withContext(Dispatchers.IO) { db.poemDao().update(v) } }
 
@@ -364,7 +365,7 @@ private fun PoemPageNew(db: AkashicDatabase, original: Poem, recueils: List<Recu
                 Text(
                     poemDateLong(p).ifEmpty { "écrit le …" }, style = s.handText(22.sp, s.accentInk),
                     modifier = Modifier.weight(1f).heightIn(min = MIN_TOUCH).clip(s.pillShape)
-                        .clickable { pickWrittenDay(context, p.CreatedAt) { p = p.copy(CreatedAt = it) } }.wrapContentHeight(),
+                        .clickable { pickWrittenDay(context, p.CreatedAt) { val old = p.CreatedAt; p = p.copy(CreatedAt = it); val v = p; scope.launch { saveWrittenDay(db, v, old) } } }.wrapContentHeight(),
                 )
                 Box {
                     Text(

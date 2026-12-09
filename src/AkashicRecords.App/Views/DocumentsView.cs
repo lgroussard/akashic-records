@@ -54,11 +54,13 @@ public sealed partial class DocumentsView : UserControl
             e.Effects = PapersSession.Store is not null && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
             e.Handled = true;
         };
-        _root.Drop += async (_, e) =>
+        _root.Drop += (_, e) =>
         {
             if (PapersSession.Store is null || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
             e.Handled = true;
-            await AddFilesAsync(files.Where(File.Exists).ToList());
+            // After the drop has returned: the form is modal, and the Explorer waits (frozen) until Drop is done.
+            var dropped = files.Where(File.Exists).ToList();
+            Dispatcher.InvokeAsync(() => AddFilesAsync(dropped));
         };
         StartIdleLock();
     }

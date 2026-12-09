@@ -362,8 +362,8 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
             else -> onClose()
         }
     }
-    // Volume down / up turn the page (the chapter too at its edges), unless a menu or a picture is open.
-    VolumeKeysTurnPages(volumeOn && sheet == null && edit == null && zoomed == null) { step ->
+    // Volume down / up turn the page (the chapter too at its edges), unless a menu, a picture or « Ajouter à mes mots » is open.
+    VolumeKeysTurnPages(volumeOn && sheet == null && edit == null && zoomed == null && addWord == null) { step ->
         if (step > 0) web?.nextPage() else web?.previousPage()
     }
     fun goToBookmark(m: Bookmark) {

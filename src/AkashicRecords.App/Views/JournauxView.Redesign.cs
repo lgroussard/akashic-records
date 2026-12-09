@@ -36,7 +36,7 @@ public partial class JournauxView
         // it before the board is rebuilt from the database.
         if (Window.GetWindow(this) is { } window && FocusManager.GetFocusedElement(window) is TextBox box && box.IsDescendantOf(ElementCanvas))
             FocusManager.SetFocusedElement(window, null);
-        OpenProject(project);
+        OpenProject(project, fit: false); // the same view, in the other look
     }
 
     // One element of the board in the Nouveau look: pictures as prints with a deep shadow, slightly askew; a quote
