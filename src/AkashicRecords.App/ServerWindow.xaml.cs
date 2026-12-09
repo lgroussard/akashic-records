@@ -22,6 +22,7 @@ public partial class ServerWindow : Window
     private static readonly Brush Track = B(0x20, 0x20, 0x38);
     private static readonly Brush Muted = B(0x9A, 0x9A, 0xB5);
     private static readonly Brush Faint = B(0x6B, 0x6B, 0x85);
+    private static Brush FaintInk = Faint; // set when the window opens (SmallTextExtensions.FaintText)
     private static readonly Brush Warn = B(0xF8, 0x71, 0x71);
     private static readonly Brush Late = B(0xFB, 0xBF, 0x24);
     private static readonly Brush Good = B(0x4A, 0xDE, 0x80);
@@ -56,6 +57,7 @@ public partial class ServerWindow : Window
     {
         InitializeComponent();
         this.UseStyleSizes();
+        FaintInk = SmallTextExtensions.FaintText(Faint); // small text: readable grey in Nouveau (bars keep Faint)
         // While this PC is measured: the count of files seen, then the result as soon as it is there.
         _measureTimer.Tick += (_, _) =>
         {
@@ -195,7 +197,7 @@ public partial class ServerWindow : Window
             devices.Children.Add(row);
         }
         var revoked = st.Devices.Count(x => x.Revoked);
-        if (revoked > 0) devices.Children.Add(Text($"{revoked} appareil(s) retiré(s)", 11, Faint));
+        if (revoked > 0) devices.Children.Add(Text($"{revoked} appareil(s) retiré(s)", 11, FaintInk));
 
         // The hub's own work.
         var work = Card(RightPanel, "TRAVAUX DU SERVEUR");
@@ -302,7 +304,7 @@ public partial class ServerWindow : Window
         Crumb(_local ? "Ce PC" : _disk?.Root is { Length: > 0 } r ? r : "/", "/", parts.Length == 0);
         for (var i = 0; i < parts.Length; i++)
         {
-            crumbs.Children.Add(new TextBlock { Text = "›", Foreground = Faint, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 2, 0) });
+            crumbs.Children.Add(new TextBlock { Text = "›", Foreground = FaintInk, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 2, 0) });
             Crumb(parts[i], "/" + string.Join('/', parts.Take(i + 1)), i == parts.Length - 1);
         }
         top.Children.Add(crumbs);
@@ -355,7 +357,7 @@ public partial class ServerWindow : Window
             }
             head.Children.Add(new Border { CornerRadius = new CornerRadius(4), ClipToBounds = true, Child = bar });
         }
-        head.Children.Add(Text($"Mesuré {When(d.At ?? "")}" + (d.Seconds is { } sec ? $" (en {Duration(sec)})" : "") + (d.Refreshing ? "  ·  nouvelle mesure en cours…" : ""), 11, Faint));
+        head.Children.Add(Text($"Mesuré {When(d.At ?? "")}" + (d.Seconds is { } sec ? $" (en {Duration(sec)})" : "") + (d.Refreshing ? "  ·  nouvelle mesure en cours…" : ""), 11, FaintInk));
 
         // Sub-folders: click to go in.
         if (d.Folders.Count > 0)
@@ -373,7 +375,7 @@ public partial class ServerWindow : Window
                 if (f.HasChildren && !f.Mount && !f.Denied) row.MouseLeftButtonUp += async (_, _) => await BrowseAsync(target);
                 list.Children.Add(row);
             }
-            if (d.SmallFolders > 0) list.Children.Add(Text($"+ {d.SmallFolders} petits dossiers (moins de 1 Mo chacun) : {Size(d.SmallFoldersBytes)}", 11, Faint));
+            if (d.SmallFolders > 0) list.Children.Add(Text($"+ {d.SmallFolders} petits dossiers (moins de 1 Mo chacun) : {Size(d.SmallFoldersBytes)}", 11, FaintInk));
         }
 
         if (d.Largest.Count > 0)
@@ -384,7 +386,7 @@ public partial class ServerWindow : Window
                 files.Children.Add(FileRow(f));
                 if (FileKey(f) == _openFile) files.Children.Add(FileDetail(f));
             }
-            if (d.OtherFilesBytes > 0) files.Children.Add(Text($"+ les autres fichiers : {Size(d.OtherFilesBytes)}", 11, Faint));
+            if (d.OtherFilesBytes > 0) files.Children.Add(Text($"+ les autres fichiers : {Size(d.OtherFilesBytes)}", 11, FaintInk));
         }
         Footer.Text = _local
             ? "Lecture seule. Les fichiers seulement dans le cloud (OneDrive « en ligne ») ne prennent pas de place ici et comptent 0. « Système et dossiers non lisibles » : ce que Windows ne laisse pas lire sans droits d'administrateur."
@@ -422,7 +424,7 @@ public partial class ServerWindow : Window
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = name, Foreground = Brushes.White, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
         var where = f.Label is { } l && l.Contains('/') && !_local ? "dans Akashic : " + l[..l.LastIndexOf('/')] : f.Hash is { Length: > 12 } h ? h[..12] + "…" : null;
-        if (where is not null) text.Children.Add(new TextBlock { Text = where, Foreground = Faint, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }.SmallText());
+        if (where is not null) text.Children.Add(new TextBlock { Text = where, Foreground = FaintInk, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }.SmallText());
         // Waiting to be removed for good (the hub's clean-up), or kept for shared computing.
         if (f.Note is { } note)
             text.Children.Add(new TextBlock { Text = note, Foreground = note.StartsWith("Non relié") ? Late : Muted, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis }.SmallText());
@@ -468,7 +470,7 @@ public partial class ServerWindow : Window
             panel.Children.Add(new Border { CornerRadius = new CornerRadius(6), ClipToBounds = true, Child = zoom });
         }
         var where = _local ? f.Label : f.Label is { } l ? "dans Akashic : " + l : f.Hash is { } hh ? "empreinte " + hh : null;
-        if (where is not null) panel.Children.Add(new TextBlock { Text = where, Foreground = Faint, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) }.SmallText());
+        if (where is not null) panel.Children.Add(new TextBlock { Text = where, Foreground = FaintInk, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) }.SmallText());
 
         var actions = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         Button Action(string label, Func<Task> run, string style = "Btn")
