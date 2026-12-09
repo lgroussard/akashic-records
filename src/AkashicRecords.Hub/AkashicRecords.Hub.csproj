@@ -4,7 +4,7 @@
        aucune reference vers Domain/Infrastructure/App, pour ne rien recompiler de l'app existante. -->
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Version>0.2.0</Version>
@@ -23,7 +23,7 @@
     <PackageReference Include="MailKit" Version="4.18.2" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.116.1" />
     <!-- Lets the same exe run as a Windows service (no effect on Linux or in a console). -->
-    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,12 +1,12 @@
 # Akashic Records
 
-Personal desktop "digital memory" app for Windows (C#/.NET 8, WPF). Full vision doc: `d:\workspace\akashic records.md`. Build notes / architecture: [HANDOFF.md](HANDOFF.md).
+Personal desktop "digital memory" app for Windows (C#/.NET 10, WPF). Full vision doc: `d:\workspace\akashic records.md`. Build notes / architecture: [HANDOFF.md](HANDOFF.md).
 
 **Setting everything up again (new PC, new phone, the server kept), accounts and keys, what can break and how to fix it: [GUIDE-REPRISE.md](GUIDE-REPRISE.md).**
 
 ## Requirements
 - Windows
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 - (Optional, for the music downloader) [yt-dlp](https://github.com/yt-dlp/yt-dlp) + [ffmpeg](https://github.com/yt-dlp/FFmpeg-Builds) — see below
 
 ## Running the app

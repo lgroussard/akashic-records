@@ -140,7 +140,7 @@ marche qu'à la maison et change avec la box.
 | Outil | Pour | Où |
 |---|---|---|
 | **Git** | récupérer le code | git-scm.com |
-| **.NET 8 SDK** | construire l'appli PC et le serveur | dotnet.microsoft.com (version 8.0) |
+| **.NET 10 SDK** | construire l'appli PC et le serveur | dotnet.microsoft.com (version 10.0 ; `winget install Microsoft.DotNet.SDK.10`) |
 | **Tailscale** | joindre le serveur partout | tailscale.com, se connecter avec ton compte |
 | **Google Drive pour ordinateur** | passer l'APK au téléphone (facultatif) | google.com/drive/download |
 | **Android Studio** (+ JDK 17) | seulement pour reconstruire l'appli téléphone | developer.android.com/studio |
@@ -163,7 +163,7 @@ git switch dev
 ```
 
 L'appli s'installe « à côté d'elle-même » : ses données vont dans
-`src\AkashicRecords.App\bin\Debug\net8.0-windows\` (`data\`, `media\`, `music\`, `config\`…). Elle démarre vide.
+`src\AkashicRecords.App\bin\Debug\net8.0-windows\` (`data\`, `media\`, `music\`, `config\`…). Elle démarre vide. (Ce dossier garde le nom `net8.0-windows` même depuis .NET 10 : c'est voulu.)
 
 **d. La relier au serveur**
 
@@ -564,7 +564,7 @@ Tailscale.
 | 4 | **Phrase des Documents** : un seul point de défaillance, par conception. | Haute (si oubli) | La noter (§0). |
 | 5 | **Mis à jour le 2 décembre 2026 : `dev` est entièrement sur GitHub**, toutes les branches d'essai y sont fusionnées et aucun dossier de travail n'a de changement non enregistré. Restent hors de tout dépôt : `D:\workspace\akashic records.md` (le document de vision), `projets.txt`, `poemes\`. *Avant :* 2 commits de `dev` non envoyés, ~17 sur des branches d'essai de refonte, des changements non enregistrés dans 6 dossiers de travail ; et hors de tout dépôt : `D:\workspace\akashic records.md` (le document de vision), `projets.txt`, `poemes\`. | Moyenne | Pousser `dev` ; décider pour chaque branche d'essai (garder → pousser, abandonner → supprimer) ; mettre le document de vision dans le dépôt ou sur Drive. |
 | 6 | **Clé de signature APK** : deux copies (PC + Drive). | Moyenne | Une 3ᵉ copie (§0). |
-| 7 | **.NET 8 n'est plus maintenu depuis le 10 novembre 2026.** Tout marche, mais plus de correctifs de sécurité. | Moyenne | Passer à .NET 10 (version longue durée) : un changement de numéro + vérifier que tout se construit. |
+| 7 | ~~.NET 8 n'est plus maintenu depuis le 10 novembre 2026.~~ **Corrigé le 9 décembre 2026** : l'appli PC, le serveur et les outils sont passés à .NET 10 (version longue durée, maintenue jusqu'en novembre 2028). Le dossier de l'appli garde son nom `net8.0-windows`, pour que les données ne bougent pas. Le serveur n'a rien à installer (le hub emporte son .NET). | — | — |
 | 8 | ~~MailKit 4.8.0 a une faille connue~~ **Corrigé le 2 décembre 2026** : MailKit 4.18.2 ; plus aucune faille connue dans les bibliothèques du serveur (`dotnet list package --vulnerable`), les mails de test se lisent à l'identique. | — | Actif sur le serveur après la prochaine installation du hub. |
 | 9 | **Le jeton des appareils circule en clair** sur le Wi-Fi de la maison (pas de HTTPS). Par Tailscale, c'est chiffré. | Faible | Utiliser l'adresse Tailscale partout (§3.2). |
 | 10 | **Les réglages du PC et du téléphone ne sont sauvegardés nulle part** (modules, widgets, clés). | Faible | Les noter ; ou les faire passer par le serveur plus tard. |
