@@ -46,8 +46,6 @@ import kotlinx.coroutines.withContext
 // Sépia / Sombre, font, size); only its bars change: they sit in the layout above and below the page, in the
 // page's own colours, never over the text.
 
-private const val READ_DONE = 0.99
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ShelfNew(db: AkashicDatabase, onOpen: (Int) -> Unit) {
@@ -77,9 +75,12 @@ internal fun ShelfNew(db: AkashicDatabase, onOpen: (Int) -> Unit) {
         val s = LocalSectionStyle.current
         val g = s.base.grid
         val list = books
-        val reading = list.orEmpty().filter { it.Progress > 0 && it.Progress < READ_DONE }
-        val shelf = list.orEmpty().filter { it !in reading }
-        val done = list.orEmpty().count { it.Progress >= READ_DONE }
+        // In progress up front, then the shelf (not started), then « Terminés » on their own shelf.
+        val groups = shelfGroups(list.orEmpty())
+        val reading = groups.reading
+        val shelf = groups.unread
+        val finished = groups.finished
+        val done = finished.size
         LazyVerticalGrid(
             GridCells.Adaptive(g * 12),
             modifier = Modifier.fillMaxSize().background(s.page),
@@ -137,7 +138,7 @@ internal fun ShelfNew(db: AkashicDatabase, onOpen: (Int) -> Unit) {
                     Box(Modifier.fillMaxWidth().height(g * 0.75f).clip(RoundedCornerShape(2.dp)).background(s.rule))
                 }
             }
-            items(shelf, key = { it.Id }) { b ->
+            val shelfBook: @Composable (Book) -> Unit = { b ->
                 Column(Modifier.combinedClickable(onClick = { onOpen(b.Id) }, onLongClick = { info = b })) {
                     BookCoverNew(b, Modifier.fillMaxWidth().aspectRatio(0.66f), titleSize = 12)
                     Spacer(Modifier.height(g * 0.5f))
@@ -146,12 +147,23 @@ internal fun ShelfNew(db: AkashicDatabase, onOpen: (Int) -> Unit) {
                         b.Author, style = TextStyle(fontFamily = s.base.body, fontSize = 12.sp, color = s.inkMuted),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    if (b.Progress > 0) {
+                    if (b.Progress > 0 && !isFinished(b)) {
                         Spacer(Modifier.height(g * 0.5f))
                         ProgressLine(b.Progress.toFloat())
                     }
                 }
             }
+            items(shelf, key = { it.Id }) { b -> shelfBook(b) }
+            // « Terminés »: the finished books on a shelf of their own, after the others.
+            if (finished.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    if (reading.isNotEmpty() || shelf.isNotEmpty()) Spacer(Modifier.height(g))
+                    Kicker("Terminés · ${finished.size}", color = s.inkFaint)
+                    Spacer(Modifier.height(g * 0.75f))
+                    Box(Modifier.fillMaxWidth().height(g * 0.75f).clip(RoundedCornerShape(2.dp)).background(s.rule))
+                }
+            }
+            items(finished, key = { it.Id }) { b -> shelfBook(b) }
         }
     }
 
@@ -235,6 +247,7 @@ internal fun ScanReaderBarsNew(
     hint: String,
     showBars: Boolean,
     onBack: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (backdrop: Color) -> Unit,
 ) {
     val styles = LectureStyles.dark
@@ -242,7 +255,7 @@ internal fun ScanReaderBarsNew(
         CompositionLocalProvider(LocalReaderChrome provides ReaderChrome(styles.deep, styles.ink)) {
             ReaderFrame(
                 title, null, progress, status, showBars, onBack,
-                actions = {},
+                actions = actions,
                 bottomStart = { Text(hint, style = TextStyle(fontFamily = styles.base.body, fontSize = 12.sp, color = LocalReaderChrome.current.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) },
             ) { content(styles.deep) }
         }

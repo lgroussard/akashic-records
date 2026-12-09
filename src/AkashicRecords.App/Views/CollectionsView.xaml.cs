@@ -112,6 +112,9 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         Loaded += (_, _) => ApplyPendingSearchResult();
         Loaded += (_, _) => HookHorizontalWheel();
         Unloaded += (_, _) => UnhookHorizontalWheel();
+        // The desktop widget's « Vu ✓ » / ↻ show here at once (and this screen's changes reach the widget: FilmPicks).
+        Loaded += (_, _) => FilmPicks.Changed += OnFilmPicksChanged;
+        Unloaded += (_, _) => FilmPicks.Changed -= OnFilmPicksChanged;
     }
 
     // Records the exact category + fiche the user last viewed so reopening Collections
@@ -201,6 +204,12 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             WatchlistTab.IsChecked = false;
             ListRoot.Visibility = Visibility.Visible;
             WatchlistRoot.Visibility = Visibility.Collapsed;
+            // Back from « À voir » (e.g. « Vu ✓ »): the category's header, filter and « Ajouter » again.
+            WatchlistHeader.Visibility = Visibility.Collapsed;
+            AddWorkButton.Visibility = Visibility.Visible;
+            TitleFilterInput.Visibility = Visibility.Visible;
+            CategoryHeaderText.Visibility = Visibility.Visible;
+            CategorySubText.Visibility = Visibility.Visible;
             _selectedCategory = category;
             ApplyCategoryHeader();
             RefreshArtworks();
@@ -217,9 +226,23 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         }
     }
 
+    private readonly Dictionary<ArtworkCategory, string> _titleFilters = new();
+    private bool _restoringFilter;
+
+    private void TitleFilterInput_OnTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_restoringFilter) return;
+        _titleFilters[_selectedCategory] = TitleFilterInput.Text;
+        RefreshArtworks();
+    }
+
     // Updates the section title and subtitle to match the currently selected category.
     private void ApplyCategoryHeader()
     {
+        // Each category keeps its own title filter while the app runs.
+        _restoringFilter = true;
+        TitleFilterInput.Text = _titleFilters.GetValueOrDefault(_selectedCategory, string.Empty);
+        _restoringFilter = false;
         CategoryHeaderText.Text = $"COLLECTIONS — {CategoryLabels[_selectedCategory]}";
         CategorySubText.Text = CategorySubtitles.TryGetValue(_selectedCategory, out var sub) ? sub : CategorySubtitles[ArtworkCategory.Film];
     }
@@ -275,6 +298,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             // TabsRow STAYS visible: hiding it (the old behaviour) made the Films/Séries/Anime tray
             // vanish the moment the user clicked "À voir", with no way back except guesswork.
             AddWorkButton.Visibility = Visibility.Collapsed; // the watchlist has its own "Ajouter"
+            TitleFilterInput.Visibility = Visibility.Collapsed;
             CategoryHeaderText.Visibility = Visibility.Collapsed;
             CategorySubText.Visibility = Visibility.Collapsed;
             RefreshWatchlist();
@@ -287,6 +311,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         WatchlistHeader.Visibility = Visibility.Collapsed;
         TabsRow.Visibility = Visibility.Visible;
         AddWorkButton.Visibility = Visibility.Visible;
+        TitleFilterInput.Visibility = Visibility.Visible;
         CategoryHeaderText.Visibility = Visibility.Visible;
         CategorySubText.Visibility = Visibility.Visible;
         CloseFiche();
@@ -350,7 +375,11 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
     private void RefreshArtworks()
     {
-        var films = _artworkRepository.GetByCategory(_selectedCategory);
+        // The title filter of this category (TitleFilterInput): works whose title holds the typed words, accents and case ignored.
+        var filter = TextFold.Fold(TitleFilterInput.Text.Trim());
+        var films = _artworkRepository.GetByCategory(_selectedCategory)
+            .Where(f => filter.Length == 0 || TextFold.Fold(f.Title).Contains(filter))
+            .ToList();
         var observationCounts = _observationRepository.GetCountsByCategory(_selectedCategory);
 
         var tierItems = new Dictionary<Tier, StackPanel>
@@ -392,8 +421,9 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             CornerRadius = new CornerRadius(9, 9, 0, 0),
             ClipToBounds = true
         };
-        cover.Background = film.CoverImagePath is { } path
-            ? new ImageBrush(LoadImage(MediaStorage.ResolveFullPath(path))) { Stretch = Stretch.Uniform }
+        // A cover whose file is not here (a synced work whose file hasn't arrived, a file removed) shows the placeholder.
+        cover.Background = film.CoverImagePath is { } path && TryLoad(MediaStorage.ResolveFullPath(path)) is { } image
+            ? new ImageBrush(image) { Stretch = Stretch.Uniform }
             : (Brush)FindResource("Surface3Brush");
 
         var title = new Emoji.Wpf.TextBlock
@@ -451,6 +481,16 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     {
         var menu = new ContextMenu();
 
+        // Its tier, without opening the fiche.
+        var tierMenu = new MenuItem { Header = "Tier" };
+        foreach (var tier in TierOrder)
+        {
+            var entry = new MenuItem { Header = tier == Tier.D ? "D (Nostalgie)" : tier.ToString(), IsCheckable = true, IsChecked = film.Tier == tier };
+            entry.Click += (_, _) => SetTier(film, tier);
+            tierMenu.Items.Add(entry);
+        }
+        menu.Items.Add(tierMenu);
+
         var rename = new MenuItem { Header = "Renommer" };
         rename.Click += (_, _) => RenameItem(film);
         menu.Items.Add(rename);
@@ -460,6 +500,19 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         menu.Items.Add(delete);
 
         return menu;
+    }
+
+    private void SetTier(Artwork film, Tier tier)
+    {
+        if (film.Tier == tier) return;
+        _artworkRepository.UpdateTier(film.Id, tier);
+        film.Tier = tier;
+        if (_selectedFilm?.Id == film.Id)
+        {
+            _selectedFilm.Tier = tier;
+            ApplyTierPillSelection(FicheTierPillsPanel, tier);
+        }
+        RefreshArtworks();
     }
 
     private void RenameItem(Artwork film)
@@ -620,7 +673,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
         RefreshCoverImage();
 
-        AxisPicker.ItemsSource = _axisRepository.GetAll();
+        AxisPicker.ItemsSource = AxesForPicker();
         NewAxisNameInput.Clear();
 
         RefreshEvaluations();
@@ -667,9 +720,8 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
     private void RefreshCoverImage()
     {
-        if (_selectedFilm?.CoverImagePath is { } path)
+        if (_selectedFilm?.CoverImagePath is { } path && TryLoad(MediaStorage.ResolveFullPath(path)) is { } bitmap)
         {
-            var bitmap = LoadImage(MediaStorage.ResolveFullPath(path));
             FicheCoverImage.Source = bitmap;
             FicheCoverImage.Visibility = Visibility.Visible;
             RemoveCoverButton.Visibility = Visibility.Visible;
@@ -678,7 +730,8 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         else
         {
             FicheCoverImage.Visibility = Visibility.Collapsed;
-            RemoveCoverButton.Visibility = Visibility.Collapsed;
+            // A cover whose file is missing can still be removed or replaced.
+            RemoveCoverButton.Visibility = _selectedFilm?.CoverImagePath is null ? Visibility.Collapsed : Visibility.Visible;
             FicheCoverThumb.Background = (Brush)FindResource("Surface3Brush");
         }
     }
@@ -697,9 +750,18 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         var dialog = new OpenFileDialog { Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
         if (dialog.ShowDialog() != true) return;
 
-        var relativePath = _mediaStorage.ImportCover(dialog.FileName);
+        // The new file first; the old one is deleted only once the work points at the new one (a failed copy keeps it).
+        string relativePath;
+        try { relativePath = _mediaStorage.ImportCover(dialog.FileName); }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Impossible de copier cette image : {ex.Message}", "Couverture", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var old = _selectedFilm.CoverImagePath;
         _artworkRepository.UpdateCoverImage(_selectedFilm.Id, relativePath);
         _selectedFilm.CoverImagePath = relativePath;
+        if (old is not null && old != relativePath) MediaStorage.DeleteFile(old);
 
         RefreshCoverImage();
         RefreshArtworks();
@@ -728,10 +790,12 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             }
             if (_selectedFilm?.Id != film.Id) return; // the fiche changed while the fetch was in flight
 
-            if (film.CoverImagePath is { } old) MediaStorage.DeleteFile(old);
+            // New file in place first; the old one goes once the work points at the new one.
+            var old = film.CoverImagePath;
             var relativePath = _mediaStorage.ImportCoverFromBytes(result.Value.Data, result.Value.Extension);
             _artworkRepository.UpdateCoverImage(film.Id, relativePath);
             film.CoverImagePath = relativePath;
+            if (old is not null && old != relativePath) MediaStorage.DeleteFile(old);
 
             RefreshCoverImage();
             RefreshArtworks();
@@ -770,6 +834,12 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     {
         var title = WatchlistTitleInput.Text.Trim();
         if (title.Length == 0) return;
+        // Already in « À voir », or already seen (in Films / Films d'animation): asked first.
+        if (!ConfirmDuplicate.Allows(_watchlistRepository.GetAll().Select(w => w.Title), title,
+                $"« {title} » est déjà dans la liste À voir. L'ajouter quand même ?")) return;
+        if (!ConfirmDuplicate.Allows(
+                _artworkRepository.GetByCategory(ArtworkCategory.Film).Concat(_artworkRepository.GetByCategory(ArtworkCategory.FilmAnimation)).Select(a => a.Title),
+                title, $"« {title} » est déjà dans tes Collections (vu). L'ajouter quand même à la liste À voir ?")) return;
 
         var category = WatchlistCategoryPicker.SelectedIndex == 1 ? WatchlistCategory.FilmAnimation : WatchlistCategory.Film;
         var priority = WatchlistPriorityPicker.SelectedIndex switch
@@ -786,7 +856,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         // error and no log. Mirrors the artwork path (ConfirmAddButton_OnClick) which captures the id.
         item.Id = _watchlistRepository.Add(item);
         WatchlistTitleInput.Clear();
-        RefreshWatchlist();
+        WatchlistChanged();
 
         // Auto-fetch a cover for the freshly added item (best effort, offline-safe).
         await TryFetchWatchlistCoverAsync(item);
@@ -804,7 +874,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         var relativePath = _mediaStorage.ImportCoverFromBytes(result.Value.Data, result.Value.Extension);
         _watchlistRepository.UpdateCover(item.Id, relativePath);
         item.CoverImagePath = relativePath;
-        RefreshWatchlist();
+        WatchlistChanged();
     }
 
     /// <summary>« Vu ✓ »: a menu of the tiers; the film then moves into Collections with its poster and its page opens,
@@ -826,7 +896,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             entry.Click += (_, _) =>
             {
                 var id = _watchlistRepository.MoveToCollections(item, tier);
-                RefreshWatchlist();
+                WatchlistChanged();
                 var category = item.Category == WatchlistCategory.FilmAnimation ? ArtworkCategory.FilmAnimation : ArtworkCategory.Film;
                 ApplySearchResult(new SearchResult(SearchResultKind.Artwork, "Collections", item.Title, string.Empty, id, null, (int)category));
             };
@@ -850,6 +920,60 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             WatchlistPanel.Children.Add(BuildWatchlistRow(item));
         }
         RenderHero();
+    }
+
+    // « À voir » changed here: the list again, and the desktop widget (FilmPicks) follows at once.
+    private void WatchlistChanged()
+    {
+        RefreshWatchlist();
+        NotifyFilmPicks();
+    }
+
+    private bool _notifyingFilmPicks;
+
+    private void NotifyFilmPicks()
+    {
+        _notifyingFilmPicks = true;
+        try { FilmPicks.NotifyChanged(); }
+        finally { _notifyingFilmPicks = false; }
+    }
+
+    // The widget changed « À voir » (« Vu ✓ ») or the day's shift (↻): « Ce soir » and the open list follow.
+    private void OnFilmPicksChanged()
+    {
+        if (_notifyingFilmPicks || !IsLoaded) return;
+        if (WatchlistRoot.Visibility == Visibility.Visible) RefreshWatchlist();
+        else RefreshArtworks();
+    }
+
+    // The poster of a title to watch, looked up online again (the add-time lookup found nothing or a poor one).
+    private async Task SearchWatchlistCoverAsync(WatchlistItem item, Button button)
+    {
+        button.IsEnabled = false;
+        var label = button.Content;
+        button.Content = "Recherche…";
+        try
+        {
+            var kind = item.Category == WatchlistCategory.FilmAnimation ? ImageSearchKind.AnimatedFilm : ImageSearchKind.Film;
+            var result = await _imageSearchService.TryFindImageAsync(item.Title, kind);
+            if (result is null)
+            {
+                MessageBox.Show($"Aucune affiche trouvée pour « {item.Title} ». Vérifie l'orthographe du titre ou choisis une image.",
+                    "Recherche en ligne", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var old = item.CoverImagePath;
+            var relative = _mediaStorage.ImportCoverFromBytes(result.Value.Data, result.Value.Extension);
+            _watchlistRepository.UpdateCover(item.Id, relative);
+            item.CoverImagePath = relative;
+            if (old is not null && old != relative) MediaStorage.DeleteFile(old);
+            WatchlistChanged();
+        }
+        finally
+        {
+            button.Content = label;
+            button.IsEnabled = true;
+        }
     }
 
     private FrameworkElement BuildWatchlistRow(WatchlistItem item)
@@ -924,6 +1048,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             };
             _watchlistRepository.UpdatePriority(item.Id, p);
             RenderHero(); // « Ce soir » (Nouveau) picks by priority and shows it
+            NotifyFilmPicks();
         };
         actions.Children.Add(priority);
 
@@ -933,7 +1058,10 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             Margin = new Thickness(0, 0, 6, 0),
             Style = (Style)StyleRoot.FindResource("SecondaryButtonStyle")
         };
-        coverButton.Click += (_, _) =>
+        // « Affiche » : a file of the PC, or looked up online again (TMDB / Wikipédia, as at add time).
+        var coverMenu = new ContextMenu();
+        var fromFile = new MenuItem { Header = "Choisir une image…" };
+        fromFile.Click += (_, _) =>
         {
             var dialog = new OpenFileDialog { Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
             if (dialog.ShowDialog() != true) return;
@@ -941,9 +1069,21 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             var relative = _mediaStorage.ImportCover(dialog.FileName);
             _watchlistRepository.UpdateCover(item.Id, relative);
             item.CoverImagePath = relative;
-            if (old is not null) MediaStorage.DeleteFile(old);
+            if (old is not null && old != relative) MediaStorage.DeleteFile(old);
             coverButton.Content = "Affiche ✓";
-            RefreshWatchlist();
+            WatchlistChanged();
+        };
+        coverMenu.Items.Add(fromFile);
+        var online = new MenuItem { Header = "Chercher en ligne" };
+        online.Click += async (_, _) => await SearchWatchlistCoverAsync(item, coverButton);
+        coverMenu.Items.Add(online);
+        _styler.Follow(coverMenu);
+        coverButton.ContextMenu = coverMenu;
+        coverButton.Click += (_, _) =>
+        {
+            coverMenu.PlacementTarget = coverButton;
+            coverMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            coverMenu.IsOpen = true;
         };
         actions.Children.Add(coverButton);
 
@@ -953,7 +1093,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         deleteButton.Click += (_, _) =>
         {
             if (!ConfirmDelete.ToBin($"Retirer « {item.Title} » de la liste À voir ?", "WatchlistItem", item.Id)) return;
-            RefreshWatchlist();
+            WatchlistChanged();
         };
         actions.Children.Add(deleteButton);
 

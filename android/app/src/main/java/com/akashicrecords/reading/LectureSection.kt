@@ -10,6 +10,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -131,18 +132,28 @@ private fun Shelf(db: AkashicDatabase, onOpen: (Int) -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    items(list, key = { it.Id }) { b ->
+                    // Finished books on their own « Terminés » shelf, after the others (in progress first).
+                    val groups = shelfGroups(list)
+                    val shelfBook: @Composable (Book) -> Unit = { b ->
                         Column(Modifier.combinedClickable(onClick = { onOpen(b.Id) }, onLongClick = { info = b })) {
                             BookCover(b, Modifier.fillMaxWidth().aspectRatio(0.66f))
                             Spacer(Modifier.height(4.dp))
                             Text(b.Title, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (b.Author.isNotBlank()) Text(b.Author, fontSize = 11.sp, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (b.Progress > 0) {
+                            if (b.Progress > 0 && !isFinished(b)) {
                                 Spacer(Modifier.height(3.dp))
                                 LinearProgressIndicator(progress = { b.Progress.toFloat() }, Modifier.fillMaxWidth().height(3.dp), color = Palette.Accent)
                             }
                         }
                     }
+                    items(groups.reading + groups.unread, key = { it.Id }) { b -> shelfBook(b) }
+                    if (groups.finished.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(Modifier.padding(top = if (groups.finished.size < list.size) 8.dp else 0.dp)) {
+                            Text("Terminés · ${groups.finished.size}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
+                            HorizontalDivider(Modifier.padding(top = 4.dp), color = Palette.Surface3)
+                        }
+                    }
+                    items(groups.finished, key = { it.Id }) { b -> shelfBook(b) }
                 }
             }
         }
@@ -281,6 +292,9 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
     var positionKnown by remember { mutableStateOf(false) }
     val saved = remember { config.readerLook() }
     var look by remember { mutableStateOf(ReaderLook(saved.first, saved.second, saved.third)) }
+    var bookmarks by remember { mutableStateOf(ReaderPrefs.bookmarks(context, bookId)) }
+    var volumeOn by remember { mutableStateOf(ReaderPrefs.volumeKeys(context)) }
+    var zoomed by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) } // a picture shown alone
 
     LaunchedEffect(bookId) {
         val b = withContext(Dispatchers.IO) { db.bookDao().getById(bookId) }
@@ -344,6 +358,16 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
             else -> onClose()
         }
     }
+    // Volume down / up turn the page (the chapter too at its edges), unless a menu or a picture is open.
+    VolumeKeysTurnPages(volumeOn && sheet == null && edit == null && zoomed == null) { step ->
+        if (step > 0) web?.nextPage() else web?.previousPage()
+    }
+    fun goToBookmark(m: Bookmark) {
+        val e = epub ?: return
+        sheet = null
+        val ch = m.chapter.coerceIn(0, e.chapters.size - 1)
+        if (ch != chapter) show(ch, m.progression) else web?.goToProgression(m.progression)
+    }
 
     val e = epub
     val b = book
@@ -368,6 +392,10 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                 override fun onToggleChrome() {} // taps turn pages: the bars stay where they are
                 override fun onSelection(start: Int, end: Int, text: String) { edit = HighlightEdit.New(chapter, start, end, text) }
                 override fun onHighlightTapped(id: Int) { highlights.firstOrNull { it.Id == id }?.let { edit = HighlightEdit.Existing(it) } }
+                override fun onImageTapped(url: String) {
+                    val w = web ?: return
+                    scope.launch { withContext(Dispatchers.IO) { w.imageBytes(url)?.let { decodeBookImage(it) } }?.let { zoomed = it } }
+                }
             }
         }
 
@@ -389,6 +417,15 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
         val chapterTitle = e.toc.lastOrNull { it.chapter <= chapter }?.title ?: "Chapitre ${chapter + 1}"
         // Last page of the last chapter (once the page counts are the real ones): « Livre terminé : quel tier ? ».
         val atEnd = positionKnown && chapter == e.chapters.size - 1 && (pages <= 1 || page >= pages - 1)
+        // ☆ marks the page shown (★ once marked: a tap takes the bookmark away). The list is with the passages.
+        val marked = bookmarks.any { it.isAt(chapter, page, pages) }
+        val bookmarkGlyph = if (marked) "★" else "☆"
+        fun toggleBookmark() {
+            val progression = if (pages > 1) page.toDouble() / (pages - 1) else 0.0
+            val mark = Bookmark(chapter, progression, e.overall(chapter, progression), chapterTitle, nowIso())
+            bookmarks = Bookmark.toggle(bookmarks, mark, page, pages)
+            ReaderPrefs.saveBookmarks(context, bookId, bookmarks)
+        }
         if (com.akashicrecords.style.isNewLook()) {
             // New look: the bars sit in the layout above and below the page (never over the text); the page keeps
             // the reader's own colours. They always stay: a tap turns the page, so the text never jumps.
@@ -402,6 +439,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                 showBars = true,
                 onBack = onClose,
                 actions = {
+                    ReaderBarAction(bookmarkGlyph) { toggleBookmark() }
                     ReaderBarAction("☰") { sheet = "toc" }
                     ReaderBarAction("Aa") { sheet = "look" }
                 },
@@ -414,8 +452,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                     FinishedTierStrip(db, config, b, atEnd)
                 }
             }
-            return@Box
-        }
+        } else
         // Classique: the same bars, opaque and in the layout above and below the page (never over the text). They
         // always stay: a tap turns the page, so the text never jumps.
         Column(Modifier.fillMaxSize()) {
@@ -425,6 +462,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                     Text(b.Title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(chapterTitle, fontSize = 12.sp, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                TextButton(onClick = { toggleBookmark() }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) { Text(bookmarkGlyph) }
                 TextButton(onClick = { sheet = "toc" }) { Text("☰") }
                 TextButton(onClick = { sheet = "marks" }) { Text("✎") }
                 TextButton(onClick = { sheet = "look" }) { Text("Aa") }
@@ -441,6 +479,8 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                 }
             }
         }
+        // A picture tapped in the text: alone, full screen, zoomable (the page stays underneath, as it was).
+        zoomed?.let { ReaderImageViewer(it) { zoomed = null } }
     }
 
     if (e == null || b == null) return
@@ -479,9 +519,17 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                         FilterChip(selected = look.theme == key, onClick = { update(look.copy(theme = key)) }, label = { Text(label) }, modifier = Modifier.padding(end = 6.dp))
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                VolumeKeysRow(volumeOn) { on -> volumeOn = on; ReaderPrefs.setVolumeKeys(context, on) }
             }
         }
         "marks" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Palette.Surface1) {
+            BookmarkRows(bookmarks, onOpen = { goToBookmark(it) }, onDelete = { m ->
+                bookmarks = bookmarks - m
+                ReaderPrefs.saveBookmarks(context, bookId, bookmarks)
+            })
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Palette.Surface3)
+            Text("Passages surlignés", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             if (highlights.isEmpty()) {
                 Text(
                     "Aucun passage surligné. Appui long sur le texte pour sélectionner, puis « Surligner ».",

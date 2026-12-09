@@ -180,6 +180,10 @@ class MainActivity : ComponentActivity() {
         if (ProfileSlot.active) com.akashicrecords.slot.SlotSync.requestSoon(applicationContext)
     }
 
+    // While a book is open, the volume keys may turn its pages (reading/ReaderExtras.kt).
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        com.akashicrecords.reading.ReaderKeys.handle(event) || super.dispatchKeyEvent(event)
+
     // In a profile slot nothing of the screens is kept by the system for a later restore.
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -380,6 +384,8 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                 }
                 "Musique" -> musicTab = l.tab
                 "Jeux" -> { gameTab = l.tab; gameItem = l.item }
+                // The film widget: « À voir » (the watchlist tab).
+                "Collections" -> if (l.tab == "Watchlist") config.saveCollectionsCategory(com.akashicrecords.collections.WATCHLIST_TAB.toString())
             }
             dataVersion++
         }

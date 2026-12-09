@@ -93,8 +93,13 @@
                 </StackPanel>
             </Border>
 
-            <Button x:Name="AddWorkButton" Grid.Column="1" Content="＋ Ajouter une œuvre" Style="{DynamicResource PrimaryPillButtonStyle}"
-                    VerticalAlignment="Center" Click="OpenAddModalButton_OnClick"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- The title filter of the open category (each category keeps its own). -->
+                <TextBox x:Name="TitleFilterInput" views:TextHint.Text="Filtrer par titre" Width="180" Margin="0,0,10,0"
+                         VerticalAlignment="Center" Style="{DynamicResource DarkTextBoxStyle}" TextChanged="TitleFilterInput_OnTextChanged"/>
+                <Button x:Name="AddWorkButton" Content="＋ Ajouter une œuvre" Style="{DynamicResource PrimaryPillButtonStyle}"
+                        VerticalAlignment="Center" Click="OpenAddModalButton_OnClick"/>
+            </StackPanel>
         </Grid>
         <!-- Tier list: one band per tier (S at top), works shown as chips within their band. Classique: each band starts
              with a block in its tier colour (the phone's set), the letter in dark ink (TierInkBrush, >= 4.6:1 on all five). -->
@@ -258,7 +263,12 @@
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
                                                 <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                                    <TextBlock Text="Axe existant" Style="{DynamicResource FieldLabelStyle}"/>
+                                                    <DockPanel LastChildFill="True">
+                                                        <Button DockPanel.Dock="Right" Content="Gérer les axes…" Click="ManageAxesButton_OnClick" Background="Transparent"
+                                                                BorderThickness="0" Cursor="Hand" Foreground="{DynamicResource TextMutedBrush}" Padding="4,0" VerticalAlignment="Center"
+                                                                ToolTip="Renommer ou supprimer un axe"/>
+                                                        <TextBlock Text="Axe existant" Style="{DynamicResource FieldLabelStyle}" ToolTip="Ceux déjà utilisés dans cette catégorie d'abord"/>
+                                                    </DockPanel>
                                                     <ComboBox x:Name="AxisPicker" DisplayMemberPath="Name" Style="{DynamicResource DarkComboBoxStyle}" Margin="0,0,0,6"/>
                                                     <TextBlock Text="Ou nouvel axe" Style="{DynamicResource FieldLabelStyle}"/>
                                                     <TextBox x:Name="NewAxisNameInput" Style="{DynamicResource DarkTextBoxStyle}"/>
