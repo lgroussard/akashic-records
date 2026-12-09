@@ -51,6 +51,14 @@ public static class HubStatus
 
         // The nightly copy to the external disk (backup.sh -> backup-status.json).
         var b = ServerStatus.ReadBackup(options);
+        // The server disk's own health (DiskHealth.cs -> disk-health.json, read as root once a day).
+        if (b.HealthState is null) More("sante du disque : jamais relevee (sudo systemctl start akashic-disk-health.service)");
+        else
+        {
+            var hw = DateTimeOffset.TryParse(b.HealthAt, out var h) ? When(h) : "?";
+            More($"sante du disque {hw} : {b.HealthSummary}");
+            if (b.HealthState != "ok") { worry = true; More("ATTENTION : " + (b.HealthMessage ?? "sante du disque illisible")); }
+        }
         Line("Sauvegarde", b.LastOkAt is { } ok && DateTimeOffset.TryParse(ok, out var okAt)
             ? $"derniere bonne copie {When(okAt)}"
             : "aucune bonne copie connue");

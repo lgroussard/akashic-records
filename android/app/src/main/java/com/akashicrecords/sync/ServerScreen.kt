@@ -227,6 +227,11 @@ private fun DiskCard(s: JSONObject) = Card("DISQUE DU SERVEUR") {
         val rest = used - known
         if (rest > 0) Legend(Palette.TextFaint, "Système, fichiers perso, le reste", size(rest))
     }
+    // Its health, read once a day as root by the hub (DiskHealth.cs): wear, temperature, failing sectors.
+    s.optJSONObject("backup")?.let { b ->
+        BackupAlert.healthLine(b)?.let { Text(it, fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(top = 6.dp)) }
+        BackupAlert.healthWarning(b)?.let { Text("⚠ $it", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Warn) }
+    }
 }
 
 @Composable

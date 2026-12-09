@@ -31,7 +31,8 @@ public sealed record HubDownloadBoard(bool Enabled, HubDownloadTool Tool, List<H
 public sealed record HubServerDisk(string Path, long Total, long Free);
 public sealed record HubStorageKind(string Kind, long Files, long Bytes);
 public sealed record HubBackupStatus(string State, string? At, string? LastOkAt, string? Message, long? Bytes, long? Files, long? DiskTotal, long? DiskFree, long? Seconds,
-    int? Days = null, bool Alert = false, string? CheckState = null, string? CheckAt = null, string? CheckMessage = null);
+    int? Days = null, bool Alert = false, string? CheckState = null, string? CheckAt = null, string? CheckMessage = null,
+    string? HealthState = null, string? HealthAt = null, string? HealthMessage = null, string? HealthSummary = null);
 public sealed record HubServerDevice(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub);
 public sealed record HubWork(int Queued, int Running, int Failed, int Done);
 public sealed record HubDiskFolder(string Name, long Size, long Files, bool Denied, bool Mount, bool HasChildren, string? Note = null);

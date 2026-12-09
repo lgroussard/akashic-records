@@ -31,6 +31,11 @@ if ! command -v ffmpeg >/dev/null; then
         echo "ffmpeg absent : installe-le pour que le hub puisse telecharger de la musique." >&2
     fi
 fi
+# The server's own disk health (DiskHealth.cs): smartctl reads it, as root, once a day.
+if ! command -v smartctl >/dev/null && command -v apt-get >/dev/null; then
+    echo "Installation de smartmontools (sante du disque du serveur)..."
+    apt-get install -y -qq smartmontools >/dev/null || echo "smartmontools n'a pas pu etre installe : sante du disque indisponible." >&2
+fi
 # Previews of the Archives' pictures (Thumbnails.cs): vipsthumbnail also reads iPhone HEIC photos.
 if ! command -v vipsthumbnail >/dev/null && command -v apt-get >/dev/null; then
     echo "Installation de libvips (apercus des photos)..."
@@ -74,7 +79,7 @@ chmod 750 "$DATA"
 
 cp "$APP/akashic-hub.service" /etc/systemd/system/akashic-hub.service
 # The disk measure for the Serveur screen: every night, and on request from the apps (as root, read-only).
-for u in akashic-disk-index.service akashic-disk-index.timer akashic-disk-index.path; do
+for u in akashic-disk-index.service akashic-disk-index.timer akashic-disk-index.path akashic-disk-health.service akashic-disk-health.timer; do
     [ -f "$APP/$u" ] && cp "$APP/$u" /etc/systemd/system/$u
 done
 systemctl daemon-reload
@@ -82,6 +87,11 @@ systemctl enable --now akashic-hub
 if [ -f /etc/systemd/system/akashic-disk-index.service ]; then
     systemctl enable --now akashic-disk-index.timer akashic-disk-index.path >/dev/null 2>&1 || true
     [ -f "$DATA/disk-index.json" ] || systemctl start --no-block akashic-disk-index.service
+fi
+# The server disk's health (DiskHealth.cs): every day and after each start; a first reading now.
+if [ -f /etc/systemd/system/akashic-disk-health.timer ]; then
+    systemctl enable --now akashic-disk-health.timer >/dev/null 2>&1 || true
+    systemctl start --no-block akashic-disk-health.service
 fi
 
 ok=""

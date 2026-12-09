@@ -15,8 +15,8 @@ if systemctl list-unit-files akashic-hub.service >/dev/null 2>&1; then
 fi
 # The nightly backup runs /opt/akashic-hub/backup.sh, which goes away below: stop it too, or it would keep firing at a
 # missing script. The copies already on the backup disk are not touched. After a reinstall: sudo bash setup-backup.sh.
-for u in akashic-disk-index.timer akashic-disk-index.path akashic-backup.timer akashic-backup-check.timer; do systemctl disable --now $u 2>/dev/null || true; done
-rm -f /etc/systemd/system/akashic-hub.service /etc/systemd/system/akashic-disk-index.{service,timer,path} \
+for u in akashic-disk-index.timer akashic-disk-index.path akashic-disk-health.timer akashic-backup.timer akashic-backup-check.timer; do systemctl disable --now $u 2>/dev/null || true; done
+rm -f /etc/systemd/system/akashic-hub.service /etc/systemd/system/akashic-disk-index.{service,timer,path} /etc/systemd/system/akashic-disk-health.{service,timer} \
       /etc/systemd/system/akashic-backup.{service,timer} /etc/systemd/system/akashic-backup-check.{service,timer}
 systemctl daemon-reload
 

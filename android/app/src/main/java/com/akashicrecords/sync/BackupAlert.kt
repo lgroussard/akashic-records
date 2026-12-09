@@ -31,6 +31,7 @@ object BackupAlert {
     private const val PREFS = "akashic_backup_alert"
     private const val KEY_DAY = "checkedDay"
     private const val KEY_CHECK = "checkShown"
+    private const val KEY_HEALTH = "healthShown"
     private const val NOTIFICATION_ID = 4200
 
     fun lastOk(b: JSONObject): Instant? = b.str("last_ok_at")?.let { s ->
@@ -83,6 +84,31 @@ object BackupAlert {
         return if (age > CHECK_LIMIT) "Le disque de sauvegarde n'a pas été vérifié depuis ${age.toDays()} jours" else null
     }
 
+    // ---- The server's own disk (the hub's DiskHealth.cs, read as root once a day). Same rule and words as the PC.
+
+    /** Beyond this without a reading of the server disk's health, say so (the daily timer stopped). */
+    val HEALTH_LIMIT: Duration = Duration.ofDays(3)
+
+    /** « Santé : GMK 256GB : 3 % d'usure, 41 °C, … (relevé aujourd'hui à 04:47) », or null when never read. */
+    fun healthLine(b: JSONObject, now: ZonedDateTime = ZonedDateTime.now()): String? {
+        b.str("health_state") ?: return null
+        val at = parse(b.str("health_at"))?.let { whenAt(it, now) } ?: "?"
+        return "Santé : ${b.str("health_summary") ?: "?"} (relevé $at)"
+    }
+
+    /** What is wrong with the server's own disk, or null (nothing while the hub never read it). */
+    fun healthWarning(b: JSONObject, now: Instant = Instant.now()): String? {
+        when (b.str("health_state")) {
+            null -> return null
+            "problems" -> return "Le disque du serveur montre un problème : " + (b.str("health_message") ?: "voir l'écran Serveur")
+            "ok" -> {}
+            else -> return "La santé du disque du serveur n'a pas pu être lue" + (b.str("health_message")?.let { " ($it)" } ?: "")
+        }
+        val t = parse(b.str("health_at")) ?: return null
+        val age = Duration.between(t, now)
+        return if (age > HEALTH_LIMIT) "La santé du disque du serveur n'a pas été relevée depuis ${age.toDays()} jours" else null
+    }
+
     /** "à l'instant", "il y a 5 min", "aujourd'hui à 03:12", "hier à 03:12", "le 24/11 à 03:30". */
     fun whenAt(t: Instant, now: ZonedDateTime): String {
         val ago = Duration.between(t, now.toInstant())
@@ -116,11 +142,20 @@ object BackupAlert {
         if (b == null) return
         warning(b)?.let { notify(context, it); return }
         // What the monthly disk check found: once per check (it stays on the Serveur screen until the next one).
-        val check = checkWarning(b) ?: return
-        val key = (b.str("check_at") ?: "") + check
-        if (prefs.getString(KEY_CHECK, null) == key) return
-        prefs.edit().putString(KEY_CHECK, key).apply()
-        notify(context, check)
+        val check = checkWarning(b)
+        if (check != null) {
+            val key = (b.str("check_at") ?: "") + check
+            if (prefs.getString(KEY_CHECK, null) == key) return
+            prefs.edit().putString(KEY_CHECK, key).apply()
+            notify(context, check)
+            return
+        }
+        // The server's own disk (its daily health reading): once per warning (a problem kept a week reads the same).
+        val health = healthWarning(b) ?: return
+        val key = health
+        if (prefs.getString(KEY_HEALTH, null) == key) return
+        prefs.edit().putString(KEY_HEALTH, key).apply()
+        notify(context, health)
     }
 
     private fun notify(context: Context, text: String) {

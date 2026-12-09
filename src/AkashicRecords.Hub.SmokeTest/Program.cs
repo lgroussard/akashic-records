@@ -1152,6 +1152,69 @@ await Scenario("16c. Verification mensuelle du disque de sauvegarde (backup-chec
         "backup-check.json illisible : compte comme une verification echouee");
 });
 
+await Scenario("16d. Sante du disque du serveur (disk-health, en root -> disk-health.json)", async hub =>
+{
+    var phone = await hub.Device("phone");
+    var options = new HubOptions { DataDir = hub.DataDir, Url = hub.Address.ToString().TrimEnd('/'), Downloads = false };
+    using var client = new AkashicRecords.Sync.HubClient(hub.Address.ToString(), phone.Token);
+    var none = await client.ServerBackupAsync();
+    Check(none is { HealthState: null } && AkashicRecords.Sync.BackupAlert.HealthLine(none) is null && AkashicRecords.Sync.BackupAlert.HealthWarning(none) is null,
+        "jamais relevee (serveur sans le minuteur) : ni ligne ni avertissement");
+
+    // smartctl -j -H -i -A, a SATA SSD like the mini-PC's: worn 3 %, 41 °C, 0 sectors replaced.
+    static JsonDocument Sata(int life, long reallocated, long pending = 0, int temp = 41, bool passed = true) => JsonDocument.Parse($$$"""
+        {"model_name": "GMK 256GB", "smart_status": {"passed": {{{(passed ? "true" : "false")}}}}, "temperature": {"current": {{{temp}}}},
+         "power_on_time": {"hours": 1522},
+         "ata_smart_attributes": {"table": [
+            {"id": 5, "value": 100, "raw": {"value": {{{reallocated}}}}},
+            {"id": 197, "value": 100, "raw": {"value": {{{pending}}}}},
+            {"id": 231, "value": {{{life}}}, "raw": {"value": 0}}]}}
+        """);
+    var good = DiskHealth.Evaluate(Sata(97, 0), null, "/dev/sda");
+    Check(good.State == "ok" && good.Problems.Count == 0 && good.Summary() == "GMK 256GB : 3 % d'usure, 41 °C, 1 522 h de marche, 0 secteur remplacé",
+        $"SSD en bonne sante : ok, « {good.Summary()} »");
+    var grew = DiskHealth.Evaluate(Sata(97, 8), good);
+    Check(grew.State == "problems" && grew.Message == "secteurs remplacés : 8 (contre 0 au relevé précédent)", "secteurs remplaces en hausse : probleme");
+    var t0 = DateTime.UtcNow;
+    var grewAt = DiskHealth.Evaluate(Sata(97, 8), good, now: t0);
+    var nextDay = DiskHealth.Evaluate(Sata(97, 8), grewAt, now: t0.AddDays(1));
+    Check(nextDay.State == "problems" && nextDay.Message == grewAt.Message, "le lendemain, meme nombre : le probleme reste (une semaine)");
+    var week = DiskHealth.Evaluate(Sata(97, 8), nextDay, now: t0.AddDays(8));
+    Check(week.State == "ok" && week.Growth is null, "8 jours apres : le nouveau nombre est le normal, plus de probleme");
+    Check(DiskHealth.Evaluate(Sata(97, 9), week, now: t0.AddDays(9)).Message == "secteurs remplacés : 9 (contre 8 au relevé précédent)", "puis une nouvelle hausse se voit");
+    Check(DiskHealth.Evaluate(Sata(5, 0), null).Problems.Single() == "le disque est presque usé (5 % de vie restante)", "usé a 95 % : probleme");
+    Check(DiskHealth.Evaluate(Sata(97, 0, pending: 2), null).Problems.Single() == "2 secteur(s) illisible(s) en attente", "secteurs en attente : probleme");
+    Check(DiskHealth.Evaluate(Sata(97, 0, passed: false), null).Problems.Single().StartsWith("le disque se déclare en panne"), "SMART en echec : probleme");
+    Check(DiskHealth.Evaluate(Sata(97, 0, temp: 72), null).Problems.Single() == "le disque chauffe : 72 °C", "72 °C : probleme");
+    var nvme = DiskHealth.Evaluate(JsonDocument.Parse("""
+        {"model_name": "NVMe X", "smart_status": {"passed": true},
+         "nvme_smart_health_information_log": {"critical_warning": 0, "temperature": 38, "percentage_used": 12, "power_on_hours": 900, "media_errors": 0}}
+        """), null);
+    Check(nvme.State == "ok" && nvme.LifeLeft == 88 && nvme.Temperature == 38 && nvme.PowerOnHours == 900, "NVMe : usure, temperature, heures lues");
+
+    // What the apps get, through GET /server/backup.
+    var file = Path.Combine(hub.DataDir, DiskHealth.FileName);
+    var json = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+    await System.IO.File.WriteAllTextAsync(file, JsonSerializer.Serialize(good with { At = DateTime.UtcNow.AddHours(-5).ToString("O") }, json));
+    var ok = await client.ServerBackupAsync();
+    Check(ok is { HealthState: "ok" } && AkashicRecords.Sync.BackupAlert.HealthWarning(ok) is null
+          && AkashicRecords.Sync.BackupAlert.HealthLine(ok)?.StartsWith("Santé : GMK 256GB : 3 % d'usure") == true,
+        $"appli : ligne « {AkashicRecords.Sync.BackupAlert.HealthLine(ok!)} », pas d'avertissement");
+    await System.IO.File.WriteAllTextAsync(file, JsonSerializer.Serialize(grew with { At = DateTime.UtcNow.AddHours(-5).ToString("O") }, json));
+    var bad = await client.ServerBackupAsync();
+    Check(AkashicRecords.Sync.BackupAlert.HealthWarning(bad!) == "Le disque du serveur montre un problème : secteurs remplacés : 8 (contre 0 au relevé précédent)",
+        "appli : « Le disque du serveur montre un problème : … »");
+    var w = new StringWriter();
+    Check(await HubStatus.RunAsync(options, w) == 1 && w.ToString().Contains("ATTENTION : secteurs remplacés"), "status : probleme -> ATTENTION, code 1");
+    await System.IO.File.WriteAllTextAsync(file, JsonSerializer.Serialize(good with { At = DateTime.UtcNow.AddDays(-4).ToString("O") }, json));
+    Check(AkashicRecords.Sync.BackupAlert.HealthWarning((await client.ServerBackupAsync())!) == "La santé du disque du serveur n'a pas été relevée depuis 4 jours",
+        "pas de releve depuis 4 jours : avertissement");
+    var unread = DiskHealth.Evaluate(JsonDocument.Parse("{}"), null) with { State = "unavailable", Message = "smartctl absent" };
+    await System.IO.File.WriteAllTextAsync(file, JsonSerializer.Serialize(unread with { At = DateTime.UtcNow.ToString("O") }, json));
+    Check(AkashicRecords.Sync.BackupAlert.HealthWarning((await client.ServerBackupAsync())!) == "La santé du disque du serveur n'a pas pu être lue (smartctl absent)",
+        "releve impossible : il le dit");
+});
+
 await Scenario("18. Ecran Serveur : parcourir le disque dossier par dossier", async hub =>
 {
     JsonElement Json(HttpResponseMessage r) => JsonDocument.Parse(r.Content.ReadAsStringAsync().Result).RootElement;

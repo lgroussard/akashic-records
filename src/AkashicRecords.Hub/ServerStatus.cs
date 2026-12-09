@@ -22,7 +22,8 @@ public static class ServerStatus
     /// <see cref="BackupAlertAfter"/>, or never one (the apps warn, and notify once a day: BackupAlert in the clients).</summary>
     public sealed record Backup(string State, string? At, string? LastOkAt, string? Message, long? Bytes, long? Files, long? DiskTotal, long? DiskFree, long? Seconds,
         int? Days = null, bool Alert = false,
-        string? CheckState = null, string? CheckAt = null, string? CheckMessage = null);
+        string? CheckState = null, string? CheckAt = null, string? CheckMessage = null,
+        string? HealthState = null, string? HealthAt = null, string? HealthMessage = null, string? HealthSummary = null);
 
     /// <summary>Beyond this without a good copy, the apps say so loudly (GUIDE-REPRISE.md §7, risk 15).</summary>
     public static readonly TimeSpan BackupAlertAfter = TimeSpan.FromDays(2);
@@ -142,7 +143,7 @@ public static class ServerStatus
 
     /// <summary>backup.sh writes DataDir/backup-status.json at the end of every run (done, disk absent, failed).
     /// No file: the backup was never set up (or not run since it learnt to write it).</summary>
-    public static Backup ReadBackup(HubOptions options) => WithCheck(options, ReadCopy(options));
+    public static Backup ReadBackup(HubOptions options) => WithHealth(options, WithCheck(options, ReadCopy(options)));
 
     private static Backup ReadCopy(HubOptions options)
     {
@@ -197,4 +198,13 @@ public static class ServerStatus
     }
 
     public const string CheckFile = "backup-check.json";
+
+    /// <summary>The server's own disk (DiskHealth.cs -> DataDir/disk-health.json, read as root once a day): ok /
+    /// problems / unavailable, with the line the apps show. Carried with the backup's status so that the apps' daily
+    /// check (GET /server/backup) sees it too. No file: never read (a server without the timer yet).</summary>
+    private static Backup WithHealth(HubOptions options, Backup b)
+    {
+        var r = DiskHealth.Read(Path.Combine(options.DataDir, DiskHealth.FileName));
+        return r is null ? b : b with { HealthState = r.State, HealthAt = r.At, HealthMessage = r.Message, HealthSummary = r.Summary() };
+    }
 }

@@ -15,6 +15,23 @@ class BackupAlertTest {
     private fun at(y: Int, m: Int, d: Int, h: Int, min: Int, state: String = "ok") =
         JSONObject().put("state", state).put("last_ok_at", ZonedDateTime.of(y, m, d, h, min, 0, 0, paris).toInstant().toString())
 
+    // The server's own disk (hub smoke test scenario 16d, same words on the PC).
+    @Test fun health() {
+        assertNull(BackupAlert.healthLine(JSONObject().put("state", "ok"), now))
+        assertNull(BackupAlert.healthWarning(JSONObject().put("state", "ok"), now.toInstant()))
+        fun h(state: String, hoursAgo: Long, message: String? = null) = JSONObject().put("state", "ok").put("health_state", state)
+            .put("health_at", now.minusHours(hoursAgo).toInstant().toString()).put("health_summary", "GMK 256GB : 3 % d'usure, 41 °C")
+            .put("health_message", message ?: JSONObject.NULL)
+        assertEquals("Santé : GMK 256GB : 3 % d'usure, 41 °C (relevé aujourd'hui à 05:00)", BackupAlert.healthLine(h("ok", 5), now))
+        assertNull(BackupAlert.healthWarning(h("ok", 5), now.toInstant()))
+        assertEquals(
+            "Le disque du serveur montre un problème : secteurs remplacés : 8 (contre 0 au relevé précédent)",
+            BackupAlert.healthWarning(h("problems", 5, "secteurs remplacés : 8 (contre 0 au relevé précédent)"), now.toInstant()),
+        )
+        assertEquals("La santé du disque du serveur n'a pas été relevée depuis 4 jours", BackupAlert.healthWarning(h("ok", 96), now.toInstant()))
+        assertEquals("La santé du disque du serveur n'a pas pu être lue (smartctl absent)", BackupAlert.healthWarning(h("unavailable", 1, "smartctl absent"), now.toInstant()))
+    }
+
     @Test fun lastLine() {
         assertEquals("Dernière sauvegarde : hier à 03:12", BackupAlert.lastLine(at(2026, 12, 2, 3, 12), now))
         assertEquals("Dernière sauvegarde : aujourd'hui à 03:31", BackupAlert.lastLine(at(2026, 12, 3, 3, 31), now))
