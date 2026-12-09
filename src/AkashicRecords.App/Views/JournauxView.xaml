@@ -1428,7 +1428,10 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                         <Button x:Name="RenameProjectButton" Content="Renommer" Style="{DynamicResource MiniButtonStyle}" Click="RenameProjectButton_OnClick"
-                                ToolTip="Renommer ce projet" VerticalAlignment="Center" Padding="10,4" Margin="0,0,12,4" Visibility="Collapsed"/>
+                                ToolTip="Renommer ce projet" VerticalAlignment="Center" Padding="10,4" Margin="0,0,4,4" Visibility="Collapsed"/>
+                        <Button x:Name="DeleteProjectButton" Content="Supprimer" Style="{DynamicResource MiniButtonStyle}" Click="DeleteProjectButton_OnClick"
+                                ToolTip="Mettre ce projet dans la corbeille Akashic (récupérable 30 jours)" VerticalAlignment="Center" Padding="10,4"
+                                Margin="0,0,12,4" Visibility="Collapsed"/>
                         <TextBox x:Name="NewProjectTitleInput" views:TextHint.Text="Nom du projet" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
                         <Button Content="Nouveau projet" Style="{DynamicResource SecondaryButtonStyle}" Click="NewProjectButton_OnClick" Margin="0,0,16,4"/>
                         <!-- Two faces of one project: the free-form board, and the Fil — the list of everything it references. -->

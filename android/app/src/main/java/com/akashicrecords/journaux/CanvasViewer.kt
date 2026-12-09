@@ -176,6 +176,7 @@ private fun CanvasPage(db: AkashicDatabase, project: ArtisticProject, onBack: ()
             TextButton(onClick = onBack) { Text("← Projets") }
             Text(project.Title, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             TextButton(onClick = { renaming = true }) { Text("Renommer", color = Palette.TextMuted) }
+            TextButton(onClick = { deleteProject(db, project, onBack) }) { Text("Supprimer", color = Palette.TextMuted) }
         }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(selected = !fil, onClick = { fil = false }, label = { Text("Tableau") })
@@ -207,4 +208,15 @@ internal fun RenameProjectDialog(db: AkashicDatabase, project: ArtisticProject, 
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
     )
+}
+
+/**
+ * « Supprimer » a project (both looks): to the Akashic bin with its canvas untouched (schema v22); the bottom bar then
+ * offers « Annuler » for a few seconds, and the bin keeps it 30 days.
+ */
+internal fun deleteProject(db: AkashicDatabase, project: ArtisticProject, onGone: () -> Unit) {
+    AppScope.launch {
+        com.akashicrecords.corbeille.BinUndo.put(db, "ArtisticProject", project.Id)
+        withContext(Dispatchers.Main) { onGone() } // back to the list once the project has left it
+    }
 }

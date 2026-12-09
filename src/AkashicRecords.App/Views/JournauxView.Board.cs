@@ -56,6 +56,7 @@ public partial class JournauxView
         FilAddButton.Visibility = hasProject && _filMode ? Visibility.Visible : Visibility.Collapsed;
         NoProjectHint.Visibility = hasProject ? Visibility.Collapsed : Visibility.Visible;
         RenameProjectButton.Visibility = hasProject ? Visibility.Visible : Visibility.Collapsed;
+        DeleteProjectButton.Visibility = RenameProjectButton.Visibility;
     }
 
     private void NewProjectButton_OnClick(object sender, RoutedEventArgs e)

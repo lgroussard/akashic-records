@@ -139,6 +139,7 @@ private fun CanvasPageNew(db: AkashicDatabase, project: ArtisticProject, onBack:
             TextAction("‹ Projets", onClick = onBack, color = s.inkMuted, modifier = Modifier.padding(start = g, top = g * 0.5f))
             Spacer(Modifier.weight(1f))
             TextAction("Renommer", onClick = { renaming = true }, color = s.inkMuted, modifier = Modifier.padding(end = g, top = g * 0.5f))
+            TextAction("Supprimer", onClick = { deleteProject(db, project, onBack) }, color = s.inkMuted, modifier = Modifier.padding(end = g, top = g * 0.5f))
         }
         Row(Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = g * 2), verticalAlignment = Alignment.CenterVertically) {
             Text(

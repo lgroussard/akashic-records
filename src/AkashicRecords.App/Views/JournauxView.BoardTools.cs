@@ -19,7 +19,7 @@ public partial class JournauxView
 {
     private static readonly string[] BoardImageExtensions = [".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"];
 
-    // --- « Renommer » the open project (there is no deleting: a project row has no DeletedAt to send to the bin) ---
+    // --- « Renommer » and « Supprimer » the open project ---
 
     private void RenameProjectButton_OnClick(object sender, RoutedEventArgs e)
     {
@@ -55,6 +55,23 @@ public partial class JournauxView
         popup.Opened += (_, _) => Dispatcher.BeginInvoke(() => { input.Focus(); input.SelectAll(); },
             System.Windows.Threading.DispatcherPriority.Input);
         popup.IsOpen = true;
+    }
+
+    // « Supprimer » the open project: asked first, then to the Akashic bin (30 days, canvas untouched; restored from
+    // the bin window). The board moves on to the newest project left, or empties.
+    private void DeleteProjectButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_currentProject is not { } project) return;
+        if (!ConfirmDelete.ToBin($"Supprimer le projet « {project.Title} » et son tableau ?", "ArtisticProject", project.Id)) return;
+        _currentProject = null;
+        _undoStack.Clear();
+        _redoStack.Clear();
+        _elementVisuals.Clear();
+        _connectorVisuals.Clear();
+        _selectedConnectorId = null;
+        ElementCanvas.Children.Clear();
+        RefreshProjectsList();
+        if (_filMode) RefreshFil();
     }
 
     // --- Pictures: pasted, dropped, or taken from Références ---
