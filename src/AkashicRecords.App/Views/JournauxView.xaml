@@ -312,6 +312,8 @@
                               Style="{DynamicResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
                 <ToggleButton x:Name="ReferencesJournalTab" Content="Références" Tag="References"
                               Style="{DynamicResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
+                <ToggleButton x:Name="InspirationsJournalTab" Content="Inspirations" Tag="Inspirations"
+                              Style="{DynamicResource NavButtonStyle}" Click="JournalTypeTab_OnClick"/>
             </StackPanel>
         </Border>
 
@@ -1388,6 +1390,11 @@
             <!-- Références: image boards in place of Pinterest (own control, see ReferencesView) -->
             <Grid x:Name="ReferencesRoot" Visibility="Collapsed">
                 <views:ReferencesView x:Name="ReferencesPane"/>
+            </Grid>
+
+            <!-- Inspirations: quotes, memories, ideas, poem sources… kept as text (own control, see InspirationsView) -->
+            <Grid x:Name="InspirationsRoot" Visibility="Collapsed">
+                <views:InspirationsView x:Name="InspirationsPane"/>
             </Grid>
 
             <!-- Archive artistique: the board IS the section — arrive on the canvas, switch projects from the toolbar -->

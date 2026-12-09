@@ -11,7 +11,7 @@ internal static class FileColumnList
 {
     public static readonly IReadOnlyList<(string Table, string Column)> All =
     [
-        ("Recipe", "CoverImagePath"), ("Artwork", "CoverImagePath"), ("WatchlistItem", "CoverImagePath"),
+        ("Recipe", "CoverImagePath"), ("Artwork", "CoverImagePath"), ("WatchlistItem", "CoverImagePath"), ("WishItem", "CoverImagePath"),
         ("Poem", "ImagePath"), ("JournalPhoto", "ImagePath"), ("Photo", "ImagePath"), ("CanvasElement", "ImagePath"),
         ("RefImage", "ImagePath"), ("Book", "FilePath"), ("Book", "CoverPath"), ("Ticket", "FilePath"),
         ("MusicTrack", "FilePath"), ("MusicTrack", "CoverImagePath"),

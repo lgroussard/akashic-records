@@ -18,7 +18,9 @@ public enum SearchResultKind
     QuickNote,
     CalendarEvent,
     Birthday,
-    WatchlistItem
+    WatchlistItem,
+    WishItem,
+    Inspiration
 }
 
 /// <summary>

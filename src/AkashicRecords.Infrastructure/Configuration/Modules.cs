@@ -30,6 +30,7 @@ public static class Modules
             new AppModule("Journaux.Poetry", "Recueil de poésie"),
             new AppModule("Journaux.Artistic", "Archive artistique"),
             new AppModule("Journaux.References", "Références"),
+            new AppModule("Journaux.Inspirations", "Inspirations"),
         }),
         new AppModule("Collections", "Collections", new[]
         {
@@ -40,6 +41,9 @@ public static class Modules
             new AppModule("Collections.Livre", "Livres"),
             new AppModule("Collections.VideoGame", "Jeux vidéo"),
             new AppModule("Collections.Watchlist", "À voir"),
+            new AppModule("Collections.ToRead", "À lire"),
+            new AppModule("Collections.ToPlay", "À jouer"),
+            new AppModule("Collections.ToBuy", "À acheter"),
         }),
         new AppModule("Archives", "Archives", new[]
         {

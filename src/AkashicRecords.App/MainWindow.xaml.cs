@@ -1185,6 +1185,8 @@ public partial class MainWindow : Window
         SearchResultKind.RefImage => "Journaux.References",
         SearchResultKind.QuickNote => "Journaux.Notes",
         SearchResultKind.WatchlistItem => "Collections.Watchlist",
+        SearchResultKind.WishItem => "Collections." + (result.Category switch { 1 => "ToPlay", 2 => "ToBuy", _ => "ToRead" }),
+        SearchResultKind.Inspiration => "Journaux.Inspirations",
         SearchResultKind.CalendarEvent or SearchResultKind.Birthday => "Calendrier",
         _ => result.Section,
     };
@@ -1374,7 +1376,7 @@ public partial class MainWindow : Window
         }
 
         // Poems, the artistic archive and references live in "Art" since Journaux was split.
-        var section = result.Section == "Journaux" && result.Kind is SearchResultKind.Poem or SearchResultKind.ArtisticProject or SearchResultKind.RefImage ? "Art" : result.Section;
+        var section = result.Section == "Journaux" && result.Kind is SearchResultKind.Poem or SearchResultKind.ArtisticProject or SearchResultKind.RefImage or SearchResultKind.Inspiration ? "Art" : result.Section;
         if (!OpenSection(section)) return;
 
         // The freshly-created view isn't loaded yet: it stores the target and applies it on Loaded.
@@ -1554,10 +1556,10 @@ public partial class MainWindow : Window
                 case ArchivesView arch when tab is "Viewer" or "ViewerSaved" or "Select" or "AlbumMenu" or "AlbumsRanges" or "AlbumDelete":
                     arch.ShowPhotosForScreenshot(tab);
                     break;
-                case JournauxView jour when tab is "Personal" or "Recipes" or "Notes" or "Poetry" or "Artistic" or "References":
+                case JournauxView jour when tab is "Personal" or "Recipes" or "Notes" or "Poetry" or "Artistic" or "References" or "Inspirations":
                     jour.ShowTabForScreenshot(tab);
                     break;
-                case CollectionsView coll when tab is "Film" or "FilmAnimation" or "TvSeries" or "Anime" or "Livre" or "VideoGame" or "Watchlist":
+                case CollectionsView coll when tab is "Film" or "FilmAnimation" or "TvSeries" or "Anime" or "Livre" or "VideoGame" or "Watchlist" or "ToRead" or "ToPlay" or "ToBuy":
                     coll.ShowTabForScreenshot(tab);
                     break;
                 case BudgetView bud when tab is "Overview" or "Transactions" or "Plans" or "AutoFile":

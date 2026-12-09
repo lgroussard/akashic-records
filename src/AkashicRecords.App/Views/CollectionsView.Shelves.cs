@@ -28,6 +28,7 @@ public partial class CollectionsView
         if (!_styler.Apply()) return;
         RefreshArtworks();
         if (WatchlistRoot.Visibility == Visibility.Visible) RefreshWatchlist();
+        if (WishRoot.Visibility == Visibility.Visible) RefreshWishes();
         if (_selectedFilm is { } open) ApplyTierPillSelection(FicheTierPillsPanel, open.Tier);
     }
 
@@ -254,33 +255,134 @@ public partial class CollectionsView
     private WatchlistItem? TonightsPick(WatchlistCategory category) =>
         FilmPicks.Pick(_watchlistRepository, category, _config);
 
+    /// <summary>
+    /// The « Nouveau » header, the same on every tab: Films / Films d'animation / Séries / Anime show « Ce soir » of their
+    /// kind from « À voir », « À voir » itself any kind; Livres and « À lire » the pick of « À lire », Jeux vidéo and
+    /// « À jouer » that of « À jouer », « À acheter » its « Envie du moment ». An empty list: its name and a short line;
+    /// a ranked list with nothing to pick: its name alone. Classique keeps its plain header (nothing here).
+    /// </summary>
     private void RenderHero()
     {
         HeroHost.Child = null;
         if (!_styler.IsNew) return;
-        var onWatchlist = WatchlistRoot.Visibility == Visibility.Visible;
-        WatchlistCategory? category = onWatchlist ? WatchlistCategory.Film
-            : _selectedCategory == ArtworkCategory.Film ? WatchlistCategory.Film
-            : _selectedCategory == ArtworkCategory.FilmAnimation ? WatchlistCategory.FilmAnimation
-            : null;
-        var pick = category is { } c ? TonightsPick(c) ?? (onWatchlist ? TonightsPick(WatchlistCategory.FilmAnimation) : null) : null;
-        if (pick is null)
+        if (WatchlistRoot.Visibility == Visibility.Visible)
         {
-            // No pick: just the section's name, where the hero would be.
-            var title = new TextBlock
-            {
-                Text = (onWatchlist ? "À voir" : CategoryLabels[_selectedCategory]).ToUpper(CultureInfo.CurrentCulture),
-                FontSize = 44,
-                Margin = new Thickness(34, 22, 34, 0),
-            };
-            title.SetResourceReference(TextBlock.FontFamilyProperty, "Rd.Font.Display");
-            title.SetResourceReference(TextBlock.FontStretchProperty, "Rd.Font.DisplayStretch");
-            title.SetResourceReference(TextBlock.ForegroundProperty, "Rd.Ink");
-            HeroHost.Child = title;
+            if (FilmPicks.PickAny(_watchlistRepository, _config) is { } any) RenderWatchHero(any, onList: true);
+            else RenderEmptyHero("Ce soir", "Ajoute un film, une série ou un anime ci-dessous, il apparaîtra ici.");
+            return;
+        }
+        if (_wishList is { } list && WishRoot.Visibility == Visibility.Visible)
+        {
+            if (WishPick(list) is { } wish) RenderWishHero(wish, onList: true);
+            else RenderEmptyHero(WishLists.PickKicker(list), $"Ajoute {WishNoun(list)} ci-dessous, il apparaîtra ici.");
+            return;
+        }
+        if (WatchlistItem.ForArtworkCategory(_selectedCategory) is { } kind && TonightsPick(kind) is { } pick)
+        {
+            RenderWatchHero(pick, onList: false);
+            return;
+        }
+        if (WishLists.ForArtworkCategory(_selectedCategory) is { } wishList && WishPick(wishList) is { } next)
+        {
+            RenderWishHero(next, onList: false);
             return;
         }
 
-        var cover = pick.CoverImagePath is { } path ? TryLoad(MediaStorage.ResolveFullPath(path)) : null;
+        // No pick: just the section's name, where the hero would be.
+        var title = new TextBlock
+        {
+            Text = CategoryLabels[_selectedCategory].ToUpper(CultureInfo.CurrentCulture),
+            FontSize = 44,
+            Margin = new Thickness(34, 22, 34, 0),
+        };
+        title.SetResourceReference(TextBlock.FontFamilyProperty, "Rd.Font.Display");
+        title.SetResourceReference(TextBlock.FontStretchProperty, "Rd.Font.DisplayStretch");
+        title.SetResourceReference(TextBlock.ForegroundProperty, "Rd.Ink");
+        HeroHost.Child = title;
+    }
+
+    private void RenderWatchHero(WatchlistItem pick, bool onList)
+    {
+        var buttons = new List<Button>();
+        if (!onList)
+        {
+            var open = new Button { Content = "Ouvrir la liste À voir", Style = (Style)StyleRoot.FindResource("Coll.HeroButton") };
+            open.Click += (_, _) => ShowList(WatchlistTab);
+            buttons.Add(open);
+        }
+        // Seen tonight: straight into Collections from here.
+        buttons.Add(WatchedButton(pick, "Coll.HeroButton"));
+        // « Autre chose »: the next pick for today on this PC, the same shift as the desktop widget's ↻ (FilmPicks).
+        var other = new Button { Content = "Autre chose", Style = (Style)StyleRoot.FindResource("Coll.HeroButton") };
+        other.Click += (_, _) => { FilmPicks.Next(_config); RenderHero(); };
+        buttons.Add(other);
+        var since = pick.AddedAt.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
+        HeroHost.Child = BuildHero(pick.CoverImagePath, "Ce soir", pick.Title,
+            $"{WatchlistItem.Label(pick.Category)} · dans ta liste « À voir » depuis {since}",
+            pick.Priority switch
+            {
+                WatchPriority.NeedToWatch => "À voir absolument",
+                WatchPriority.ShouldWatchSomeday => "À voir un jour",
+                _ => "Envie de voir",
+            }, buttons);
+    }
+
+    private void RenderWishHero(WishItem pick, bool onList)
+    {
+        var buttons = new List<Button>();
+        if (!onList)
+        {
+            var open = new Button { Content = $"Ouvrir la liste {WishLists.Label(pick.List)}", Style = (Style)StyleRoot.FindResource("Coll.HeroButton") };
+            open.Click += (_, _) => ShowList(WishTab(pick.List));
+            buttons.Add(open);
+        }
+        buttons.Add(WishDoneButton(pick, "Coll.HeroButton"));
+        var other = new Button { Content = "Autre chose", Style = (Style)StyleRoot.FindResource("Coll.HeroButton") };
+        other.Click += (_, _) => { NextWishPick(pick.List); RenderHero(); };
+        buttons.Add(other);
+        var since = DateTime.TryParse(pick.CreatedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)
+            ? $" depuis {at.ToString("MMMM yyyy", CultureInfo.CurrentCulture)}" : "";
+        var where = pick.List == WishLists.Buy ? "dans « À acheter »" : $"dans ta liste « {WishLists.Label(pick.List)} »";
+        HeroHost.Child = BuildHero(pick.CoverImagePath, WishLists.PickKicker(pick.List), pick.Title,
+            $"{WishLists.KindLabel(pick.Kind)} · {where}{since}", WishLists.PriorityLabel(pick.List, pick.Priority), buttons);
+    }
+
+    // An empty « Envies » list (mockup #3): its kicker, « Rien pour l'instant », what to do.
+    private void RenderEmptyHero(string kicker, string line)
+    {
+        var text = new StackPanel { Margin = new Thickness(34, 24, 34, 26) };
+        text.Children.Add(Kicker(kicker));
+        var name = new TextBlock { Text = "RIEN POUR L'INSTANT", FontSize = 52, Margin = new Thickness(0, 2, 0, 8) };
+        name.SetResourceReference(TextBlock.FontFamilyProperty, "Rd.Font.Display");
+        name.SetResourceReference(TextBlock.FontStretchProperty, "Rd.Font.DisplayStretch");
+        name.SetResourceReference(TextBlock.ForegroundProperty, "Rd.Ink");
+        text.Children.Add(name);
+        var meta = new TextBlock { Text = line, FontSize = 14 };
+        meta.SetResourceReference(TextBlock.ForegroundProperty, "Rd.InkSoft");
+        text.Children.Add(meta);
+        var hero = new Grid { ClipToBounds = true };
+        hero.SetResourceReference(Panel.BackgroundProperty, "Rd.Coll.HeroBg");
+        var fade = new Border();
+        fade.SetResourceReference(Border.BackgroundProperty, "Rd.Coll.HeroFade");
+        hero.Children.Add(fade);
+        hero.Children.Add(text);
+        HeroHost.Child = hero;
+    }
+
+    private static TextBlock Kicker(string text)
+    {
+        var kicker = new TextBlock { Text = text.ToUpper(CultureInfo.CurrentCulture), FontSize = 22 };
+        kicker.SetResourceReference(TextBlock.FontFamilyProperty, "Rd.Font.Display");
+        kicker.SetResourceReference(TextBlock.FontStretchProperty, "Rd.Font.DisplayStretch");
+        kicker.SetResourceReference(TextBlock.ForegroundProperty, "Rd.AccentText");
+        return kicker;
+    }
+
+    // The hero: the picture large over its own blurred copy, the kicker, the title in capitals, a line, the priority
+    // chip and the buttons.
+    private Grid BuildHero(string? coverPath, string kickerText, string titleText, string metaText, string priorityText, IEnumerable<Button> buttons)
+    {
+        var cover = coverPath is { } path ? TryLoad(MediaStorage.ResolveFullPath(path)) : null;
         var hero = new Grid { Height = 270, ClipToBounds = true };
         hero.SetResourceReference(Panel.BackgroundProperty, "Rd.Coll.HeroBg");
         if (cover is not null)
@@ -302,19 +404,21 @@ public partial class CollectionsView
             CornerRadius = new CornerRadius(6),
             Effect = new DropShadowEffect { BlurRadius = 36, ShadowDepth = 12, Direction = 270, Opacity = 0.6, Color = Colors.Black },
         };
-        if (cover is not null) poster.Background = new ImageBrush(cover) { Stretch = Stretch.UniformToFill };
+        if (cover is not null)
+        {
+            poster.Background = new ImageBrush(cover) { Stretch = Stretch.UniformToFill };
+            // The picture large, to zoom into.
+            poster.Cursor = Cursors.Hand;
+            poster.MouseLeftButtonUp += (_, _) => PhotoViewerWindow.OpenSingle(this, MediaStorage.ResolveFullPath(coverPath!));
+        }
         else poster.SetResourceReference(Border.BackgroundProperty, "Rd.Coll.PosterFallback");
         content.Children.Add(poster);
 
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(30, 0, 0, 0), MaxWidth = 900 };
-        var kicker = new TextBlock { Text = "CE SOIR", FontSize = 22 };
-        kicker.SetResourceReference(TextBlock.FontFamilyProperty, "Rd.Font.Display");
-        kicker.SetResourceReference(TextBlock.FontStretchProperty, "Rd.Font.DisplayStretch");
-        kicker.SetResourceReference(TextBlock.ForegroundProperty, "Rd.AccentText");
-        text.Children.Add(kicker);
+        text.Children.Add(Kicker(kickerText));
         var name = new Emoji.Wpf.TextBlock
         {
-            Text = pick.Title.ToUpper(CultureInfo.CurrentCulture),
+            Text = titleText.ToUpper(CultureInfo.CurrentCulture),
             FontSize = 62,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 2, 0, 6),
@@ -323,12 +427,7 @@ public partial class CollectionsView
         name.SetResourceReference(TextBlock.FontStretchProperty, "Rd.Font.DisplayStretch");
         name.SetResourceReference(TextBlock.ForegroundProperty, "Rd.Ink");
         text.Children.Add(name);
-        var since = pick.AddedAt.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
-        var meta = new TextBlock
-        {
-            Text = $"{(pick.Category == WatchlistCategory.Film ? "Film" : "Film d'animation")} · dans ta liste « À voir » depuis {since}",
-            FontSize = 14,
-        };
+        var meta = new TextBlock { Text = metaText, FontSize = 14 };
         meta.SetResourceReference(TextBlock.ForegroundProperty, "Rd.InkSoft");
         text.Children.Add(meta);
 
@@ -338,38 +437,20 @@ public partial class CollectionsView
             CornerRadius = new CornerRadius(14),
             Padding = new Thickness(12, 5, 12, 5),
             Margin = new Thickness(0, 0, 8, 0),
-            Child = new TextBlock
-            {
-                Text = pick.Priority switch
-                {
-                    WatchPriority.NeedToWatch => "À voir absolument",
-                    WatchPriority.ShouldWatchSomeday => "À voir un jour",
-                    _ => "Envie de voir",
-                },
-                FontSize = 13,
-            },
+            Child = new TextBlock { Text = priorityText, FontSize = 13 },
         };
         priority.SetResourceReference(Border.BackgroundProperty, "Rd.Tint");
         ((TextBlock)priority.Child).SetResourceReference(TextBlock.ForegroundProperty, "Rd.TintInk");
         chips.Children.Add(priority);
-        if (!onWatchlist)
+        foreach (var button in buttons)
         {
-            var open = new Button { Content = "Ouvrir la liste À voir", Style = (Style)StyleRoot.FindResource("Coll.HeroButton") };
-            open.Click += (_, _) => CategoryTab_OnClick(WatchlistTab, new RoutedEventArgs());
-            chips.Children.Add(open);
+            button.Margin = new Thickness(0, 0, 8, 0);
+            chips.Children.Add(button);
         }
-        // Seen tonight: straight into Collections from here.
-        var seen = WatchedButton(pick, "Coll.HeroButton");
-        seen.Margin = new Thickness(8, 0, 0, 0);
-        chips.Children.Add(seen);
-        // « Autre chose »: the next pick for today on this PC, the same shift as the desktop widget's ↻ (FilmPicks).
-        var other = new Button { Content = "Autre chose", Style = (Style)StyleRoot.FindResource("Coll.HeroButton"), Margin = new Thickness(8, 0, 0, 0) };
-        other.Click += (_, _) => { FilmPicks.Next(_config); RenderHero(); };
-        chips.Children.Add(other);
         text.Children.Add(chips);
         content.Children.Add(text);
         hero.Children.Add(content);
-        HeroHost.Child = hero;
+        return hero;
     }
 
     private static ImageSource? TryLoad(string fullPath)

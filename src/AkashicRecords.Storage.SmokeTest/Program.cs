@@ -97,6 +97,26 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
                 case "filmshift":
                     (got, expected) = (TonightPick.ShiftFor(p[1].Length == 0 ? null : p[1], int.Parse(p[2]), p[3]).ToString(), p[4]);
                     break;
+                case "watchmove":
+                    (got, expected) = (WatchlistItem.SeenCategory((WatchlistCategory)int.Parse(p[1])).ToString(), p[2]);
+                    break;
+                case "wishkinds":
+                    (got, expected) = (string.Join("|", WishLists.Kinds(p[1])), p[2]);
+                    break;
+                case "wishdone":
+                    (got, expected) = (WishLists.DoneCategory(p[1], p[2])?.ToString() ?? "-", p[3]);
+                    break;
+                case "wishtoread":
+                    (got, expected) = (WishLists.OffersToRead(p[1], p[2]) ? "yes" : "no", p[3]);
+                    break;
+                case "wishpick":
+                    var wishes = p[1].Split('|', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split('~'))
+                        .Select(x => new WishItem { List = WishLists.Read, Kind = WishLists.Livre, CreatedAt = x[0], Title = x[1], Priority = int.Parse(x[2]) });
+                    (got, expected) = (WishLists.Pick(wishes, DateOnly.Parse(p[2]), int.Parse(p[3]))?.Title ?? "", p[4]);
+                    break;
+                case "inspmatch":
+                    (got, expected) = (Inspirations.Matches(p[1], p[2], p[3], p[4].Length == 0 ? null : p[4], p[5]) ? "yes" : "no", p[6]);
+                    break;
                 default: // shown
                     (got, expected) = (string.Join("|", TonightPick.Kinds(p[1] == "1", p[2] == "1").Select(k => k == WatchlistCategory.Film ? "Film" : "Animation")), p[3]);
                     break;
@@ -863,7 +883,7 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
         {
             var lines = File.ReadAllLines(Path.Combine(fixtureDir.FullName, "tests", "bin-purge.tsv")).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.Split('\t')).ToList();
             var baseSql = lines.First(p => p[0] == "SETUP_BASE")[1];
-            string[] wipe = ["CanvasConnector", "CanvasElement", "Reference", "Observation", "ArtisticProject", "JournalPhoto", "JournalEntry", "BookHighlight", "Book", "Ticket", "LearnCard", "LearnWord", "CalendarEventLink", "Artwork"];
+            string[] wipe = ["CanvasConnector", "CanvasElement", "Reference", "Observation", "ArtisticProject", "JournalPhoto", "JournalEntry", "BookHighlight", "Book", "Ticket", "LearnCard", "LearnWord", "CalendarEventLink", "Artwork", "WishItem", "Inspiration"];
             foreach (var p in lines.Where(p => p[0] != "SETUP_BASE"))
             {
                 using (var c = factory.CreateOpenConnection())
@@ -909,6 +929,59 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
             "apprendre : un mot supprimé va dans la corbeille (« Mot »)");
         bin.Purge("LearnWord", wordId);
         Check(learn.GetCard("mots", wordKey) is null, "apprendre : purgé, sa carte part avec lui");
+    }
+
+    // Collections' « Envies » (WishItem) and Art › Inspirations (Inspiration): add, move, done, bin.
+    {
+        var wishes = new WishItemRepository(factory);
+        var watch = new WatchlistItemRepository(factory);
+        var artworks = new ArtworkRepository(factory);
+        var read = new WishItem { List = WishLists.Read, Title = "Tower Dungeon", Kind = WishLists.Manga, Priority = 3, CoverImagePath = "media\\covers\\tower.jpg" };
+        wishes.Add(read);
+        var game = new WishItem { List = WishLists.Play, Title = "Outer Wilds", Kind = WishLists.JeuVideo };
+        wishes.Add(game);
+        var buy = new WishItem { List = WishLists.Buy, Title = "Nana", Kind = WishLists.Manga };
+        wishes.Add(buy);
+        Check(wishes.GetByList(WishLists.Read).Single().CreatedAt.Length > 0 && wishes.GetByList(WishLists.Buy).Count == 1,
+            "envies : chaque liste garde les siennes, avec leur date de création (clé de synchro)");
+        var workId = wishes.MoveToCollections(read, Tier.A);
+        var work = workId is int w ? artworks.GetById(w) : null;
+        Check(work is { Category: ArtworkCategory.Anime, Tier: Tier.A, CoverImagePath: "media\\covers\\tower.jpg" } && wishes.GetById(read.Id) is null,
+            "envies : « Lu ✓ » sur un manga le range dans Anime/manga avec sa couverture, la ligne part (pas la corbeille)");
+        var gameWork = wishes.MoveToCollections(game, Tier.B);
+        Check(gameWork is int g && artworks.GetById(g)?.Category == ArtworkCategory.VideoGame, "envies : « Joué ✓ » range le jeu dans Jeux vidéo");
+        Check(wishes.MoveToCollections(buy, Tier.B) is null && wishes.GetById(buy.Id) is not null, "envies : « Acheté ✓ » ne range rien dans Collections");
+        wishes.MoveToList(buy.Id, WishLists.Read);
+        Check(wishes.GetByList(WishLists.Read).Any(x => x.Id == buy.Id && x.Kind == WishLists.Manga), "envies : acheté, le manga passe dans « À lire »");
+        wishes.Delete(buy.Id);
+        Check(wishes.GetByList(WishLists.Read).All(x => x.Id != buy.Id) && bin.List().Any(e => e.Table == "WishItem" && e.Kind == "Envie" && e.Detail == "À lire"),
+            "envies : supprimée, elle va dans la corbeille (« Envie », sa liste dessous)");
+        bin.Restore("WishItem", buy.Id);
+        Check(wishes.GetById(buy.Id) is not null, "envies : restaurée depuis la corbeille");
+        wishes.Delete(buy.Id);
+        bin.Purge("WishItem", buy.Id);
+
+        var series = new WatchlistItem { Title = "Sparks of Tomorrow", Category = WatchlistCategory.Series, AddedAt = DateTime.Now };
+        series.Id = watch.Add(series);
+        var seenId = watch.MoveToCollections(series, Tier.S);
+        Check(artworks.GetById(seenId)?.Category == ArtworkCategory.TvSeries, "à voir : « Vu ✓ » sur une série la range dans Séries");
+        var anime = new WatchlistItem { Title = "Rampart of Ice", Category = WatchlistCategory.Anime, AddedAt = DateTime.Now };
+        anime.Id = watch.Add(anime);
+        Check(watch.GetByCategory(WatchlistCategory.Anime).Any(x => x.Title == "Rampart of Ice") && watch.GetByCategory(WatchlistCategory.Film).All(x => x.Title != "Rampart of Ice"),
+            "à voir : un anime n'entre pas dans le choix des films (widget)");
+        watch.Delete(anime.Id);
+        foreach (var id in new[] { workId, gameWork, seenId }) if (id is int a) using (var c = factory.CreateOpenConnection()) Run(c, $"DELETE FROM Artwork WHERE Id = {a}");
+
+        var cards = new InspirationRepository(factory);
+        var quote = new Inspiration { Kind = Inspirations.Quote, Body = "Ce n'est pas le danger\nque j'aime.", Author = "Antoine de Saint-Exupéry", Tags = "enfance, courage" };
+        cards.Add(quote);
+        Check(cards.GetById(quote.Id) is { Body: "Ce n'est pas le danger\nque j'aime.", Author: "Antoine de Saint-Exupéry" }, "inspirations : le texte est gardé tel quel (retours à la ligne)");
+        quote.Title = "Le danger";
+        cards.Update(quote);
+        Check(cards.GetById(quote.Id)?.Title == "Le danger", "inspirations : modifiée, elle se relit");
+        cards.Delete(quote.Id);
+        Check(cards.GetById(quote.Id) is null && bin.List().Any(e => e.Table == "Inspiration" && e.Title == "Le danger"), "inspirations : supprimée, elle va dans la corbeille");
+        bin.Purge("Inspiration", quote.Id);
     }
 
     // The purge waits for a sync of this run when paired (PurgeAllowed).

@@ -77,7 +77,7 @@ public sealed class WatchlistItemRepository
         command.ExecuteNonQuery();
     }
 
-    /// <summary>« Vu ✓ »: the film leaves « À voir » for Collections, at <paramref name="tier"/>, with its poster (the
+    /// <summary>« Vu ✓ »: the title leaves « À voir » for Collections, at <paramref name="tier"/>, with its poster (the
     /// same file: the work owns it now, which is why the row is removed outright and not put in the bin, whose purge
     /// would delete the poster). One transaction. Returns the new work's id. Same as the phone (collections/Watchlist.kt).</summary>
     public int MoveToCollections(WatchlistItem item, Tier tier)
@@ -93,8 +93,8 @@ public sealed class WatchlistItemRepository
             SELECT last_insert_rowid();
             """;
         insert.Parameters.AddWithValue("$title", item.Title);
-        // The two watchlist kinds have the same numbers as the work categories (Film 0, Film d'animation 1).
-        insert.Parameters.AddWithValue("$category", (int)(item.Category == WatchlistCategory.FilmAnimation ? ArtworkCategory.FilmAnimation : ArtworkCategory.Film));
+        // Films, Films d'animation, Séries or Anime/manga (WatchlistItem.SeenCategory, the same on the phone).
+        insert.Parameters.AddWithValue("$category", (int)WatchlistItem.SeenCategory(item.Category));
         insert.Parameters.AddWithValue("$tier", (int)tier);
         insert.Parameters.AddWithValue("$createdAt", DateTime.Now.ToString("O"));
         insert.Parameters.AddWithValue("$cover", (object?)item.CoverImagePath ?? DBNull.Value);

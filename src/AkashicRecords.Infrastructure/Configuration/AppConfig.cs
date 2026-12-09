@@ -91,6 +91,10 @@ public sealed class AppConfig
     // FilmPickShiftDay (yyyy-MM-dd; TonightPick.ShiftFor).
     public int FilmPickShift { get; set; }
     public string? FilmPickShiftDay { get; set; }
+    // « Autre chose » on the À lire / À jouer / À acheter picks: this PC's shift of the day per list (« Lire »…), counted
+    // only on WishPickShiftDay, like FilmPickShift.
+    public Dictionary<string, int> WishPickShifts { get; set; } = new();
+    public string? WishPickShiftDay { get; set; }
     public double? FilmWidgetLeft { get; set; }
     public double? FilmWidgetTop { get; set; }
     public double? RemindersWidgetLeft { get; set; }

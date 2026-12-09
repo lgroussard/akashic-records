@@ -44,6 +44,9 @@ public static class AkashicCatalog
         new("EvaluationAxis", "EvaluationAxis") { MatchColumns = ["Name"] },
         new("ArtworkEvaluation", "ArtworkEvaluation") { Refs = R(("ArtworkId", "Artwork"), ("AxisId", "EvaluationAxis")), RequiredRefs = ["ArtworkId", "AxisId"], MatchColumns = ["ArtworkId", "AxisId"] },
         new("WatchlistItem", "WatchlistItem") { MatchColumns = ["AddedAt"] },
+        // « Envies » À lire / À jouer / À acheter (one table, List names the list) and Art › Inspirations.
+        new("WishItem", "WishItem") { MatchColumns = ["CreatedAt"] },
+        new("Inspiration", "Inspiration") { MatchColumns = ["CreatedAt"] },
 
         // ---- Archives
         new("PhotoAlbum", "PhotoAlbum") { MatchColumns = ["CreatedAt"] },
@@ -162,6 +165,7 @@ public static class AkashicCatalog
         ["CrosswordGame"] = "Mots croisés", ["ShoppingItem"] = "Article de courses", ["QuickNote"] = "Note rapide", ["CookLog"] = "Fois en cuisine", ["LookTweak"] = "Personnalisation",
         ["Style"] = "Style", ["LadderGame"] = "Partie", ["LadderStage"] = "Étape", ["LadderTool"] = "Outil", ["LadderShot"] = "Image de partie",
         ["LadderPreset"] = "Partie enregistrée", ["SyncNotice"] = "Avis de synchro", ["LearnWord"] = "Mot", ["LearnCard"] = "Carte de révision",
+        ["WishItem"] = "Envie", ["Inspiration"] = "Inspiration",
     };
 
     /// <summary>The French name of <paramref name="entityType"/>'s items (the type itself if unknown).</summary>

@@ -25,6 +25,8 @@ public sealed class GlobalSearchService
     private readonly CalendarEventRepository _calendarEventRepository;
     private readonly BirthdayRepository _birthdayRepository;
     private readonly WatchlistItemRepository _watchlistRepository;
+    private readonly WishItemRepository _wishRepository;
+    private readonly InspirationRepository _inspirationRepository;
     private readonly ProjectTaskRepository _projectTaskRepository;
     private readonly CanvasElementRepository _canvasElementRepository;
 
@@ -46,6 +48,8 @@ public sealed class GlobalSearchService
         _calendarEventRepository = new CalendarEventRepository(connectionFactory);
         _birthdayRepository = new BirthdayRepository(connectionFactory);
         _watchlistRepository = new WatchlistItemRepository(connectionFactory);
+        _wishRepository = new WishItemRepository(connectionFactory);
+        _inspirationRepository = new InspirationRepository(connectionFactory);
         _projectTaskRepository = new ProjectTaskRepository(connectionFactory);
         _canvasElementRepository = new CanvasElementRepository(connectionFactory);
     }
@@ -86,6 +90,23 @@ public sealed class GlobalSearchService
             Add(Rank(q, item.Title), () => new SearchResult(
                 SearchResultKind.WatchlistItem, "Collections", item.Title, Snippet(q, item.Title),
                 item.Id, null, null));
+        }
+
+        // The other « Envies » (À lire, À jouer, À acheter): Category = the list's place in WishLists.All, for its tab.
+        foreach (var wish in _wishRepository.GetAll())
+        {
+            Add(Rank(q, wish.Title, wish.Note), () => new SearchResult(
+                SearchResultKind.WishItem, "Collections", wish.Title, $"{WishLists.Label(wish.List)} · {WishLists.KindLabel(wish.Kind)}",
+                wish.Id, null, Math.Max(0, WishLists.All.ToList().IndexOf(wish.List))));
+        }
+
+        // Art › Inspirations (in the « Journaux » view, Art side).
+        foreach (var card in _inspirationRepository.GetAll())
+        {
+            var title = card.Title.Length > 0 ? card.Title : SearchCore.NoteTitle(card.Body);
+            Add(Rank(q, card.Title, card.Body, card.Author, card.Tags), () => new SearchResult(
+                SearchResultKind.Inspiration, "Journaux", title, Snippet(q, card.Title, card.Body, card.Author, card.Tags),
+                card.Id, null, null));
         }
 
         // Observations on any kind of item; a hit opens the item that owns the observation.
@@ -271,6 +292,8 @@ public sealed class GlobalSearchService
             SearchResultKind.Birthday => Pick(_birthdayRepository.GetAll().FirstOrDefault(b => b.Id == primaryId),
                 b => (null, FirstText(BirthdayDateText(b), b.Notes))),
             SearchResultKind.WatchlistItem => Pick(_watchlistRepository.GetAll().FirstOrDefault(w => w.Id == primaryId), w => (w.CoverImagePath, null)),
+            SearchResultKind.WishItem => Pick(_wishRepository.GetById(primaryId), w => (w.CoverImagePath, w.Note.Length > 0 ? w.Note : null)),
+            SearchResultKind.Inspiration => Pick(_inspirationRepository.GetById(primaryId), i => (null, i.Author is { Length: > 0 } a ? $"{i.Body}\n— {a}" : i.Body)),
             _ => null, // ArtisticProject carries nothing but a title — the chip shows the title alone.
         };
     }

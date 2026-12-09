@@ -540,6 +540,39 @@ public sealed class SchemaInitializer
             learn.ExecuteNonQuery();
         }
 
+        // Room v23 (phone): Collections' « Envies » lists À lire / À jouer / À acheter (WishItem, one row per wish, List
+        // and Kind as text codes, see Domain/WishItem.cs) and Art › Inspirations (Inspiration). Both go to the Akashic bin
+        // (created with the column), both synced with CreatedAt as their key (AkashicCatalog).
+        using (var lists = connection.CreateCommand())
+        {
+            lists.CommandText = """
+                CREATE TABLE IF NOT EXISTS WishItem (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    List TEXT NOT NULL,
+                    Title TEXT NOT NULL,
+                    Kind TEXT NOT NULL,
+                    Priority INTEGER NOT NULL,
+                    CoverImagePath TEXT,
+                    Note TEXT NOT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL,
+                    DeletedAt TEXT
+                );
+                CREATE TABLE IF NOT EXISTS Inspiration (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    Kind TEXT NOT NULL,
+                    Title TEXT NOT NULL,
+                    Body TEXT NOT NULL,
+                    Author TEXT,
+                    Tags TEXT NOT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    UpdatedAt TEXT NOT NULL,
+                    DeletedAt TEXT
+                );
+                """;
+            lists.ExecuteNonQuery();
+        }
+
         AddColumnIfMissing(connection, "Artwork", "CoverImagePath", "TEXT");
         AddColumnIfMissing(connection, "Artwork", "WatchPriority", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "MusicTrack", "Album", "TEXT NOT NULL DEFAULT ''");
