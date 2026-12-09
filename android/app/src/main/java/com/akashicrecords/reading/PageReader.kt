@@ -48,7 +48,7 @@ fun BookReader(db: AkashicDatabase, config: ConfigStore, bookId: Int, onClose: (
     }
     val b = book ?: return
     if (BookFormat.of(ReadingStore.fileOf(context, b)) == BookFormat.EPUB) ReaderScreen(db, config, bookId, onClose)
-    else PageReader(db, b, onClose)
+    else PageReader(db, config, b, onClose)
 }
 
 // Scanned PDF or comic: one page per screen, the app's swipe to turn pages, pinch (or double tap in the middle) to zoom into a
@@ -56,7 +56,7 @@ fun BookReader(db: AkashicDatabase, config: ConfigStore, bookId: Int, onClose: (
 // No highlights here: a scanned page has no text to select.
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) // transformable(canPan = …)
-private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
+private fun PageReader(db: AkashicDatabase, config: ConfigStore, book: Book, onClose: () -> Unit) {
     val context = LocalContext.current
     var doc by remember { mutableStateOf<PageDoc?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -178,7 +178,10 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
             showBars = d != null,
             onBack = onClose,
         ) { backdrop ->
-            Box(Modifier.fillMaxSize().background(backdrop).onSizeChanged { size = it }) { pagesView() }
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().weight(1f).background(backdrop).onSizeChanged { size = it }) { pagesView() }
+                d?.let { FinishedTierStrip(db, config, book, page >= it.pageCount - 1) }
+            }
         }
         return
     }
@@ -196,6 +199,7 @@ private fun PageReader(db: AkashicDatabase, book: Book, onClose: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { size = it }) { pagesView() }
+        d?.let { FinishedTierStrip(db, config, book, page >= it.pageCount - 1) }
         if (d != null) {
             Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 val overall = if (d.pageCount > 1) page.toFloat() / (d.pageCount - 1) else 1f

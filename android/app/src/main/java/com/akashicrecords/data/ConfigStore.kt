@@ -75,6 +75,9 @@ class ConfigStore(context: Context) {
     fun readerLook(): Triple<Int, String, String> = Triple(
         prefs.getInt(READER_FONT_SCALE, 100), prefs.getString(READER_FONT, null) ?: "serif", prefs.getString(READER_THEME, null) ?: "dark",
     )
+    // Books whose « Livre terminé : quel tier ? » was answered or put off (reading/FinishedTier.kt): asked once.
+    fun tierAskedBooks(): Set<String> = prefs.getStringSet("reading_tier_asked", null) ?: emptySet()
+    fun markTierAsked(bookId: Int) = prefs.edit().putStringSet("reading_tier_asked", tierAskedBooks() + bookId.toString()).apply()
     fun saveReaderLook(scale: Int, font: String, theme: String) =
         prefs.edit().putInt(READER_FONT_SCALE, scale).putString(READER_FONT, font).putString(READER_THEME, theme).apply()
 
