@@ -85,6 +85,10 @@ public sealed class AppConfig
     public int? FilmOfTheDayFilmId { get; set; }
     public int? FilmOfTheDayAnimationId { get; set; }
     public DateTime? FilmOfTheDayDate { get; set; }
+    // « Autre chose » (Collections) and the widget's ↻: the day's shift of the film pick on this PC, counted only on
+    // FilmPickShiftDay (yyyy-MM-dd; TonightPick.ShiftFor).
+    public int FilmPickShift { get; set; }
+    public string? FilmPickShiftDay { get; set; }
     public double? FilmWidgetLeft { get; set; }
     public double? FilmWidgetTop { get; set; }
     public double? RemindersWidgetLeft { get; set; }

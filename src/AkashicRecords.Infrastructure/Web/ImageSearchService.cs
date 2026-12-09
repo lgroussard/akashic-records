@@ -437,6 +437,50 @@ public sealed class ImageSearchService
         return CoverTitleMatch.Best(query, candidates, c => c.Names)?.Poster;
     }
 
+    // ---- Synopsis (Film du jour's flyout) -----------------------------------------------------
+
+    /// <summary>A short synopsis of a film, in French when there is one: TMDB's overview (with the key), else the French
+    /// Wikipedia summary of « Titre (film) » / « Titre » when that page is about a film. Null offline or when nothing
+    /// matched. Never throws.</summary>
+    public async Task<string?> TryFindSynopsisAsync(string title, bool animated, CancellationToken ct = default)
+    {
+        title = title?.Trim() ?? "";
+        if (title.Length == 0 || !NetworkInterface.GetIsNetworkAvailable()) return null;
+        try
+        {
+            if (_tmdbApiKey is not null)
+                foreach (var language in new[] { "fr-FR", "en-US" })
+                {
+                    var url = "https://api.themoviedb.org/3/search/movie" +
+                              $"?api_key={Uri.EscapeDataString(_tmdbApiKey)}" +
+                              $"&query={Uri.EscapeDataString(title)}&language={language}&page=1&include_adult=false";
+                    using var doc = await GetJsonAsync(url, ct);
+                    if (doc is null || !doc.RootElement.TryGetProperty("results", out var results)) continue;
+                    var candidates = results.EnumerateArray().Take(10)
+                        .Select(r => (Overview: Str(r, "overview"), Names: new[] { Str(r, "title") ?? "", Str(r, "original_title") ?? "" }))
+                        .Where(c => !string.IsNullOrWhiteSpace(c.Overview)).ToList();
+                    if (CoverTitleMatch.Best(title, candidates, c => c.Names) is { } best) return best.Overview!.Trim();
+                }
+            foreach (var page in new[] { $"{title} ({(animated ? "film d'animation" : "film")})", $"{title} (film)", title })
+            {
+                using var doc = await GetJsonAsync("https://fr.wikipedia.org/api/rest_v1/page/summary/" + Uri.EscapeDataString(page.Replace(' ', '_')), ct);
+                if (doc is null) continue;
+                var root = doc.RootElement;
+                if (Str(root, "type") != "standard") continue;
+                var description = Str(root, "description") ?? "";
+                var extract = Str(root, "extract");
+                if (string.IsNullOrWhiteSpace(extract)) continue;
+                if (page == title && !description.Contains("film", StringComparison.OrdinalIgnoreCase)) continue;
+                return extract.Trim();
+            }
+        }
+        catch
+        {
+            // best effort
+        }
+        return null;
+    }
+
     // ---- AniList ------------------------------------------------------------------------------
 
     // AniList (GraphQL, no key): anime and manga with their romaji, English, native titles and the
