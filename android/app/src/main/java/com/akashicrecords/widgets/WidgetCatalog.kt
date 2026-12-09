@@ -14,7 +14,7 @@ object WidgetCatalog {
         Entry("Agenda", "Programme du jour et prochains anniversaires", AgendaWidgetReceiver::class.java),
         Entry("Journal", "La page du jour du journal personnel", JournalWidgetReceiver::class.java),
         Entry("Poésie", "Un poème du jour, présenté comme une page", PoemWidgetReceiver::class.java),
-        Entry("Recettes", "Une recette du jour", RecipeWidgetReceiver::class.java),
+        Entry("Recettes", "Le plat de la semaine, à cuisiner d'un geste", RecipeWidgetReceiver::class.java),
         Entry("Courses", "La liste de courses, à cocher d'un geste", ShoppingWidgetReceiver::class.java),
         Entry("Notes", "Les dernières notes, et une nouvelle en un geste", NotesWidgetReceiver::class.java),
         Entry("Musique", "Lecture en cours, suivant, téléchargement", MusicWidgetReceiver::class.java),

@@ -101,6 +101,11 @@ class ConfigStore(context: Context) {
     fun suggestionChain(): String = prefs.getString(SUGGESTION_CHAIN, null) ?: CHAIN_ALWAYS
     fun saveSuggestionChain(mode: String) = putString(SUGGESTION_CHAIN, mode)
 
+    // Phone only: « Autres idées » of « Cette semaine » (recipes), with the Monday it was pressed in; another week
+    // starts again from the shared pick (journaux.WeekShift).
+    fun weekDishesShift(): Pair<String?, Int> = prefs.getString(WEEK_DISHES_MONDAY, null) to prefs.getInt(WEEK_DISHES_SHIFT, 0)
+    fun saveWeekDishesShift(monday: String, shift: Int) = prefs.edit().putString(WEEK_DISHES_MONDAY, monday).putInt(WEEK_DISHES_SHIFT, shift).apply()
+
     companion object {
         const val MUSIC_FOLDER = "MobileMusicFolder"
         const val SUGGESTION_CHAIN = "MobileSuggestionChain"
@@ -118,6 +123,12 @@ class ConfigStore(context: Context) {
         const val WIDGET_STYLE = "WidgetStyle"
         const val WIDGET_STYLE_OBJECTS = "Objects"
         const val WIDGET_STYLE_CLASSIC = "Classic"
+        const val WEEK_DISHES_MONDAY = "WeekDishesMonday"
+        const val WEEK_DISHES_SHIFT = "WeekDishesShift"
+
+        /** The « Autres idées » of the phone's own data (not a profile slot's): what the « Plat de la semaine » widget follows. */
+        fun weekDishesShiftDefault(context: Context): Pair<String?, Int> =
+            devicePrefs(context).let { it.getString(WEEK_DISHES_MONDAY, null) to it.getInt(WEEK_DISHES_SHIFT, 0) }
 
         // Phone only: the look of every home-screen widget, « Objets » (default) or « Classique ». Never synced, and
         // kept in the phone's own settings even from a profile slot: the widgets belong to the phone.

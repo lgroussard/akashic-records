@@ -59,16 +59,28 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     var recipes by remember { mutableStateOf<List<Recipe>>(emptyList()) }
     var search by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
-    var openId by rememberSaveable { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING }) }
+    var openId by rememberSaveable { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING && cookRequest(it) == null }) }
     var shopping by rememberSaveable { mutableStateOf(initialOpen == OPEN_SHOPPING) }
+    var logs by remember { mutableStateOf<List<com.akashicrecords.data.CookLog>>(emptyList()) }
     // The recipe « + Nouvelle recette » just created: removed if left as it came (see dropRecipeIfUntouched).
     var fresh by rememberSaveable { mutableStateOf<Int?>(null) }
     com.akashicrecords.collections.DropUntouchedOnLeave({ fresh }) { dropRecipeIfUntouched(db, it) }
     // Kept across a rotation (and the app sent to the back): the cooking page, its step and timer stay where they were.
     var cooking by rememberSaveable(stateSaver = CookingSessionSaver) { mutableStateOf<CookingSession?>(null) }
+    // The widget's « Cuisiner »: that recipe straight in cooking mode (its page when it has no step). Once only.
+    var cookHandled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val id = cookRequest(initialOpen) ?: return@LaunchedEffect
+        if (cookHandled) return@LaunchedEffect
+        cookHandled = true
+        val r = withContext(Dispatchers.IO) { db.recipeDao().getById(id) } ?: return@LaunchedEffect
+        cookingSessionFor(r)?.let { cooking = it } ?: run { openId = r.Id }
+    }
 
     suspend fun reload() {
-        recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }.sortedByFrench { it.Title }
+        val (all, cooked) = withContext(Dispatchers.IO) { db.recipeDao().getAll() to db.cookLogDao().getAll() }
+        recipes = all.sortedByFrench { it.Title }
+        logs = cooked
     }
     LaunchedEffect(Unit) { reload() }
     LaunchedEffect(openId) {
@@ -86,6 +98,8 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
         (c == null || sameCategory(r.Category, c)) &&
             (search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients).any { it.containsFolded(search) })
     val filtered = recipes.filter { inCategory(it, category) }
+    val cooks = remember(logs) { CookStats.summaries(logs) }
+    val week = rememberWeekPlan(db, recipes, logs)
     val closePage = { openId = null; scope.launch { reload() }; Unit }
 
     // The shopping list has its own personality (« Marché », ShoppingNew.kt), picked inside ShoppingList.
@@ -101,7 +115,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
         when {
             c != null -> {
                 BackHandler { cooking = null }
-                CookingMode(db, c, onExit = { cooking = null })
+                CookingMode(db, c, onExit = { cooking = null; scope.launch { reload() } })
             }
             open != null -> Column(Modifier.fillMaxSize().background(s.page)) {
                 BackHandler(onBack = closePage)
@@ -136,6 +150,8 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                 inCategory = ::inCategory,
                 onOpen = { openId = it },
                 onShopping = { shopping = true },
+                cooks = cooks,
+                week = week,
                 onNew = {
                     scope.launch {
                         val id = withContext(Dispatchers.IO) {
@@ -169,6 +185,8 @@ private fun RecipeList(
     inCategory: (Recipe, String?) -> Boolean,
     onOpen: (Int) -> Unit,
     onShopping: () -> Unit,
+    cooks: Map<Int, CookStats.Summary>,
+    week: WeekPlan?,
     onNew: () -> Unit,
 ) {
     val s = LocalSectionStyle.current
@@ -223,6 +241,8 @@ private fun RecipeList(
         ) { page ->
             val shown = recipes.filter { inCategory(it, pagesByCategory[page]) }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = s.base.gutter - g, vertical = g)) {
+                // « Cette semaine » heads the whole list (« Toutes », nothing searched).
+                if (week != null && page == 0 && search.isBlank()) item(key = "week") { WeekSectionNew(week, cooks, onOpen) }
                 if (shown.isEmpty()) item {
                     Text(
                         if (recipes.isEmpty()) "Aucune recette. « + Nouvelle recette » pour en créer une." else "Aucun résultat.",
@@ -230,7 +250,7 @@ private fun RecipeList(
                         modifier = Modifier.padding(g),
                     )
                 }
-                items(shown, key = { it.Id }) { r -> RecipeRow(r) { onOpen(r.Id) } }
+                items(shown, key = { it.Id }) { r -> RecipeRow(r, cooks[r.Id]) { onOpen(r.Id) } }
             }
         }
     }
@@ -249,7 +269,7 @@ private fun RecipeList(
 }
 
 @Composable
-private fun RecipeRow(r: Recipe, onClick: () -> Unit) {
+private fun RecipeRow(r: Recipe, cooked: CookStats.Summary?, onClick: () -> Unit) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     Row(
@@ -267,6 +287,7 @@ private fun RecipeRow(r: Recipe, onClick: () -> Unit) {
                 servingsOf(r)?.let { "$it pers." },
             ).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted))
+            Text(CookStats.cardLine(cooked), style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted), maxLines = 1)
         }
     }
 }
@@ -333,7 +354,7 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
     // « Passer en cuisine » opens on « Avant de commencer »; a step's timer pill, straight on that step.
     fun cook(start: Int, prep: Boolean) = onCook(CookingSession(r.Id, r.Title, steps, r.Ingredients, base, people, start, prep))
     // The carnet (« Cuisinée 3 fois · la dernière : 14 nov. ») and the last word left by « C'est prêt ! ».
-    var cooked by remember { mutableStateOf<List<com.akashicrecords.data.CookLog>>(emptyList()) }
+    var cooked by remember { mutableStateOf<List<com.akashicrecords.data.CookLog>?>(null) } // null until read: no « Jamais testée » flash
     LaunchedEffect(r.Id) { cooked = withContext(Dispatchers.IO) { db.cookLogDao().forRecipe(r.Id) } }
     val observations = rememberObservations(db, "Recipe", r.Id)
     val lastCookNote = observations.lastOrNull { it.Subject.startsWith(COOK_NOTE_SUBJECT) }
@@ -358,10 +379,10 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
                 if (steps.isNotEmpty() && !editing) PillButton("Passer en cuisine", { cook(0, prep = true) })
                 PillButton(if (editing) "Terminé" else "Modifier", { editing = !editing }, primary = false)
             }
-            if (!editing && cooked.isNotEmpty()) {
-                val n = cooked.size
+            val log = cooked
+            if (!editing && log != null) {
                 Text(
-                    "Cuisinée $n fois · la dernière : ${cookDate(cooked.first().CookedAt)}",
+                    CookStats.pageLine(log.firstOrNull()?.let { CookStats.Summary(log.size, it.CookedAt) }),
                     style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted),
                     modifier = Modifier.padding(top = g),
                 )

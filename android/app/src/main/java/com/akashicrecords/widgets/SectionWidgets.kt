@@ -2,6 +2,7 @@ package com.akashicrecords.widgets
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,10 +39,15 @@ import androidx.glance.text.TextStyle
 import com.akashicrecords.Launch
 import com.akashicrecords.collections.TonightPick
 import com.akashicrecords.data.AkashicDatabase
+import com.akashicrecords.data.ConfigStore
 import com.akashicrecords.data.Poem
 import com.akashicrecords.data.Recipe
 import com.akashicrecords.data.WatchlistItem
+import com.akashicrecords.journaux.CookStats
+import com.akashicrecords.journaux.OPEN_COOK
 import com.akashicrecords.journaux.ShoppingParser
+import com.akashicrecords.journaux.WeekDishes
+import com.akashicrecords.journaux.WeekShift
 import com.akashicrecords.journaux.look
 import com.akashicrecords.media.MediaFiles
 
@@ -152,13 +158,35 @@ class PoemWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget = PoemWidget()
 }
 
-// ---- Recettes: recipe of the day ----
+// ---- Recettes: « Plat de la semaine », the first of the week's dishes (journaux/WeekDishes, as « Cette semaine » in the
+// app, « Autres idées » included); ↻ walks through them (the second dish, then the next pair). « Cuisiner » opens it
+// straight in cooking mode. ----
 
 data class RecipeData(val recipe: Recipe?, val photo: Bitmap?, val chips: String = "")
 
+/** The dish the widget shows: the app's « Cette semaine » pair (its « Autres idées » too), [shift] steps of ↻ further. */
+private suspend fun weekDish(context: Context, shift: Int): Recipe? {
+    val db = AkashicDatabase.default(context)
+    val recipes = db.recipeDao().getAll()
+    if (recipes.isEmpty()) return null
+    val monday = WeekDishes.weekStart()
+    val last = CookStats.lastBefore(runCatching { db.cookLogDao().getAll() }.getOrDefault(emptyList()), monday)
+    val appShift = ConfigStore.weekDishesShiftDefault(context).let { (m, s) -> WeekShift.current(m, s, monday) }
+    val (pairShift, index) = WeekShift.widgetStep(appShift, shift)
+    val pair = WeekDishes.pick(recipes, { it.Title }, { it.Ingredients }, { it.Category }, { last[it.Id] }, monday, pairShift)
+    return pair.getOrNull(index) ?: pair.firstOrNull()
+}
+
+// Each intent gets its own data so the launcher does not merge them into one (extras alone do not tell them apart).
+private fun openRecipe(context: Context, id: Int?) =
+    openItem(context, "Journaux", "Recipes", id).apply { data = Uri.parse("akashic://recipes/" + (id ?: 0)) }
+
+private fun cookRecipe(context: Context, id: Int) =
+    openItem(context, "Journaux", "Recipes", OPEN_COOK + id).apply { data = Uri.parse("akashic://recipes/cook/$id") }
+
 class RecipeWidget : AkashicWidget<RecipeData>() {
     override suspend fun load(context: Context, shift: Int): RecipeData {
-        val r = pickOfDay(runCatching { AkashicDatabase.default(context).recipeDao().getAll() }.getOrDefault(emptyList()), shift)
+        val r = runCatching { weekDish(context, shift) }.getOrNull()
         // The first two ingredients, without their amounts (« Lentilles · Oignons »).
         val chips = r?.let { recipe ->
             runCatching { ShoppingParser.parse(recipe.Ingredients) }.getOrDefault(emptyList())
@@ -167,17 +195,17 @@ class RecipeWidget : AkashicWidget<RecipeData>() {
         return RecipeData(r, cover(context, r?.CoverImagePath, 360), chips)
     }
 
-    // Recettes' look: warm paper (deep brown at night), the dish's photo down the left side, « RECETTE DU JOUR » in
+    // Recettes' look: warm paper (deep brown at night), the dish's photo down the left side, « PLAT DE LA SEMAINE » in
     // terracotta, the name in Young Serif (drawn with the bundled font, up to two lines), its category and portions,
-    // and its first ingredients in a chip at the bottom.
+    // and its first ingredients in a chip at the bottom, « Cuisiner » beside it.
     @Composable
     override fun Content(context: Context, data: RecipeData) {
         val r = data.recipe
         val photo = data.photo
-        WidgetCard(Material.RECIPE, GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Recipes", r?.Id))), padded = false, dark = Material.RECIPE_DARK) {
+        WidgetCard(Material.RECIPE, GlanceModifier.clickable(actionStartActivity(openRecipe(context, r?.Id))), padded = false, dark = Material.RECIPE_DARK) {
             if (r == null) {
                 Column(GlanceModifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
-                    WidgetHeader("Recette du jour")
+                    WidgetHeader("Plat de la semaine")
                     Text("Aucune recette pour l'instant.", style = TextStyle(color = W.muted, fontSize = 13.sp))
                 }
                 return@WidgetCard
@@ -187,16 +215,26 @@ class RecipeWidget : AkashicWidget<RecipeData>() {
                     Image(ImageProvider(photo), contentDescription = r.Title, contentScale = ContentScale.Crop, modifier = GlanceModifier.width(132.dp).fillMaxHeight())
                 }
                 Column(GlanceModifier.defaultWeight().fillMaxHeight().padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)) {
-                    HeaderRow("Recette du jour", "recipe")
+                    HeaderRow("Plat de la semaine", "recipe")
                     Spacer(GlanceModifier.height(4.dp))
                     DisplayTitle(context, r.Title, Face.YOUNG_SERIF, 22f, W.text, maxWidthDp = 210, maxLines = 2)
                     val meta = listOfNotNull(r.Category.takeIf { it.isNotBlank() }, r.Servings.takeIf { it > 0 }?.let { "$it parts" }).joinToString(" · ")
                     if (meta.isNotEmpty()) Text(meta, style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1, modifier = GlanceModifier.padding(top = 4.dp))
                     Spacer(GlanceModifier.defaultWeight())
-                    if (data.chips.isNotEmpty()) Text(
-                        data.chips, style = TextStyle(color = W.text, fontSize = 12.sp), maxLines = 1,
-                        modifier = GlanceModifier.cornerRadius(999.dp).background(W.tile).padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (data.chips.isNotEmpty()) Text(
+                            data.chips, style = TextStyle(color = W.text, fontSize = 12.sp), maxLines = 1,
+                            modifier = GlanceModifier.defaultWeight().cornerRadius(999.dp).background(W.tile).padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) else Spacer(GlanceModifier.defaultWeight())
+                        if (r.Instructions.isNotBlank()) {
+                            Spacer(GlanceModifier.width(6.dp))
+                            Text(
+                                "Cuisiner", style = TextStyle(color = W.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold), maxLines = 1,
+                                modifier = GlanceModifier.cornerRadius(999.dp).background(W.tile).padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .clickable(actionStartActivity(cookRecipe(context, r.Id))),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -206,8 +244,8 @@ class RecipeWidget : AkashicWidget<RecipeData>() {
     @Composable
     override fun Classic(context: Context, data: RecipeData) {
         val r = data.recipe
-        ClassicCard(GlanceModifier.clickable(actionStartActivity(openItem(context, "Journaux", "Recipes", r?.Id)))) {
-            HeaderRow("Recette du jour", if (r != null) "recipe" else null, classic = true)
+        ClassicCard(GlanceModifier.clickable(actionStartActivity(openRecipe(context, r?.Id)))) {
+            HeaderRow("Plat de la semaine", if (r != null) "recipe" else null, classic = true)
             if (r == null) {
                 Text("Aucune recette pour l'instant.", style = TextStyle(color = W.muted, fontSize = 13.sp))
                 return@ClassicCard
@@ -224,6 +262,10 @@ class RecipeWidget : AkashicWidget<RecipeData>() {
                     if (r.Ingredients.isNotBlank()) Text(r.Ingredients.trim(), style = TextStyle(color = W.faint, fontSize = 11.sp), maxLines = 3)
                 }
             }
+            if (r.Instructions.isNotBlank()) Text(
+                "Cuisiner ›", style = TextStyle(color = W.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold), maxLines = 1,
+                modifier = GlanceModifier.padding(top = 6.dp).clickable(actionStartActivity(cookRecipe(context, r.Id))),
+            )
         }
     }
 }

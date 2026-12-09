@@ -596,9 +596,9 @@ private val SHORT_DATE = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
 private val SHORT_DATE_YEAR = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.FRENCH)
 
 /** « 14 nov. » (with the year when it is not this one) from an ISO date-time. */
-internal fun cookDate(iso: String): String {
+internal fun cookDate(iso: String, today: LocalDate = LocalDate.now()): String {
     val d = runCatching { LocalDateTime.parse(iso.take(19)).toLocalDate() }.getOrNull() ?: return iso.take(10)
-    return d.format(if (d.year == LocalDate.now().year) SHORT_DATE else SHORT_DATE_YEAR)
+    return d.format(if (d.year == today.year) SHORT_DATE else SHORT_DATE_YEAR)
 }
 
 // ---- Shared bits
