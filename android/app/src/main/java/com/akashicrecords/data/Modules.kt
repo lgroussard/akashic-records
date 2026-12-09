@@ -12,7 +12,8 @@ object Modules {
     val COLLECTION_KEYS = listOf("Film", "FilmAnimation", "Anime", "Livre", "VideoGame", "TvSeries")
 
     // Off in a profile slot, whatever its settings (and not offered there).
-    val SLOT_OFF = setOf("Musique")
+    // « Vers manquant » rereads the phone's own poems: never offered in a slot either.
+    val SLOT_OFF = setOf("Musique", "Jeux.Vers")
 
     val catalog = listOf(
         // "Journaux" was split in two (2026-11): the everyday (key kept: "Journaux", shown as "Quotidien") and "Art".
@@ -33,6 +34,7 @@ object Modules {
         // Phone only too: games (Plus menu), one sub-module per game.
         AppModule("Jeux", "Jeux", listOf(
             AppModule("Jeux.Crosswords", "Mots croisés"),
+            AppModule("Jeux.Vers", "Vers manquant"),
         )),
         AppModule("Collections", "Collections", listOf(
             AppModule("Collections.Film", "Films"),

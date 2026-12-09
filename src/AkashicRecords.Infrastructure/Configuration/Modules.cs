@@ -58,6 +58,7 @@ public static class Modules
         new AppModule("Jeux", "Jeux", new[]
         {
             new AppModule("Jeux.Crosswords", "Mots croisés"),
+            new AppModule("Jeux.Vers", "Vers manquant"),
         }),
     };
 
