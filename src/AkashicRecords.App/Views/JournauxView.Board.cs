@@ -96,7 +96,7 @@ public partial class JournauxView
         if (_currentProject is { } project && project.Id == before && _boardBeforeSync is { } stamp && BoardStamp(project.Id) != stamp)
         {
             var (h, v) = (CanvasScrollViewer.HorizontalOffset, CanvasScrollViewer.VerticalOffset);
-            OpenProject(ProjectPicker.SelectedItem as ArtisticProject ?? project);
+            OpenProject(ProjectPicker.SelectedItem as ArtisticProject ?? project, fit: false);
             CanvasScrollViewer.ScrollToHorizontalOffset(h);
             CanvasScrollViewer.ScrollToVerticalOffset(v);
         }
@@ -104,7 +104,7 @@ public partial class JournauxView
         _boardBeforeSync = null;
     }
 
-    private void OpenProject(ArtisticProject project)
+    private void OpenProject(ArtisticProject project, bool fit = true)
     {
         _currentProject = project;
         _suppressProjectEvent = true;
@@ -138,6 +138,8 @@ public partial class JournauxView
         if (_filMode) RefreshFil();
         UpdateArtToolbar();
         CanvasRoot.Focus();
+        // Opens as « Recentrer » shows it: every item in view (zoomed out when they do not fit at 100 %), once laid out.
+        if (fit) Dispatcher.BeginInvoke(() => { if (_currentProject?.Id == project.Id) FitBoard(); }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     // Escape cancels an in-flight arrow (the board has no "back to list" anymore); Ctrl+Z/Ctrl+Y drive

@@ -407,7 +407,10 @@ public partial class CollectionsView
         fade.SetResourceReference(Border.BackgroundProperty, "Rd.Coll.HeroFade");
         hero.Children.Add(fade);
 
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(34, 26, 34, 26) };
+        // Poster, then the text in the width left (a horizontal StackPanel gave it unlimited width: a long title ran out).
+        var content = new Grid { Margin = new Thickness(34, 26, 34, 26) };
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var poster = new Border
         {
             Width = 150,
@@ -425,13 +428,20 @@ public partial class CollectionsView
         else poster.SetResourceReference(Border.BackgroundProperty, "Rd.Coll.PosterFallback");
         content.Children.Add(poster);
 
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(30, 0, 0, 0), MaxWidth = 900 };
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(30, 0, 0, 0), MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Left };
+        Grid.SetColumn(text, 1);
         text.Children.Add(Kicker(kickerText));
+        // A long title (« Ushijima, l'usurier de l'ombre ») in a smaller size, on two lines at most, inside the hero.
+        var nameSize = HeroTitleSize(titleText);
         var name = new Emoji.Wpf.TextBlock
         {
             Text = titleText.ToUpper(CultureInfo.CurrentCulture),
-            FontSize = 62,
+            FontSize = nameSize,
             TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+            LineHeight = nameSize * 1.05,
+            MaxHeight = nameSize * 1.05 * (nameSize >= 62 ? 1 : 2) + 2,
             Margin = new Thickness(0, 2, 0, 6),
         };
         name.SetResourceReference(TextBlock.FontFamilyProperty, "Rd.Font.Display");
@@ -463,6 +473,10 @@ public partial class CollectionsView
         hero.Children.Add(content);
         return hero;
     }
+
+    // The hero title's size: large for a short title (one line), smaller as it grows (two lines), so it stays in the
+    // hero's 270 px with the kicker, the line under it and the buttons.
+    private static double HeroTitleSize(string title) => title.Trim().Length switch { <= 16 => 62, <= 34 => 46, _ => 36 };
 
     private static ImageSource? TryLoad(string fullPath)
     {
