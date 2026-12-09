@@ -1174,6 +1174,7 @@ await Scenario("21. Avis de synchro : les deux appareils savent (conflit, elemen
     Check(onPc is not null && SyncNotices.RevivedLine(onPc, d => SyncNotices.DeviceName(d, pc.Name, "ce PC", names))
             == "Recette « Taboule » supprimée sur ce PC mais modifiée sur Téléphone : gardée.",
         "la phrase dit qui a supprime et qui a modifie");
+    Check(SyncNotices.IsFeminine("LearnCard") && !SyncNotices.IsFeminine("LearnWord"), "« Carte de révision … supprimée », « Mot … supprimé »");
 
     // A conflict on one field: the phone keeps its text, the PC (whose version lost) is told too.
     pc.Edit("Houmous", notes: "citron");

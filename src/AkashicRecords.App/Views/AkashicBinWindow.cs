@@ -215,6 +215,8 @@ public sealed class AkashicBinWindow : Window
         // A photo or a reference image: its picture, not its file path (the title falls back to the path).
         var picture = e.Table is "Photo" or "RefImage" ? ImagePathOf(e) : null;
         var title = picture is not null && string.Equals(e.Title, picture, StringComparison.OrdinalIgnoreCase) ? "" : e.Title;
+        // No title of its own: its file name (a video often has none), readable in a slot too.
+        if (title.Trim().Length == 0 && picture is not null) title = MediaStorage.DisplayName(MediaStorage.ResolveFullPath(picture));
         text.Children.Add(new TextBlock { Text = title.Length > 0 ? title : "(sans titre)", FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         var detail = Detail(e);
         if (detail.Length > 0)
@@ -269,14 +271,25 @@ public sealed class AkashicBinWindow : Window
     private static FrameworkElement Thumbnail(string relativePath)
     {
         var image = new Image { Stretch = Stretch.UniformToFill };
-        var box = new Border { Width = 56, Height = 56, CornerRadius = new CornerRadius(6), ClipToBounds = true, Child = image, Margin = new Thickness(10, 2, 0, 2) };
-        box.SetResourceReference(Border.BackgroundProperty, "Surface3Brush");
         var full = MediaStorage.ResolveFullPath(relativePath);
+        var isVideo = VideoPosters.IsVideo(full);
+        FrameworkElement content = image;
+        if (isVideo)
+        {
+            // A video: its poster frame (VideoPosters) with the play mark, as in the Archives.
+            var layers = new Grid();
+            layers.Children.Add(image);
+            layers.Children.Add(VideoPosters.Badge(24));
+            content = layers;
+        }
+        var box = new Border { Width = 56, Height = 56, CornerRadius = new CornerRadius(6), ClipToBounds = true, Child = content, Margin = new Thickness(10, 2, 0, 2) };
+        box.SetResourceReference(Border.BackgroundProperty, "Surface3Brush");
         _ = Task.Run(() =>
         {
             try
             {
-                if (!AkashicRecords.Infrastructure.Storage.DataFiles.Exists(full)) return null;
+                // A video always has a picture: its poster, the hub's preview in a slot, or VideoPosters' plain frame.
+                if (!isVideo && !AkashicRecords.Infrastructure.Storage.DataFiles.Exists(full)) return null;
                 var bitmap = new System.Windows.Media.Imaging.BitmapImage();
                 bitmap.BeginInit();
                 bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
