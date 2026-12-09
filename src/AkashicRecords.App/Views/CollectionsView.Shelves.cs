@@ -252,6 +252,9 @@ public partial class CollectionsView
 
     // The day's pick: the same rule as the Film du jour widget and the phone's « Ce soir » (TonightPick), with this
     // PC's shift of the day shared with the widget's ↻ (FilmPicks).
+    // Saves the day's shift at once after « Autre chose » (as the widget's ↻ does): the same AppConfig as MainWindow's.
+    private readonly AkashicRecords.Infrastructure.Configuration.ConfigService _configService = new();
+
     private WatchlistItem? TonightsPick(WatchlistCategory category) =>
         FilmPicks.Pick(_watchlistRepository, category, _config);
 
@@ -274,7 +277,7 @@ public partial class CollectionsView
         if (_wishList is { } list && WishRoot.Visibility == Visibility.Visible)
         {
             if (WishPick(list) is { } wish) RenderWishHero(wish, onList: true);
-            else RenderEmptyHero(WishLists.PickKicker(list), $"Ajoute {WishNoun(list)} ci-dessous, il apparaîtra ici.");
+            else RenderEmptyHero(WishLists.PickKicker(list), $"Ajoute {WishNoun(list)} ci-dessous, {(list is WishLists.Read or WishLists.Play ? "il" : "elle")} apparaîtra ici.");
             return;
         }
         if (WatchlistItem.ForArtworkCategory(_selectedCategory) is { } kind && TonightsPick(kind) is { } pick)
@@ -312,10 +315,15 @@ public partial class CollectionsView
         }
         // Seen tonight: straight into Collections from here.
         buttons.Add(WatchedButton(pick, "Coll.HeroButton"));
-        // « Autre chose »: the next pick for today on this PC, the same shift as the desktop widget's ↻ (FilmPicks).
-        var other = new Button { Content = "Autre chose", Style = (Style)StyleRoot.FindResource("Coll.HeroButton") };
-        other.Click += (_, _) => { FilmPicks.Next(_config); RenderHero(); };
-        buttons.Add(other);
+        // « Autre chose »: the next pick for today on this PC, the same shift as the desktop widget's ↻ (FilmPicks), saved
+        // at once as ↻ does. Not with a single item to pick from (nothing else to show), as on the phone.
+        var pool = onList ? _watchlistRepository.GetAll().Count : _watchlistRepository.GetByCategory(pick.Category).Count;
+        if (pool > 1)
+        {
+            var other = new Button { Content = "Autre chose", Style = (Style)StyleRoot.FindResource("Coll.HeroButton") };
+            other.Click += (_, _) => { FilmPicks.Next(_config); _configService.Save(_config); RenderHero(); };
+            buttons.Add(other);
+        }
         var since = pick.AddedAt.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
         HeroHost.Child = BuildHero(pick.CoverImagePath, "Ce soir", pick.Title,
             $"{WatchlistItem.Label(pick.Category)} · dans ta liste « À voir » depuis {since}",
@@ -337,9 +345,12 @@ public partial class CollectionsView
             buttons.Add(open);
         }
         buttons.Add(WishDoneButton(pick, "Coll.HeroButton"));
-        var other = new Button { Content = "Autre chose", Style = (Style)StyleRoot.FindResource("Coll.HeroButton") };
-        other.Click += (_, _) => { NextWishPick(pick.List); RenderHero(); };
-        buttons.Add(other);
+        if (_wishRepository.GetByList(pick.List).Count > 1) // as above: hidden with one item, saved at once
+        {
+            var other = new Button { Content = "Autre chose", Style = (Style)StyleRoot.FindResource("Coll.HeroButton") };
+            other.Click += (_, _) => { NextWishPick(pick.List); _configService.Save(_config); RenderHero(); };
+            buttons.Add(other);
+        }
         var since = DateTime.TryParse(pick.CreatedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)
             ? $" depuis {at.ToString("MMMM yyyy", CultureInfo.CurrentCulture)}" : "";
         var where = pick.List == WishLists.Buy ? "dans « À acheter »" : $"dans ta liste « {WishLists.Label(pick.List)} »";
