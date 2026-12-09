@@ -219,6 +219,7 @@ private fun PoemPage(db: AkashicDatabase, original: Poem, recueils: List<Recueil
     }
     var recueilMenu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     AutoSave(p) { v -> withContext(Dispatchers.IO) { db.poemDao().update(v) } }
 
@@ -287,7 +288,7 @@ private fun PoemPage(db: AkashicDatabase, original: Poem, recueils: List<Recueil
                 }
                 // « écrit le »: the day the poem was written (CreatedAt), changed with the date picker.
                 val context = androidx.compose.ui.platform.LocalContext.current
-                TextButton(onClick = { pickWrittenDay(context, p.CreatedAt) { p = p.copy(CreatedAt = it) } }) {
+                TextButton(onClick = { pickWrittenDay(context, p.CreatedAt) { val old = p.CreatedAt; p = p.copy(CreatedAt = it); val v = p; scope.launch { saveWrittenDay(db, v, old) } } }) {
                     Text("écrit le " + (datePart(p.CreatedAt)?.let { d -> frenchDate(d).replaceFirstChar { it.lowercase() } } ?: "—"), fontSize = 12.sp, color = Palette.TextMuted)
                 }
         }

@@ -80,14 +80,29 @@ public sealed class PoemRepository
     }
 
     /// <summary>« écrit le »: the day a poem was written, changed by hand (PC and phone).</summary>
+    /// <summary>
+    /// « écrit le »: the poem's new CreatedAt. Its « Vers manquant » card (LearnCard, ItemKey = the poem's CreatedAt)
+    /// follows in the same transaction: the same row, so the sync sends an edit of it, not a new card. Left alone when
+    /// another card already holds the new key. Same as the phone (journaux/PoemFormat.kt saveWrittenDay).
+    /// </summary>
     public void UpdateCreatedAt(int id, DateTime createdAt)
     {
         using var connection = _connectionFactory.CreateOpenConnection();
+        using var tx = connection.BeginTransaction();
         using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE Poem SET CreatedAt = $createdAt WHERE Id = $id;";
+        command.Transaction = tx;
+        command.CommandText =
+            """
+            UPDATE LearnCard SET ItemKey = $createdAt, UpdatedAt = $now
+            WHERE Game = 'vers' AND ItemKey = (SELECT CreatedAt FROM Poem WHERE Id = $id) AND ItemKey <> $createdAt
+              AND NOT EXISTS (SELECT 1 FROM LearnCard WHERE Game = 'vers' AND ItemKey = $createdAt);
+            UPDATE Poem SET CreatedAt = $createdAt WHERE Id = $id;
+            """;
         command.Parameters.AddWithValue("$createdAt", createdAt.ToString("O"));
+        command.Parameters.AddWithValue("$now", DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture));
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
+        tx.Commit();
     }
 
     public void UpdateImage(int id, string? imagePath)

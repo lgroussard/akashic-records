@@ -30,6 +30,8 @@ import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.games.learn.LearnData
 import com.akashicrecords.games.learn.LearnGameInfo
 import com.akashicrecords.games.learn.LearnQuestion
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -170,13 +172,23 @@ internal val DEFI_OP = ActionParameters.Key<String>("defiOp")
 
 /** A tap in the « Défi »: a choice, « Voir », « Je savais » / « Pas encore », « Suivant ». */
 class DefiAction : ActionCallback {
+    private companion object {
+        /** One tap at a time: a double tap must not record one answer twice (the second sees the state the first wrote). */
+        val lock = Mutex()
+    }
+
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val op = parameters[DEFI_OP] ?: return
+        lock.withLock { apply(context, op) }
+        Widgets.refreshDefi(context)
+    }
+
+    private suspend fun apply(context: Context, op: String) {
         val (d, at) = DefiState.read(context) ?: (DefiData() to 0L)
         val q = d.q
         val db = AkashicDatabase.default(context)
         when {
-            op == "next" || q == null -> DefiState.fresh(context, LearnData.enabledGames(context), q?.itemKey)
+            q == null || (op == "next" && d.phase == DefiState.DONE) -> DefiState.fresh(context, LearnData.enabledGames(context), q?.itemKey)
             op == "see" && d.phase == DefiState.ASK -> DefiState.write(context, d.copy(phase = DefiState.SHOWN), at)
             (op == "knew" || op == "notyet") && d.phase == DefiState.SHOWN -> {
                 val right = op == "knew"
@@ -190,7 +202,6 @@ class DefiAction : ActionCallback {
                 DefiState.write(context, d.copy(phase = DefiState.DONE, picked = picked, right = right), at)
             }
         }
-        Widgets.refreshDefi(context)
     }
 }
 

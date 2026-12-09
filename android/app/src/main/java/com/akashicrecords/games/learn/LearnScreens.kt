@@ -41,31 +41,35 @@ private sealed interface Step {
 /**
  * The play loop every learning game shares: one question at a time, the answer recorded on its LearnCard, then
  * « Suivant ». Choice questions: tap a choice (✓ / ✗ shown, the answer revealed). Recall questions: « Voir », then
- * « Je savais » / « Pas encore ». [interlude]: a step to put in now and then (« Mots »: the dictionary cards).
+ * « Je savais » / « Pas encore ». [interlude]: a step to put in now and then (« Mots »: the dictionary cards), given
+ * the steps taken so far and whether the day's work is over and the user chose to go on.
  */
 @Composable
 private fun QuestionFlow(
     db: AkashicDatabase, game: String, look: LearnLook,
     emptyText: String,
-    interlude: (suspend (asked: Int) -> Step?)? = null,
+    interlude: (suspend (steps: Int, extra: Boolean) -> Step?)? = null,
     onKeepWord: ((String, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<Step>(Step.Loading) }
     var recent by remember { mutableStateOf(listOf<String>()) }
+    // asked / score: the answers only (Garder / Passer on a dictionary card is not an answer); steps: everything.
     var asked by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }
+    var steps by remember { mutableIntStateOf(0) }
     var extra by remember { mutableStateOf(false) }
 
     suspend fun load() {
-        interlude?.invoke(asked)?.let { step = it; return }
+        interlude?.invoke(steps, extra)?.let { step = it; return }
         val q = LearnData.nextQuestion(context, db, game, recent, extra)
         step = if (q != null) Step.Ask(q) else Step.Done(LearnData.hasContent(context, db, game))
     }
     fun next() { scope.launch { step = Step.Loading; load() } }
     fun record(q: LearnQuestion, right: Boolean) {
         asked++
+        steps++
         if (right) score++
         recent = (recent + q.itemKey).takeLast(3)
         scope.launch { LearnData.answer(db, q.game, q.itemKey, right) }
@@ -88,8 +92,8 @@ private fun QuestionFlow(
                 Text("Mot du dictionnaire", style = look.bodyStyle(look.muted).copy(fontWeight = FontWeight.SemiBold))
                 LearnCardText("${s.word.lowercase()}\n\n${s.definition}", look, large = true)
                 Text("Le garder dans tes mots ? Vérifie les accents avant d'enregistrer.", style = look.bodyStyle(look.muted).copy(fontSize = 13.sp))
-                LearnButton("Garder", look, primary = true) { onKeepWord?.invoke(s.word, s.definition); asked++; next() }
-                LearnButton("Passer", look, primary = false) { LearnData.skipDictionary(context, s.word); asked++; next() }
+                LearnButton("Garder", look, primary = true) { onKeepWord?.invoke(s.word, s.definition); steps++; next() }
+                LearnButton("Passer", look, primary = false) { LearnData.skipDictionary(context, s.word); steps++; next() }
             }
             is Step.Ask -> AskPane(s, look,
                 onPick = { c -> if (s.right == null) { val right = c == s.q.answer; record(s.q, right); step = s.copy(picked = c, right = right) } },
@@ -203,12 +207,10 @@ internal fun MotsPlay(db: AkashicDatabase, look: LearnLook, onKeep: (String, Str
     QuestionFlow(
         db, LearnGame.MOTS, look,
         emptyText = "Ajoute des mots (« Mes mots » ou « Importer ») pour jouer.",
-        interlude = { asked ->
+        interlude = { steps, extra ->
             val words = LearnData.words(db)
             val left = LearnPicker.leftToday(words.map { it.key }, LearnData.cards(db, LearnGame.MOTS), LearnData.today())
-            // Few words of your own: a dictionary word every fourth step, and whenever there is nothing else.
-            val want = left < LearnData.LOW_WORDS && (asked % 4 == 3 || left == 0)
-            if (!want) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (!LearnPicker.dictionaryTurn(words.size, left, steps, extra, LearnData.LOW_WORDS)) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 LearnData.dictionaryCard(context, words)?.let { (w, d) -> Step.Dictionary(w, d) }
             }
         },
