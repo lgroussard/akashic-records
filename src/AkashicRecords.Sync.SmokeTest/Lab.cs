@@ -31,13 +31,45 @@ public sealed class Lab : IAsyncDisposable
 
     public async Task StartAsync()
     {
-        var options = new HubOptions { DataDir = Path.Combine(_dir, "hub"), Url = "http://127.0.0.1:0", EntityTypes = new() { "*" } };
+        var options = _options = new HubOptions { DataDir = Path.Combine(_dir, "hub"), Url = "http://127.0.0.1:0", EntityTypes = new() { "*" } };
         _app = HubApp.Build(new[] { "--Logging:LogLevel:Default=Warning" }, options);
         await _app.StartAsync();
         Address = new Uri(_app.Urls.First());
     }
 
     public long HubRows() => Store.HeadSeq();
+
+    private HubOptions? _options;
+
+    /// <summary>The hub's database as the nightly backup copies it (SQLite's online backup, while the hub runs).</summary>
+    public string BackupHub()
+    {
+        var copy = Path.Combine(_dir, $"backup-{Guid.NewGuid():N}.db");
+        using var source = new SqliteConnection($"Data Source={Path.Combine(_options!.DataDir, "hub.db")}");
+        using var target = new SqliteConnection($"Data Source={copy}");
+        source.Open(); target.Open();
+        source.BackupDatabase(target);
+        return copy;
+    }
+
+    /// <summary>
+    /// The hub put back from a backup, as restore.sh does: stopped, its database replaced (without -wal/-shm), the
+    /// journal given a new id unless [newJournal] is false (a restore done by hand that forgot it), started again at
+    /// the same address. The devices keep their databases and tokens, as when only the server was lost.
+    /// </summary>
+    public async Task RestoreHubAsync(string backup, bool newJournal = true)
+    {
+        await _app!.StopAsync();
+        await _app.DisposeAsync();
+        SqliteConnection.ClearAllPools();
+        var db = Path.Combine(_options!.DataDir, "hub.db");
+        foreach (var f in new[] { db + "-wal", db + "-shm" }) File.Delete(f);
+        File.Copy(backup, db, overwrite: true);
+        if (newJournal) HubStore.NewJournal(db);
+        _options.Url = Address.ToString().TrimEnd('/');
+        _app = HubApp.Build(new[] { "--Logging:LogLevel:Default=Warning" }, _options);
+        await _app.StartAsync();
+    }
 
     /// <summary>Removes a content from the hub's store, as a lost or never-finished upload leaves it.</summary>
     public void LoseBlob(string hash) => File.Delete(_app!.Services.GetRequiredService<BlobStore>().PathOf(hash));

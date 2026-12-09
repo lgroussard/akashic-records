@@ -95,12 +95,15 @@ public sealed class SyncReport
     public List<SyncRevived> Revived { get; } = new();
     /// <summary>Nothing was sent: <see cref="SyncEngine.ConfirmPush"/> said to wait (a device back after a long time).</summary>
     public bool PushHeld;
+    /// <summary>The hub was put back from a backup (its journal id changed): this device started over with it.</summary>
+    public bool HubRestored;
     public long Cursor;
     public bool NothingToDo => Inserted + Updated + Deleted + Adopted + Pushed + PushedDeletes == 0;
     public override string ToString() =>
         $"recu {Pulled} (ajouts {Inserted}, modifs {Updated}, suppressions {Deleted}, reconnus {Adopted}) ; " +
         $"envoye {Pushed} (dont suppressions {PushedDeletes}) ; conflits {Conflicts} (versions mises de cote {SetAside}) ; curseur {Cursor}" +
-        (Failed > 0 ? $" ; lignes refusees par la base {Failed}" : "");
+        (Failed > 0 ? $" ; lignes refusees par la base {Failed}" : "") +
+        (HubRestored ? " ; serveur remis depuis une sauvegarde : tout renvoye" : "");
 }
 
 /// <summary>An item deleted on one device and edited on another: the edit won, the item stays (`DeletedHere`: it was
@@ -344,12 +347,40 @@ public sealed class SyncEngine
         using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
         EnsureSchema(db);
         using var tx = db.BeginTransaction();
+        ResetState(db, tx);
+        tx.Commit();
+    }
+
+    private static void ResetState(SqliteConnection db, SqliteTransaction tx)
+    {
         // "Not sent as it is": the next scan sends every live row again (its rev as the base; a hub that does not
         // know the row answers with its own revision and the next round goes on top of it).
         Exec(db, tx, "UPDATE sync_map SET synced_hash = NULL WHERE deleted = 0 AND local_id IS NOT NULL");
         Exec(db, tx, "DELETE FROM sync_state WHERE key IN ('cursor', $k)", ("$k", CaughtUpKey));
         Exec(db, tx, "DELETE FROM sync_deferred");
+    }
+
+    // ---- The hub's journal id (HubStore.Journal.cs). A hub put back from a backup hands out again sequence numbers
+    // this device has already read past; its journal id is new. Seen changed: start over with it (ResetState), at
+    // once, without asking: nothing is deleted anywhere, everything here is sent again and merged with what the hub
+    // holds. A hub that sends no id (older than this) keeps only the head_seq check below.
+
+    private const string JournalKey = "journal_id";
+
+    /// <summary>True when this device started over (the hub's journal is not the one it last synchronised with).</summary>
+    private static bool FollowJournal(SqliteConnection db, string? journalId)
+    {
+        if (string.IsNullOrEmpty(journalId)) return false;
+        using var tx = db.BeginTransaction();
+        using var cmd = Cmd(db, tx, "SELECT value FROM sync_state WHERE key = $k", ("$k", JournalKey));
+        var known = cmd.ExecuteScalar() as string;
+        var restart = known is not null && known != journalId;
+        if (restart) ResetState(db, tx);
+        if (known != journalId)
+            Exec(db, tx, "INSERT INTO sync_state(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                ("$k", JournalKey), ("$v", journalId));
         tx.Commit();
+        return restart;
     }
 
     /// <summary>The versions set aside by field-level conflicts, newest first.</summary>
@@ -426,6 +457,12 @@ public sealed class SyncEngine
         {
             var cursor = GetCursor(db);
             var page = await _hub.PullAsync(cursor, PullPage, ct);
+            if (FollowJournal(db, page.JournalId))
+            {
+                report.HubRestored = true;
+                SetCaughtUp(db, tables); // read from the start of the journal: every type comes with it
+                continue;
+            }
             if (page.HeadSeq < cursor)
                 throw new SyncSafetyException(
                     $"Le serveur est en retard sur cet appareil (serveur : {page.HeadSeq}, ici : {cursor}). " +

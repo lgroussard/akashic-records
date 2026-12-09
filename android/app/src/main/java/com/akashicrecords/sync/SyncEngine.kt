@@ -76,12 +76,16 @@ class SyncReport {
     val revived = mutableListOf<SyncRevived>()
     /** Nothing was sent: [SyncEngine.confirmPush] said to wait (a device back after a long time). */
     var pushHeld = false
+
+    /** The hub was put back from a backup (its journal id changed): this phone started over with it. */
+    var hubRestored = false
     var cursor = 0L
     val received get() = inserted + updated + deleted
     val nothingToDo get() = inserted + updated + deleted + adopted + pushed + pushedDeletes == 0
     override fun toString() =
         "recu $pulled (ajouts $inserted, modifs $updated, suppressions $deleted, reconnus $adopted) ; " +
-            "envoye $pushed (dont suppressions $pushedDeletes) ; conflits $conflicts (versions mises de cote $setAside) ; curseur $cursor"
+            "envoye $pushed (dont suppressions $pushedDeletes) ; conflits $conflicts (versions mises de cote $setAside) ; curseur $cursor" +
+            (if (hubRestored) " ; serveur remis depuis une sauvegarde : tout renvoye" else "")
 }
 
 /** An item deleted on one device and edited on another: the edit won, the item stays ([deletedHere]: deleted on this
@@ -198,12 +202,37 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
      */
     fun resetForHub() {
         ensureSchema()
-        transaction {
-            // "not sent as it is": the next scan sends every live row again (its rev as the base; a hub that does
-            // not know the row answers with its own revision and the next round goes on top of it).
-            db.execSQL("UPDATE sync_map SET synced_hash = NULL WHERE deleted = 0 AND local_id IS NOT NULL")
-            db.execSQL("DELETE FROM sync_state WHERE key IN ('cursor', ?)", arrayOf<Any?>(CAUGHT_UP_KEY))
-            db.execSQL("DELETE FROM sync_deferred")
+        transaction { resetState() }
+    }
+
+    private fun resetState() {
+        // "not sent as it is": the next scan sends every live row again (its rev as the base; a hub that does
+        // not know the row answers with its own revision and the next round goes on top of it).
+        db.execSQL("UPDATE sync_map SET synced_hash = NULL WHERE deleted = 0 AND local_id IS NOT NULL")
+        db.execSQL("DELETE FROM sync_state WHERE key IN ('cursor', ?)", arrayOf<Any?>(CAUGHT_UP_KEY))
+        db.execSQL("DELETE FROM sync_deferred")
+    }
+
+    // ---- The hub's journal id (HubStore.Journal.cs, same as the desktop engine). A hub put back from a backup hands
+    // out again sequence numbers this phone has already read past; its journal id is new. Seen changed: start over
+    // with it (resetState), at once, without asking: nothing is deleted anywhere, everything here is sent again and
+    // merged with what the hub holds. A hub that sends no id (older than this) keeps only the head_seq check.
+
+    /** True when this phone started over (the hub's journal is not the one it last synchronised with). */
+    private fun followJournal(journalId: String?): Boolean {
+        if (journalId.isNullOrEmpty()) return false
+        return transaction {
+            val known = db.query("SELECT value FROM sync_state WHERE key = ?", arrayOf<Any?>(JOURNAL_KEY))
+                .use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            val restart = known != null && known != journalId
+            if (restart) resetState()
+            if (known != journalId) {
+                db.execSQL(
+                    "INSERT INTO sync_state(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    arrayOf<Any?>(JOURNAL_KEY, journalId),
+                )
+            }
+            restart
         }
     }
 
@@ -296,6 +325,11 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         while (true) {
             val cursor = cursor()
             val page = hub.pull(cursor, PULL_PAGE)
+            if (followJournal(if (page.isNull("journal_id")) null else page.optString("journal_id"))) {
+                report.hubRestored = true
+                setCaughtUp(infos) // read from the start of the journal: every type comes with it
+                continue
+            }
             if (page.getLong("head_seq") < cursor) {
                 throw SyncSafetyException(
                     "Le serveur est en retard sur ce téléphone (serveur : ${page.getLong("head_seq")}, ici : $cursor). " +
@@ -1134,5 +1168,6 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         const val MAP_COLUMNS = "sync_id, local_id, rev, synced_hash, synced_values, deleted, last_local_id, edited_at"
         const val PUSH_BATCH = 200
         const val CAUGHT_UP_KEY = "caught_up"
+        const val JOURNAL_KEY = "journal_id" // the hub journal this phone last synchronised with (HubStore.Journal.cs)
     }
 }

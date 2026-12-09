@@ -21,6 +21,7 @@ public sealed partial class HubStore
         _connectionString = new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString();
         DbPath = Path.GetFullPath(dbPath);
         EnsureCreated();
+        using (var c = Open()) EnsureJournalId(c); // HubStore.Journal.cs
     }
 
     public string DbPath { get; }
@@ -202,7 +203,7 @@ public sealed partial class HubStore
         var hasMore = rows.Count > limit;
         if (hasMore) rows.RemoveAt(rows.Count - 1);
         var next = rows.Count > 0 ? rows[^1].Seq : since;
-        return new PullResponse(rows, next, hasMore, HeadSeq(c, tx));
+        return new PullResponse(rows, next, hasMore, HeadSeq(c, tx), ReadJournalId(c, tx));
     }
 
     /// <summary>

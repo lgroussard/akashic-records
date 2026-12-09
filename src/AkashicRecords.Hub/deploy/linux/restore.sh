@@ -11,6 +11,7 @@
 # What it does, in order:
 #   3. stops the service akashic-hub
 #   5. puts back the most recent databases (base/hub-AAAA-MM-JJ.db, downloads-…), without their -wal/-shm files
+#      and gives the journal a new id, so the devices that survived start over with it (HubStore.Journal.cs)
 #   6. copies the catalogue's files (blobs/), the sealed stores (cache/) and the mailbox state (reglages/mail-state.json),
 #      one part after the other: a file the disk cannot read any more is skipped and listed, the rest carries on
 #   7. gives the data folder back to the service's user (akashic)
@@ -210,6 +211,24 @@ if [ "$DRY" -eq 0 ] && command -v sqlite3 >/dev/null && [ -f "$DATA/hub.db" ]; t
     check=$(sqlite3 "$DATA/hub.db" "pragma quick_check" 2>&1 | head -1)
     say "  controle de la base : $check"
     [ "$check" = ok ] || REPORT+=("controle de hub.db : $check")
+fi
+# A new journal id (HubStore.Journal.cs): the restored journal hands out again numbers the surviving devices have
+# already read past; seeing a new id, each of them starts over with this server on its own (everything sent again,
+# merged, nothing deleted) instead of carrying on with holes.
+if [ "$DRY" -eq 1 ]; then
+    say "  [essai] nouvel identifiant du journal (les appareils repartiront d'eux-memes)"
+elif [ -f "$DATA/hub.db" ]; then
+    journal=$(cat /proc/sys/kernel/random/uuid 2>/dev/null | tr -d '-')
+    [ -n "$journal" ] || journal=$(date +%s%N)
+    if command -v sqlite3 >/dev/null &&
+        sqlite3 "$DATA/hub.db" "CREATE TABLE IF NOT EXISTS hub_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO hub_meta(key, value) VALUES ('journal_id', '$journal') ON CONFLICT(key) DO UPDATE SET value = excluded.value;" 2>/dev/null; then
+        say "  nouvel identifiant du journal : $journal (les appareils repartiront d'eux-memes)"
+    elif [ -x "$APP/AkashicRecords.Hub" ] && "$APP/AkashicRecords.Hub" new-journal "--Hub:DataDir=$DATA" >/dev/null 2>&1; then
+        say "  nouvel identifiant du journal donne (les appareils repartiront d'eux-memes)"
+    else
+        say "  identifiant du journal PAS change : apres le demarrage, sudo -u $SERVICE_USER $APP/AkashicRecords.Hub new-journal (service arrete)"
+        REPORT+=("identifiant du journal non change")
+    fi
 fi
 
 # ---------------------------------------------------------------- 6. files, sealed stores, mailbox state

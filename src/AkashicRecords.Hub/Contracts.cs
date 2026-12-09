@@ -81,7 +81,7 @@ public sealed record LogRow(
     string CommittedAt);
 
 /// <summary>`NextCursor` is the value to send as `since` on the next pull.</summary>
-public sealed record PullResponse(List<LogRow> Rows, long NextCursor, bool HasMore, long HeadSeq);
+public sealed record PullResponse(List<LogRow> Rows, long NextCursor, bool HasMore, long HeadSeq, string? JournalId = null);
 
 public static class MutationStatus
 {

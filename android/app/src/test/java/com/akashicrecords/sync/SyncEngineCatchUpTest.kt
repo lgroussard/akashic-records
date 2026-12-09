@@ -86,12 +86,33 @@ class SyncEngineCatchUpTest {
 }
 
 /** The hub's sync contract (push, pull, snapshot) in memory, as AkashicRecords.Hub answers it. */
-private class FakeHub {
+internal class FakeHub {
     class Entity(val type: String, val id: String, var rev: Long, var payload: JSONObject?, var deleted: Boolean, var device: String)
 
     val entities = TreeMap<String, Entity>() // "type\u0000id": ordered as the hub's snapshot is
     val log = mutableListOf<JSONObject>()
     private val seenMutations = HashMap<String, Long>()
+
+    /** The journal's id (HubStore.Journal.cs); null = a hub older than it, which sends none. */
+    var journalId: String? = null
+
+    /** What the nightly backup keeps: the hub's whole state at that moment. */
+    inner class Backup {
+        val entities = this@FakeHub.entities.mapValues { (_, e) -> Entity(e.type, e.id, e.rev, copy(e.payload), e.deleted, e.device) }
+        val log = this@FakeHub.log.map { JSONObject(it.toString()) }
+        val seen = HashMap(this@FakeHub.seenMutations)
+        val journalId = this@FakeHub.journalId
+    }
+
+    fun backup() = Backup()
+
+    /** The hub put back from [b], as restore.sh does: the journal gets a new id (unless [newJournal] is false). */
+    fun restore(b: Backup, newJournal: Boolean = true) {
+        entities.clear(); entities.putAll(b.entities.mapValues { (_, e) -> Entity(e.type, e.id, e.rev, copy(e.payload), e.deleted, e.device) })
+        log.clear(); log.addAll(b.log.map { JSONObject(it.toString()) })
+        seenMutations.clear(); seenMutations.putAll(b.seen)
+        journalId = if (newJournal) java.util.UUID.randomUUID().toString() else b.journalId
+    }
 
     fun client(device: String): RowTransport = object : RowTransport {
         override fun push(mutations: JSONArray) = this@FakeHub.push(device, mutations)
@@ -150,6 +171,7 @@ private class FakeHub {
         val page = rows.take(limit)
         return JSONObject().put("rows", JSONArray(page.map(::copy))).put("next_cursor", page.lastOrNull()?.getLong("seq") ?: since)
             .put("has_more", rows.size > limit).put("head_seq", log.size.toLong())
+            .also { p -> journalId?.let { p.put("journal_id", it) } }
     }
 
     private fun snapshot(type: String, afterId: String?, limit: Int): JSONObject {
