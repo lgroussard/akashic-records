@@ -305,6 +305,9 @@ object Widgets {
 
     suspend fun refreshNotes(context: Context) = bump(context, NotesWidget::class.java, NotesWidget())
 
+    // « Plat de la semaine » (« Autres idées » in the recipes).
+    suspend fun refreshRecipes(context: Context) = bump(context, RecipeWidget::class.java, RecipeWidget())
+
     // The next-ticket widget (its alarm, a ticket added / changed / synced). No widget placed: no alarm left behind.
     suspend fun refreshTicket(context: Context) {
         if (!NextTicket.hasWidget(context)) { NextTicket.arm(context, null); return }

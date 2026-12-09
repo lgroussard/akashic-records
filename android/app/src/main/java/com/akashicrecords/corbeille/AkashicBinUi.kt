@@ -106,6 +106,8 @@ object BinUndo {
     data class Pending(
         val table: String, val id: Int, val serial: Long,
         val message: String = "Supprimé · dans la corbeille Akashic", val undo: (suspend () -> Unit)? = null,
+        /** A second button beside « Annuler » (« Ouvrir »): its label and what it does; the strip leaves. */
+        val action: Pair<String, () -> Unit>? = null,
     )
 
     private var serial = 0L
@@ -122,8 +124,8 @@ object BinUndo {
      * For what has no bin (lines of the shopping list): already removed by the caller, offered back the same way for a
      * few seconds; « Annuler » runs [undo], which writes the rows again and refreshes its own screen.
      */
-    fun offer(message: String, undo: suspend () -> Unit) {
-        pending = Pending("", 0, ++serial, message, undo)
+    fun offer(message: String, action: Pair<String, () -> Unit>? = null, undo: suspend () -> Unit) {
+        pending = Pending("", 0, ++serial, message, undo, action)
     }
 
     fun dismiss() { pending = null }
@@ -145,7 +147,12 @@ fun BinUndoBar(db: AkashicDatabase, onRestored: () -> Unit) {
         if (BinUndo.pending?.serial == p.serial) BinUndo.dismiss()
     }
     Row(Modifier.fillMaxWidth().background(c.bar).heightIn(min = 48.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(p.message, fontSize = 14.sp, color = c.ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(p.message, fontSize = 14.sp, color = c.ink, modifier = Modifier.weight(1f), maxLines = if (p.action != null) 2 else 1, overflow = TextOverflow.Ellipsis)
+        p.action?.let { (label, act) ->
+            TextButton(onClick = { BinUndo.dismiss(); act() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.accent)
+            }
+        }
         TextButton(onClick = {
             BinUndo.dismiss()
             scope.launch {

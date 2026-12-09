@@ -23,9 +23,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.room.withTransaction
 import com.akashicrecords.Palette
 import com.akashicrecords.sortedByFrench
 import com.akashicrecords.data.AkashicDatabase
+import com.akashicrecords.data.Artwork
 import com.akashicrecords.data.WatchlistItem
 import com.akashicrecords.journaux.AppScope
 import com.akashicrecords.journaux.nowIso
@@ -114,7 +116,7 @@ internal suspend fun addWork(db: AkashicDatabase, category: Int, title: String, 
  * its priority, give it a poster from the phone, remove it. Same table as the PC (WatchlistItem), synchronised.
  */
 @Composable
-internal fun WatchlistScreen(db: AkashicDatabase) {
+internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<WatchlistItem>>(emptyList()) }
@@ -124,6 +126,8 @@ internal fun WatchlistScreen(db: AkashicDatabase) {
     var priority by remember { mutableStateOf(PRIORITY_WANT) }
     var removing by remember { mutableStateOf<WatchlistItem?>(null) }
     var coverFor by remember { mutableStateOf<WatchlistItem?>(null) }
+    var watched by remember { mutableStateOf<WatchlistItem?>(null) } // « Vu ✓ »: asking its tier
+    var openWork by remember { mutableStateOf<Int?>(null) } // « Ouvrir » with no [onOpenWork]: the fiche here
     var looking by remember { mutableStateOf(setOf<Int>()) }
     LaunchedEffect(version) {
         items = withContext(Dispatchers.IO) { db.watchlistItemDao().getAll() }
@@ -168,6 +172,11 @@ internal fun WatchlistScreen(db: AkashicDatabase) {
         }
     }
 
+    WatchedFlow(db, watched, onDismiss = { watched = null }, onChanged = { version++ }, onOpenWork = { id ->
+        if (onOpenWork != null) onOpenWork(id) else openWork = id
+    })
+    openWork?.let { id -> ArtworkPage(db, id, onBack = { openWork = null; version++ }); return }
+
     if (isNewLook()) ProvideSectionStyle(CollectionsStyles) {
         val s = LocalSectionStyle.current
         val g = s.base.grid
@@ -205,6 +214,7 @@ internal fun WatchlistScreen(db: AkashicDatabase) {
                     PillChip(priorityLabel(w.Priority), selected = w.Priority >= PRIORITY_NEED, onClick = {
                         update(w.copy(Priority = if (w.Priority >= PRIORITY_NEED) PRIORITY_WANT else PRIORITY_NEED))
                     })
+                    TapTarget({ watched = w }) { Text("Vu ✓", style = s.bodyText(s.accentInk).copy(fontWeight = FontWeight.SemiBold), maxLines = 1) }
                     TapTarget({ removing = w }) { Text("✕", style = s.bodyText(s.inkMuted)) }
                 }
             }
@@ -238,6 +248,7 @@ internal fun WatchlistScreen(db: AkashicDatabase) {
                     FilterChip(selected = w.Priority >= PRIORITY_NEED, onClick = {
                         update(w.copy(Priority = if (w.Priority >= PRIORITY_NEED) PRIORITY_WANT else PRIORITY_NEED))
                     }, label = { Text(priorityLabel(w.Priority)) })
+                    TextButton(onClick = { watched = w }) { Text("Vu ✓") }
                     TextButton(onClick = { removing = w }) { Text("✕", color = Palette.TextMuted) }
                 }
             }
@@ -253,6 +264,94 @@ internal fun WatchlistScreen(db: AkashicDatabase) {
                 version++
             }
         }, onDismiss = { removing = null })
+    }
+}
+
+// ---- « Vu ✓ »: a film of « À voir » seen, filed in Collections with a tier ----
+
+/** The work a film seen becomes: same title, Film or Film d'animation (same ordinals as WatchlistItem.Category), the
+ * tier chosen, the SAME poster file (the watchlist row is removed for good, not binned: the bin's purge would delete it). */
+internal fun watchedArtwork(w: WatchlistItem, tier: Int, now: String): Artwork =
+    Artwork(Title = w.Title, Category = if (w.Category == 1) 1 else 0, Tier = tier, CreatedAt = now, CoverImagePath = w.CoverImagePath, WatchPriority = 0)
+
+/** « « Titre » rangé dans Films (tier A) ». */
+internal fun watchedMessage(w: WatchlistItem, tier: Int): String =
+    "« ${w.Title} » rangé dans ${if (w.Category == 1) "Films d'animation" else "Films"} (tier ${TIER_LETTERS.getOrElse(tier) { "?" }})"
+
+/** In one transaction: the work added, the watchlist row deleted. Returns the work's id. */
+internal suspend fun markWatched(db: AkashicDatabase, w: WatchlistItem, tier: Int): Int = withContext(Dispatchers.IO) {
+    db.withTransaction {
+        val id = db.artworkDao().add(watchedArtwork(w, tier, nowIso())).toInt()
+        db.watchlistItemDao().deleteById(w.Id)
+        id
+    }
+}
+
+/** « Annuler »: the work removed (not its poster), the watchlist row back as it was (same id, AddedAt, poster). */
+internal suspend fun unmarkWatched(db: AkashicDatabase, w: WatchlistItem, artworkId: Int) = withContext(Dispatchers.IO) {
+    db.withTransaction {
+        db.artworkDao().deleteById(artworkId)
+        db.watchlistItemDao().add(w)
+    }
+}
+
+/** « Vu ✓ »: which tier (S … D); a tap on one files the film at once. */
+@Composable
+internal fun WatchedTierDialog(title: String, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    if (isNewLook()) ProvideSectionStyle(CollectionsStyles) {
+        val s = LocalSectionStyle.current
+        val g = s.base.grid
+        Dialog(onDismissRequest = onDismiss) {
+            Column(Modifier.fillMaxWidth().clip(s.cardShape).background(s.card).padding(g * 2.5f)) {
+                Text("Vu ✓ — « $title »", style = s.displayText(s.base.headingSize), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(g * 1.5f))
+                Text("Dans quel tier le ranger ?", style = s.bodyText(s.inkMuted))
+                Spacer(Modifier.height(g))
+                Row(horizontalArrangement = Arrangement.spacedBy(g / 2)) {
+                    TIER_LETTERS.forEachIndexed { i, name -> PillChip(name, onClick = { onPick(i) }) }
+                }
+                Spacer(Modifier.height(g * 2))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextAction("Annuler", onDismiss, color = s.inkMuted) }
+            }
+        }
+    } else com.akashicrecords.ClassicMaterial {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Vu ✓ — « $title »") },
+            text = {
+                Column {
+                    Text("Dans quel tier le ranger ?", color = Palette.TextMuted)
+                    Row(Modifier.padding(top = 8.dp)) {
+                        TIER_LETTERS.forEachIndexed { i, name ->
+                            FilterChip(selected = false, onClick = { onPick(i) }, label = { Text(name, fontWeight = FontWeight.Bold) }, modifier = Modifier.padding(end = 4.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+        )
+    }
+}
+
+/**
+ * The tier dialog for [film] (null: none), then the move and « « Titre » rangé dans Films (tier A) · Ouvrir · Annuler »
+ * in the bottom strip. [onChanged] reloads the caller's lists; [onOpenWork] opens the new work's fiche.
+ */
+@Composable
+internal fun WatchedFlow(db: AkashicDatabase, film: WatchlistItem?, onDismiss: () -> Unit, onChanged: () -> Unit, onOpenWork: (Int) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val w = film ?: return
+    WatchedTierDialog(w.Title, onDismiss) { tier ->
+        onDismiss()
+        scope.launch {
+            val id = markWatched(db, w, tier)
+            onChanged()
+            com.akashicrecords.corbeille.BinUndo.offer(watchedMessage(w, tier), action = "Ouvrir" to { onOpenWork(id) }) {
+                runCatching { unmarkWatched(db, w, id) }
+                onChanged()
+            }
+        }
     }
 }
 

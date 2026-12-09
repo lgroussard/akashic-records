@@ -14,7 +14,7 @@
     <string name="widget_music_desc">Lecture en cours, avec suivant et téléchargement</string>
     <string name="widget_poem_desc">Un poème du jour, présenté comme une page</string>
     <string name="widget_crossword_desc">La grille de mots croisés en cours</string>
-    <string name="widget_recipe_desc">Une recette du jour</string>
+    <string name="widget_recipe_desc">Le plat de la semaine, à cuisiner d\'un geste</string>
     <string name="widget_shopping_desc">La liste de courses, à cocher sans ouvrir l\'app</string>
     <string name="widget_notes_desc">Les dernières notes, et une nouvelle note en un geste</string>
     <string name="widget_watch_desc">Un film « À voir » pour ce soir</string>
