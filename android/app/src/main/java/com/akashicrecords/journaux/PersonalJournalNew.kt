@@ -73,6 +73,7 @@ internal fun PersonalJournalNew(db: AkashicDatabase) {
     var showCalendar by remember { mutableStateOf(false) }
     var intake by remember { mutableStateOf(false) }
     var intakeDone by remember { mutableStateOf(0) }
+    val search = rememberJournalSearch()
 
     suspend fun reload() {
         entries = withContext(Dispatchers.IO) { db.journalEntryDao().getAll() }
@@ -85,6 +86,8 @@ internal fun PersonalJournalNew(db: AkashicDatabase) {
         reload()
         loadedFor = date
     }
+    // The search reads every entry: again when it opens, after the page left has saved its last keystrokes.
+    LaunchedEffect(search.open) { if (search.open) { awaitPendingWrites(); reload() } }
     if (intake) {
         com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Entries) { moved -> intake = false; if (moved > 0) intakeDone++ }
         return
@@ -125,6 +128,13 @@ internal fun PersonalJournalNew(db: AkashicDatabase) {
                 JournalCalendar(month, date, byDate.keys, onMonth = { month = it }) { go(it); showCalendar = false }
             }
         }
+        // « Chercher » (in the bar): the journal's search and tags take the page's place, header included.
+        if (search.open) {
+            Box(Modifier.fillMaxSize().background(s.page)) {
+                JournalSearchNew(entries, search) { go(it); search.open = false }
+            }
+            return@ProvideSectionStyle
+        }
         Column(Modifier.fillMaxSize().background(s.page)) {
             if (!landscape) header()
             Box(Modifier.weight(1f)) {
@@ -135,6 +145,7 @@ internal fun PersonalJournalNew(db: AkashicDatabase) {
                         onGo = ::go,
                         calendarOpen = showCalendar,
                         onToggleCalendar = { showCalendar = !showCalendar },
+                        onSearch = { search.open = true },
                         onImport = if (com.akashicrecords.slot.ProfileSlot.active) ({ intake = true }) else null,
                         onChanged = { scope.launch { reload() } },
                         context = context,
@@ -155,6 +166,7 @@ private fun EntryPageNew(
     onGo: (LocalDate) -> Unit,
     calendarOpen: Boolean,
     onToggleCalendar: () -> Unit,
+    onSearch: () -> Unit,
     onImport: (() -> Unit)?,
     onChanged: () -> Unit,
     context: android.content.Context,
@@ -180,6 +192,7 @@ private fun EntryPageNew(
             BarItem("Photo", { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) })
             BarItem("Tags", { editingTags = !editingTags }, active = editingTags)
             BarItem("Calendrier", onToggleCalendar, active = calendarOpen)
+            BarItem("Chercher", onSearch)
             if (onImport != null) BarItem("Importer…", onImport)
         }
     }

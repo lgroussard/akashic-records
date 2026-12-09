@@ -77,6 +77,27 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     }
 }
 
+// ---- Personal journal search and tags (JournalSearch): the same answers as the phone's JournalSearchTest, from
+// tests/journal-search.tsv. ----
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "tests", "journal-search.tsv"))) dir = dir.Parent;
+    Check(dir is not null, "journal : tests/journal-search.tsv trouvé");
+    if (dir is not null)
+    {
+        foreach (var p in File.ReadAllLines(Path.Combine(dir.FullName, "tests", "journal-search.tsv")).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.Split('\t')))
+        {
+            var (got, expected) = p[0] switch
+            {
+                "tags" => (string.Join("|", JournalSearch.ParseTags(p[1])), p[2]),
+                "inuse" => (string.Join("|", JournalSearch.TagsInUse(p[1].Split('|'))), p[2]),
+                _ => (JournalSearch.Matches(p[1], p[2], p[3], p[4], p[5]) ? "yes" : "no", p[6]),
+            };
+            Check(got == expected, $"journal : {p[0]} « {string.Join(" / ", p.Skip(1).Take(5))} » → « {got} »" + (got == expected ? "" : $" (attendu « {expected} »)"));
+        }
+    }
+}
+
 // ---- Photo dates from file names (PhotoNameDate): the same answers as the phone's PhotoNameDateTest, from
 // tests/photo-name-dates.tsv. ----
 {
