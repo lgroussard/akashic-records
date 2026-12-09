@@ -49,16 +49,19 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
         val dao = db.musicTrackDao()
         val existing = dao.getAll().associateBy { normalize(it.FilePath) }
         val now = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+        // A new file's name (the YouTube video's) is tidied into a title and an artist, as on the PC (MusicTitles).
+        val knownArtists = existing.values.map { it.Artist }.filter { it.isNotEmpty() }.distinct()
 
         for (f in files) {
             val key = normalize(f.relativePath)
             val row = existing[key]
             if (row == null) {
+                val (title, artist) = MusicTitles.tidy(f.title, f.artist, f.album, knownArtists)
                 dao.add(
                     MusicTrack(
                         FilePath = f.relativePath,
-                        Title = f.title,
-                        Artist = f.artist,
+                        Title = title,
+                        Artist = artist,
                         DurationSeconds = if (f.durationMs > 0) f.durationMs / 1000.0 else null,
                         CoverImagePath = null,
                         Album = f.album,

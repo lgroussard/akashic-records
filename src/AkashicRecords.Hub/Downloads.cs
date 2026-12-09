@@ -153,7 +153,8 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
                 "--no-playlist", "--no-mtime", "--no-progress",
                 // Same file name as the apps' downloaders: "Title [id].mp3".
                 "-o", Path.Combine(work, "%(title)s [%(id)s].%(ext)s"),
-                "--print", "after_move:%(filepath)s\t%(duration)s",
+                // The song and artist when YouTube knows them (music videos), and the channel: the title is tidied with them.
+                "--print", "after_move:%(filepath)s\t%(duration)s\t%(track)s\t%(artist)s\t%(channel)s",
                 "--", job.Query,
             ]);
             var (code, output, err) = await RunToolAsync(tool, args, TimeSpan.FromMinutes(20), ct);
@@ -169,7 +170,8 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
                 throw new InvalidOperationException(why?.Trim() ?? $"yt-dlp a échoué (code {code}).");
             }
             double? duration = printed is { Length: >= 2 } && double.TryParse(printed[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
-            return await AddToCatalogueAsync(file, folder, duration, ct);
+            string? Field(int i) => printed is { } p && p.Length > i && p[i] is { Length: > 0 } v && v != "NA" ? v : null;
+            return await AddToCatalogueAsync(file, folder, duration, Field(2), Field(3), Field(4), ct);
         }
         finally
         {
@@ -178,7 +180,8 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
     }
 
     /// <summary>Keeps the audio and lists it in the catalogue (MediaFile + MusicTrack), as a device's sync would.</summary>
-    private async Task<string> AddToCatalogueAsync(string file, string folder, double? duration, CancellationToken ct)
+    private async Task<string> AddToCatalogueAsync(string file, string folder, double? duration, string? song, string? artist,
+        string? channel, CancellationToken ct)
     {
         var name = Path.GetFileName(file);
         var rel = folder.Length > 0 ? $"{folder}/{name}" : name;
@@ -190,13 +193,18 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
         await using (var s = File.OpenRead(file)) hash = Convert.ToHexString(await SHA256.HashDataAsync(s, ct)).ToLowerInvariant();
         await using (var s = File.OpenRead(file)) await blobs.SaveAsync(s, hash, options.MaxBlobBytes, ct);
 
+        // Title and artist as the apps' scans now write them (MusicTitles): YouTube's song and artist when it has them,
+        // else the video's name, tidied.
+        var tidied = song is not null && artist is not null
+            ? AkashicRecords.Domain.MusicTitles.Tidy(song, artist, folder, hintIsArtist: true)
+            : AkashicRecords.Domain.MusicTitles.Tidy(Path.GetFileNameWithoutExtension(name), channel, folder);
         var size = new FileInfo(file).Length;
         var mediaFile = JsonSerializer.SerializeToElement(new Dictionary<string, object?> { ["Path"] = path, ["Hash"] = hash, ["Size"] = size });
         var track = JsonSerializer.SerializeToElement(new Dictionary<string, object?>
         {
             ["FilePath"] = filePath,
-            ["Title"] = Path.GetFileNameWithoutExtension(name),     // what the apps' scanners would call it
-            ["Artist"] = "",
+            ["Title"] = tidied.Title,
+            ["Artist"] = tidied.Artist,
             ["Album"] = folder,                                     // the scanners' rule: album = the folder
             ["AddedAt"] = DateTime.Now.ToString("O"),
             ["DurationSeconds"] = duration,

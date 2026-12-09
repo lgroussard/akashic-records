@@ -23,6 +23,24 @@ var baseDir = AppPaths.Base;
 var marker = "plaintext-marker-" + Guid.NewGuid().ToString("N");
 var markerBytes = Encoding.UTF8.GetBytes(marker);
 
+// ---- Music titles: the PC, the server and the phone tidy a file's name alike (MusicTitles). The SAME cases are read
+// by android app/src/test/.../music/MusicTitlesTest.kt, from tests/music-titles.tsv. ----
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "tests", "music-titles.tsv"))) dir = dir.Parent;
+    Check(dir is not null, "titres musique : tests/music-titles.tsv trouvé");
+    if (dir is not null)
+    {
+        foreach (var line in File.ReadAllLines(Path.Combine(dir.FullName, "tests", "music-titles.tsv")).Where(l => l.Length > 0 && !l.StartsWith('#')))
+        {
+            var p = line.Split('\t');
+            var (title, artist) = MusicTitles.Tidy(p[0], p[1], p[2], p[4].Split(';', StringSplitOptions.RemoveEmptyEntries), p[3] == "1");
+            Check(title == p[5] && artist == p[6], $"titres musique : « {p[0]} » → « {title} » / « {artist} »" +
+                (title == p[5] && artist == p[6] ? "" : $" (attendu « {p[5]} » / « {p[6]} »)"));
+        }
+    }
+}
+
 // ---- « Ce soir »: the PC and the phone pick the same film on the same evening (TonightPick). The SAME fixture and
 // answers are in android app/src/test/.../collections/TonightPickTest.kt — change both together. ----
 {

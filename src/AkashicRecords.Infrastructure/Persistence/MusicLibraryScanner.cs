@@ -60,6 +60,9 @@ public sealed class MusicLibraryScanner
 
             var relinked = RelinkMovedFiles(newFiles, known.Values.Where(t => !present.Contains(t.FilePath.Replace('\\', '/'))).ToList());
 
+            // A new file's name (the YouTube video's) is tidied into a title and an artist (MusicTitles), helped by the
+            // artists the library already has.
+            var knownArtists = known.Values.Select(t => t.Artist).Where(a => a.Length > 0).Distinct().ToList();
             foreach (var fullPath in newFiles)
             {
                 if (relinked.Contains(fullPath)) continue;
@@ -67,10 +70,12 @@ public sealed class MusicLibraryScanner
                 {
                     var relativePath = Path.Combine("music", UnderMusic(fullPath));
                     var album = AlbumFromPath(fullPath);
+                    var (title, artist) = MusicTitles.Tidy(Path.GetFileNameWithoutExtension(fullPath), null, album, knownArtists);
                     _trackRepository.Add(new MusicTrack
                     {
                         FilePath = relativePath,
-                        Title = Path.GetFileNameWithoutExtension(fullPath),
+                        Title = title,
+                        Artist = artist,
                         Album = album,
                         AddedAt = DateTime.Now
                     });
