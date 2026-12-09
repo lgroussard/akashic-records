@@ -41,12 +41,24 @@ import kotlinx.coroutines.withContext
 /** The « À voir » chip among the categories (not an Artwork category: the WatchlistItem table). */
 internal const val WATCHLIST_TAB = -1
 
-// The desktop's WatchPriority: the phone offers the two that matter when adding (« À voir un jour » = 1 stays
-// readable, shown as « Envie »).
+// The desktop's WatchPriority: 1 « À voir un jour », 2 « Envie de voir », 3 « À voir absolument ». The phone adds with
+// Envie / Absolument; a tap on a row's chip goes round the three (an « Un jour » set on the PC stays « Un jour »).
+private const val PRIORITY_SOMEDAY = 1 // À voir un jour
 private const val PRIORITY_WANT = 2   // Envie de voir
 private const val PRIORITY_NEED = 3   // À voir absolument
 
-private fun priorityLabel(p: Int) = if (p >= PRIORITY_NEED) "Absolument" else "Envie"
+internal fun priorityLabel(p: Int) = when {
+    p >= PRIORITY_NEED -> "Absolument"
+    p <= PRIORITY_SOMEDAY -> "Un jour"
+    else -> "Envie"
+}
+
+/** The chip's next priority: Un jour → Envie → Absolument → Un jour. */
+internal fun nextPriority(p: Int) = when {
+    p <= PRIORITY_SOMEDAY -> PRIORITY_WANT
+    p == PRIORITY_WANT -> PRIORITY_NEED
+    else -> PRIORITY_SOMEDAY
+}
 private fun watchCategoryLabel(c: Int) = if (c == 1) "Film d'animation" else "Film"
 
 private val TIER_LETTERS = listOf("S", "A", "B", "C", "D")
@@ -132,10 +144,21 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
     LaunchedEffect(version) {
         items = withContext(Dispatchers.IO) { db.watchlistItemDao().getAll() }
             .sortedByFrench { it.Title }.sortedByDescending { it.Priority } // as the PC: priority first, then the title
+        // The home-screen widget follows « À voir » at once (an add, a priority, a poster, « Vu ✓ », a removal).
+        if (version > 0) AppScope.launch { com.akashicrecords.widgets.Widgets.refreshWatchlist(context.applicationContext) }
     }
-    fun add() {
+    var duplicate by remember { mutableStateOf<String?>(null) } // « déjà là » asked before adding
+    fun add(force: Boolean = false) {
         val t = title.trim()
         if (t.isEmpty()) return
+        if (!force) {
+            scope.launch {
+                val seen = withContext(Dispatchers.IO) { db.artworkDao().getAll().filter { it.Category <= 1 }.map { it.Title } }
+                duplicate = watchDuplicate(t, items.map { it.Title }, seen)
+                if (duplicate == null) add(force = true)
+            }
+            return
+        }
         val cat = category
         val prio = priority
         title = ""
@@ -172,6 +195,45 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
         }
     }
 
+    // A tap on a poster: it large (zoomable), « Choisir une image » / « Chercher en ligne » in the bar under it.
+    var viewing by remember { mutableStateOf<WatchlistItem?>(null) }
+    fun searchOnline(w: WatchlistItem) {
+        looking = looking + w.Id
+        val app = context.applicationContext
+        AppScope.launch {
+            val path = CoverSearch.findAndStore(app, w.Title, w.Category)
+            withContext(Dispatchers.IO) {
+                val row = db.watchlistItemDao().getAll().firstOrNull { it.Id == w.Id }
+                if (path != null && row != null) {
+                    db.watchlistItemDao().update(row.copy(CoverImagePath = path))
+                    if (row.CoverImagePath != null && row.CoverImagePath != path) MediaFiles.delete(app, row.CoverImagePath) // after the row moved
+                } else if (path != null) MediaFiles.delete(app, path)
+            }
+            withContext(Dispatchers.Main) {
+                looking = looking - w.Id
+                version++
+                if (path == null) android.widget.Toast.makeText(app, "Aucune affiche trouvée pour « ${w.Title} ».", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    viewing?.let { w ->
+        PosterViewer(w.Title, w.CoverImagePath, listOf(
+            "Choisir une image" to { viewing = null; coverFor = w; pickCover.launch("image/*") },
+            "Chercher en ligne" to { viewing = null; searchOnline(w) },
+        ), onDismiss = { viewing = null })
+    }
+    duplicate?.let { message ->
+        com.akashicrecords.ClassicMaterial {
+            AlertDialog(
+                onDismissRequest = { duplicate = null },
+                title = { Text("Déjà présent") },
+                text = { Text(message) },
+                confirmButton = { TextButton(onClick = { duplicate = null; add(force = true) }) { Text("Ajouter quand même") } },
+                dismissButton = { TextButton(onClick = { duplicate = null }) { Text("Annuler") } },
+            )
+        }
+    }
+
     WatchedFlow(db, watched, onDismiss = { watched = null }, onChanged = { version++ }, onOpenWork = { id ->
         if (onOpenWork != null) onOpenWork(id) else openWork = id
     })
@@ -192,7 +254,7 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
                         PillChip("Envie", selected = priority == PRIORITY_WANT, onClick = { priority = PRIORITY_WANT })
                         PillChip("Absolument", selected = priority == PRIORITY_NEED, onClick = { priority = PRIORITY_NEED })
                     }
-                    PillButton("Ajouter", ::add, Modifier.padding(top = g), enabled = title.isNotBlank())
+                    PillButton("Ajouter", { add() }, Modifier.padding(top = g), enabled = title.isNotBlank())
                     Spacer(Modifier.height(g * 2))
                     Kicker(if (items.size == 1) "1 titre à voir" else "${items.size} titres à voir", color = s.inkFaint)
                     Spacer(Modifier.height(g))
@@ -203,7 +265,7 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
             }
             items(items, key = { it.Id }) { w ->
                 Row(Modifier.fillMaxWidth().padding(vertical = g), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(56.dp).aspectRatio(2f / 3f).clip(s.photoShape).background(s.card).clickable { coverFor = w; pickCover.launch("image/*") }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(56.dp).aspectRatio(2f / 3f).clip(s.photoShape).background(s.card).clickable { viewing = w }, contentAlignment = Alignment.Center) {
                         WatchCover(w, looking = w.Id in looking, small = true)
                     }
                     Spacer(Modifier.width(g * 1.5f))
@@ -212,7 +274,7 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
                         Text(watchCategoryLabel(w.Category), style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted))
                     }
                     PillChip(priorityLabel(w.Priority), selected = w.Priority >= PRIORITY_NEED, onClick = {
-                        update(w.copy(Priority = if (w.Priority >= PRIORITY_NEED) PRIORITY_WANT else PRIORITY_NEED))
+                        update(w.copy(Priority = nextPriority(w.Priority)))
                     })
                     TapTarget({ watched = w }) { Text("Vu ✓", style = s.bodyText(s.accentInk).copy(fontWeight = FontWeight.SemiBold), maxLines = 1) }
                     TapTarget({ removing = w }) { Text("✕", style = s.bodyText(s.inkMuted)) }
@@ -230,14 +292,14 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
                         FilterChip(selected = priority == PRIORITY_WANT, onClick = { priority = PRIORITY_WANT }, label = { Text("Envie") }, modifier = Modifier.padding(end = 4.dp))
                         FilterChip(selected = priority == PRIORITY_NEED, onClick = { priority = PRIORITY_NEED }, label = { Text("Absolument") })
                     }
-                    Button(onClick = ::add, enabled = title.isNotBlank()) { Text("Ajouter") }
+                    Button(onClick = { add() }, enabled = title.isNotBlank()) { Text("Ajouter") }
                     Text(if (items.size == 1) "1 TITRE À VOIR" else "${items.size} TITRES À VOIR", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Palette.TextFaint, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                 }
             }
             if (items.isEmpty()) item(key = "empty") { Text("Rien à voir pour l'instant : ajoute un titre ci-dessus.", color = Palette.TextMuted) }
             items(items, key = { it.Id }) { w ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(52.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(Palette.Surface2).clickable { coverFor = w; pickCover.launch("image/*") }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(52.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(Palette.Surface2).clickable { viewing = w }, contentAlignment = Alignment.Center) {
                         WatchCover(w, looking = w.Id in looking, small = true)
                     }
                     Spacer(Modifier.width(10.dp))
@@ -246,7 +308,7 @@ internal fun WatchlistScreen(db: AkashicDatabase, onOpenWork: ((Int) -> Unit)? =
                         Text(watchCategoryLabel(w.Category), fontSize = 12.sp, color = Palette.TextMuted)
                     }
                     FilterChip(selected = w.Priority >= PRIORITY_NEED, onClick = {
-                        update(w.copy(Priority = if (w.Priority >= PRIORITY_NEED) PRIORITY_WANT else PRIORITY_NEED))
+                        update(w.copy(Priority = nextPriority(w.Priority)))
                     }, label = { Text(priorityLabel(w.Priority)) })
                     TextButton(onClick = { watched = w }) { Text("Vu ✓") }
                     TextButton(onClick = { removing = w }) { Text("✕", color = Palette.TextMuted) }
@@ -340,12 +402,14 @@ internal fun WatchedTierDialog(title: String, onDismiss: () -> Unit, onPick: (In
  */
 @Composable
 internal fun WatchedFlow(db: AkashicDatabase, film: WatchlistItem?, onDismiss: () -> Unit, onChanged: () -> Unit, onOpenWork: (Int) -> Unit) {
+    val appContext = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val w = film ?: return
     WatchedTierDialog(w.Title, onDismiss) { tier ->
         onDismiss()
         scope.launch {
             val id = markWatched(db, w, tier)
+            AppScope.launch { com.akashicrecords.widgets.Widgets.refreshWatchlist(appContext) }
             onChanged()
             com.akashicrecords.corbeille.BinUndo.offer(watchedMessage(w, tier), action = "Ouvrir" to { onOpenWork(id) }) {
                 runCatching { unmarkWatched(db, w, id) }
@@ -366,5 +430,17 @@ private fun WatchCover(w: WatchlistItem, looking: Boolean, small: Boolean) {
         here || w.CoverImagePath != null -> LocalImage(w.CoverImagePath, Modifier.fillMaxSize(), maxSide = if (small) 200 else 600)
         looking -> Text("…", color = muted, fontSize = 12.sp)
         else -> Text("+ affiche", color = muted, fontSize = 12.sp, textAlign = TextAlign.Center, lineHeight = 14.sp)
+    }
+}
+
+/** « « Titre » est déjà … » when [title] is already in « À voir » ([watchTitles]) or already seen ([seenTitles]:
+ * Films / Films d'animation); null when it is new. Accents, case and spacing ignored (as the PC's ConfirmDuplicate). */
+internal fun watchDuplicate(title: String, watchTitles: List<String>, seenTitles: List<String>): String? {
+    val key = com.akashicrecords.search.SearchCore.fold(title.trim())
+    fun has(list: List<String>) = list.any { com.akashicrecords.search.SearchCore.fold(it.trim()) == key }
+    return when {
+        has(watchTitles) -> "« ${title.trim()} » est déjà dans la liste À voir. L'ajouter quand même ?"
+        has(seenTitles) -> "« ${title.trim()} » est déjà dans tes Collections (vu). L'ajouter quand même à la liste À voir ?"
+        else -> null
     }
 }

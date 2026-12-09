@@ -28,6 +28,7 @@ interface ReaderEvents {
     fun onToggleChrome()
     fun onSelection(start: Int, end: Int, text: String) // "Surligner" chosen on a selection
     fun onHighlightTapped(id: Int)
+    fun onImageTapped(url: String) {} // a tap on a picture (not on the side bands, which still turn pages)
 }
 
 // Reader look, applied by CSS (see ReaderWeb.css). fontScale in %, font: "book" | "serif" | "sans".
@@ -112,6 +113,15 @@ class ReaderWeb(context: Context, private val epub: Epub, private val events: Re
     fun scrollToHighlight(id: Int) = evaluateJavascript("window.AK && AK.showHighlight($id)", null)
     fun setHighlights(list: List<BookHighlightMark>) = evaluateJavascript("window.AK && AK.setHighlights(${marksJson(list)})", null)
 
+    /** The bytes of a picture of the book from its page address (https://book.akashic/<zip path>); null if not one. */
+    fun imageBytes(url: String): ByteArray? = runCatching {
+        val uri = android.net.Uri.parse(url)
+        if (uri.host != HOST) return null
+        val path = Epub.resolve("", uri.encodedPath.orEmpty()).substringBefore('#')
+        val entry = zip.getEntry(path) ?: return null
+        zip.getInputStream(entry).use { it.readBytes() }
+    }.getOrNull()
+
     fun release() {
         runCatching { zip.close() }
         destroy()
@@ -131,6 +141,7 @@ class ReaderWeb(context: Context, private val epub: Epub, private val events: Re
         @JavascriptInterface fun onToggleChrome() = main.post { events.onToggleChrome() }.let { }
         @JavascriptInterface fun onSelection(start: Int, end: Int, text: String) = main.post { events.onSelection(start, end, text) }.let { }
         @JavascriptInterface fun onHighlightTapped(id: Int) = main.post { events.onHighlightTapped(id) }.let { }
+        @JavascriptInterface fun onImageTapped(url: String) = main.post { events.onImageTapped(url) }.let { }
     }
 
     // Adds "Surligner" to the text-selection toolbar.
@@ -258,7 +269,7 @@ class ReaderWeb(context: Context, private val epub: Epub, private val events: Re
   // --- Swipe that follows the finger; a tap turns the page: the left part goes back, anywhere else forward. Taps never
   // show or hide anything (the layout stays still). A finger that wanders a little, or rests a moment, is still a tap;
   // a short flick or a drag past a fraction of the screen turns too. ---
-  var TAP_SLOP = 18, TAP_MS = 650, BACK_ZONE = 0.35, TURN_SHARE = 0.12;
+  var TAP_SLOP = 18, TAP_MS = 650, BACK_ZONE = 0.35, TURN_SHARE = 0.12, IMG_EDGE = 0.15;
   var sx = 0, sy = 0, st = 0, t0 = 0, drag = false, moved = false;
   function selecting(){ var s = window.getSelection(); return s && !s.isCollapsed; }
   document.addEventListener('touchstart', function(e){
@@ -288,6 +299,12 @@ class ReaderWeb(context: Context, private val epub: Epub, private val events: Re
     var mark = e.target && e.target.closest ? e.target.closest('mark.ak-hl') : null;
     if (mark) { Reader.onHighlightTapped(parseInt(mark.getAttribute('data-h'))); e.preventDefault(); return; }
     if (e.target && e.target.closest && e.target.closest('a[href]')) return;
+    // A picture opens full screen to zoom, except on the side bands, which still turn the page (picture-only books).
+    var img = e.target && e.target.closest ? e.target.closest('img,image') : null;
+    if (img && x > W() * IMG_EDGE && x < W() * (1 - IMG_EDGE)) {
+      var src = img.currentSrc || img.src || (img.href && img.href.baseVal) || img.getAttribute('xlink:href') || '';
+      if (typeof src === 'string' && src) { try { src = new URL(src, document.baseURI).href; } catch (_) {} Reader.onImageTapped(src); e.preventDefault(); return; }
+    }
     AK.step(x < W() * BACK_ZONE ? -1 : 1);
     e.preventDefault();
   }, {passive: false});

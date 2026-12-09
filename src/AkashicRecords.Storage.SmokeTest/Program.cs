@@ -77,6 +77,35 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     }
 }
 
+// ---- Collections rules (axis order, the day's shift, Film/Animation order): the same answers as the phone's
+// CollectionsRulesTest, from tests/collections-rules.tsv. ----
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "tests", "collections-rules.tsv"))) dir = dir.Parent;
+    Check(dir is not null, "collections : tests/collections-rules.tsv trouvé");
+    if (dir is not null)
+    {
+        foreach (var p in File.ReadAllLines(Path.Combine(dir.FullName, "tests", "collections-rules.tsv")).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.Split('\t')))
+        {
+            string got, expected;
+            switch (p[0])
+            {
+                case "axisorder":
+                    var axes = p[1].Split('|', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split(':')).ToList();
+                    (got, expected) = (string.Join("|", AxisOrder.UsedFirst(axes, a => a[0], a => a[1] == "1").Select(a => a[0])), p[2]);
+                    break;
+                case "filmshift":
+                    (got, expected) = (TonightPick.ShiftFor(p[1].Length == 0 ? null : p[1], int.Parse(p[2]), p[3]).ToString(), p[4]);
+                    break;
+                default: // shown
+                    (got, expected) = (string.Join("|", TonightPick.Kinds(p[1] == "1", p[2] == "1").Select(k => k == WatchlistCategory.Film ? "Film" : "Animation")), p[3]);
+                    break;
+            }
+            Check(got == expected, $"collections : {p[0]} « {p[1]} » → « {got} »" + (got == expected ? "" : $" (attendu « {expected} »)"));
+        }
+    }
+}
+
 // ---- Personal journal search and tags (JournalSearch): the same answers as the phone's JournalSearchTest, from
 // tests/journal-search.tsv. ----
 {

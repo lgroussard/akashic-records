@@ -21,8 +21,9 @@ public enum Tier
     D
 }
 
-// Watchlist bucket for the "Film du jour" desktop widget - a weighted-random pick prefers
-// higher buckets (Need > Want > Should). None means the work is excluded from the widget.
+// Priority of a title in « À voir » (WatchlistItem.Priority) - the day's pick (TonightPick) prefers
+// higher buckets (Need > Want > Should). None is unused. (Artwork.WatchPriority, an older place for it, is gone; its
+// column stays in the table, always 0.)
 public enum WatchPriority
 {
     None = 0,
@@ -40,5 +41,4 @@ public sealed class Artwork
     public DateTime CreatedAt { get; set; }
     // Path (relative to the exe folder) to a cover image shown on the tier list instead of the title text.
     public string? CoverImagePath { get; set; }
-    public WatchPriority WatchPriority { get; set; }
 }

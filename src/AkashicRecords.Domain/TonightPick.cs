@@ -10,8 +10,21 @@ namespace AkashicRecords.Domain;
 //   3. start = mix(local date as days since 1970-01-01) mod pool size (splitmix64);
 //   4. order = the pool read from start, wrapping, each item kept once; the pick is order[shift mod count].
 // shift 0 is the shared pick; a device's « Autre chose » / ↻ adds to shift on that device only (not synced).
+//   5. ONE shift per device and day, used by both the app (« Ce soir », « Autre chose ») and the desktop widget (↻):
+//      the stored shift counts only on the day it was stored (ShiftFor); a new day starts again from 0.
+//   6. Shown in the order Film, then Animation (Kinds), in the widget and in the app.
 public static class TonightPick
 {
+    public static int ShiftFor(string? storedDay, int storedShift, string today) => storedDay == today ? storedShift : 0;
+
+    public static IReadOnlyList<WatchlistCategory> Kinds(bool hasFilm, bool hasAnimation)
+    {
+        var kinds = new List<WatchlistCategory>();
+        if (hasFilm) kinds.Add(WatchlistCategory.Film);
+        if (hasAnimation) kinds.Add(WatchlistCategory.FilmAnimation);
+        return kinds;
+    }
+
     public static WatchlistItem? Pick(IEnumerable<WatchlistItem> items, DateOnly day, int shift = 0) =>
         Pick(items, w => w.AddedAtText, w => w.Title, w => (int)w.Priority, day.DayNumber - EpochDay, shift);
 
