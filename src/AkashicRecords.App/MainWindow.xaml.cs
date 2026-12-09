@@ -261,6 +261,7 @@ public partial class MainWindow : Window
         {
             // Not while edit mode is open (its draft would be rebuilt under the user's hands); read again when it closes.
             if (_lookEditor is null) Themes.LookTweaks.Reload();
+            RefreshFilmWidgetIfPicksMoved(); // « À voir » changed by a sync or an « Annuler » (restore)
             if (SectionContent.Content is JournauxView journaux)
             {
                 journaux.OnSyncedDataChanged();
@@ -528,6 +529,16 @@ public partial class MainWindow : Window
         if (_filmWidget.IsVisible)
             _filmWidget.ShowPicks(_todaysFilmPick, ResolveCover(_todaysFilmPick), _todaysAnimPick, ResolveCover(_todaysAnimPick));
         else if (_config.ShowFilmOfTheDay) ShowFilmWidget();
+    }
+
+    // Rows changed outside « À voir »'s own buttons (a sync, the bin's « Annuler »): the widget follows only when the day's
+    // picks are no longer the ones it shows, so a sync that left them alone does not redraw it.
+    private void RefreshFilmWidgetIfPicksMoved()
+    {
+        static (int?, string?, string?) Key(AkashicRecords.Domain.WatchlistItem? i) => (i?.Id, i?.Title, i?.CoverImagePath);
+        var before = (Key(_todaysFilmPick), Key(_todaysAnimPick));
+        ComputeTodaysFilms();
+        if (before != (Key(_todaysFilmPick), Key(_todaysAnimPick))) OnFilmPicksChanged();
     }
 
     // The widget's « Ouvrir dans Collections »: the main window on « À voir ».
