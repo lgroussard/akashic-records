@@ -219,6 +219,55 @@ Section("5. Import dans la base : relevé prouvé = vérité de sa période, cho
     var c1 = StatementImport.Run(csv, "export.csv", now, txRepo, catRepo, ruleRepo);
     var c2 = StatementImport.Run(csv, "export.csv", now, txRepo, catRepo, ruleRepo);
     Check(c1.Added == 2 && c2.Added == 0 && c2.Duplicates == 2, $"un CSV importé deux fois : la deuxième fois, que des doublons ({c2.Text})");
+
+    // « Toujours ranger ici ? » (BudgetAutoFile): the rule kept, the other rows of the shop moved, an old rule replaced.
+    var fun = CatId("Divertissement") ?? catRepo.Add(new BudgetCategory { Name = "Divertissement", Color = "#444444" });
+    foreach (var (day, amount) in new[] { ("2026-11-21", -9m), ("2026-11-22", -11m) })
+        txRepo.Add(new BudgetTransaction { Date = D(day), Label = $"DU {day[8..]}1126 PAY*CINE LUMIERE 23.11", Amount = amount, Source = "manuel", ImportedAt = now });
+    txRepo.SetCategory(Row("DU 211126 PAY*CINE LUMIERE 23.11").Id, food); // filed wrongly by hand first
+    var picked = Row("DU 221126 PAY*CINE LUMIERE 23.11");
+    txRepo.SetCategory(picked.Id, fun);
+    var kw = BudgetKeyword.Suggest(picked.Label)!;
+    var others = BudgetAutoFile.Others(kw, fun, picked.Id, txRepo);
+    Check(kw == "CINE LUMIERE" && !BudgetAutoFile.AlreadyRemembered(kw, fun, ruleRepo) && others.Count == 1,
+        $"toujours ranger ici : « {kw} » proposé, 1 autre opération à déplacer");
+    var movedRows = BudgetAutoFile.Remember(kw, fun, others, ruleRepo, txRepo);
+    txRepo.Add(new BudgetTransaction { Date = D("2026-11-25"), Label = "DU 251126 CINE LUMIERE 26.11", Amount = -8m, Source = "manuel", ImportedAt = now });
+    BudgetClassification.ApplyAll(txRepo, catRepo, ruleRepo);
+    Check(movedRows == 1 && txRepo.GetAll().Where(t => t.Label.Contains("CINE LUMIERE")).All(t => t.CategoryId == fun)
+          && BudgetAutoFile.AlreadyRemembered(kw, fun, ruleRepo),
+        "toujours ranger ici : la règle gardée, l'autre opération déplacée, la suivante rangée à l'import");
+    BudgetAutoFile.Remember("cine lumiere", food, null, ruleRepo, txRepo);
+    Check(ruleRepo.GetAll().Count(r => LabelMatcher.Fold(r.Keyword) == "cine lumiere") == 1 && BudgetAutoFile.AlreadyRemembered(kw, food, ruleRepo),
+        "toujours ranger ici : une règle du même nom vers une autre catégorie est remplacée, pas doublée");
+}
+
+// ------------------------------------------------------------------ Shop names for « toujours ranger ici ? »
+Section("Nom du commerce lu dans un libellé (BudgetKeyword)");
+foreach (var (label, expected) in new (string, string?)[]
+{
+    ("DU 131126 PAY*FRITERIE TA 16.11", "FRITERIE TA"),
+    ("FACTURE(S) CARTE 4974XXXXXXXX1234 DU 101126 ACMEAI* SUBS D04 TR29 DUBL 12.11", "ACMEAI"),
+    ("DU 230926 CARREFOUR CITY NANTES 24.09", "CARREFOUR CITY"),
+    ("DU 190826 BOULANGERIE NANTES 20.08", "BOULANGERIE"),
+    ("DU 180926 VEGAN PLACE 10 CHAMPAGNE- 21.09", "VEGAN PLACE"),
+    ("DU 220926 GOOGLE *GOOGLE 23.09", "GOOGLE"),
+    ("DU 031026 PULL AND BEAR NANTES 05.10", "PULL AND BEAR"),
+    ("DU 040926 A G DE L ILE NANTES 07.09", "A G DE L ILE"),
+    ("FACTURE(S) CARTE 4974XXXXXXXX1234 DU 060926 HELP.STREAM.TV DE 80807 MUENCH 07.09", "HELP.STREAM.TV"),
+    ("DU 071026 UBER *EATS HELP 09.10", "UBER EATS"),
+    ("DU 311026 SAS NPEV DISTRI NANTES 02.11", "NPEV DISTRI"),
+    ("DU 121126 SERVICE NAVIGO PARIS2209524/ 16.11", "SERVICE NAVIGO"),
+    ("PRLV SEPA SOME CHARITY FRANCE 19.08", "SOME CHARITY"),
+    ("VIR SEPA RECU /DE SAS ACME /MOTIF 09/2026 XYZ 30.09", "ACME"),
+    ("VIR SEPA INSTANT RECU /DE M. DUPONT 18.08", "DUPONT"),
+    ("VIR SEPA INSTANT EMIS /MOTIF VETEMENTS 18.07", null),
+    ("VIR CPTE A CPTE EMIS /MOTIF EPARGNE /BEN 16.11", null),
+    ("CB CARREFOUR", null),
+})
+{
+    var got = BudgetKeyword.Suggest(label);
+    Check(got == expected, $"« {label} » → {(got is null ? "rien" : "« " + got + " »")}" + (got == expected ? "" : $" (attendu {(expected ?? "rien")})"));
 }
 
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");

@@ -107,6 +107,23 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     public void ShowTabForScreenshot(string tab)
     {
         _screenshotTabRequested = true; // suppresses the reopen-where-left restore so the capture is faithful
+        // « Budget:AutoFile »: the transactions, with the first card row moved to another category (the strip open).
+        if (tab == "AutoFile")
+        {
+            ShowTabForScreenshot("Transactions");
+            Dispatcher.BeginInvoke(() =>
+            {
+                foreach (var row in TxListPanel.Children.OfType<Border>())
+                {
+                    if (row.Child is not StackPanel { Children: [Grid grid, ..] }) continue;
+                    if (grid.Children.OfType<TextBlock>().ElementAtOrDefault(1)?.Text is not { } label || !label.StartsWith("DU ")) continue;
+                    var picker = grid.Children.OfType<ComboBox>().First();
+                    picker.SelectedIndex = picker.SelectedIndex == 1 ? 2 : 1;
+                    break;
+                }
+            }, System.Windows.Threading.DispatcherPriority.Loaded);
+            return;
+        }
         var tag = tab switch { "Transactions" => "Transactions", "Plans" => "Plans", _ => "Overview" };
         OverviewTab.IsChecked = tag == "Overview";
         TransactionsTab.IsChecked = tag == "Transactions";
@@ -572,7 +589,16 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         }
         var picker = new ComboBox { ItemsSource = names, SelectedIndex = selected, Style = (Style)StyleRoot.FindResource("DarkComboBoxStyle"), FontSize = 11 }.SmallText();
         var txId = t.Id;
-        picker.SelectionChanged += (_, _) => { if (picker.SelectedIndex >= 0) _txnRepo.SetCategory(txId, ids[picker.SelectedIndex]); };
+        var body = new StackPanel();
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedIndex < 0) return;
+            var chosen = ids[picker.SelectedIndex];
+            _txnRepo.SetCategory(txId, chosen);
+            // « Toujours ranger ici ? » under this row (one at a time; gone if the choice is undone).
+            if (body.Children.Count > 1) body.Children.RemoveAt(1);
+            if (chosen is { } catId && cats.TryGetValue(catId, out var cat) && AutoFileStrip(t, cat) is { } strip) body.Children.Add(strip);
+        };
         Grid.SetColumn(picker, 2);
         grid.Children.Add(picker);
 
@@ -596,7 +622,8 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         Grid.SetColumn(del, 4);
         grid.Children.Add(del);
 
-        row.Child = grid;
+        body.Children.Add(grid);
+        row.Child = body;
         return row;
     }
 
