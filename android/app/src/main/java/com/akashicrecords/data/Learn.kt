@@ -74,6 +74,10 @@ interface LearnCardDao {
     /** The cards of [game] to ask on [today] (yyyy-MM-dd) or before, new ones (no Due) last. */
     @Query("SELECT * FROM LearnCard WHERE Game = :game AND (Due IS NULL OR Due <= :today) ORDER BY Due IS NULL, Due, Id")
     suspend fun due(game: String, today: String): List<LearnCard>
+
+    /** Every card of [game] (the learning games read them all to pick the next item: games/learn/LearnEngine). */
+    @Query("SELECT * FROM LearnCard WHERE Game = :game")
+    suspend fun forGame(game: String): List<LearnCard>
 }
 
 /** Soft delete: the word goes to the « Corbeille Akashic » (restored from there; its cards go with it at the purge). */
