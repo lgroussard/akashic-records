@@ -365,7 +365,7 @@ public partial class ReferencesView : UserControl
         ViewerDeleteButton.Visibility = Visibility.Visible;
         ViewerObservationsButton.Visibility = Visibility.Visible;
         ViewerObservationsButton.Content = ObservationsDialog.ButtonLabel(Observation.RefImageOwner, img.Id);
-        ViewerUpscaleButton.Visibility = UpscaleAction.Available ? Visibility.Visible : Visibility.Collapsed;
+        ViewerUpscaleButton.Visibility = UpscaleAction.Available && !UpscaleAction.IsUpscaled(img.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
         ViewerEditButton.Visibility = Visibility.Visible;
         ViewerRevertButton.Visibility = ImageEditing.IsEdited(img.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
         ViewerUndoButton.Visibility = ImageEditing.HasPreviousStep(img.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
