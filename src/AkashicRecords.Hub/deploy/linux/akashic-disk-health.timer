@@ -1,0 +1,11 @@
+[Unit]
+Description=Akashic hub: read the server disk's health every day (04:45) and after each start
+
+[Timer]
+OnCalendar=*-*-* 04:45:00
+OnBootSec=10min
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

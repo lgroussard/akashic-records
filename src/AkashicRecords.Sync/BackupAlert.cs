@@ -66,6 +66,36 @@ public static class BackupAlert
         return age > CheckLimit ? $"Le disque de sauvegarde n'a pas été vérifié depuis {(int)age.TotalDays} jours" : null;
     }
 
+    // ---- The server's own disk (the hub's DiskHealth.cs, read as root once a day). Same rule and words as the phone.
+
+    /// <summary>Beyond this without a reading of the server disk's health, say so (the daily timer stopped).</summary>
+    public static readonly TimeSpan HealthLimit = TimeSpan.FromDays(3);
+
+    /// <summary>« Santé : GMK 256GB : 3 % d'usure, 41 °C, … (relevé aujourd'hui à 04:47) », or null when the hub never
+    /// read it (a server without the daily reading yet).</summary>
+    public static string? HealthLine(HubBackupStatus b, DateTime? now = null)
+    {
+        if (b.HealthState is null) return null;
+        var when = DateTimeOffset.TryParse(b.HealthAt, out var t) ? When(t, now ?? DateTime.Now) : "?";
+        return $"Santé : {b.HealthSummary ?? "?"} (relevé {when})";
+    }
+
+    /// <summary>What is wrong with the server's own disk, or null: a problem found by the reading, a reading that
+    /// could not be made, or none for <see cref="HealthLimit"/> (nothing while the hub never made one).</summary>
+    public static string? HealthWarning(HubBackupStatus b, DateTimeOffset? now = null)
+    {
+        switch (b.HealthState)
+        {
+            case null: return null;
+            case "problems": return "Le disque du serveur montre un problème : " + (b.HealthMessage ?? "voir l'écran Serveur");
+            case "ok": break;
+            default: return "La santé du disque du serveur n'a pas pu être lue" + (b.HealthMessage is { } m ? $" ({m})" : "");
+        }
+        if (!DateTimeOffset.TryParse(b.HealthAt, out var t)) return null;
+        var age = (now ?? DateTimeOffset.Now) - t;
+        return age > HealthLimit ? $"La santé du disque du serveur n'a pas été relevée depuis {(int)age.TotalDays} jours" : null;
+    }
+
     /// <summary>"à l'instant", "il y a 5 min", "aujourd'hui à 03:12", "hier à 03:12", "le 24/11 à 03:30".</summary>
     public static string When(DateTimeOffset t, DateTime now)
     {

@@ -52,6 +52,13 @@ public partial class MainWindow
                 _configService.Save(_config);
                 ShowBackupToast(checkWarning);
             }
+            // The server's own disk (its daily health reading): once per warning (a problem kept a week reads the same).
+            else if (BackupAlert.HealthWarning(b) is { } healthWarning && _config.ServerDiskHealthShown != healthWarning)
+            {
+                _config.ServerDiskHealthShown = healthWarning;
+                _configService.Save(_config);
+                ShowBackupToast(healthWarning);
+            }
         }
         catch (Exception)
         {

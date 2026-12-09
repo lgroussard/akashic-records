@@ -125,6 +125,9 @@ public partial class ServerWindow : Window
             disk.Children.Add(Bar(d.Total, st.Storage, used));
             if (d.Free < d.Total / 10) disk.Children.Add(Text("Il reste moins de 10 % de place : pense à faire du tri.", 12, Warn));
         }
+        // Its health, read once a day as root by the hub (DiskHealth.cs): wear, temperature, failing sectors.
+        if (BackupAlert.HealthLine(st.Backup) is { } healthLine) disk.Children.Add(Text(healthLine, 12, Muted));
+        if (BackupAlert.HealthWarning(st.Backup) is { } healthWarning) disk.Children.Add(Text("⚠ " + healthWarning, 13, Warn, bold: true));
         foreach (var (kind, label, color) in Kinds)
         {
             var k = st.Storage.FirstOrDefault(x => x.Kind == kind);

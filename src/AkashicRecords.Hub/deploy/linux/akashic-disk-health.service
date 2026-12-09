@@ -1,0 +1,16 @@
+[Unit]
+Description=Akashic hub: read the health of the server's own disk (for the apps' "Serveur" screen)
+After=local-fs.target
+
+[Service]
+Type=oneshot
+# As root: reading a disk's SMART data needs it (DiskHealth.cs). Read-only everywhere except where the result goes.
+ExecStart=/opt/akashic-hub/AkashicRecords.Hub disk-health /var/lib/akashic-hub/disk-health.json
+# Anything .NET wants to write for itself goes to its own folder (not the hub's).
+StateDirectory=akashic-disk-health
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/akashic-disk-health HOME=/var/lib/akashic-disk-health
+Nice=15
+ProtectSystem=strict
+ReadWritePaths=/var/lib/akashic-hub
+PrivateTmp=true
+NoNewPrivileges=true

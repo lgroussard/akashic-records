@@ -12,6 +12,7 @@ using AkashicRecords.Hub;
 //   AkashicRecords.Hub mail-test [folder] [deposer]   read the test mails offline; "deposer" also puts them in the mailbox
 //   AkashicRecords.Hub mail-test envoyer <address>    really send them, from that Infomaniak address to itself (SMTP)
 //   AkashicRecords.Hub index-disk <root> <out.json>   measure a disk folder by folder (run as root, see DiskIndex.cs)
+//   AkashicRecords.Hub disk-health [out.json]          read the server disk's health (run as root, see DiskHealth.cs)
 // Settings: see HubOptions (hub.json, hub.local.json, AKASHIC_HUB_* variables, --Hub:Key=value).
 
 var command = args.Length > 0 && !args[0].StartsWith('-') ? args[0].ToLowerInvariant() : null;
@@ -22,6 +23,9 @@ if (command is null)
 }
 
 // Measuring the disk needs no settings nor database (it runs as root, apart from the server).
+// The server disk's health, as root too (DiskHealth.cs; akashic-disk-health.timer).
+if (command == "disk-health") return DiskHealth.Run(args.Length > 1 ? args[1] : Path.Combine("/var/lib/akashic-hub", DiskHealth.FileName));
+
 if (command == "index-disk")
 {
     if (args.Length < 3) { Console.Error.WriteLine("Usage : AkashicRecords.Hub index-disk <dossier> <sortie.json>"); return 2; }

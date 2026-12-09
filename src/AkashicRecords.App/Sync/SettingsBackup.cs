@@ -28,7 +28,7 @@ public static class SettingsBackup
         nameof(AppConfig.BudgetActiveTab), nameof(AppConfig.BudgetActivePeriod), nameof(AppConfig.BudgetActivePlanId),
         nameof(AppConfig.FilmOfTheDayArtworkId), nameof(AppConfig.FilmOfTheDayFilmId), nameof(AppConfig.FilmOfTheDayAnimationId),
         nameof(AppConfig.FilmOfTheDayDate), nameof(AppConfig.RecipeOfTheWeekIds), nameof(AppConfig.RecipeOfTheWeekStart),
-        nameof(AppConfig.CalendarDailyToastDate), nameof(AppConfig.ServerBackupCheckDate), nameof(AppConfig.ServerBackupCheckShown),
+        nameof(AppConfig.CalendarDailyToastDate), nameof(AppConfig.ServerBackupCheckDate), nameof(AppConfig.ServerBackupCheckShown), nameof(AppConfig.ServerDiskHealthShown),
         nameof(AppConfig.CalendarNotifiedKeys),
     };
 

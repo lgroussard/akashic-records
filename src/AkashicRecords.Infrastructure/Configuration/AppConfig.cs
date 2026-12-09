@@ -119,6 +119,8 @@ public sealed class AppConfig
     public DateTime? ServerBackupCheckDate { get; set; }
     // The monthly disk check (BackupAlert.CheckWarning) whose problem was already shown: once per check, not every day.
     public string? ServerBackupCheckShown { get; set; }
+    // The server disk health warning (BackupAlert.HealthWarning) already shown: once per reading, not every day.
+    public string? ServerDiskHealthShown { get; set; }
     public int CalendarBirthdayLeadMinutes { get; set; } = 0;
     public int CalendarDeadlineLeadMinutes { get; set; } = 2880; // 2 jours avant une échéance
     public int CalendarLeadMinutesSortie { get; set; } = 120;
