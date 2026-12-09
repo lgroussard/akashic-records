@@ -40,6 +40,10 @@ interface EvaluationAxisDao {
 
     @Query("SELECT * FROM EvaluationAxis ORDER BY Name")
     suspend fun getAll(): List<EvaluationAxis>
+
+    // « Renommer l'axe » (the fiche's Évaluations; a name already taken is refused before this).
+    @Query("UPDATE EvaluationAxis SET Name = :name WHERE Id = :id")
+    suspend fun rename(id: Int, name: String)
 }
 
 @Dao
@@ -55,6 +59,17 @@ interface ArtworkEvaluationDao {
 
     @Query("SELECT * FROM ArtworkEvaluation WHERE ArtworkId = :artworkId")
     suspend fun forArtwork(artworkId: Int): List<ArtworkEvaluation>
+
+    // The axes already used by a work of that category (offered first on a fiche, as on the PC: AxisOrder).
+    @Query("SELECT DISTINCT e.AxisId FROM ArtworkEvaluation e JOIN Artwork a ON a.Id = e.ArtworkId WHERE a.Category = :category AND a.DeletedAt IS NULL")
+    suspend fun axesUsedIn(category: Int): List<Int>
+
+    @Query("SELECT COUNT(*) FROM ArtworkEvaluation WHERE AxisId = :axisId")
+    suspend fun countForAxis(axisId: Int): Int
+
+    // « Supprimer l'axe »: its scores first, each row removed (then the axis).
+    @Query("DELETE FROM ArtworkEvaluation WHERE AxisId = :axisId")
+    suspend fun deleteForAxis(axisId: Int)
 }
 
 @Dao

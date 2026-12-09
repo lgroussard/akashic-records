@@ -370,6 +370,8 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                 }
                 "Musique" -> musicTab = l.tab
                 "Jeux" -> { gameTab = l.tab; gameItem = l.item }
+                // The film widget: « À voir » (the watchlist tab).
+                "Collections" -> if (l.tab == "Watchlist") config.saveCollectionsCategory(com.akashicrecords.collections.WATCHLIST_TAB.toString())
             }
             dataVersion++
         }

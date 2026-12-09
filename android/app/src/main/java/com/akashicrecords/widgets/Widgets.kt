@@ -308,6 +308,9 @@ object Widgets {
     // « Plat de la semaine » (« Autres idées » in the recipes).
     suspend fun refreshRecipes(context: Context) = bump(context, RecipeWidget::class.java, RecipeWidget())
 
+    // « À voir ce soir » (« Autre chose » in Collections, « À voir » changed in the app).
+    suspend fun refreshWatchlist(context: Context) = bump(context, WatchlistWidget::class.java, WatchlistWidget())
+
     // The next-ticket widget (its alarm, a ticket added / changed / synced). No widget placed: no alarm left behind.
     suspend fun refreshTicket(context: Context) {
         if (!NextTicket.hasWidget(context)) { NextTicket.arm(context, null); return }
@@ -365,7 +368,8 @@ class ShuffleAction : ActionCallback {
         when (parameters[WIDGET_KEY]) {
             "poem" -> PoemWidget().update(context, glanceId)
             "recipe" -> RecipeWidget().update(context, glanceId)
-            "watch" -> WatchlistWidget().update(context, glanceId)
+            // One shift for the phone (FilmPickShift), shared with « Autre chose » in Collections: every film widget moves.
+            "watch" -> { com.akashicrecords.collections.FilmPickShift.next(context); Widgets.refreshWatchlist(context) }
             "photo" -> PhotoWidget().update(context, glanceId)
         }
     }

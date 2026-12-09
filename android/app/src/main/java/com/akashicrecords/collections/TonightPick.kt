@@ -13,7 +13,7 @@ import java.time.LocalDate
  *   2. pool = each item repeated max(1, Priority) times (Need ×3, Want ×2, Should ×1);
  *   3. start = mix(local date as days since 1970-01-01) mod pool size (splitmix64);
  *   4. order = the pool read from start, wrapping, each item kept once; the pick is order[shift mod count].
- * shift 0 is the shared pick; « Autre chose » / ↻ adds to shift on this device only (not synced).
+ * shift 0 is the shared pick; « Autre chose » / ↻ adds to shift on this device only (not synced): FilmPickShift below.
  */
 object TonightPick {
     fun pick(items: List<WatchlistItem>, day: LocalDate = LocalDate.now(), shift: Int = 0): WatchlistItem? =
@@ -39,5 +39,35 @@ object TonightPick {
         z = (z xor (z shr 30)) * 0xBF58476D1CE4E5B9uL
         z = (z xor (z shr 27)) * 0x94D049BB133111EBuL
         return z xor (z shr 31)
+    }
+}
+
+/**
+ * 5. ONE shift per phone and day for the film picks, used by both « Autre chose » (Collections) and the widget's ↻:
+ *    it counts only on the day it was stored (TonightPick.cs ShiftFor; tests/collections-rules.tsv).
+ * 6. Shown Film first, then Animation, in the widget and in the app ([kinds]).
+ */
+object FilmPickShift {
+    private const val SHIFT = "FilmPickShift"
+    private const val DAY = "FilmPickShiftDay"
+
+    fun shiftFor(storedDay: String?, storedShift: Int, today: String): Int = if (storedDay == today) storedShift else 0
+
+    /** 0 = film, 1 = animated film (the WatchlistItem categories), in the order they are shown. */
+    fun kinds(hasFilm: Boolean, hasAnimation: Boolean): List<Int> = listOfNotNull(0.takeIf { hasFilm }, 1.takeIf { hasAnimation })
+
+    private fun prefs(context: android.content.Context) =
+        context.applicationContext.getSharedPreferences("akashic_config", android.content.Context.MODE_PRIVATE)
+
+    fun get(context: android.content.Context): Int {
+        val p = prefs(context)
+        return shiftFor(p.getString(DAY, null), p.getInt(SHIFT, 0), LocalDate.now().toString())
+    }
+
+    /** « Autre chose » / ↻: the next picks for today on this phone. Returns the new shift. */
+    fun next(context: android.content.Context): Int {
+        val shift = get(context) + 1
+        prefs(context).edit().putInt(SHIFT, shift).putString(DAY, LocalDate.now().toString()).apply()
+        return shift
     }
 }
