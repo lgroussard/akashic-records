@@ -125,7 +125,7 @@ public sealed partial class HubStore
 
                 var newRev = currentRev + 1;
                 var now = DateTime.UtcNow.ToString("O"); // display only, never an ordering criterion
-                var payload = m.Deleted ? null : m.Payload?.GetRawText();
+                var payload = m.Deleted ? null : CarryOver(m.Payload, current);
 
                 long seq;
                 using (var ins = c.CreateCommand())
@@ -174,6 +174,24 @@ public sealed partial class HubStore
             tx.Commit();
             return new PushResponse(results, head);
         }
+    }
+
+    /// <summary>
+    /// The payload to store for an accepted update: the incoming one, plus every key the stored version has and the incoming
+    /// one lacks. Devices send every column they know (null included), so a missing key is a column the sender's version
+    /// does not have yet: an older app editing a row must not wipe the value a newer one gave it. Keys starting with `_`
+    /// (the edit time) describe one version and are not carried over.
+    /// </summary>
+    internal static string? CarryOver(JsonElement? incoming, EntityState? current)
+    {
+        if (incoming is not { } p) return null;
+        if (p.ValueKind != JsonValueKind.Object || current is not { Deleted: false, Payload: { ValueKind: JsonValueKind.Object } stored })
+            return p.GetRawText();
+        var missing = stored.EnumerateObject().Where(s => !s.Name.StartsWith('_') && !p.TryGetProperty(s.Name, out _)).ToList();
+        if (missing.Count == 0) return p.GetRawText();
+        var merged = System.Text.Json.Nodes.JsonObject.Create(p)!;
+        foreach (var s in missing) merged[s.Name] = System.Text.Json.Nodes.JsonNode.Parse(s.Value.GetRawText());
+        return merged.ToJsonString();
     }
 
     /// <summary>Journal rows with seq &gt; since, in seq order, tombstones included.</summary>

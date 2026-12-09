@@ -1471,5 +1471,43 @@ await Scenario("25. Serveur remis depuis la sauvegarde, PC et telephone intacts"
     Check(tablet.Count() == expected.Count, $"un nouvel appareil recoit tout, sans doublon ({tablet.Count()} recettes)");
 });
 
+// 26. A column added by an update of the app (TransitionStep.DoneAt, 9 December 2026). The device updated first fills
+// it; the other one, still on the old version, edits the row (its version lacks the key: the hub keeps the value), then
+// gets the update: its new, empty column is not an edit and must not be sent over the value, it is filled from the hub.
+await Scenario("26. Une colonne ajoutee par une mise a jour n'efface jamais la valeur de l'autre appareil", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var old = await lab.Device("vieux-telephone", withoutServings: true);
+    pc.Add("Falafels"); pc.Add("Houmous"); pc.Add("Taboule");
+    await pc.Sync(); await old.Sync();
+    pc.Set("Falafels", "Servings", "4"); pc.Set("Houmous", "Servings", "6"); pc.Set("Taboule", "Servings", "2");
+    await pc.Sync(); await old.Sync();
+
+    // Still old: it edits Houmous (its payload has no Servings key).
+    old.Edit("Houmous", "plus de citron");
+    await old.Sync();
+    var witness = await lab.Device("temoin");
+    await witness.Sync();
+    Check(witness.Get("Houmous") is { Servings: 6, Notes: "plus de citron" }, "un appareil ancien modifie la ligne : le serveur garde la valeur de la colonne qu'il ne connait pas");
+
+    // Updated: Falafels untouched, Taboule edited while the update was installed (before any sync).
+    old.UpgradeServings();
+    old.Edit("Taboule", "persil plat");
+    Check(old.Stamp() == 1, $"apres la mise a jour, seule la vraie modification compte comme a envoyer ({old.Stamp()})");
+    var r = await old.Sync();
+    await pc.Sync(); await witness.Sync();
+    Check(pc.Get("Falafels")?.Servings == 4 && pc.Get("Houmous")?.Servings == 6 && pc.Get("Taboule")?.Servings == 2, $"le PC garde ses valeurs [{r}]");
+    Check(old.Get("Falafels")?.Servings == 4 && old.Get("Houmous")?.Servings == 6 && old.Get("Taboule")?.Servings == 2, "l'appareil mis a jour recoit les valeurs du serveur");
+    Check(pc.Get("Taboule")?.Notes == "persil plat" && witness.Get("Taboule") is { Servings: 2, Notes: "persil plat" }, "sa modification faite pendant la mise a jour arrive, sans effacer la valeur");
+    Check(r.Pushed == 1, $"seule la ligne vraiment modifiee est envoyee ({r.Pushed})");
+    var quiet = new[] { await old.Sync(), await pc.Sync() };
+    Check(quiet.All(x => x.NothingToDo) && pc.Dump() == old.Dump(), "puis plus rien a echanger, memes contenus");
+
+    // A later value set on the updated device travels as usual.
+    old.Set("Falafels", "Servings", "8");
+    await old.Sync(); await pc.Sync();
+    Check(pc.Get("Falafels")?.Servings == 8, "une valeur mise ensuite sur l'appareil mis a jour arrive normalement");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;
