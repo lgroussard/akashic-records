@@ -35,6 +35,8 @@ private val SLOT_GAMES = listOf(
 val GAMES = listOf(
     Game("Crosswords", "Mots croisés", "Grilles de 7 à 9 cases, ou importées (.ipuz)", com.akashicrecords.R.drawable.g_white_crossword, 0xFF3CB6C9, "pin_crossword",
         com.akashicrecords.R.drawable.pin_crossword),
+    // Phone only, never in a profile slot (Modules.SLOT_OFF): rereading your own poems (games/vers). No home icon yet.
+    Game("Vers", "Vers manquant", "Retrouve le vers caché de tes poèmes", com.akashicrecords.R.drawable.g_white_poetry, 0xFF6F7FC8, ""),
 )
 
 // Plus → Jeux: every game in one place, each with a button to put its own icon on the home screen.
@@ -44,6 +46,7 @@ fun GamesSection(db: AkashicDatabase, disabled: Set<String>, openGame: String? =
     var open by remember(openGame) { mutableStateOf(openGame?.takeIf { key -> GAMES.any { it.key == key } }) }
     when (open) {
         "Crosswords" -> com.akashicrecords.crossword.CrosswordSection(db, onExit = { open = null }, initialOpen = openItem.takeIf { openGame == "Crosswords" })
+        "Vers" -> com.akashicrecords.games.vers.VersSection(db, onExit = { open = null })
         "Ladder" -> if (com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.ladder.LadderSection(onExit = { open = null }) else GameList(disabled, onOpen = { open = it })
         else -> GameList(disabled, onOpen = { open = it })
     }
