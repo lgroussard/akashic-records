@@ -431,6 +431,7 @@ construire. Voir « Le kit de reprise » plus bas.
    sudo rm -f /var/lib/akashic-hub/hub.db-wal /var/lib/akashic-hub/hub.db-shm
    sudo cp /mnt/s/akashic-sauvegarde/base/hub-<dernière date>.db /var/lib/akashic-hub/hub.db
    sudo cp /mnt/s/akashic-sauvegarde/base/downloads-<dernière date>.db /var/lib/akashic-hub/downloads.db
+   sudo /opt/akashic-hub/AkashicRecords.Hub new-journal      # À NE PAS OUBLIER : voir « Les appareils qui ont survécu » plus bas
    ```
 6. Remettre les fichiers, les coffres chiffrés (Documents…) et l'état de la boite mail. Lance ces lignes **une par une** :
    si la copie des fichiers (`blobs`) affiche « Input/output error » sur un fichier, les lignes suivantes restent à
@@ -448,8 +449,8 @@ construire. Voir « Le kit de reprise » plus bas.
 9. `sudo systemctl start akashic-hub`, puis vérifier `/health` : le `head_seq` doit être grand, pas 0, et égal à
    celui de la base remise : `sudo sqlite3 /var/lib/akashic-hub/hub.db "select max(seq) from sync_log"`.
 10. Refaire : modèle d'agrandissement (§4.8), boite mail (§4.9 : le mot de passe n'est volontairement pas sur le
-    disque), sauvegarde (`sudo bash setup-backup.sh` dans le dossier copié à l'étape 2), Tailscale (`sudo tailscale up`),
-    puis réappairer les appareils.
+    disque), sauvegarde (`sudo bash setup-backup.sh` dans le dossier copié à l'étape 2), Tailscale (`sudo tailscale up`).
+    Les appareils qui ont survécu repartent d'eux-mêmes (plus bas) ; un appareil neuf s'appaire avec un code.
 11. `~/fichiers` (tes fichiers personnels) : `rsync -rt /mnt/s/akashic-sauvegarde/fichiers/ ~/fichiers/`
 
 **Si un fichier ne se lit plus** sur le disque (« Input/output error » : le disque a un endroit abîmé) : seul ce
@@ -473,6 +474,15 @@ eux, ne sont pas chiffrés : ce sont tes journaux, photos, musique… en clair. 
 
 Si le PC est encore vivant, lui aussi a presque tout (toutes les données et tous les fichiers) : un serveur neuf et
 vide, une fois le PC réappairé, se remplit depuis le PC. Le disque de sauvegarde sert quand les deux sont perdus.
+
+**Les appareils qui ont survécu** (depuis le 9 décembre 2026) : un serveur remis depuis la sauvegarde a « oublié » ce
+qui s'est passé après la dernière copie, et redonne les mêmes numéros de journal à d'autres changements. Pour que
+le PC et le téléphone ne continuent pas avec des trous, chaque restauration donne au journal un **nouvel
+identifiant** (`restore.sh` le fait ; à la main, c'est la ligne `new-journal` de l'étape 5, serveur arrêté). En le
+voyant, chaque appareil repart tout seul avec ce serveur : il renvoie tout ce qu'il a (ce que la sauvegarde avait
+manqué revient ainsi), reçoit le reste, rien n'est effacé. Réglages → Synchronisation dit alors « serveur remis depuis
+une sauvegarde : tout renvoyé ». Pas besoin de « Réinitialiser la synchro », ni de réappairer : les appareils
+gardent leur jeton (il est dans la base remise). Vérifié par le test de synchro (scénario 25) et celui du téléphone.
 
 ### Le kit de reprise (depuis le 9 décembre 2026)
 
@@ -580,6 +590,7 @@ Tailscale.
 | 15 | ~~Un disque débranché ne prévient personne.~~ **Corrigé le 3 décembre 2026** (branche `r2/server`) : après 2 jours sans bonne copie (ou jamais), l'écran Serveur affiche un avertissement et le PC et le téléphone le disent une fois par jour (§4.2). Actif quand le hub, le PC et le téléphone ont la nouvelle version (un ancien hub : pas de notification, l'écran Serveur avertit quand même). *Avant :* après la coupure de courant du 1er décembre 2026, STOCKAGE n'était plus branché : la nuit suivante n'a rien copié, et seul l'écran Serveur le montrait. | — | — |
 | 16 | **STOCKAGE s'use** (vu le 2 décembre 2026 : « Medium Error » sur un fichier de musique). Son bilan de santé (`sudo smartctl -H -A -d sat /dev/sdb`, outil installé ce jour-là) : verdict « PASSED » mais **144 endroits déjà remplacés et 192 illisibles en attente** (un disque sain : 0 et 0). La copie de nuit ne relit jamais ce qu'elle a déjà copié ; depuis le 8 décembre 2026 la vérification mensuelle relit tout le disque et suit ces deux nombres (§6), et prévient s'ils montent ou si un fichier ne se relit plus. Le disque porte aussi tes films et fichiers. | Haute | Le fichier abîmé a été recopié (il se relit juste). **Remplacer le disque de sauvegarde** ; d'ici là, mettre ailleurs tout fichier personnel qui n'existe que sur STOCKAGE, et relire le bilan de temps en temps (les deux nombres ne doivent pas monter). |
 | 17 | ~~Le disque de sauvegarde ne suffit pas seul~~ **Corrigé le 9 décembre 2026** : sans PC, il fallait un nouveau PC Windows, GitHub et un build pour réinstaller le serveur et les applis. Le disque porte maintenant le kit de reprise (§6, « Le kit de reprise ») : hub prêt à installer, appli Windows, APK, clé de signature, code. Actif sur le serveur après la prochaine installation du hub. | — | Relancer `build-restore-kit.cmd` après un gros changement des applis. |
+| 18 | ~~Un serveur remis depuis la sauvegarde pouvait désynchroniser en silence les appareils restés en vie~~ **Corrigé le 9 décembre 2026** : le journal remis redonnait les mêmes numéros ; dès qu'un appareil renvoyait ses changements, l'autre ne voyait plus que le serveur était « en retard » et continuait avec des trous (reproduit par le test de synchro, scénario 25 : 18 recettes au lieu de 21 sur le téléphone, sans erreur). Chaque restauration donne maintenant un nouvel identifiant au journal, et chaque appareil repart de lui-même (§6, « Les appareils qui ont survécu »). Actif quand le serveur, le PC et le téléphone ont la nouvelle version. | — | Restauration à la main : ne pas oublier `new-journal` (§6, étape 5). |
 
 ---
 

@@ -110,6 +110,7 @@ public static class HubApp
             status = "ok",
             version = Version,
             head_seq = store.HeadSeq(),
+            journal_id = store.JournalId(), // HubStore.Journal.cs: renewed by every restore
             retention_days = options.RetentionDays,
         }));
 

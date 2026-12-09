@@ -238,16 +238,17 @@ await Scenario("5. Garde-fous", async lab =>
     Check(cleared.PushedDeletes == 10 && !pc3.Titles().Any(t => t.StartsWith("C Recette")) && pc3.Get("C Nouvelle recette") is not null,
         $"une table videe en entier (le reste de la base present) passe, avec les autres changements [{cleared}]");
 
-    // A device that already synced, pointed at another (empty) hub.
+    // A device that already synced, paired with another (empty) hub: that hub's journal is not the one this database
+    // last synchronised with (HubStore.Journal.cs), so the device starts over with it on its own, as pairing with a
+    // new server always meant: everything here goes to it. (Only a hub that knows this device's token gets that far.)
     await using var other = new Lab();
     await other.StartAsync();
     var lost = await other.Device("pc-egare", existingDb: pc2.DbPath);
-    var refused = false;
-    try { await lost.Sync(); } catch (SyncSafetyException) { refused = true; }
-    Check(refused && other.HubRows() == 0, "base deja synchronisee branchee sur un autre hub : refus, rien n'est envoye");
+    var first = await lost.Sync();
+    Check(first.HubRestored && other.HubRows() > 0, $"base deja synchronisee appairee a un autre hub : elle repart avec lui d'elle-meme [{first}]");
 
-    // « Réinitialiser la synchro » (or pairing with that hub): everything here goes to it, and the other devices that
-    // join it get those rows, without a copy of what they already have.
+    // « Réinitialiser la synchro » by hand still works the same: everything here goes again, and the other devices
+    // that join get those rows, without a copy of what they already have.
     SyncEngine.ResetForHub(lost.DbPath);
     await lost.Sync();
     var joined = await other.Device("tel-rejoint");
@@ -1422,6 +1423,52 @@ await Scenario("24. Corbeille et doublons : un nouveau jour ne disparait pas, de
     var quiet = new[] { await pc.Sync(), await phone.Sync() };
     Check(quiet.All(x => x.NothingToDo) && pc.Long("SELECT COUNT(*) FROM sync_failed") + phone.Long("SELECT COUNT(*) FROM sync_failed") == 0,
         "plus rien a echanger, aucune ligne refusee");
+});
+
+// 25. The server is lost and put back from last night's backup while the PC and the phone survive
+// (GUIDE-REPRISE.md §6). The restored journal hands out sequence numbers the devices have already read past, so
+// "the hub is behind me" alone cannot tell: once one device has sent its rows again, the hub's head passes the other
+// device's cursor and that device would carry on, skipping rows and never sending back what the backup missed.
+// The journal's id, renewed by every restore, tells each device to start over on its own.
+await Scenario("25. Serveur remis depuis la sauvegarde, PC et telephone intacts", async lab =>
+{
+    var (pc, phone) = await lab.SeededPair("Houmous", "Taboule", "Falafels");
+    var backup = lab.BackupHub();
+
+    // After the backup: the phone adds and edits, the PC receives part of it, then the server dies.
+    phone.Add("Moutabal");
+    phone.Edit("Houmous", "plus de tahini");
+    await phone.Sync(); await pc.Sync();
+    phone.Add("Fattouche");                       // the PC never sees it before the crash
+    phone.Edit("Taboule", "persil plat");
+    await phone.Sync();
+    pc.Add("Mjadara");
+    await pc.Sync();
+
+    await lab.RestoreHubAsync(backup);
+
+    // The PC is the first to reach the restored server, and has a lot to say (a whole evening of new recipes).
+    for (var i = 1; i <= 15; i++) pc.Add($"Mezze {i}");
+    var stopped = false;
+    try { await pc.Sync(); }
+    catch (SyncSafetyException) { stopped = true; SyncEngine.ResetForHub(pc.DbPath); await pc.Sync(); } // the manual way
+    Check(!stopped, "le PC repart seul sur le serveur remis (pas d'arret, pas de « Reinitialiser » a faire)");
+
+    // The phone comes back after the hub's head has gone past its cursor.
+    await phone.Sync(); await pc.Sync(); await phone.Sync();
+    var expected = new[] { "Falafels", "Fattouche", "Houmous", "Mjadara", "Moutabal", "Taboule" }.Concat(Enumerable.Range(1, 15).Select(i => $"Mezze {i}")).Order(StringComparer.Ordinal).ToList();
+    Check(pc.Titles().Order(StringComparer.Ordinal).SequenceEqual(expected), $"le PC a tout, y compris ce que seul le telephone avait ({pc.Count()} recettes)");
+    Check(phone.Titles().Order(StringComparer.Ordinal).SequenceEqual(expected), $"le telephone a tout, y compris ce que le PC a envoye au serveur remis ({phone.Count()} recettes)");
+    Check(pc.Field("Houmous", "Notes") == "plus de tahini" && pc.Field("Taboule", "Notes") == "persil plat" && phone.Field("Taboule", "Notes") == "persil plat",
+        "les modifications faites apres la sauvegarde reviennent partout");
+    Check(SyncEngine.WireDump(pc.DbPath, Lab.Tables).SequenceEqual(SyncEngine.WireDump(phone.DbPath, Lab.Tables)), "PC et telephone identiques, ligne a ligne");
+    var quiet = new[] { await pc.Sync(), await phone.Sync() };
+    Check(quiet.All(x => x.NothingToDo), "puis plus rien a echanger");
+
+    // A device that joins later gets the same content, once.
+    var tablet = await lab.Device("tablette");
+    await tablet.Sync();
+    Check(tablet.Count() == expected.Count, $"un nouvel appareil recoit tout, sans doublon ({tablet.Count()} recettes)");
 });
 
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");

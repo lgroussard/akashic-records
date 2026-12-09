@@ -5,6 +5,7 @@ using AkashicRecords.Hub;
 //   AkashicRecords.Hub pair            print a one-time pairing code
 //   AkashicRecords.Hub devices         list paired devices
 //   AkashicRecords.Hub revoke <id>     revoke a device's token
+//   AkashicRecords.Hub new-journal     give the journal a new id after a restore by hand (HubStore.Journal.cs)
 //   AkashicRecords.Hub config          print the effective settings
 //   AkashicRecords.Hub status          health, versions, room, last backup, mailbox, yt-dlp, devices (HubStatus.cs)
 //   AkashicRecords.Hub mail            set the bookings mailbox (asks for it, password included; see MailIntake.cs)
@@ -84,8 +85,14 @@ try
             Console.WriteLine(done ? $"Appareil '{id}' revoque : son jeton ne marche plus." : $"Aucun appareil actif '{id}'.");
             return done ? 0 : 1;
 
+        case "new-journal":
+            // After putting hub.db back from a backup by hand (GUIDE-REPRISE.md §6), hub stopped: restore.sh does it.
+            var journal = HubStore.NewJournal(options.DatabasePath);
+            Console.WriteLine($"Nouveau journal : {journal}. Chaque appareil repartira avec ce serveur a sa prochaine synchro (tout renvoye, rien supprime).");
+            return 0;
+
         default:
-            Console.Error.WriteLine($"Commande inconnue : {command}. Commandes : status, pair, devices, revoke <id>, config, mail, mail-test.");
+            Console.Error.WriteLine($"Commande inconnue : {command}. Commandes : status, pair, devices, revoke <id>, new-journal, config, mail, mail-test.");
             return 2;
     }
 }
