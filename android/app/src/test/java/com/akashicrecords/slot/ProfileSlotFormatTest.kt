@@ -79,7 +79,7 @@ class ProfileSlotFormatTest {
     @Test
     fun roundTripAndLayout() {
         val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        val dir = createTempDir()
+        val dir = java.nio.file.Files.createTempDirectory("tmp").toFile()
         try {
             for (size in listOf(0, 1, 65_535, 65_536, 65_537, 200_000)) {
                 val plain = ByteArray(size).also { SecureRandom().nextBytes(it) }
