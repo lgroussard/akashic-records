@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
 fun BookReader(db: AkashicDatabase, config: ConfigStore, bookId: Int, onClose: () -> Unit) {
     val context = LocalContext.current
     com.akashicrecords.HideBottomBarWhileShown() // the page gets the whole height, no bottom bar under it
+    KeepScreenOnWhileReading()
     val book by produceState<Book?>(null, bookId) {
         value = withContext(Dispatchers.IO) { db.bookDao().getById(bookId) }
         if (value == null) onClose()
@@ -91,6 +92,22 @@ private fun PageReader(db: AkashicDatabase, config: ConfigStore, book: Book, onC
         withContext(Dispatchers.IO) { ReadingStore.savePosition(db, book.Id, page, 0.0, d.pageCount) }
     }
     BackHandler { if (scale > 1f) { scale = 1f; offset = Offset.Zero } else onClose() }
+
+    // Volume keys turn the page; ☆ marks it (bookmarks and the volume setting are in the ☰ menu).
+    var volumeOn by remember { mutableStateOf(ReaderPrefs.volumeKeys(context)) }
+    var bookmarks by remember { mutableStateOf(ReaderPrefs.bookmarks(context, book.Id)) }
+    var menu by remember { mutableStateOf(false) }
+    VolumeKeysTurnPages(volumeOn && !menu && d != null) { step ->
+        d?.let { page = (page + step).coerceIn(0, it.pageCount - 1) }
+    }
+    val marked = bookmarks.any { it.isAt(page, 0, 1) }
+    val bookmarkGlyph = if (marked) "★" else "☆"
+    fun toggleBookmark() {
+        val count = d?.pageCount ?: return
+        val overall = if (count > 1) page.toDouble() / (count - 1) else 1.0
+        bookmarks = Bookmark.toggle(bookmarks, Bookmark(page, 0.0, overall, "Page ${page + 1}", com.akashicrecords.journaux.nowIso()), 0, 1)
+        ReaderPrefs.saveBookmarks(context, book.Id, bookmarks)
+    }
 
     fun clamp(o: Offset, s: Float): Offset {
         val maxX = (s - 1f) * size.width / 2f
@@ -167,6 +184,15 @@ private fun PageReader(db: AkashicDatabase, config: ConfigStore, book: Book, onC
         }
     }
 
+    if (menu) PageReaderMenu(
+        bookmarks = bookmarks,
+        volumeOn = volumeOn,
+        onVolume = { on -> volumeOn = on; ReaderPrefs.setVolumeKeys(context, on) },
+        onOpen = { m -> menu = false; d?.let { page = m.chapter.coerceIn(0, it.pageCount - 1) } },
+        onDelete = { m -> bookmarks = bookmarks - m; ReaderPrefs.saveBookmarks(context, book.Id, bookmarks) },
+        onDismiss = { menu = false },
+    )
+
     if (com.akashicrecords.style.isNewLook()) {
         // New look: the bars in the layout above and below the page (never over it), on the dark backdrop of scans.
         val overall = if (d != null && d.pageCount > 1) page.toFloat() / (d.pageCount - 1) else 1f
@@ -177,6 +203,10 @@ private fun PageReader(db: AkashicDatabase, config: ConfigStore, book: Book, onC
             hint = "double tap au centre ou deux doigts pour zoomer",
             showBars = d != null,
             onBack = onClose,
+            actions = {
+                ReaderBarAction(bookmarkGlyph) { toggleBookmark() }
+                ReaderBarAction("☰") { menu = true }
+            },
         ) { backdrop ->
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().weight(1f).background(backdrop).onSizeChanged { size = it }) { pagesView() }
@@ -196,6 +226,8 @@ private fun PageReader(db: AkashicDatabase, config: ConfigStore, book: Book, onC
             ) {
                 TextButton(onClick = onClose) { Text("←") }
                 Text(book.Title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                TextButton(onClick = { toggleBookmark() }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) { Text(bookmarkGlyph) }
+                TextButton(onClick = { menu = true }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) { Text("☰") }
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { size = it }) { pagesView() }

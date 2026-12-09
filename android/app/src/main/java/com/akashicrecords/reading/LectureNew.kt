@@ -247,6 +247,7 @@ internal fun ScanReaderBarsNew(
     hint: String,
     showBars: Boolean,
     onBack: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (backdrop: Color) -> Unit,
 ) {
     val styles = LectureStyles.dark
@@ -254,7 +255,7 @@ internal fun ScanReaderBarsNew(
         CompositionLocalProvider(LocalReaderChrome provides ReaderChrome(styles.deep, styles.ink)) {
             ReaderFrame(
                 title, null, progress, status, showBars, onBack,
-                actions = {},
+                actions = actions,
                 bottomStart = { Text(hint, style = TextStyle(fontFamily = styles.base.body, fontSize = 12.sp, color = LocalReaderChrome.current.muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) },
             ) { content(styles.deep) }
         }

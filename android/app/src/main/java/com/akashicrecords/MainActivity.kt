@@ -170,6 +170,10 @@ class MainActivity : ComponentActivity() {
         if (ProfileSlot.active) com.akashicrecords.slot.SlotSync.requestSoon(applicationContext)
     }
 
+    // While a book is open, the volume keys may turn its pages (reading/ReaderExtras.kt).
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        com.akashicrecords.reading.ReaderKeys.handle(event) || super.dispatchKeyEvent(event)
+
     // In a profile slot nothing of the screens is kept by the system for a later restore.
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
