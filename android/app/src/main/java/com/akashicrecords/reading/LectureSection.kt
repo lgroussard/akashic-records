@@ -387,6 +387,8 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
         DisposableEffect(Unit) { onDispose { web?.release(); web = null } }
 
         val chapterTitle = e.toc.lastOrNull { it.chapter <= chapter }?.title ?: "Chapitre ${chapter + 1}"
+        // Last page of the last chapter (once the page counts are the real ones): « Livre terminé : quel tier ? ».
+        val atEnd = positionKnown && chapter == e.chapters.size - 1 && (pages <= 1 || page >= pages - 1)
         if (com.akashicrecords.style.isNewLook()) {
             // New look: the bars sit in the layout above and below the page (never over the text); the page keeps
             // the reader's own colours. They always stay: a tap turns the page, so the text never jumps.
@@ -406,7 +408,12 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                 bottomStart = {
                     ReaderPassagesChip(highlights.size) { sheet = "marks" }
                 },
-            ) { pageView(Modifier.fillMaxSize()) }
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    pageView(Modifier.fillMaxWidth().weight(1f))
+                    FinishedTierStrip(db, config, b, atEnd)
+                }
+            }
             return@Box
         }
         // Classique: the same bars, opaque and in the layout above and below the page (never over the text). They
@@ -423,6 +430,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                 TextButton(onClick = { sheet = "look" }) { Text("Aa") }
             }
             pageView(Modifier.fillMaxWidth().weight(1f))
+            FinishedTierStrip(db, config, b, atEnd)
             Column(Modifier.fillMaxWidth().background(Palette.Surface1).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 // The whole book, chapters weighted by their length (not one equal slice per chapter).
                 val overall = e.overall(chapter, if (pages > 1) page.toDouble() / (pages - 1) else 0.0).toFloat()
