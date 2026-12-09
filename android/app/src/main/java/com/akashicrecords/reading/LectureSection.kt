@@ -10,6 +10,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -131,18 +132,28 @@ private fun Shelf(db: AkashicDatabase, onOpen: (Int) -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    items(list, key = { it.Id }) { b ->
+                    // Finished books on their own « Terminés » shelf, after the others (in progress first).
+                    val groups = shelfGroups(list)
+                    val shelfBook: @Composable (Book) -> Unit = { b ->
                         Column(Modifier.combinedClickable(onClick = { onOpen(b.Id) }, onLongClick = { info = b })) {
                             BookCover(b, Modifier.fillMaxWidth().aspectRatio(0.66f))
                             Spacer(Modifier.height(4.dp))
                             Text(b.Title, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (b.Author.isNotBlank()) Text(b.Author, fontSize = 11.sp, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (b.Progress > 0) {
+                            if (b.Progress > 0 && !isFinished(b)) {
                                 Spacer(Modifier.height(3.dp))
                                 LinearProgressIndicator(progress = { b.Progress.toFloat() }, Modifier.fillMaxWidth().height(3.dp), color = Palette.Accent)
                             }
                         }
                     }
+                    items(groups.reading + groups.unread, key = { it.Id }) { b -> shelfBook(b) }
+                    if (groups.finished.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(Modifier.padding(top = if (groups.finished.size < list.size) 8.dp else 0.dp)) {
+                            Text("Terminés · ${groups.finished.size}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text)
+                            HorizontalDivider(Modifier.padding(top = 4.dp), color = Palette.Surface3)
+                        }
+                    }
+                    items(groups.finished, key = { it.Id }) { b -> shelfBook(b) }
                 }
             }
         }
