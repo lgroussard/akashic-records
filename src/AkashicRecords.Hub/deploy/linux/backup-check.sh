@@ -13,7 +13,9 @@
 #      than the copy must be there;
 #   5. the sealed stores (cache/: every file read back, each index's integrity), the settings (reglages/), the user's
 #      own files (fichiers/: every file read back, every live one older than the copy present);
-#   6. the disk's health (SMART): the worn-out and unreadable places must not grow from one month to the next.
+#   6. the disk's health (SMART): the worn-out and unreadable places must not grow from one month to the next;
+#   7. the restore kit (kit/): the hub ready to install, the same as the one running, and the PC's part read back
+#      against its fingerprints (missing: said, so build-restore-kit.ps1 gets run).
 # The backup disk is only ever read. The result goes to <data>/backup-check.json (the apps' Serveur screen, and a
 # warning on the PC and phone when something is wrong) and the full report to <data>/backup-check.txt.
 #
@@ -275,6 +277,29 @@ if [ -n "$disk" ] && command -v smartctl >/dev/null && [ "$(id -u)" -eq 0 ]; the
     fi
 else
     say "6. Sante du disque : non lue (smartctl, ou root, absent)"
+fi
+
+# ------------------------------------------------------------------ 7. the restore kit
+# What makes the disk enough on its own (GUIDE-REPRISE.md §6): the hub ready to install, and the PC's part (Windows
+# app, APK, signing key, source code), each file read back against its fingerprint.
+say ""
+say "7. Kit de reprise"
+if [ ! -f "$DEST/kit/hub-linux-x64/AkashicRecords.Hub" ] || [ ! -f "$DEST/kit/hub-linux-x64/install.sh" ] || [ ! -f "$DEST/kit/hub-linux-x64/restore.sh" ]; then
+    problem "kit de reprise : le hub (kit/hub-linux-x64) manque sur le disque"
+elif [ -f "$APP/AkashicRecords.Hub" ] && ! cmp -s "$APP/AkashicRecords.Hub" "$DEST/kit/hub-linux-x64/AkashicRecords.Hub"; then
+    [ "$APP/AkashicRecords.Hub" -nt "$BAK_DB" ] || problem "kit de reprise : le hub du disque differe de celui en service"
+else
+    say "  hub : present, identique a celui en service"
+fi
+if [ -f "$DEST/kit/pc/SHA256SUMS" ]; then
+    if (cd "$DEST/kit/pc" && sha256sum -c --quiet SHA256SUMS > "$WORK/kit-sums" 2>&1); then
+        say "  kit du PC : $(head -1 "$DEST/kit/pc/CONTENU.txt" 2>/dev/null | tr -d '\r'), relu et intact"
+    else
+        problem "kit de reprise : des fichiers du kit du PC sont abimes ou illisibles"
+        head -10 "$WORK/kit-sums" | sed 's/^/    /' >> "$REPORT.part"
+    fi
+else
+    problem "kit de reprise : le kit du PC (appli Windows, APK, cle, code) n'a jamais ete envoye : build-restore-kit.cmd sur le PC"
 fi
 
 if [ "${#problems[@]}" -eq 0 ]; then
