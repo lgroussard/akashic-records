@@ -892,7 +892,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         ShowLinkedVersions(photo);
 
         _isRebuildingCombos = true;
-        RebuildViewerAlbums();
+        RebuildViewerAlbums(photo.AlbumId);
         ViewerTitleInput.Text = photo.Title;
         ViewerDescriptionInput.Text = photo.Description;
         ViewerDatePicker.SelectedDate = photo.TakenDate;
@@ -907,11 +907,12 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
     // The viewer's album picker was declared but never filled, so moving a photo between albums was
     // dead. Items hold ComboBoxItem (the selection handler and the index lookup both cast to it), so
     // they are built here instead of via ItemsSource, which would hand back the raw objects.
-    private void RebuildViewerAlbums()
+    // A put-away album (« Ranger l'album ») is not offered, unless the photo shown is already in it.
+    private void RebuildViewerAlbums(int? current)
     {
         ViewerAlbumCombo.Items.Clear();
         ViewerAlbumCombo.Items.Add(new ComboBoxItem { Content = "Sans album", Tag = (int?)null });
-        foreach (var album in _albumRepo.GetAll().OrderBy(a => a.Name, FrenchOrder.Comparer))
+        foreach (var album in _albumRepo.GetAll().Where(a => !a.IsHidden || a.Id == current).OrderBy(a => a.Name, FrenchOrder.Comparer))
         {
             ViewerAlbumCombo.Items.Add(new ComboBoxItem { Content = album.Name, Tag = (int?)album.Id });
         }
