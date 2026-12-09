@@ -300,6 +300,26 @@ public sealed class ComfyUi
         catch (IOException) { }
     }
 
+    // Deletes the pictures profile work uploaded into ComfyUI's input folder (random 32-hex names) that a cut run left
+    // there: the app killed mid-job, the profile locked during a run. Hub jobs upload as "akashic-…" and are not touched.
+    private void SweepInputFiles()
+    {
+        try
+        {
+            var dir = Dir;
+            if (string.IsNullOrWhiteSpace(dir)) return;
+            var input = Path.Combine(dir, @"ComfyUI\input");
+            if (!Directory.Exists(input)) return;
+            foreach (var f in Directory.EnumerateFiles(input))
+                if (IsSlotUpload(Path.GetFileName(f)))
+                    AkashicRecords.Infrastructure.Storage.Wipe.File(f);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>A name profile work gives its uploads: 32 lowercase hex characters, ".png".</summary>
+    internal static bool IsSlotUpload(string name) => System.Text.RegularExpressions.Regex.IsMatch(name, @"^[0-9a-f]{32}\.png\z");
+
     /// <summary>
     /// Style training (profile slot): Qwen3-VL (the text encoder of Qwen Image, already here) answers `question` about
     /// the picture, and MediaPipe finds the face (white where it is, all black when none). Leaves nothing behind, like
@@ -986,6 +1006,7 @@ public sealed class ComfyUi
         if (await UpAsync())
         {
             Adopt();
+            if (_adoptedQuiet) { _adoptedQuiet = false; await ForgetAllAsync(); }
             if (!quiet || _quietRun || ShareRunningForCheck) return;
             // Profile work needs a ComfyUI that keeps nothing: one this app started with a log is restarted quietly;
             // one started by hand (its log and records unknown) is not used.
@@ -1076,6 +1097,7 @@ public sealed class ComfyUi
                         !line.Contains("--disable-assets") || !line.Contains("--port 8188") || !line.Contains("> \"NUL\"")) continue;
                     _process = Process.GetProcessById(Convert.ToInt32(p["ProcessId"]));
                     _quietRun = true;
+                    _adoptedQuiet = true; // the killed run's prompt may still be queued or in its history
                     WatchIdle();
                     return true;
                 }
@@ -1092,6 +1114,7 @@ public sealed class ComfyUi
         try { _process.Kill(entireProcessTree: true); _process.WaitForExit(5000); } catch (InvalidOperationException) { }
         _process = null;
         SweepStyleFiles();
+        SweepInputFiles();
     }
 
     /// <summary>Stops the ComfyUI this app started (when the app closes).</summary>
@@ -1099,10 +1122,28 @@ public sealed class ComfyUi
     {
         try { if (_process is { HasExited: false }) { _process.Kill(entireProcessTree: true); _process.WaitForExit(5000); } } catch (InvalidOperationException) { }
         SweepStyleFiles(); // ComfyUI may hold a style copy open until it stops: gone now
+        SweepInputFiles(); // and an upload of a run cut by the stop
     }
 
-    /// <summary>At start: style copies a ComfyUI held open when the app last closed (or a cut run) are deleted.</summary>
-    public static void SweepAtStart() { try { Instance.SweepStyleFiles(); } catch (Exception) { } }
+    /// <summary>At start: style copies and uploads a ComfyUI held open when the app last closed (or a cut run) are deleted.</summary>
+    public static void SweepAtStart() { try { Instance.SweepStyleFiles(); Instance.SweepInputFiles(); } catch (Exception) { } }
+
+    // Set when a quiet ComfyUI left by a killed run is taken back: its queue and history are emptied before use.
+    private bool _adoptedQuiet;
+
+    /// <summary>Empties a quiet ComfyUI's queue and history (only profile work uses one): what a killed run sent is gone.</summary>
+    private async Task ForgetAllAsync()
+    {
+        try
+        {
+            using (await _http.PostAsync("/queue", new StringContent("{\"clear\":true}", System.Text.Encoding.UTF8, "application/json"))) { }
+            using (await _http.PostAsync("/interrupt", new StringContent("", System.Text.Encoding.UTF8, "application/json"))) { }
+            await Task.Delay(1000); // an interrupted run lands in the history as it ends
+            using (await _http.PostAsync("/history", new StringContent("{\"clear\":true}", System.Text.Encoding.UTF8, "application/json"))) { }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
+        SweepInputFiles();
+    }
 
     private async Task<string> UploadAsync(byte[] png, string name)
     {
