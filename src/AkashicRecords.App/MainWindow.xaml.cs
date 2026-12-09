@@ -1499,7 +1499,7 @@ public partial class MainWindow : Window
                 case CollectionsView coll when tab is "Film" or "FilmAnimation" or "TvSeries" or "Anime" or "Livre" or "VideoGame" or "Watchlist":
                     coll.ShowTabForScreenshot(tab);
                     break;
-                case BudgetView bud when tab is "Overview" or "Transactions" or "Plans":
+                case BudgetView bud when tab is "Overview" or "Transactions" or "Plans" or "AutoFile":
                     bud.ShowTabForScreenshot(tab);
                     break;
                 case CalendarView cal when tab is "Event" or "Settings" or "Edit" or "Picker" or "Hover" or "Month" or "Day":
