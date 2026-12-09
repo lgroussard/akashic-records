@@ -132,6 +132,22 @@ class LearnEngineTest {
     }
 
     @Test
+    fun dictionaryCardsWaitForTheEndOfDayMessage() {
+        // Few words left: every fourth step.
+        assertTrue(LearnPicker.dictionaryTurn(words = 30, left = 5, steps = 3, extra = false, low = 20))
+        assertFalse(LearnPicker.dictionaryTurn(words = 30, left = 5, steps = 2, extra = false, low = 20))
+        // Plenty left: never.
+        assertFalse(LearnPicker.dictionaryTurn(words = 300, left = 25, steps = 3, extra = false, low = 20))
+        // Today's words done: never (« C'est tout pour aujourd'hui » comes), whatever the step.
+        repeat(8) { assertFalse(LearnPicker.dictionaryTurn(words = 30, left = 0, steps = it, extra = false, low = 20)) }
+        // After « Continuer quand même »: back every fourth step.
+        assertTrue(LearnPicker.dictionaryTurn(words = 30, left = 0, steps = 7, extra = true, low = 20))
+        assertFalse(LearnPicker.dictionaryTurn(words = 30, left = 0, steps = 6, extra = true, low = 20))
+        // No words of your own: the dictionary every step.
+        assertTrue(LearnPicker.dictionaryTurn(words = 0, left = 0, steps = 0, extra = false, low = 20))
+    }
+
+    @Test
     fun pickerNeverRepeatsTheLastItemWhenThereIsAnother() {
         val keys = listOf("a", "b")
         val cards = keys.associateWith { card(it, "2026-12-01", reps = 1) }

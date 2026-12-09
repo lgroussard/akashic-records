@@ -123,6 +123,15 @@ object LearnPicker {
         return Pick(soonest.take(3).random(random), isNew = false, ahead = true)
     }
 
+    /**
+     * « Mots »: is the next step a dictionary card? Only when few of your own words are left for today ([left] under
+     * [low]), every fourth step ([steps] taken so far). Once the day's words are done ([left] 0), none: the game says
+     * « C'est tout pour aujourd'hui » first, and they come back only after « Continuer quand même » ([extra]).
+     * No words of your own at all ([words] 0): the dictionary is all there is, every step.
+     */
+    fun dictionaryTurn(words: Int, left: Int, steps: Int, extra: Boolean, low: Int): Boolean =
+        words == 0 || (left < low && steps % 4 == 3 && (left > 0 || extra))
+
     /** What is left for today: due cards and the new items still allowed. */
     fun leftToday(keys: List<String>, cards: Map<String, LearnCard>, today: LocalDate, newPerDay: Int = NEW_PER_DAY): Int {
         val due = keys.count { LearnScheduler.isDue(cards[it], today) }
