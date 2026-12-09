@@ -12,6 +12,8 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- No ICU needed: the self-contained Linux build runs on a bare install. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- MusicTitles.cs (linked from Domain) is internal here. -->
+    <DefineConstants>$(DefineConstants);AKASHIC_HUB</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,6 +26,12 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.116.1" />
     <!-- Lets the same exe run as a Windows service (no effect on Linux or in a console). -->
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The one file shared with the apps, linked rather than referenced (the hub stays on its own): how a downloaded
+         track's title and artist are tidied, the same everywhere. -->
+    <Compile Include="..\AkashicRecords.Domain\MusicTitles.cs" Link="Shared\MusicTitles.cs" />
   </ItemGroup>
 
   <ItemGroup>
