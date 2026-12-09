@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12+: cloud backup and device-to-device transfer, everything as before except the keyed data roots
-     (slot.ProfileSlot). -->
+     (slot.ProfileSlot) and the sync identity (shared prefs "sync": device id, hub token, pairing). The new phone
+     pairs anew as its own device; the old one keeps syncing as itself (see backup_rules.xml). -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="compute/models/.cache" />
         <exclude domain="file" path="papers" />
+        <exclude domain="sharedpref" path="sync.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="compute/models/.cache" />
         <exclude domain="file" path="papers" />
+        <exclude domain="sharedpref" path="sync.xml" />
     </device-transfer>
 </data-extraction-rules>
