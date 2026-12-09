@@ -129,6 +129,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         };
 
         Loaded += (_, _) => ApplyPendingSearchResult();
+        Loaded += async (_, _) => await FillMissingDatesOnceAsync(); // photos imported before the date was read (ArchivesView.Dates.cs)
 
         // Spec §45: no idle CPU. Stop the slideshow timer when the view leaves the visual tree.
         Unloaded += (_, _) =>
@@ -793,7 +794,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
 
     // --- Import ---
 
-    private void ImportButton_OnClick(object sender, RoutedEventArgs e)
+    private async void ImportButton_OnClick(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
         {
@@ -805,17 +806,30 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         // One unreadable file used to abort the whole batch mid-way, leaving a half-imported set with no
         // message (the global handler swallows it). Skip the bad file, keep the rest, report at the end.
         var failed = new List<string>();
+        var already = new List<string>();
+        var albumId = _albumFilterId;
+        var duplicates = new ArchiveDuplicates(new SqliteConnectionFactory());
         foreach (var fileName in dialog.FileNames)
         {
             try
             {
+                // Already in the Archives (same content, any name): not imported a second time.
+                var hash = ArchiveDuplicates.HashOf(fileName);
+                if (duplicates.Contains(hash))
+                {
+                    already.Add(Path.GetFileName(fileName));
+                    continue;
+                }
+                var taken = await PhotoTakenDate.ReadAsync(fileName);
                 var relativePath = _mediaStorage.ImportArchivePhoto(fileName);
                 _photoRepo.Add(new Photo
                 {
                     ImagePath = relativePath,
-                    AlbumId = _albumFilterId,
+                    AlbumId = albumId,
+                    TakenDate = taken,
                     ImportedAt = DateTime.Now
                 });
+                duplicates.Add(hash);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -823,11 +837,17 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             }
         }
 
+        var notes = new List<string>();
+        if (already.Count > 0)
+            notes.Add(already.Count == 1
+                ? $"« {already[0]} » est déjà dans les Archives : pas importée une deuxième fois."
+                : $"{already.Count} photos sont déjà dans les Archives : pas importées une deuxième fois.");
         if (failed.Count > 0)
+            notes.Add($"{failed.Count} fichier(s) n'ont pas pu être importés : {string.Join(", ", failed)}");
+        if (notes.Count > 0)
         {
-            MessageBox.Show(
-                $"{failed.Count} fichier(s) n'ont pas pu être importés : {string.Join(", ", failed)}",
-                "Import partiel", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(string.Join("\n\n", notes), failed.Count > 0 ? "Import partiel" : "Importer",
+                MessageBoxButton.OK, failed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
         }
 
         RefreshGrid();

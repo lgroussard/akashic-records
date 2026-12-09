@@ -319,7 +319,9 @@ internal object PhoneTrash {
         val db = AkashicDatabase.get(context)
         val album = db.photoAlbumDao().getAll().firstOrNull { it.Name == RecoveredAlbum }?.Id
             ?: db.photoAlbumDao().add(PhotoAlbum(Name = RecoveredAlbum, CreatedAt = nowIso())).toInt()
-        items.filter { importArchivePhoto(context, db, it.uri, album) }.map { it.uri }
+        // One already in the Archives counts as linked (not copied a second time).
+        val duplicates = ArchiveDuplicates.load(context, db)
+        items.filter { importArchivePhoto(context, db, it.uri, album, duplicates) != ImportOutcome.Failed }.map { it.uri }
     }
 }
 
