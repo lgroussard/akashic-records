@@ -269,6 +269,7 @@ public sealed partial class NotesView
         var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
         bar.Children.Add(Pill(note.IsPinned ? "📌 Épinglée" : "Épingler", "Rd.Notes.EditorAction", () => TogglePin(note)));
         bar.Children.Add(Pill(note.IsChecklist ? "En texte" : "En liste", "Rd.Notes.EditorAction", () => ToggleChecklist(note)));
+        if (note.IsChecklist) bar.Children.Add(Pill("Vers projet", "Rd.Notes.EditorAction", () => ToProject(note)));
         bar.Children.Add(Pill("Supprimer", "Rd.Notes.EditorAction", () => DeleteNote(note)));
         var close = Pill("✕", "Rd.Notes.EditorAction", () =>
         {

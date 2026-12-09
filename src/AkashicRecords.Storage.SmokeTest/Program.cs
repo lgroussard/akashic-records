@@ -150,6 +150,9 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     ]);
     Check(history == $"Historique : 1 déc. {year - 1} Ancienne · 3 mars Chercher · 10 mars Signer le bail", $"transition : ligne d'historique ({history})");
     Check(LineOrder.StepHistory([new TransitionStep { Text = "x", IsDone = false }]) == "", "transition : pas d'historique sans étape faite");
+    var listItems = QuickNoteChecklist.Items("[ ] Cartons\n[x] Bail signé\n\n[ ]   \nÉlectricité");
+    Check(listItems.Count == 3 && listItems[0] == ("Cartons", false) && listItems[1] == ("Bail signé", true) && listItems[2] == ("Électricité", false),
+        "notes : « Vers projet » lit une tâche par ligne, faites comprises, vides ignorées");
 }
 
 // ---- « Plats de la semaine »: the PC and the phone pick the same dishes (WeekDishes). The SAME cases are read by
