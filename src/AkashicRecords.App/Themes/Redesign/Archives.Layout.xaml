@@ -61,7 +61,6 @@
     <Style x:Key="ArchDocumentsStyle" TargetType="Grid">
         <Setter Property="Margin" Value="30,14,30,26"/>
     </Style>
-    <Style x:Key="ArchFamilialeCardStyle" TargetType="Border" BasedOn="{StaticResource Rd.Card}"/>
     <Style x:Key="PanelSectionHeaderStyle" TargetType="TextBlock" BasedOn="{StaticResource Rd.Overline}">
         <Setter Property="Foreground" Value="{DynamicResource Rd.InkFaint}"/>
         <Setter Property="FontSize" Value="12"/>

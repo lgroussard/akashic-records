@@ -90,8 +90,6 @@ abstract class AkashicDatabase : RoomDatabase() {
     abstract fun musicTrackDao(): MusicTrackDao
     abstract fun moodDao(): MoodDao
     abstract fun trackMoodDao(): TrackMoodDao
-    abstract fun playlistDao(): PlaylistDao
-    abstract fun playlistTrackDao(): PlaylistTrackDao
     abstract fun downloadItemDao(): DownloadItemDao
     abstract fun downloadFolderDao(): DownloadFolderDao
     abstract fun watchlistItemDao(): WatchlistItemDao

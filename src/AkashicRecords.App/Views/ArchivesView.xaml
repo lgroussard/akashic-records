@@ -32,12 +32,6 @@
             <Setter Property="Margin" Value="16"/>
         </Style>
         <Style x:Key="ArchNewAlbumButtonStyle" TargetType="Button" BasedOn="{StaticResource SecondaryPillButtonStyle}"/>
-        <Style x:Key="ArchFamilialeCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource Surface1Brush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource BorderStrongBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="12"/>
-        </Style>
         <Style x:Key="ArchDocumentsStyle" TargetType="Grid"/>
         <SolidColorBrush x:Key="ArchTitleInk" Color="White"/>
         <!-- The photo viewer's side panel (classic value; the Photos surface in Nouveau, see ArchivesView.xaml.cs). -->
@@ -47,7 +41,7 @@
     <!-- StyleRoot carries the open tab's dictionary in the Nouveau style (see ApplyAppStyle). -->
     <Border x:Name="StyleRoot" Style="{DynamicResource ArchRootStyle}">
     <Grid>
-        <!-- Main content: two sub-tabs (Photos / Archive familiale) -->
+        <!-- Main content: sub-tabs (Photos / Documents) -->
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -79,8 +73,6 @@
                 <!-- Segmented sub-tabs -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal">
                     <ToggleButton x:Name="PhotosTab" Content="Photos" Tag="Photos" IsChecked="True"
-                                  Style="{DynamicResource SubTabStyle}" Click="SubTab_OnClick"/>
-                    <ToggleButton x:Name="FamilialeTab" Content="Archive familiale" Tag="Familiale"
                                   Style="{DynamicResource SubTabStyle}" Click="SubTab_OnClick"/>
                     <ToggleButton x:Name="DocumentsTab" Content="Documents" Tag="Documents"
                                   Style="{DynamicResource SubTabStyle}" Click="SubTab_OnClick"/>
@@ -194,22 +186,6 @@
             <!-- Documents: official papers, sealed and locked (own control, see DocumentsView) -->
             <Grid x:Name="DocumentsRoot" Grid.Row="3" Visibility="Collapsed" Style="{DynamicResource ArchDocumentsStyle}">
                 <views:DocumentsView x:Name="DocumentsPane"/>
-            </Grid>
-
-            <!-- Archive familiale tab: deferred placeholder (stretches the same row as the photos tab) -->
-            <Grid x:Name="FamilialeRoot" Grid.Row="3" Visibility="Collapsed" Style="{DynamicResource ArchDocumentsStyle}">
-                <Border Style="{DynamicResource ArchFamilialeCardStyle}">
-                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <TextBlock Text="📖" FontSize="40" HorizontalAlignment="Center"
-                                   Foreground="{DynamicResource TextMutedBrush}"/>
-                        <TextBlock Text="Archive familiale" FontSize="15" FontWeight="600"
-                                   Foreground="{DynamicResource ArchTitleInk}" HorizontalAlignment="Center" Margin="0,10,0,6"/>
-                        <TextBlock Text="Import du blog familial — à concevoir avec le site réel."
-                                   Foreground="{DynamicResource TextMutedBrush}" FontSize="13"
-                                   HorizontalAlignment="Center" TextWrapping="Wrap"
-                                   MaxWidth="360"/>
-                    </StackPanel>
-                </Border>
             </Grid>
         </Grid>
 

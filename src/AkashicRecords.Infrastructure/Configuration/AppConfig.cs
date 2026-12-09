@@ -47,7 +47,7 @@ public sealed class AppConfig
     public int? OrganisationActiveProjectId { get; set; }
     public int? OrganisationActiveTransitionId { get; set; }
 
-    // Archives: last sub-tab (Photos/Familiale) + the album/favorites filters + the photo id
+    // Archives: last sub-tab (Photos) + the album/favorites filters + the photo id
     // currently shown in the viewer.
     public string? ArchivesActiveTab { get; set; }
     public int? ArchivesAlbumFilterId { get; set; }

@@ -212,6 +212,7 @@ public sealed class SchemaInitializer
                     MoodId INTEGER NOT NULL REFERENCES Mood(Id) ON DELETE CASCADE
                 );
 
+                -- Playlists: no screen ever used them (code removed 2026-12-09); the empty tables stay for sync.
                 CREATE TABLE IF NOT EXISTS Playlist (
                     Id INTEGER PRIMARY KEY AUTOINCREMENT,
                     Name TEXT NOT NULL,

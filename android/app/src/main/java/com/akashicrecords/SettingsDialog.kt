@@ -73,6 +73,7 @@ fun SettingsDialog(
     var keyEntry by remember { mutableStateOf(false) }
     var showSpace by remember { mutableStateOf(false) }
     var showStyles by remember { mutableStateOf(false) }
+    var showOldTransfers by remember { mutableStateOf(false) }
     var hasBackup by remember { mutableStateOf(DesktopImport.lastBackup(context) != null) }
 
     // The phone data as a .zip, written where the user says (Drive, Download…): read only, nothing changes here.
@@ -176,6 +177,12 @@ fun SettingsDialog(
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
                 com.akashicrecords.sync.SyncSettingsBlock()
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                // From before sync: copying all data by file. Out of the way (one of them replaces everything here), still
+                // there for a rescue.
+                TextButton(onClick = { showOldTransfers = !showOldTransfers }) {
+                    Text(if (showOldTransfers) "▾ Anciens transferts de données" else "▸ Anciens transferts de données (avant la synchro)", fontSize = 13.sp)
+                }
+                if (showOldTransfers) {
                 Text("Importer les données du PC", fontSize = 15.sp)
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -207,6 +214,7 @@ fun SettingsDialog(
                     },
                     enabled = !busy,
                 ) { Text("Exporter…") }
+                }
                 }
                 status?.let {
                     Spacer(Modifier.height(8.dp))
