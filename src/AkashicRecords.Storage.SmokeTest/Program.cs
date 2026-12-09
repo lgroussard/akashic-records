@@ -553,6 +553,38 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
       && Throws<InvalidOperationException>(() => new LadderRepository(new SqliteConnectionFactory()).SavePreset("a", "b", "c", "")),
     "default mode: the Ladder writes nothing outside a profile slot");
 
+// ---- Transition steps: a database from before the step dates gets CreatedAt / DoneAt; ticking records the day ----
+{
+    var factory = new SqliteConnectionFactory();
+    new SchemaInitializer(factory).EnsureCreated();
+    using (var c = factory.CreateOpenConnection())
+    {
+        Exec(c, "DROP TABLE IF EXISTS TransitionStep; CREATE TABLE TransitionStep (Id INTEGER PRIMARY KEY AUTOINCREMENT, TransitionId INTEGER NOT NULL, " +
+                "Text TEXT NOT NULL, IsDone INTEGER NOT NULL DEFAULT 0, SortOrder INTEGER NOT NULL DEFAULT 0, DeletedAt TEXT); " +
+                "INSERT INTO TransitionStep (TransitionId, Text, IsDone, SortOrder) VALUES (424242, $v, 1, 0);", "ancienne étape");
+    }
+    new SchemaInitializer(factory).EnsureCreated();
+    new SchemaInitializer(factory).EnsureCreated(); // twice: the upgrade is idempotent
+    using (var c = factory.CreateOpenConnection())
+        Check(Scalar(c, "SELECT COUNT(*) FROM pragma_table_info('TransitionStep') WHERE name IN ('CreatedAt', 'DoneAt')") is 2L,
+            "étapes : une ancienne base reçoit CreatedAt et DoneAt");
+    var steps = new TransitionStepRepository(factory);
+    var old = steps.GetByTransition(424242).Single();
+    Check(old.IsDone && old.CreatedAt is null && old.DoneAt is null, "étapes : une étape d'avant garde des dates inconnues (null)");
+    var id = steps.Add(new TransitionStep { TransitionId = 424242, Text = "nouvelle", SortOrder = 1 });
+    var added = steps.GetByTransition(424242).Single(s => s.Id == id);
+    Check(added.CreatedAt?.Date == DateTime.Today && added.DoneAt is null, "étapes : une étape ajoutée note son jour d'ajout");
+    steps.SetDone(id, true);
+    Check(steps.GetByTransition(424242).Single(s => s.Id == id).DoneAt?.Date == DateTime.Today, "étapes : cochée, elle note le jour fait");
+    steps.SetDoneAt(id, new DateTime(2026, 3, 4, 15, 0, 0));
+    using (var c = factory.CreateOpenConnection())
+        Check(Scalar(c, $"SELECT DoneAt FROM TransitionStep WHERE Id = {id}") as string == "2026-03-04T00:00:00.0000000",
+            "étapes : la date changée à la main s'écrit au format du téléphone");
+    steps.SetDone(id, false);
+    Check(steps.GetByTransition(424242).Single(s => s.Id == id).DoneAt is null, "étapes : décochée, la date est effacée");
+    using (var c = factory.CreateOpenConnection()) Exec(c, "DELETE FROM TransitionStep WHERE TransitionId = 424242 OR Text = $v;", "ancienne étape");
+}
+
 // ---- « Corbeille Akashic » (AkashicBin) in default mode: to the bin, restore, remove for good ----
 {
     var factory = new SqliteConnectionFactory();

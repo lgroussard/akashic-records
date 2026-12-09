@@ -8,4 +8,8 @@ public sealed class TransitionStep
     public required string Text { get; set; }
     public bool IsDone { get; set; }
     public int SortOrder { get; set; }
+    // When the step was added / marked done. Null = unknown (steps from before these columns, or a device that
+    // does not know them yet); DoneAt is also null while the step is not done.
+    public DateTime? CreatedAt { get; set; }
+    public DateTime? DoneAt { get; set; }
 }
