@@ -2001,6 +2001,83 @@ await Scenario("27. Reservations par mail : rappel, nouvel horaire, annulation, 
         "un mail avec seulement des PDF : les billets gardes, au jour du mail");
 });
 
+// Bookings added by the hub before 9 December 2026: mail-state.json lists them under their old key (it held the time),
+// Events and Pdfs are empty. A reminder or a forward of one must find its event, not add a second one.
+await Scenario("28. Reservations par mail ajoutees avant le 9 decembre : pas de doublon", async hub =>
+{
+    var store = hub.Store;
+    var blobs = hub.Get<BlobStore>();
+    var received = new DateTime(2026, 12, 1, 9, 0, 0);
+    List<string> Live(string type) => store.Snapshot(type, null, null, 500).Entities.Where(e => !e.Deleted).Select(e => e.EntityId).ToList();
+    string Field(string type, string id, string f) => store.Current(type, id) is { } p && p.TryGetProperty(f, out var v) ? (v.ValueKind == JsonValueKind.String ? v.GetString()! : v.GetRawText()) : "";
+    List<string> Events() => Live("CalendarEvent").Where(e => Field("CalendarEvent", e, "DeletedAt").Length == 0).ToList();
+    string Ics(string method, params string[] events) => "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + (method.Length > 0 ? $"METHOD:{method}\r\n" : "")
+        + string.Concat(events.Select(e => "BEGIN:VEVENT\r\n" + e.Replace("\n", "\r\n") + "\r\nEND:VEVENT\r\n")) + "END:VCALENDAR\r\n";
+    List<Booking> Read(string ics) => Bookings.Read(null, [ics], "Invitation", received);
+    // What the hub of before wrote: the event row (notes in the old wording), the booking's old key in Added.
+    var legacy = new MailWorker.State();
+    async Task<string> AddedBefore(Booking b, List<(string Name, byte[] Bytes)>? pdfs = null)
+    {
+        var tickets = new List<(string, string, long)>();
+        foreach (var (name, bytes) in pdfs ?? [])
+        {
+            var saved = await blobs.SaveAsync(new MemoryStream(bytes), null, long.MaxValue, CancellationToken.None);
+            tickets.Add((name, saved.Hash, saved.Size));
+        }
+        var rows = MailWorker.Rows(b with { Notes = (b.Reference.Length > 0 ? $"Réservation {b.Reference}. " : "") + "Ajouté depuis un mail reçu le 1 December 2026." }, tickets);
+        store.Push(HubStore.HubDevice, rows);
+        legacy.Added.Add(b.OldKey);
+        return rows[0].EntityId;
+    }
+    Task<List<string>> Apply(List<Booking> bookings, List<(string, byte[])>? pdfs = null) =>
+        MailWorker.ApplyAsync(store, blobs, legacy, bookings, pdfs ?? [], "Invitation", received, CancellationToken.None);
+
+    // An invitation (.ics, a UID): the key no longer holds the time.
+    var dentist = Ics("REQUEST", "UID:rdv-42@cabinet\nDTSTART:20261215T093000\nDTEND:20261215T100000\nSUMMARY:Dentiste");
+    var dentistId = await AddedBefore(Read(dentist).Single());
+    Check(Read(dentist).Single().Key != Read(dentist).Single().OldKey, "la cle d'une invitation a change (sans l'heure)");
+    Check((await Apply(Read(dentist))).SequenceEqual([MailWorker.Seen]) && Events().Count == 1, "invitation ajoutee avant : le rappel ne cree pas de doublon");
+    Check(legacy.Events.TryGetValue(Read(dentist).Single().Key, out var rec) && rec.EventId == dentistId, "l'evenement est retenu sous la nouvelle cle");
+    var moved = Ics("REQUEST", "UID:rdv-42@cabinet\nDTSTART:20261216T110000\nDTEND:20261216T113000\nSUMMARY:Dentiste");
+    Check((await Apply(Read(moved))).SequenceEqual([MailWorker.Moved]) && Events().Count == 1 && Field("CalendarEvent", dentistId, "Date").StartsWith("2026-12-16"),
+        "puis un nouvel horaire le deplace");
+
+    // A booking without a number (its title and day stand in for it).
+    string Dinner(string status = "Confirmed") => $$$"""
+        <script type="application/ld+json">{"@type":"FoodEstablishmentReservation","reservationStatus":"http://schema.org/Reservation{{{status}}}",
+         "startTime":"2026-12-18T20:00:00+01:00","reservationFor":{"@type":"Restaurant","name":"Le Cèdre"}}</script>
+        """;
+    var dinnerId = await AddedBefore(Bookings.Read(Dinner(), [], "", received).Single());
+    Check((await Apply(Bookings.Read(Dinner(), [], "", received))).SequenceEqual([MailWorker.Seen]) && Events().Count == 2,
+        "reservation sans numero ajoutee avant : le rappel ne cree pas de doublon");
+    Check((await Apply(Bookings.Read(Dinner("Cancelled"), [], "", received))).SequenceEqual([MailWorker.Cancelled])
+          && Field("CalendarEvent", dinnerId, "DeletedAt").Length > 0, "et son annulation la met a la corbeille");
+
+    // An old booking the user had removed: it does not come back.
+    var concert = Ics("REQUEST", "UID:concert-7@billetterie\nDTSTART;VALUE=DATE:20261220\nSUMMARY:Concert");
+    var concertId = await AddedBefore(Read(concert).Single());
+    store.Push("pc", [new Mutation(Guid.NewGuid().ToString(), "CalendarEvent", concertId, store.Rev("CalendarEvent", concertId), null, true)]);
+    Check((await Apply(Read(concert))).SequenceEqual([MailWorker.Seen]) && !Events().Any(e => Field("CalendarEvent", e, "Title") == "Concert"),
+        "un evenement d'avant supprime par l'utilisateur ne revient pas");
+
+    // #23: several events of one invitation under one UID stay several events.
+    var series = Ics("REQUEST",
+        "UID:cours@ecole\nDTSTART:20270105T180000\nSUMMARY:Cours de cuisine",
+        "UID:cours@ecole\nDTSTART:20270112T180000\nSUMMARY:Cours de cuisine",
+        "UID:cours@ecole\nDTSTART:20270119T180000\nSUMMARY:Cours de cuisine");
+    Check(Read(series).Count == 3, "trois evenements sous un meme UID : trois reservations");
+    Check((await Apply(Read(series))).SequenceEqual([MailWorker.Added, MailWorker.Added, MailWorker.Added])
+          && Events().Count(e => Field("CalendarEvent", e, "Title") == "Cours de cuisine") == 3, "et trois evenements au calendrier");
+    Check((await Apply(Read(series))).All(o => o == MailWorker.Seen), "le meme mail une deuxieme fois : rien de neuf");
+    var main = Ics("REQUEST", "UID:yoga@salle\nDTSTART:20270106T190000\nRRULE:FREQ=WEEKLY\nSUMMARY:Yoga");
+    var withChange = Ics("REQUEST", "UID:yoga@salle\nDTSTART:20270106T190000\nRRULE:FREQ=WEEKLY\nSUMMARY:Yoga",
+        "UID:yoga@salle\nRECURRENCE-ID:20270113T190000\nDTSTART:20270114T190000\nSUMMARY:Yoga");
+    Check(Read(withChange).Count == 2 && Read(withChange)[0].Key == Read(main).Single().Key,
+        "une serie et une seance deplacee (RECURRENCE-ID) : deux reservations, la serie garde sa cle");
+    var cancelOne = Ics("CANCEL", "UID:yoga@salle\nRECURRENCE-ID:20270113T190000\nDTSTART:20270114T190000\nSUMMARY:Yoga");
+    Check(Read(cancelOne).Single().Key == Read(withChange)[1].Key, "l'annulation d'une seance vise cette seance seule");
+});
+
 // Schema v23: Collections' « Envies » (WishItem) and Art › Inspirations (Inspiration) are plain rows to the hub; the wish's
 // cover counts as a file in use (FileColumns), so the clean-up never removes it while the row lives.
 await Scenario("Envies et inspirations : deux nouveaux types, la couverture d'une envie est un fichier en usage", async hub =>

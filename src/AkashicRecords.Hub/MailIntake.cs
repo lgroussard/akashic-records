@@ -181,7 +181,9 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
             }
             if (eventId is null)
             {
-                if (state.Added.Contains(b.Key)) { outcomes.Add(Seen); continue; }
+                // Added before (under its key, or its key from before 9 December 2026) and no longer in the calendar: the
+                // user removed it, nothing comes back.
+                if (state.Added.Contains(b.Key) || (b.OldKey.Length > 0 && state.Added.Contains(b.OldKey))) { outcomes.Add(Seen); continue; }
                 var tickets = await TakeTickets();
                 var rows = Rows(b, tickets);
                 if (!Ok(store.Push(HubStore.HubDevice, rows))) continue;
@@ -208,6 +210,7 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
                 outcome = Moved;
             }
             state.Events[b.Key] = new BookedEvent { EventId = eventId, When = WhenOf(b), Title = b.Title };
+            if (!state.Added.Contains(b.Key)) state.Added.Add(b.Key);
             // Tickets sent later for a booking already in (the e-tickets after the confirmation).
             if (pending.Count > 0)
             {
@@ -256,13 +259,33 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
     /// <summary>
     /// The live event a booking already became: the one remembered for its key, else (a booking added before the
     /// events were remembered) a hub-made event whose notes carry the same booking number and whose title has the same
-    /// route. Events put in the bin are not found (a new booking adds a new one).
+    /// route. A booking listed under its key from before 9 December 2026 (that key held the time, so this is the same
+    /// time): the hub-made event of that title on that day. Events put in the bin are not found (a new booking adds a new one).
     /// </summary>
     private static (string? EventId, BookedEvent? Record) FindEvent(HubStore store, State state, Booking b)
     {
         if (state.Events.TryGetValue(b.Key, out var rec) && store.Current("CalendarEvent", rec.EventId) is { } row && !Binned(row))
             return (rec.EventId, rec);
-        if (b.Reference.Length == 0) return (null, null);
+        if (b.Reference.Length > 0
+            && FirstEvent(store, p => Text(p, "Notes").Contains($"Réservation {b.Reference}.", StringComparison.Ordinal)
+                                      && Text(p, "Title").StartsWith(b.Stem, StringComparison.Ordinal)) is { } byNumber)
+            return (byNumber, null);
+        if (b.OldKey.Length > 0 && state.Added.Contains(b.OldKey))
+        {
+            // Not an event another booking already holds (two bookings of one title on one day stay two).
+            var held = state.Events.Values.Select(v => v.EventId).ToHashSet();
+            var day = b.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return (FirstEvent(store, (id, p) => !held.Contains(id) && Text(p, "Title") == b.Title && Text(p, "Date").StartsWith(day, StringComparison.Ordinal)
+                                                 && Text(p, "Notes").Contains("Ajouté depuis un mail", StringComparison.Ordinal)), null);
+        }
+        return (null, null);
+    }
+
+    private static string? FirstEvent(HubStore store, Func<JsonElement, bool> match) => FirstEvent(store, (_, p) => match(p));
+
+    /// <summary>The first live calendar event (not in the bin) that matches; null when none.</summary>
+    private static string? FirstEvent(HubStore store, Func<string, JsonElement, bool> match)
+    {
         string? afterType = null, afterId = null;
         while (true)
         {
@@ -270,10 +293,9 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
             foreach (var e in page.Entities)
             {
                 if (e.Deleted || e.Payload is not { } p || Binned(p)) continue;
-                if (Text(p, "Notes").Contains($"Réservation {b.Reference}.", StringComparison.Ordinal) && Text(p, "Title").StartsWith(b.Stem, StringComparison.Ordinal))
-                    return (e.EntityId, null);
+                if (match(e.EntityId, p)) return e.EntityId;
             }
-            if (!page.HasMore) return (null, null);
+            if (!page.HasMore) return null;
             (afterType, afterId) = (page.NextAfterType, page.NextAfterId);
         }
     }
