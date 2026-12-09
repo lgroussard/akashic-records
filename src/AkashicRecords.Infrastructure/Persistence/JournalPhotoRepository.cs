@@ -30,7 +30,7 @@ public sealed class JournalPhotoRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, EntryId, ImagePath FROM JournalPhoto WHERE EntryId = $entryId;";
+        command.CommandText = "SELECT Id, EntryId, ImagePath FROM JournalPhoto WHERE EntryId = $entryId AND DeletedAt IS NULL;";
         command.Parameters.AddWithValue("$entryId", entryId);
 
         var results = new List<JournalPhoto>();
@@ -42,12 +42,6 @@ public sealed class JournalPhotoRepository
         return results;
     }
 
-    public void Delete(int id)
-    {
-        using var connection = _connectionFactory.CreateOpenConnection();
-        using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM JournalPhoto WHERE Id = $id;";
-        command.Parameters.AddWithValue("$id", id);
-        command.ExecuteNonQuery();
-    }
+    /// <summary>To the « Corbeille Akashic » for 30 days; its file stays until AkashicBin.Purge removes both.</summary>
+    public void Delete(int id) => new AkashicBin(_connectionFactory).Put("JournalPhoto", id);
 }

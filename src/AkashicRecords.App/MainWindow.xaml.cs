@@ -68,9 +68,9 @@ public partial class MainWindow : Window
         _config = _configService.Load();
         _filmOfTheDayService = new FilmOfTheDayService(_watchlistRepository);
         new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
-        // « Corbeille Akashic »: what has waited 30 days goes for good (also when the bin is opened).
-        try { new AkashicBin(new SqliteConnectionFactory()).PurgeExpired(); }
-        catch (Exception ex) { System.Diagnostics.Trace.WriteLine("[bin] " + ex.Message); }
+        // « Corbeille Akashic »: what has waited 30 days goes for good (also when the bin is opened). Paired: only after the
+        // first successful sync of this run, so a restore made on another device meanwhile is here first (PurgeAllowed).
+        PurgeBinWhenAllowed();
         FitToScreen();
         ApplyModuleVisibility();
         ApplySlotLook();
@@ -134,6 +134,32 @@ public partial class MainWindow : Window
                 IsHitTestVisible = false,
             });
         }
+    }
+
+    // The bin's 30-day purge, now when allowed, else once after the first sync of this run that succeeds (never while
+    // offline: the items only wait longer). Off the UI thread: removing files can take a moment.
+    private void PurgeBinWhenAllowed()
+    {
+        var sync = Sync.SyncService.Instance;
+        var done = 0;
+        void Purge()
+        {
+            if (Interlocked.Exchange(ref done, 1) == 1) return;
+            Task.Run(() =>
+            {
+                try { new AkashicBin(new SqliteConnectionFactory()).PurgeExpired(); }
+                catch (Exception ex) { System.Diagnostics.Trace.WriteLine("[bin] " + ex.Message); }
+            });
+        }
+        if (AkashicBin.PurgeAllowed(sync.Settings.IsPaired, null, AkashicBin.SessionStart)) { Purge(); return; }
+        Action? afterSync = null;
+        afterSync = () =>
+        {
+            if (!AkashicBin.PurgeAllowed(sync.Settings.IsPaired, sync.LastSuccess, AkashicBin.SessionStart)) return;
+            sync.StateChanged -= afterSync;
+            Purge();
+        };
+        sync.StateChanged += afterSync;
     }
 
     private void FitToScreen()

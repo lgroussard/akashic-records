@@ -243,7 +243,7 @@ internal fun BookSheet(db: AkashicDatabase, initial: Book, onDismiss: () -> Unit
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Supprimer « ${book.Title} » ?") },
-            text = { Text("Le fichier et la position de lecture sont effacés. La fiche Collections et ses observations restent.") },
+            text = { Text("${com.akashicrecords.data.AkashicBin.BIN_LINE} La fiche Collections et ses observations restent.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false

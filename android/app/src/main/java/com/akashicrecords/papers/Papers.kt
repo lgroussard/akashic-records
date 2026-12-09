@@ -29,18 +29,22 @@ object PapersKey {
 data class PaperDoc(
     val id: String, val title: String, val category: String, val note: String, val expires: String?,
     val file: String, val ext: String, val size: Long, val added: String, val updated: String, val deleted: Boolean,
+    /** In the documents' own bin since then (ISO UTC), null when in use: still sealed, with its file, for
+     * [PapersStore.KEEP_DAYS] days, then a tombstone. Same field as the PC's PaperDoc.Binned. */
+    val binned: String? = null,
 ) {
     val isPdf get() = ext.equals(".pdf", ignoreCase = true)
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("category", category).put("note", note)
         .put("expires", expires ?: JSONObject.NULL).put("file", file).put("ext", ext).put("size", size).put("added", added)
-        .put("updated", updated).put("deleted", deleted)
+        .put("updated", updated).put("deleted", deleted).put("binned", binned ?: JSONObject.NULL)
 
     companion object {
         fun from(o: JSONObject) = PaperDoc(
             o.getString("id"), o.optString("title"), o.optString("category"), o.optString("note"),
             if (o.isNull("expires")) null else o.optString("expires").ifEmpty { null },
             o.optString("file"), o.optString("ext"), o.optLong("size"), o.optString("added"), o.optString("updated"), o.optBoolean("deleted"),
+            if (o.isNull("binned")) null else o.optString("binned").ifEmpty { null },
         )
     }
 }
@@ -51,6 +55,19 @@ class PapersStore(private val folder: File, private val keys: CacheKeys, private
         private val random = SecureRandom()
         private fun newId() = ByteArray(16).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
         private fun now() = Instant.now().toString()
+
+        /** How long a document waits in the documents' bin (the same 30 days as the Corbeille Akashic). */
+        const val KEEP_DAYS = 30L
+
+        /** The line under the question before a document goes to the bin (the PC shows the same one). */
+        const val BIN_LINE = "Direction la corbeille des documents, en bas de la liste : récupérable 30 jours, toujours chiffré."
+
+        /** Whole days before a binned document goes for good (0 = at the next sync). */
+        fun daysLeft(d: PaperDoc, now: Instant = Instant.now()): Long {
+            val at = d.binned?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return 0
+            val ms = at.plusSeconds(KEEP_DAYS * 86_400).toEpochMilli() - now.toEpochMilli()
+            return if (ms <= 0) 0 else (ms + 86_399_999) / 86_400_000
+        }
     }
 
     private val gate = Mutex()
@@ -61,8 +78,11 @@ class PapersStore(private val folder: File, private val keys: CacheKeys, private
         all = readLocalIndex()?.toMutableList() ?: mutableListOf()
     }
 
-    /** The documents (not deleted), by category then title. */
-    val docs: List<PaperDoc> get() = all.filter { !it.deleted }.sortedWith(compareBy<PaperDoc> { it.category }.thenBy(com.akashicrecords.frenchOrder) { it.title })
+    /** The documents in the bin, the latest first. Shown only inside the unlocked vault: their titles never leave it. */
+    val binnedDocs: List<PaperDoc> get() = all.filter { !it.deleted && it.binned != null }.sortedByDescending { it.binned }
+
+    /** The documents in use (neither deleted nor in the bin), by category then title. */
+    val docs: List<PaperDoc> get() = all.filter { !it.deleted && it.binned == null }.sortedWith(compareBy<PaperDoc> { it.category }.thenBy(com.akashicrecords.frenchOrder) { it.title })
 
     private val indexName get() = keys.keyed("index")
     private val indexFile get() = File(folder, indexName)
@@ -107,15 +127,43 @@ class PapersStore(private val folder: File, private val keys: CacheKeys, private
         }
     }
 
-    suspend fun delete(id: String) = withContext(Dispatchers.IO) {
+    /** Puts a document in the documents' bin, on every device at the next sync. It stays sealed, here and on the hub,
+     * and [restore] brings it back as it was. Same as the PC's PapersStore.DeleteAsync. */
+    suspend fun delete(id: String) = change(id) { if (it.binned == null) it.copy(binned = now(), updated = now()) else null }
+
+    /** Takes a document out of the bin. */
+    suspend fun restore(id: String) = change(id) { if (it.binned != null && !it.deleted) it.copy(binned = null, updated = now()) else null }
+
+    /** « Supprimer définitivement »: a tombstone stays in the index; the file goes here now, from the hub at the next sync. */
+    suspend fun purge(id: String) = withContext(Dispatchers.IO) {
         gate.withLock {
             val i = all.indexOfFirst { it.id == id }
-            if (i < 0) return@withLock
-            val doc = all[i]
-            all[i] = doc.copy(deleted = true, updated = now(), title = "", note = "", size = 0)
+            if (i < 0 || all[i].binned == null) return@withLock
+            tombstone(i)
             writeLocalIndex()
-            File(folder, fileName(doc.file)).delete()
         }
+    }
+
+    private suspend fun change(id: String, f: (PaperDoc) -> PaperDoc?) = withContext(Dispatchers.IO) {
+        gate.withLock {
+            val i = all.indexOfFirst { it.id == id }
+            val changed = if (i >= 0) f(all[i]) else null
+            if (changed != null) { all[i] = changed; writeLocalIndex() }
+        }
+    }
+
+    private fun tombstone(i: Int) {
+        val doc = all[i]
+        all[i] = doc.copy(deleted = true, binned = null, updated = now(), title = "", note = "", size = 0)
+        File(folder, fileName(doc.file)).delete()
+    }
+
+    /** What waited [KEEP_DAYS] days in the bin becomes a tombstone: after the merge with the hub (a restore made
+     * elsewhere has arrived), or at once when not paired. Under the gate. */
+    private fun purgeExpired(now: Instant): Boolean {
+        var any = false
+        for (i in all.indices) if (!all[i].deleted && all[i].binned != null && daysLeft(all[i], now) == 0L) { tombstone(i); any = true }
+        return any
     }
 
     /** A document's content: from this phone, else fetched from the hub (and kept here sealed). */
@@ -134,7 +182,11 @@ class PapersStore(private val folder: File, private val keys: CacheKeys, private
 
     /** Merges with the hub both ways. Null when done, else why not. */
     suspend fun sync(): String? = withContext(Dispatchers.IO) {
-        val client = hub() ?: return@withContext "Pas de serveur relié : les documents restent sur ce téléphone."
+        val client = hub() ?: return@withContext run {
+            // No one to hear a restore from: the bin's 30 days are counted here alone.
+            gate.withLock { if (purgeExpired(Instant.now())) writeLocalIndex() }
+            "Pas de serveur relié : les documents restent sur ce téléphone."
+        }
         gate.withLock {
             try {
                 val remoteBytes = client.get(indexName)
@@ -145,7 +197,10 @@ class PapersStore(private val folder: File, private val keys: CacheKeys, private
                     val mine = merged[r.id]
                     if (mine == null || r.updated > mine.updated) merged[r.id] = r
                 }
-                val list = merged.values.toMutableList()
+                // Merged first, so a document restored elsewhere is not purged here: then what waited 30 days goes.
+                all = merged.values.toMutableList()
+                purgeExpired(Instant.now())
+                val list = all
                 val objects = client.list().map { it.name }.toSet()
                 for (d in list) {
                     val name = fileName(d.file)
@@ -159,7 +214,7 @@ class PapersStore(private val folder: File, private val keys: CacheKeys, private
                 }
                 all = list
                 writeLocalIndex()
-                val same = remote.size == list.size && remote.all { r -> list.any { it.id == r.id && it.updated == r.updated && it.deleted == r.deleted } }
+                val same = remote.size == list.size && remote.all { r -> list.any { it.id == r.id && it.updated == r.updated && it.deleted == r.deleted && it.binned == r.binned } }
                 if (remoteBytes == null || !same) client.put(indexName, sealIndex(list), null)
                 null
             } catch (e: HubException) {

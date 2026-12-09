@@ -23,14 +23,14 @@ class AkashicBinTest {
 
     init {
         listOf(
-            "JournalEntry (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', EntryDate TEXT NOT NULL, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
+            "JournalEntry (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', EntryDate TEXT NOT NULL, Text TEXT NOT NULL DEFAULT '', Tags TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
             "QuickNote (Id INTEGER PRIMARY KEY, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
             "CalendarEvent (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Date TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
             "Birthday (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL DEFAULT '', Day INTEGER NOT NULL DEFAULT 1, Month INTEGER NOT NULL DEFAULT 1, DeletedAt TEXT)",
             "Recipe (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Category TEXT, CoverImagePath TEXT, DeletedAt TEXT)",
             "Recueil (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Summary TEXT, DeletedAt TEXT)",
             "Poem (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Text TEXT NOT NULL DEFAULT '', ImagePath TEXT, RecueilId INTEGER, DeletedAt TEXT)",
-            "Artwork (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', CoverImagePath TEXT, DeletedAt TEXT)",
+            "Artwork (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Category INTEGER NOT NULL DEFAULT 0, Tier INTEGER NOT NULL DEFAULT 0, CreatedAt TEXT NOT NULL DEFAULT '', CoverImagePath TEXT, DeletedAt TEXT)",
             "WatchlistItem (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', CoverImagePath TEXT, DeletedAt TEXT)",
             "Photo (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', ImagePath TEXT NOT NULL DEFAULT '', TakenDate TEXT, ImportedAt TEXT, AlbumId INTEGER, VersionOfId INTEGER, DeletedAt TEXT)",
             "PhotoAlbum (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL DEFAULT '', DeletedAt TEXT, HiddenAt TEXT)",
@@ -39,11 +39,19 @@ class AkashicBinTest {
             "ProjectTask (Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
             "`Transition` (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Description TEXT, DeletedAt TEXT)",
             "TransitionStep (Id INTEGER PRIMARY KEY, TransitionId INTEGER NOT NULL, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
-            "JournalPhoto (Id INTEGER PRIMARY KEY, EntryId INTEGER NOT NULL, ImagePath TEXT NOT NULL)",
-            "Observation (Id INTEGER PRIMARY KEY, OwnerKind TEXT NOT NULL, OwnerId INTEGER NOT NULL)",
-            "Reference (Id INTEGER PRIMARY KEY, ObservationId INTEGER NOT NULL)",
+            "JournalPhoto (Id INTEGER PRIMARY KEY, EntryId INTEGER NOT NULL, ImagePath TEXT NOT NULL, DeletedAt TEXT)",
+            "Observation (Id INTEGER PRIMARY KEY, ArtworkId INTEGER NOT NULL DEFAULT 0, Subject TEXT NOT NULL DEFAULT '', Content TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL DEFAULT '', OwnerKind TEXT NOT NULL, OwnerId INTEGER NOT NULL, DeletedAt TEXT)",
+            "Reference (Id INTEGER PRIMARY KEY, ObservationId INTEGER NOT NULL, ProjectId INTEGER NOT NULL DEFAULT 0)",
+            "ArtisticProject (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, CreatedAt TEXT NOT NULL)",
+            "CanvasElement (Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL, Type INTEGER NOT NULL, X REAL NOT NULL, Y REAL NOT NULL, ObservationId INTEGER)",
+            "CanvasConnector (Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL, FromElementId INTEGER NOT NULL, ToElementId INTEGER NOT NULL)",
+            "Book (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, Author TEXT NOT NULL, FilePath TEXT NOT NULL, CoverPath TEXT, AddedAt TEXT NOT NULL, Progress REAL NOT NULL, DeletedAt TEXT)",
+            "BookHighlight (Id INTEGER PRIMARY KEY, BookId INTEGER NOT NULL, Chapter INTEGER NOT NULL, Text TEXT NOT NULL, Note TEXT NOT NULL, Locator TEXT NOT NULL, CreatedAt TEXT NOT NULL, ObservationId INTEGER, DeletedAt TEXT)",
+            "Ticket (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, FilePath TEXT NOT NULL, MimeType TEXT NOT NULL, Date TEXT NOT NULL, EventTitle TEXT NOT NULL, CreatedAt TEXT NOT NULL, DeletedAt TEXT)",
+            "LearnWord (Id INTEGER PRIMARY KEY, Word TEXT NOT NULL, Definition TEXT NOT NULL, Example TEXT, Source TEXT, CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL, DeletedAt TEXT)",
+            "LearnCard (Id INTEGER PRIMARY KEY, Game TEXT NOT NULL, ItemKey TEXT NOT NULL, Due TEXT, IntervalDays REAL NOT NULL, Ease REAL NOT NULL, Reps INTEGER NOT NULL, Lapses INTEGER NOT NULL, LastSeen TEXT, UpdatedAt TEXT NOT NULL)",
             "ArtworkEvaluation (Id INTEGER PRIMARY KEY, ArtworkId INTEGER NOT NULL)",
-            "CalendarEventLink (Id INTEGER PRIMARY KEY, OwnerType TEXT NOT NULL DEFAULT 'Event', OwnerId INTEGER NOT NULL DEFAULT 0, Kind TEXT NOT NULL DEFAULT '', PrimaryId INTEGER NOT NULL DEFAULT 0)",
+            "CalendarEventLink (Id INTEGER PRIMARY KEY, OwnerType TEXT NOT NULL DEFAULT 'Event', OwnerId INTEGER NOT NULL DEFAULT 0, Kind TEXT NOT NULL DEFAULT '', Section TEXT NOT NULL DEFAULT '', Title TEXT NOT NULL DEFAULT '', PrimaryId INTEGER NOT NULL DEFAULT 0, SecondaryId INTEGER)",
         ).forEach { jvm.exec("CREATE TABLE $it") }
     }
 
@@ -57,7 +65,8 @@ class AkashicBinTest {
     fun everyKindOfTheBinHasItsTableAndColumn() {
         // list() reads every kind: one query per table, all of them valid on this schema.
         assertTrue(AkashicBin.list(s).isEmpty())
-        assertEquals(16, AkashicBin.TABLES.size)
+        assertEquals(22, AkashicBin.TABLES.size)
+        assertEquals(5, AkashicBin.V22_TABLES.size)
         assertEquals(15, AkashicBin.V13_TABLES.size)
     }
 
@@ -171,6 +180,46 @@ class AkashicBinTest {
         assertEquals(listOf("1"), jvm.strings("SELECT RecueilId FROM Poem"))
         AkashicBin.purge(s, "Recueil", 1, mutableListOf())
         assertEquals(1, count("SELECT COUNT(*) FROM Poem WHERE RecueilId IS NULL"))
+    }
+
+    /** The cascades of v22 (observations, journal photos, books and highlights, tickets, words): the SAME cases as the
+     * desktop's Storage smoke test, from tests/bin-purge.tsv. */
+    @Test
+    fun sharedPurgeFixture() {
+        val file = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "tests/bin-purge.tsv") }.first { it.exists() }
+        val lines = file.readLines(Charsets.UTF_8).filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t') }
+        val base = lines.first { it[0] == "SETUP_BASE" }[1]
+        val wipe = listOf("CanvasConnector", "CanvasElement", "Reference", "Observation", "ArtisticProject", "JournalPhoto", "JournalEntry", "BookHighlight", "Book", "Ticket", "LearnCard", "LearnWord", "CalendarEventLink", "Artwork")
+        val cases = lines.filter { it[0] != "SETUP_BASE" }
+        assertTrue(cases.size >= 15)
+        for (p in cases) {
+            wipe.forEach { jvm.exec("DELETE FROM `$it`") }
+            (if (p[1] == "BASE") base else p[1]).split(';').map { it.trim() }.filter { it.isNotEmpty() }.forEach { jvm.exec(it) }
+            for (step in p[2].split(';').map { it.trim() }.filter { it.isNotEmpty() }) {
+                val w = step.split(' ')
+                when (w[0]) {
+                    "put" -> AkashicBin.put(s, w[1], w[2].toInt(), at(w[3].toLong()))
+                    "restore" -> AkashicBin.restore(s, w[1], w[2].toInt())
+                    "purge" -> AkashicBin.purge(s, w[1], w[2].toInt(), mutableListOf())
+                    "expire" -> AkashicBin.purgeExpired(s, now, mutableListOf())
+                    else -> error("étape inconnue « $step »")
+                }
+            }
+            for (check in p[3].split(" | ")) {
+                val (sql, expected) = check.split(" => ")
+                val got = if (sql == "LIST") AkashicBin.list(s).size else count(sql)
+                assertEquals("[${p[0]}] $sql", expected.toInt(), got)
+            }
+        }
+    }
+
+    @Test
+    fun purgeWaitsForASyncOfThisRunWhenPaired() {
+        val start = 1_000_000L
+        assertTrue(AkashicBin.purgeAllowed(false, null, start))
+        assertFalse(AkashicBin.purgeAllowed(true, null, start))
+        assertFalse(AkashicBin.purgeAllowed(true, start - 1, start))
+        assertTrue(AkashicBin.purgeAllowed(true, start + 1, start))
     }
 
     // ---- The sync: the column travels; an edit made elsewhere at the same time beats the bin. ----

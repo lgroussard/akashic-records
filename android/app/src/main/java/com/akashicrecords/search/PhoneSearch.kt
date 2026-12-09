@@ -39,7 +39,7 @@ object PhoneSearch {
         each("SELECT Id, Title FROM WatchlistItem WHERE ${alive("WatchlistItem")}") { c ->
             add(SearchCore.rank(q, c.s(1))) { SearchHit("WatchlistItem", "Collections", c.s(1), SearchCore.snippet(q, c.s(1)), c.getInt(0)) }
         }
-        each("SELECT o.Subject, o.Content, o.OwnerKind, o.OwnerId, a.Category FROM Observation o LEFT JOIN Artwork a ON a.Id = o.ArtworkId") { c ->
+        each("SELECT o.Subject, o.Content, o.OwnerKind, o.OwnerId, a.Category FROM Observation o LEFT JOIN Artwork a ON a.Id = o.ArtworkId WHERE ${alive("Observation").let { if (it == "1") it else "o.$it" }}") { c ->
             val subject = c.s(0).ifBlank { "(observation)" }
             add(SearchCore.rank(q, c.s(0), c.s(1))) {
                 SearchHit(c.s(2).ifBlank { "Artwork" }, sectionOf(c.s(2)), subject, SearchCore.snippet(q, c.s(0), c.s(1)), c.getInt(3),

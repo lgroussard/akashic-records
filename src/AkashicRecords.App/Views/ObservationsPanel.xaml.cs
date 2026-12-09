@@ -250,9 +250,9 @@ public partial class ObservationsPanel : UserControl
     {
         var linked = _referenceRepository.GetByObservation(observation.Id).Count;
         var question = linked > 0
-            ? $"Supprimer cette observation ? Elle est liée à {linked} projet(s) et en sera retirée."
+            ? $"Supprimer cette observation ? Elle est liée à {linked} projet(s) : les liens reviennent avec elle si tu la restaures."
             : "Supprimer cette observation ?";
-        if (MessageBox.Show(question, "Observations", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        if (!ConfirmDelete.ToBin(question)) return;
         _observationRepository.Delete(observation.Id);
         if (_editingId == observation.Id) StopEditing();
         OnChanged();

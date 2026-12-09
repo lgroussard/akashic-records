@@ -52,6 +52,8 @@ data class Observation(
     val CreatedAt: String,
     @ColumnInfo(defaultValue = "Artwork") val OwnerKind: String = "Artwork",
     @ColumnInfo(defaultValue = "0") val OwnerId: Int = 0,
+    // « Corbeille Akashic » (schema v22): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
+    val DeletedAt: String? = null,
 ) {
     companion object {
         // Every place the phone writes one goes through here, so owner and ArtworkId never disagree.
@@ -77,6 +79,8 @@ data class JournalPhoto(
     @PrimaryKey(autoGenerate = true) val Id: Int = 0,
     val EntryId: Int,
     val ImagePath: String,
+    // « Corbeille Akashic » (schema v22): the photo waits in the bin, its file kept until the purge (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 @Entity(tableName = "Recipe")

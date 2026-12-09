@@ -204,7 +204,7 @@ private fun EntryPage(
     ) }
 
     confirmPhoto?.let { p ->
-        ConfirmDelete("cette photo", onConfirm = { scope.launch { ed.deletePhoto(p) } }, onDismiss = { confirmPhoto = null })
+        com.akashicrecords.corbeille.ConfirmToBin("cette photo", onConfirm = { scope.launch { ed.deletePhoto(p) } }, onDismiss = { confirmPhoto = null })
     }
     if (confirmEntry) {
         com.akashicrecords.corbeille.ConfirmToBin("l'entrée du ${frenchDate(date)}", onConfirm = {
@@ -268,11 +268,9 @@ internal class EntryEditor(
         photos = withContext(Dispatchers.IO) { db.journalPhotoDao().forEntry(id) }
     }
 
+    // To the Akashic bin (schema v22): the row first, the file only when the bin lets it go (AkashicBin.purge).
     suspend fun deletePhoto(p: JournalPhoto) {
-        withContext(Dispatchers.IO) {
-            MediaFiles.delete(context, p.ImagePath)
-            db.journalPhotoDao().deleteById(p.Id)
-        }
+        com.akashicrecords.data.AkashicBin.put(db, "JournalPhoto", p.Id)
         photos = photos - p
     }
 
