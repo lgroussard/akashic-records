@@ -385,11 +385,10 @@
                                        FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="13" Foreground="{DynamicResource Rd.InkMuted}"
                                        TextWrapping="Wrap" LineHeight="20"/>
                             <Grid Grid.Row="3" Style="{DynamicResource NouveauOnly}">
+                                <!-- « Ce jour-là »: this day in every past year that has a page, the most recent first (a click opens it). -->
                                 <Border x:Name="JournalMemoryBox" Visibility="Collapsed" Margin="0,16,0,0" Padding="14" CornerRadius="8"
-                                        Background="{DynamicResource Rd.Tint}" Cursor="Hand" ToolTip="Ouvrir cette page"
-                                        MouseLeftButtonUp="JournalMemoryBox_OnMouseLeftButtonUp">
-                                    <TextBlock x:Name="JournalMemoryText" FontFamily="{DynamicResource Rd.Font.Display}" FontStyle="Italic"
-                                               FontSize="15" LineHeight="22" Foreground="{DynamicResource Rd.TintInk}" TextWrapping="Wrap"/>
+                                        Background="{DynamicResource Rd.Tint}">
+                                    <StackPanel x:Name="JournalMemoryList"/>
                                 </Border>
                             </Grid>
                         </Grid>
@@ -456,10 +455,11 @@
                                          Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}"
                                          CaretBrush="{DynamicResource TextBrush}"
                                          FontSize="12.5" Padding="2,4" TextChanged="EntryTagsInput_OnTextChanged"/>
-                                <TextBlock x:Name="EntryTagsPlaceholder" Text="+ ajouter un tag" Foreground="{DynamicResource TextFaintBrush}"
+                                <TextBlock x:Name="EntryTagsPlaceholder" Text="Tags, séparés par des virgules" Foreground="{DynamicResource TextFaintBrush}"
                                            IsHitTestVisible="False" VerticalAlignment="Center" Margin="4,4,0,0"
                                            Visibility="Collapsed"/>
                             </Grid>
+                            <WrapPanel x:Name="EntryTagSuggestionsPanel" Visibility="Collapsed"/>
                         </StackPanel>
 
                         <StackPanel Grid.Row="5">
@@ -468,7 +468,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Button x:Name="AddEntryPhotoButton" Content="+" Style="{DynamicResource SecondaryButtonStyle}"
                                         Click="AddEntryPhotoButton_OnClick" Width="48" Height="48" FontSize="24"
-                                        Padding="0" HorizontalAlignment="Left" ToolTip="Ajouter une photo ou une vidéo"/>
+                                        Padding="0" HorizontalAlignment="Left" ToolTip="Ajouter des photos ou des vidéos (plusieurs à la fois)"/>
                                 <TextBlock x:Name="EntryPhotosSummary" Style="{DynamicResource NouveauOnly}" Margin="14,0,0,0"
                                            VerticalAlignment="Center" FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="13"
                                            Foreground="{DynamicResource Rd.InkFaint}"/>

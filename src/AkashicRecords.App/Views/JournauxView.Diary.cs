@@ -58,26 +58,34 @@ public partial class JournauxView
         JournalMonthStats.Text = text;
     }
 
-    // Nouveau: the page written on this day a year earlier, if any, at the foot of the left page.
-    private DateTime? _memoryDate;
-
+    // Nouveau: « Ce jour-là », the pages written on this day in every past year (most recent first), at the foot of the
+    // left page; a click opens one. A 29 February looks at the 28th in the other years (AddYears).
     private void UpdateJournalMemory(IEnumerable<JournalEntry> entries)
     {
-        var yearAgo = _currentPageDate.AddYears(-1);
-        var memory = entries.Where(entry => entry.EntryDate.Date == yearAgo && entry.Text.Trim().Length > 0)
-            .OrderByDescending(entry => entry.Text.Length)
-            .FirstOrDefault();
-        _memoryDate = memory?.EntryDate.Date;
-        JournalMemoryBox.Visibility = memory is null ? Visibility.Collapsed : Visibility.Visible;
-        if (memory is null) return;
-        var excerpt = memory.Text.Trim().Replace('\n', ' ');
-        if (excerpt.Length > 140) excerpt = excerpt[..140].TrimEnd() + "…";
-        JournalMemoryText.Text = $"Il y a un an : « {excerpt} »";
-    }
-
-    private void JournalMemoryBox_OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (_memoryDate is { } date) NavigateToDate(date);
+        var byDay = entries.Where(entry => entry.Text.Trim().Length > 0)
+            .GroupBy(entry => entry.EntryDate.Date)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(entry => entry.Text.Length).First());
+        JournalMemoryList.Children.Clear();
+        var first = byDay.Keys.DefaultIfEmpty(_currentPageDate).Min().Year;
+        for (var years = 1; years <= _currentPageDate.Year - first; years++)
+        {
+            var day = _currentPageDate.AddYears(-years);
+            if (!byDay.TryGetValue(day, out var memory)) continue;
+            var excerpt = memory.Text.Trim().Replace('\n', ' ');
+            if (excerpt.Length > 140) excerpt = excerpt[..140].TrimEnd() + "…";
+            var line = new TextBlock
+            {
+                Text = $"{(years == 1 ? "Il y a un an" : $"Il y a {years} ans")} : « {excerpt} »",
+                FontStyle = FontStyles.Italic, FontSize = 15, LineHeight = 22, TextWrapping = TextWrapping.Wrap,
+                Cursor = Cursors.Hand, ToolTip = "Ouvrir cette page",
+                Margin = new Thickness(0, JournalMemoryList.Children.Count == 0 ? 0 : 10, 0, 0),
+            };
+            line.SetResourceReference(TextBlock.FontFamilyProperty, "Rd.Font.Display");
+            line.SetResourceReference(TextBlock.ForegroundProperty, "Rd.TintInk");
+            line.MouseLeftButtonUp += (_, _) => { FlushEntryEdits(); NavigateToDate(day); };
+            JournalMemoryList.Children.Add(line);
+        }
+        JournalMemoryBox.Visibility = JournalMemoryList.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void NavigateToDate(DateTime date)
@@ -99,7 +107,7 @@ public partial class JournauxView
         UpdateJournalMemory(entries);
         EntryTitleInput.Text = _selectedEntry?.Title ?? string.Empty;
         EntryTextInput.Text = _selectedEntry?.Text ?? string.Empty;
-        EntryTagsInput.Text = string.Empty; // the field adds tags; the chips show them
+        EntryTagsInput.Text = _selectedEntry?.Tags ?? string.Empty; // the field holds the tags (removed there too); a chip filters
         RefreshObservationButtons();
         UpdateDeleteEntryButton();
         RenderEntryTags();
@@ -220,8 +228,9 @@ public partial class JournauxView
         UpdateMonthHeader();
     }
 
-    // Renders the entry's tags as chips (a click removes one). The text box below only adds tags (comma-separated),
-    // so the tags are shown once: chips under the text in Classique, beside the date in Nouveau.
+    // Renders the entry's tags as chips: under the text in Classique, beside the date in Nouveau. A click shows the pages
+    // with that tag (the journal's tag filter, like the chips of the left page); the tags are edited, and removed, in
+    // the Tags field below, which holds them all (comma-separated).
     private void RenderEntryTags()
     {
         EntryTagsPanel.Children.Clear();
@@ -242,12 +251,17 @@ public partial class JournauxView
                     Content = tag,
                     Cursor = Cursors.Hand,
                     Margin = panel == EntryTagsPanel ? new Thickness(0, 0, 6, 6) : new Thickness(8, 0, 0, 0),
-                    ToolTip = "Retirer ce tag"
+                    ToolTip = "Les pages avec ce tag"
                 };
                 chip.SetResourceReference(StyleProperty, "ChipButtonStyle");
                 chip.SetResourceReference(BackgroundProperty, "Surface3Brush");
                 chip.SetResourceReference(ForegroundProperty, "TextBrush");
-                chip.Click += (_, _) => RemoveTag(tag);
+                chip.Click += (_, _) =>
+                {
+                    FlushEntryEdits();
+                    _journalTagFilter = tag;
+                    RefreshJournalSearch();
+                };
                 panel.Children.Add(chip);
             }
         }
@@ -371,24 +385,36 @@ public partial class JournauxView
             : Visibility.Visible;
     }
 
-    private void RemoveTag(string tag)
-    {
-        if (_selectedEntry is null) return;
-
-        var tags = (_selectedEntry.Tags ?? string.Empty)
-            .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(t => !string.Equals(t, tag, StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        _selectedEntry.Tags = string.Join(", ", tags);
-        _journalEntryRepository.Update(_selectedEntry.Id, _selectedEntry.Title, _selectedEntry.Text, _selectedEntry.EntryDate, _selectedEntry.Tags);
-        RenderEntryTags();
-    }
-
-    // The tag editor is a plain TextBox; we just refresh the chips + placeholder live as the user
-    // types. The real save happens on lost focus (see EntryTagsInput_OnLostFocus).
+    // The Tags field holds the page's tags; it is saved when left (EntryTagsInput_OnLostFocus). While a tag is typed,
+    // the tags already used in the journal that hold it are offered under the field (JournalSearch.SuggestTags, the
+    // same as the phone's); a click completes it and the caret goes to the end, ready for the next one.
     private void EntryTagsInput_OnTextChanged(object sender, TextChangedEventArgs e)
     {
         UpdateEntryTagsInputPlaceholder();
+        RenderTagSuggestions();
+    }
+
+    private void RenderTagSuggestions()
+    {
+        EntryTagSuggestionsPanel.Children.Clear();
+        if (EntryTagsInput.IsKeyboardFocusWithin)
+        {
+            var inUse = JournalSearch.TagsInUse(_journalEntryRepository.GetAll().OrderByDescending(entry => entry.EntryDate).Select(entry => entry.Tags));
+            foreach (var tag in JournalSearch.SuggestTags(EntryTagsInput.Text, inUse))
+            {
+                // Not focusable: the click leaves the caret in the field (no LostFocus save in between).
+                var chip = new Button { Content = tag, Focusable = false, Margin = new Thickness(0, 4, 6, 0), ToolTip = "Ajouter ce tag" };
+                chip.SetResourceReference(StyleProperty, "RecipeFilterChipStyle");
+                chip.Click += (_, _) =>
+                {
+                    EntryTagsInput.Text = JournalSearch.CompleteTag(EntryTagsInput.Text, tag);
+                    EntryTagsInput.CaretIndex = EntryTagsInput.Text.Length;
+                    EntryTagsInput.Focus();
+                };
+                EntryTagSuggestionsPanel.Children.Add(chip);
+            }
+        }
+        EntryTagSuggestionsPanel.Visibility = EntryTagSuggestionsPanel.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void EntryCalendar_OnSelectedDatesChanged(object sender, SelectionChangedEventArgs e)
@@ -442,8 +468,7 @@ public partial class JournauxView
     {
         var title = EntryTitleInput.Text.Trim();
         var text = EntryTextInput.Text;
-        var typedTags = EntryTagsInput.Text.Trim();
-        var tags = typedTags.Length == 0 ? _selectedEntry?.Tags ?? string.Empty : MergedTags(typedTags);
+        var tags = FieldTags();
 
         if (_selectedEntry is null)
         {
@@ -485,24 +510,24 @@ public partial class JournauxView
 
     private void EntryTagsInput_OnLostFocus(object sender, RoutedEventArgs e)
     {
-        var typed = EntryTagsInput.Text.Trim();
-        if (typed.Length == 0) return;
+        EntryTagSuggestionsPanel.Children.Clear();
+        EntryTagSuggestionsPanel.Visibility = Visibility.Collapsed;
+        var tags = FieldTags();
+        if (tags == (_selectedEntry?.Tags ?? string.Empty)) return;
 
         var entry = EnsureSelectedEntryExists();
-        entry.Tags = MergedTags(typed);
+        entry.Tags = tags;
         _journalEntryRepository.Update(entry.Id, entry.Title, entry.Text, entry.EntryDate, entry.Tags);
-        EntryTagsInput.Text = string.Empty;
+        EntryTagsInput.Text = entry.Tags;
         RenderEntryTags();
     }
 
-    // The entry's tags plus the ones typed (comma-separated), each once.
-    private string MergedTags(string typed)
+    // The Tags field as the entry's Tags column: each tag once, « , »-separated; the stored spelling when it says the same.
+    private string FieldTags()
     {
-        var split = new[] { ',' };
-        var all = (_selectedEntry?.Tags ?? string.Empty).Split(split, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Concat(typed.Split(split, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            .Distinct(StringComparer.OrdinalIgnoreCase);
-        return string.Join(", ", all);
+        var typed = string.Join(", ", JournalSearch.ParseTags(EntryTagsInput.Text));
+        var stored = _selectedEntry?.Tags ?? string.Empty;
+        return typed == string.Join(", ", JournalSearch.ParseTags(stored)) ? stored : typed;
     }
 
     private void RefreshEntryPhotos()
@@ -601,14 +626,18 @@ public partial class JournauxView
         }
     }
 
+    // Several photos or videos at once (Ctrl / Maj in the dialog), added in the order chosen.
     private void AddEntryPhotoButton_OnClick(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Filter = MediaKinds.PicturesAndVideosFilter };
-        if (dialog.ShowDialog() != true) return;
+        var dialog = new OpenFileDialog { Filter = MediaKinds.PicturesAndVideosFilter, Multiselect = true };
+        if (dialog.ShowDialog() != true || dialog.FileNames.Length == 0) return;
 
         var entry = EnsureSelectedEntryExists();
-        var relativePath = _mediaStorage.ImportJournalPhoto(dialog.FileName);
-        _journalPhotoRepository.Add(new JournalPhoto { EntryId = entry.Id, ImagePath = relativePath });
+        foreach (var file in dialog.FileNames)
+        {
+            var relativePath = _mediaStorage.ImportJournalPhoto(file);
+            _journalPhotoRepository.Add(new JournalPhoto { EntryId = entry.Id, ImagePath = relativePath });
+        }
         RefreshEntryPhotos();
     }
 
