@@ -191,7 +191,8 @@ object SyncService {
     /** A phone back after this long asks before sending changes that meet changes made elsewhere. */
     private const val LONG_AWAY_MS = 7 * 86_400_000L
 
-    private fun lastSuccessAt(context: Context): Long? = prefs(context).getLong("lastSuccessAt", 0L).takeIf { it > 0 }
+    /** When the last sync without an error ended (ms), null if never: the bin purge waits for one (MainActivity). */
+    fun lastSuccessAt(context: Context): Long? = prefs(context).getLong("lastSuccessAt", 0L).takeIf { it > 0 }
 
     private fun pushHold(context: Context): Pair<Int, Int>? {
         val p = prefs(context)

@@ -8,7 +8,7 @@ import com.akashicrecords.data.Book
 import com.akashicrecords.data.BookHighlight
 import com.akashicrecords.data.Observation
 import com.akashicrecords.data.Reference
-import com.akashicrecords.data.deleteObservation
+import com.akashicrecords.data.AkashicBin
 import com.akashicrecords.journaux.nowIso
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -200,20 +200,11 @@ object ReadingStore {
         return (parts.getOrNull(0)?.toIntOrNull() ?: 0) to (parts.getOrNull(1)?.toDoubleOrNull() ?: 0.0)
     }
 
-    // The book and its highlights go; the observations they fed stay in the Collections fiche (they are notes of
-    // their own by then), and so does the fiche.
-    suspend fun delete(context: Context, db: AkashicDatabase, book: Book) = withContext(Dispatchers.IO) {
-        db.bookHighlightDao().deleteForBook(book.Id)
-        db.bookDao().deleteById(book.Id)
-        if (ProfileSlot.active) {
-            MediaFiles.delete(context, book.FilePath)
-            MediaFiles.delete(context, book.CoverPath)
-            return@withContext
-        }
-        fileOf(context, book).delete()
-        book.CoverPath?.let { File(context.filesDir, it.replace('\\', '/')).delete() }
-        Unit
-    }
+    // The book and its highlights go to the Akashic bin (schema v22); its file and cover stay until the bin lets it go
+    // (AkashicBin.purge). The observations they fed stay in the Collections fiche (notes of their own by then), and so
+    // does the fiche.
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun delete(context: Context, db: AkashicDatabase, book: Book) = AkashicBin.put(db, "Book", book.Id)
 }
 
 // Lecture ↔ Collections: a book has a fiche in Collections → Livres (Artwork, Category 3) and each highlight is an
@@ -269,11 +260,9 @@ object ReadingLinks {
         db.observationDao().getById(obsId)?.let { db.observationDao().update(it.copy(Content = observationText(h))) }
     }
 
-    // Removed from the book: its observation and what points at it (project references, canvas boxes) go too.
-    suspend fun deleteHighlight(db: AkashicDatabase, h: BookHighlight) = withContext(Dispatchers.IO) {
-        h.ObservationId?.let { obsId -> db.deleteObservation(obsId) }
-        db.bookHighlightDao().deleteById(h.Id)
-    }
+    // Removed from the book: to the Akashic bin with its observation (same stamp, restored and purged together; what
+    // points at the observation, project references and canvas boxes, goes at the purge).
+    suspend fun deleteHighlight(db: AkashicDatabase, h: BookHighlight) = AkashicBin.put(db, "BookHighlight", h.Id)
 
     suspend fun projectsOf(db: AkashicDatabase, h: BookHighlight): Set<Int> = withContext(Dispatchers.IO) {
         h.ObservationId?.let { db.referenceDao().forObservation(it).map { r -> r.ProjectId }.toSet() }.orEmpty()

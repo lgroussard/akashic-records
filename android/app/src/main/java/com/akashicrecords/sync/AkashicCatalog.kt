@@ -124,6 +124,9 @@ object AkashicCatalog {
         t("QuickNote", created),
         t("CookLog", created, refs = mapOf("RecipeId" to "Recipe"), required = listOf("RecipeId")), // cooking mode, « C'est prêt ! »
         t("LookTweak", listOf("Scope", "Mode", "Key")), // « Personnalisation » of the Nouveau look, one value per scope/mode/key
+        // Learning games (data/Learn.kt): the words, and one review card per game and item. Same as the desktop.
+        t("LearnWord", created),
+        t("LearnCard", listOf("Game", "ItemKey")),
         t("Style", created), // profile slot, managed on the PC
         // Ladder (profile slot only, empty elsewhere): the game (its economy is one JSON value, State), the stages of its
         // subject, its tools, the pictures of each round. Files under media\ladder\.
@@ -158,6 +161,7 @@ object AkashicCatalog {
         "Style" to "Style", "LadderGame" to "Partie", "LadderStage" to "Étape", "LadderTool" to "Outil", "LadderShot" to "Image de partie",
         "LadderPreset" to "Partie enregistrée",
         "SyncNotice" to "Avis de synchro",
+        "LearnWord" to "Mot", "LearnCard" to "Carte de révision",
     )
 
     /** The French name of [entityType]'s items (the type itself if unknown). */

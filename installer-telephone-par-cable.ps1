@@ -77,6 +77,12 @@ if ($out -match 'Success') {
     Write-Host "Tu peux desactiver le debogage USB maintenant."
     exit 0
 }
+if ($out -match 'INSTALL_FAILED_VERSION_DOWNGRADE') {
+    Write-Host "Le telephone a une version d'Akashic PLUS RECENTE que cet APK : Android refuse de revenir en arriere," -ForegroundColor Red
+    Write-Host "et c'est voulu (une appli plus ancienne ne saurait pas lire la base du telephone, deja passee a la version d'apres)." -ForegroundColor Red
+    Write-Host "Prends l'APK le plus recent (Drive -> Akashic -> akashic-records.apk, ou build-mobile.ps1 depuis dev a jour)." -ForegroundColor Red
+    Write-Host "Ne desinstalle PAS Akashic pour forcer : tu perdrais ce qui n'est que sur le telephone (GUIDE-REPRISE.md, partie 3.7)." -ForegroundColor Red
+}
 if ($out -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') {
     Write-Host "Le telephone a une version signee avec une autre cle. Il faut d'abord desinstaller Akashic du telephone" -ForegroundColor Red
     Write-Host "(ses donnees reviennent du serveur ensuite), ou reconstruire l'APK avec la bonne cle (debug.keystore du kit)." -ForegroundColor Red

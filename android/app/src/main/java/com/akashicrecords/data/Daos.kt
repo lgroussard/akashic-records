@@ -84,18 +84,18 @@ interface ObservationDao {
     @Query("UPDATE BookHighlight SET ObservationId = NULL WHERE ObservationId = :id")
     suspend fun unlinkHighlightsFrom(id: Int)
 
-    @Query("SELECT * FROM Observation WHERE ArtworkId = :artworkId ORDER BY CreatedAt")
+    @Query("SELECT * FROM Observation WHERE ArtworkId = :artworkId AND DeletedAt IS NULL ORDER BY CreatedAt")
     suspend fun forArtwork(artworkId: Int): List<Observation>
 
-    @Query("SELECT * FROM Observation WHERE Id = :id")
+    @Query("SELECT * FROM Observation WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): Observation?
 
-    @Query("SELECT * FROM Observation WHERE OwnerKind = :kind AND OwnerId = :id ORDER BY CreatedAt")
+    @Query("SELECT * FROM Observation WHERE OwnerKind = :kind AND OwnerId = :id AND DeletedAt IS NULL ORDER BY CreatedAt")
     suspend fun forOwner(kind: String, id: Int): List<Observation>
 
     // Without those whose item is in the Akashic bin (they come back with it).
     @Query(
-        "SELECT * FROM Observation WHERE NOT (" +
+        "SELECT * FROM Observation WHERE DeletedAt IS NULL AND NOT (" +
             "(OwnerKind = 'Artwork' AND OwnerId IN (SELECT Id FROM Artwork WHERE DeletedAt IS NOT NULL)) OR " +
             "(OwnerKind = 'JournalEntry' AND OwnerId IN (SELECT Id FROM JournalEntry WHERE DeletedAt IS NOT NULL)) OR " +
             "(OwnerKind = 'Poem' AND OwnerId IN (SELECT Id FROM Poem WHERE DeletedAt IS NOT NULL)) OR " +
@@ -108,19 +108,12 @@ interface ObservationDao {
 }
 
 /**
- * Removes an observation for good (it has no bin: no DeletedAt column on either side), as the desktop's
- * ObservationRepository.Delete: its project links (Reference) go with it, and so do its boxes on the canvases with
- * their arrows (ON DELETE CASCADE on the PC; spelled out here, the phone has no foreign keys). A book highlight that
- * mirrored it stays in the book, without its observation (BookHighlight.ObservationId is optional for the sync too).
+ * Puts an observation in the « Corbeille Akashic » (schema v22), as the desktop's ObservationRepository.Delete: every
+ * list leaves it out, its project links and canvas boxes stay and come back with it. After 30 days AkashicBin.purge
+ * removes it with its links, its boxes and their arrows, and a book highlight that mirrored it stays in the book
+ * without its observation (BookHighlight.ObservationId is optional for the sync too).
  */
-suspend fun AkashicDatabase.deleteObservation(id: Int) = withTransaction {
-    val dao = observationDao()
-    dao.deleteReferencesTo(id)
-    dao.deleteCanvasConnectorsTo(id)
-    dao.deleteCanvasElementsTo(id)
-    dao.unlinkHighlightsFrom(id)
-    dao.deleteById(id)
-}
+suspend fun AkashicDatabase.deleteObservation(id: Int) = AkashicBin.put(this, "Observation", id)
 
 @Dao
 interface JournalEntryDao {
@@ -148,7 +141,7 @@ interface JournalPhotoDao {
     @Query("DELETE FROM JournalPhoto WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM JournalPhoto WHERE EntryId = :entryId")
+    @Query("SELECT * FROM JournalPhoto WHERE EntryId = :entryId AND DeletedAt IS NULL")
     suspend fun forEntry(entryId: Int): List<JournalPhoto>
 
     // A picture edited or put back to its original (media/ImageEdits).
@@ -221,10 +214,10 @@ interface ArtisticProjectDao {
     @Query("DELETE FROM ArtisticProject WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
-    @Query("SELECT * FROM ArtisticProject ORDER BY Title")
+    @Query("SELECT * FROM ArtisticProject WHERE DeletedAt IS NULL ORDER BY Title")
     suspend fun getAll(): List<ArtisticProject>
 
-    @Query("SELECT * FROM ArtisticProject WHERE Id = :id")
+    @Query("SELECT * FROM ArtisticProject WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): ArtisticProject?
 }
 

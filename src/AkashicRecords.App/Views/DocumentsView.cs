@@ -243,12 +243,14 @@ public sealed partial class DocumentsView : UserControl
         if (docs.Count == 0)
         {
             _list.Children.Add(Muted(store.Docs.Count == 0 ? "Aucun document. « ＋ Ajouter… » pour en mettre un (PDF ou image)." : "Rien ne correspond."));
+            AddBinSection(store);
             return;
         }
         if (IsNew)
         {
             if (SoonestExpiry(docs) is { } alert) _list.Children.Add(alert);
             foreach (var d in docs) _list.Children.Add(FolderRow(d));
+            AddBinSection(store);
             return;
         }
         string? group = null;
@@ -264,6 +266,56 @@ public sealed partial class DocumentsView : UserControl
                 }.SmallText());
             }
             _list.Children.Add(Row(d));
+        }
+        AddBinSection(store);
+    }
+
+    // The question before a document goes to the documents' bin (still sealed, 30 days).
+    private bool AskToBin(PaperDoc d) =>
+        MessageBox.Show(Window.GetWindow(this), $"Supprimer « {d.Title} » ?\n\n{PapersStore.BinLine}", "Supprimer",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    private bool _binOpen;
+
+    // « Corbeille des documents » under the list (both looks), folded by default and shown only when it holds something:
+    // the papers deleted in the last 30 days, still sealed, with « Restaurer » and « Supprimer définitivement ». Their
+    // titles only ever show here, inside the unlocked vault (the Corbeille Akashic never lists them).
+    private void AddBinSection(PapersStore store)
+    {
+        var binned = store.Binned;
+        if (binned.Count == 0) return;
+        var head = new TextBlock
+        {
+            Text = (_binOpen ? "▾ " : "▸ ") + $"Corbeille des documents · {binned.Count}", FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("TextMutedBrush"), Margin = new Thickness(2, 16, 0, 4), Cursor = Cursors.Hand,
+        };
+        head.MouseLeftButtonUp += (_, _) => { _binOpen = !_binOpen; RefreshList(); };
+        _list.Children.Add(head);
+        if (!_binOpen) return;
+        foreach (var d in binned)
+        {
+            var stack = new StackPanel { Margin = new Thickness(10, 4, 10, 6) };
+            stack.Children.Add(new TextBlock { Text = d.Title, Foreground = Brush("TextBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
+            var left = PapersStore.DaysLeft(d, DateTime.UtcNow);
+            stack.Children.Add(Muted(left switch { 0 => "Part pour de bon à la prochaine synchro", 1 => "Encore 1 jour dans la corbeille", _ => $"Encore {left} jours dans la corbeille" }, 11.5));
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            actions.Children.Add(Pill("Restaurer", "SecondaryPillButtonStyle", async () =>
+            {
+                await store.RestoreAsync(d.Id);
+                RefreshList();
+                _status.Text = await store.SyncAsync() ?? "";
+            }));
+            var purge = Pill("Supprimer définitivement", "SecondaryPillButtonStyle", async () =>
+            {
+                if (!ConfirmDelete.Ask($"Supprimer définitivement « {d.Title} » sur tous les appareils ?")) return;
+                await store.PurgeAsync(d.Id);
+                RefreshList();
+                _status.Text = await store.SyncAsync() ?? "";
+            });
+            purge.Margin = new Thickness(8, 0, 0, 0);
+            actions.Children.Add(purge);
+            stack.Children.Add(actions);
+            _list.Children.Add(stack);
         }
     }
 
@@ -335,7 +387,7 @@ public sealed partial class DocumentsView : UserControl
         actions.Children.Add(save);
         var delete = Pill("Supprimer…", "SecondaryPillButtonStyle", async () =>
         {
-            if (!ConfirmDelete.Ask($"Supprimer « {d.Title} » sur tous les appareils ?")) return;
+            if (!AskToBin(d)) return;
             await store.DeleteAsync(d.Id);
             _selected = null;
             RefreshList();

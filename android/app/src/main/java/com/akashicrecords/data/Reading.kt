@@ -26,6 +26,9 @@ data class Book(
     val Locator: String?,
     val Progress: Double,
     val ArtworkId: Int?,
+    // « Corbeille Akashic » (schema v22): the book waits in the bin with its highlights (same stamp); its files are
+    // kept until the purge (data/AkashicBin).
+    val DeletedAt: String? = null,
 )
 
 // A highlighted passage. Text is kept here in full, so the observation it feeds (ObservationId, in the book's
@@ -40,6 +43,8 @@ data class BookHighlight(
     val Locator: String,
     val CreatedAt: String,
     val ObservationId: Int?,
+    // « Corbeille Akashic » (schema v22): a highlight goes to the bin with its observation (same stamp).
+    val DeletedAt: String? = null,
 )
 
 @Dao
@@ -62,10 +67,10 @@ interface BookDao {
     suspend fun deleteById(id: Int)
 
     // Last read first, then the newest additions.
-    @Query("SELECT * FROM Book ORDER BY LastReadAt IS NULL, LastReadAt DESC, AddedAt DESC")
+    @Query("SELECT * FROM Book WHERE DeletedAt IS NULL ORDER BY LastReadAt IS NULL, LastReadAt DESC, AddedAt DESC")
     suspend fun getAll(): List<Book>
 
-    @Query("SELECT * FROM Book WHERE Id = :id")
+    @Query("SELECT * FROM Book WHERE Id = :id AND DeletedAt IS NULL")
     suspend fun getById(id: Int): Book?
 }
 
@@ -83,9 +88,9 @@ interface BookHighlightDao {
     @Query("DELETE FROM BookHighlight WHERE BookId = :bookId")
     suspend fun deleteForBook(bookId: Int)
 
-    @Query("SELECT * FROM BookHighlight WHERE BookId = :bookId ORDER BY Chapter, CreatedAt")
+    @Query("SELECT * FROM BookHighlight WHERE BookId = :bookId AND DeletedAt IS NULL ORDER BY Chapter, CreatedAt")
     suspend fun forBook(bookId: Int): List<BookHighlight>
 
-    @Query("SELECT * FROM BookHighlight")
+    @Query("SELECT * FROM BookHighlight WHERE DeletedAt IS NULL")
     suspend fun getAll(): List<BookHighlight>
 }

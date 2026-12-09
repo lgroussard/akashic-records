@@ -31,8 +31,17 @@ class PapersStoreTest {
 
             assertTrue(PapersStore(dir, CacheKeys(PapersKey.derive("une autre phrase"))) { null }.docs.isEmpty())
 
+            // « Supprimer »: to the documents' bin, still sealed with its file; restored as it was; purged for good.
             again.delete(doc.id)
             assertTrue(PapersStore(dir, keys) { null }.docs.isEmpty())
+            assertEquals(listOf("Passeport (renouvelé)"), PapersStore(dir, keys) { null }.binnedDocs.map { it.title })
+            assertTrue(dir.listFiles()!!.any { it.name == keys.keyed("file\n" + doc.file) })
+            assertEquals(30L, PapersStore.daysLeft(again.binnedDocs[0]))
+            again.restore(doc.id)
+            assertEquals(1, PapersStore(dir, keys) { null }.docs.size)
+            again.delete(doc.id)
+            again.purge(doc.id)
+            assertTrue(PapersStore(dir, keys) { null }.binnedDocs.isEmpty())
             assertFalse(dir.listFiles()!!.any { it.name == keys.keyed("file\n" + doc.file) })
         } finally {
             dir.deleteRecursively()

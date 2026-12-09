@@ -89,9 +89,10 @@ object TicketStore {
         return "media\\tickets\\$name"
     }
 
+    // To the Akashic bin (schema v22): its file stays until the bin lets it go (AkashicBin.purge). Its reminder goes now
+    // (checkNow reads the tickets in use only).
     suspend fun delete(context: Context, db: AkashicDatabase, t: Ticket) {
-        db.ticketDao().deleteById(t.Id)
-        MediaFiles.delete(context, t.FilePath)
+        com.akashicrecords.data.AkashicBin.put(db, "Ticket", t.Id)
         changed(context)
     }
 

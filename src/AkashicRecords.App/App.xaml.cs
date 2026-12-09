@@ -748,8 +748,31 @@ public partial class App : Application
         var folder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "AkashicRecords");
-        Directory.CreateDirectory(folder);
-        File.AppendAllText(Path.Combine(folder, "crash.log"), $"{DateTime.Now:O}\n{exception}\n\n");
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var log = Path.Combine(folder, "crash.log");
+            // Capped: past 1 MB the log becomes crash.old.log (the one before is replaced), so a crash loop cannot
+            // fill the disk. Every copy of the app (bin\, a restore kit, a worktree) writes here: each entry says
+            // which folder and which build it came from.
+            if (File.Exists(log) && new FileInfo(log).Length > CrashLogMaxBytes)
+                File.Move(log, Path.Combine(folder, "crash.old.log"), overwrite: true);
+            File.AppendAllText(log, $"{DateTime.Now:O}  {AppContext.BaseDirectory}  build {BuildTag()}\n{exception}\n\n");
+        }
+        catch (IOException) { } // never crash while logging a crash
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private const long CrashLogMaxBytes = 1024 * 1024;
+
+    // "1.0.0+<commit>" written by the SDK at build time: the short commit is enough to find the code.
+    private static string BuildTag()
+    {
+        var version = typeof(App).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "?";
+        var plus = version.IndexOf('+');
+        return plus >= 0 && version.Length > plus + 8 ? version[(plus + 1)..(plus + 9)] : version;
     }
 }
 

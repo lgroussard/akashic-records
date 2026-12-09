@@ -249,6 +249,13 @@ private fun Opened(store: PapersStore, onLocked: () -> Unit) {
                     Text(d.category + (if (d.isPdf) " · PDF" else " · Image") + (if (exp.isNotEmpty()) " · $exp" else ""), fontSize = 12.sp, color = color ?: Palette.TextMuted)
                 }
             }
+            item(key = "bin") {
+                PapersBinBlock(
+                    remember(docs) { store.binnedDocs }, Palette.Text, Palette.TextMuted, 4.dp,
+                    onRestore = { d -> scope.launch { store.restore(d.id); docs = store.docs; sync() } },
+                    onPurge = { d -> scope.launch { store.purge(d.id); docs = store.docs; sync() } },
+                )
+            }
         }
     }
 
@@ -334,12 +341,8 @@ private fun DocumentPage(store: PapersStore, doc: PaperDoc, onBack: () -> Unit, 
         editing = false
         scope.launch { store.update(doc.copy(title = title, category = cat, expires = exp, note = note)); onChanged() }
     }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        text = { Text("Supprimer « ${doc.title} » sur tous les appareils ?\n\nIl ne pourra pas être récupéré.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { store.delete(doc.id); onDeleted() } }) { Text("Supprimer") } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
-    )
+    // To the documents' bin (still sealed, 30 days, « Corbeille des documents » at the bottom of the list).
+    if (confirmDelete) ConfirmPaperToBin(doc, onConfirm = { scope.launch { store.delete(doc.id); onDeleted() } }, onDismiss = { confirmDelete = false })
 }
 
 @OptIn(ExperimentalLayoutApi::class)

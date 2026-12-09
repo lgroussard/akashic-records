@@ -30,7 +30,7 @@ public sealed class ArtisticProjectRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, CreatedAt FROM ArtisticProject ORDER BY CreatedAt;";
+        command.CommandText = "SELECT Id, Title, CreatedAt FROM ArtisticProject WHERE DeletedAt IS NULL ORDER BY CreatedAt;";
 
         var results = new List<ArtisticProject>();
         using var reader = command.ExecuteReader();
@@ -50,7 +50,7 @@ public sealed class ArtisticProjectRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, CreatedAt FROM ArtisticProject WHERE Id = $id;";
+        command.CommandText = "SELECT Id, Title, CreatedAt FROM ArtisticProject WHERE Id = $id AND DeletedAt IS NULL;";
         command.Parameters.AddWithValue("$id", id);
 
         using var reader = command.ExecuteReader();

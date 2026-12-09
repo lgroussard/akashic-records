@@ -315,6 +315,11 @@ private fun OpenedNew(store: PapersStore, onLocked: () -> Unit) {
                     }
                 }
             }
+            PapersBinBlock(
+                remember(docs) { store.binnedDocs }, s.ink, s.inkMuted, s.pageInsetStart,
+                onRestore = { d -> scope.launch { store.restore(d.id); docs = store.docs; sync() } },
+                onPurge = { d -> scope.launch { store.purge(d.id); docs = store.docs; sync() } },
+            )
             TextAction(
                 "Oublier ici", { confirmForget = true },
                 Modifier.padding(start = s.pageInsetStart - g, top = g * 2, bottom = g),
@@ -422,10 +427,6 @@ private fun DocumentPageNew(store: PapersStore, doc: PaperDoc, onBack: () -> Uni
         editing = false
         scope.launch { store.update(doc.copy(title = title, category = cat, expires = exp, note = note)); onChanged() }
     }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        text = { Text("Supprimer « ${doc.title} » sur tous les appareils ?\n\nIl ne pourra pas être récupéré.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { store.delete(doc.id); onDeleted() } }) { Text("Supprimer") } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
-    )
+    // To the documents' bin (still sealed, 30 days, « Corbeille des documents » at the bottom of the list).
+    if (confirmDelete) ConfirmPaperToBin(doc, onConfirm = { scope.launch { store.delete(doc.id); onDeleted() } }, onDismiss = { confirmDelete = false })
 }

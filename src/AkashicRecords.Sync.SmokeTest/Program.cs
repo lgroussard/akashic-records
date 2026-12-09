@@ -1076,8 +1076,18 @@ await Scenario("Documents : scelles partout, partages entre appareils par la phr
         Check(other.Docs.Count == 0 && await other.SyncAsync() is null && other.Docs.Count == 0, "une autre phrase n'ouvre rien (un espace vide, a part)");
     Check(await pc.ExistsOnHubAsync(), "la bonne phrase retrouve son espace sur le serveur");
 
+        // « Supprimer »: to the documents' bin, everywhere, still sealed; restored, it is back everywhere.
         await pc.DeleteAsync(doc.Id);
-        Check(await pc.SyncAsync() is null && await phone.SyncAsync() is null && phone.Docs.Count == 0, "une suppression va partout");
+        Check(await pc.SyncAsync() is null && await phone.SyncAsync() is null && phone.Docs.Count == 0 && phone.Binned.Count == 1
+              && (await pcHub.ListAsync()).Count == 2, "corbeille des documents : supprimé partout, le fichier scellé reste");
+        Check(PapersStore.DaysLeft(phone.Binned[0], DateTime.UtcNow) == 30 && PapersStore.DaysLeft(phone.Binned[0], DateTime.UtcNow.AddDays(31)) == 0,
+            "corbeille des documents : 30 jours");
+        await phone.RestoreAsync(doc.Id);
+        Check(await phone.SyncAsync() is null && await pc.SyncAsync() is null && pc.Docs.Count == 1 && pc.Binned.Count == 0, "corbeille des documents : restauré partout");
+        await pc.DeleteAsync(doc.Id);
+        Check(!await pc.PurgeExpiredAsync(DateTime.UtcNow.AddDays(29)) && pc.Binned.Count == 1, "corbeille des documents : à 29 jours, il attend encore");
+        Check(await pc.PurgeExpiredAsync(DateTime.UtcNow.AddDays(31)) && pc.Binned.Count == 0 && pc.Docs.Count == 0, "corbeille des documents : après 30 jours, il part pour de bon");
+        Check(await pc.SyncAsync() is null && await phone.SyncAsync() is null && phone.Docs.Count == 0 && phone.Binned.Count == 0, "une suppression va partout");
         Check((await pcHub.ListAsync()).Count == 1, "le fichier a quitte le serveur (reste l'index)");
         Check(!Directory.GetFiles(Path.Combine(root, "phone")).Any(f => Path.GetFileName(f) == keys.Keyed("file\n" + doc.File)), "et l'autre appareil");
     }
