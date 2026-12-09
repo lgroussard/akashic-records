@@ -144,6 +144,40 @@ object SyncService {
         }
     }
 
+    // ---- This phone's settings on the hub (SettingsBackup; GUIDE-REPRISE risk 10). Never in a profile slot.
+
+    private fun sendSettings(app: Context, hub: HubClient) {
+        if (com.akashicrecords.slot.ProfileSlot.active) return
+        val mine = SettingsBackup.collect(app)
+        val print = SettingsBackup.fingerprint(mine)
+        if (prefs(app).getString("settingsSent", null) == print) return
+        if (hub.saveSettings(SettingsBackup.KIND, mine)) prefs(app).edit().putString("settingsSent", print).apply()
+    }
+
+    /** « Reprendre les réglages de… »: the other phones whose settings the hub keeps, newest first. Empty when not
+     *  paired, in a slot, or when the hub cannot say. */
+    suspend fun otherSettings(context: Context): List<SavedSettings> {
+        val (url, token) = credentials(context) ?: return emptyList()
+        val own = prefs(context).getString("deviceId", "").orEmpty()
+        return withContext(Dispatchers.IO) {
+            runCatching { HubClient(url, token).savedSettings(SettingsBackup.KIND).filter { it.deviceId != own } }.getOrDefault(emptyList())
+        }
+    }
+
+    /** Puts another phone's saved settings over this one's. Returns a message when it could not; otherwise the caller
+     *  restarts the app (most settings are read at start). */
+    suspend fun takeSettings(context: Context, deviceId: String): String? {
+        val (url, token) = credentials(context) ?: return "Indisponible ici."
+        return try {
+            val saved = withContext(Dispatchers.IO) { HubClient(url, token).settingsOf(deviceId) } ?: return "Le serveur ne garde plus ces réglages."
+            SettingsBackup.apply(context, saved)
+            prefs(context).edit().remove("settingsSent").commit() // they are this phone's now: sent at the next pass
+            null
+        } catch (e: HubException) {
+            "Réglages pas repris : " + e.message
+        }
+    }
+
     private fun saveKnownDevices(context: Context, names: Map<String, String>) =
         prefs(context).edit().putString("deviceNames", org.json.JSONObject(names).toString()).apply()
 
@@ -306,6 +340,8 @@ object SyncService {
                 val added = runCatching { SyncNotices.publish(db, own, rows.revived) }.getOrDefault(0)
                 if (added > 0 && !rows.pushHeld && !engine.pullOnly) SyncEngine(db, hub, TABLES).also { it.isHeld = SyncHold::held }.run()
                 if (!namesFetched) runCatching { saveKnownDevices(app, hub.deviceNames()); namesFetched = true }
+                // This phone's own settings, kept by the hub for a reinstall (SettingsBackup): sent when they changed.
+                runCatching { sendSettings(app, hub) }
                 rows.also { if (it.pushHeld || engine.pullOnly) pendingChanges = runCatching { engine.pendingCount() }.getOrDefault(0) else pendingChanges = 0 }
             }
             when {
