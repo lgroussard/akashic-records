@@ -211,6 +211,7 @@
                     <CheckBox DockPanel.Dock="Left" Tag="{Binding Id}" IsChecked="{Binding IsDone}"
                               Style="{DynamicResource OrgTaskCheckStyle}" Click="TaskCheck_OnClick"/>
                     <TextBox Tag="{Binding Id}" Text="{Binding Text}" Style="{DynamicResource OrgRowTextStyle}"
+                             ToolTip="Alt+↑ / Alt+↓ : déplacer la tâche" PreviewKeyDown="TaskText_OnPreviewKeyDown"
                              LostFocus="TaskText_OnLostFocus"/>
                     <Button DockPanel.Dock="Right" Content="×" Tag="{Binding Id}" ToolTip="Retirer la tâche"
                             Click="DeleteTaskButton_OnClick" Style="{DynamicResource OrgRowDeleteStyle}"/>
@@ -229,7 +230,7 @@
                         <DockPanel>
                             <TextBox Tag="{Binding Id}" Text="{Binding Text}" Style="{DynamicResource OrgRowTextStyle}"
                                      ToolTip="{Binding Converter={StaticResource StepDateLabel}, ConverterParameter=tip}"
-                                     LostFocus="StepText_OnLostFocus"/>
+                                     PreviewKeyDown="StepText_OnPreviewKeyDown" LostFocus="StepText_OnLostFocus"/>
                             <!-- « fait le 9 déc. 2026 »: recorded when the step is ticked; a click picks another day -->
                             <TextBlock Tag="{Binding Id}" Text="{Binding Converter={StaticResource StepDateLabel}, ConverterParameter=done}"
                                        ToolTip="{Binding Converter={StaticResource StepDateLabel}, ConverterParameter=tip}"
@@ -411,6 +412,45 @@
         <Style x:Key="OrgCurrentStepStyle" TargetType="TextBlock">
             <Setter Property="Visibility" Value="Collapsed"/>
         </Style>
+        <!-- Quiet text buttons of the project list (« Prochaines tâches », the fold of finished projects).
+             Nouveau: Themes\Redesign\Organisation.xaml, on its « ＋ Nouveau projet » link. -->
+        <Style x:Key="OrgListLinkStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="8" Padding="10,8">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource Surface2Brush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- « Prochaines tâches »: one open task per active project (as the phone's list). -->
+        <DataTemplate x:Key="NextTaskTemplate">
+            <Border Style="{DynamicResource OrgTaskRowStyle}" Margin="0,0,0,6">
+                <DockPanel Margin="10,8">
+                    <CheckBox DockPanel.Dock="Left" Tag="{Binding TaskId}" Style="{DynamicResource OrgTaskCheckStyle}"
+                              ToolTip="Fait : la suivante de ce projet prend sa place" Click="NextTaskCheck_OnClick"/>
+                    <Button DockPanel.Dock="Right" Content="Ouvrir ›" Tag="{Binding ProjectId}" ToolTip="Ouvrir le projet"
+                            Style="{DynamicResource OrgListLinkStyle}" HorizontalAlignment="Right" Click="NextTaskOpen_OnClick"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding ProjectTitle}" Foreground="{StaticResource TextMutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding TaskText}" Foreground="{StaticResource TextBrush}" FontSize="14" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </DataTemplate>
         <Style x:Key="OrgEmptyStateTextStyle" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource TextFaintBrush}"/>
             <Setter Property="FontSize" Value="14"/>
@@ -478,6 +518,13 @@
                     </StackPanel>
                     <Button DockPanel.Dock="Bottom" Content="＋  Nouveau projet" Style="{DynamicResource OrgNewLinkStyle}"
                             Click="NewItemButton_OnClick"/>
+                    <!-- Finished and archived projects, folded under the active ones (shown on demand). -->
+                    <Button x:Name="FinishedFoldButton" DockPanel.Dock="Bottom" Visibility="Collapsed"
+                            Style="{DynamicResource OrgListLinkStyle}" Click="FinishedFoldButton_OnClick"/>
+                    <!-- The next open task of each active project, on one page (the phone's « N choses à faire »). -->
+                    <Button x:Name="NextTasksButton" DockPanel.Dock="Top" Content="☰  Prochaines tâches" Margin="0,0,0,6"
+                            ToolTip="La prochaine tâche de chaque projet actif" Style="{DynamicResource OrgListLinkStyle}"
+                            Click="NextTasksButton_OnClick"/>
                     <ListBox x:Name="ProjectList" Background="Transparent" BorderThickness="0"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -588,6 +635,19 @@
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
+            </Border>
+
+            <!-- « Prochaines tâches » (in place of a project's page) -->
+            <Border Grid.Column="1" x:Name="NextTasksPanel" Visibility="Collapsed" Style="{DynamicResource OrgDetailPanelStyle}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="AUJOURD'HUI, POUR TES PROJETS" Style="{DynamicResource OrgSectionHeaderStyle}"/>
+                        <TextBlock x:Name="NextTasksTitle" Foreground="{StaticResource TextBrush}" FontSize="20" FontWeight="Bold" Margin="0,0,0,14"/>
+                        <ItemsControl x:Name="NextTasksList" ItemTemplate="{StaticResource NextTaskTemplate}"/>
+                        <TextBlock x:Name="NextTasksEmpty" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Visibility="Collapsed"
+                                   Text="Rien à faire : aucun projet actif n'a de tâche ouverte."/>
+                    </StackPanel>
+                </ScrollViewer>
             </Border>
 
             <!-- Empty state -->
@@ -732,6 +792,9 @@
                                 </Border>
                                 <TextBlock x:Name="TransitionProgressText" Foreground="{StaticResource TextMutedBrush}" FontSize="12"
                                            Margin="0,6,0,0" Style="{DynamicResource ClassiqueOnly}"/>
+                                <!-- « Historique : 3 déc. … · 10 déc. … »: the done steps by the day they were done. -->
+                                <TextBlock x:Name="StepHistoryText" Foreground="{StaticResource TextMutedBrush}" FontSize="12"
+                                           TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"/>
                             </StackPanel>
 
                             <!-- Steps -->
