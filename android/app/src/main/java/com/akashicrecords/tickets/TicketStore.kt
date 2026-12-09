@@ -17,6 +17,7 @@ import com.akashicrecords.journaux.nowIso
 import com.akashicrecords.media.MediaFiles
 import java.io.File
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.util.UUID
 
@@ -130,31 +131,79 @@ object TicketStore {
             }
         }.sortedBy { it.second }
 
-    // A ticket's day once its event is moved: by the same number of days when the old start is known (the return
-    // ticket stays on the trip's last day), kept inside the event's days; else kept when still inside, or the first day.
-    fun followedDate(ticket: LocalDate, start: LocalDate, end: LocalDate?, oldStart: LocalDate? = null): LocalDate {
-        val last = end?.takeIf { it > start } ?: start
-        val moved = if (oldStart != null && oldStart != start) ticket.plusDays(java.time.temporal.ChronoUnit.DAYS.between(oldStart, start)) else ticket
-        return if (moved < start || moved > last) start else moved
+    // An event's days: its first and its last (the same for a one-day event).
+    data class Span(val start: LocalDate, val last: LocalDate) {
+        operator fun contains(day: LocalDate) = day >= start && day <= last
+        companion object {
+            fun of(start: LocalDate, end: LocalDate?) = Span(start, end?.takeIf { it > start } ?: start)
+        }
     }
 
-    // Tickets follow their (one-off) event: its days and its name, after an edit here ([oldStart] known) or one
-    // that came from the PC (then a ticket left outside the event's days goes to its first day). Yearly events are not trips.
-    suspend fun followEvents(context: Context, db: AkashicDatabase, oldStarts: Map<Int, LocalDate> = emptyMap()) {
+    // A ticket's day once its event moved from [old] to [start]..[end]. A ticket inside the event's old days moves by
+    // the same number of days and stays inside the new ones (the trip shortened: its first day). One dated outside
+    // them (the train the day before a festival) keeps its distance when the move was made here ([edited]); after a
+    // move that came from elsewhere it is left alone, and so is a ticket already inside the new days (the server
+    // moves the tickets of a booking moved by mail itself). No known old days: nothing moves.
+    fun followedDate(ticket: LocalDate, start: LocalDate, end: LocalDate?, old: Span?, edited: Boolean = false): LocalDate {
+        if (old == null) return ticket
+        val now = Span.of(start, end)
+        val moved = ticket.plusDays(java.time.temporal.ChronoUnit.DAYS.between(old.start, now.start))
+        return when {
+            ticket !in old -> if (edited) moved else ticket
+            edited -> if (moved in now) moved else now.start
+            ticket in now -> ticket
+            else -> if (moved in now) moved else now.start
+        }
+    }
+
+    // Tickets follow their (one-off) event: its days and its name. [edited] = the old days of events just edited
+    // here; for the others (a move that came from the PC), the days the event had the last time this ran.
+    // Yearly events are not trips.
+    private val following = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun followEvents(context: Context, db: AkashicDatabase, edited: Map<Int, Span> = emptyMap()) = following.withLock {
         val events = db.calendarEventDao().getAll().filter { !it.RecurringYearly }.associateBy { it.Id }
+        val seen = seenSpans(context)
         var any = false
-        for (t in db.ticketDao().getAll()) {
+        val tickets = db.ticketDao().getAll()
+        for (t in tickets) {
             val e = events[t.EventId ?: continue] ?: continue
             val start = Agenda.day(e.Date) ?: continue
             val date = Agenda.day(t.Date) ?: continue
-            val newDate = followedDate(date, start, Agenda.day(e.EndDate), oldStarts[e.Id])
+            val newDate = followedDate(date, start, Agenda.day(e.EndDate), edited[e.Id] ?: seen[e.Id], e.Id in edited)
             if (newDate != date || t.EventTitle != e.Title) {
                 db.ticketDao().update(t.copy(Date = newDate.toString(), EventTitle = e.Title))
                 any = true
             }
         }
+        // The days of the events with tickets, for the next time.
+        val withTickets = tickets.mapNotNull { it.EventId }.toSet()
+        saveSpans(context, events.values.filter { it.Id in withTickets }.mapNotNull { e ->
+            Agenda.day(e.Date)?.let { e.Id to Span.of(it, Agenda.day(e.EndDate)) }
+        }.toMap())
         if (any) changed(context)
     }
+
+    // Kept on the phone (in the profile's own settings when a profile is open): "id=start/last;…".
+    private fun spanPrefs(context: Context): android.content.SharedPreferences =
+        if (com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.slot.SlotPrefs.get(context)
+        else context.applicationContext.getSharedPreferences("akashic_tickets", Context.MODE_PRIVATE)
+
+    private fun seenSpans(context: Context): Map<Int, Span> = decodeSpans(spanPrefs(context).getString("eventDays", null))
+
+    private fun saveSpans(context: Context, spans: Map<Int, Span>) {
+        spanPrefs(context).edit().putString("eventDays", encodeSpans(spans)).apply()
+    }
+
+    internal fun encodeSpans(spans: Map<Int, Span>) = spans.entries.joinToString(";") { (id, s) -> "$id=${s.start}/${s.last}" }
+
+    internal fun decodeSpans(raw: String?): Map<Int, Span> = raw.orEmpty().split(';').mapNotNull { part ->
+        val id = part.substringBefore('=').toIntOrNull() ?: return@mapNotNull null
+        val days = part.substringAfter('=', "").split('/')
+        val start = days.getOrNull(0)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@mapNotNull null
+        val last = days.getOrNull(1)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: start
+        id to Span(start, last)
+    }.toMap()
 
     // Today's tickets, or else the next day that has some: what the « Billets » shortcut opens on.
     suspend fun current(db: AkashicDatabase, today: LocalDate = LocalDate.now()): List<Ticket> {

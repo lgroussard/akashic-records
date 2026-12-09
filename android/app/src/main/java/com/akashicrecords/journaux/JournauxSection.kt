@@ -38,28 +38,35 @@ private fun TabbedJournals(
     val disabled = remember { config.disabledModules() }
     val own = tabs.map { it.second }
     var tab by remember(restored) { mutableStateOf(Modules.pickTab(disabled, section, restored?.takeIf { it in own }, default)) }
+    // A search hit or a link (openItem / openDate) is meant for the tab the section was opened on, and applies once:
+    // another tab never gets it (the same number is a poem in one tab, a recipe or a note in another), and leaving
+    // the tab uses it up, so coming back shows the tab as usual (today's journal page, no editor reopened).
+    val target = remember(openItem, openDate) { restored }
+    var pending by remember(openItem, openDate) { mutableStateOf(true) }
+    val pick: (String) -> Unit = { if (it != tab) pending = false; tab = it; save(it) }
+    val item = openItem.takeIf { pending && tab == target }
+    val date = openDate.takeIf { pending && tab == target }
     Column(Modifier.fillMaxSize()) {
         val styles = if (com.akashicrecords.style.isNewLook()) newLookOf(tab) else null
         if (styles != null) {
             com.akashicrecords.TintBottomBar(styles) // the bottom bar in the open tab's colours
             // New look: the tabs sit on the open tab's own paper, as pills of its tokens (no strip of the app's
             // background between them and the page).
-            com.akashicrecords.style.ProvideSectionStyle(styles) { com.akashicrecords.style.StyleTabs(Modules.visibleTabs(disabled, section, tabs), tab) { tab = it; save(it) } }
+            com.akashicrecords.style.ProvideSectionStyle(styles) { com.akashicrecords.style.StyleTabs(Modules.visibleTabs(disabled, section, tabs), tab, pick) }
         } else {
-            SubTabs(Modules.visibleTabs(disabled, section, tabs), tab) { tab = it; save(it) }
+            SubTabs(Modules.visibleTabs(disabled, section, tabs), tab, pick)
             Spacer(Modifier.height(4.dp))
         }
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize()) {
                 when (tab) {
-                    "Personal" -> PersonalJournal(db, openDate.takeIf { restored == "Personal" })
-                    "Recipes" -> RecipesJournal(db, openItem)
-                    "Notes" -> NotesJournal(db, openItem)
-                    "Poetry" -> PoetryJournal(db, openItem)
-                    // Only on the tab the section was opened on: an item id meant for another tab (a poem) never opens a project.
-                    "Artistic" -> ArtisticJournal(db, onOpenItem, openProjectId = openItem.takeIf { restored == "Artistic" })
+                    "Personal" -> PersonalJournal(db, date)
+                    "Recipes" -> RecipesJournal(db, item)
+                    "Notes" -> NotesJournal(db, item)
+                    "Poetry" -> PoetryJournal(db, item)
+                    "Artistic" -> ArtisticJournal(db, onOpenItem, openProjectId = item)
                     "References" -> com.akashicrecords.references.ReferencesJournal(db)
-                    "Inspirations" -> InspirationsJournal(db, openItem.takeIf { restored == "Inspirations" })
+                    "Inspirations" -> InspirationsJournal(db, item)
                 }
             }
         }

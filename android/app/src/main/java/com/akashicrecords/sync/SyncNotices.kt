@@ -248,7 +248,7 @@ object SyncNotices {
     fun isFeminine(entityType: String) = entityType in setOf(
         "Recipe", "Photo", "Artwork", "Observation", "QuickNote", "ProjectTask", "TransitionStep", "Mood", "Playlist",
         "ArtworkEvaluation", "RefImage", "RefBoard", "Reference", "BudgetTransaction", "BudgetCategory", "BudgetPlanLine",
-        "BudgetRule", "Transition", "JournalPhoto", "TrackMood", "WishItem", "Inspiration",
+        "BudgetRule", "Transition", "JournalPhoto", "TrackMood", "WishItem", "Inspiration", "LearnCard",
     )
 
     fun fieldName(field: String) = when (field) {
