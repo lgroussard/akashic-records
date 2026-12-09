@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using AkashicRecords.Hub;
 using AkashicRecords.Sync;
 using AkashicRecords.Sync.SmokeTest;
@@ -82,6 +82,49 @@ async Task Scenario(string name, Func<Lab, Task> body)
 }
 
 // ------------------------------------------------------------------------------------------
+
+// 0. The lists of columns that hold a file's path (GUIDE-REPRISE.md §7, risk 11). The hub's clean-up keeps a file only
+// while a row names it in one of HubStore.FileColumns: a column missing there and its files are removed 30 days later,
+// while still in use. The PC (AkashicCatalog.cs), the phone (AkashicCatalog.kt) and the hub keep that list by hand;
+// here they must agree, and every column of a synchronised table in the PC's schema that looks like a file path must
+// be on it (or on NotFiles, with the reason).
+{
+    Console.WriteLine("\n[0. Colonnes de fichiers : le hub, le PC et le telephone ont la meme liste, rien n'y manque]");
+    var root = AppContext.BaseDirectory;
+    while (root is not null && !File.Exists(Path.Combine(root, "AkashicRecords.sln"))) root = Path.GetDirectoryName(root.TrimEnd('\\', '/'));
+    if (root is null) { failures++; Console.WriteLine("    FAIL  racine du depot introuvable"); }
+    else
+    {
+        static string Show(IEnumerable<(string, string)> s) => s.Any() ? string.Join(", ", s.Select(c => $"{c.Item1}.{c.Item2}")) : "rien";
+        var pc = AkashicCatalog.FileColumns.Select(c => (c.Table, c.Column)).ToHashSet();
+        var hub = AkashicRecords.Hub.HubStore.FileColumns.Select(c => (c.Type, c.Column)).ToHashSet();
+        Check(pc.SetEquals(hub), $"hub = PC (manque au hub : {Show(pc.Except(hub))} ; en trop : {Show(hub.Except(pc))})");
+
+        var kt = File.ReadAllText(Path.Combine(root, "android", "app", "src", "main", "java", "com", "akashicrecords", "sync", "AkashicCatalog.kt"));
+        var block = System.Text.RegularExpressions.Regex.Match(kt, @"val fileColumns[^=]*=\s*listOf\((.*?)\n\s*\)", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
+        var phone = System.Text.RegularExpressions.Regex.Matches(block, "\"(\\w+)\"\\s+to\\s+\"(\\w+)\"").Select(m => (m.Groups[1].Value, m.Groups[2].Value)).ToHashSet();
+        Check(phone.Count > 0 && pc.SetEquals(phone), $"telephone = PC (manque au telephone : {Show(pc.Except(phone))} ; en trop : {Show(phone.Except(pc))})");
+
+        // Every column of the PC's schema (CREATE TABLE and the ALTER TABLE … ADD COLUMN added later).
+        var schema = File.ReadAllText(Path.Combine(root, "src", "AkashicRecords.Infrastructure", "Persistence", "SchemaInitializer.cs"));
+        var columns = new HashSet<(string, string)>();
+        foreach (System.Text.RegularExpressions.Match t in System.Text.RegularExpressions.Regex.Matches(schema, @"CREATE TABLE IF NOT EXISTS (\w+)\s*\((.*?)\n\s*\);", System.Text.RegularExpressions.RegexOptions.Singleline))
+            foreach (var line in t.Groups[2].Value.Split('\n'))
+                if (System.Text.RegularExpressions.Regex.Match(line.Trim(), @"^(\w+)\s+(TEXT|INTEGER|REAL|BLOB)") is { Success: true } c) columns.Add((t.Groups[1].Value, c.Groups[1].Value));
+        foreach (System.Text.RegularExpressions.Match a in System.Text.RegularExpressions.Regex.Matches(schema, @"ALTER TABLE (\w+) ADD COLUMN (\w+)"))
+            columns.Add((a.Groups[1].Value, a.Groups[2].Value));
+        var synced = AkashicCatalog.Tables.Select(t => t.Table).ToHashSet();
+        // Columns whose name looks like a file but that do not hold one of the app folder's files.
+        var notFiles = new HashSet<(string, string)>
+        {
+            ("LadderTool", "Icon"), // the words the icon is drawn from (LadderPrompts), its picture is IconPath
+        };
+        var looksLikeFile = new System.Text.RegularExpressions.Regex("(Path|File|Image|Icon)$");
+        var candidates = columns.Where(c => synced.Contains(c.Item1) && looksLikeFile.IsMatch(c.Item2) && !notFiles.Contains(c)).ToHashSet();
+        Check(columns.Count > 100, $"schema du PC lu ({columns.Count} colonnes)");
+        Check(!candidates.Except(pc).Any(), $"toute colonne de fichier d'une table synchronisee est sur la liste (manquent : {Show(candidates.Except(pc))})");
+    }
+}
 
 await Scenario("1. Depart : PC et telephone ont deja les memes recettes", async lab =>
 {
