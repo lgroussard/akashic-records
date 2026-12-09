@@ -38,7 +38,8 @@ public partial class JournauxView
         // The search, as the phone's: title, tags, ingredients, the steps and the personal notes.
         return recipes.Where(recipe =>
             (_selectedRecipeCategoryFilter is null || string.Equals(recipe.Category.Trim(), _selectedRecipeCategoryFilter, StringComparison.OrdinalIgnoreCase)) &&
-            (cooked is null || !cooked.ContainsKey(recipe.Id)) &&
+            // The recipe just logged here stays in « À tester » while it is open, showing « Notée ✓ » (it leaves at the next refresh).
+            (cooked is null || !cooked.ContainsKey(recipe.Id) || recipe.Id == _recipeLoggedId) &&
             (search.Length == 0 ||
              TextFold.Contains(recipe.Title, search) ||
              TextFold.Contains(recipe.Tags, search) ||
@@ -175,7 +176,11 @@ public partial class JournauxView
     {
         if (_freshRecipeId is { } fresh && recipe?.Id != fresh) DropFreshRecipeIfUntouched(refresh: true);
         // Another recipe opens on its page; the same one (the list reloads it after every field edit) keeps its form.
-        if (recipe?.Id != _selectedRecipe?.Id) _recipeEditing = false;
+        if (recipe?.Id != _selectedRecipe?.Id)
+        {
+            _recipeEditing = false;
+            _recipeLoggedId = null; // « Je l'ai faite » again for the next recipe (and this one, opened again later)
+        }
         _selectedRecipe = recipe;
         SaveActiveItem();
 
@@ -520,6 +525,8 @@ public partial class JournauxView
 
     private void UpdateRecipeCookedButtons()
     {
+        // Another recipe on the page (also when set before a list refresh, as « Nouvelle recette » does): the mark is over.
+        if (_recipeLoggedId != _selectedRecipe?.Id) _recipeLoggedId = null;
         var logged = _selectedRecipe is not null && _recipeLoggedId == _selectedRecipe.Id;
         foreach (var button in new[] { RecipeCookedButton, RecipeCookedFormButton })
         {
