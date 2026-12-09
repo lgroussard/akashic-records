@@ -10,4 +10,9 @@
     <color name="pin_tickets">#5B8DEF</color>
     <color name="pin_upscale">#EF7B45</color>
     <color name="pin_art">#E0607E</color>
+    <color name="pin_journal">#4A78E0</color>
+    <color name="pin_recipes">#D9774A</color>
+    <color name="pin_shopping">#4FA36A</color>
+    <color name="pin_notes">#D9A92E</color>
+    <color name="pin_search">#7A6FD0</color>
 </resources>

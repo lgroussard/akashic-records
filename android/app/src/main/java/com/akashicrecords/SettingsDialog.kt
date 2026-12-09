@@ -126,8 +126,10 @@ fun SettingsDialog(
         title = { Text("Réglages") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                // Four groups: how it looks, what is on this phone, the home screen, the data (bin, sync, transfers).
+                SettingsGroup("Affichage", first = true)
                 BarChoice(bar, disabledModules, onBarChanged)
-                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                Spacer(Modifier.height(10.dp))
                 AppStyleChoice()
                 Spacer(Modifier.height(10.dp))
                 AppThemeChoice()
@@ -135,7 +137,7 @@ fun SettingsDialog(
                     Spacer(Modifier.height(10.dp))
                     com.akashicrecords.look.LookSettingsBlock(db, disabledModules, onEditLook)
                 }
-                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                SettingsGroup("Modules")
                 ModuleSwitches(disabledModules) { key, on ->
                     onModulesChanged(config.setModuleEnabled(key, on))
                     if (key == ModuleToggleDebounce.MODULE && toggleDebounce.flip()) {
@@ -144,13 +146,24 @@ fun SettingsDialog(
                     }
                 }
                 if (keyEntry) ProfileSlotEntry { keyEntry = false }
+                // A profile slot keeps to itself: no launcher icons, widgets, pairing, import or export from there.
+                if (!ProfileSlot.active) {
+                    SettingsGroup("Écran d'accueil")
+                    HomeIconButtons(disabledModules)
+                    Spacer(Modifier.height(12.dp))
+                    WidgetSwitches(disabledModules)
+                }
+                SettingsGroup("Données")
                 // The Akashic bin (deleted entries, notes, photos...): in a profile slot too, it then shows the slot's own bin.
-                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
                 Text("Corbeille Akashic", fontSize = 15.sp)
                 Spacer(Modifier.height(4.dp))
-                Text("Ce que tu as supprimé : 30 jours pour le restaurer.", fontSize = 12.sp, color = Palette.TextMuted)
+                Text(
+                    "Ce que tu as supprimé dans l'app (pages, notes, photos, œuvres…) : 30 jours pour le restaurer." +
+                        if (ProfileSlot.active) "" else " Les fichiers supprimés hors d'Akashic sont dans la corbeille du téléphone (Plus → Appareils).",
+                    fontSize = 12.sp, color = Palette.TextMuted,
+                )
                 Spacer(Modifier.height(8.dp))
-                Button(onClick = onOpenBin) { Text("Ouvrir la corbeille") }
+                Button(onClick = onOpenBin) { Text("Ouvrir la corbeille Akashic") }
                 // In a profile slot, in place of the pairing: what it holds, deletions, cache, « Détruire ».
                 if (ProfileSlot.active) {
                     HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
@@ -168,12 +181,7 @@ fun SettingsDialog(
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = { showStyles = true }) { Text("Styles…") }
                 }
-                // A profile slot keeps to itself: no launcher icons, widgets, pairing, import or export from there.
                 if (!ProfileSlot.active) {
-                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
-                HomeIconButtons()
-                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
-                WidgetSwitches()
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
                 com.akashicrecords.sync.SyncSettingsBlock()
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
@@ -338,7 +346,7 @@ private fun ModuleRow(label: String, checked: Boolean, enabled: Boolean, indent:
 
 // One switch per home-screen widget: off = hidden from the launcher's widget picker.
 @Composable
-private fun WidgetSwitches() {
+private fun WidgetSwitches(disabled: Set<String>) {
     val context = LocalContext.current
     Text("Widgets", fontSize = 15.sp)
     Text(
@@ -346,7 +354,8 @@ private fun WidgetSwitches() {
         fontSize = 12.sp,
         color = Palette.TextMuted,
     )
-    WidgetCatalog.all.forEach { e ->
+    // A widget of a module switched off on this phone is off with it (ModuleLinks), and not listed.
+    WidgetCatalog.all.filter { ModuleLinks.isOn(disabled, it.module) }.forEach { e ->
         var on by remember { mutableStateOf(WidgetCatalog.isEnabled(context, e)) }
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -457,14 +466,14 @@ private fun AppThemeChoice() {
     }
 }
 
-// Colored home-screen icons for Musique, Poésie and Calendrier.
+// Colored home-screen icons, one per section or tool (HomeIcons), without those of modules switched off here.
 @Composable
-private fun HomeIconButtons() {
+private fun HomeIconButtons(disabled: Set<String>) {
     val context = LocalContext.current
     var message by remember { mutableStateOf<String?>(null) }
     Text("Icônes sur l'écran d'accueil", fontSize = 15.sp)
     Text("Une icône qui ouvre directement la section.", fontSize = 12.sp, color = Palette.TextMuted)
-    HomeIcons.all.forEach { icon ->
+    HomeIcons.all.filter { ModuleLinks.isOn(disabled, it.module) }.forEach { icon ->
         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             // Preview of the icon (the adaptive-icon resource itself is for the launcher only).
             androidx.compose.foundation.layout.Box(
@@ -484,4 +493,12 @@ private fun HomeIconButtons() {
         }
     }
     message?.let { Text(it, fontSize = 12.sp, color = Palette.TextMuted) }
+}
+
+// A group title of the settings (« Affichage », « Modules », « Écran d'accueil », « Données »), a rule above it.
+@Composable
+private fun SettingsGroup(title: String, first: Boolean = false) {
+    if (!first) HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(top = 16.dp, bottom = 10.dp))
+    Text(title.uppercase(), fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Palette.Accent,
+        letterSpacing = 1.sp, modifier = Modifier.padding(bottom = 8.dp))
 }

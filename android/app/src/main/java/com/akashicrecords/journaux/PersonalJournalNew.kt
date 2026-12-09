@@ -64,12 +64,12 @@ private fun shortDay(d: LocalDate, from: LocalDate): String =
         if (d.year != from.year) " ${d.year}" else ""
 
 @Composable
-internal fun PersonalJournalNew(db: AkashicDatabase) {
+internal fun PersonalJournalNew(db: AkashicDatabase, startDate: LocalDate? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
-    var date by remember { mutableStateOf(LocalDate.now()) }
-    var month by remember { mutableStateOf(YearMonth.now()) }
+    var date by remember { mutableStateOf(startDate ?: LocalDate.now()) } // [startDate]: a day opened from a search hit or a link
+    var month by remember { mutableStateOf(YearMonth.from(startDate ?: LocalDate.now())) }
     var showCalendar by remember { mutableStateOf(false) }
     var intake by remember { mutableStateOf(false) }
     var intakeDone by remember { mutableStateOf(0) }

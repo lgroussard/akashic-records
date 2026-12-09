@@ -44,6 +44,7 @@ import com.akashicrecords.style.isNewLook
 import com.akashicrecords.style.rememberSectionStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private class SearchColors(val page: Color, val card: Color, val ink: Color, val muted: Color, val accent: Color)
@@ -60,21 +61,23 @@ private fun searchColors(): SearchColors {
  * its item in its section ([onOpen] = MainActivity.openItem).
  */
 @Composable
-fun SearchScreen(db: AkashicDatabase, onClose: () -> Unit, onOpen: (SearchHit) -> Unit) {
+fun SearchScreen(db: AkashicDatabase, disabled: Set<String>, onClose: () -> Unit, onOpen: (SearchHit) -> Unit) {
     val c = searchColors()
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<SearchHit>?>(null) }
     val focus = remember { FocusRequester() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     // A short pause after typing, then the search off the main thread.
     LaunchedEffect(query) {
         if (query.isBlank()) { hits = null; return@LaunchedEffect }
         delay(200)
-        hits = withContext(Dispatchers.IO) { PhoneSearch.search(db, query) }
+        hits = withContext(Dispatchers.IO) { PhoneSearch.search(db, query, disabled) }
     }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(c.page).imePadding()) {
+            val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current // the dialog's own window
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) { Text("‹ Retour", color = c.accent) }
                 Text("Rechercher", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = c.ink, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
@@ -86,6 +89,11 @@ fun SearchScreen(db: AkashicDatabase, onClose: () -> Unit, onOpen: (SearchHit) -
                 value = query, onValueChange = { query = it }, singleLine = true,
                 placeholder = { Text("Journal, recette, film, photo, morceau…", color = c.muted) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                // The keyboard's Search key: the results at once (no pause), and the keyboard steps aside to show them.
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
+                    keyboard?.hide()
+                    if (query.isNotBlank()) scope.launch { hits = withContext(Dispatchers.IO) { PhoneSearch.search(db, query, disabled) } }
+                }),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = c.ink, unfocusedTextColor = c.ink, cursorColor = c.accent,
                     focusedBorderColor = c.accent, unfocusedBorderColor = c.muted,

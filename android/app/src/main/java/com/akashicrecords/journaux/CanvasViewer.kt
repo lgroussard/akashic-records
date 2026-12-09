@@ -33,12 +33,12 @@ import kotlinx.coroutines.withContext
 // — and its « Fil »: everything it references, as a list. [onOpenItem] (kind, id, Collections category) opens the
 // item a card is about.
 @Composable
-internal fun ArtisticJournal(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit = { _, _, _ -> }) {
-    if (com.akashicrecords.style.isNewLook()) ArtisticJournalNew(db, onOpenItem) else ArtisticJournalClassic(db, onOpenItem)
+internal fun ArtisticJournal(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit = { _, _, _ -> }, openProject: Int? = null) {
+    if (com.akashicrecords.style.isNewLook()) ArtisticJournalNew(db, onOpenItem, openProject) else ArtisticJournalClassic(db, onOpenItem, openProject)
 }
 
 @Composable
-private fun ArtisticJournalClassic(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit) {
+private fun ArtisticJournalClassic(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit, openProject: Int? = null) {
     var projects by remember { mutableStateOf<List<ArtisticProject>>(emptyList()) }
     var counts by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     var filCounts by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
@@ -50,6 +50,7 @@ private fun ArtisticJournalClassic(db: AkashicDatabase, onOpenItem: (String, Int
     LaunchedEffect(db, refresh) {
         withContext(Dispatchers.IO) {
             projects = db.artisticProjectDao().getAll().sortedByFrench { it.Title }
+            if (refresh == 0 && openProject != null) open = projects.firstOrNull { it.Id == openProject } // a search hit: that project
             counts = projects.associate { it.Id to db.canvasElementDao().forProject(it.Id).size }
             filCounts = projects.associate { it.Id to db.referenceDao().forProject(it.Id).map { r -> r.ObservationId }.distinct().size }
         }
