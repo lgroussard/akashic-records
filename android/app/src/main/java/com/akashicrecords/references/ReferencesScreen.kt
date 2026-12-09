@@ -43,7 +43,6 @@ import com.akashicrecords.data.RefBoard
 import com.akashicrecords.data.RefImage
 import com.akashicrecords.journaux.ConfirmDelete
 import com.akashicrecords.journaux.ObservationsBlock
-import com.akashicrecords.journaux.REF_IMAGES_SHARED
 import com.akashicrecords.journaux.nowIso
 import com.akashicrecords.media.ImageEditor
 import com.akashicrecords.media.LocalImage
@@ -365,8 +364,8 @@ internal fun ImageViewer(
             Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                 if (img.Title.isNotBlank()) Text(img.Title, fontSize = 15.sp, color = Palette.Text)
                 Text(listOf(img.Author, img.Source).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = Palette.TextMuted)
-                // Read-only, and only once the PC and the phone hold the same reference images (see REF_IMAGES_SHARED).
-                if (REF_IMAGES_SHARED) ObservationsBlock(db, "RefImage", img.Id)
+                // Read-only: written on the PC (RefBoard / RefImage travel with the sync, so the ids are the same on both sides).
+                ObservationsBlock(db, "RefImage", img.Id)
                 BoardMenu(boards, img.BoardId, onPick = onMove, onNewBoard = onNewBoard)
                 // Wraps onto a second line when the buttons do not fit the width.
                 @OptIn(ExperimentalLayoutApi::class)

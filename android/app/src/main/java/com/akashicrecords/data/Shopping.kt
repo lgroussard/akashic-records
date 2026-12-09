@@ -3,6 +3,7 @@ package com.akashicrecords.data
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Update
@@ -36,9 +37,16 @@ interface ShoppingItemDao {
     @Query("SELECT * FROM ShoppingItem ORDER BY Id")
     suspend fun getAll(): List<ShoppingItem>
 
+    // The « Courses » widget's « Retirer les cochés » (no « Annuler » there).
     @Query("DELETE FROM ShoppingItem WHERE IsDone = 1")
     suspend fun deleteDone()
 
-    @Query("DELETE FROM ShoppingItem")
-    suspend fun deleteAll()
+    // The lines the list screen removes (the ones it shows), offered back by « Annuler » (no bin for this table: no
+    // DeletedAt column on either side).
+    @Query("DELETE FROM ShoppingItem WHERE Id IN (:ids)")
+    suspend fun deleteIds(ids: List<Int>)
+
+    // « Annuler »: the same rows again, same Id and CreatedAt (a line added meanwhile under one of those ids is kept).
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun restore(items: List<ShoppingItem>)
 }

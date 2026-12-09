@@ -1,5 +1,6 @@
 package com.akashicrecords.journaux
 
+import com.akashicrecords.containsFolded
 import com.akashicrecords.style.chipRowScroll
 import com.akashicrecords.style.keepInView
 import com.akashicrecords.style.rememberChipRowState
@@ -124,7 +125,7 @@ internal fun PoetryJournalNew(db: AkashicDatabase, initialOpen: Int?) {
 
     fun inBook(p: Poem, book: Int?) =
         (book == null || p.RecueilId == book) &&
-            (search.isBlank() || listOf(p.Title, p.Text, p.Tags).any { it.contains(search, true) })
+            (search.isBlank() || listOf(p.Title, p.Text, p.Tags).any { it.containsFolded(search) })
 
     ProvideSectionStyle(PoetryStyles) {
         val s = LocalSectionStyle.current

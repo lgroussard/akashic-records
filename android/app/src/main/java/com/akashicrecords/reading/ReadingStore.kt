@@ -8,6 +8,7 @@ import com.akashicrecords.data.Book
 import com.akashicrecords.data.BookHighlight
 import com.akashicrecords.data.Observation
 import com.akashicrecords.data.Reference
+import com.akashicrecords.data.deleteObservation
 import com.akashicrecords.journaux.nowIso
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -268,12 +269,9 @@ object ReadingLinks {
         db.observationDao().getById(obsId)?.let { db.observationDao().update(it.copy(Content = observationText(h))) }
     }
 
-    // Removed from the book: its observation and the project references to it go too.
+    // Removed from the book: its observation and what points at it (project references, canvas boxes) go too.
     suspend fun deleteHighlight(db: AkashicDatabase, h: BookHighlight) = withContext(Dispatchers.IO) {
-        h.ObservationId?.let { obsId ->
-            db.referenceDao().forObservation(obsId).forEach { db.referenceDao().deleteById(it.Id) }
-            db.observationDao().deleteById(obsId)
-        }
+        h.ObservationId?.let { obsId -> db.deleteObservation(obsId) }
         db.bookHighlightDao().deleteById(h.Id)
     }
 

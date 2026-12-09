@@ -39,9 +39,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.akashicrecords.containsFolded
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.QuickNote
 import com.akashicrecords.data.checklistText
+import com.akashicrecords.data.isEmptyNote
 import com.akashicrecords.data.items
 import com.akashicrecords.slot.ProfileSlot
 import com.akashicrecords.style.*
@@ -88,6 +90,9 @@ internal fun NotesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     var notes by remember { mutableStateOf<List<QuickNote>>(emptyList()) }
     var search by rememberSaveable { mutableStateOf("") }
     var openId by rememberSaveable { mutableStateOf<Int?>(null) }
+    // The note « ＋ » just created, until something is written in it: dropped if left empty (see dropNoteIfEmpty).
+    var fresh by rememberSaveable { mutableStateOf<Int?>(null) }
+    com.akashicrecords.collections.DropUntouchedOnLeave({ fresh }) { dropNoteIfEmpty(db, it) }
 
     suspend fun reload() {
         notes = withContext(Dispatchers.IO) { db.quickNoteDao().getAll() }
@@ -100,7 +105,15 @@ internal fun NotesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
             db.quickNoteDao().add(QuickNote(Text = body, IsChecklist = checklist, IsPinned = false, CreatedAt = now, UpdatedAt = now)).toInt()
         }
         reload()
+        if (open && text.isBlank()) fresh = id
         if (open) openId = id
+    }
+    LaunchedEffect(openId) {
+        val f = fresh ?: return@LaunchedEffect
+        if (openId == f) return@LaunchedEffect
+        fresh = null
+        dropNoteIfEmpty(db, f)
+        reload()
     }
     LaunchedEffect(initialOpen) {
         reload()
@@ -120,11 +133,11 @@ internal fun NotesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
         val open = notes.firstOrNull { it.Id == openId }
         if (openId != null && open != null) {
             BackHandler { openId = null; scope.launch { reload() } }
-            NoteEditorNew(db, open, onClose = { openId = null; scope.launch { reload() } })
+            NoteEditorNew(db, open, onWritten = { if (fresh == open.Id) fresh = null }, onClose = { openId = null; scope.launch { reload() } })
             return@ProvideSectionStyle
         }
 
-        val shown = if (search.isBlank()) notes else notes.filter { it.Text.contains(search, true) }
+        val shown = if (search.isBlank()) notes else notes.filter { it.Text.containsFolded(search) }
         Column(Modifier.fillMaxSize().background(s.page)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = s.base.gutter, top = s.base.titleTop),
@@ -266,7 +279,7 @@ private fun CaptureBar(onText: (String) -> Unit, onList: (String) -> Unit) {
 }
 
 @Composable
-private fun NoteEditorNew(db: AkashicDatabase, start: QuickNote, onClose: () -> Unit) {
+private fun NoteEditorNew(db: AkashicDatabase, start: QuickNote, onWritten: () -> Unit, onClose: () -> Unit) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     val scope = rememberCoroutineScope()
@@ -274,7 +287,7 @@ private fun NoteEditorNew(db: AkashicDatabase, start: QuickNote, onClose: () -> 
     var dirty by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    fun change(n: QuickNote) { note = n.copy(UpdatedAt = nowIso()); dirty = true }
+    fun change(n: QuickNote) { note = n.copy(UpdatedAt = nowIso()); dirty = true; if (!n.isEmptyNote()) onWritten() }
     suspend fun save() {
         if (!dirty) return
         dirty = false

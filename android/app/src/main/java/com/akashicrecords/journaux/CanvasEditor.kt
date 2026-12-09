@@ -155,8 +155,8 @@ private fun aspectOf(context: android.content.Context, relative: String): Double
     return if (o.outWidth > 0 && o.outHeight > 0) o.outWidth.toDouble() / o.outHeight else 0.0
 }
 
-// A Références image copied among the canvas pictures (media/artwork, which the sync carries; references/ stays
-// on this device).
+// A Références image copied among the canvas pictures (media/artwork): the canvas keeps its picture even when the
+// reference image goes to the bin and is removed for good.
 private fun copyRefImage(context: android.content.Context, img: RefImage): String {
     val ext = img.ImagePath.substringAfterLast('.', "jpg").lowercase().take(5)
     val relative = "media\\artwork\\" + UUID.randomUUID().toString().replace("-", "") + "." + ext

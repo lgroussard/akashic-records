@@ -53,6 +53,9 @@ fun QuickNote.items(): List<Pair<Boolean, String>> =
         }
     }
 
+/** Nothing written in it: no text, or a list whose lines are all blank (« [ ] » alone). Pinned is still something. */
+fun QuickNote.isEmptyNote(): Boolean = !IsPinned && items().all { it.second.isBlank() }
+
 /** A checklist written back from its lines. */
 fun checklistText(items: List<Pair<Boolean, String>>): String = items.joinToString("\n") { (done, text) -> (if (done) "[x] " else "[ ] ") + text }
 
