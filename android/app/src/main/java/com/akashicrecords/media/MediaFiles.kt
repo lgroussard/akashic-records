@@ -166,7 +166,24 @@ object MediaFiles {
         decodeFile(file, bounds)
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= maxSide || bounds.outHeight / (sample * 2) >= maxSide) sample *= 2
-        return decodeFile(file, BitmapFactory.Options().apply { inSampleSize = sample })
+        return decodeFile(file, BitmapFactory.Options().apply { inSampleSize = sample })?.let { upright(file, it) }
+    }
+
+    /** The EXIF orientation of a stored picture (1 = normal), read from its header (decrypted in a slot). */
+    fun orientation(file: File): Int = runCatching {
+        val e = if (!ProfileSlot.active) android.media.ExifInterface(file.path) else DataFiles.openRead(file).use { android.media.ExifInterface(it) }
+        e.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+
+    /** [bmp] decoded from [file] as stored, turned upright when the camera tagged a rotation (the bitmap itself when not). */
+    fun upright(file: File, bmp: Bitmap): Bitmap {
+        val turn = ExifTurn.of(orientation(file)) ?: return bmp
+        val m = android.graphics.Matrix()
+        if (turn.degrees != 0) m.postRotate(turn.degrees.toFloat())
+        if (turn.mirror) m.postScale(-1f, 1f)
+        val turned = runCatching { Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true) }.getOrNull() ?: return bmp
+        if (turned !== bmp) bmp.recycle()
+        return turned
     }
 
     /**
@@ -181,7 +198,7 @@ object MediaFiles {
         var sample = 1
         while ((bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > maxPixels) sample *= 2
         if (maxOf(bounds.outWidth, bounds.outHeight) / sample <= longerThan) return null
-        return decodeFile(file, BitmapFactory.Options().apply { inSampleSize = sample })
+        return decodeFile(file, BitmapFactory.Options().apply { inSampleSize = sample })?.let { upright(file, it) }
     }
 }
 
