@@ -27,7 +27,20 @@ public static class ServerStatus
 
     /// <summary>Beyond this without a good copy, the apps say so loudly (GUIDE-REPRISE.md §7, risk 15).</summary>
     public static readonly TimeSpan BackupAlertAfter = TimeSpan.FromDays(2);
-    public sealed record Device(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub);
+    /// <summary>`Build`: when the device's app was built (UTC, as it sends it in HubStore.BuildHeader; null = an app older
+    /// than that). `Older`: more than a day older than the newest build among the paired devices (« version plus ancienne »:
+    /// that device may lack a column or a fix the others have).</summary>
+    public sealed record Device(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub, string? Build = null, bool Older = false);
+
+    /// <summary>See Device.Older.</summary>
+    public static bool OlderBuild(string? build, IEnumerable<string?> all)
+    {
+        static DateTime? Parse(string? s) => DateTime.TryParse(s, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at : null;
+        if (Parse(build) is not { } mine) return false;
+        var newest = all.Select(Parse).Where(d => d is not null).Max();
+        return newest is { } n && n - mine > TimeSpan.FromDays(1);
+    }
     public sealed record Work(int Queued, int Running, int Failed, int Done);
     public sealed record Status(
         string Version, string Host, string StartedAt, Disk? Disk, List<StorageKind> Storage, long BlobBytes, long BlobFiles,
@@ -59,8 +72,10 @@ public static class ServerStatus
         var tools = sizes["compute"] + sizes["bin"];
         if (tools > 0) kinds.Add(new StorageKind("tools", 0, tools));
 
-        var devices = store.DeviceActivities()
-            .Select(d => new Device(d.Name, d.LastSeenAt, d.LastChangeAt, d.Changes, d.Revoked, d.DeviceId == HubStore.HubDevice))
+        var activities = store.DeviceActivities();
+        var devices = activities
+            .Select(d => new Device(d.Name, d.LastSeenAt, d.LastChangeAt, d.Changes, d.Revoked, d.DeviceId == HubStore.HubDevice,
+                d.Build, OlderBuild(d.Build, activities.Where(a => !a.Revoked).Select(a => a.Build))))
             .ToList();
 
         static Work Count(IEnumerable<string> statuses)

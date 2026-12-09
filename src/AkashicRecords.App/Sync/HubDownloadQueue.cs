@@ -31,12 +31,22 @@ public static class HubDownloadQueue
                 var sent = 0;
                 foreach (var item in queued)
                 {
-                    var folder = item.FolderId is int id && folders.TryGetValue(id, out var f) ? (f.Subfolder ?? "").Trim() : "";
-                    if (!zones.TryGetValue(folder, out var zoneId))
-                        zones[folder] = zoneId = folder.Length == 0 ? null : (await hub.AddZoneAsync(folder, folder)).Id;
-                    await hub.AddDownloadAsync(item.Url, item.Title, zoneId);
-                    items.UpdateStatus(item.Id, DownloadStatus.Done);
-                    sent++;
+                    try
+                    {
+                        var folder = item.FolderId is int id && folders.TryGetValue(id, out var f) ? (f.Subfolder ?? "").Trim() : "";
+                        if (!zones.TryGetValue(folder, out var zoneId))
+                            zones[folder] = zoneId = folder.Length == 0 ? null : (await hub.AddZoneAsync(folder, folder)).Id;
+                        await hub.AddDownloadAsync(item.Url, item.Title, zoneId);
+                        items.UpdateStatus(item.Id, DownloadStatus.Done);
+                        sent++;
+                    }
+                    catch (HubException ex) when (!ex.Offline && ex.Status is not System.Net.HttpStatusCode.Unauthorized && (int?)ex.Status is not >= 500)
+                    {
+                        // The hub refused this one (a link it does not take): marked failed (it shows on the board as such)
+                        // instead of being sent again first at every sync, holding up the ones queued after it.
+                        System.Diagnostics.Trace.WriteLine($"[sync] telechargement refuse par le hub {item.Url} : {ex.Message}");
+                        items.UpdateStatus(item.Id, DownloadStatus.Failed);
+                    }
                 }
                 return sent;
             });

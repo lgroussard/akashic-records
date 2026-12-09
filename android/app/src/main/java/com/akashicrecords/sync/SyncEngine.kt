@@ -93,7 +93,7 @@ class SyncReport {
 data class SyncRevived(val entityType: String, val syncId: String, val label: String, val deletedHere: Boolean, val device: String)
 
 /** Raised instead of doing something that looks like a mistake (see [SyncEngine.maxDeleteShare]). */
-class SyncSafetyException(message: String) : Exception(message)
+class SyncSafetyException(message: String, /** The delete brake stopped the run: this many deletions wait (0 = another safety stop). */ val brakeDeletes: Int = 0) : Exception(message)
 
 /**
  * Keeps the listed tables of the phone database in step with the hub. Same method as the desktop engine
@@ -117,6 +117,9 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
      * like "the user deleted everything". */
     var maxDeleteShare = 0.90
     var minDeletesForBrake = 5
+
+    /** The user said the deletions the brake stopped are wanted (« C'était voulu ») : this run sends them. Set for one run. */
+    var allowMassDelete = false
 
     /** A row being edited right now (entity type, row id): left out of this run, neither sent nor taken for deleted
      * (SyncHold). Nothing is held by default. */
@@ -146,6 +149,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         if (cursor() == 0L) setCaughtUp(infos)
         pull(infos, report)
         catchUp(infos, report)
+        fillNewColumns(infos, report)
         if (!pullOnly && confirmPush?.invoke(report) == false) report.pushHeld = true
         for (round in 0 until 4) {
             if (pullOnly || report.pushHeld) break
@@ -200,9 +204,26 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
      * the hub holds (merged field by field where it changed there too). Sync ids are kept, so a hub that still
      * knows a row recognises it instead of getting a copy. Nothing is deleted, here or on the hub.
      */
-    fun resetForHub() {
+    fun resetForHub(forgetDeletes: Boolean = false) {
         ensureSchema()
-        transaction { resetState() }
+        transaction {
+            if (forgetDeletes) forgetPendingDeletes()
+            resetState()
+        }
+    }
+
+    /** « Réinitialiser » by hand ([resetForHub] with forgetDeletes): rows gone from this database since the last sync are
+     * not sent as deletions any more (what the delete brake stopped stays stopped); they come back from the hub instead.
+     * Same as the desktop's ForgetPendingDeletes. */
+    private fun forgetPendingDeletes() {
+        for (t in tables) {
+            val exists = db.query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", arrayOf<Any?>(t.table)).use { c -> c.moveToFirst() && c.getLong(0) > 0 }
+            if (!exists) continue
+            db.execSQL(
+                "DELETE FROM sync_map WHERE entity_type = ? AND deleted = 0 AND local_id IS NOT NULL AND local_id NOT IN (SELECT rowid FROM `${t.table}`)",
+                arrayOf<Any?>(t.entityType),
+            )
+        }
     }
 
     private fun resetState() {
@@ -248,18 +269,122 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
     private fun stampEdits(infos: List<TableInfo>) = transaction {
         val now = SyncValues.isoUtc(nowMs())
         for (t in infos) {
-            class Known(val syncId: String, val synced: String?, val seen: String?)
+            class Known(val syncId: String, val rev: Long, val synced: String?, val seen: String?, val values: String?)
             val known = db.query(
-                "SELECT local_id, sync_id, synced_hash, seen_hash FROM sync_map WHERE entity_type = ? AND alias = 0 AND deleted = 0 AND local_id IS NOT NULL",
+                "SELECT local_id, sync_id, rev, synced_hash, seen_hash, synced_values FROM sync_map WHERE entity_type = ? AND alias = 0 AND deleted = 0 AND local_id IS NOT NULL",
                 arrayOf<Any?>(t.def.entityType),
-            ).use { c -> buildMap { while (c.moveToNext()) put(c.getLong(0), Known(c.getString(1), if (c.isNull(2)) null else c.getString(2), if (c.isNull(3)) null else c.getString(3))) } }
+            ).use { c ->
+                buildMap {
+                    while (c.moveToNext()) put(
+                        c.getLong(0),
+                        Known(c.getString(1), c.getLong(2), if (c.isNull(3)) null else c.getString(3), if (c.isNull(4)) null else c.getString(4), if (c.isNull(5)) null else c.getString(5)),
+                    )
+                }
+            }
+            val toFill = sortedSetOf<String>()
             for ((id, values) in t.readAll(db)) {
                 val m = known[id] ?: continue
-                val hash = SyncValues.sha(SyncValues.canonical(values))
-                if (hash == m.synced || hash == m.seen) continue
+                val json = SyncValues.canonical(values)
+                val hash = SyncValues.sha(json)
+                if (hash == m.synced) continue
+                // A column this row was never synchronised with (added by an update of the app), still empty here: not an
+                // edit. When it is the only difference the row is in step again, and the column is filled from the hub
+                // (fillNewColumns) instead of its emptiness being sent over the other side's value. Same as the desktop.
+                if (m.synced != null && m.values != null) {
+                    val ancestor = t.project(JSONObject(m.values))
+                    val added = values.keys.filter { it !in ancestor }
+                    val emptyAdded = added.filter { SyncValues.isEmpty(values[it]) }
+                    toFill += emptyAdded
+                    if (added.isNotEmpty() && emptyAdded.size == added.size && ancestor.all { (k, v) -> values[k] == v }) {
+                        upsertMap(t.def.entityType, m.syncId, id, m.rev, json, false)
+                        continue
+                    }
+                }
+                if (hash == m.seen) continue
                 db.execSQL("UPDATE sync_map SET edited_at = ?, seen_hash = ? WHERE entity_type = ? AND sync_id = ?", arrayOf<Any?>(now, hash, t.def.entityType, m.syncId))
             }
+            if (toFill.isNotEmpty()) addToFill(t.def.entityType, toFill)
         }
+    }
+
+    // ---- Columns added by an update of the app (TransitionStep.DoneAt, 2026-12-09), same as the desktop engine: a
+    // device that gets the column after another one has filled it does not take its own emptiness for an edit
+    // (stampEdits), then gets the values from the hub (the journal will not bring those rows again).
+    // `sync_state.fill:<type>` lists the columns waiting for that.
+
+    private fun fillListed(type: String): String? =
+        db.query("SELECT value FROM sync_state WHERE key = ?", arrayOf<Any?>(FILL_KEY + type)).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
+    private fun addToFill(type: String, columns: Collection<String>) {
+        val set = (fillListed(type) ?: "").split(',').filter { it.isNotEmpty() }.toSortedSet()
+        if (!set.addAll(columns)) return
+        db.execSQL(
+            "INSERT INTO sync_state(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            arrayOf<Any?>(FILL_KEY + type, set.joinToString(",")),
+        )
+    }
+
+    /** Fills the columns listed in `fill:<type>` from the hub's current state where they are empty here, then forgets them. */
+    private fun fillNewColumns(infos: List<TableInfo>, report: SyncReport) {
+        for (t in infos) {
+            val type = t.def.entityType
+            val columns = (fillListed(type) ?: continue).split(',').filter { it.isNotEmpty() }.toSet()
+            class Latest(val rev: Long, val device: String, val payload: JSONObject)
+            val latest = HashMap<String, Latest>()
+            var listed = true
+            var after: String? = null
+            while (true) {
+                val page = hub.snapshot(type, after, PULL_PAGE)
+                if (page == null) { listed = false; break }
+                val entities = page.getJSONArray("entities")
+                for (i in 0 until entities.length()) {
+                    val e = entities.getJSONObject(i)
+                    if (e.getString("entity_type") != type || e.optBoolean("deleted") || e.isNull("payload")) continue
+                    latest[e.getString("entity_id")] = Latest(e.getLong("rev"), e.optString("last_device", "?"), e.getJSONObject("payload"))
+                }
+                if (!page.optBoolean("has_more") || page.isNull("next_after_id")) break
+                after = page.getString("next_after_id")
+            }
+            if (!listed) {
+                // A transport without a listing: the journal, keeping each entity's latest version.
+                latest.clear()
+                val stop = cursor()
+                var since = 0L
+                while (since < stop) {
+                    val page = hub.pull(since, PULL_PAGE)
+                    val rows = page.getJSONArray("rows")
+                    for (i in 0 until rows.length()) {
+                        val row = rows.getJSONObject(i)
+                        if (row.getString("entity_type") != type) continue
+                        if (row.optBoolean("deleted") || row.isNull("payload")) latest.remove(row.getString("entity_id"))
+                        else latest[row.getString("entity_id")] = Latest(row.getLong("rev"), row.optString("device_id", "?"), row.getJSONObject("payload"))
+                    }
+                    val next = page.getLong("next_cursor")
+                    if (!page.getBoolean("has_more") || next <= since) break
+                    since = next
+                }
+            }
+            transaction {
+                for ((syncId, e) in latest) guarded(type, syncId, e.rev, e.payload.toString(), e.device) { fillRow(t, syncId, e.payload, columns, report) }
+                db.execSQL("DELETE FROM sync_state WHERE key = ?", arrayOf<Any?>(FILL_KEY + type))
+            }
+        }
+    }
+
+    private fun fillRow(t: TableInfo, syncId: String, payload: JSONObject, columns: Set<String>, report: SyncReport) {
+        val map = mapBySyncId(t.def.entityType, syncId) ?: return
+        val id = map.localId ?: return
+        if (map.deleted) return
+        val local = t.readRow(db, id) ?: return
+        val theirs = fromWire(t, t.project(payload)) ?: return // points at something not here yet
+        val take = TreeMap<String, Any?>()
+        for (c in columns) if (local.containsKey(c) && SyncValues.isEmpty(local[c]) && theirs.values.containsKey(c) && !SyncValues.isEmpty(theirs.values[c])) take[c] = theirs.values[c]
+        if (take.isEmpty()) return
+        val clean = SyncValues.sha(SyncValues.canonical(local)) == map.syncedHash
+        t.update(db, id, take)
+        // In step before: still in step (what the hub holds). Edited here: the edit goes with the hub's value.
+        if (clean) upsertMap(t.def.entityType, syncId, id, map.rev, t.jsonOfRow(db, id), false)
+        report.updated++
     }
 
     // ------------------------------------------------------------------ schema & state
@@ -779,10 +904,11 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
      * ordinary use and goes through; it used to stop every sync of the phone, its other changes included.
      */
     private fun checkDeleteBrake() {
-        if (scanDeleted > minDeletesForBrake && scanDeleted > scanLinked * maxDeleteShare) {
+        if (!allowMassDelete && scanDeleted > minDeletesForBrake && scanDeleted > scanLinked * maxDeleteShare) {
             throw SyncSafetyException(
                 "$scanDeleted lignes sur $scanLinked ont disparu de ce téléphone depuis la dernière synchro. " +
                     "Cela ressemble à une base remplacée plutôt qu'à des suppressions voulues : rien n'a été envoyé au serveur.",
+                scanDeleted,
             )
         }
     }
@@ -822,6 +948,12 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             val wire = toWireValues(t, p.values!!)
             when (checkRequired(t, p.values, wire)) {
                 Links.FINE -> if (!p.checkOnly) ready += p.also {
+                    // A column this row was never synchronised with and that is empty here says nothing: left out, so the
+                    // hub keeps the value another device gave it (HubStore.Push carries missing keys over).
+                    if (p.baseRev > 0) mapBySyncId(type, p.syncId)?.syncedValues?.let { synced ->
+                        val ancestor = t.project(JSONObject(synced))
+                        p.values.keys.filter { k -> k !in ancestor && SyncValues.isEmpty(p.values[k]) }.forEach { k -> wire.remove(k) }
+                    }
                     // With the time of this phone's edit, for a field another device changed too (see SyncValues.merge).
                     it.wire = SyncValues.toPayload(wire).apply { p.editedAt?.let { at -> put(SyncValues.EDITED_AT_KEY, at) } }
                 }
@@ -1168,6 +1300,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         const val MAP_COLUMNS = "sync_id, local_id, rev, synced_hash, synced_values, deleted, last_local_id, edited_at"
         const val PUSH_BATCH = 200
         const val CAUGHT_UP_KEY = "caught_up"
+        const val FILL_KEY = "fill:" // columns added by an update, waiting for their values from the hub (see fillNewColumns)
         const val JOURNAL_KEY = "journal_id" // the hub journal this phone last synchronised with (HubStore.Journal.cs)
     }
 }

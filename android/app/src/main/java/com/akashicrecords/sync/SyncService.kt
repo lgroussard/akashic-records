@@ -46,6 +46,8 @@ object SyncService {
         val line: String? = null, val lineAttention: Boolean = false,
         /** Sending waits for « Envoyer quand même »: days away, changes that met changes made elsewhere. */
         val pushHold: Pair<Int, Int>? = null,
+        /** The delete brake stopped the last run: this many deletions wait for « C'était voulu » (0 = none). */
+        val brakeDeletes: Int = 0,
     )
 
     private val mutex = Mutex()
@@ -110,6 +112,12 @@ object SyncService {
     /** « Envoyer quand même » (see [State.pushHold]): the next run sends what waited. */
     fun sendAnyway(context: Context) {
         sendAnyway = true
+        runNow(context)
+    }
+
+    /** « C'était voulu : envoyer ces suppressions » (see [State.brakeDeletes]): the next run sends them, once. */
+    fun sendDeletesAnyway(context: Context) {
+        allowDeletes = true
         runNow(context)
     }
 
@@ -182,6 +190,8 @@ object SyncService {
         prefs(context).edit().putString("deviceNames", org.json.JSONObject(names).toString()).apply()
 
     @Volatile private var sendAnyway = false
+    @Volatile private var allowDeletes = false
+    @Volatile private var brakeDeletes = 0
     @Volatile private var namesFetched = false
     @Volatile private var offline = false
     @Volatile private var pendingChanges = 0
@@ -266,7 +276,14 @@ object SyncService {
     private var lastFiles: FileSyncReport? = null
 
     /** Reads the saved pairing; called once at start so the settings show the right state. */
-    fun init(context: Context) = publish(context, busy = false)
+    fun init(context: Context) {
+        // This app's build, as the hub keeps it per device (the time the APK was installed: built and installed together).
+        if (appBuild == null) appBuild = runCatching {
+            val at = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", java.util.Locale.ROOT).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(at))
+        }.getOrNull()
+        publish(context, busy = false)
+    }
 
     private fun publish(context: Context, busy: Boolean) {
         val p = prefs(context)
@@ -290,7 +307,7 @@ object SyncService {
                 (lastFiles?.missingLine?.let { " $it" } ?: "")
         }
         val line = if (busy && paired && _state.value.line != null) _state.value.line?.let { it to _state.value.lineAttention } else line(context, paired)
-        _state.value = State(paired, url, busy, text, paired && !busy && lastError != null && !offline, line?.first, line?.second ?: false, if (paired) hold else null)
+        _state.value = State(paired, url, busy, text, paired && !busy && lastError != null && !offline, line?.first, line?.second ?: false, if (paired) hold else null, if (paired) brakeDeletes else 0)
     }
 
     /** One sync now. Returns null when not paired or when a run is already going. */
@@ -320,6 +337,7 @@ object SyncService {
             val since = lastSuccessAt(app)
             val held = pushHold(app)
             val anyway = sendAnyway
+            val deletesWanted = allowDeletes
             var newHold: Pair<Int, Int>? = null
             val own = p.getString("deviceId", "").orEmpty()
             report = withContext(Dispatchers.IO) {
@@ -327,7 +345,7 @@ object SyncService {
                 FileSync.ensureSchema(db)
                 val hub = HubClient(url, token)
                 // Sending waits while the user has not answered « Envoyer quand même » (pushHold): rows still arrive.
-                val engine = SyncEngine(db, hub, TABLES).also { it.isHeld = SyncHold::held; it.pullOnly = held != null && !anyway }
+                val engine = SyncEngine(db, hub, TABLES).also { it.isHeld = SyncHold::held; it.pullOnly = held != null && !anyway; it.allowMassDelete = deletesWanted }
                 // Back after a long time: changes of this phone that met changes made elsewhere are not sent before the
                 // user has looked (the merge is done here; only the sending waits).
                 if (!anyway && since != null && System.currentTimeMillis() - since > LONG_AWAY_MS) {
@@ -361,11 +379,15 @@ object SyncService {
                 (report.waiting.takeIf { it > 0 }?.let { if (it == 1) " ; 1 élément attend un autre élément (il suivra avec lui)" else " ; $it éléments attendent un autre élément (ils suivront avec lui)" } ?: "")
             lastError = null
             offline = false
+            brakeDeletes = 0
+            if (deletesWanted) allowDeletes = false
         } catch (e: HubException) {
-            offline = e.message == UNREACHABLE
-            lastError = if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(app)) OFFLINE else e.message
+            offline = e.offline
+            lastError = if (e.offline && !com.akashicrecords.music.MusicLibrary.online(app)) OFFLINE else e.message
         } catch (e: SyncSafetyException) {
             lastError = e.message
+            brakeDeletes = e.brakeDeletes
+            allowDeletes = false
             offline = false
         } catch (e: Exception) {
             // Never an exception's name or English text on screen: the details go to logcat.
@@ -508,8 +530,9 @@ object SyncService {
         val app = context.applicationContext
         val (url, token) = credentials(app) ?: return
         withContext(Dispatchers.IO) {
-            mutex.withLock { SyncEngine(AkashicDatabase.default(app).openHelper.writableDatabase, HubClient(url, token), TABLES).resetForHub() }
+            mutex.withLock { SyncEngine(AkashicDatabase.default(app).openHelper.writableDatabase, HubClient(url, token), TABLES).resetForHub(forgetDeletes = true) }
         }
+        brakeDeletes = 0
         lastError = null
         publish(app, busy = false)
         run(app)

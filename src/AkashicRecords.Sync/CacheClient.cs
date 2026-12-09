@@ -373,8 +373,8 @@ public sealed class CacheClient : IRowTransport, IDisposable
     private static async Task<HttpResponseMessage> Send(Func<Task<HttpResponseMessage>> call)
     {
         try { return await call(); }
-        catch (HttpRequestException ex) { throw new HubException("Hub injoignable : " + ex.Message); }
-        catch (TaskCanceledException) { throw new HubException("Hub injoignable : delai depasse."); }
+        catch (HttpRequestException ex) { throw new HubException("Hub injoignable : " + ex.Message, offline: true); }
+        catch (TaskCanceledException) { throw new HubException("Hub injoignable : delai depasse.", offline: true); }
     }
 
     private static Task Ensure(HttpResponseMessage resp, CancellationToken ct)

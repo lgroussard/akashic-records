@@ -94,7 +94,7 @@ public static class HubApp
                     if (lastTouch.TryGetValue(device, out var seen) ? seen != minute : true)
                     {
                         lastTouch[device] = minute;
-                        store.Touch(device);
+                        store.Touch(device, ctx.Request.Headers[HubStore.BuildHeader].FirstOrDefault()?.Trim() is { Length: > 0 } b ? b : null);
                     }
                 }
                 await next(ctx);
@@ -111,7 +111,6 @@ public static class HubApp
             version = Version,
             head_seq = store.HeadSeq(),
             journal_id = store.JournalId(), // HubStore.Journal.cs: renewed by every restore
-            retention_days = options.RetentionDays,
         }));
 
         app.MapPost("/auth/pair", (PairRequest? req) =>

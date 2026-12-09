@@ -153,6 +153,11 @@ internal class FakeHub {
             }
             val deleted = m.optBoolean("deleted")
             val payload = if (deleted || m.isNull("payload")) null else copy(m.getJSONObject("payload"))
+            // As HubStore.CarryOver: a key the sender lacks (a column its version does not have) keeps the stored value.
+            val stored = e?.payload
+            if (payload != null && stored != null && !e.deleted) {
+                for (k in stored.keys()) if (!k.startsWith("_") && !payload.has(k)) payload.put(k, stored.get(k))
+            }
             val entity = e ?: Entity(type, id, 0, null, false, device).also { entities["$type\u0000$id"] = it }
             entity.rev = current + 1
             entity.payload = payload

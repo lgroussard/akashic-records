@@ -4,7 +4,7 @@ namespace AkashicRecords.Hub;
 public sealed partial class HubStore
 {
     public sealed record FileKind(string Kind, long Files, long Bytes);
-    public sealed record DeviceActivity(string DeviceId, string Name, string CreatedAt, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked);
+    public sealed record DeviceActivity(string DeviceId, string Name, string CreatedAt, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, string? Build = null);
 
     /// <summary>The catalogued files (MediaFile rows), grouped by what they are, from their path.</summary>
     public List<FileKind> FilesByKind()
@@ -37,7 +37,7 @@ public sealed partial class HubStore
         using var c = Open();
         using var cmd = c.CreateCommand();
         cmd.CommandText = """
-            SELECT d.device_id, d.name, d.created_at, d.last_seen_at, l.last_at, COALESCE(l.n, 0), d.revoked
+            SELECT d.device_id, d.name, d.created_at, d.last_seen_at, l.last_at, COALESCE(l.n, 0), d.revoked, d.app_build
             FROM devices d
             LEFT JOIN (SELECT device_id, MAX(committed_at) AS last_at, COUNT(*) AS n FROM sync_log GROUP BY device_id) l
                    ON l.device_id = d.device_id
@@ -47,7 +47,7 @@ public sealed partial class HubStore
         var list = new List<DeviceActivity>();
         while (r.Read())
             list.Add(new DeviceActivity(r.GetString(0), r.GetString(1), r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3),
-                r.IsDBNull(4) ? null : r.GetString(4), r.GetInt64(5), r.GetInt64(6) != 0));
+                r.IsDBNull(4) ? null : r.GetString(4), r.GetInt64(5), r.GetInt64(6) != 0, r.IsDBNull(7) ? null : r.GetString(7)));
         return list;
     }
 

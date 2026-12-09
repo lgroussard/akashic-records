@@ -1910,5 +1910,42 @@ await Scenario("26. Reglages des appareils : gardes par appareil, repris par une
     Check(hub.Store.HeadSeq() == 0, "rien dans le catalogue synchronise : chaque appareil garde ses reglages");
 });
 
+// An older app's edit lacks the columns it does not know: the hub keeps their stored values (a newly added column must
+// never wipe the other device's value), except a date whose flag that edit changed (IsDone without DoneAt).
+{
+    Console.WriteLine("\n[Cles absentes d'une modification : gardees par le hub]");
+    static JsonElement J(string s) => JsonDocument.Parse(s).RootElement.Clone();
+    static EntityState Stored(string s) => new(3, J(s), false, "pc", "2026-12-09T10:00:00Z");
+    var kept = J(HubStore.CarryOver(J("""{"Text":"Appeler","IsDone":1}"""), Stored("""{"Text":"Appel","IsDone":1,"DoneAt":"2026-12-01","Servings":4,"_editedAt":"x"}"""))!);
+    Check(kept.GetProperty("DoneAt").GetString() == "2026-12-01" && kept.GetProperty("Servings").GetInt32() == 4 && !kept.TryGetProperty("_editedAt", out _),
+        "les colonnes inconnues de l'expediteur sont gardees (pas les cles _)");
+    var unticked = J(HubStore.CarryOver(J("""{"Text":"Appel","IsDone":0}"""), Stored("""{"Text":"Appel","IsDone":1,"DoneAt":"2026-12-01"}"""))!);
+    Check(unticked.GetProperty("DoneAt").ValueKind == JsonValueKind.Null, "une etape decochee par un appareil ancien perd sa date « fait le »");
+    var explicitNull = J(HubStore.CarryOver(J("""{"Text":"Appel","IsDone":1,"DoneAt":null}"""), Stored("""{"Text":"Appel","IsDone":1,"DoneAt":"2026-12-01"}"""))!);
+    Check(explicitNull.GetProperty("DoneAt").ValueKind == JsonValueKind.Null, "un null envoye explicitement reste null");
+}
+
+// The build of each device's app (header X-Akashic-Build), kept per device for the server screens.
+{
+    Console.WriteLine("\n[Version de l'app par appareil]");
+    var dir = Path.Combine(Path.GetTempPath(), "akashic-hub-build-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var store = new HubStore(Path.Combine(dir, "hub.db"));
+        store.Pair(store.CreatePairCode(10), "tel", "Téléphone");
+        store.Touch("tel", "2026-12-01T10:00Z");
+        store.Touch("tel"); // a call without the header keeps what was known
+        Check(store.DeviceActivities().Single(d => d.DeviceId == "tel").Build == "2026-12-01T10:00Z", "la version envoyee est gardee");
+        string?[] all = ["2026-12-01T10:00Z", "2026-12-09T10:00Z", null];
+        Check(ServerStatus.OlderBuild("2026-12-01T10:00Z", all) && !ServerStatus.OlderBuild("2026-12-09T09:00Z", all) && !ServerStatus.OlderBuild(null, all),
+            "« version plus ancienne » : plus d'un jour derriere la plus recente");
+    }
+    finally
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try { Directory.Delete(dir, true); } catch (IOException) { }
+    }
+}
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

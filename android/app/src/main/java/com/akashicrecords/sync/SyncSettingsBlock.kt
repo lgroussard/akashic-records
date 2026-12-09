@@ -111,7 +111,7 @@ fun SyncSettingsBlock() {
                 code = "" // used up
                 null
             } catch (e: HubException) {
-                "Liaison impossible : " + if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(context)) OFFLINE else e.message
+                "Liaison impossible : " + if (e.offline && !com.akashicrecords.music.MusicLibrary.online(context)) OFFLINE else e.message
             } catch (e: Exception) {
                 android.util.Log.e("Sync", "pairing failed", e)
                 "Liaison impossible : erreur inattendue. Vérifie l'adresse et réessaie."
@@ -131,7 +131,7 @@ fun SyncSettingsBlock() {
                 url = SyncService.normalizeUrl(url)
                 null
             } catch (e: HubException) {
-                "Adresse pas changée : " + if (e.message == UNREACHABLE && !com.akashicrecords.music.MusicLibrary.online(context)) OFFLINE else e.message
+                "Adresse pas changée : " + if (e.offline && !com.akashicrecords.music.MusicLibrary.online(context)) OFFLINE else e.message
             } catch (e: Exception) {
                 android.util.Log.e("Sync", "address change failed", e)
                 "Adresse pas changée : erreur inattendue. Vérifie l'adresse et réessaie."
@@ -285,6 +285,16 @@ fun SyncReadingList(state: SyncService.State) {
     val scope = rememberCoroutineScope()
     val notices by SyncService.notices.collectAsState()
     val failures by SyncService.failures.collectAsState()
+    if (state.brakeDeletes > 0) {
+        // The delete brake: many rows gone at once looks like a replaced database. The way out when they were deleted on purpose.
+        Text(
+            "${state.brakeDeletes} éléments ont disparu d'un coup de ce téléphone : rien n'a été envoyé, au cas où ce serait une erreur. " +
+                "Si tu les as supprimés exprès, envoie ces suppressions ; sinon « Réinitialiser la synchro » les fait revenir du serveur.",
+            fontSize = 12.sp, color = SyncWarm,
+        )
+        TextButton(onClick = { SyncService.sendDeletesAnyway(context) }) { Text("C'était voulu : envoyer ces suppressions") }
+        Spacer(Modifier.height(6.dp))
+    }
     state.pushHold?.let { (days, changes) ->
         Text(
             "Ce téléphone n'a pas synchronisé depuis $days jours ; ${if (changes == 1) "1 de ses changements touche" else "$changes de ses changements touchent"} des éléments modifiés depuis " +

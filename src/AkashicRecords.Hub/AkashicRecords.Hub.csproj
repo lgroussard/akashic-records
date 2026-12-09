@@ -32,6 +32,8 @@
     <!-- The one file shared with the apps, linked rather than referenced (the hub stays on its own): how a downloaded
          track's title and artist are tidied, the same everywhere. -->
     <Compile Include="..\AkashicRecords.Domain\MusicTitles.cs" Link="Shared\MusicTitles.cs" />
+    <!-- The columns holding a file path, the same list as the apps' (what the clean-up must keep). -->
+    <Compile Include="..\AkashicRecords.Sync\FileColumns.cs" Link="Shared\FileColumns.cs" />
   </ItemGroup>
 
   <ItemGroup>
