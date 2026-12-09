@@ -17,6 +17,8 @@ import java.util.Locale
  *    today; a date 12/12, 12.12, 12/12/2027, « 12 décembre », « 1er mai 2027 » (« le » before it is dropped). A date
  *    without a year that has passed this year is next year's.
  * Anything else stays in the title, as typed (first letter in capitals).
+ *
+ * The PC has the same rule (Domain/QuickAdd.cs); both pass tests/calendar-quick-add.tsv.
  */
 object QuickAdd {
     data class Parsed(val title: String, val date: LocalDate?, val hour: Int?, val minute: Int?) {

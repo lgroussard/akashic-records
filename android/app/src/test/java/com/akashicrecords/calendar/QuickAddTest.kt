@@ -3,7 +3,9 @@ package com.akashicrecords.calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.time.LocalDate
 
 // The calendar's add field: the day and time typed in French, the rest as the title.
@@ -92,5 +94,23 @@ class QuickAddTest {
         assertEquals("Appeler maman", p.title)
         assertNull(parse("25h réunion").hour) // not a time
         assertNull(parse("32/12 fête").date)  // not a date
+    }
+
+    /** The cases the PC passes too (tests/calendar-quick-add.tsv at the repository root). */
+    @Test
+    fun sameAnswersAsThePc() {
+        val file = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "tests/calendar-quick-add.tsv") }.first { it.exists() }
+        val cases = file.readLines(Charsets.UTF_8).filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t') }
+        assertTrue(cases.size >= 20)
+        for (p in cases) {
+            val parsed = QuickAdd.parse(p[1], LocalDate.parse(p[0]))
+            val got = listOf(
+                parsed.title, parsed.date?.toString() ?: "",
+                parsed.hour?.let { "%02d:%02d".format(it, parsed.minute ?: 0) } ?: "", QuickAdd.describe(parsed),
+            ).joinToString(" | ")
+            val expected = (2..5).joinToString(" | ") { p.getOrElse(it) { "" } }
+            assertEquals("« ${p[1]} »", expected, got)
+        }
     }
 }
