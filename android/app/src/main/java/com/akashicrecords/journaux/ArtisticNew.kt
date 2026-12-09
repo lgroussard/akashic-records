@@ -43,7 +43,7 @@ import java.util.Locale
 private val FIL_DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.FRENCH)
 
 @Composable
-internal fun ArtisticJournalNew(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit) {
+internal fun ArtisticJournalNew(db: AkashicDatabase, onOpenItem: (String, Int, Int?) -> Unit, openProject: Int? = null) {
     var projects by remember { mutableStateOf<List<ArtisticProject>>(emptyList()) }
     var counts by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     var filCounts by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
@@ -55,6 +55,7 @@ internal fun ArtisticJournalNew(db: AkashicDatabase, onOpenItem: (String, Int, I
     LaunchedEffect(db, refresh) {
         withContext(Dispatchers.IO) {
             projects = db.artisticProjectDao().getAll().sortedByFrench { it.Title }
+            if (refresh == 0 && openProject != null) open = projects.firstOrNull { it.Id == openProject } // a search hit: that project
             counts = projects.associate { it.Id to db.canvasElementDao().forProject(it.Id).size }
             filCounts = projects.associate { it.Id to db.referenceDao().forProject(it.Id).map { r -> r.ObservationId }.distinct().size }
         }

@@ -24,7 +24,8 @@ import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.Modules
 
 // A game of the Jeux section. [key] = its tab key ("Jeux.<key>" in the modules, the tab of its home-screen icon).
-data class Game(val key: String, val label: String, val description: String, val glyphRes: Int, val color: Long, val homeIconId: String)
+// [pinRes]: its home-screen icon (HomeIcons builds the icon from this entry: label, colour, glyph).
+data class Game(val key: String, val label: String, val description: String, val glyphRes: Int, val color: Long, val homeIconId: String, val pinRes: Int = 0)
 
 // Profile slot only (never listed, switched or pinned elsewhere): the Ladder (ladder/LadderScreen.kt).
 private val SLOT_GAMES = listOf(
@@ -32,9 +33,14 @@ private val SLOT_GAMES = listOf(
 )
 
 val GAMES = listOf(
+<<<<<<< HEAD
     Game("Crosswords", "Mots croisés", "Grilles de 7 à 9 cases, ou importées (.ipuz)", com.akashicrecords.R.drawable.g_white_crossword, 0xFF3CB6C9, "pin_crossword"),
     // Phone only, never in a profile slot (Modules.SLOT_OFF): rereading your own poems (games/vers).
     Game("Vers", "Vers manquant", "Retrouve le vers caché de tes poèmes", com.akashicrecords.R.drawable.g_white_poetry, 0xFF6F7FC8, ""),
+=======
+    Game("Crosswords", "Mots croisés", "Grilles de 7 à 9 cases, ou importées (.ipuz)", com.akashicrecords.R.drawable.g_white_crossword, 0xFF3CB6C9, "pin_crossword",
+        com.akashicrecords.R.drawable.pin_crossword),
+>>>>>>> feat/shell-review
 )
 
 // Plus → Jeux: every game in one place, each with a button to put its own icon on the home screen.
@@ -50,16 +56,28 @@ fun GamesSection(db: AkashicDatabase, disabled: Set<String>, openGame: String? =
     }
 }
 
+// The menu's colours: Nouveau = the games' own paper (CrosswordStyles, light or dark after « Thème »; the bottom bar
+// follows, MainActivity.sectionBarStyles); Classique = the app's navy.
+private class GameColors(val page: Color, val card: Color, val ink: Color, val muted: Color, val accent: Color)
+
+@Composable
+private fun gameColors(): GameColors {
+    if (!com.akashicrecords.style.isNewLook()) return GameColors(Color.Transparent, Palette.Surface1, Palette.Text, Palette.TextMuted, Palette.Accent)
+    val s = com.akashicrecords.style.rememberSectionStyle(com.akashicrecords.style.CrosswordStyles)
+    return GameColors(s.page, s.card, s.ink, s.inkMuted, s.accentInk)
+}
+
 @Composable
 private fun GameList(disabled: Set<String>, onOpen: (String) -> Unit) {
     val context = LocalContext.current
+    val c = gameColors()
     val games = GAMES.filter { Modules.isEnabled(disabled, "Jeux", it.key) } +
         (if (com.akashicrecords.slot.ProfileSlot.active) SLOT_GAMES else emptyList())
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        if (games.isEmpty()) Text("Tous les jeux sont désactivés dans les réglages.", color = Palette.TextMuted)
+    Column(Modifier.fillMaxSize().background(c.page).padding(16.dp)) {
+        if (games.isEmpty()) Text("Tous les jeux sont désactivés dans les réglages.", color = c.muted)
         games.forEach { game ->
             Row(
-                Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp)).background(Palette.Surface1)
+                Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp)).background(c.card)
                     .clickable { onOpen(game.key) }.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -70,14 +88,14 @@ private fun GameList(disabled: Set<String>, onOpen: (String) -> Unit) {
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(game.label, fontSize = 17.sp)
-                    Text(game.description, fontSize = 12.sp, color = Palette.TextMuted)
+                    Text(game.label, fontSize = 17.sp, color = c.ink)
+                    Text(game.description, fontSize = 12.sp, color = c.muted)
                 }
                 // Its own icon on the home screen (the launcher asks to confirm).
                 HomeIcons.all.firstOrNull { it.id == game.homeIconId }?.let { icon ->
                     TextButton(onClick = {
                         if (!HomeIcons.pin(context, icon)) Toast.makeText(context, "Ce lanceur ne permet pas d'ajouter d'icône.", Toast.LENGTH_LONG).show()
-                    }) { Text("+ Icône", fontSize = 12.sp) }
+                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("+ Icône", fontSize = 12.sp, color = c.accent) }
                 }
             }
         }

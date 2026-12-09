@@ -252,6 +252,7 @@ data class Launch(val section: String, val tab: String?, val date: LocalDate?, v
         const val TICKETS = "Billets" // section value opening the tickets on today's (shortcut)
         const val SERVER = "Serveur" // section value opening the Serveur screen (backup warning notification)
         const val UPSCALE = "Agrandir" // section value opening « Agrandir » (home icon): pick phone photos, follow the jobs
+        const val SEARCH = "Rechercher" // section value opening « Rechercher » (home icon, launcher shortcut)
 
         fun from(intent: Intent?): Launch? {
             val section = intent?.getStringExtra(Reminders.EXTRA_SECTION) ?: return null
@@ -312,7 +313,11 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     var gameTab by remember { mutableStateOf<String?>(null) } // a game opened from its home-screen icon or widget
     var gameItem by remember { mutableStateOf<Int?>(null) } // …and the grid to open in it (widget)
     var journalItem by remember { mutableStateOf<Int?>(null) }
+    var journalDate by remember { mutableStateOf<LocalDate?>(null) } // a journal day to open (search hit)
+    var collectionsWork by remember { mutableStateOf<Int?>(null) } // a work whose fiche opens (search hit, link)
+    var collectionsObservation by remember { mutableStateOf<Int?>(null) } // …on this observation
     val player = rememberPlayerConnection()
+    val openScope = androidx.compose.runtime.rememberCoroutineScope() // openItem: reads an item before opening it
     var showSettings by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var showUpscale by remember { mutableStateOf(false) }
@@ -335,12 +340,19 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         config.saveSection(s)
         // A deep-linked poem/recipe/day/tab applies once, not to the next visits of the section.
         journalItem = null
+        journalDate = null
+        collectionsWork = null
+        collectionsObservation = null
         calendarDate = null
         musicTab = null
         gameTab = null
         gameItem = null
     }
 
+    // Shortcuts, pinned icons and widgets follow the module switches (ModuleLinks); a profile slot keeps them as they are.
+    LaunchedEffect(disabled) {
+        if (!ProfileSlot.active) withContext(Dispatchers.IO) { ModuleLinks.apply(context.applicationContext, disabled) }
+    }
     // The open section was just switched off in the settings: move to the first one still on.
     LaunchedEffect(disabled) {
         if (section !in enabledSections) enabledSections.firstOrNull()?.let { go(it) }
@@ -356,6 +368,11 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         // The « Agrandir » home icon: pick photos of the phone to upscale, over whatever screen was open.
         if (l.section == Launch.UPSCALE) {
             showUpscale = true
+            return
+        }
+        // « Rechercher » (home icon, launcher shortcut): the search, over whatever screen was open.
+        if (l.section == Launch.SEARCH) {
+            showSearch = true
             return
         }
         // The backup warning: the Serveur screen, over whatever screen was open.
@@ -377,6 +394,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                 "Journaux" -> {
                     l.tab?.let { config.saveJournauxTab(it) }
                     journalItem = l.item
+                    journalDate = l.date // a day of the journal (search hit, link)
                 }
                 "Art" -> {
                     l.tab?.let { config.saveArtTab(it) }
@@ -397,35 +415,60 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     }
     // A link of a calendar event or birthday (made on the PC) → the item in its module. Poems and recipes open
     // on the item itself; the other kinds open their module on the right tab.
-    // The same coordinates serve the Fil of an artistic project (kind + id of the item an observation is about).
-    fun openItem(kind: String, id: Int, category: Int?, date: String? = null) {
+    // The same coordinates serve the Fil of an artistic project (kind + id of the item an observation is about),
+    // and « Rechercher » (search/PhoneSearch.kt): [observation] = the observation the hit was found in.
+    // Returns false for a kind the phone cannot open (the caller then opens the item's section).
+    fun openItem(kind: String, id: Int, category: Int?, date: String? = null, observation: Int? = null): Boolean {
+        val day = date?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
         val target = when (kind) {
             "Poem" -> Launch("Art", "Poetry", null, id)
             "Recipe" -> Launch("Journaux", "Recipes", null, id)
-            "JournalEntry" -> Launch("Journaux", "Personal", null, null)
-            "ArtisticProject" -> Launch("Art", "Artistic", null, null)
+            // The entry's day (a link without one: read from the entry first).
+            "JournalEntry" -> {
+                if (day == null) {
+                    openScope.launch {
+                        val d = withContext(Dispatchers.IO) { runCatching { db.journalEntryDao().getById(id)?.EntryDate }.getOrNull() }
+                        handle(Launch("Journaux", "Personal", d?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }, null))
+                    }
+                    return true
+                }
+                Launch("Journaux", "Personal", day, null)
+            }
+            "ArtisticProject" -> Launch("Art", "Artistic", null, id)
             "RefImage" -> Launch("Art", "References", null, null)
             "Artwork", "Observation" -> {
                 category?.let { config.saveCollectionsCategory(it.toString()) }
                 Launch("Collections", null, null, null)
             }
-            "Photo" -> Launch("Archives", null, null, null)
+            "Photo" -> { config.saveArchivesTab("Photos"); Launch("Archives", null, null, null) }
             "PersonalProject" -> { config.saveOrganisationTab("Projets"); Launch("Organisation", null, null, null) }
             "Transition" -> { config.saveOrganisationTab("Transitions"); Launch("Organisation", null, null, null) }
-            "MusicTrack" -> Launch("Musique", null, null, null)
-            // From « Rechercher » (search/PhoneSearch.kt).
-            "QuickNote" -> Launch("Journaux", "Notes", null, null)
-            "CalendarEvent" -> Launch("Calendrier", null, date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }, null)
+            // A song plays at once, inserted after the current one (the queue is kept); an album opens Musique.
+            "MusicTrack" -> {
+                openScope.launch {
+                    val lib = com.akashicrecords.music.MusicLibrary.get(context)
+                    val t = withContext(Dispatchers.IO) { runCatching { db.musicTrackDao().getById(id) }.getOrNull() }
+                    val uri = t?.let { lib.uriFor(it) }
+                    if (t != null && uri != null) player.playNow(t, uri) else com.akashicrecords.music.notOnPhone(context)
+                }
+                Launch("Musique", null, null, null)
+            }
+            "MusicAlbum" -> Launch("Musique", null, null, null)
+            "QuickNote" -> Launch("Journaux", "Notes", null, id)
+            "CalendarEvent" -> Launch("Calendrier", null, day, null)
             "Birthday" -> Launch("Calendrier", null, null, null)
             "WatchlistItem" -> {
                 config.saveCollectionsCategory(com.akashicrecords.collections.WATCHLIST_TAB.toString())
                 Launch("Collections", null, null, null)
             }
             else -> null
-        }
-        target?.let { handle(it) }
+        } ?: return false
+        handle(target)
+        // After handle (its go() clears them): the work's fiche, on the observation the hit was found in.
+        if (kind == "Artwork" || kind == "Observation") { collectionsWork = id; collectionsObservation = observation }
+        return true
     }
-    fun openCalendarLink(link: CalendarEventLink) = openItem(link.Kind, link.PrimaryId, link.Category)
+    fun openCalendarLink(link: CalendarEventLink) { openItem(link.Kind, link.PrimaryId, link.Category) }
 
     // « Personnalisation » (style/LookTweaks.kt): the stored values follow the table, and are read again after a sync
     // (its writes bypass Room's change tracking). Réglages → a section → that section opens under the editor panel.
@@ -530,11 +573,11 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                 Column(Modifier.fillMaxSize().padding(top = 4.dp)) {
                     when (section) {
                         "Organisation" -> OrganisationSection(db, config)
-                        "Journaux" -> JournauxSection(db, config, openItem = journalItem, onOpenItem = { kind, id, category -> openItem(kind, id, category) })
+                        "Journaux" -> JournauxSection(db, config, openItem = journalItem, openDate = journalDate, onOpenItem = { kind, id, category -> openItem(kind, id, category) })
                         "Art" -> com.akashicrecords.journaux.ArtSection(db, config, openItem = journalItem, onOpenItem = { kind, id, category -> openItem(kind, id, category) })
                         "Musique" -> MusicSection(db, config, player, initialTab = musicTab, onOpenPlayer = { similar -> fullPlayer = similar })
                         "Calendrier" -> CalendarSection(db, openDate = calendarDate, onOpenLink = { openCalendarLink(it) }, onOpenTickets = { ticketsHub = false })
-                        "Collections" -> CollectionsSection(db, config)
+                        "Collections" -> CollectionsSection(db, config, collectionsWork, collectionsObservation) { collectionsWork = null; collectionsObservation = null }
                         "Lecture" -> com.akashicrecords.reading.LectureSection(db, config)
                         "Archives" -> ArchivesSection(db, config)
                         "Jeux" -> com.akashicrecords.games.GamesSection(db, disabled, openGame = gameTab, openItem = gameItem)
@@ -556,21 +599,25 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
 
     if (showMore) {
         // Opens fully at once: the last rows (Appareils, Réglages) never sit below the screen.
-        ModalBottomSheet(onDismissRequest = { showMore = false }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Surface1) {
+        // Nouveau: in the paper of the section on screen, as the bar under it (light or dark); Classique: navy.
+        val sheet = barSet
+        ModalBottomSheet(onDismissRequest = { showMore = false }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = sheet?.page ?: Palette.Surface1) {
+          androidx.compose.runtime.CompositionLocalProvider(LocalMoreColors provides (sheet?.let { MoreColors(it.ink, it.inkMuted, it.divider) } ?: MoreColors())) {
             // Scrolls: with many sections in « Plus » the list is taller than the screen, and every row must stay reachable.
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 MoreRow("Rechercher", "Dans tout ce qui est sur le téléphone") { showMore = false; showSearch = true }
-                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 6.dp))
+                HorizontalDivider(color = LocalMoreColors.current.divider, modifier = Modifier.padding(vertical = 6.dp))
                 moreItems.forEach { s -> MoreRow(SECTION_LABELS[s] ?: s, MORE_SUBTITLES[s] ?: "") { showMore = false; go(s) } }
-                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 6.dp))
+                HorizontalDivider(color = LocalMoreColors.current.divider, modifier = Modifier.padding(vertical = 6.dp))
                 // In a profile slot the AI jobs (upscales, edits) are followed here; outside, « Agrandir » is a home icon (Réglages).
                 if (com.akashicrecords.slot.ProfileSlot.active)
                     MoreRow("Agrandir et IA", "Agrandissements et modifications par IA : suivi, choix des versions") { showMore = false; showUpscale = true }
                 // « Appareils »: the server (when paired) and this phone, with the phone's own trash (not in a profile slot).
                 if (com.akashicrecords.sync.SyncService.credentials(context) != null || !com.akashicrecords.slot.ProfileSlot.active)
-                    MoreRow("Appareils", "Serveur, ce téléphone et sa corbeille") { showMore = false; showServer = true }
+                    MoreRow("Appareils", "Serveur, stockage du téléphone, corbeille du téléphone") { showMore = false; showServer = true }
                 MoreRow("Réglages", "Modules, icônes, widgets, synchro") { showMore = false; showSettings = true }
             }
+          }
         }
     }
 
@@ -578,9 +625,10 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     if (showServer) com.akashicrecords.sync.ServerScreen(onClose = { showServer = false }, onPhoneTrash = if (com.akashicrecords.slot.ProfileSlot.active) null else ({ showTrash = true }))
     if (showSync) com.akashicrecords.sync.SyncScreen(onClose = { showSync = false })
     if (showTrash && !com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.archives.PhoneTrashScreen(onClose = { showTrash = false })
-    if (showSearch) com.akashicrecords.search.SearchScreen(db, onClose = { showSearch = false }) { hit ->
+    if (showSearch) com.akashicrecords.search.SearchScreen(db, disabled, onClose = { showSearch = false }) { hit ->
         showSearch = false
-        openItem(hit.kind, hit.id, hit.category, hit.date)
+        // Always somewhere: a kind the phone cannot open on the item opens its section.
+        if (!openItem(hit.kind, hit.id, hit.category, hit.date, hit.observation)) handle(Launch(hit.section, null, null, null))
     }
     if (showBin) {
         var changed by remember { mutableStateOf(false) }
@@ -663,15 +711,21 @@ private fun sectionBarStyles(section: String): com.akashicrecords.style.SectionS
     "Lecture" -> com.akashicrecords.style.LectureStyles
     "Archives" -> com.akashicrecords.style.PhotosStyles
     "Organisation" -> com.akashicrecords.style.OrganisationStyles
-    // Jeux: its menu keeps the frame's navy; the crossword itself tints the bar (TintBottomBar).
+    // Jeux: the games' own paper (the menu, games/GamesSection.kt, and the crossword).
+    "Jeux" -> com.akashicrecords.style.CrosswordStyles
     else -> null
 }
 
+// The « Plus » sheet's inks (Nouveau: the section's; Classique: the app's navy ones).
+private class MoreColors(val ink: androidx.compose.ui.graphics.Color = Palette.Text, val muted: androidx.compose.ui.graphics.Color = Palette.TextMuted, val divider: androidx.compose.ui.graphics.Color = Palette.BorderStrong)
+private val LocalMoreColors = androidx.compose.runtime.staticCompositionLocalOf { MoreColors() }
+
 @Composable
 private fun MoreRow(title: String, subtitle: String, onClick: () -> Unit) {
+    val c = LocalMoreColors.current
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 12.dp)) {
-        Text(title, fontSize = 16.sp)
-        Text(subtitle, fontSize = 12.sp, color = Palette.TextMuted)
+        Text(title, fontSize = 16.sp, color = c.ink)
+        Text(subtitle, fontSize = 12.sp, color = c.muted)
     }
 }
 
@@ -758,7 +812,9 @@ private val COLLECTION_CATEGORIES = listOf(
 )
 
 @Composable
-private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
+private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore, openWork: Int? = null, openObservation: Int? = null, onOpened: () -> Unit = {}) {
+    // A work to open (search hit, link): once; cleared so a later redraw (sync) does not open it again.
+    LaunchedEffect(Unit) { if (openWork != null) onOpened() }
     val restored = remember { config.load().collectionsActiveCategory }
     val disabled = remember { config.disabledModules() }
     // The categories by ordinal, then « À voir » (the watchlist, -1) as on the PC's last tab.
@@ -776,6 +832,7 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
             db,
             shown,
             cat,
+            openWork = openWork, // [openObservation]: for the fiche to land on it (collections agent's entry point)
         ) { cat = it; config.saveCollectionsCategory(it.toString()) }
         return
     }
@@ -797,7 +854,7 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
     }
     // Covers grouped by tier, a fiche per work, + to add one (collections/CollectionsScreen.kt); « À voir »: its list.
     if (cat == watch) com.akashicrecords.collections.WatchlistScreen(db)
-    else com.akashicrecords.collections.CollectionGrid(db, cat, COLLECTION_CATEGORIES.firstOrNull { it.second == cat }?.first ?: "Collections")
+    else com.akashicrecords.collections.CollectionGrid(db, cat, COLLECTION_CATEGORIES.firstOrNull { it.second == cat }?.first ?: "Collections", openWork = openWork)
 }
 
 // ---- Archives ----

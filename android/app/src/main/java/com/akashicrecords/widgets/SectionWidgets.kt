@@ -62,14 +62,13 @@ private fun HeaderRow(title: String, shuffleKey: String?, classic: Boolean = fal
     }
 }
 
-/** ↻: the next item of the day on this widget. */
+/** ↻: the next item of the day on this widget (48 dp to touch, the glyph centred in it). */
 @Composable
 private fun ShuffleButton(key: String, color: androidx.glance.unit.ColorProvider) {
-    Text(
-        "↻",
-        style = TextStyle(color = color, fontSize = 18.sp),
-        modifier = GlanceModifier.padding(horizontal = 8.dp).clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to key))),
-    )
+    Box(
+        GlanceModifier.size(48.dp).clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to key))),
+        contentAlignment = Alignment.Center,
+    ) { Text("↻", style = TextStyle(color = color, fontSize = 18.sp)) }
 }
 
 private fun openItem(context: Context, section: String, tab: String?, itemId: Int?) =

@@ -2,6 +2,7 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_notes_desc"
     android:initialLayout="@layout/glance_default_loading_layout"
+    android:previewLayout="@layout/widget_preview_notes"
     android:minWidth="180dp"
     android:minHeight="180dp"
     android:targetCellWidth="3"

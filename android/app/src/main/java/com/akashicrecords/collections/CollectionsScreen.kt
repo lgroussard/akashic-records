@@ -58,12 +58,16 @@ private val TIERS = listOf("S", "A", "B", "C", "D")
 // (cover, title, tier, scores, observations); + adds a work. (Same tables as the PC: a PC import replaces them,
 // until the server syncs both ways.)
 @Composable
-fun CollectionGrid(db: AkashicDatabase, category: Int, categoryLabel: String = "Collections") {
+fun CollectionGrid(db: AkashicDatabase, category: Int, categoryLabel: String = "Collections", openWork: Int? = null) {
     val scope = rememberCoroutineScope()
+<<<<<<< HEAD
     var open by remember { mutableStateOf<Int?>(null) }
     // A fiche asked from outside (CollectionsLink: « Rechercher » → a work or one of its observations).
     var focusObservation by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) { CollectionsLink.take()?.let { open = it.artworkId; focusObservation = it.observationId } }
+=======
+    var open by remember { mutableStateOf(openWork) } // [openWork]: a work opened from a search hit or a link
+>>>>>>> feat/shell-review
     var works by remember { mutableStateOf<List<Artwork>>(emptyList()) }
     var version by remember { mutableStateOf(0) }
     var fresh by remember { mutableStateOf<Int?>(null) }

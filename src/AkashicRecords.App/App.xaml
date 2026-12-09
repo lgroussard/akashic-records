@@ -27,7 +27,8 @@
         <!-- Text -->
         <SolidColorBrush x:Key="TextBrush" Color="#FFECECF4"/>
         <SolidColorBrush x:Key="TextMutedBrush" Color="#FFA0A0BD"/>
-        <SolidColorBrush x:Key="TextFaintBrush" Color="#FF6F6F8C"/>
+        <!-- #8A8AA8 (was #6F6F8C, 3.7:1): 5.7:1 on AppBg, 5.3:1 on Surface1, 5.0:1 on Surface2, 4.5:1 on Surface3 (as the phone). -->
+        <SolidColorBrush x:Key="TextFaintBrush" Color="#FF8A8AA8"/>
 
         <!-- Accents -->
         <SolidColorBrush x:Key="AccentBrush" Color="#FF5B8CFF"/>

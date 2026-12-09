@@ -27,4 +27,6 @@
     <string name="sc_reading_long">Reprendre la lecture</string>
     <string name="sc_tickets_short">Billets</string>
     <string name="sc_tickets_long">Billets du jour</string>
+    <string name="sc_search_short">Rechercher</string>
+    <string name="sc_search_long">Chercher dans tout Akashic</string>
 </resources>

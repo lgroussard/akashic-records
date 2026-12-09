@@ -98,7 +98,7 @@ class NotesWidget : AkashicWidget<List<QuickNote>>() {
     @Composable
     private fun PillButton(label: String, action: androidx.glance.action.Action) {
         Box(
-            GlanceModifier.height(40.dp).cornerRadius(20.dp).background(dn(0x8C1E190A, 0x8C000000)).clickable(action).padding(horizontal = 14.dp),
+            GlanceModifier.height(48.dp).cornerRadius(24.dp).background(dn(0x8C1E190A, 0x8C000000)).clickable(action).padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) { Text(label, style = TextStyle(color = ColorProvider(Color.White), fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1) }
     }
@@ -117,14 +117,13 @@ class NotesWidget : AkashicWidget<List<QuickNote>>() {
                     "Notes", style = TextStyle(color = W.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold),
                     modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(open(context, null))),
                 )
-                Text(
-                    "＋ Note", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                    modifier = GlanceModifier.padding(start = 8.dp).clickable(actionStartActivity(open(context, NEW_NOTE))),
-                )
-                Text(
-                    "＋ Liste", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                    modifier = GlanceModifier.padding(start = 10.dp).clickable(actionStartActivity(open(context, NEW_LIST))),
-                )
+                // 48 dp tall to touch, the label centred in it.
+                Box(GlanceModifier.height(48.dp).padding(horizontal = 8.dp).clickable(actionStartActivity(open(context, NEW_NOTE))), contentAlignment = Alignment.Center) {
+                    Text("＋ Note", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Bold))
+                }
+                Box(GlanceModifier.height(48.dp).padding(horizontal = 8.dp).clickable(actionStartActivity(open(context, NEW_LIST))), contentAlignment = Alignment.Center) {
+                    Text("＋ Liste", style = TextStyle(color = W.text, fontSize = 13.sp, fontWeight = FontWeight.Bold))
+                }
             }
             Spacer(GlanceModifier.height(4.dp))
             if (data.isEmpty()) {

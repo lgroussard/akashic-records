@@ -177,7 +177,8 @@ internal data class Material(
         /** The app's dark card (what has no material of its own). */
         val DARK = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF8A8AA6), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
         /** « Classique »: the original dark card shared by every widget, its inks as they were. */
-        val CLASSIC = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF6F6F8C), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
+        // faint #8A8AA8 (was #6F6F8C, 3.7:1): 5.3:1 on the card, as the app's Palette.TextFaint.
+        val CLASSIC = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF8A8AA8), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
 
         private val R = 22.dp
         /** Calendrier: white card, navy ink, blue weekday; tile = an event's tint. */

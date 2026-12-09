@@ -2,6 +2,7 @@ package com.akashicrecords.search
 
 import android.database.Cursor
 import com.akashicrecords.data.AkashicDatabase
+import com.akashicrecords.data.Modules
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -9,15 +10,37 @@ import java.util.Locale
 /**
  * The phone's global search: the same items as the PC's (GlobalSearchService) that this phone shows, read straight
  * from the database (not what is in the Corbeille), ranked by [SearchCore]. Budget is left out (no Budget screen on
- * the phone). [kind] and [id] are what MainActivity.openItem takes to open the item in its section.
+ * the phone). [kind] and [id] are what MainActivity.openItem takes to open the item in its section; [observation] is
+ * the observation a hit was found in (its item is [kind]/[id]), to open the item on it.
  */
-data class SearchHit(val kind: String, val section: String, val title: String, val snippet: String, val id: Int, val category: Int? = null, val date: String? = null)
+data class SearchHit(
+    val kind: String, val section: String, val title: String, val snippet: String, val id: Int, val category: Int? = null,
+    val date: String? = null, val observation: Int? = null,
+)
 
 object PhoneSearch {
     private val french = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.FRENCH)
 
-    /** Off the main thread. */
-    fun search(db: AkashicDatabase, query: String, max: Int = 60): List<SearchHit> {
+    /** The module key (data/Modules.kt) a hit belongs to: a hit from a module switched off on this phone is left out. */
+    fun moduleOf(kind: String, category: Int?): String = when (kind) {
+        "Artwork", "Observation" -> category?.let { Modules.COLLECTION_KEYS.getOrNull(it) }?.let { "Collections.$it" } ?: "Collections"
+        "WatchlistItem" -> "Collections.Watchlist"
+        "Poem" -> "Art.Poetry"
+        "ArtisticProject" -> "Art.Artistic"
+        "RefImage" -> "Art.References"
+        "JournalEntry" -> "Journaux.Personal"
+        "Recipe" -> "Journaux.Recipes"
+        "QuickNote" -> "Journaux.Notes"
+        "CalendarEvent", "Birthday" -> "Calendrier"
+        "Photo" -> "Archives.Photos"
+        "PersonalProject" -> "Organisation.Projets"
+        "Transition" -> "Organisation.Transitions"
+        "MusicTrack", "MusicAlbum" -> "Musique"
+        else -> kind
+    }
+
+    /** Off the main thread. [disabled] = the modules switched off on this phone (ConfigStore.disabledModules). */
+    fun search(db: AkashicDatabase, query: String, disabled: Set<String> = emptySet(), max: Int = 60): List<SearchHit> {
         val q = SearchCore.fold(query.trim())
         if (q.isEmpty()) return emptyList()
         val sql = db.openHelper.readableDatabase
@@ -30,7 +53,9 @@ object PhoneSearch {
         fun Cursor.s(i: Int): String = if (isNull(i)) "" else getString(i)
 
         val scored = ArrayList<Triple<Int, String, SearchHit>>()
-        fun add(rank: Int?, hit: () -> SearchHit) { if (rank != null) hit().let { scored += Triple(rank, it.title, it) } }
+        fun add(rank: Int?, hit: () -> SearchHit) {
+            if (rank != null) hit().let { if (Modules.isEnabled(disabled, moduleOf(it.kind, it.category))) scored += Triple(rank, it.title, it) }
+        }
 
         // Collections: artworks, « À voir », observations (a hit opens the item they are about).
         each("SELECT Id, Title, Category FROM Artwork WHERE ${alive("Artwork")}") { c ->
@@ -39,11 +64,18 @@ object PhoneSearch {
         each("SELECT Id, Title FROM WatchlistItem WHERE ${alive("WatchlistItem")}") { c ->
             add(SearchCore.rank(q, c.s(1))) { SearchHit("WatchlistItem", "Collections", c.s(1), SearchCore.snippet(q, c.s(1)), c.getInt(0)) }
         }
+<<<<<<< HEAD
         each("SELECT o.Subject, o.Content, o.OwnerKind, o.OwnerId, a.Category FROM Observation o LEFT JOIN Artwork a ON a.Id = o.ArtworkId WHERE ${alive("Observation").let { if (it == "1") it else "o.$it" }}") { c ->
+=======
+        // The day of a journal entry's observation, so the hit opens that day.
+        each("SELECT o.Subject, o.Content, o.OwnerKind, o.OwnerId, a.Category, o.Id, " +
+            "(SELECT substr(j.EntryDate, 1, 10) FROM JournalEntry j WHERE o.OwnerKind = 'JournalEntry' AND j.Id = o.OwnerId) " +
+            "FROM Observation o LEFT JOIN Artwork a ON a.Id = o.ArtworkId") { c ->
+>>>>>>> feat/shell-review
             val subject = c.s(0).ifBlank { "(observation)" }
             add(SearchCore.rank(q, c.s(0), c.s(1))) {
                 SearchHit(c.s(2).ifBlank { "Artwork" }, sectionOf(c.s(2)), subject, SearchCore.snippet(q, c.s(0), c.s(1)), c.getInt(3),
-                    if (c.isNull(4)) null else c.getInt(4))
+                    if (c.isNull(4)) null else c.getInt(4), date = c.s(6).ifEmpty { null }, observation = c.getInt(5))
             }
         }
 
@@ -130,7 +162,7 @@ object PhoneSearch {
             val n = counts[key] ?: 1
             val single = (artists[key]?.size ?: 1) == 1 && a.third.isNotEmpty()
             add(SearchCore.rank(q, a.second)) {
-                SearchHit("MusicTrack", "Musique", if (single) "${a.second} — ${a.third}" else a.second,
+                SearchHit("MusicAlbum", "Musique", if (single) "${a.second} — ${a.third}" else a.second,
                     "Album · $n morceau${if (n > 1) "x" else ""}", a.first)
             }
         }

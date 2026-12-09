@@ -4,6 +4,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using AkashicRecords.App.Themes;
+using static AkashicRecords.App.Views.EditorPalette;
 
 namespace AkashicRecords.App.Views;
 
@@ -14,12 +15,6 @@ namespace AkashicRecords.App.Views;
 /// </summary>
 public sealed class LookIconPicker : Window
 {
-    private static readonly Color Purple = Color.FromRgb(0x6D, 0x4A, 0xFF);
-    private static readonly Color PurpleInk = Color.FromRgb(0x4A, 0x2F, 0xD0);
-    private static readonly Color PurpleSoft = Color.FromRgb(0xEF, 0xEA, 0xFF);
-    private static readonly Color Ink = Color.FromRgb(0x1E, 0x18, 0x38);
-    private static readonly Color Muted = Color.FromRgb(0x5F, 0x58, 0x80);
-    private static readonly Color Line = Color.FromRgb(0xE6, 0xE1, 0xF7);
 
     private static readonly string[] Emoji = { "🍋", "🌿", "🍲", "📖", "🎵", "📷", "❤️", "⭐", "🏠", "☕", "🎨", "📅", "💶", "🗂️", "🎬", "✨" };
 
@@ -29,7 +24,7 @@ public sealed class LookIconPicker : Window
     private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 8, 16, 6) };
     private readonly StackPanel _body = new() { Margin = new Thickness(20, 4, 20, 8) };
     private readonly StackPanel _preview = new();
-    private readonly TextBlock _error = new() { Foreground = new SolidColorBrush(Color.FromRgb(0xB4, 0x23, 0x18)), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
+    private readonly TextBlock _error = new() { Foreground = new SolidColorBrush(Warn), FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
 
     public string? Value { get; private set; }
     public bool Reset { get; private set; }
@@ -58,7 +53,7 @@ public sealed class LookIconPicker : Window
         root.Children.Add(_tabs);
         root.Children.Add(_body);
 
-        var previewBox = new Border { Margin = new Thickness(20, 4, 20, 12), Padding = new Thickness(12), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF4, 0xFF)), Child = _preview };
+        var previewBox = new Border { Margin = new Thickness(20, 4, 20, 12), Padding = new Thickness(12), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(Wash), Child = _preview };
         root.Children.Add(previewBox);
 
         var buttons = new Grid { Margin = new Thickness(20, 0, 20, 6) };
@@ -114,7 +109,7 @@ public sealed class LookIconPicker : Window
             case "app":
                 var grid = new UniformGrid8();
                 foreach (var (name, label, _) in LookIcons.All)
-                    grid.Children.Add(Cell(LookIcons.Build("app:" + name, new SolidColorBrush(Color.FromRgb(0x3B, 0x2F, 0x7A)), 24)!, "app:" + name, label));
+                    grid.Children.Add(Cell(LookIcons.Build("app:" + name, new SolidColorBrush(DeepInk), 24)!, "app:" + name, label));
                 _body.Children.Add(grid);
                 break;
             case "emoji":
@@ -148,7 +143,7 @@ public sealed class LookIconPicker : Window
                 var pick = new Border
                 {
                     Margin = new Thickness(12, 0, 0, 0), Padding = new Thickness(12, 14, 12, 14), CornerRadius = new CornerRadius(10), Cursor = Cursors.Hand, Width = 440,
-                    BorderBrush = new SolidColorBrush(Color.FromRgb(0xB7, 0xAC, 0xE6)), BorderThickness = new Thickness(1.5),
+                    BorderBrush = new SolidColorBrush(LineStrong), BorderThickness = new Thickness(1.5),
                     Child = new TextBlock { Text = "Ma propre image… (PNG ou JPEG, recadrée en carré)", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(PurpleInk) },
                 };
                 pick.MouseLeftButtonUp += (_, _) => PickImage();
