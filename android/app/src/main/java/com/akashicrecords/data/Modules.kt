@@ -13,7 +13,8 @@ object Modules {
 
     // Off in a profile slot, whatever its settings (and not offered there).
     // « Vers manquant » rereads the phone's own poems: never offered in a slot either.
-    val SLOT_OFF = setOf("Musique", "Jeux.Vers")
+    // The learning games (games/learn) and their widget use the phone's own words, cooking and observations: same.
+    val SLOT_OFF = setOf("Musique", "Jeux.Vers", "Jeux.Mots", "Jeux.Cuisine", "Jeux.Observations")
 
     val catalog = listOf(
         // "Journaux" was split in two (2026-11): the everyday (key kept: "Journaux", shown as "Quotidien") and "Art".
@@ -35,6 +36,9 @@ object Modules {
         AppModule("Jeux", "Jeux", listOf(
             AppModule("Jeux.Crosswords", "Mots croisés"),
             AppModule("Jeux.Vers", "Vers manquant"),
+            AppModule("Jeux.Mots", "Mots"),
+            AppModule("Jeux.Cuisine", "Cuisine"),
+            AppModule("Jeux.Observations", "Mes observations"),
         )),
         AppModule("Collections", "Collections", listOf(
             AppModule("Collections.Film", "Films"),

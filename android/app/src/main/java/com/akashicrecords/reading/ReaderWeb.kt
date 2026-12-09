@@ -29,6 +29,7 @@ interface ReaderEvents {
     fun onSelection(start: Int, end: Int, text: String) // "Surligner" chosen on a selection
     fun onHighlightTapped(id: Int)
     fun onImageTapped(url: String) {} // a tap on a picture (not on the side bands, which still turn pages)
+    fun onWordSelected(word: String) {} // one word selected ("" when the selection is gone): « Ajouter à mes mots »
 }
 
 // Reader look, applied by CSS (see ReaderWeb.css). fontScale in %, font: "book" | "serif" | "sans".
@@ -142,6 +143,7 @@ class ReaderWeb(context: Context, private val epub: Epub, private val events: Re
         @JavascriptInterface fun onSelection(start: Int, end: Int, text: String) = main.post { events.onSelection(start, end, text) }.let { }
         @JavascriptInterface fun onHighlightTapped(id: Int) = main.post { events.onHighlightTapped(id) }.let { }
         @JavascriptInterface fun onImageTapped(url: String) = main.post { events.onImageTapped(url) }.let { }
+        @JavascriptInterface fun onWordSelected(word: String) = main.post { events.onWordSelected(word) }.let { }
     }
 
     // Adds "Surligner" to the text-selection toolbar.
@@ -272,6 +274,16 @@ class ReaderWeb(context: Context, private val epub: Epub, private val events: Re
   var TAP_SLOP = 18, TAP_MS = 650, BACK_ZONE = 0.35, TURN_SHARE = 0.12, IMG_EDGE = 0.15;
   var sx = 0, sy = 0, st = 0, t0 = 0, drag = false, moved = false;
   function selecting(){ var s = window.getSelection(); return s && !s.isCollapsed; }
+  // One word selected (a long press): told to the reader, which offers « Ajouter à mes mots » in its bar.
+  var wordT = 0, lastWord = '';
+  document.addEventListener('selectionchange', function(){
+    clearTimeout(wordT);
+    wordT = setTimeout(function(){
+      var s = window.getSelection(), w = (s && !s.isCollapsed) ? s.toString().trim() : '';
+      if (!/^\p{L}[\p{L}'’\-]{0,39}$/u.test(w)) w = '';
+      if (w !== lastWord) { lastWord = w; if (Reader.onWordSelected) Reader.onWordSelected(w); }
+    }, 250);
+  });
   document.addEventListener('touchstart', function(e){
     if (e.touches.length !== 1) return;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = root().scrollLeft; t0 = Date.now(); drag = false; moved = false;

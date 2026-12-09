@@ -149,9 +149,9 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        launch = Launch.from(intent)
+        launch = Launch.from(intent) ?: wordsShare(intent)
         ticketShare = sharedTickets(intent)
-        share = if (!isTicketShare(intent) && !com.akashicrecords.archives.ShareToArchives.isFor(intent)) SharedRef.from(intent) else null
+        share = if (!isTicketShare(intent) && !isWordsShare(intent) && !com.akashicrecords.archives.ShareToArchives.isFor(intent)) SharedRef.from(intent) else null
         openedForShare = (share != null || ticketShare != null) && savedInstanceState == null
         // Share → « Archives Akashic »: imported, then Archives → Photos opens (archives/ShareToArchives).
         if (savedInstanceState == null) com.akashicrecords.archives.ShareToArchives.handle(this, intent) { openArchivesPhotos() }
@@ -228,10 +228,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (isMusicShare(intent)) { com.akashicrecords.music.MusicShare.receive(applicationContext, intent); return }
-        launch = Launch.from(intent)
+        launch = Launch.from(intent) ?: wordsShare(intent)
         if (isTicketShare(intent)) sharedTickets(intent)?.let { ticketShare = it }
         else if (com.akashicrecords.archives.ShareToArchives.isFor(intent)) com.akashicrecords.archives.ShareToArchives.handle(this, intent) { openArchivesPhotos() }
-        else SharedRef.from(intent)?.let { share = it }
+        else if (!isWordsShare(intent)) SharedRef.from(intent)?.let { share = it }
     }
 
     private fun isTicketShare(intent: Intent?) = intent?.component?.className?.endsWith(".ShareTicket") == true
@@ -240,6 +240,25 @@ class MainActivity : ComponentActivity() {
     private fun openArchivesPhotos() {
         ConfigStore(applicationContext).saveArchivesTab("Photos")
         launch = Launch("Archives", "Photos", null)
+    }
+
+    private fun isWordsShare(intent: Intent?) = intent?.component?.className?.endsWith(".ShareWords") == true
+
+    // A text or a .txt shared to « Ajouter à mes mots » (the .ShareWords alias): handed to Jeux → Mots → Importer, which
+    // shows its preview before anything is saved.
+    private fun wordsShare(intent: Intent?): Launch? {
+        if (intent == null || !isWordsShare(intent) || intent.action != Intent.ACTION_SEND) return null
+        @Suppress("DEPRECATION")
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
+            ?: intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { uri ->
+                runCatching { contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
+            }
+        if (text.isNullOrBlank()) {
+            android.widget.Toast.makeText(this, "Ce partage ne contient pas de texte.", android.widget.Toast.LENGTH_LONG).show()
+            return null
+        }
+        com.akashicrecords.games.learn.LearnShare.offer(text)
+        return Launch("Jeux", "Mots", null)
     }
 
     // Files shared to « Billet Akashic » (the .ShareTicket alias): one or several PDFs / pictures. Nothing usable: says
@@ -305,7 +324,7 @@ val SECTION_LABELS = mapOf("Journaux" to "Quotidien", "Musique" to "Musique", "C
 private val MORE_SUBTITLES = mapOf(
     "Journaux" to "Journal intime et recettes", "Musique" to "Bibliothèque, recherche, hors ligne", "Calendrier" to "Agenda et billets",
     "Lecture" to "Livres", "Art" to "Poésie, archive artistique, références", "Organisation" to "Projets et transitions",
-    "Collections" to "Films, séries, livres, jeux — par tier", "Archives" to "Photos et documents", "Jeux" to "Mots croisés",
+    "Collections" to "Films, séries, livres, jeux — par tier", "Archives" to "Photos et documents", "Jeux" to "Mots croisés, mots, cuisine, observations",
 )
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

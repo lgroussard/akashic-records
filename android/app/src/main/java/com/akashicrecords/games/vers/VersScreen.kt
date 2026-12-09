@@ -36,6 +36,7 @@ import com.akashicrecords.style.isNewLook
 import com.akashicrecords.style.pillShape
 import com.akashicrecords.style.rememberSectionStyle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -68,11 +69,9 @@ private fun rememberVersLook(): VersLook =
         buttonShape = RoundedCornerShape(12.dp), cardShape = RoundedCornerShape(12.dp),
     )
 
-/** The game's own memory on this phone: the miss count per poem (VersRound) and the last mode. Never synced. */
+/** The game's own memory on this phone: the last mode. The poems' state is in the synced LearnCard table (Game « vers »). */
 private object VersPrefs {
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("akashic_vers", Context.MODE_PRIVATE)
-    fun misses(context: Context) = VersRound.parseMisses(prefs(context).getString("Misses", null))
-    fun saveMisses(context: Context, m: Map<Int, Int>) = prefs(context).edit().putString("Misses", VersRound.formatMisses(m)).apply()
     fun freeMode(context: Context) = prefs(context).getBoolean("FreeMode", false)
     fun saveFreeMode(context: Context, free: Boolean) = prefs(context).edit().putBoolean("FreeMode", free).apply()
 }
@@ -86,11 +85,16 @@ fun VersSection(db: AkashicDatabase, onExit: () -> Unit) {
     val look = rememberVersLook()
     if (isNewLook()) com.akashicrecords.TintBottomBar(PoetryStyles)
     val game = remember { VersRound() }
+    val scope = rememberCoroutineScope()
+    // Each poem's LearnCard (ItemKey = its CreatedAt): how much it wants to come back (LearnScheduler.urgency).
+    var cards by remember { mutableStateOf<Map<String, com.akashicrecords.data.LearnCard>>(emptyMap()) }
     var poems by remember { mutableStateOf<List<VersPoem>?>(null) }
     LaunchedEffect(Unit) {
         poems = if (com.akashicrecords.slot.ProfileSlot.active) emptyList()
         else withContext(Dispatchers.IO) {
-            db.poemDao().getAll().map { VersPoem(it.Id, it.Title, it.Text) }
+            com.akashicrecords.games.learn.LearnData.migrateVers(context, db)
+            cards = com.akashicrecords.games.learn.LearnData.cards(db, com.akashicrecords.games.learn.LearnGame.VERS)
+            com.akashicrecords.games.learn.LearnData.poems(db)
         }
     }
     var phase by remember { mutableStateOf(Phase.Start) }
@@ -102,13 +106,19 @@ fun VersSection(db: AkashicDatabase, onExit: () -> Unit) {
 
     fun start() {
         val all = poems ?: return
-        questions = game.round(all, VersPrefs.misses(context))
+        val today = com.akashicrecords.games.learn.LearnData.today()
+        val weights = all.associate { it.id to com.akashicrecords.games.learn.LearnScheduler.urgency(cards[it.key], today) }
+        questions = game.round(all, weights)
         index = 0; score = 0; picked = null
         phase = if (questions.isEmpty()) Phase.Start else Phase.Asking
     }
     fun answer(right: Boolean) {
         val q = questions[index]
-        VersPrefs.saveMisses(context, VersRound.record(VersPrefs.misses(context), q.poemId, right))
+        val key = poems?.firstOrNull { it.id == q.poemId }?.key?.takeIf { it.isNotBlank() }
+        if (key != null) scope.launch {
+            val card = com.akashicrecords.games.learn.LearnData.answer(db, com.akashicrecords.games.learn.LearnGame.VERS, key, right)
+            cards = cards + (key to card)
+        }
         if (right) score++
     }
     fun next() {

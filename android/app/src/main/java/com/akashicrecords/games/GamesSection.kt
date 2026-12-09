@@ -37,6 +37,10 @@ val GAMES = listOf(
         com.akashicrecords.R.drawable.pin_crossword),
     // Phone only, never in a profile slot (Modules.SLOT_OFF): rereading your own poems (games/vers). No home icon yet.
     Game("Vers", "Vers manquant", "Retrouve le vers caché de tes poèmes", com.akashicrecords.R.drawable.g_white_poetry, 0xFF6F7FC8, ""),
+    // The learning games (games/learn), on one spaced-repetition engine; phone only, never in a profile slot either.
+    Game("Mots", "Mots", "Tes mots et leurs définitions, à retenir", com.akashicrecords.R.drawable.g_white_book, 0xFF4F8A5B, ""),
+    Game("Cuisine", "Cuisine", "Le vocabulaire de la cuisine, végétale et libanaise", com.akashicrecords.R.drawable.g_white_recipes, 0xFFC25621, ""),
+    Game("Observations", "Mes observations", "De quelle œuvre parlais-tu ?", com.akashicrecords.R.drawable.g_white_search, 0xFFB0475A, ""),
 )
 
 // Plus → Jeux: every game in one place, each with a button to put its own icon on the home screen.
@@ -47,6 +51,9 @@ fun GamesSection(db: AkashicDatabase, disabled: Set<String>, openGame: String? =
     when (open) {
         "Crosswords" -> com.akashicrecords.crossword.CrosswordSection(db, onExit = { open = null }, initialOpen = openItem.takeIf { openGame == "Crosswords" })
         "Vers" -> com.akashicrecords.games.vers.VersSection(db, onExit = { open = null })
+        "Mots" -> com.akashicrecords.games.learn.MotsSection(db, onExit = { open = null })
+        "Cuisine" -> com.akashicrecords.games.learn.CuisineSection(db, onExit = { open = null })
+        "Observations" -> com.akashicrecords.games.learn.ObservationsSection(db, onExit = { open = null })
         "Ladder" -> if (com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.ladder.LadderSection(onExit = { open = null }) else GameList(disabled, onOpen = { open = it })
         else -> GameList(disabled, onOpen = { open = it })
     }

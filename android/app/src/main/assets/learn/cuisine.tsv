@@ -1,0 +1,164 @@
+# Jeux → Cuisine : clé <TAB> terme <TAB> définition <TAB> catégorie (technique, ustensile, ingrédient, plat libanais, cuisine végétale).
+# Écrit pour Akashic, en français simple, côté cuisine végétale (les plats libanais sont donnés dans leur forme végétale, ou notée).
+# La clé ne change jamais (c'est l'ItemKey des cartes de révision, synchronisées) : corriger un terme ou une définition, oui ; changer une clé, non.
+blanchir	blanchir	Plonger un aliment quelques instants dans l'eau bouillante, puis souvent dans l'eau glacée, pour l'attendrir, le peler ou garder sa couleur.	technique
+braiser	braiser	Cuire lentement à couvert, avec peu de liquide, un aliment qu'on a souvent fait colorer avant.	technique
+carameliser	caraméliser	Chauffer du sucre jusqu'à ce qu'il fonde et brunisse ; aussi, cuire un aliment assez longtemps pour que ses sucres dorent (des oignons fondants et bruns).	technique
+ciseler	ciseler	Couper très finement en petits dés (oignon, échalote), ou tailler des herbes en fines lanières aux ciseaux ou au couteau.	technique
+concasser	concasser	Hacher grossièrement (tomates pelées et épépinées, noix, herbes).	technique
+deglacer	déglacer	Verser un liquide (bouillon, vin, eau) dans un récipient encore chaud pour décoller les sucs de cuisson et en faire une sauce.	technique
+dorer	dorer	Faire prendre une belle couleur blonde à un aliment, à la poêle ou au four ; aussi, badigeonner une pâte pour qu'elle brille à la cuisson.	technique
+emincer	émincer	Couper en tranches fines (oignon, poivron, champignon).	technique
+etuver	étuver	Cuire à couvert, à feu doux, avec très peu de liquide ou de matière grasse : l'aliment cuit dans sa propre vapeur.	technique
+faire_revenir	faire revenir	Cuire un aliment dans un peu de matière grasse chaude pour le colorer légèrement en surface.	technique
+faire_suer	faire suer	Chauffer doucement des légumes dans un peu de matière grasse, sans les colorer, pour qu'ils rendent leur eau et s'attendrissent.	technique
+flamber	flamber	Arroser un plat d'alcool chaud puis l'enflammer, pour le parfumer.	technique
+glacer	glacer	Cuire des légumes avec un peu d'eau, de sucre et de matière grasse jusqu'à ce que le liquide réduit les enrobe d'un voile brillant.	technique
+gratiner	gratiner	Passer un plat sous le gril du four pour former une croûte dorée sur le dessus.	technique
+julienne	julienne	Taille des légumes en fins bâtonnets réguliers, de quelques centimètres de long.	technique
+brunoise	brunoise	Taille des légumes en tout petits dés réguliers, de 2 à 3 mm de côté.	technique
+mirepoix	mirepoix	Carotte, oignon et céleri coupés en dés moyens : la base aromatique d'un bouillon, d'une sauce ou d'un plat mijoté.	technique
+macerer	macérer	Laisser tremper un aliment (des fruits surtout) dans un liquide (sirop, jus, alcool) pour qu'il s'en imprègne.	technique
+mariner	mariner	Laisser reposer un aliment dans un mélange aromatique (huile, citron ou vinaigre, épices) pour le parfumer et parfois l'attendrir.	technique
+monter	monter	Fouetter une préparation pour y faire entrer de l'air et la rendre ferme et mousseuse (crème de coco, aquafaba).	technique
+mijoter	mijoter	Cuire lentement, à petit feu, en laissant à peine bouillonner.	technique
+fremir	frémir	Se dit d'un liquide chauffé juste sous l'ébullition : de petites bulles montent doucement à la surface.	technique
+pocher	pocher	Cuire un aliment dans un liquide qui frémit, sans gros bouillons.	technique
+reduire	réduire	Faire bouillir un liquide pour en évaporer une partie : il épaissit et son goût se concentre.	technique
+rissoler	rissoler	Faire dorer à feu vif dans une matière grasse, en remuant (pommes de terre en dés, par exemple).	technique
+rotir	rôtir	Cuire au four ou à la broche, à chaleur vive et sans couvrir, pour dorer l'extérieur.	technique
+sauter	faire sauter	Cuire vite, à feu vif, dans un peu de matière grasse, en remuant ou en secouant la poêle.	technique
+torrefier	torréfier	Griller à sec, dans une poêle ou au four, des graines, des épices ou des fruits secs pour développer leurs arômes.	technique
+tamiser	tamiser	Passer une poudre (farine, sucre glace) à travers une toile fine pour enlever les grumeaux et l'aérer.	technique
+abaisser	abaisser	Étaler une pâte au rouleau jusqu'à l'épaisseur voulue.	technique
+fraiser	fraiser	Écraser une pâte sous la paume de la main, par petites poussées, pour bien la mélanger sans trop la travailler.	technique
+petrir	pétrir	Travailler une pâte à pain en l'étirant et en la repliant longtemps pour la rendre lisse et élastique.	technique
+lier	lier	Épaissir une sauce ou une soupe (fécule, farine, purée, crème végétale).	technique
+emulsionner	émulsionner	Mélanger vivement deux liquides qui ne se mélangent pas d'eux-mêmes (huile et citron) pour obtenir une sauce homogène.	technique
+napper	napper	Recouvrir un aliment d'une couche de sauce ou de coulis.	technique
+rectifier	rectifier l'assaisonnement	Goûter en fin de cuisson et ajuster le sel, le poivre ou l'acidité.	technique
+zester	zester	Prélever la peau colorée d'un agrume, sans la partie blanche qui est amère.	technique
+monder	monder	Retirer la peau d'une tomate ou d'une amande après l'avoir plongée quelques secondes dans l'eau bouillante.	technique
+epepiner	épépiner	Retirer les pépins (tomate, concombre, raisin).	technique
+tremper	faire tremper	Laisser des légumineuses sèches dans l'eau froide plusieurs heures (souvent une nuit) pour les réhydrater et raccourcir leur cuisson.	technique
+vapeur	cuire à la vapeur	Cuire un aliment au-dessus d'une eau qui bout, sans qu'il touche l'eau.	technique
+bain_marie	bain-marie	Chauffer doucement une préparation dans un récipient posé dans ou sur une casserole d'eau chaude.	technique
+al_dente	al dente	Se dit de pâtes ou de légumes cuits juste assez pour rester un peu fermes sous la dent.	technique
+ecumer	écumer	Retirer la mousse qui se forme à la surface d'un liquide qui bout (bouillon, pois chiches en cuisson).	technique
+degermer	dégermer	Retirer le petit germe vert au centre d'une gousse d'ail, plus amer et moins digeste.	technique
+fariner	fariner	Couvrir légèrement de farine un aliment, un plan de travail ou un moule.	technique
+chiffonnade	chiffonnade	Feuilles (basilic, épinards, laitue) roulées ensemble puis coupées en fines lanières.	technique
+confire	confire	Cuire très lentement dans de l'huile, un sirop ou du vinaigre, pour attendrir et parfois conserver (oignons, citrons, ail).	technique
+griller	griller	Cuire à chaleur vive et directe, sur un gril, une plancha ou sous le gril du four.	technique
+saisir	saisir	Poser un aliment sur une surface très chaude pour colorer vite l'extérieur.	technique
+mise_en_place	mise en place	Préparer et disposer tous les ingrédients et ustensiles avant de commencer à cuisiner.	technique
+chinois	chinois	Passoire en forme de cône, à mailles très fines, pour filtrer sauces et bouillons.	ustensile
+ecumoire	écumoire	Grande cuillère plate percée de trous, pour retirer la mousse d'un liquide ou en sortir des aliments.	ustensile
+mandoline	mandoline	Planche munie d'une lame réglable, pour trancher les légumes très finement et régulièrement.	ustensile
+maryse	maryse	Spatule souple, souvent en silicone, pour racler les bols et mélanger délicatement.	ustensile
+fouet	fouet	Ustensile fait de fils de métal recourbés, pour battre, mélanger ou faire entrer de l'air.	ustensile
+sauteuse	sauteuse	Poêle profonde à bords hauts, avec couvercle, pour faire sauter puis mijoter.	ustensile
+cocotte	cocotte	Marmite épaisse, souvent en fonte, avec un couvercle lourd, pour les cuissons longues.	ustensile
+faitout	faitout	Grand récipient haut à deux anses, avec couvercle, pour les soupes et les cuissons dans beaucoup d'eau.	ustensile
+wok	wok	Poêle très creuse à fond arrondi, pour cuire vite à feu vif en remuant.	ustensile
+mortier	mortier et pilon	Bol épais et lourd où l'on écrase épices, ail ou herbes avec un bâton arrondi.	ustensile
+presse_agrumes	presse-agrumes	Ustensile qui extrait le jus des citrons et des oranges.	ustensile
+microplane	râpe fine	Râpe aux dents très fines, pour prélever le zeste des agrumes, râper l'ail, le gingembre ou la muscade.	ustensile
+couteau_office	couteau d'office	Petit couteau à lame courte et pointue, pour éplucher et les gestes précis.	ustensile
+couteau_chef	couteau de chef	Grand couteau à lame large, pour émincer, hacher et ciseler.	ustensile
+econome	économe	Éplucheur à lame fendue, qui retire une peau très fine aux légumes et aux fruits.	ustensile
+passoire	passoire	Récipient percé de trous pour égoutter les aliments.	ustensile
+tamis	tamis	Cadre rond garni d'une toile fine, pour passer farines et poudres.	ustensile
+poche_douille	poche à douille	Sac en cône muni d'un embout, pour déposer une purée, une pâte ou une crème en formes régulières.	ustensile
+rouleau	rouleau à pâtisserie	Cylindre, en bois le plus souvent, pour étaler les pâtes.	ustensile
+corne	corne	Petite raclette souple et arrondie, pour racler les bols et partager une pâte.	ustensile
+panier_vapeur	panier vapeur	Corbeille percée posée au-dessus d'une eau qui bout, couvert, pour cuire les aliments sans les plonger.	ustensile
+mixeur_plongeant	mixeur plongeant	Appareil tenu à la main que l'on plonge dans la casserole pour mixer soupes et sauces.	ustensile
+autocuiseur	autocuiseur	Marmite fermée hermétiquement qui cuit sous pression, bien plus vite (pois chiches, haricots secs).	ustensile
+moulin_legumes	moulin à légumes	Passoire à manivelle qui écrase les légumes cuits et retient peaux et fibres, pour une purée ou une soupe lisse.	ustensile
+plat_gratin	plat à gratin	Récipient peu profond qui va au four, où dorent les plats couverts de chapelure.	ustensile
+papier_cuisson	papier cuisson	Papier sulfurisé posé sur la plaque ou dans le moule pour que rien n'attache.	ustensile
+cul_de_poule	cul-de-poule	Bol en inox à fond arrondi, pour fouetter et mélanger.	ustensile
+louche	louche	Grande cuillère profonde à long manche, pour servir soupes et sauces.	ustensile
+emporte_piece	emporte-pièce	Moule sans fond, à bord coupant, pour découper des formes dans une pâte.	ustensile
+cercle	cercle à pâtisserie	Anneau de métal sans fond, pour cuire une tarte ou dresser une préparation bien ronde.	ustensile
+maizena	fécule de maïs	Amidon en poudre très fine qui épaissit sauces et crèmes ; à délayer d'abord dans un liquide froid.	ingrédient
+agar_agar	agar-agar	Gélifiant tiré d'algues rouges, à faire bouillir une minute ; il remplace la gélatine animale.	ingrédient
+tahini	tahini	Pâte de graines de sésame broyées ; base du houmous et de nombreuses sauces libanaises.	ingrédient
+sumac	sumac	Épice rouge sombre et acidulée, faite de baies séchées et moulues ; très utilisée au Liban (fattouche, za'atar).	ingrédient
+zaatar	za'atar	Mélange de thym ou d'origan sauvage séché, de sumac et de graines de sésame grillées ; mêlé d'huile d'olive sur les galettes.	ingrédient
+melasse_grenade	mélasse de grenade	Sirop épais et acidulé obtenu en réduisant le jus d'un fruit aux grains rouges ; il donne une note aigre-douce (fattouche, muhammara).	ingrédient
+boulgour	boulgour	Blé dur précuit, séché puis concassé ; fin, il entre dans le taboulé et la kebbé.	ingrédient
+fleur_oranger	eau de fleur d'oranger	Eau parfumée obtenue en distillant des fleurs de bigaradier ; elle parfume pâtisseries et sirops.	ingrédient
+eau_rose	eau de rose	Eau parfumée obtenue en distillant des pétales de fleurs ; elle parfume les sirops et les desserts orientaux.	ingrédient
+freekeh	freekeh	Blé récolté encore vert puis grillé, au goût fumé ; il se cuisine comme le boulgour.	ingrédient
+pois_chiche	pois chiche	Légumineuse ronde et beige, base du houmous et des falafels ; sèche, elle se fait tremper une nuit avant cuisson.	ingrédient
+feve	fève	Graine d'une légumineuse, mangée fraîche ou sèche ; petite et sèche, elle sert à faire le foul.	ingrédient
+lentille_corail	lentilles corail	Lentilles décortiquées, orangées, qui cuisent en 15 à 20 minutes et se défont en purée : idéales pour les soupes.	ingrédient
+cumin	cumin	Graines au goût chaud et un peu terreux, entières ou moulues.	ingrédient
+cardamome	cardamome	Gousses vertes pleines de petites graines très parfumées ; elle parfume le café libanais et les desserts.	ingrédient
+sept_epices	sept épices	Mélange libanais, souvent : piment de la Jamaïque, poivre, cannelle, clou de girofle, muscade, coriandre et gingembre ; les proportions varient selon les familles.	ingrédient
+piment_jamaique	piment de la Jamaïque	Baie séchée dont le goût rappelle à la fois la cannelle, la muscade et le clou de girofle ; aussi appelée quatre-épices.	ingrédient
+nigelle	nigelle	Petites graines noires au goût légèrement poivré, parsemées sur les pains et les galettes.	ingrédient
+tofu	tofu	Caillé de lait de soja pressé en bloc ; ferme, soyeux ou fumé, il prend le goût des marinades.	ingrédient
+tempeh	tempeh	Graines de soja entières fermentées et pressées en galette ; goût de noisette, riche en protéines.	ingrédient
+seitan	seitan	Préparation à base de gluten de blé, à la texture ferme et fibreuse.	ingrédient
+lait_coco	lait de coco	Liquide crémeux obtenu en pressant la chair râpée de la noix de coco ; à ne pas confondre avec l'eau de coco.	ingrédient
+miso	miso	Pâte de soja fermenté, parfois avec du riz ou de l'orge, salée et très savoureuse ; à ajouter en fin de cuisson.	ingrédient
+sauce_soja	sauce soja	Condiment salé et brun obtenu par fermentation de soja, et souvent de blé.	ingrédient
+levure_chimique	levure chimique	Poudre qui dégage un gaz à l'humidité et à la chaleur, pour faire gonfler les gâteaux sans temps de repos.	ingrédient
+levure_boulanger	levure de boulanger	Champignon microscopique vivant qui fait lever la pâte à pain en fermentant ; il lui faut du temps et de la tiédeur.	ingrédient
+balsamique	vinaigre balsamique	Vinaigre italien de moût de raisin cuit, vieilli en fût, doux et sombre.	ingrédient
+capres	câpres	Boutons de fleurs du câprier, conservés dans le vinaigre ou le sel.	ingrédient
+gingembre	gingembre	Racine au goût piquant et frais, utilisée fraîche et râpée, ou en poudre.	ingrédient
+curcuma	curcuma	Racine jaune orangé, surtout en poudre, au goût doux et terreux ; elle colore les plats.	ingrédient
+paprika	paprika	Piment doux ou fort, séché et moulu ; il existe aussi fumé.	ingrédient
+fenugrec	fenugrec	Graines jaunes au goût un peu amer et sirupeux, utilisées dans les currys et certains plats du Moyen-Orient.	ingrédient
+mahleb	mahleb	Épice faite des noyaux moulus d'une cerise sauvage ; elle parfume pains et gâteaux orientaux.	ingrédient
+semoule	semoule	Grains de blé dur moulus plus ou moins finement ; fine pour les gâteaux, moyenne pour le couscous.	ingrédient
+farine_pois_chiche	farine de pois chiche	Farine jaune pâle qui sert aux galettes et aux beignets, et à lier à la place de l'œuf.	ingrédient
+pignons	pignons de pin	Petites graines ivoire, tendres et douces, souvent dorées à la poêle pour garnir les plats libanais.	ingrédient
+persil_plat	persil plat	Herbe aux feuilles plates, plus parfumée que sa cousine frisée ; l'ingrédient principal du taboulé.	ingrédient
+menthe_sechee	menthe séchée	Feuilles séchées et émiettées d'une herbe au goût frais, très utilisées au Liban dans les salades et les sauces.	ingrédient
+bouillon	bouillon de légumes	Eau de cuisson parfumée de légumes et d'aromates, base des soupes et des risottos.	ingrédient
+huile_olive	huile d'olive vierge extra	Huile de la meilleure catégorie, extraite des fruits sans chauffage ni produit chimique ; la plus fruitée, très bonne crue.	ingrédient
+dibs_kharroub	mélasse de caroube	Sirop épais et sombre tiré des gousses d'un arbre méditerranéen ; au Liban, mêlé au tahini pour une tartine sucrée.	ingrédient
+houmous	houmous	Purée de pois chiches cuits, tahini, citron et ail, arrosée d'huile d'olive. Végétalien.	plat libanais
+baba_ghanouj	baba ghanouj	Purée d'aubergines grillées au feu, au goût fumé, avec citron, ail et souvent tahini (on dit aussi moutabal pour la version au tahini). Végétalien.	plat libanais
+taboule	taboulé	Salade de persil plat haché fin, tomates, oignon et menthe, avec un peu de boulgour fin, citron et huile d'olive ; au Liban, le persil domine. Végétalien.	plat libanais
+fattouche	fattouche	Salade de légumes crus (tomate, concombre, radis, laitue, pourpier) et de pain pita grillé, assaisonnée de sumac, citron et souvent de mélasse de grenade. Végétalien.	plat libanais
+falafel	falafel	Boulettes frites de pois chiches ou de fèves trempés mais non cuits, hachés avec herbes, oignon et épices. Végétalien.	plat libanais
+mjaddara	mjaddara	Lentilles et riz (ou boulgour) cuits ensemble, servis avec des oignons frits bien dorés. Végétalien.	plat libanais
+foul	foul	Petites fèves sèches cuites puis écrasées avec citron, ail, cumin et huile d'olive. Végétalien.	plat libanais
+muhammara	muhammara	Purée de poivrons rouges grillés, noix, chapelure, mélasse de grenade et piment ; née à Alep, courante au Liban. Végétalien.	plat libanais
+manouche	man'ouché	Galette de pâte à pain garnie de za'atar et d'huile d'olive, cuite au four ; le petit-déjeuner libanais. Végétalien dans cette version.	plat libanais
+fatayer	fatayer	Petits chaussons triangulaires de pâte à pain, souvent garnis d'épinards, d'oignon, de sumac et de citron. Végétaliens aux épinards.	plat libanais
+warak_enab	warak enab	Feuilles de vigne farcies de riz, tomate, persil, menthe et citron, cuites longuement ; la version sans viande, à l'huile, est végétalienne.	plat libanais
+batata_harra	batata harra	Pommes de terre en dés, frites ou rôties, puis sautées avec ail, coriandre fraîche, piment et citron. Végétalien.	plat libanais
+loubieh	loubieh bi zeit	Haricots verts mijotés à l'huile d'olive avec tomate, oignon et ail, servis tièdes ou froids. Végétalien.	plat libanais
+msabbaha	msabbaha	Pois chiches entiers et chauds avec tahini, citron et ail ; proche du houmous, mais non mixé. Végétalien.	plat libanais
+fatteh	fatteh	Couches de pain grillé, pois chiches chauds et sauce au tahini, garnies de pignons ; la version traditionnelle ajoute du yaourt, à remplacer par un yaourt végétal.	plat libanais
+toum	toum	Sauce blanche très aillée : ail, huile, citron et sel montés en émulsion, sans œuf. Végétalienne.	plat libanais
+maghmour	maghmour	Aubergines frites ou rôties mijotées avec pois chiches, tomates, oignons et ail ; servi tiède ou froid. Végétalien.	plat libanais
+kebbet_laqteen	kebbé de potiron	Pâte de courge orange et de boulgour, farcie d'épinards, d'oignons ou de pois chiches, cuite au four : la version de carême, végétalienne.	plat libanais
+moghrabieh	moghrabieh	Grosses perles de semoule cuites en ragoût avec oignons et pois chiches, parfumées au carvi et à la cannelle ; traditionnellement avec du poulet, elle se fait très bien sans.	plat libanais
+sfouf	sfouf	Gâteau jaune au curcuma et à la semoule, parfumé à l'anis, souvent sans œufs ; il se fait facilement avec un lait végétal.	plat libanais
+namoura	namoura	Gâteau de semoule imbibé de sirop parfumé à la fleur d'oranger ; souvent fait au yaourt, il existe en version végétale.	plat libanais
+maamoul	maamoul	Petits gâteaux de semoule fourrés aux dattes, aux pistaches ou aux noix, moulés à la main ; le beurre de la pâte se remplace par de l'huile ou de la margarine.	plat libanais
+aquafaba	aquafaba	Eau de cuisson des pois chiches (celle des conserves aussi) ; montée au fouet, elle remplace les blancs d'œufs (meringues, mousses).	cuisine végétale
+levure_nutritionnelle	levure nutritionnelle	Levure inactive en paillettes, au goût de fromage et de noisette ; saupoudrée sur les pâtes ou mêlée aux sauces.	cuisine végétale
+oeuf_lin	œuf de lin	Une cuillère à soupe de graines de lin moulues dans trois cuillères à soupe d'eau, laissée gonfler : remplace un œuf pour lier gâteaux et galettes.	cuisine végétale
+creme_cajou	crème de cajou	Noix de cajou trempées puis mixées avec de l'eau : une crème épaisse pour les sauces, les desserts et les fromages végétaux.	cuisine végétale
+lait_vegetal	lait végétal	Boisson de céréales, d'oléagineux ou de légumineuses mixés avec de l'eau puis filtrés (avoine, soja, amande).	cuisine végétale
+pst	protéines de soja texturées	Soja déshydraté en morceaux ou en hachis, à réhydrater dans un bouillon ; il remplace la viande hachée dans les sauces.	cuisine végétale
+tofu_soyeux	tofu soyeux	Caillé de soja non pressé, très tendre ; mixé, il remplace la crème ou les œufs dans les flans, les mousses et les quiches.	cuisine végétale
+kala_namak	sel noir	Sel rosé au goût soufré qui rappelle l'œuf (kala namak) ; il parfume les omelettes au tofu ou à la farine de pois chiche.	cuisine végétale
+umami	umami	La cinquième saveur, « savoureuse », apportée en cuisine végétale par la sauce soja, le miso, les champignons ou la tomate séchée.	cuisine végétale
+lactofermentation	lactofermentation	Conservation de légumes dans une eau salée où de bonnes bactéries les rendent acides : choucroute, pickles, kimchi.	cuisine végétale
+puree_oleagineux	purée d'oléagineux	Amandes, cacahuètes ou noisettes broyées longuement jusqu'à former une pâte ; elle lie et enrichit sauces et desserts.	cuisine végétale
+gel_chia	gel de chia	Petites graines mêlées à de l'eau, qui forment un gel : il lie comme un œuf, ou épaissit un pudding.	cuisine végétale
+creme_coco	crème de coco	Partie épaisse du lait de coco (le dessus d'une boîte gardée au froid) ; elle se fouette en chantilly végétale.	cuisine végétale
+jaque	jaque	Gros fruit du jacquier, un arbre tropical ; cueilli vert et cuit, sa chair fibreuse s'effiloche et remplace la viande effilochée.	cuisine végétale
+cereales_legumineuses	céréales et légumineuses	Les associer (lentilles et riz, houmous et pain) donne des protéines complètes ; sur la journée, pas forcément dans le même repas.	cuisine végétale
+gomasio	gomasio	Condiment japonais de graines de sésame grillées broyées avec du sel ; il remplace une partie du sel.	cuisine végétale
+okara	okara	Pulpe de soja qui reste après la fabrication du lait de soja ; elle s'utilise dans les galettes et les gâteaux.	cuisine végétale

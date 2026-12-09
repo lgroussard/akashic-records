@@ -3,7 +3,8 @@ package com.akashicrecords.games.vers
 import kotlin.random.Random
 
 /** A poem as the game sees it: its plain text (Poem.Text, the words without the formatting). */
-data class VersPoem(val id: Int, val title: String, val text: String)
+/** [key]: its LearnCard ItemKey (the poem's CreatedAt, the same on every device). */
+data class VersPoem(val id: Int, val title: String, val text: String, val key: String = "")
 
 /**
  * One question: [lines] = the poem's lines as written (blank ones kept, for the stanzas), [hidden] = the index of
