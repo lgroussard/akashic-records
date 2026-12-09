@@ -20,15 +20,8 @@ namespace AkashicRecords.Sync;
 /// </summary>
 public static class AkashicCatalog
 {
-    /// <summary>The columns holding the path of a file of the app folder (see FileSync).</summary>
-    public static readonly IReadOnlyList<(string Table, string Column)> FileColumns =
-    [
-        ("Recipe", "CoverImagePath"), ("Artwork", "CoverImagePath"), ("WatchlistItem", "CoverImagePath"),
-        ("Poem", "ImagePath"), ("JournalPhoto", "ImagePath"), ("Photo", "ImagePath"), ("CanvasElement", "ImagePath"),
-        ("RefImage", "ImagePath"), ("Book", "FilePath"), ("Book", "CoverPath"), ("Ticket", "FilePath"),
-        ("MusicTrack", "FilePath"), ("MusicTrack", "CoverImagePath"),
-        ("LadderTool", "IconPath"), ("LadderShot", "ImagePath"),
-    ];
+    /// <summary>The columns holding the path of a file of the app folder (see FileSync): one list with the hub (FileColumns.cs).</summary>
+    public static IReadOnlyList<(string Table, string Column)> FileColumns => FileColumnList.All;
 
     /// <summary>Everything the engine synchronises: the tables below, plus the index of their files.</summary>
     public static IReadOnlyList<SyncTable> AllTables => [.. Tables, FileSync.IndexTable];

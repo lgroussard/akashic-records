@@ -85,7 +85,7 @@ async Task Scenario(string name, Func<Lab, Task> body)
 
 // 0. The lists of columns that hold a file's path (GUIDE-REPRISE.md §7, risk 11). The hub's clean-up keeps a file only
 // while a row names it in one of HubStore.FileColumns: a column missing there and its files are removed 30 days later,
-// while still in use. The PC (AkashicCatalog.cs), the phone (AkashicCatalog.kt) and the hub keep that list by hand;
+// while still in use. The PC and the hub share one list (src/AkashicRecords.Sync/FileColumns.cs), the phone keeps its own (AkashicCatalog.kt);
 // here they must agree, and every column of a synchronised table in the PC's schema that looks like a file path must
 // be on it (or on NotFiles, with the reason).
 {

@@ -33,8 +33,9 @@ public sealed class OnnxUpscaler : IDisposable
         _fixed = dims.Length == 4 && dims[2] > 0 ? dims[2] : 0;
     }
 
-    /// <summary>Loads a model; on the graphics card if asked and possible, else on the processor.</summary>
-    public static OnnxUpscaler Load(string modelPath, bool preferGpu)
+    /// <summary>Loads a model; on the graphics card if asked and possible, else on the processor. `leaveOneCore`: the
+    /// processor work keeps one core free (the hub: syncs, downloads and the backup go on while an image is enlarged).</summary>
+    public static OnnxUpscaler Load(string modelPath, bool preferGpu, bool leaveOneCore = false)
     {
         if (preferGpu)
         {
@@ -47,6 +48,7 @@ public sealed class OnnxUpscaler : IDisposable
             catch (Exception ex) when (ex is OnnxRuntimeException or EntryPointNotFoundException or DllNotFoundException) { }
         }
         var cpu = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL };
+        if (leaveOneCore) cpu.IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount - 1);
         return new OnnxUpscaler(new InferenceSession(modelPath, cpu), false);
     }
 

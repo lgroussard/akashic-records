@@ -121,7 +121,6 @@ Par ordre de priorité croissante :
 | `Port` | `5199` | port |
 | `DataDir` | `hub-data` à côté de l'exécutable | dossier des données (les scripts d'installation le placent ailleurs) |
 | `EntityTypes` | `["*"]` (dans `hub.json`) | types d'entités acceptés ; `"*"` accepte tout nom bien formé. Une liste dans `hub.local.json` remplace celle de `hub.json` |
-| `RetentionDays` | `30` | rétention des pierres tombales (annoncée, pas encore appliquée : aucune purge) |
 | `MaxBlobMegabytes` | `16384` | taille maximale d'un média (vidéos comprises) |
 | `PairCodeMinutes` | `10` | durée de vie d'un code d'appairage |
 | `Downloads` | `true` | téléchargements de musique faits par le hub (tableau partagé `/downloads`) |
@@ -151,7 +150,7 @@ Tout sauf `/health` et `/auth/pair` exige `Authorization: Bearer <token>` (sinon
 
 | Endpoint | Effet |
 |---|---|
-| `GET /health` | `{ status, version, head_seq, retention_days }`, sans jeton |
+| `GET /health` | `{ status, version, head_seq, journal_id }`, sans jeton |
 | `GET /server` | l'écran « Serveur » des applis : disque, place par catégorie, dernière sauvegarde (`backup`), appareils, travaux du hub (`ServerStatus.cs`) |
 | `GET /server/backup` | seulement la dernière copie vers le disque externe, sans parcourir de dossier : `{ state, at, last_ok_at, message, bytes, files, disk_total, disk_free, seconds, days, alert }`. `alert` : pas de bonne copie depuis plus de 2 jours, ou jamais ; `days` : jours entiers depuis la dernière bonne copie. Un hub plus ancien répond `404` : les applis se taisent |
 | `POST /auth/pair` | `{ code, device_id?, device_name? }` → `{ device_id, token }` ; `403` si le code est faux, expiré ou déjà utilisé |
@@ -187,7 +186,7 @@ de requêtes. Code de sortie 0 si tout passe.
 ## 8. Ce qui manque encore, volontairement
 
 - HTTPS : le hub parle HTTP en clair. Sur le réseau de la maison le jeton protège l'accès mais circule en clair ; par Tailscale (l'accès hors de la maison, en place), c'est chiffré.
-- Purge des tombales (`RetentionDays` n'est pas appliqué). Les fichiers que plus rien n'utilise, eux, sont déjà effacés après `DeleteAfterDays` jours (`BlobCleaner.cs`).
+- Purge des tombales : aucune (elles restent dans le journal ; l'ancien réglage `RetentionDays`, jamais appliqué, a été retiré). Les fichiers que plus rien n'utilise, eux, sont déjà effacés après `DeleteAfterDays` jours (`BlobCleaner.cs`).
 - Refus d'un curseur trop ancien (`pull` → « repars du snapshot ») : inutile tant qu'aucune purge n'existe.
 
 ## Écarts par rapport au design

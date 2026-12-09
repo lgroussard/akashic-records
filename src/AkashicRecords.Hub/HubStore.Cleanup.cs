@@ -4,18 +4,9 @@ namespace AkashicRecords.Hub;
 // file listing itself.
 public sealed partial class HubStore
 {
-    /// <summary>The columns holding the path of a file, per entity type. Same list as the apps' AkashicCatalog
-    /// (src/AkashicRecords.Sync/AkashicCatalog.cs, android/…/sync/AkashicCatalog.kt): kept in step by hand, and checked by
-    /// the Sync smoke test (part 0, with every file-like column of the PC's schema). A column missing here would let
-    /// files still in use be removed, after the grace period.</summary>
-    public static readonly IReadOnlyList<(string Type, string Column)> FileColumns =
-    [
-        ("Recipe", "CoverImagePath"), ("Artwork", "CoverImagePath"), ("WatchlistItem", "CoverImagePath"),
-        ("Poem", "ImagePath"), ("JournalPhoto", "ImagePath"), ("Photo", "ImagePath"), ("CanvasElement", "ImagePath"),
-        ("RefImage", "ImagePath"), ("Book", "FilePath"), ("Book", "CoverPath"), ("Ticket", "FilePath"),
-        ("MusicTrack", "FilePath"), ("MusicTrack", "CoverImagePath"),
-        ("LadderTool", "IconPath"), ("LadderShot", "ImagePath"),
-    ];
+    /// <summary>The columns holding the path of a file, per entity type: the apps' own list (src/AkashicRecords.Sync/FileColumns.cs,
+    /// linked into the hub). A column missing there would let files still in use be removed, after the grace period.</summary>
+    public static IReadOnlyList<(string Type, string Column)> FileColumns => AkashicRecords.Sync.FileColumnList.All;
 
     public static string PathKey(string path) => path.Replace('\\', '/').Trim('/').ToLowerInvariant();
 
