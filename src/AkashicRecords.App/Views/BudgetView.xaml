@@ -69,7 +69,26 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
+
+        <!-- Nouveau: the import actions pinned under every tab, however long the page (PlaceImport moves the import
+             card's buttons, status and guide here). Classique keeps them in the card. -->
+        <Border x:Name="ImportFooter" Grid.Row="3" Visibility="Collapsed" Margin="0,8,0,0" Padding="14,10"
+                CornerRadius="12" BorderThickness="1" Background="{DynamicResource Rd.Surface}" BorderBrush="{DynamicResource Rd.Line}">
+            <DockPanel LastChildFill="True">
+                <Border x:Name="FooterButtonsHost" DockPanel.Dock="Left" VerticalAlignment="Center"/>
+                <Button x:Name="ImportGuideButton" DockPanel.Dock="Right" Content="Comment récupérer un relevé ?"
+                        Style="{DynamicResource SecondaryButtonStyle}" Padding="14,8" VerticalAlignment="Center"
+                        Click="ImportGuideButton_OnClick"/>
+                <Popup x:Name="ImportGuidePopup" DockPanel.Dock="Right" PlacementTarget="{Binding ElementName=ImportGuideButton}"
+                       Placement="Top" VerticalOffset="-8" StaysOpen="False" AllowsTransparency="True">
+                    <Border x:Name="FooterGuideHost" Width="460" Padding="16" CornerRadius="12" BorderThickness="1"
+                            Background="{DynamicResource Rd.Surface}" BorderBrush="{DynamicResource Rd.Line}"/>
+                </Popup>
+                <Border x:Name="FooterStatusHost" Margin="16,0,12,0" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
 
         <!-- Title + subtitle -->
         <StackPanel Grid.Row="0" Margin="0,0,0,2" Style="{DynamicResource ClassiqueOnly}">
@@ -112,7 +131,7 @@
                 </Border>
 
                 <!-- Import card -->
-                <Border Style="{DynamicResource Budget.Place.Import}">
+                <Border x:Name="ImportCard" Style="{DynamicResource Budget.Place.Import}">
                 <Border Style="{DynamicResource CardBorderStyle}" Padding="18" Margin="0,0,0,16">
                     <StackPanel>
                         <TextBlock Text="IMPORTER UN RELEVÉ" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6"/>
@@ -121,7 +140,9 @@
                             puis importe le fichier ici. Les libellés sont classés automatiquement par tes règles.
                             Réimporter le même fichier n'ajoute pas de doublons.
                         </TextBlock>
-                        <StackPanel Orientation="Horizontal">
+                        <!-- Nouveau moves the buttons, the guide and the status into ImportFooter (PlaceImport). -->
+                        <Border x:Name="CardButtonsHost">
+                        <StackPanel x:Name="ImportButtonsRow" Orientation="Horizontal">
                             <Button x:Name="ImportButton" Content="Importer un fichier…" Style="{DynamicResource PrimaryButtonStyle}"
                                     Padding="16,8" Click="ImportButton_OnClick"/>
                             <Button x:Name="ManualTxButton" Content="Ajouter une opération" Style="{DynamicResource SecondaryButtonStyle}"
@@ -129,16 +150,23 @@
                             <Button x:Name="OpenBankSiteButton" Content="Ouvrir Hello bank!" Style="{DynamicResource SecondaryButtonStyle}"
                                     Padding="14,8" Margin="8,0,0,0" Click="OpenBankSiteButton_OnClick"/>
                         </StackPanel>
+                        </Border>
+                        <Border x:Name="CardGuideHost">
+                        <StackPanel x:Name="ImportGuide">
                         <TextBlock Text="GUIDE — RÉCUPÉRER LE MOIS DERNIER" FontSize="{DynamicResource Ui.Fs11}" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,12,0,4"/>
                         <StackPanel>
-                            <TextBlock Text="1. Bouton « Ouvrir Hello bank! » ci-dessus : le navigateur doit atterrir sur une adresse qui commence par connexion.hellobank.fr. Numéro Client, Continuer, puis code secret." TextWrapping="Wrap" FontSize="{DynamicResource Ui.Fs11}" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
+                            <TextBlock Text="1. Bouton « Ouvrir Hello bank! » : le navigateur doit atterrir sur une adresse qui commence par connexion.hellobank.fr. Numéro Client, Continuer, puis code secret." TextWrapping="Wrap" FontSize="{DynamicResource Ui.Fs11}" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
                             <TextBlock Text="2. Dans le compte concerné, ouvrir le relevé / la liste des opérations." TextWrapping="Wrap" FontSize="{DynamicResource Ui.Fs11}" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
                             <TextBlock Text="3. Choisir la période : du 1er du mois dernier au dernier jour du mois dernier." TextWrapping="Wrap" FontSize="{DynamicResource Ui.Fs11}" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
                             <TextBlock Text="4. Ouvrir « MES DERNIERS DOCUMENTS » (les archives du compte) et télécharger le PDF du relevé (COMPTE DE CHÈQUES …). Le fichier atterrit dans le dossier Téléchargements." TextWrapping="Wrap" FontSize="{DynamicResource Ui.Fs11}" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
                             <TextBlock Text="5. Revenir ici et cliquer « Importer un fichier… » pour le charger. Un même fichier peut être rechargé sans doublons." TextWrapping="Wrap" FontSize="{DynamicResource Ui.Fs11}" LineHeight="17" Foreground="{DynamicResource TextFaintBrush}"/>
                         </StackPanel>
+                        </StackPanel>
+                        </Border>
+                        <Border x:Name="CardStatusHost">
                         <TextBlock x:Name="ImportStatus" TextWrapping="Wrap" Foreground="{DynamicResource TextFaintBrush}"
                                   FontSize="{DynamicResource Ui.Fs11}" LineHeight="16" Margin="0,10,0,0" Visibility="Collapsed"/>
+                        </Border>
                     </StackPanel>
                 </Border>
                 </Border>

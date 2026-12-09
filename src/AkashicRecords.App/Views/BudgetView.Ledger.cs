@@ -26,7 +26,35 @@ public partial class BudgetView
         RefreshAll();
     }
 
-    private void ApplyLayout() => EnvelopeColumn.Width = new GridLength(_styler.IsNew ? 480 : 0);
+    private void ApplyLayout()
+    {
+        EnvelopeColumn.Width = new GridLength(_styler.IsNew ? 480 : 0);
+        PlaceImport(_styler.IsNew);
+    }
+
+    // Nouveau: the import buttons and their status sit in a bar pinned under every tab (ImportFooter), reachable however
+    // long the page gets; the guide opens above it. Classique: all of it stays in the overview's « Importer un relevé » card.
+    private void PlaceImport(bool footer)
+    {
+        static void Move(Border from, Border to) { if (from.Child is { } c) { from.Child = null; to.Child = c; } }
+        if (footer)
+        {
+            Move(CardButtonsHost, FooterButtonsHost);
+            Move(CardStatusHost, FooterStatusHost);
+            Move(CardGuideHost, FooterGuideHost);
+        }
+        else
+        {
+            Move(FooterButtonsHost, CardButtonsHost);
+            Move(FooterStatusHost, CardStatusHost);
+            Move(FooterGuideHost, CardGuideHost);
+        }
+        ImportStatus.Margin = new Thickness(0, footer ? 0 : 10, 0, 0);
+        ImportCard.Visibility = footer ? Visibility.Collapsed : Visibility.Visible;
+        ImportFooter.Visibility = footer ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ImportGuideButton_OnClick(object sender, RoutedEventArgs e) => ImportGuidePopup.IsOpen = !ImportGuidePopup.IsOpen;
 
     // ------------------------------------------------------------------ colours (classic values outside Nouveau)
 
