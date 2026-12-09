@@ -48,7 +48,7 @@ public partial class MainWindow : Window
     private AkashicRecords.Domain.WatchlistItem? _todaysAnimPick;
     private DispatcherTimer? _midnightTimer;
     private RecipeOfTheWeekWidget? _recipeWidget;
-    private readonly RecipeOfTheWeekService _recipeOfTheWeekService = new(new RecipeRepository(new SqliteConnectionFactory()));
+    private readonly RecipeOfTheWeekService _recipeOfTheWeekService = new(new RecipeRepository(new SqliteConnectionFactory()), new CookLogRepository(new SqliteConnectionFactory()));
     private IReadOnlyList<AkashicRecords.Domain.Recipe> _weekRecipes = Array.Empty<AkashicRecords.Domain.Recipe>();
     private CalendarToast? _calendarToast;
     private readonly CalendarService _calendarService = new(new SqliteConnectionFactory());
@@ -393,19 +393,15 @@ public partial class MainWindow : Window
             _weekRecipes = Array.Empty<AkashicRecords.Domain.Recipe>();
             return;
         }
-        StoreWeekRecipes(_recipeOfTheWeekService.PickForWeek(_config.RecipeOfTheWeekIds, _config.RecipeOfTheWeekStart));
-    }
-
-    private void StoreWeekRecipes(IReadOnlyList<AkashicRecords.Domain.Recipe> picks)
-    {
-        _weekRecipes = picks;
-        var ids = picks.Select(r => r.Id).ToList();
+        // A new week starts again from the pair the phone shows (shift 0).
         var weekStart = RecipeOfTheWeekService.WeekStart(DateTime.Today);
-        if (_config.RecipeOfTheWeekIds.SequenceEqual(ids) && _config.RecipeOfTheWeekStart?.Date == weekStart) return;
-
-        _config.RecipeOfTheWeekIds = ids;
-        _config.RecipeOfTheWeekStart = weekStart;
-        _configService.Save(_config);
+        if (_config.RecipeOfTheWeekStart?.Date != weekStart)
+        {
+            _config.RecipeOfTheWeekStart = weekStart;
+            _config.RecipeWeekShift = 0;
+            _configService.Save(_config);
+        }
+        _weekRecipes = _recipeOfTheWeekService.PickForWeek(_config.RecipeWeekShift);
     }
 
     private void ShowRecipeWidget()
@@ -475,7 +471,11 @@ public partial class MainWindow : Window
 
     private void OnRecipeRerollRequested()
     {
-        StoreWeekRecipes(_recipeOfTheWeekService.Reroll(_config.RecipeOfTheWeekIds));
+        // « Autres idées »: the next pair, on this PC only, until next Monday.
+        ComputeWeekRecipes();
+        _config.RecipeWeekShift++;
+        _configService.Save(_config);
+        ComputeWeekRecipes();
         ShowRecipeWidget();
     }
 

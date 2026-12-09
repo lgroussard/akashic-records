@@ -358,6 +358,10 @@ public partial class CollectionsView
             open.Click += (_, _) => CategoryTab_OnClick(WatchlistTab, new RoutedEventArgs());
             chips.Children.Add(open);
         }
+        // Seen tonight: straight into Collections from here.
+        var seen = WatchedButton(pick, "Coll.HeroButton");
+        seen.Margin = new Thickness(8, 0, 0, 0);
+        chips.Children.Add(seen);
         text.Children.Add(chips);
         content.Children.Add(text);
         hero.Children.Add(content);

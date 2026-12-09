@@ -74,9 +74,13 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <TextBlock Grid.Row="0" Text="{Binding Title}" Foreground="{StaticResource TextBrush}"
                                FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <!-- « Cuisinée 3× · 14 nov. » / « Jamais testée » (CookLog, the phone's cooking mode). -->
+                    <TextBlock Grid.Row="2" Margin="0,2,0,0" Text="{Binding CookedSummary}" FontSize="11"
+                               Foreground="{StaticResource TextMutedBrush}" Opacity="0.85"/>
                     <TextBlock Grid.Row="1" Margin="0,2,0,0" Foreground="{StaticResource TextMutedBrush}">
                         <TextBlock.Text>
                             <MultiBinding Converter="{StaticResource RecipeSubtitleConverter}">

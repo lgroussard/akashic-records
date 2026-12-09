@@ -94,6 +94,8 @@ public sealed class AppConfig
     public bool ShowRecipeOfTheWeek { get; set; } = true;
     public List<int> RecipeOfTheWeekIds { get; set; } = new();
     public DateTime? RecipeOfTheWeekStart { get; set; }
+    // « Autres idées » on this PC this week (WeekDishes shift; 0 = the pair the phone shows too). Reset each Monday.
+    public int RecipeWeekShift { get; set; }
     public double? RecipeWidgetLeft { get; set; }
     public double? RecipeWidgetTop { get; set; }
 
