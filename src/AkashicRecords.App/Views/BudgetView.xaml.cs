@@ -313,8 +313,8 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
     {
         var n = ApplyDefaultClassification();
         ShowImportStatus(
-            n > 0 ? $"{n} opération(s) classée(s) d'aprés le nom du marchand."
-                  : "Rien de nouveau à classer — les marchands connus sont déja tous rangés.",
+            n > 0 ? $"{n} opération(s) classée(s) d'après le nom du marchand."
+                  : "Rien de nouveau à classer — les marchands connus sont déjà tous rangés.",
             isError: false);
         RefreshAll();
     }
@@ -502,19 +502,31 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         RefreshTransactions();
     }
 
+    private const int MaxRows = 500;
     private void RefreshTransactions()
     {
         var all = _txnRepo.GetAll();
         var filtered = string.IsNullOrEmpty(_txFilter)
             ? all
             : all.Where(t => t.Label.Contains(_txFilter, StringComparison.OrdinalIgnoreCase)
-                            || t.Amount.ToString(CultureInfo.InvariantCulture).Contains(_txFilter)).ToList();
+                            // An amount typed the French way (« 45,90 ») as well as « 45.9 ».
+                            || t.Amount.ToString(CultureInfo.InvariantCulture).Contains(_txFilter.Replace(',', '.'))
+                            || t.Amount.ToString("0.00", CultureInfo.InvariantCulture).Contains(_txFilter.Replace(',', '.'))).ToList();
 
         var cats = _catRepo.GetAll().ToDictionary(c => c.Id);
         TxListPanel.Children.Clear();
         TxEmptyText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var t in filtered.Take(500))
+        foreach (var t in filtered.Take(MaxRows))
             TxListPanel.Children.Add(BuildTransactionRow(t, cats));
+        // The list stops at MaxRows: say so, instead of silently leaving the older ones out.
+        if (filtered.Count > MaxRows)
+        {
+            TxListPanel.Children.Add(new TextBlock
+            {
+                Text = $"{MaxRows} opérations affichées sur {filtered.Count} : la recherche ci-dessus trouve les autres.",
+                Foreground = (Brush)StyleRoot.FindResource("TextBrush"), Opacity = 0.7, FontSize = 12, Margin = new Thickness(8, 10, 8, 4),
+            });
+        }
     }
 
     // One row: date | label | category picker | amount | delete. The category picker is a plain
@@ -553,7 +565,7 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         var names = new List<string> { "— Non classé" };
         var ids = new List<int?> { null };
         int selected = 0;
-        foreach (var c in _catRepo.GetAll())
+        foreach (var c in cats.Values) // the categories read once per list, not once per row
         {
             names.Add(c.Name); ids.Add(c.Id);
             if (t.CategoryId == c.Id) selected = names.Count - 1;
@@ -671,7 +683,14 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
             Grid.SetColumn(grid.Children[0], 0);
             var rid = r.Id;
             var del = new Button { Content = "✕", Width = 24, Height = 24, Padding = new Thickness(0), Style = (Style)StyleRoot.FindResource("SecondaryButtonStyle") };
-            del.Click += (_, _) => { _ruleRepo.Delete(rid); RefreshRules(); };
+            var keyword = r.Keyword;
+            del.Click += (_, _) =>
+            {
+                // A rule is often typed by hand (and has no bin): ask before it goes.
+                if (!ConfirmDelete.Ask($"Supprimer la règle « {keyword} → {catName} » ?")) return;
+                _ruleRepo.Delete(rid);
+                RefreshRules();
+            };
             Grid.SetColumn(del, 1);
             grid.Children.Add(del);
             row.Child = grid;

@@ -100,23 +100,31 @@ public partial class ObservationsPanel : UserControl
             Foreground = (Brush)FindResource("TextBrush"),
         });
 
-        // Linked projects as chips (click = unlink), then "＋ projet".
+        // Linked projects as chips (click = open the project, the way back from the work to it: vision §24; the ✕ next
+        // to it unlinks), then "＋ projet".
         var linkedIds = _referenceRepository.GetByObservation(observation.Id).Select(r => r.ProjectId).ToHashSet();
         var chips = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         foreach (var project in projects.Where(p => linkedIds.Contains(p.Id)))
         {
             var chip = new Button
             {
-                Content = $"◆ {project.Title}", Margin = new Thickness(0, 0, 6, 4),
+                Content = $"◆ {project.Title}", Margin = new Thickness(0, 0, 2, 4),
                 Style = (Style)FindResource("ChipButtonStyle"),
-                ToolTip = $"Lié au projet « {project.Title} » — cliquer pour délier",
+                ToolTip = $"Ouvrir le projet « {project.Title} »",
             };
-            chip.Click += (_, _) =>
+            chip.Click += (_, _) => OpenProject(project);
+            var unlink = new Button
+            {
+                Content = "✕", Margin = new Thickness(0, 0, 8, 4), Style = (Style)FindResource("MiniButtonStyle"),
+                ToolTip = $"Délier du projet « {project.Title} »",
+            };
+            unlink.Click += (_, _) =>
             {
                 _referenceRepository.Unlink(observation.Id, project.Id);
                 OnChanged();
             };
             chips.Children.Add(chip);
+            chips.Children.Add(unlink);
         }
 
         var addLink = new Button
@@ -173,6 +181,16 @@ public partial class ObservationsPanel : UserControl
         };
         button.Click += (_, _) => action();
         return button;
+    }
+
+    /// <summary>Opens the art project in its section, like a global search result. From the small observations window
+    /// (ObservationsDialog), that window closes first so the project is not hidden behind it.</summary>
+    private void OpenProject(ArtisticProject project)
+    {
+        if (Application.Current.MainWindow is not MainWindow main) return;
+        var host = Window.GetWindow(this);
+        if (host is not null && host != main) host.Close();
+        main.NavigateToSearchResult(new SearchResult(SearchResultKind.ArtisticProject, "Journaux", project.Title, string.Empty, project.Id, null, null));
     }
 
     private void OpenProjectMenu(Button anchor, int observationId, IReadOnlyList<ArtisticProject> projects, HashSet<int> linkedIds)

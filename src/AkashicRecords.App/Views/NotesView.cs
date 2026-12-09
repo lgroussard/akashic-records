@@ -87,6 +87,7 @@ public sealed partial class NotesView : UserControl
     {
         SaveOpen();
         _notes = _repo.GetAll().ToList();
+        DropEmptyNotes();
         // Nouveau: the board alone until a note is opened; Classique opens the first one, as before.
         _open = _isNew ? (_open is null ? null : _notes.FirstOrDefault(n => n.Id == _open.Id))
             : _open is null ? _notes.FirstOrDefault() : _notes.FirstOrDefault(n => n.Id == _open.Id) ?? _notes.FirstOrDefault();
@@ -107,9 +108,26 @@ public sealed partial class NotesView : UserControl
         ShowEditor();
     }
 
+    /// <summary>A note created and left blank used to stay behind as « (vide) ». Removed here: completely empty (no text,
+    /// or a checklist with only empty lines), not the one open, and untouched for 10 minutes (so a note just created on
+    /// the phone, still being typed, is left alone). Nothing with any content is ever removed.</summary>
+    private void DropEmptyNotes()
+    {
+        var before = DateTime.Now.AddMinutes(-10);
+        foreach (var note in _notes.Where(n => n.Id != _open?.Id && n.UpdatedAt < before && IsEmpty(n)).ToList())
+        {
+            _repo.Delete(note.Id);
+            _notes.Remove(note);
+        }
+    }
+
+    internal static bool IsEmpty(QuickNote note) =>
+        note.Text.Split('\n').All(line => line.Trim() is "" or "[ ]" or "[x]" or "[X]");
+
     private void Create(bool checklist)
     {
         SaveOpen();
+        DropEmptyNotes();
         var now = DateTime.Now;
         var note = new QuickNote { Text = checklist ? "[ ] " : "", IsChecklist = checklist, CreatedAt = now, UpdatedAt = now };
         note.Id = _repo.Add(note);
