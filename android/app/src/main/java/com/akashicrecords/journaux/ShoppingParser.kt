@@ -81,6 +81,21 @@ internal object ShoppingParser {
         return out
     }
 
+    /**
+     * A line typed by hand on the list (« 200 g farine », « 2 citrons », « 1,5 l de lait d'avoine »): its amount read
+     * apart, so it adds up with the same product from a recipe. Everything after the amount is the name, as typed
+     * (nothing dropped); a range or a line without an amount stays whole, as typed.
+     */
+    fun typed(text: String): Line {
+        val line = text.trim()
+        val m = AMOUNT.find(line) ?: return Line(line, null, "")
+        val (q1, u1, q2, _, rest) = m.destructured
+        val name = rest.trim()
+        if (q2.isNotEmpty() || name.isEmpty()) return Line(line, null, "")
+        val (factor, unit) = baseUnit(u1)
+        return Line(name, number(q1) * factor, unit)
+    }
+
     // Not an ingredient at all: an empty line, « Pour 4 personnes », a title ending with a colon.
     private fun skipped(line: String) = line.isEmpty() || SERVINGS.containsMatchIn(line) || line.endsWith(":")
 
