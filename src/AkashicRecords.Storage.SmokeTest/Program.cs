@@ -41,6 +41,23 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     }
 }
 
+// ---- Photo dates from file names (PhotoNameDate): the same answers as the phone's PhotoNameDateTest, from
+// tests/photo-name-dates.tsv. ----
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "tests", "photo-name-dates.tsv"))) dir = dir.Parent;
+    Check(dir is not null, "dates de photos : tests/photo-name-dates.tsv trouvé");
+    if (dir is not null)
+    {
+        foreach (var p in File.ReadAllLines(Path.Combine(dir.FullName, "tests", "photo-name-dates.tsv")).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.Split('\t')))
+        {
+            var got = PhotoNameDate.Parse(p[0])?.ToString("yyyy-MM-dd HH:mm:ss") ?? "";
+            var expected = p.Length > 1 ? p[1] : "";
+            Check(got == expected, $"dates de photos : « {p[0]} » → « {got} »" + (got == expected ? "" : $" (attendu « {expected} »)"));
+        }
+    }
+}
+
 // ---- « Plats de la semaine »: the PC and the phone pick the same dishes (WeekDishes). The SAME cases are read by
 // android app/src/test/.../journaux/WeekDishesTest.kt, from tests/week-dishes.tsv. ----
 {
@@ -601,6 +618,27 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
           && !File.Exists(MediaStorage.ResolveFullPath(@"media\archive\bin-p1.jpg")) && Count("SELECT COUNT(*) FROM Photo WHERE Title = 'trois' AND AlbumId IS NULL") == 1,
         "album: removed for good with its photos and files; the photo deleted before stays in the bin, without an album");
     bin.Empty();
+
+    // « Déjà dans les Archives ? » (ArchiveDuplicates): the same content under any name is found; a photo in the
+    // Corbeille no longer counts; another picture is not taken for it.
+    var dupDir = Path.Combine(baseDir, "dup-sources");
+    Directory.CreateDirectory(dupDir);
+    var dupA = Path.Combine(dupDir, "IMG_20240512_143322.jpg");
+    var dupACopy = Path.Combine(dupDir, "copie de la photo.jpg");
+    var dupB = Path.Combine(dupDir, "autre.jpg");
+    File.WriteAllBytes(dupA, Encoding.UTF8.GetBytes("photo A " + Guid.NewGuid()));
+    File.Copy(dupA, dupACopy, true);
+    File.WriteAllBytes(dupB, Encoding.UTF8.GetBytes("photo B " + Guid.NewGuid()));
+    var dupId = photos.Add(new AkashicRecords.Domain.Photo { ImagePath = new MediaStorage().ImportArchivePhoto(dupA), ImportedAt = DateTime.Now });
+    var dups = new ArchiveDuplicates(factory);
+    Check(dups.Contains(ArchiveDuplicates.HashOf(dupACopy)) && !dups.Contains(ArchiveDuplicates.HashOf(dupB)),
+        "doublons : la même photo sous un autre nom est reconnue, une autre non");
+    dups.Add(ArchiveDuplicates.HashOf(dupB));
+    Check(dups.Contains(ArchiveDuplicates.HashOf(dupB)), "doublons : la même photo deux fois dans un import n'est gardée qu'une fois");
+    bin.Put("Photo", dupId);
+    Check(!new ArchiveDuplicates(factory).Contains(ArchiveDuplicates.HashOf(dupA)), "doublons : une photo mise à la corbeille peut être réimportée");
+    bin.Empty();
+    Directory.Delete(dupDir, true);
     SqliteConnection.ClearAllPools(); // pooled on the plain engine: closed before the slot switches engines
 }
 

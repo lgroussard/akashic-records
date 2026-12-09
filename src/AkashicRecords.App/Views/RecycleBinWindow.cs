@@ -506,12 +506,20 @@ public sealed class RecycleBinWindow : Window
             var storage = new MediaStorage();
             var album = albums.GetAll().FirstOrDefault(a => string.Equals(a.Name, RecoveredAlbum, StringComparison.OrdinalIgnoreCase))?.Id
                         ?? albums.Add(new PhotoAlbum { Name = RecoveredAlbum, CreatedAt = DateTime.Now });
+            var duplicates = new ArchiveDuplicates(factory);
             foreach (var i in todo)
             {
                 try
                 {
-                    var relative = storage.ImportArchivePhoto(i.DataPath);
-                    photos.Add(new Photo { ImagePath = relative, AlbumId = album, ImportedAt = DateTime.Now });
+                    // Already in the Archives (same content): counted as linked, not copied a second time.
+                    var hash = ArchiveDuplicates.HashOf(i.DataPath);
+                    if (!duplicates.Contains(hash))
+                    {
+                        var taken = PhotoTakenDate.ReadAsync(i.DataPath, i.Name).GetAwaiter().GetResult();
+                        var relative = storage.ImportArchivePhoto(i.DataPath);
+                        photos.Add(new Photo { ImagePath = relative, AlbumId = album, TakenDate = taken, ImportedAt = DateTime.Now });
+                        duplicates.Add(hash);
+                    }
                     lock (Linked) Linked.Add(i.InfoPath);
                     done++;
                 }

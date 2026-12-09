@@ -66,13 +66,36 @@ internal const val FAVORITES = -2
  * photo, in [albumId] when given. The + of the Archives and the phone's trash (« Relier aux Archives ») both use it.
  * Call it off the main thread (the copy blocks); false when the copy failed.
  */
-internal suspend fun importArchivePhoto(context: android.content.Context, db: AkashicDatabase, uri: android.net.Uri, albumId: Int?): Boolean {
-    val path = runCatching { MediaFiles.import(context, uri, "archive") }.getOrNull() ?: return false
+internal suspend fun importArchivePhoto(
+    context: android.content.Context, db: AkashicDatabase, uri: android.net.Uri, albumId: Int?, duplicates: ArchiveDuplicates,
+): ImportOutcome {
+    // Already in the Archives (same content, any name): not imported a second time.
+    val hash = ArchiveDuplicates.hashOf(context, uri) ?: return ImportOutcome.Failed
+    if (hash in duplicates) return ImportOutcome.Already
+    val taken = PhotoTakenDate.read(context, uri)
+    val path = runCatching { MediaFiles.import(context, uri, "archive") }.getOrNull() ?: return ImportOutcome.Failed
     db.photoDao().add(
-        Photo(ImagePath = path, Title = "", Description = "", TakenDate = null, Tags = "", IsFavorite = false,
+        Photo(ImagePath = path, Title = "", Description = "", TakenDate = taken, Tags = "", IsFavorite = false,
             AlbumId = albumId, ImportedAt = nowIso()),
     )
-    return true
+    duplicates.add(hash)
+    return ImportOutcome.Imported
+}
+
+internal enum class ImportOutcome { Imported, Already, Failed }
+
+/** The + of the Archives (both looks): imports [uris], then says what was left out. Off the main thread. */
+internal suspend fun importArchivePhotos(context: android.content.Context, db: AkashicDatabase, uris: List<android.net.Uri>, albumId: Int?) {
+    val duplicates = ArchiveDuplicates.load(context, db)
+    val outcomes = uris.map { importArchivePhoto(context, db, it, albumId, duplicates) }
+    val already = outcomes.count { it == ImportOutcome.Already }
+    val failed = outcomes.count { it == ImportOutcome.Failed }
+    val note = listOfNotNull(
+        when (already) { 0 -> null; 1 -> "1 photo déjà dans les Archives : pas importée une deuxième fois."
+            else -> "$already photos déjà dans les Archives : pas importées une deuxième fois." },
+        if (failed > 0) "$failed fichier(s) n'ont pas pu être importés." else null,
+    ).joinToString("\n")
+    if (note.isNotEmpty()) withContext(Dispatchers.Main) { android.widget.Toast.makeText(context, note, android.widget.Toast.LENGTH_LONG).show() }
 }
 
 // « Style de l'app »: Nouveau = PhotosNew.kt, Classique = the gallery below.
@@ -134,7 +157,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             withContext(Dispatchers.IO) {
-                uris.forEach { uri -> importArchivePhoto(context, db, uri, filter.takeIf { it >= 0 }) }
+                importArchivePhotos(context, db, uris, filter.takeIf { it >= 0 })
             }
             version++
         }

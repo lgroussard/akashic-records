@@ -100,7 +100,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
     val add = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            withContext(Dispatchers.IO) { uris.forEach { uri -> importArchivePhoto(context, db, uri, filter.takeIf { it >= 0 }) } }
+            withContext(Dispatchers.IO) { importArchivePhotos(context, db, uris, filter.takeIf { it >= 0 }) }
             version++
         }
     }
