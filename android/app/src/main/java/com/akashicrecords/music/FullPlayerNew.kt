@@ -165,6 +165,7 @@ internal fun FullPlayerNew(db: AkashicDatabase, player: PlayerConnection, startO
                         PillChip("À suivre (${ui.queue.size})", selected = section == "Queue", onClick = { section = "Queue"; listOpen = true })
                         PillChip("Similaires", selected = section == "Similar", onClick = { section = "Similar"; listOpen = true })
                         Spacer(Modifier.weight(1f))
+                        SleepTimerButton(newLook = true, color = s.inkMuted, size = s.base.chipText)
                         TextAction("■ Arrêter", { player.stop(); onClose() }, color = s.inkMuted, size = s.base.chipText)
                     }
                     Box(

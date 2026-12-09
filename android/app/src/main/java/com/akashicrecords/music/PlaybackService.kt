@@ -112,6 +112,7 @@ class PlaybackService : MediaSessionService() {
             // Tracks that are not on this phone are read from the hub (HubStream).
             .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this).setDataSourceFactory(HubStream.factory(this)))
             .build()
+        SleepTimer.attach(player) // « ☾ » pauses this player, screen or not
         val chain = SuggestionChain(this, player).also { this.chain = it }
         // ⏭ is always offered, so the system player never drops it (and never slides ⤓ into its
         // place) while the next suggestion is still loading. A ⏭ pressed in that window is kept
@@ -267,6 +268,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         scope.cancel()
+        SleepTimer.detach()
         chain?.release()
         chain = null
         session?.run {
