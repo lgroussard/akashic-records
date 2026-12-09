@@ -205,6 +205,7 @@ object ReadingStore {
     suspend fun delete(context: Context, db: AkashicDatabase, book: Book) = withContext(Dispatchers.IO) {
         db.bookHighlightDao().deleteForBook(book.Id)
         db.bookDao().deleteById(book.Id)
+        ReaderPrefs.forget(context, book.Id) // its bookmarks (the id may come back for another book)
         if (ProfileSlot.active) {
             MediaFiles.delete(context, book.FilePath)
             MediaFiles.delete(context, book.CoverPath)
