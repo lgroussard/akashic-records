@@ -1460,6 +1460,26 @@ try
         File.WriteAllText(vectorPath, styleVector.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"    style vectors written to {vectorPath}");
     }
+
+    // « Détruire »: what the slot's records point to in the box (the style copy, a request's job and result, a game
+    // job) is found with the slot's keys and removed; another box object stays.
+    var waitJob = ComputeBox.NewJobName();
+    var ladderJob = ComputeBox.NewJobName();
+    var otherJob = ComputeBox.NewJobName();
+    foreach (var n in new[] { waitJob, ComputeBox.ResultName(waitJob), ladderJob, otherJob }) await phoneBox.PutAsync(n, [1, 2, 3], ComputeBox.JobLabel);
+    var waitId = SealedJobs.NewId();
+    var waitRecord = keys3.Keyed("job\n" + waitId);
+    await phoneSlot.PutAsync(waitRecord, Encoding.UTF8.GetBytes(keys3.Seal(Encoding.UTF8.GetBytes($"{{\"id\":\"{waitId}\",\"box_name\":\"{waitJob}\"}}"), "job\n" + waitRecord)), "wait/" + waitId);
+    var ladderId = SealedJobs.NewId();
+    var ladderRecord = keys3.Keyed("ladder\n" + ladderId);
+    await phoneSlot.PutAsync(ladderRecord, Encoding.UTF8.GetBytes(keys3.Seal(Encoding.UTF8.GetBytes($"{{\"id\":\"{ladderId}\",\"box_name\":\"{ladderJob}\"}}"), "ladder\n" + ladderRecord)), "ladder/" + ladderId);
+    var leftovers = await ComputeBox.LeftoversAsync(pcSlot);
+    Check(leftovers.Contains(boxName) && leftovers.Contains(waitJob) && leftovers.Contains(ComputeBox.ResultName(waitJob)) && leftovers.Contains(ladderJob)
+          && !leftovers.Contains(otherJob), "destroy: the slot's box objects are found through its records (style copy, request, game job, results)");
+    await ComputeBox.RemoveLeftoversAsync(pcSlot, pcBox);
+    Check(await pcBox.HeadAsync(boxName) is null && await pcBox.HeadAsync(waitJob) is null && await pcBox.HeadAsync(ComputeBox.ResultName(waitJob)) is null
+          && await pcBox.HeadAsync(ladderJob) is null && await pcBox.HeadAsync(otherJob) is not null,
+        "destroy: those box objects are removed, another device's stays");
 }
 finally
 {
