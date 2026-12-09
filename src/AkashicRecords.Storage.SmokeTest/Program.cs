@@ -91,6 +91,8 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
             {
                 "tags" => (string.Join("|", JournalSearch.ParseTags(p[1])), p[2]),
                 "inuse" => (string.Join("|", JournalSearch.TagsInUse(p[1].Split('|'))), p[2]),
+                "suggest" => (string.Join("|", JournalSearch.SuggestTags(p[1], p[2].Split('|'))), p[3]),
+                "complete" => (JournalSearch.CompleteTag(p[1], p[2]), p[3]),
                 _ => (JournalSearch.Matches(p[1], p[2], p[3], p[4], p[5]) ? "yes" : "no", p[6]),
             };
             Check(got == expected, $"journal : {p[0]} « {string.Join(" / ", p.Skip(1).Take(5))} » → « {got} »" + (got == expected ? "" : $" (attendu « {expected} »)"));

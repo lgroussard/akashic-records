@@ -14,9 +14,11 @@ import com.akashicrecords.data.Modules
 //  - "Art": poetry, the artistic archive and references.
 // Each tab keeps its own paradigm, as on the desktop.
 @Composable
-fun JournauxSection(db: AkashicDatabase, config: ConfigStore, openItem: Int? = null, onOpenItem: (String, Int, Int?) -> Unit = { _, _, _ -> }) =
+// [openDate]: the personal journal opens on that day (a journal hit of « Rechercher », a link); [openItem] = a recipe or
+// note id for those tabs, an ArtisticProject id for « Archive artistique ». The caller picks the tab (restored).
+fun JournauxSection(db: AkashicDatabase, config: ConfigStore, openItem: Int? = null, onOpenItem: (String, Int, Int?) -> Unit = { _, _, _ -> }, openDate: java.time.LocalDate? = null) =
     TabbedJournals(db, config, "Journaux", listOf("Journal personnel" to "Personal", "Recettes" to "Recipes", "Notes" to "Notes"), "Personal",
-        restored = config.load().journauxActiveTab, save = config::saveJournauxTab, openItem = openItem, onOpenItem = onOpenItem)
+        restored = config.load().journauxActiveTab, save = config::saveJournauxTab, openItem = openItem, onOpenItem = onOpenItem, openDate = openDate)
 
 @Composable
 fun ArtSection(db: AkashicDatabase, config: ConfigStore, openTab: String? = null, openItem: Int? = null, onOpenItem: (String, Int, Int?) -> Unit = { _, _, _ -> }) =
@@ -29,7 +31,7 @@ fun isArtTab(tab: String?) = tab in setOf("Poetry", "Artistic", "References")
 @Composable
 private fun TabbedJournals(
     db: AkashicDatabase, config: ConfigStore, section: String, tabs: List<Pair<String, String>>, default: String,
-    restored: String?, save: (String?) -> Unit, openItem: Int?, onOpenItem: (String, Int, Int?) -> Unit,
+    restored: String?, save: (String?) -> Unit, openItem: Int?, onOpenItem: (String, Int, Int?) -> Unit, openDate: java.time.LocalDate? = null,
 ) {
     // Sub-tabs switched off in the settings are hidden; a saved tab that is now off (or now in the other section)
     // falls back to the first one on.
@@ -50,11 +52,12 @@ private fun TabbedJournals(
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize()) {
                 when (tab) {
-                    "Personal" -> PersonalJournal(db)
+                    "Personal" -> PersonalJournal(db, openDate.takeIf { restored == "Personal" })
                     "Recipes" -> RecipesJournal(db, openItem)
                     "Notes" -> NotesJournal(db, openItem)
                     "Poetry" -> PoetryJournal(db, openItem)
-                    "Artistic" -> ArtisticJournal(db, onOpenItem)
+                    // Only on the tab the section was opened on: an item id meant for another tab (a poem) never opens a project.
+                    "Artistic" -> ArtisticJournal(db, onOpenItem, openProjectId = openItem.takeIf { restored == "Artistic" })
                     "References" -> com.akashicrecords.references.ReferencesJournal(db)
                 }
             }
