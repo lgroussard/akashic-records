@@ -46,29 +46,47 @@ public partial class FilmOfTheDayWidget : Window
             [.. Themes.WidgetStyler.CommonAliases, ("W.Hint", "Rd.InkMuted"), ("W.Tile", "Rd.Coll.PosterFallback")]);
         _styler.Apply();
         LocationChanged += (_, _) => PositionChanged?.Invoke(Left, Top);
+        _search = new AkashicRecords.Infrastructure.Web.ImageSearchService(config.TmdbApiKey, config.PinterestToken);
     }
 
     /// <summary>« Style des widgets » or « Thème » changed: restyles the open widget at once.</summary>
     public void ApplyWidgetStyle() => _styler.Apply();
 
+    // Raised by ↻: MainWindow moves the day's shift (FilmPicks.Next) and supplies the new picks.
+    public event Action? RerollRequested;
+
+    // « Ouvrir dans Collections » / « Vu ✓ » in the flyout: MainWindow opens the main window on « À voir » or files the
+    // film in Collections at the chosen tier.
+    public event Action<WatchlistItem>? OpenRequested;
+    public event Action<WatchlistItem, Tier>? WatchedRequested;
+
+    private readonly AkashicRecords.Infrastructure.Web.ImageSearchService _search;
+    private readonly Dictionary<string, string?> _synopses = new();
+
     // Supplies both daily picks (film + animated film). MainWindow resolves the covers.
-    // Prefers showing the film pick; clicking the poster flips to the animation pick and back.
+    // Film first, then Animation (FilmPicks, as in Collections): the switch under the title shows the other pick.
     public void ShowPicks(WatchlistItem? film, string? filmCover, WatchlistItem? anim, string? animCover)
     {
+        var wasAnimation = _showingAnimation && _anim?.Id == anim?.Id && anim is not null;
         _film = film;
         _filmCover = filmCover;
         _anim = anim;
         _animCover = animCover;
-        // Prefer showing the animated-film pick; fall back to the film pick when there's no animation.
-        _showingAnimation = anim is not null;
+        // A refresh keeps the animated film shown when it is still the pick; otherwise the film comes first.
+        _showingAnimation = film is null || (wasAnimation && anim is not null);
+        DetailsPopup.IsOpen = false;
         Render();
     }
 
+    private WatchlistItem? Current => _showingAnimation ? _anim : _film;
+
     private void Render()
     {
-        var current = _showingAnimation ? _anim : _film;
+        var current = Current;
         var cover = _showingAnimation ? _animCover : _filmCover;
-        FlipHint.Visibility = _film is not null && _anim is not null ? Visibility.Visible : Visibility.Collapsed;
+        var both = _film is not null && _anim is not null;
+        FlipHint.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
+        FlipText.Text = _showingAnimation ? "Voir le film ›" : "Voir le film d'animation ›";
 
         if (current is null) return;
 
@@ -76,15 +94,14 @@ public partial class FilmOfTheDayWidget : Window
         InfoCategoryText.Text = _showingAnimation ? "Film d'animation" : "Film";
         InfoPriorityText.Text = PriorityLabel(current.Priority);
 
-        if (cover is not null && File.Exists(cover))
+        PosterImage.Source = cover is not null && File.Exists(cover) ? TryLoad(cover) : null;
+        if (PosterImage.Source is not null)
         {
-            PosterImage.Source = LoadImage(cover);
             PosterImage.Visibility = Visibility.Visible;
             PosterFallback.Visibility = Visibility.Collapsed;
         }
         else
         {
-            PosterImage.Source = null;
             PosterImage.Visibility = Visibility.Collapsed;
             PosterFallback.Text = current.Title;
             PosterFallback.Visibility = Visibility.Visible;
@@ -99,13 +116,65 @@ public partial class FilmOfTheDayWidget : Window
         _ => string.Empty
     };
 
-    // Flip to the other category's pick if it exists.
-    private void PosterButton_OnClick(object sender, RoutedEventArgs e)
+    private void FlipButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_showingAnimation && _film is not null) _showingAnimation = false;
         else if (!_showingAnimation && _anim is not null) _showingAnimation = true;
         else return;
+        DetailsPopup.IsOpen = false;
         Render();
+    }
+
+    private void RerollButton_OnClick(object sender, RoutedEventArgs e) => RerollRequested?.Invoke();
+
+    // The poster: the flyout with the synopsis (looked up online once per title), « Ouvrir dans Collections », « Vu ✓ ».
+    private async void PosterButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (Current is not { } film) return;
+        if (DetailsPopup.IsOpen) { DetailsPopup.IsOpen = false; return; }
+        DetailsTitle.Text = film.Title;
+        DetailsPopup.IsOpen = true;
+        if (_synopses.TryGetValue(film.Title, out var known))
+        {
+            DetailsSynopsis.Text = known ?? "Pas de synopsis trouvé.";
+            return;
+        }
+        DetailsSynopsis.Text = "Recherche du synopsis…";
+        var synopsis = await _search.TryFindSynopsisAsync(film.Title, film.Category == WatchlistCategory.FilmAnimation);
+        if (synopsis is not null || System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable()) _synopses[film.Title] = synopsis;
+        if (Current?.Id == film.Id && DetailsPopup.IsOpen) DetailsSynopsis.Text = synopsis ?? "Pas de synopsis trouvé.";
+    }
+
+    private void OpenInCollections_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (Current is not { } film) return;
+        DetailsPopup.IsOpen = false;
+        OpenRequested?.Invoke(film);
+    }
+
+    // « Vu ✓ »: which tier, then MainWindow files it (the widget then shows the next pick).
+    private void WatchedButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (Current is not { } film) return;
+        var menu = new ContextMenu { PlacementTarget = WatchedButton, Placement = PlacementMode.Bottom };
+        menu.Items.Add(new MenuItem { Header = "Quel tier ?", IsEnabled = false });
+        foreach (var tier in Enum.GetValues<Tier>())
+        {
+            var entry = new MenuItem { Header = $"Tier {tier}" };
+            entry.Click += (_, _) =>
+            {
+                DetailsPopup.IsOpen = false;
+                WatchedRequested?.Invoke(film, tier);
+            };
+            menu.Items.Add(entry);
+        }
+        menu.IsOpen = true;
+    }
+
+    private static BitmapImage? TryLoad(string path)
+    {
+        try { return LoadImage(path); }
+        catch { return null; }
     }
 
     private void HideButton_OnClick(object sender, RoutedEventArgs e)

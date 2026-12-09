@@ -43,8 +43,12 @@ data class Puzzle(val title: String, val rows: Int, val cols: Int, val solution:
             return Puzzle(o.optString("title"), o.getInt("rows"), o.getInt("cols"), sol, cl)
         }
 
-        // Numbers the clue starts in reading order from a solution and the texts per (number, across).
-        fun build(title: String, solution: List<String>, texts: (Int, Boolean, String) -> String?): Puzzle {
+        // Numbers the clue starts in reading order from a solution and the texts per (number, across). [numberAt]: the
+        // number a file prints in a square (.ipuz), used instead of the counted one when there is one.
+        fun build(
+            title: String, solution: List<String>, numberAt: (Int, Int) -> Int? = { _, _ -> null },
+            texts: (Int, Boolean, String) -> String?,
+        ): Puzzle {
             val rows = solution.size
             val cols = solution.maxOf { it.length }
             val grid = solution.map { it.padEnd(cols, '#') }
@@ -57,17 +61,18 @@ data class Puzzle(val title: String, val rows: Int, val cols: Int, val solution:
                 val startsDown = !open(r - 1, c) && open(r + 1, c)
                 if (!startsAcross && !startsDown) continue
                 n++
+                val num = numberAt(r, c)?.takeIf { it > 0 } ?: n
                 if (startsAcross) {
                     var len = 0
                     while (open(r, c + len)) len++
                     val answer = (0 until len).map { grid[r][c + it] }.joinToString("")
-                    clues += Clue(n, true, r, c, len, texts(n, true, answer) ?: "", answer)
+                    clues += Clue(num, true, r, c, len, texts(num, true, answer) ?: "", answer)
                 }
                 if (startsDown) {
                     var len = 0
                     while (open(r + len, c)) len++
                     val answer = (0 until len).map { grid[r + it][c] }.joinToString("")
-                    clues += Clue(n, false, r, c, len, texts(n, false, answer) ?: "", answer)
+                    clues += Clue(num, false, r, c, len, texts(num, false, answer) ?: "", answer)
                 }
             }
             return Puzzle(title, rows, cols, grid, clues)
@@ -84,48 +89,65 @@ fun normalizeLetters(s: String): String =
 
 // The bundled word lists (WORD <TAB> clue): fr.tsv, clues written for Akashic, then fr-wiktionnaire.tsv, ~19 000
 // common words with a definition from the Wiktionnaire (CC BY-SA; rebuilt by build-crossword-words.ps1).
-// A word in both keeps the hand-written clue.
+// A word in both keeps the hand-written clue. Clues that give their answer away are left out (ClueFilter).
 object WordList {
     @Volatile private var cache: Map<String, String>? = null
-    private val FILES = listOf("crossword/fr.tsv", "crossword/fr-wiktionnaire.tsv")
+    @Volatile private var akashic: Set<String> = emptySet()
+    private const val OWN = "crossword/fr.tsv"
+    private val FILES = listOf(OWN, "crossword/fr-wiktionnaire.tsv")
 
     fun load(context: Context): Map<String, String> = cache ?: synchronized(this) {
         cache ?: LinkedHashMap<String, String>().also { map ->
+            val own = HashSet<String>()
             for (file in FILES) {
                 runCatching {
-                    context.assets.open(file).bufferedReader().useLines { lines ->
-                        lines.filter { it.isNotBlank() && !it.startsWith("#") }.forEach { line ->
-                            val tab = line.indexOf('\t')
-                            if (tab <= 0) return@forEach
-                            val word = normalizeLetters(line.substring(0, tab).trim())
-                            if (word.length >= 3 && word.all { it in 'A'..'Z' }) map.putIfAbsent(word, line.substring(tab + 1).trim())
-                        }
-                    }
+                    context.assets.open(file).bufferedReader().useLines { lines -> parse(lines, map, if (file == OWN) own else null) }
                 }
             }
+            akashic = own
         }.also { cache = it }
+    }
+
+    /** The words of fr.tsv (clues written for Akashic), favoured by the generator. */
+    fun preferred(context: Context): Set<String> { load(context); return akashic }
+
+    /** Adds the lines' words to [map] (first clue wins), skipping the clues ClueFilter rejects; [into]: collects them. */
+    fun parse(lines: Sequence<String>, map: MutableMap<String, String>, into: MutableSet<String>? = null) {
+        lines.filter { it.isNotBlank() && !it.startsWith("#") }.forEach { line ->
+            val tab = line.indexOf('\t')
+            if (tab <= 0) return@forEach
+            val word = normalizeLetters(line.substring(0, tab).trim())
+            val clue = line.substring(tab + 1).trim()
+            if (word.length >= 3 && word.all { it in 'A'..'Z' } && word !in map && ClueFilter.keep(word, clue)) {
+                map[word] = clue
+                into?.add(word)
+            }
+        }
     }
 }
 
 // Builds a size×size grid by laying crossing words one after another (each new word must cross at least one
 // letter already placed, and never touch another word side by side), then keeps the fullest of many attempts.
-// Unfilled squares become black ones. Varied by [seed].
+// Unfilled squares become black ones. Varied by [seed]; the same seed and words give the same grid when the time
+// budget does not cut the attempts short (the daily grid passes budgetMs = Long.MAX_VALUE).
 object Generator {
     private data class Placed(val word: String, val row: Int, val col: Int, val across: Boolean)
 
-    // [avoid]: answers of the recent grids, left out so a new grid does not repeat them.
+    // [avoid]: answers of the recent grids, left out so a new grid does not repeat them. [preferred]: the Akashic words
+    // (fr.tsv), tried three for one other word.
     fun generate(
-        words: Map<String, String>, size: Int, avoid: Set<String> = emptySet(),
+        words: Map<String, String>, size: Int, avoid: Set<String> = emptySet(), preferred: Set<String> = emptySet(),
         seed: Long = System.nanoTime(), attempts: Int = 60, budgetMs: Long = 1500,
     ): Puzzle {
         val random = Random(seed)
         val pool = words.keys.filter { it.length in 3..size && it !in avoid }
+        val (own, other) = pool.partition { it in preferred }
         var best: List<Placed> = emptyList()
         var bestScore = -1
         val deadline = System.currentTimeMillis() + budgetMs
         for (n in 0 until attempts) {
-            if (n > 0 && System.currentTimeMillis() > deadline) break
-            val placed = attempt(pool, size, random)
+            if (n > 0 && budgetMs != Long.MAX_VALUE && System.currentTimeMillis() > deadline) break
+            val placed = attempt(own, other, size, random)
             val letters = placed.flatMap { p -> p.word.indices.map { i -> if (p.across) p.row to p.col + i else p.row + i to p.col } }.toSet().size
             val score = letters * 4 + placed.size
             if (score > bestScore) { bestScore = score; best = placed }
@@ -138,13 +160,13 @@ object Generator {
         }
     }
 
-    private fun attempt(pool: List<String>, size: Int, random: Random): List<Placed> {
+    private fun attempt(own: List<String>, other: List<String>, size: Int, random: Random): List<Placed> {
         val grid = Array(size) { CharArray(size) { ' ' } }
         val placed = ArrayList<Placed>()
         val used = HashSet<String>()
 
         // First word: long, across, near the middle.
-        val first = pool.filter { it.length >= size - 2 }.ifEmpty { pool }.random(random)
+        val first = mix(own, other, random).let { order -> order.firstOrNull { it.length >= size - 2 } ?: order.first() }
         val row = (size / 2 + random.nextInt(-1, 2)).coerceIn(0, size - 1)
         val col = random.nextInt(0, size - first.length + 1)
         put(grid, Placed(first, row, col, true)); placed += Placed(first, row, col, true); used += first
@@ -154,7 +176,7 @@ object Generator {
             var bestCross = 0
             // Only the placements anchored on a letter already in the grid can cross it.
             val filled = (0 until size).flatMap { r -> (0 until size).filter { c -> grid[r][c] != ' ' }.map { c -> r to c } }
-            for (word in pool.shuffled(random)) {
+            for (word in mix(own, other, random)) {
                 if (word in used) continue
                 for ((r, c) in filled) {
                     val letter = grid[r][c]
@@ -177,6 +199,27 @@ object Generator {
             put(grid, p); placed += p; used += p.word
         }
         return placed
+    }
+
+
+    /** [pool] shuffled, the [preferred] words coming three for one other (then the rest of whichever list is left). */
+    fun mix(pool: List<String>, preferred: Set<String>, random: Random): List<String> {
+        val (own, other) = pool.partition { it in preferred }
+        return mix(own, other, random)
+    }
+
+    private fun mix(own: List<String>, other: List<String>, random: Random): List<String> {
+        if (own.isEmpty()) return other.shuffled(random)
+        val a = own.shuffled(random)
+        val b = other.shuffled(random)
+        val out = ArrayList<String>(a.size + b.size)
+        var i = 0
+        var j = 0
+        while (i < a.size || j < b.size) {
+            repeat(3) { if (i < a.size) out += a[i++] }
+            if (j < b.size) out += b[j++]
+        }
+        return out
     }
 
     // Number of letters [p] shares with the grid, or 0 when it cannot go there.
@@ -239,6 +282,17 @@ object Ipuz {
         val across = texts("Across")
         val down = texts("Down")
         val title = o.optString("title").ifBlank { fallbackTitle }
-        return Puzzle.build(title, grid) { n, isAcross, _ -> if (isAcross) across[n] else down[n] }
+        // The file's own numbers ("puzzle": a number, or {"cell": n}, per square), so clues stay on their squares even
+        // when the file numbers in an unusual way.
+        val printed = o.optJSONArray("puzzle")
+        fun numberAt(r: Int, c: Int): Int? {
+            val v = printed?.optJSONArray(r)?.opt(c) ?: return null
+            return when (v) {
+                is Number -> v.toInt()
+                is JSONObject -> v.opt("cell")?.toString()?.toIntOrNull()
+                else -> v.toString().toIntOrNull()
+            }
+        }
+        return Puzzle.build(title, grid, ::numberAt) { n, isAcross, _ -> if (isAcross) across[n] else down[n] }
     }
 }

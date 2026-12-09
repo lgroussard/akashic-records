@@ -33,7 +33,8 @@ public sealed record HubStorageKind(string Kind, long Files, long Bytes);
 public sealed record HubBackupStatus(string State, string? At, string? LastOkAt, string? Message, long? Bytes, long? Files, long? DiskTotal, long? DiskFree, long? Seconds,
     int? Days = null, bool Alert = false, string? CheckState = null, string? CheckAt = null, string? CheckMessage = null,
     string? HealthState = null, string? HealthAt = null, string? HealthMessage = null, string? HealthSummary = null);
-public sealed record HubServerDevice(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub);
+/// <summary>`Build`: when that device's app was built (null: an app older than that); `Older`: more than a day behind the newest.</summary>
+public sealed record HubServerDevice(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub, string? Build = null, bool Older = false);
 public sealed record HubWork(int Queued, int Running, int Failed, int Done);
 public sealed record HubDiskFolder(string Name, long Size, long Files, bool Denied, bool Mount, bool HasChildren, string? Note = null);
 public sealed record HubDiskFile(string Name, long Size, string Kind = "other", string? Label = null, string? Hash = null, string? Note = null, bool Deleted = false);
@@ -60,9 +61,11 @@ public sealed record HubComputeFile(string Path, string Hash, long Size);
 public sealed record HubComputeModelFiles(string Name, string Label, bool Hub, List<HubComputeFile> Files);
 public sealed record HubComputeManifest(List<HubComputeModelFiles> Models);
 
-public sealed class HubException(string message, HttpStatusCode? status = null) : Exception(message)
+public sealed class HubException(string message, HttpStatusCode? status = null, bool offline = false) : Exception(message)
 {
     public HttpStatusCode? Status { get; } = status;
+    /// <summary>The hub could not be reached at all (no answer, connection refused, time out): « Hors ligne », not an error.</summary>
+    public bool Offline { get; } = offline;
 }
 
 /// <summary>Talks to the hub over HTTP. One instance per device; the token goes in every call.</summary>
@@ -88,6 +91,29 @@ public sealed class HubClient : IDisposable, IRowTransport
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
             _long.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
+        if (AppBuild is { } build)
+        {
+            _http.DefaultRequestHeaders.TryAddWithoutValidation(BuildHeader, build);
+            _long.DefaultRequestHeaders.TryAddWithoutValidation(BuildHeader, build);
+        }
+    }
+
+    /// <summary>The header carrying <see cref="AppBuild"/> (HubStore.BuildHeader on the hub).</summary>
+    public const string BuildHeader = "X-Akashic-Build";
+
+    /// <summary>When this app was built (UTC, « 2026-12-09T10:31Z »): the hub keeps it per device, and the server screens
+    /// say which device runs an older version. Taken from the app's own file; null when it cannot be read.</summary>
+    public static string? AppBuild { get; set; } = ReadBuild();
+
+    private static string? ReadBuild()
+    {
+        try
+        {
+            var file = System.Reflection.Assembly.GetEntryAssembly()?.Location;
+            return string.IsNullOrEmpty(file) || !File.Exists(file) ? null
+                : File.GetLastWriteTimeUtc(file).ToString("yyyy-MM-dd'T'HH:mm'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (Exception) { return null; }
     }
 
     public async Task<HubHealth> HealthAsync(CancellationToken ct = default) =>
@@ -414,8 +440,8 @@ public sealed class HubClient : IDisposable, IRowTransport
     private static async Task<HttpResponseMessage> Send(Func<Task<HttpResponseMessage>> call)
     {
         try { return await call(); }
-        catch (HttpRequestException ex) { throw new HubException("Hub injoignable : " + ex.Message); }
-        catch (TaskCanceledException) { throw new HubException("Hub injoignable : delai depasse."); }
+        catch (HttpRequestException ex) { throw new HubException("Hub injoignable : " + ex.Message, offline: true); }
+        catch (TaskCanceledException) { throw new HubException("Hub injoignable : delai depasse.", offline: true); }
     }
 
     private static async Task Ensure(HttpResponseMessage resp, CancellationToken ct)

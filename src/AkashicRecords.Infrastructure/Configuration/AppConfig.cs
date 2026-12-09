@@ -53,6 +53,8 @@ public sealed class AppConfig
     public int? ArchivesAlbumFilterId { get; set; }
     public bool ArchivesFavoritesOnly { get; set; }
     public int? ArchivesActivePhotoId { get; set; }
+    // The viewer's slideshow: seconds per picture (2, 3, 5 or 10); a video plays to its end.
+    public int ArchivesSlideshowSeconds { get; set; } = 3;
 
     // Collections: last category tab + the specific fiche (film) id currently open.
     public string? CollectionsActiveCategory { get; set; }
@@ -85,6 +87,10 @@ public sealed class AppConfig
     public int? FilmOfTheDayFilmId { get; set; }
     public int? FilmOfTheDayAnimationId { get; set; }
     public DateTime? FilmOfTheDayDate { get; set; }
+    // « Autre chose » (Collections) and the widget's ↻: the day's shift of the film pick on this PC, counted only on
+    // FilmPickShiftDay (yyyy-MM-dd; TonightPick.ShiftFor).
+    public int FilmPickShift { get; set; }
+    public string? FilmPickShiftDay { get; set; }
     public double? FilmWidgetLeft { get; set; }
     public double? FilmWidgetTop { get; set; }
     public double? RemindersWidgetLeft { get; set; }
@@ -103,6 +109,8 @@ public sealed class AppConfig
     public List<string> MusicQueuePaths { get; set; } = new();
     public int MusicQueueIndex { get; set; } = -1;
     public double MusicQueuePosition { get; set; }
+    // With « Aléatoire » on: the same queue in its order before shuffling, so turning it off after a restart still works.
+    public List<string> MusicQueueUnshuffledPaths { get; set; } = new();
     public double? RecipeWidgetLeft { get; set; }
     public double? RecipeWidgetTop { get; set; }
 

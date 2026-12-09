@@ -23,6 +23,7 @@ public partial class MainWindow
         {
             if (SectionContent.Content is IStyledSection styled) styled.ApplyAppStyle();
             _musicPlayer?.ApplyAppStyle();
+            ApplyWidgetStyle(); // the desktop widgets too (WidgetStyler rebuilds its cards after a change)
             ApplyNavIcons();
         };
         Loaded += (_, _) => ApplyNavIcons();

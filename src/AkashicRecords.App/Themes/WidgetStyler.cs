@@ -25,6 +25,7 @@ public sealed class WidgetStyler
     private readonly Dictionary<bool, ResourceDictionary> _built = new();
     private bool? _appliedDark; // null: Classique
     private bool _applied;
+    private int _builtLook = -1; // LookTweaks.Version the cards in _built were made with
 
     /// <param name="values">Literal values in Nouveau (sizes, radius) for the window's <c>W.*</c> keys.</param>
     /// <param name="aliases">The window's <c>W.*</c> keys pointed at the section's tokens in Nouveau. The key « W.Bg » is
@@ -65,7 +66,14 @@ public sealed class WidgetStyler
     public bool Apply()
     {
         bool? want = IsNew ? RedesignTheme.IsDark(_config) : null;
-        if (_applied && want == _appliedDark) return false;
+        // A change of « Personnalisation » (edit mode, or a sync) makes every card built before it stale: built again.
+        var stale = _builtLook != LookTweaks.Version;
+        if (stale)
+        {
+            _built.Clear();
+            _builtLook = LookTweaks.Version;
+        }
+        if (_applied && want == _appliedDark && !(stale && want is not null)) return false;
         _root.Resources.MergedDictionaries.Clear();
         if (want is { } dark)
         {

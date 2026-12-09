@@ -46,6 +46,20 @@ public sealed partial class DocumentsView : UserControl
             else { PapersSession.Lock(); _selected = null; }
         };
         Unloaded += (_, _) => PapersSession.Lock();
+        // Files dragged in from the Explorer while the papers are open: added as with « Ajouter… ».
+        _root.Background = Brushes.Transparent;
+        _root.AllowDrop = true;
+        _root.DragOver += (_, e) =>
+        {
+            e.Effects = PapersSession.Store is not null && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        };
+        _root.Drop += async (_, e) =>
+        {
+            if (PapersSession.Store is null || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+            e.Handled = true;
+            await AddFilesAsync(files.Where(File.Exists).ToList());
+        };
         StartIdleLock();
     }
 
@@ -238,19 +252,24 @@ public sealed partial class DocumentsView : UserControl
         var query = _search.Text.Trim();
         var category = (_category.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
         var docs = store.Docs.Where(d => (category.Length == 0 || d.Category == category) &&
-            (query.Length == 0 || d.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || d.Note.Contains(query, StringComparison.OrdinalIgnoreCase))).ToList();
+            (query.Length == 0 || d.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || d.Note.Contains(query, StringComparison.OrdinalIgnoreCase)
+             || d.Category.Contains(query, StringComparison.OrdinalIgnoreCase))).ToList();
         if (IsNew) RenderFolderTabs(store, category);
         if (docs.Count == 0)
         {
             _list.Children.Add(Muted(store.Docs.Count == 0 ? "Aucun document. « ＋ Ajouter… » pour en mettre un (PDF ou image)." : "Rien ne correspond."));
+            AddBinSection(store);
             return;
         }
         if (IsNew)
         {
             if (SoonestExpiry(docs) is { } alert) _list.Children.Add(alert);
             foreach (var d in docs) _list.Children.Add(FolderRow(d));
+            AddBinSection(store);
             return;
         }
+        // Classique: one neutral line on what comes due (the phone shows the same).
+        if (ExpirySummary(store.Docs) is { } due) _list.Children.Add(Muted(due, 12.5, new Thickness(2, 0, 0, 10)));
         string? group = null;
         foreach (var d in docs)
         {
@@ -264,6 +283,56 @@ public sealed partial class DocumentsView : UserControl
                 }.SmallText());
             }
             _list.Children.Add(Row(d));
+        }
+        AddBinSection(store);
+    }
+
+    // The question before a document goes to the documents' bin (still sealed, 30 days).
+    private bool AskToBin(PaperDoc d) =>
+        MessageBox.Show(Window.GetWindow(this), $"Supprimer « {d.Title} » ?\n\n{PapersStore.BinLine}", "Supprimer",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+
+    private bool _binOpen;
+
+    // « Corbeille des documents » under the list (both looks), folded by default and shown only when it holds something:
+    // the papers deleted in the last 30 days, still sealed, with « Restaurer » and « Supprimer définitivement ». Their
+    // titles only ever show here, inside the unlocked vault (the Corbeille Akashic never lists them).
+    private void AddBinSection(PapersStore store)
+    {
+        var binned = store.Binned;
+        if (binned.Count == 0) return;
+        var head = new TextBlock
+        {
+            Text = (_binOpen ? "▾ " : "▸ ") + $"Corbeille des documents · {binned.Count}", FontWeight = FontWeights.SemiBold,
+            Foreground = Brush("TextMutedBrush"), Margin = new Thickness(2, 16, 0, 4), Cursor = Cursors.Hand,
+        };
+        head.MouseLeftButtonUp += (_, _) => { _binOpen = !_binOpen; RefreshList(); };
+        _list.Children.Add(head);
+        if (!_binOpen) return;
+        foreach (var d in binned)
+        {
+            var stack = new StackPanel { Margin = new Thickness(10, 4, 10, 6) };
+            stack.Children.Add(new TextBlock { Text = d.Title, Foreground = Brush("TextBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
+            var left = PapersStore.DaysLeft(d, DateTime.UtcNow);
+            stack.Children.Add(Muted(left switch { 0 => "Part pour de bon à la prochaine synchro", 1 => "Encore 1 jour dans la corbeille", _ => $"Encore {left} jours dans la corbeille" }, 11.5));
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            actions.Children.Add(Pill("Restaurer", "SecondaryPillButtonStyle", async () =>
+            {
+                await store.RestoreAsync(d.Id);
+                RefreshList();
+                _status.Text = await store.SyncAsync() ?? "";
+            }));
+            var purge = Pill("Supprimer définitivement", "SecondaryPillButtonStyle", async () =>
+            {
+                if (!ConfirmDelete.Ask($"Supprimer définitivement « {d.Title} » sur tous les appareils ?")) return;
+                await store.PurgeAsync(d.Id);
+                RefreshList();
+                _status.Text = await store.SyncAsync() ?? "";
+            });
+            purge.Margin = new Thickness(8, 0, 0, 0);
+            actions.Children.Add(purge);
+            stack.Children.Add(actions);
+            _list.Children.Add(stack);
         }
     }
 
@@ -281,6 +350,18 @@ public sealed partial class DocumentsView : UserControl
         };
         row.MouseLeftButtonUp += async (_, _) => { _selected = d; RefreshList(); await ShowDocAsync(); };
         return row;
+    }
+
+    /// <summary>« 2 documents arrivent à échéance dans les 3 mois · 1 document a expiré », or null when none.</summary>
+    private static string? ExpirySummary(IEnumerable<PaperDoc> docs)
+    {
+        var days = docs.Select(d => DateTime.TryParse(d.Expires, out var date) ? (date.Date - DateTime.Today).TotalDays : (double?)null).OfType<double>().ToList();
+        var soon = days.Count(d => d is >= 0 and <= 90);
+        var past = days.Count(d => d < 0);
+        var parts = new List<string>();
+        if (soon > 0) parts.Add(soon == 1 ? "1 document arrive à échéance dans les 3 mois" : $"{soon} documents arrivent à échéance dans les 3 mois");
+        if (past > 0) parts.Add(past == 1 ? "1 document a expiré" : $"{past} documents ont expiré");
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
 
     /// <summary>"expire le 2 mai 2031" (red once expired, orange within 3 months), or "" without a date.</summary>
@@ -326,6 +407,7 @@ public sealed partial class DocumentsView : UserControl
         var save = Pill("Enregistrer une copie…", "SecondaryPillButtonStyle", async () =>
         {
             var dialog = new SaveFileDialog { FileName = Safe(d.Title) + d.Ext, Filter = "Document|*" + d.Ext };
+            ProfileDialogs.Quiet(dialog);
             if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
             if (await store.ReadAsync(d) is { } bytes) await File.WriteAllBytesAsync(dialog.FileName, bytes);
             else _status.Text = "Ce document n'est ni ici ni joignable sur le serveur.";
@@ -335,7 +417,7 @@ public sealed partial class DocumentsView : UserControl
         actions.Children.Add(save);
         var delete = Pill("Supprimer…", "SecondaryPillButtonStyle", async () =>
         {
-            if (!ConfirmDelete.Ask($"Supprimer « {d.Title} » sur tous les appareils ?")) return;
+            if (!AskToBin(d)) return;
             await store.DeleteAsync(d.Id);
             _selected = null;
             RefreshList();
@@ -425,13 +507,31 @@ public sealed partial class DocumentsView : UserControl
 
     private async Task AddAsync()
     {
-        if (PapersSession.Store is not { } store) return;
-        var pick = new OpenFileDialog { Filter = "PDF ou image|*.pdf;*.jpg;*.jpeg;*.png;*.webp;*.heic;*.bmp;*.tif;*.tiff|Tous|*.*", Title = "Ajouter un document" };
+        if (PapersSession.Store is null) return;
+        var pick = new OpenFileDialog { Filter = "PDF ou image|*.pdf;*.jpg;*.jpeg;*.png;*.webp;*.heic;*.bmp;*.tif;*.tiff|Tous|*.*", Title = "Ajouter des documents", Multiselect = true };
+        ProfileDialogs.Quiet(pick);
         if (pick.ShowDialog(Window.GetWindow(this)) != true) return;
-        if (EditDialog(Path.GetFileNameWithoutExtension(pick.FileName), "", null, "") is not { } e) return;
-        var bytes = await File.ReadAllBytesAsync(pick.FileName);
-        var doc = await store.AddAsync(bytes, e.Title, e.Category, Path.GetExtension(pick.FileName), e.Expires, e.Note);
-        _selected = doc;
+        await AddFilesAsync(pick.FileNames);
+    }
+
+    // Each file gets its own title, category and date (the dialog, its name filled in; closing it skips that file).
+    private async Task AddFilesAsync(IReadOnlyList<string> files)
+    {
+        if (PapersSession.Store is not { } store || files.Count == 0) return;
+        PaperDoc? last = null;
+        for (var i = 0; i < files.Count; i++)
+        {
+            var file = files[i];
+            var name = Path.GetFileNameWithoutExtension(file);
+            if (EditDialog(name, "", null, "", files.Count > 1 ? $"Document {i + 1} sur {files.Count}" : null) is not { } e) continue;
+            byte[] bytes;
+            try { bytes = await File.ReadAllBytesAsync(file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _status.Text = $"« {name} » n'a pas pu être lu."; continue; }
+            last = await store.AddAsync(bytes, e.Title, e.Category, Path.GetExtension(file), e.Expires, e.Note);
+            if (PapersSession.Store != store) return; // locked meanwhile
+        }
+        if (last is null) return;
+        _selected = last;
         RefreshList();
         await ShowDocAsync();
         _status.Text = "Envoi…";
@@ -440,11 +540,11 @@ public sealed partial class DocumentsView : UserControl
 
     private sealed record Edited(string Title, string Category, string? Expires, string Note);
 
-    private Edited? EditDialog(string title, string category, string? expires, string note)
+    private Edited? EditDialog(string title, string category, string? expires, string note, string? heading = null)
     {
         var window = new Window
         {
-            Title = "Document", Width = 440, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+            Title = heading ?? "Document", Width = 440, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = Window.GetWindow(this), Background = AppBrush("AppBgBrush"),
         };
         var titleBox = new TextBox { Text = title, Style = Application.Current.TryFindResource("DarkTextBoxStyle") as Style };

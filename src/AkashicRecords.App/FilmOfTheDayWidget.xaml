@@ -20,50 +20,33 @@
         MouseLeftButtonDown="Root_OnMouseLeftButtonDown"
         Closing="FilmOfTheDayWidget_OnClosing">
     <Window.Resources>
-        <!-- « Style des widgets » = Classique: the card as it always was. Nouveau points these keys at the Collections
-             tokens (Themes\WidgetStyler, on WidgetCard). -->
-        <SolidColorBrush x:Key="W.Bg" Color="#EE1A1A2E"/>
-        <SolidColorBrush x:Key="W.Line" Color="#553B82F6"/>
-        <SolidColorBrush x:Key="W.Header" Color="#8888AA"/>
-        <SolidColorBrush x:Key="W.Hint" Color="#8888AA"/>
-        <SolidColorBrush x:Key="W.Ink" Color="White"/>
-        <SolidColorBrush x:Key="W.Muted" Color="#AAAAAA"/>
-        <SolidColorBrush x:Key="W.Accent" Color="#3B82F6"/>
-        <SolidColorBrush x:Key="W.Tile" Color="#2A2A45"/>
-        <SolidColorBrush x:Key="W.ButtonBg" Color="#2A2A45"/>
-        <SolidColorBrush x:Key="W.ButtonInk" Color="White"/>
-        <SolidColorBrush x:Key="W.ButtonHoverBg" Color="#3B82F6"/>
-        <SolidColorBrush x:Key="W.ButtonHoverInk" Color="White"/>
-        <CornerRadius x:Key="W.Radius">10</CornerRadius>
-        <x:Static x:Key="W.Font" Member="SystemFonts.MessageFontFamily"/>
-        <x:Static x:Key="W.Font.Title" Member="SystemFonts.MessageFontFamily"/>
-        <sys:Double x:Key="W.Size.Header">9</sys:Double>
-        <sys:Double x:Key="W.Size.Small">9</sys:Double>
-        <sys:Double x:Key="W.Size.Body">11</sys:Double>
-        <sys:Double x:Key="W.Size.Title">13</sys:Double>
-
-        <Style x:Key="WidgetIconButton" TargetType="Button">
-            <Setter Property="Foreground" Value="{DynamicResource W.ButtonInk}"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Width" Value="22"/>
-            <Setter Property="Height" Value="22"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bg" Background="{DynamicResource W.ButtonBg}" CornerRadius="11">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource W.ButtonHoverBg}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource W.ButtonHoverInk}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <ResourceDictionary>
+            <!-- « Style des widgets » = Classique: the shared dark card (Themes\ClassicWidget.xaml). Nouveau points
+                 these keys at the Collections tokens (Themes\WidgetStyler, on WidgetCard). -->
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Themes/ClassicWidget.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="WidgetTextButton" TargetType="Button">
+                <Setter Property="Foreground" Value="{DynamicResource W.ButtonInk}"/>
+                <Setter Property="FontSize" Value="{DynamicResource W.Size.Body}"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bg" Background="{DynamicResource W.ButtonBg}" CornerRadius="11" Padding="10,4">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bg" Property="Background" Value="{DynamicResource W.ButtonHoverBg}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource W.ButtonHoverInk}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Border x:Name="WidgetCard" Background="{DynamicResource W.Bg}" CornerRadius="{DynamicResource W.Radius}"
@@ -74,10 +57,14 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock Grid.Column="0" Text="FILM DU JOUR" Foreground="{DynamicResource W.Header}"
                            FontSize="{DynamicResource W.Size.Header}" FontWeight="Bold" VerticalAlignment="Center"/>
-                <Button Grid.Column="1" Content="✕" Style="{StaticResource WidgetIconButton}"
+                <!-- ↻: the next picks for today on this PC (the same shift as « Autre chose » in Collections). -->
+                <Button x:Name="RerollButton" Grid.Column="1" Content="↻" Style="{StaticResource W.IconButton}" Margin="0,0,4,0"
+                        Click="RerollButton_OnClick" ToolTip="Autre chose"/>
+                <Button Grid.Column="2" Content="✕" Style="{StaticResource W.IconButton}"
                         Click="HideButton_OnClick" ToolTip="Masquer"/>
             </Grid>
 
@@ -106,10 +93,39 @@
                            FontSize="{DynamicResource W.Size.Body}" Margin="0,2,0,0"/>
                 <TextBlock x:Name="InfoPriorityText" Foreground="{DynamicResource W.Accent}"
                            FontSize="{DynamicResource W.Size.Body}" Margin="0,2,0,0"/>
-                <TextBlock x:Name="FlipHint" Text="Clique sur l'affiche pour alterner film / animation"
-                           Foreground="{DynamicResource W.Hint}" FontSize="{DynamicResource W.Size.Small}"
-                           TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"/>
+                <!-- Film first, then Animation (FilmPicks): this switches to the other pick when both exist. -->
+                <Button x:Name="FlipHint" Click="FlipButton_OnClick" Cursor="Hand" Background="Transparent" BorderThickness="0"
+                        Padding="0" Margin="0,6,0,0" HorizontalAlignment="Left" Visibility="Collapsed">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate>
+                    </Button.Template>
+                    <TextBlock x:Name="FlipText" Foreground="{DynamicResource W.Hint}" FontSize="{DynamicResource W.Size.Small}"
+                               TextDecorations="Underline" TextWrapping="Wrap"/>
+                </Button>
             </StackPanel>
+
+            <!-- A click on the poster: the synopsis, « Ouvrir dans Collections » and « Vu ✓ ». -->
+            <Popup x:Name="DetailsPopup" PlacementTarget="{Binding ElementName=WidgetCard}" Placement="Left" StaysOpen="False"
+                   AllowsTransparency="True" PopupAnimation="Fade">
+                <Border Background="{DynamicResource W.Bg}" BorderBrush="{DynamicResource W.Line}" BorderThickness="1"
+                        CornerRadius="{DynamicResource W.Radius}" Padding="12" Width="280" Margin="0,0,6,0"
+                        TextElement.FontFamily="{DynamicResource W.Font}">
+                    <StackPanel>
+                        <emoji:TextBlock x:Name="DetailsTitle" Foreground="{DynamicResource W.Ink}" FontWeight="Bold"
+                                         FontSize="{DynamicResource W.Size.Title}" FontFamily="{DynamicResource W.Font.Title}" TextWrapping="Wrap"/>
+                        <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+                            <TextBlock x:Name="DetailsSynopsis" Foreground="{DynamicResource W.Muted}" FontSize="{DynamicResource W.Size.Body}"
+                                       TextWrapping="Wrap"/>
+                        </ScrollViewer>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button x:Name="OpenInCollectionsButton" Content="Ouvrir dans Collections" Click="OpenInCollections_OnClick"
+                                    Style="{StaticResource WidgetTextButton}" Margin="0,0,6,0"/>
+                            <Button x:Name="WatchedButton" Content="Vu ✓" Click="WatchedButton_OnClick" Style="{StaticResource WidgetTextButton}"
+                                    ToolTip="Je l'ai vu : le ranger dans Collections"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Popup>
         </StackPanel>
     </Border>
 </Window>

@@ -101,16 +101,35 @@ public sealed partial class HubStore
         return cmd.ExecuteScalar() as string;
     }
 
-    public void Touch(string deviceId)
+    /// <summary>The header a device sends with the build of its app (UTC date and time it was built, « 2026-12-09T10:31Z »):
+    /// kept per device so the server screens can say which one runs an older version.</summary>
+    public const string BuildHeader = "X-Akashic-Build";
+
+    public void Touch(string deviceId, string? build = null)
     {
+        if (build is { Length: > 40 }) build = build[..40];
         lock (_writeLock)
         {
             using var c = Open();
             using var cmd = c.CreateCommand();
-            cmd.CommandText = "UPDATE devices SET last_seen_at = $at WHERE device_id = $id";
+            cmd.CommandText = "UPDATE devices SET last_seen_at = $at, app_build = COALESCE($b, app_build) WHERE device_id = $id";
             cmd.Parameters.AddWithValue("$at", DateTime.UtcNow.ToString("O"));
+            cmd.Parameters.AddWithValue("$b", (object?)build ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$id", deviceId);
             cmd.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>`devices.app_build`, added to hubs created before it (the hub's own database, not a synchronised table).</summary>
+    private static void EnsureBuildColumn(SqliteConnection c)
+    {
+        using var has = c.CreateCommand();
+        has.CommandText = "SELECT COUNT(*) FROM pragma_table_info('devices') WHERE name = 'app_build'";
+        if ((long)has.ExecuteScalar()! == 0)
+        {
+            using var add = c.CreateCommand();
+            add.CommandText = "ALTER TABLE devices ADD COLUMN app_build TEXT";
+            add.ExecuteNonQuery();
         }
     }
 

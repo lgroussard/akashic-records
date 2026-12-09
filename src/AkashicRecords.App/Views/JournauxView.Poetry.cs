@@ -189,7 +189,7 @@ public partial class JournauxView
             TextFold.Contains(poem.Title, search) ||
             TextFold.Contains(poem.Tags, search) ||
             TextFold.Contains(poem.Text, search));
-        return poems.ToList();
+        return OrderPoems(poems).ToList();
     }
 
     // The recueil id a selected poem should belong to, or null when the filter is "All"/"No recueil".
@@ -470,7 +470,7 @@ public partial class JournauxView
         BookRenameInput.Text = recueil.Title;
         BookSummaryInput.Text = recueil.Summary;
 
-        var poems = _poemRepository.GetAll().Where(p => p.RecueilId == recueil.Id).ToList();
+        var poems = OrderPoems(_poemRepository.GetAll().Where(p => p.RecueilId == recueil.Id)).ToList();
         var isCatchAll = IsUnclassified(recueil);
         BookDeleteButton.IsEnabled = !isCatchAll;
         BookRenameInput.IsEnabled = !isCatchAll;
@@ -924,6 +924,7 @@ public partial class JournauxView
         ApplyPoemFormatting(poem);
         RefreshPoemImage();
         UpdatePoemMeta(poem);
+        UpdatePoemWrittenButton();
         UpdatePoemPaging();
         UpdatePoemMargin();
         SyncPoetryList();
@@ -1268,13 +1269,70 @@ public partial class JournauxView
         if (index >= 0 && index < poems.Count - 1) OpenPoemPage(poems[index + 1]);
     }
 
-    // The poems that make up the recueil the editor was opened from, for prev/next paging.
+    // The poems that make up the recueil the editor was opened from, for prev/next paging (in the list's order).
     private List<Poem> PoemsInCurrentBook()
     {
         var all = _poemRepository.GetAll();
-        return _openRecueil is null
-            ? all.ToList()
-            : all.Where(p => p.RecueilId == _openRecueil.Id).ToList();
+        return OrderPoems(_openRecueil is null
+            ? all
+            : all.Where(p => p.RecueilId == _openRecueil.Id)).ToList();
+    }
+
+    // « Par date »: the poems in the order they were written (CreatedAt, « écrit le »), the oldest first, as the phone's
+    // toggle; otherwise by title (French order, as the repository gives them). Lists and Préc./Suiv. follow it.
+    private bool _poemsByDate;
+
+    private IEnumerable<Poem> OrderPoems(IEnumerable<Poem> poems) =>
+        _poemsByDate ? poems.OrderBy(p => p.CreatedAt.Date).ThenBy(p => p.CreatedAt).ThenBy(p => p.Id) : poems;
+
+    private void PoemsByDateToggle_OnClick(object sender, RoutedEventArgs e)
+    {
+        _poemsByDate = PoemsByDateToggle.IsChecked == true;
+        FlushPoemEdits();
+        if (_openRecueil is not null && !_poetryStandaloneActive) OpenRecueilBook(_openRecueil);
+        else PoemSearchInput_OnTextChanged(PoemSearchInput, null!);
+        UpdatePoemPaging();
+    }
+
+    // « écrit le … »: a click on the poem's date opens a calendar; the day picked becomes its CreatedAt (time kept).
+    private void PoemDate_OnClick(object sender, MouseButtonEventArgs e)
+    {
+        if (_selectedPoem is not { } poem || sender is not UIElement target) return;
+        var calendar = new System.Windows.Controls.Calendar { SelectedDate = poem.CreatedAt.Date, DisplayDate = poem.CreatedAt.Date };
+        var frame = new Border { Child = calendar, Padding = new Thickness(6), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6) };
+        frame.SetResourceReference(Border.BackgroundProperty, "Surface1Brush");
+        frame.SetResourceReference(Border.BorderBrushProperty, "AppBorderBrush");
+        var popup = new Popup { Child = frame, PlacementTarget = target, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true };
+        calendar.SelectedDatesChanged += (_, _) =>
+        {
+            Mouse.Capture(null); // the calendar keeps the mouse after a pick
+            popup.IsOpen = false;
+            if (calendar.SelectedDate is not { } day || day.Date == poem.CreatedAt.Date) return;
+            var at = day.Date + poem.CreatedAt.TimeOfDay;
+            _poemRepository.UpdateCreatedAt(poem.Id, at);
+            poem.CreatedAt = at;
+            UpdatePoemMeta(poem);
+            UpdatePoemWrittenButton();
+            if (_poemsByDate || _poetryArrangedNew == true)
+            {
+                // The list shows the date (Nouveau) or is ordered by it: read again, the poem stays open.
+                if (_openRecueil is not null && !_poetryStandaloneActive) OpenRecueilBook(_openRecueil);
+                else PoemSearchInput_OnTextChanged(PoemSearchInput, null!);
+                UpdatePoemPaging();
+            }
+        };
+        popup.IsOpen = true;
+        e.Handled = true;
+    }
+
+    private void PoemWrittenButton_OnClick(object sender, RoutedEventArgs e) =>
+        PoemDate_OnClick(sender, new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left));
+
+    // Classique: « écrit le 3 déc. 2026 » between Préc. and Suiv. (Nouveau writes the date above the title).
+    private void UpdatePoemWrittenButton()
+    {
+        PoemWrittenButton.Visibility = _poetryArrangedNew != true && _selectedPoem is not null ? Visibility.Visible : Visibility.Collapsed;
+        PoemWrittenButton.Content = _selectedPoem is null ? "" : "écrit le " + _selectedPoem.CreatedAt.ToString("d MMM yyyy", Fr);
     }
 
     private void PoemField_OnLostFocus(object sender, RoutedEventArgs e)
@@ -1373,6 +1431,7 @@ public partial class JournauxView
         if (_selectedPoem is null) return;
 
         var dialog = new OpenFileDialog { Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
 
         var relativePath = _mediaStorage.ImportPoemImage(dialog.FileName);

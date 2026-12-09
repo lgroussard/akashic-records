@@ -1,0 +1,55 @@
+<!--
+    « Style des widgets » = Classique: the dark card every desktop widget and toast shares (Film du jour, Plats de la
+    semaine, Rappels bureau, the music save pill, the calendar card), as it always was. Each window merges this into its
+    Window.Resources and overrides only what is its own (the amber of the calendar and the reminders, a size). In Nouveau,
+    Themes\WidgetStyler points the same W.* keys at the section's tokens, on the window's card.
+-->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <SolidColorBrush x:Key="W.Bg" Color="#EE1A1A2E"/>
+    <SolidColorBrush x:Key="W.Line" Color="#553B82F6"/>
+    <SolidColorBrush x:Key="W.Header" Color="#8888AA"/>
+    <SolidColorBrush x:Key="W.Hint" Color="#8888AA"/>
+    <SolidColorBrush x:Key="W.Ink" Color="White"/>
+    <SolidColorBrush x:Key="W.Soft" Color="#CCCCDD"/>
+    <SolidColorBrush x:Key="W.Muted" Color="#AAAAAA"/>
+    <SolidColorBrush x:Key="W.Accent" Color="#3B82F6"/>
+    <SolidColorBrush x:Key="W.Tile" Color="#2A2A45"/>
+    <SolidColorBrush x:Key="W.TileHover" Color="#34345A"/>
+    <SolidColorBrush x:Key="W.ButtonBg" Color="#2A2A45"/>
+    <SolidColorBrush x:Key="W.ButtonInk" Color="White"/>
+    <SolidColorBrush x:Key="W.ButtonHoverBg" Color="#3B82F6"/>
+    <SolidColorBrush x:Key="W.ButtonHoverInk" Color="White"/>
+    <CornerRadius x:Key="W.Radius">10</CornerRadius>
+    <x:Static x:Key="W.Font" Member="SystemFonts.MessageFontFamily"/>
+    <x:Static x:Key="W.Font.Title" Member="SystemFonts.MessageFontFamily"/>
+    <sys:Double x:Key="W.Size.Header">9</sys:Double>
+    <sys:Double x:Key="W.Size.Small">9</sys:Double>
+    <sys:Double x:Key="W.Size.Body">11</sys:Double>
+    <sys:Double x:Key="W.Size.Title">13</sys:Double>
+
+    <!-- The small round ✕ / ↻ of a card's header. -->
+    <Style x:Key="W.IconButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource W.ButtonInk}"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Width" Value="22"/>
+        <Setter Property="Height" Value="22"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bg" Background="{DynamicResource W.ButtonBg}" CornerRadius="11">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource W.ButtonHoverBg}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource W.ButtonHoverInk}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

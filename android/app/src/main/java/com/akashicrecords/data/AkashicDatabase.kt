@@ -62,8 +62,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SyncNoticeRow::class,
         CookLog::class,
         LookTweak::class,
+        LearnWord::class,
+        LearnCard::class,
     ],
-    version = 21,
+    version = 22,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -113,6 +115,8 @@ abstract class AkashicDatabase : RoomDatabase() {
     abstract fun lookTweakDao(): LookTweakDao
     abstract fun styleDao(): StyleDao
     abstract fun ladderDao(): LadderDao
+    abstract fun learnWordDao(): LearnWordDao
+    abstract fun learnCardDao(): LearnCardDao
 
     companion object {
         @Volatile
@@ -139,7 +143,7 @@ abstract class AkashicDatabase : RoomDatabase() {
             val pass = "x'${key.dbKeyHex}'".toByteArray(Charsets.US_ASCII)
             return Room.databaseBuilder(context.applicationContext, AkashicDatabase::class.java, file.absolutePath)
                 .openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(pass))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
                 .setJournalMode(JournalMode.TRUNCATE)
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
@@ -159,13 +163,18 @@ abstract class AkashicDatabase : RoomDatabase() {
         /**
          * The default database whatever the data root. Only for what must keep showing default-mode data while the
          * process is in a profile slot: the home-screen widgets and the calendar reminders.
+         * Built once under the lock: two threads opening it at the same moment (a widget and the app) would each build
+         * their own Room instance on the same file, with two invalidation trackers that never hear of each other.
          */
-        fun default(context: Context): AkashicDatabase =
+        fun default(context: Context): AkashicDatabase = instance ?: buildDefault(context)
+
+        @Synchronized
+        private fun buildDefault(context: Context): AkashicDatabase =
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AkashicDatabase::class.java,
                 "akashic.db",
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22).build().also { instance = it }
 
         // v2: phone-only poem formatting next to the PC columns (the desktop schema has the same
         // columns, so imports and the future sync carry both layouts).
@@ -394,6 +403,26 @@ abstract class AkashicDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `TransitionStep` ADD COLUMN `CreatedAt` TEXT")
                 db.execSQL("ALTER TABLE `TransitionStep` ADD COLUMN `DoneAt` TEXT")
+            }
+        }
+
+        // v22: more kinds go to the « Corbeille Akashic » instead of being deleted at once: observations, journal photos,
+        // books and their highlights, tickets (data/AkashicBin.V22_TABLES). Same column in the desktop SchemaInitializer
+        // (its loop over AkashicBin.Tables), synced like every column. Also the two tables of the learning games
+        // (data/Learn.kt), same in the desktop SchemaInitializer, synced.
+        val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in AkashicBin.V22_TABLES) db.execSQL("ALTER TABLE `$table` ADD COLUMN `DeletedAt` TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `LearnWord` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `Word` TEXT NOT NULL, " +
+                        "`Definition` TEXT NOT NULL, `Example` TEXT, `Source` TEXT, `CreatedAt` TEXT NOT NULL, `UpdatedAt` TEXT NOT NULL, `DeletedAt` TEXT)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `LearnCard` (`Id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `Game` TEXT NOT NULL, " +
+                        "`ItemKey` TEXT NOT NULL, `Due` TEXT, `IntervalDays` REAL NOT NULL, `Ease` REAL NOT NULL, `Reps` INTEGER NOT NULL, " +
+                        "`Lapses` INTEGER NOT NULL, `LastSeen` TEXT, `UpdatedAt` TEXT NOT NULL)",
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_LearnCard_Game_ItemKey` ON `LearnCard` (`Game`, `ItemKey`)")
             }
         }
     }

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.akashicrecords.collections
 
 import com.akashicrecords.style.chipRowScroll
@@ -6,6 +8,7 @@ import com.akashicrecords.style.rememberChipRowState
 import com.akashicrecords.sortedByFrench
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -53,17 +56,25 @@ fun CollectionsNew(
 ) {
     val scope = rememberCoroutineScope()
     var open by rememberSaveable { mutableStateOf<Int?>(null) }
+    // A fiche asked from outside (CollectionsLink: « Rechercher » → a work or one of its observations).
+    var focusObservation by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) { CollectionsLink.take()?.let { open = it.artworkId; focusObservation = it.observationId } }
     var works by remember { mutableStateOf<List<Artwork>>(emptyList()) }
     var watch by remember { mutableStateOf<List<WatchlistItem>>(emptyList()) }
-    var shift by remember { mutableStateOf(0) }
+    // The phone's shift of the day, shared with the widget's ↻ (FilmPickShift): « Autre chose » here moves both.
+    val appContext = LocalContext.current.applicationContext
+    var shift by remember { mutableStateOf(FilmPickShift.get(appContext)) }
     var version by remember { mutableStateOf(0) }
     var fresh by remember { mutableStateOf<Int?>(null) }
     var watched by remember { mutableStateOf<WatchlistItem?>(null) } // « Vu ✓ » on « Ce soir »: asking its tier
+    val filters = remember { mutableStateMapOf<Int, String>() }
+    var menuFor by remember { mutableStateOf<Int?>(null) } // the work whose long-press tier menu is open
     DropUntouchedOnLeave(db) { fresh }
     LaunchedEffect(version, open, category) {
         if (open != null) return@LaunchedEffect
         if (category == WATCHLIST_TAB) return@LaunchedEffect
         fresh?.let { dropIfUntouched(db, it); fresh = null }
+        shift = FilmPickShift.get(appContext) // the widget's ↻ may have moved it meanwhile
         withContext(Dispatchers.IO) {
             works = db.artworkDao().getAll().filter { it.Category == category }
             // « À voir » holds films (0) and animated films (1), the same ordinals as these two categories.
@@ -72,7 +83,7 @@ fun CollectionsNew(
     }
 
     WatchedFlow(db, watched, onDismiss = { watched = null }, onChanged = { version++ }, onOpenWork = { open = it })
-    open?.let { id -> ArtworkPage(db, id, autoCover = id == fresh, onBack = { open = null; version++ }); return }
+    open?.let { id -> ArtworkPage(db, id, autoCover = id == fresh, focusObservation = focusObservation, onBack = { open = null; focusObservation = null; version++ }); return }
 
     // « + Œuvre » / the « + » of a shelf: the title (and tier) first, in a small dialog; then the fiche.
     var adding by remember { mutableStateOf<Int?>(null) } // the tier to add into
@@ -108,6 +119,8 @@ fun CollectionsNew(
             }
             return@ProvideSectionStyle
         }
+        val filter = filters[category].orEmpty()
+        val shown = filterByTitle(works, filter)
         val tonight = TonightPick.pick(watch, shift = shift)
         LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
             item(key = "chips") { chips() }
@@ -121,7 +134,7 @@ fun CollectionsNew(
                 }
             }
             if (tonight != null) {
-                item(key = "tonight") { Tonight(tonight, onOther = if (watch.size > 1) ({ shift++ }) else null, onWatched = { watched = tonight }) }
+                item(key = "tonight") { Tonight(tonight, onOther = if (watch.size > 1) ({ shift = FilmPickShift.next(appContext); com.akashicrecords.journaux.AppScope.launch { com.akashicrecords.widgets.Widgets.refreshWatchlist(appContext) } }) else null, onWatched = { watched = tonight }) }
                 val next = (1..3).mapNotNull { TonightPick.pick(watch, shift = shift + it) }.distinct().filter { it != tonight }
                 if (next.isNotEmpty()) {
                     item(key = "next") {
@@ -130,6 +143,16 @@ fun CollectionsNew(
                             next.forEach { w -> Poster(w.CoverImagePath, w.Title, Modifier.width(90.dp)) }
                         }
                     }
+                }
+            }
+            if (works.isNotEmpty()) {
+                // The title filter of this category (each keeps its own while Collections is open), in the layout.
+                item(key = "filter") {
+                    TokenTextField(
+                        filter, { filters[category] = it },
+                        Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = s.base.gutter, top = g * 2),
+                        placeholder = "Filtrer par titre", singleLine = true,
+                    )
                 }
             }
             if (works.isEmpty()) {
@@ -143,7 +166,7 @@ fun CollectionsNew(
             }
             TIER_NAMES.forEachIndexed { tier, name ->
                 // Every tier is shown, empty ones too (as on the PC), each with a « + » at its end to add straight into it.
-                val inTier = works.filter { it.Tier == tier }.sortedByFrench { it.Title }
+                val inTier = shown.filter { it.Tier == tier }.sortedByFrench { it.Title }
                 item(key = "tier$tier") {
                     Row(Modifier.padding(start = s.pageInsetStart, top = g * 3, bottom = g), verticalAlignment = Alignment.Bottom) {
                         Text(if (name == "D") "D Nostalgie" else name, style = s.displayText(s.base.headingSize * 1.2f, color = CollectionsTierColors.getOrElse(tier) { s.accent }))
@@ -159,14 +182,20 @@ fun CollectionsNew(
                     androidx.compose.runtime.key(category, inTier.isEmpty()) {
                         LazyRow(contentPadding = PaddingValues(horizontal = s.pageInsetStart), horizontalArrangement = Arrangement.spacedBy(g * 1.5f)) {
                             items(inTier, key = { it.Id }) { w ->
-                                Column(Modifier.width(104.dp).clickable { open = w.Id }) {
-                                    Poster(w.CoverImagePath, w.Title, Modifier.fillMaxWidth())
-                                    Text(
-                                        w.Title,
-                                        style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkSoft),
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(top = g * 0.75f),
-                                    )
+                                // A tap opens the fiche; a long press changes the tier without opening it.
+                                Box {
+                                    Column(Modifier.width(104.dp).combinedClickable(onClick = { open = w.Id }, onLongClick = { menuFor = w.Id }, onLongClickLabel = "Changer le tier")) {
+                                        Poster(w.CoverImagePath, w.Title, Modifier.fillMaxWidth())
+                                        Text(
+                                            w.Title,
+                                            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkSoft),
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(top = g * 0.75f),
+                                        )
+                                    }
+                                    TierMenu(menuFor == w.Id, w.Tier, onDismiss = { menuFor = null }) { t ->
+                                        scope.launch { setWorkTier(db, w, t); version++ }
+                                    }
                                 }
                             }
                             item(key = "add$tier") { AddTile(name) { add(tier) } }

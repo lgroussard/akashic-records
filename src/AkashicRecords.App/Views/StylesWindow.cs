@@ -208,6 +208,7 @@ public sealed class StylesWindow : Window
     {
         if (_busy || !Take(style, name, trigger, words, strengths)) return;
         var dialog = new OpenFileDialog { Filter = "Fichiers d'ajout (*.safetensors)|*.safetensors", Multiselect = true, Title = "Importer des fichiers" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog(this) != true) return;
         _busy = true;
         _status.Text = "Import en cours (chiffrement)…";

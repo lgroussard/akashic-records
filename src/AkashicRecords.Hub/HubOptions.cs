@@ -17,7 +17,6 @@ public sealed partial class HubOptions
     public string Listen { get; set; } = "0.0.0.0"; // all interfaces: the phone must reach it; every sync call needs a token
     public int Port { get; set; } = 5199;
     public string DataDir { get; set; } = "hub-data"; // relative = next to the executable
-    public int RetentionDays { get; set; } = 30;      // tombstone retention; no purge implemented yet
     public int MaxBlobMegabytes { get; set; } = 16384; // videos of a few GB
     public int PairCodeMinutes { get; set; } = 10;
     /// <summary>Accepted entity types. "*" accepts any well-formed name.</summary>
@@ -87,7 +86,6 @@ public sealed partial class HubOptions
         o.Listen = section["Listen"] ?? o.Listen;
         o.DataDir = section["DataDir"] ?? o.DataDir;
         o.Port = Int(section["Port"], o.Port, "Hub:Port");
-        o.RetentionDays = Int(section["RetentionDays"], o.RetentionDays, "Hub:RetentionDays");
         o.MaxBlobMegabytes = Int(section["MaxBlobMegabytes"], o.MaxBlobMegabytes, "Hub:MaxBlobMegabytes");
         o.PairCodeMinutes = Int(section["PairCodeMinutes"], o.PairCodeMinutes, "Hub:PairCodeMinutes");
         if (bool.TryParse(section["Downloads"], out var downloads)) o.Downloads = downloads;

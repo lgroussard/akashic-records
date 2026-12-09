@@ -5,9 +5,13 @@ using System.Text.RegularExpressions;
 namespace AkashicRecords.Hub;
 
 /// <summary>A booking read from a mail: what goes into the calendar (CalendarEvent's columns) and a key that stays the
-/// same when the same booking comes again (a reminder mail, a forward).</summary>
+/// same when the same booking comes again (a reminder mail, a forward, a new time for it). The key leaves the time out:
+/// it is the booking's reference (its number and route, or the invitation's UID), so a reschedule finds the event it
+/// moves. Reference = the booking number as written ("" when none); Stem = the title without a train or flight number
+/// (a reschedule may change it); Cancelled = a cancellation of that booking.</summary>
 public sealed record Booking(
-    string Key, string Title, int Kind, DateTime Date, DateTime? EndDate, int? Hour, int? Minute, string Location, string Notes);
+    string Key, string Title, int Kind, DateTime Date, DateTime? EndDate, int? Hour, int? Minute, string Location, string Notes,
+    string Reference = "", string Stem = "", bool Cancelled = false);
 
 /// <summary>
 /// Reads bookings out of a mail, the way mail apps do: the schema.org data booking sites put in their HTML
@@ -42,7 +46,8 @@ public static class Bookings
         if (found.Count == 0)
             foreach (var ics in calendars)
                 found.AddRange(FromIcs(ics, subject, received));
-        return found.GroupBy(b => b.Key).Select(g => g.First()).ToList();
+        // One per booking; when a mail both cancels and confirms the same one (a change), the confirmation wins.
+        return found.GroupBy(b => b.Key).Select(g => g.LastOrDefault(b => !b.Cancelled) ?? g.First()).ToList();
     }
 
     // ------------------------------------------------------------------ schema.org
@@ -101,11 +106,13 @@ public static class Bookings
     {
         var type = Type(r);
         if (!type.EndsWith("Reservation", StringComparison.Ordinal)) return null;
-        if (Str(r, "reservationStatus") is { } status && status.Contains("Cancelled", StringComparison.OrdinalIgnoreCase)) return null;
+        var cancelled = Str(r, "reservationStatus") is { } status && status.Contains("Cancelled", StringComparison.OrdinalIgnoreCase);
         var number = Str(r, "reservationNumber") ?? "";
         var f = r.TryGetProperty("reservationFor", out var x) ? (x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().FirstOrDefault() : x) : default;
         string title, location;
         string? start, end = null;
+        string? stem = null; // the title without the train / flight number
+        var transport = false;
         int kind;
         switch (type)
         {
@@ -116,11 +123,13 @@ public static class Bookings
                     var from = Place(f, type == "TrainReservation" ? "departureStation" : "departureBusStop");
                     var to = Place(f, type == "TrainReservation" ? "arrivalStation" : "arrivalBusStop");
                     var n = Str(f, type == "TrainReservation" ? "trainNumber" : "busNumber");
-                    title = $"{what} {from} → {to}" + (n is null ? "" : $" ({n})");
+                    stem = $"{what} {from} → {to}";
+                    title = stem + (n is null ? "" : $" ({n})");
                     location = from;
                     start = Str(f, "departureTime");
                     end = Str(f, "arrivalTime");
                     kind = Voyage;
+                    transport = true;
                     break;
                 }
             case "FlightReservation":
@@ -128,11 +137,13 @@ public static class Bookings
                     var from = Place(f, "departureAirport");
                     var to = Place(f, "arrivalAirport");
                     var n = (Str(f, "airline", "iataCode") ?? "") + (Str(f, "flightNumber") ?? "");
-                    title = $"Vol {from} → {to}" + (n.Length == 0 ? "" : $" ({n})");
+                    stem = $"Vol {from} → {to}";
+                    title = stem + (n.Length == 0 ? "" : $" ({n})");
                     location = from;
                     start = Str(f, "departureTime");
                     end = Str(f, "arrivalTime");
                     kind = Voyage;
+                    transport = true;
                     break;
                 }
             case "LodgingReservation":
@@ -172,10 +183,27 @@ public static class Bookings
         if (When(start) is not { } s) return null;
         var e = When(end);
         var timed = HasTime(start) && !(type == "LodgingReservation" && s.TimeOfDay == TimeSpan.Zero);
-        var notes = (number.Length > 0 ? $"Réservation {number}. " : "") + $"Ajouté depuis un mail reçu le {received:d MMMM yyyy}.";
-        var key = Hash(type + "|" + (number.Length > 0 ? number : title) + "|" + s.ToString("s", CultureInfo.InvariantCulture));
+        stem = Clean(stem ?? title);
+        var notes = (number.Length > 0 ? $"Réservation {number}. " : "") + Arrival(transport, s, e, end)
+            + $"Ajouté depuis un mail reçu le {FrenchDay(received)} {received.Year}.";
+        // Without the time: a new time for the same booking (same number, same route) is the same key. Without a
+        // number, the title and the day stand in for it.
+        var key = Hash(type + "|" + (number.Length > 0 ? number + "|" + stem : title + "|" + s.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
         return new Booking(key, Clean(title), kind, s.Date, e is { } ed && ed.Date > s.Date ? ed.Date : null,
-            timed ? s.Hour : null, timed ? s.Minute : null, Clean(location), notes);
+            timed ? s.Hour : null, timed ? s.Minute : null, Clean(location), notes, number, stem, cancelled);
+    }
+
+    // The hub runs without cultures (globalization-invariant): French month names written out.
+    private static readonly string[] Months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+
+    private static string FrenchDay(DateTime d) => $"{d.Day} {Months[d.Month - 1]}";
+
+    /// <summary>A train's, bus's or flight's arrival time, for the notes (the event itself shows the departure):
+    /// "Arrivée à 10:20. " the same day, "Arrivée le 6 décembre à 07:15. " another day.</summary>
+    private static string Arrival(bool transport, DateTime start, DateTime? end, string? endText)
+    {
+        if (!transport || end is not { } a || !HasTime(endText) || a <= start) return "";
+        return a.Date == start.Date ? $"Arrivée à {a:HH:mm}. " : $"Arrivée le {FrenchDay(a)} à {a:HH:mm}. ";
     }
 
     // ------------------------------------------------------------------ .ics
@@ -184,24 +212,28 @@ public static class Bookings
     {
         // Unfold the folded lines (a line starting with a space continues the previous one).
         var text = Regex.Replace(ics.Replace("\r\n", "\n"), @"\n[ \t]", "");
+        // METHOD:CANCEL (the organiser called it off) or an event's STATUS:CANCELLED: a cancellation.
+        var cancelAll = Regex.IsMatch(text, @"^METHOD:CANCEL\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
         foreach (Match ev in Regex.Matches(text, @"BEGIN:VEVENT\n(.*?)END:VEVENT", RegexOptions.Singleline))
         {
             var lines = ev.Groups[1].Value.Split('\n');
             string? Field(string name) => lines.FirstOrDefault(l => l.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase) || l.StartsWith(name + ";", StringComparison.OrdinalIgnoreCase));
             string Value(string? line) => line is null ? "" : Unescape(line[(line.IndexOf(':') + 1)..]);
-            if (Value(Field("STATUS")).Equals("CANCELLED", StringComparison.OrdinalIgnoreCase)) continue;
+            var cancelled = cancelAll || Value(Field("STATUS")).Equals("CANCELLED", StringComparison.OrdinalIgnoreCase);
             var (start, timed) = IcsTime(Field("DTSTART"));
             if (start is not { } s) continue;
             var (end, _) = IcsTime(Field("DTEND"));
             var summary = Value(Field("SUMMARY"));
             var title = summary.Length > 0 ? summary : subject;
             var uid = Value(Field("UID"));
-            var key = Hash("ics|" + (uid.Length > 0 ? uid : title) + "|" + s.ToString("s", CultureInfo.InvariantCulture));
+            // The UID stays the same when the invitation is moved or cancelled (RFC 5545): it is the key, without the time.
+            var key = Hash("ics|" + (uid.Length > 0 ? uid : title + "|" + s.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
             var e = end;
             // An all-day DTEND is the day after the last one.
             if (!timed && e is { } ad) e = ad.AddDays(-1);
             yield return new Booking(key, Clean(title), Autre, s.Date, e is { } ed && ed.Date > s.Date ? ed.Date : null,
-                timed ? s.Hour : null, timed ? s.Minute : null, Clean(Value(Field("LOCATION"))), $"Ajouté depuis un mail reçu le {received:d MMMM yyyy}.");
+                timed ? s.Hour : null, timed ? s.Minute : null, Clean(Value(Field("LOCATION"))),
+                $"Ajouté depuis un mail reçu le {FrenchDay(received)} {received.Year}.", "", Clean(title), cancelled);
         }
     }
 

@@ -114,7 +114,12 @@ public sealed record SyncRevived(string EntityType, string SyncId, string Label,
 public sealed record SyncConflict(long Id, string EntityType, long? LocalId, string Label, string Field, string? KeptValue, string? LostValue, string LostDevice, string CreatedAt);
 
 /// <summary>Raised instead of doing something that looks like a mistake (see MaxDeleteShare).</summary>
-public sealed class SyncSafetyException(string message) : Exception(message);
+public sealed class SyncSafetyException(string message, int brakeDeletes = 0) : Exception(message)
+{
+    /// <summary>The delete brake stopped the run (see MaxDeleteShare): this many deletions wait. 0 = another safety stop.
+    /// The way out, when they are wanted: « C'était voulu : envoyer ces suppressions » (SyncEngine.AllowMassDelete, once).</summary>
+    public int BrakeDeletes { get; } = brakeDeletes;
+}
 
 /// <summary>
 /// Keeps the tables listed in `tables` of one local SQLite database in step with the hub.
@@ -147,6 +152,9 @@ public sealed class SyncEngine
     /// the engine looks exactly like "the user deleted everything".</summary>
     public double MaxDeleteShare { get; set; } = 0.90;
     public int MinDeletesForBrake { get; set; } = 5;
+
+    /// <summary>The user said the deletions the brake stopped are wanted (« C'était voulu ») : this run sends them. Set for one run.</summary>
+    public bool AllowMassDelete { get; set; }
 
     /// <summary>Receive only: nothing is sent to the hub (for checks on a copy of a real database).</summary>
     public bool PullOnly { get; set; }
@@ -187,20 +195,124 @@ public sealed class SyncEngine
         using var tx = db.BeginTransaction();
         foreach (var t in tables)
         {
-            var known = new Dictionary<long, (string SyncId, string? Synced, string? Seen)>();
-            using (var cmd = Cmd(db, tx, "SELECT local_id, sync_id, synced_hash, seen_hash FROM sync_map WHERE entity_type = $t AND alias = 0 AND deleted = 0 AND local_id IS NOT NULL", ("$t", t.Def.EntityType)))
+            var known = new Dictionary<long, (string SyncId, long Rev, string? Synced, string? Seen, string? Values)>();
+            using (var cmd = Cmd(db, tx, "SELECT local_id, sync_id, rev, synced_hash, seen_hash, synced_values FROM sync_map WHERE entity_type = $t AND alias = 0 AND deleted = 0 AND local_id IS NOT NULL", ("$t", t.Def.EntityType)))
             using (var r = cmd.ExecuteReader())
-                while (r.Read()) known[r.GetInt64(0)] = (r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.IsDBNull(3) ? null : r.GetString(3));
-            foreach (var (id, values) in t.ReadAll(db, tx))
+                while (r.Read()) known[r.GetInt64(0)] = (r.GetString(1), r.GetInt64(2), r.IsDBNull(3) ? null : r.GetString(3), r.IsDBNull(4) ? null : r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5));
+            var toFill = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var (id, values) in t.ReadAll(db, tx).ToList())
             {
                 if (!known.TryGetValue(id, out var m)) continue;
-                var hash = Sha(TableInfo.Canonical(values));
-                if (hash == m.Synced || hash == m.Seen) continue;
+                var json = TableInfo.Canonical(values);
+                var hash = Sha(json);
+                if (hash == m.Synced) continue;
+                // A column this row was never synchronised with (added by an update of the app), still empty here: not an
+                // edit. When it is the only difference the row is written down as in step again, and the column is filled
+                // from the hub below (FillNewColumnsAsync) instead of its emptiness being sent over the other side's value.
+                if (m.Synced is not null && m.Values is not null)
+                {
+                    var ancestor = t.Project(Parse(m.Values));
+                    var added = values.Keys.Where(k => !ancestor.ContainsKey(k)).ToList();
+                    var emptyAdded = added.Where(k => IsEmpty(values[k])).ToList();
+                    toFill.UnionWith(emptyAdded);
+                    if (added.Count > 0 && emptyAdded.Count == added.Count && ancestor.All(kv => Equals(values.GetValueOrDefault(kv.Key), kv.Value)))
+                    {
+                        MapEntry.Upsert(db, tx, t.Def.EntityType, m.SyncId, id, m.Rev, json, false);
+                        continue;
+                    }
+                }
+                if (hash == m.Seen) continue;
                 Exec(db, tx, "UPDATE sync_map SET edited_at = $at, seen_hash = $h WHERE entity_type = $t AND sync_id = $s",
                     ("$at", now), ("$h", hash), ("$t", t.Def.EntityType), ("$s", m.SyncId));
             }
+            if (toFill.Count > 0) AddToFill(db, tx, t.Def.EntityType, toFill);
         }
         tx.Commit();
+    }
+
+    // ---- Columns added by an update of the app (TransitionStep.DoneAt, 2026-12-09). A device that gets the column after
+    // another one has filled it must not take its own emptiness for an edit (StampEdits), and must then get the values
+    // from the hub: those rows are older than its revision of them, so the journal will not bring them again.
+    // `sync_state.fill:<type>` lists the columns waiting for that (the per-table "caught up" marker of new columns).
+
+    private const string FillKey = "fill:";
+
+    private static void AddToFill(SqliteConnection db, SqliteTransaction tx, string type, IEnumerable<string> columns)
+    {
+        using var cmd = Cmd(db, tx, "SELECT value FROM sync_state WHERE key = $k", ("$k", FillKey + type));
+        var set = new SortedSet<string>((cmd.ExecuteScalar() as string ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
+        var before = set.Count;
+        set.UnionWith(columns);
+        if (set.Count == before) return;
+        Exec(db, tx, "INSERT INTO sync_state(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            ("$k", FillKey + type), ("$v", string.Join(",", set)));
+    }
+
+    /// <summary>Fills the columns listed in `fill:<type>` from the hub's current state, where they are empty here (the row
+    /// was in step, or edited here in other columns: the hub's value is then sent back with the edit). Then forgets them.</summary>
+    private async Task FillNewColumnsAsync(SqliteConnection db, List<TableInfo> tables, SyncReport report, CancellationToken ct)
+    {
+        foreach (var t in tables)
+        {
+            string? listed;
+            using (var cmd = Cmd(db, null, "SELECT value FROM sync_state WHERE key = $k", ("$k", FillKey + t.Def.EntityType)))
+                listed = cmd.ExecuteScalar() as string;
+            if (listed is null) continue;
+            var columns = listed.Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+            // The hub's latest version of each entity: its listing, or the journal through a transport without one.
+            var latest = new Dictionary<string, (long Rev, string Device, JsonElement Payload)>(StringComparer.Ordinal);
+            var listedAll = true;
+            for (string? after = null; ;)
+            {
+                var page = await _hub.SnapshotAsync(t.Def.EntityType, after, PullPage, ct);
+                if (page is null) { listedAll = false; break; }
+                foreach (var e in page.Entities.Where(e => e.EntityType == t.Def.EntityType && !e.Deleted && e.Payload is not null))
+                    latest[e.EntityId] = (e.Rev, e.LastDevice, e.Payload!.Value);
+                if (!page.HasMore || page.NextAfterId is null) break;
+                after = page.NextAfterId;
+            }
+            if (!listedAll)
+            {
+                latest.Clear();
+                var stop = GetCursor(db);
+                for (long since = 0; since < stop;)
+                {
+                    var page = await _hub.PullAsync(since, PullPage, ct);
+                    foreach (var row in page.Rows.Where(r => r.EntityType == t.Def.EntityType))
+                        if (row.Deleted || row.Payload is null) latest.Remove(row.EntityId);
+                        else latest[row.EntityId] = (row.Rev, row.DeviceId, row.Payload.Value);
+                    if (!page.HasMore || page.NextCursor <= since) break;
+                    since = page.NextCursor;
+                }
+            }
+            using (var tx = db.BeginTransaction())
+            {
+                foreach (var (syncId, e) in latest)
+                    Guarded(db, tx, t.Def.EntityType, syncId, e.Rev, e.Payload.GetRawText(), e.Device, report,
+                        () => FillRow(db, tx, t, syncId, e.Payload, columns, report));
+                Exec(db, tx, "DELETE FROM sync_state WHERE key = $k", ("$k", FillKey + t.Def.EntityType));
+                tx.Commit();
+            }
+        }
+    }
+
+    private static void FillRow(SqliteConnection db, SqliteTransaction tx, TableInfo t, string syncId, JsonElement payload, HashSet<string> columns, SyncReport report)
+    {
+        var map = MapEntry.BySyncId(db, tx, t.Def.EntityType, syncId);
+        if (map is null || map.Deleted || map.LocalId is not { } id) return;
+        var local = t.ReadRow(db, tx, id);
+        if (local is null) return;
+        var theirs = FromWire(db, tx, t, t.Project(payload), out _);
+        if (theirs is null) return; // points at something not here yet: the column stays as it is
+        var take = new SortedDictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var c in columns)
+            if (local.TryGetValue(c, out var ours) && IsEmpty(ours) && theirs.TryGetValue(c, out var v) && !IsEmpty(v)) take[c] = v;
+        if (take.Count == 0) return;
+        var clean = Sha(TableInfo.Canonical(local)) == map.SyncedHash;
+        t.Update(db, tx, id, take);
+        // In step before: still in step (what the hub holds). Edited here: the edit goes with the hub's value.
+        if (clean) MapEntry.Upsert(db, tx, t.Def.EntityType, syncId, id, map.Rev, t.JsonOfRow(db, tx, id), false);
+        report.Updated++;
     }
 
     public SyncEngine(string dbPath, IRowTransport hub, IReadOnlyList<SyncTable> tables)
@@ -225,6 +337,7 @@ public sealed class SyncEngine
         if (GetCursor(db) == 0) SetCaughtUp(db, tables);
         await PullAsync(db, tables, report, ct);
         await CatchUpAsync(db, tables, report, ct);
+        await FillNewColumnsAsync(db, tables, report, ct);
         if (!PullOnly && ConfirmPush is { } confirm && !confirm(report)) report.PushHeld = true;
         for (var round = 0; round < 4 && !PullOnly && !report.PushHeld; round++)
         {
@@ -342,13 +455,30 @@ public sealed class SyncEngine
     /// the hub holds (merged field by field where it changed there too). Sync ids are kept, so a hub that still
     /// knows a row recognises it instead of getting a copy. Nothing is deleted, here or on the hub. Same as the phone.
     /// </summary>
-    public static void ResetForHub(string dbPath)
+    public static void ResetForHub(string dbPath, IReadOnlyList<SyncTable>? tables = null)
     {
         using var db = SyncDatabase.Open(SyncDatabase.ConnectionString(dbPath));
         EnsureSchema(db);
         using var tx = db.BeginTransaction();
+        if (tables is not null) ForgetPendingDeletes(db, tx, tables);
         ResetState(db, tx);
         tx.Commit();
+    }
+
+    /// <summary>
+    /// « Réinitialiser » by hand (`tables` given): rows gone from this database since the last sync are not sent as
+    /// deletions any more (what the delete brake stopped stays stopped); they come back from the hub instead, as rows
+    /// this database never had. Without this a device stopped by the brake stayed stopped after a reset.
+    /// </summary>
+    private static void ForgetPendingDeletes(SqliteConnection db, SqliteTransaction tx, IReadOnlyList<SyncTable> tables)
+    {
+        foreach (var t in tables)
+        {
+            using (var exists = Cmd(db, tx, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $n", ("$n", t.Table)))
+                if ((long)exists.ExecuteScalar()! == 0) continue;
+            Exec(db, tx, $"DELETE FROM sync_map WHERE entity_type = $t AND deleted = 0 AND local_id IS NOT NULL AND local_id NOT IN (SELECT rowid FROM \"{t.Table}\")",
+                ("$t", t.EntityType));
+        }
     }
 
     private static void ResetState(SqliteConnection db, SqliteTransaction tx)
@@ -1155,10 +1285,10 @@ public sealed class SyncEngine
     /// through; it used to stop every sync of the device, its other changes included.</summary>
     private void CheckDeleteBrake()
     {
-        if (_scanDeleted > MinDeletesForBrake && _scanDeleted > _scanLinked * MaxDeleteShare)
+        if (!AllowMassDelete && _scanDeleted > MinDeletesForBrake && _scanDeleted > _scanLinked * MaxDeleteShare)
             throw new SyncSafetyException(
                 $"{_scanDeleted} lignes sur {_scanLinked} ont disparu de cette base depuis la derniere synchro. " +
-                "Cela ressemble a une base remplacee plutot qu'a des suppressions voulues : rien n'a ete envoye au hub.");
+                "Cela ressemble a une base remplacee plutot qu'a des suppressions voulues : rien n'a ete envoye au hub.", _scanDeleted);
     }
 
     private List<Pending> Scan(SqliteConnection db, TableInfo t)
@@ -1210,6 +1340,13 @@ public sealed class SyncEngine
                     {
                         // With the time of this device's edit, for a field another device changed too (see Merge).
                         if (p.EditedAt is not null) wire[EditedAtKey] = p.EditedAt;
+                        // A column this row was never synchronised with and that is empty here says nothing: left out,
+                        // so the hub keeps the value another device gave it (HubStore.Push carries missing keys over).
+                        if (p.BaseRev > 0 && MapEntry.BySyncId(db, tx, t.Def.EntityType, p.SyncId)?.SyncedValues is { } synced)
+                        {
+                            var ancestor = t.Project(Parse(synced));
+                            foreach (var k in values.Keys.Where(k => !ancestor.ContainsKey(k) && IsEmpty(values[k])).ToList()) wire.Remove(k);
+                        }
                         ready.Add(p with { WireJson = TableInfo.Canonical(wire) });
                     }
                     break;

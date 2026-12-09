@@ -284,7 +284,7 @@ fun TicketViewer(db: AkashicDatabase, tickets: List<Ticket>, start: Int, onClose
                 TicketPages(t) { z -> if (i == page) zoomedIn = z }
             }
         }
-        if (confirm) ConfirmDelete("le billet « ${current.Title} »", onConfirm = {
+        if (confirm) com.akashicrecords.corbeille.ConfirmToBin("le billet « ${current.Title} »", onConfirm = {
             val gone = current
             list = list.filter { it.Id != gone.Id }
             page = page.coerceAtMost((list.size - 1).coerceAtLeast(0))

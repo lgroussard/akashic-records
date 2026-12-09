@@ -174,6 +174,7 @@ private fun Opened(store: PapersStore, onLocked: () -> Unit) {
     val scope = rememberCoroutineScope()
     var docs by remember { mutableStateOf(store.docs) }
     var status by remember { mutableStateOf<String?>("Synchronisation…") }
+    var query by remember { mutableStateOf("") } // the search box: title, category, note
     var category by remember { mutableStateOf<String?>(null) }
     var openId by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf<Pair<ByteArray, String>?>(null) }
@@ -232,10 +233,17 @@ private fun Opened(store: PapersStore, onLocked: () -> Unit) {
                 FilterChip(category == c, { category = if (category == c) null else c }, label = { Text(c) }, modifier = Modifier.keepInView(chipRow, category == c))
             }
         }
+        OutlinedTextField(
+            query, { query = it }, placeholder = { Text("Rechercher (titre, catégorie, note)") }, singleLine = true,
+            trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("✕") } },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        )
         status?.let { Text(it, fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
-        val shown = docs.filter { category == null || it.category == category }
+        // A neutral reminder of the dates coming up (no alarm): « 2 documents arrivent à échéance dans les 3 mois ».
+        PaperFilters.reminder(docs)?.let { Text(it, fontSize = 13.sp, color = Palette.TextMuted, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) }
+        val shown = docs.filter { (category == null || it.category == category) && PaperFilters.matches(it, query) }
         if (shown.isEmpty()) Text(
-            if (docs.isEmpty()) "Aucun document. « ＋ Ajouter » pour en mettre un (PDF ou photo)." else "Rien dans cette catégorie.",
+            if (docs.isEmpty()) "Aucun document. « ＋ Ajouter » pour en mettre un (PDF ou photo)." else if (query.isNotBlank()) "Aucun document ne correspond à « ${query.trim()} »." else "Rien dans cette catégorie.",
             color = Palette.TextMuted, modifier = Modifier.padding(16.dp),
         )
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 88.dp)) {
@@ -248,6 +256,13 @@ private fun Opened(store: PapersStore, onLocked: () -> Unit) {
                     Text(d.title, fontWeight = FontWeight.SemiBold)
                     Text(d.category + (if (d.isPdf) " · PDF" else " · Image") + (if (exp.isNotEmpty()) " · $exp" else ""), fontSize = 12.sp, color = color ?: Palette.TextMuted)
                 }
+            }
+            item(key = "bin") {
+                PapersBinBlock(
+                    remember(docs) { store.binnedDocs }, Palette.Text, Palette.TextMuted, 4.dp,
+                    onRestore = { d -> scope.launch { store.restore(d.id); docs = store.docs; sync() } },
+                    onPurge = { d -> scope.launch { store.purge(d.id); docs = store.docs; sync() } },
+                )
             }
         }
     }
@@ -334,12 +349,8 @@ private fun DocumentPage(store: PapersStore, doc: PaperDoc, onBack: () -> Unit, 
         editing = false
         scope.launch { store.update(doc.copy(title = title, category = cat, expires = exp, note = note)); onChanged() }
     }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        text = { Text("Supprimer « ${doc.title} » sur tous les appareils ?\n\nIl ne pourra pas être récupéré.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { store.delete(doc.id); onDeleted() } }) { Text("Supprimer") } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
-    )
+    // To the documents' bin (still sealed, 30 days, « Corbeille des documents » at the bottom of the list).
+    if (confirmDelete) ConfirmPaperToBin(doc, onConfirm = { scope.launch { store.delete(doc.id); onDeleted() } }, onDismiss = { confirmDelete = false })
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -385,11 +385,10 @@
                                        FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="13" Foreground="{DynamicResource Rd.InkMuted}"
                                        TextWrapping="Wrap" LineHeight="20"/>
                             <Grid Grid.Row="3" Style="{DynamicResource NouveauOnly}">
+                                <!-- « Ce jour-là »: this day in every past year that has a page, the most recent first (a click opens it). -->
                                 <Border x:Name="JournalMemoryBox" Visibility="Collapsed" Margin="0,16,0,0" Padding="14" CornerRadius="8"
-                                        Background="{DynamicResource Rd.Tint}" Cursor="Hand" ToolTip="Ouvrir cette page"
-                                        MouseLeftButtonUp="JournalMemoryBox_OnMouseLeftButtonUp">
-                                    <TextBlock x:Name="JournalMemoryText" FontFamily="{DynamicResource Rd.Font.Display}" FontStyle="Italic"
-                                               FontSize="15" LineHeight="22" Foreground="{DynamicResource Rd.TintInk}" TextWrapping="Wrap"/>
+                                        Background="{DynamicResource Rd.Tint}">
+                                    <StackPanel x:Name="JournalMemoryList"/>
                                 </Border>
                             </Grid>
                         </Grid>
@@ -456,10 +455,11 @@
                                          Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}"
                                          CaretBrush="{DynamicResource TextBrush}"
                                          FontSize="12.5" Padding="2,4" TextChanged="EntryTagsInput_OnTextChanged"/>
-                                <TextBlock x:Name="EntryTagsPlaceholder" Text="+ ajouter un tag" Foreground="{DynamicResource TextFaintBrush}"
+                                <TextBlock x:Name="EntryTagsPlaceholder" Text="Tags, séparés par des virgules" Foreground="{DynamicResource TextFaintBrush}"
                                            IsHitTestVisible="False" VerticalAlignment="Center" Margin="4,4,0,0"
                                            Visibility="Collapsed"/>
                             </Grid>
+                            <WrapPanel x:Name="EntryTagSuggestionsPanel" Visibility="Collapsed"/>
                         </StackPanel>
 
                         <StackPanel Grid.Row="5">
@@ -468,7 +468,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Button x:Name="AddEntryPhotoButton" Content="+" Style="{DynamicResource SecondaryButtonStyle}"
                                         Click="AddEntryPhotoButton_OnClick" Width="48" Height="48" FontSize="24"
-                                        Padding="0" HorizontalAlignment="Left" ToolTip="Ajouter une photo ou une vidéo"/>
+                                        Padding="0" HorizontalAlignment="Left" ToolTip="Ajouter des photos ou des vidéos (plusieurs à la fois)"/>
                                 <TextBlock x:Name="EntryPhotosSummary" Style="{DynamicResource NouveauOnly}" Margin="14,0,0,0"
                                            VerticalAlignment="Center" FontFamily="{DynamicResource Rd.Font.Sans}" FontSize="13"
                                            Foreground="{DynamicResource Rd.InkFaint}"/>
@@ -521,6 +521,10 @@
                                  ItemTemplate="{DynamicResource RecipeListItemTemplate}"
                                  SelectionChanged="RecipeTitleList_OnSelectionChanged"/>
 
+                        <!-- « Coller une recette »: the text of a recipe → a new recipe, its form open (PasteRecipeButton_OnClick). -->
+                        <Button DockPanel.Dock="Bottom" x:Name="PasteRecipeButton" Content="Coller une recette"
+                                Style="{DynamicResource SecondaryButtonStyle}" HorizontalAlignment="Stretch" Margin="0,8,0,0"
+                                Click="PasteRecipeButton_OnClick" ToolTip="Créer une recette à partir d'un texte copié (titre, ingrédients, étapes)"/>
                         <!-- "＋ Nouvelle recette" CTA pinned to the bottom -->
                         <Button DockPanel.Dock="Bottom" x:Name="NewRecipeButton" Content="＋ Nouvelle recette"
                                 Style="{DynamicResource NewRecipeButtonStyle}" HorizontalAlignment="Stretch"
@@ -641,6 +645,8 @@
                                 <Button x:Name="RecipeDoneButton" Content="✓ Terminé" Style="{DynamicResource PrimaryButtonStyle}"
                                         Click="RecipeDoneButton_OnClick" ToolTip="Enregistrer et revenir à la page de la recette"/>
                             </Border>
+                            <Button x:Name="RecipeCookedFormButton" Content="Je l'ai faite" Style="{DynamicResource MiniButtonStyle}"
+                                    Click="RecipeCookedButton_OnClick" Margin="0,0,8,0" ToolTip="Compter une fois cuisinée, aujourd'hui"/>
                             <Button x:Name="RecipeObservationsButton" Content="✎ Observations" Style="{DynamicResource MiniButtonStyle}"
                                     Click="RecipeObservationsButton_OnClick" Margin="0,0,8,0"/>
                             <Button x:Name="DeleteRecipeButton" Content="Supprimer la recette" Style="{DynamicResource MiniButtonStyle}" Click="DeleteRecipeButton_OnClick"/>
@@ -667,6 +673,8 @@
                                     ToolTip="Recette précédente" Margin="0,0,8,0"/>
                             <Button Content="›" Style="{DynamicResource Rd.HeroIconButton}" Click="NextRecipeButton_OnClick"
                                     ToolTip="Recette suivante" Margin="0,0,16,0"/>
+                            <Button x:Name="RecipeCookedButton" Content="Je l'ai faite" Style="{DynamicResource Rd.HeroButton}"
+                                    Click="RecipeCookedButton_OnClick" Margin="0,0,8,0" ToolTip="Compter une fois cuisinée, aujourd'hui"/>
                             <Button Content="{Binding Content, ElementName=RecipeObservationsButton}"
                                     IsEnabled="{Binding IsEnabled, ElementName=RecipeObservationsButton}"
                                     Style="{DynamicResource Rd.HeroButton}" Click="RecipeObservationsButton_OnClick"/>
@@ -1013,6 +1021,10 @@
                                         </TextBlock.Style>
                                     </TextBlock>
                                 </Grid>
+                                <!-- « Par date »: the poems in the order they were written (else by title); Préc./Suiv. follow. -->
+                                <ToggleButton DockPanel.Dock="Top" x:Name="PoemsByDateToggle" Content="Par date" HorizontalAlignment="Left"
+                                              Style="{DynamicResource MiniToggleButtonStyle}" Margin="0,-6,0,10" Padding="10,3"
+                                              Click="PoemsByDateToggle_OnClick" ToolTip="Ranger les poèmes par jour d'écriture (sinon par titre)"/>
 
                                 <!-- Nouveau: the recueils as handwritten tabs (Tous, then each one), the open one
                                      underlined with a gold stroke — the fly-out's filter, out in the open. -->
@@ -1132,12 +1144,16 @@
                                 <DockPanel Grid.Row="0" Margin="0,0,0,4">
                                     <Button DockPanel.Dock="Left" x:Name="PoemPrevButton" Content="◀ Préc." Click="PreviousPoemButton_OnClick" Style="{DynamicResource PoemPagingButtonStyle}"/>
                                     <Button DockPanel.Dock="Right" x:Name="PoemNextButton" Content="Suiv. ▶" Click="NextPoemButton_OnClick" Style="{DynamicResource PoemPagingButtonStyle}"/>
-                                    <TextBlock HorizontalAlignment="Center"/>
+                                    <!-- Classique: « écrit le … », a click changes the day (Nouveau: the date above the title). -->
+                                    <Button x:Name="PoemWrittenButton" HorizontalAlignment="Center" Style="{DynamicResource MiniButtonStyle}"
+                                            Click="PoemWrittenButton_OnClick" ToolTip="Changer le jour où il a été écrit" Visibility="Collapsed"/>
                                 </DockPanel>
 
                                 <!-- Title, as a heading. Nouveau: the date « le 28 novembre 2026 » written in gold
                                      above it (the title style leaves it the room). -->
-                                <TextBlock Grid.Row="1" x:Name="PoemDateText" Style="{DynamicResource PoemDateStyle}" VerticalAlignment="Top"/>
+                                <TextBlock Grid.Row="1" x:Name="PoemDateText" Style="{DynamicResource PoemDateStyle}" VerticalAlignment="Top"
+                                           HorizontalAlignment="Left" Panel.ZIndex="1" Cursor="Hand" ToolTip="Changer le jour où il a été écrit"
+                                           MouseLeftButtonUp="PoemDate_OnClick"/>
                                 <TextBox Grid.Row="1" x:Name="PoemTitleInput" views:TextHint.Text="Titre du poème" LostFocus="PoemField_OnLostFocus"
                                          TextChanged="PoemTitleInput_OnTextChanged" Style="{DynamicResource PoemTitleInputStyle}"/>
 
@@ -1387,6 +1403,9 @@
                     <DockPanel Margin="0,0,0,12" LastChildFill="True">
                     <!-- Undo / redo of the board, grouped on the right as icons (canvas mode with a project open only). -->
                     <StackPanel x:Name="CanvasHistoryPanel" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,0,0,0">
+                        <!-- Back to 100 % on the board's items (Ctrl+molette zooms around the mouse). -->
+                        <Button x:Name="RecenterBoardButton" ToolTip="Recentrer (Ctrl+molette pour zoomer)" Style="{DynamicResource MiniButtonStyle}"
+                                Click="RecenterBoardButton_OnClick" Height="36" Padding="10,0" Margin="0,0,12,4" Content="Recentrer"/>
                         <Button ToolTip="Annuler la dernière étape" Style="{DynamicResource MiniButtonStyle}" Click="UndoButton_OnClick"
                                 MinWidth="36" Height="36" Padding="0" Margin="0,0,4,4" AutomationProperties.Name="Annuler la dernière étape">
                             <TextBlock Text="&#xE7A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"/>
@@ -1408,6 +1427,11 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
+                        <Button x:Name="RenameProjectButton" Content="Renommer" Style="{DynamicResource MiniButtonStyle}" Click="RenameProjectButton_OnClick"
+                                ToolTip="Renommer ce projet" VerticalAlignment="Center" Padding="10,4" Margin="0,0,4,4" Visibility="Collapsed"/>
+                        <Button x:Name="DeleteProjectButton" Content="Supprimer" Style="{DynamicResource MiniButtonStyle}" Click="DeleteProjectButton_OnClick"
+                                ToolTip="Mettre ce projet dans la corbeille Akashic (récupérable 30 jours)" VerticalAlignment="Center" Padding="10,4"
+                                Margin="0,0,12,4" Visibility="Collapsed"/>
                         <TextBox x:Name="NewProjectTitleInput" views:TextHint.Text="Nom du projet" Style="{DynamicResource DarkTextBoxStyle}" Width="160" Margin="0,0,8,4"/>
                         <Button Content="Nouveau projet" Style="{DynamicResource SecondaryButtonStyle}" Click="NewProjectButton_OnClick" Margin="0,0,16,4"/>
                         <!-- Two faces of one project: the free-form board, and the Fil — the list of everything it references. -->
@@ -1418,7 +1442,8 @@
                                       ToolTip="Tout ce que ce projet référence, par type"/>
                         <StackPanel x:Name="CanvasToolsPanel" Orientation="Horizontal">
                             <Button Content="Ajouter texte" Style="{DynamicResource SecondaryButtonStyle}" Click="AddTextNoteButton_OnClick" Margin="0,0,4,4"/>
-                            <Button Content="Ajouter image" Style="{DynamicResource SecondaryButtonStyle}" Click="AddImageButton_OnClick" Margin="0,0,4,4"/>
+                            <Button Content="Ajouter image ▾" Style="{DynamicResource SecondaryButtonStyle}" Click="AddImageMenuButton_OnClick" Margin="0,0,4,4"
+                                    ToolTip="Depuis un fichier ou depuis Références (ou Ctrl+V, ou glisser une image sur le tableau)"/>
                             <Button Content="Ajouter référence" Style="{DynamicResource SecondaryButtonStyle}" Click="AddReferenceButton_OnClick" Margin="0,0,4,4"/>
                             <Button x:Name="DrawArrowButton" Content="Tracer une flèche" Style="{DynamicResource SecondaryButtonStyle}" Click="DrawArrowButton_OnClick" Margin="0,0,4,4"/>
                         </StackPanel>
@@ -1435,7 +1460,8 @@
                     <Border x:Name="CanvasBoard" Grid.Row="1" Style="{DynamicResource ArtBoardStyle}" Padding="0">
                         <ScrollViewer x:Name="CanvasScrollViewer" HorizontalScrollBarVisibility="Hidden"
                                       VerticalScrollBarVisibility="Hidden" PreviewMouseWheel="CanvasScrollViewer_OnPreviewMouseWheel">
-                            <Canvas x:Name="ElementCanvas" Width="3000" Height="3000" Background="{DynamicResource CanvasGridBrush}"/>
+                            <Canvas x:Name="ElementCanvas" Width="3000" Height="3000" Background="{DynamicResource CanvasGridBrush}"
+                                    AllowDrop="True" DragOver="ElementCanvas_OnDragOver" Drop="ElementCanvas_OnDrop"/>
                         </ScrollViewer>
                     </Border>
 
@@ -1464,10 +1490,13 @@
                             </Grid.Resources>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" Text="CHOISIR UNE OBSERVATION" Style="{DynamicResource PanelSectionHeaderStyle}" Margin="0,0,0,10"/>
-                            <ListBox Grid.Row="1" x:Name="ObservationPickerList" DisplayMemberPath="Label"
+                            <TextBox Grid.Row="1" x:Name="ObservationFilterInput" views:TextHint.Text="Filtrer (œuvre, sujet, texte)"
+                                     Style="{DynamicResource DarkTextBoxStyle}" Margin="0,0,0,8" TextChanged="ObservationFilterInput_OnTextChanged"/>
+                            <ListBox Grid.Row="2" x:Name="ObservationPickerList" DisplayMemberPath="Label"
                                      Background="Transparent" Foreground="{DynamicResource TextBrush}" BorderThickness="0"
                                      SelectionChanged="ObservationPickerList_OnSelectionChanged"/>
                         </Grid>

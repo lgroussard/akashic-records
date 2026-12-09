@@ -197,6 +197,9 @@ public partial class ServerWindow : Window
             var seen = dev.Hub ? null : dev.LastSeenAt is null ? "jamais vu" : "vu " + When(dev.LastSeenAt);
             var change = dev.LastChangeAt is null ? "aucune modification envoyée" : "dernière modification " + When(dev.LastChangeAt);
             row.Children.Add(Text(string.Join("  ·  ", new[] { seen, change }.Where(x => x is not null)), 12, Muted));
+            // Which build of the app it runs: an older one may lack a column or a fix the others have.
+            if (!dev.Hub && dev.Build is { } build && DateTimeOffset.TryParse(build, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var built))
+                row.Children.Add(Text("version du " + built.ToLocalTime().ToString("d MMM yyyy, HH:mm", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) + (dev.Older ? "  ·  version plus ancienne : à mettre à jour" : ""), 12, dev.Older ? Late : Muted));
             devices.Children.Add(row);
         }
         var revoked = st.Devices.Count(x => x.Revoked);
@@ -542,6 +545,7 @@ public partial class ServerWindow : Window
         name = name[(name.LastIndexOf('/') + 1)..];
         if (BlobLike(name)) name = "fichier";
         var dialog = new Microsoft.Win32.SaveFileDialog { FileName = name, Filter = "Tous les fichiers|*.*" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog(this) != true) return;
         try
         {

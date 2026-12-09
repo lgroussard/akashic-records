@@ -53,6 +53,10 @@ public partial class CollectionsView
                 TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 10, 0),
             };
             name.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            // Right-click on its name: rename or delete the axis (everywhere it is used).
+            name.Background = Brushes.Transparent;
+            name.ToolTip = "Clic droit : renommer ou supprimer cet axe";
+            name.ContextMenu = AxisMenu(axesById[axisId]);
             row.Children.Add(name);
 
             EvaluationsPanel.Children.Add(row);
@@ -93,6 +97,71 @@ public partial class CollectionsView
         return panel;
     }
 
+    // The axes offered for this work: those already used in its category first (EvaluationAxisRepository.GetForCategory).
+    private IReadOnlyList<EvaluationAxis> AxesForPicker() =>
+        _selectedFilm is { } film ? _axisRepository.GetForCategory(film.Category) : _axisRepository.GetAll();
+
+    private ContextMenu AxisMenu(EvaluationAxis axis)
+    {
+        var menu = new ContextMenu();
+        var rename = new MenuItem { Header = "Renommer l'axe…" };
+        rename.Click += (_, _) => RenameAxis(axis);
+        menu.Items.Add(rename);
+        var delete = new MenuItem { Header = "Supprimer l'axe…" };
+        delete.Click += (_, _) => DeleteAxis(axis);
+        menu.Items.Add(delete);
+        _styler.Follow(menu);
+        return menu;
+    }
+
+    // « Gérer les axes » beside the picker: every axis, each with « Renommer » and « Supprimer ».
+    private void ManageAxesButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var axes = AxesForPicker();
+        var counts = _axisRepository.UsageCounts();
+        var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        if (axes.Count == 0) menu.Items.Add(new MenuItem { Header = "Aucun axe pour l'instant", IsEnabled = false });
+        foreach (var axis in axes)
+        {
+            var used = counts.GetValueOrDefault(axis.Id);
+            var item = new MenuItem { Header = used > 0 ? $"{axis.Name}  ({used})" : axis.Name };
+            var rename = new MenuItem { Header = "Renommer…" };
+            rename.Click += (_, _) => RenameAxis(axis);
+            var delete = new MenuItem { Header = "Supprimer…" };
+            delete.Click += (_, _) => DeleteAxis(axis);
+            item.Items.Add(rename);
+            item.Items.Add(delete);
+            menu.Items.Add(item);
+        }
+        _styler.Follow(menu);
+        menu.IsOpen = true;
+    }
+
+    private void RenameAxis(EvaluationAxis axis)
+    {
+        var name = PromptForText("Renommer l'axe", $"Nouveau nom pour l'axe « {axis.Name} » :", axis.Name)?.Trim();
+        if (string.IsNullOrEmpty(name) || name == axis.Name) return;
+        if (!_axisRepository.Rename(axis.Id, name))
+        {
+            MessageBox.Show($"Un axe « {name} » existe déjà.", "Évaluation", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        AxisPicker.ItemsSource = AxesForPicker();
+        RefreshEvaluations();
+    }
+
+    private void DeleteAxis(EvaluationAxis axis)
+    {
+        var used = _axisRepository.UsageCounts().GetValueOrDefault(axis.Id);
+        var question = used == 0
+            ? $"Supprimer l'axe « {axis.Name} » ? Aucune œuvre n'est notée dessus."
+            : $"Supprimer l'axe « {axis.Name} » ? Ses notes sur {used} œuvre{(used > 1 ? "s" : "")} seront supprimées aussi, définitivement.";
+        if (MessageBox.Show(question, "Supprimer l'axe", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        _axisRepository.Delete(axis.Id);
+        AxisPicker.ItemsSource = AxesForPicker();
+        RefreshEvaluations();
+    }
+
     private void AddEvaluation(int score)
     {
         if (_selectedFilm is null) return;
@@ -118,7 +187,7 @@ public partial class CollectionsView
 
         _evaluationRepository.Set(_selectedFilm.Id, axisId, score);
         NewAxisNameInput.Clear();
-        AxisPicker.ItemsSource = _axisRepository.GetAll();
+        AxisPicker.ItemsSource = AxesForPicker();
         AxisPicker.SelectedItem = null;
         RefreshEvaluations();
     }

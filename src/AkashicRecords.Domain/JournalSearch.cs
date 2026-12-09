@@ -55,4 +55,29 @@ public static class JournalSearch
         var q = TextFold.Fold(query?.Trim());
         return q.Length == 0 || SearchCore.Rank(q, title, text, tags) is not null;
     }
+
+    /// <summary>Tags in use offered while typing a Tags field: those holding the tag being typed (after the last comma),
+    /// the ones starting with it first, never one already in the field nor the exact word typed; at most
+    /// <paramref name="max"/>. Nothing while no letter of a new tag is typed.</summary>
+    public static List<string> SuggestTags(string? field, IEnumerable<string> inUse, int max = 5)
+    {
+        var text = field ?? string.Empty;
+        var cut = text.LastIndexOf(',');
+        var typed = TextFold.Fold(text[(cut + 1)..].Trim());
+        if (typed.Length == 0) return [];
+        var already = ParseTags(cut < 0 ? null : text[..cut]).Select(TextFold.Fold).ToHashSet(StringComparer.Ordinal);
+        var candidates = inUse.Where(t => TextFold.Fold(t) is var k && k != typed && !already.Contains(k) && k.Contains(typed, StringComparison.Ordinal)).ToList();
+        return candidates.Where(t => TextFold.Fold(t).StartsWith(typed, StringComparison.Ordinal))
+            .Concat(candidates.Where(t => !TextFold.Fold(t).StartsWith(typed, StringComparison.Ordinal)))
+            .Take(max).ToList();
+    }
+
+    /// <summary>The Tags field once <paramref name="tag"/> is picked: it replaces the tag being typed, followed by « , ».</summary>
+    public static string CompleteTag(string? field, string tag)
+    {
+        var text = field ?? string.Empty;
+        var cut = text.LastIndexOf(',');
+        var before = cut < 0 ? string.Empty : text[..cut].TrimEnd();
+        return (before.Length == 0 ? string.Empty : before + ", ") + tag + ", ";
+    }
 }

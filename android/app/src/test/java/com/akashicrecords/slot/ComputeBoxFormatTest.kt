@@ -79,4 +79,19 @@ class ComputeBoxFormatTest {
                 .put("one_time_key", Base64.getEncoder().encodeToString(k2)).put("result", Base64.getEncoder().encodeToString(r2)).toString(),
         )
     }
+
+    @Test
+    fun destroyFindsTheRecordsThatPointIntoTheBox() {
+        // The labels the slot's store gives its records (SlotJobs, LadderJobs, StyleCopies) and their aad, as the PC's
+        // ComputeBox.LeftoversAsync reads them.
+        assertEquals("job\n", ComputeBox.leftoverAad("wait/0a"))
+        assertEquals("job\n", ComputeBox.leftoverAad("jobs/0a"))
+        assertEquals("ladder\n", ComputeBox.leftoverAad("ladder/0a"))
+        assertEquals("style\n", ComputeBox.leftoverAad("style/"))
+        assertNull(ComputeBox.leftoverAad("media/archive/x.jpg"))
+        assertNull(ComputeBox.leftoverAad(null))
+        assertEquals(true, ComputeBox.isName("a".repeat(64)))
+        assertEquals(false, ComputeBox.isName("A".repeat(64)))
+        assertEquals(false, ComputeBox.isName("a".repeat(63)))
+    }
 }

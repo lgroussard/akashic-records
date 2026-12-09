@@ -135,7 +135,9 @@ public sealed class AkashicBinWindow : Window
     {
         try
         {
-            _bin.PurgeExpired();
+            // Paired: only once a sync of this run has succeeded (a restore made elsewhere has arrived), as at startup.
+            var sync = Sync.SyncService.Instance;
+            if (AkashicBin.PurgeAllowed(sync.Settings.IsPaired, sync.LastSuccess, AkashicBin.SessionStart)) _bin.PurgeExpired();
             _all = _bin.List().ToList();
             _status.Text = "";
         }
@@ -210,7 +212,10 @@ public sealed class AkashicBinWindow : Window
         grid.Children.Add(tag);
 
         var text = new StackPanel { Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(new TextBlock { Text = e.Title.Length > 0 ? e.Title : "(sans titre)", FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        // A photo or a reference image: its picture, not its file path (the title falls back to the path).
+        var picture = e.Table is "Photo" or "RefImage" ? ImagePathOf(e) : null;
+        var title = picture is not null && string.Equals(e.Title, picture, StringComparison.OrdinalIgnoreCase) ? "" : e.Title;
+        text.Children.Add(new TextBlock { Text = title.Length > 0 ? title : "(sans titre)", FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
         var detail = Detail(e);
         if (detail.Length > 0)
         {
@@ -218,8 +223,22 @@ public sealed class AkashicBinWindow : Window
             line.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
             text.Children.Add(line);
         }
-        Grid.SetColumn(text, 1);
-        grid.Children.Add(text);
+        if (picture is not null)
+        {
+            var row = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+            var thumb = Thumbnail(picture);
+            DockPanel.SetDock(thumb, Dock.Left);
+            row.Children.Add(thumb);
+            text.Margin = new Thickness(10, 0, 10, 0);
+            row.Children.Add(text);
+            Grid.SetColumn(row, 1);
+            grid.Children.Add(row);
+        }
+        else
+        {
+            Grid.SetColumn(text, 1);
+            grid.Children.Add(text);
+        }
 
         var left = (e.GoesAt.Date - DateTime.Today).Days;
         var when = new TextBlock
@@ -231,6 +250,48 @@ public sealed class AkashicBinWindow : Window
         Grid.SetColumn(when, 2);
         grid.Children.Add(when);
         return grid;
+    }
+
+    private static string? ImagePathOf(BinEntry e)
+    {
+        try
+        {
+            using var c = new SqliteConnectionFactory().CreateOpenConnection();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = $"SELECT ImagePath FROM \"{e.Table}\" WHERE Id = $id";
+            cmd.Parameters.AddWithValue("$id", e.Id);
+            return cmd.ExecuteScalar() as string;
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException) { return null; }
+    }
+
+    // A 56 px square, filled in the background (upright, its poster for a video); a plain tile when it cannot be read.
+    private static FrameworkElement Thumbnail(string relativePath)
+    {
+        var image = new Image { Stretch = Stretch.UniformToFill };
+        var box = new Border { Width = 56, Height = 56, CornerRadius = new CornerRadius(6), ClipToBounds = true, Child = image, Margin = new Thickness(10, 2, 0, 2) };
+        box.SetResourceReference(Border.BackgroundProperty, "Surface3Brush");
+        var full = MediaStorage.ResolveFullPath(relativePath);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (!AkashicRecords.Infrastructure.Storage.DataFiles.Exists(full)) return null;
+                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
+                bitmap.BeginInit();
+                bitmap.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                bitmap.DecodePixelWidth = 112;
+                MediaImage.SetSource(bitmap, full);
+                bitmap.EndInit();
+                bitmap.Freeze();
+                return bitmap;
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or NotSupportedException or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }).ContinueWith(t => { if (t.Result is { } source) image.Source = source; }, TaskScheduler.FromCurrentSynchronizationContext());
+        return box;
     }
 
     /// <summary>The short line under a title: a date written as dates are read, the rest as it is.</summary>

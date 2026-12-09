@@ -137,6 +137,18 @@ public sealed class RefImageRepository
         return results;
     }
 
+    /// <summary>The viewer's « Titre et auteur… ».</summary>
+    public void SetTitleAuthor(int id, string title, string author)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE RefImage SET Title = $title, Author = $author WHERE Id = $id;";
+        command.Parameters.AddWithValue("$title", title);
+        command.Parameters.AddWithValue("$author", author);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
     public void Move(int id, int? boardId)
     {
         using var connection = _connectionFactory.CreateOpenConnection();

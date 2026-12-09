@@ -24,7 +24,7 @@ Ces points-là, aucune réparation ne les rattrape après coup. Coche-les tant q
 | ☐ | **Noter tes identifiants** de : GitHub (`lgroussard`), Tailscale, Infomaniak (et le mot de passe d'appareil « Akashic hub »), Google Drive, la box internet, le mini-PC (utilisateur `lgroussard` + son mot de passe). | Voir §2. Ce sont les clés de toute la chaîne. |
 | ☐ | **Garder les codes de secours de la double authentification** (GitHub, Google, Tailscale, Infomaniak…), sur le même papier que la phrase. | Si le téléphone perdu était ton second facteur, sans ces codes tu ne rentres plus dans les comptes dont la reprise a besoin. |
 | ☐ | **Relancer `build-restore-kit.cmd` après un gros changement** (nouvelle appli PC ou téléphone). Fait le 9 décembre 2026. | Le disque de sauvegarde garde le dernier kit envoyé (§6, « Le kit de reprise ») : c'est lui qui servira. |
-| ☐ | **Noter la clé TMDB** (dans `config\config.json` du PC, champ `TmdbApiKey`), ou savoir la recréer sur themoviedb.org. | Les réglages du PC ne passent pas par le serveur (§3.3). |
+| ☐ | **Noter la clé TMDB** (dans `config\config.json` du PC, champ `TmdbApiKey`), ou savoir la recréer sur themoviedb.org. | Les réglages du PC (clé comprise) passent par le serveur depuis le 9 décembre 2026 et reviennent en un clic (§3.3 e) ; la noter ne sert que si le serveur est perdu aussi. |
 | ☐ | **Pousser le travail non envoyé sur GitHub** (§7, risque 5). | Du code qui n'existe que sur ce PC disparaît avec lui. |
 | ✔ | **Installer la sauvegarde corrigée sur le serveur** (§7, risque 1). Fait : la copie du 2 décembre 2026 contient `cache/` et `reglages/`. | Avant lui, la copie de nuit oubliait les Documents scellés. |
 | ☐ | **Choisir des phrases longues** (plusieurs mots sans lien) pour les Documents et pour tout ce qui est scellé. | Quelqu'un qui volerait le disque de sauvegarde peut essayer des phrases sur son propre ordinateur aussi longtemps qu'il veut : une phrase longue reste hors de portée, un mot court non. |
@@ -73,7 +73,7 @@ Ces points-là, aucune réparation ne les rattrape après coup. Coche-les tant q
 | **Compte Tailscale** | En ligne | Joindre le serveur hors de la maison, à l'adresse fixe `<IP-TAILSCALE>`. | Recréer un compte, réinstaller Tailscale sur le serveur (`sudo tailscale up`) et sur les appareils. |
 | **Infomaniak** `<ADRESSE-IK.ME>` + mot de passe d'appareil « Akashic hub » | En ligne ; copie sur le serveur dans `/var/lib/akashic-hub/mail.json` | Les réservations reçues par mail deviennent des événements du calendrier. | Créer un nouveau mot de passe d'appareil chez Infomaniak, puis `mail` sur le serveur (§4.9). |
 | **Google Drive** | En ligne | Passer l'APK du PC au téléphone ; une copie de la clé de signature. | Utile, pas vital : l'APK peut passer par câble USB. |
-| **Clé TMDB** | `config\config.json` du PC (le téléphone n'a pas de champ pour elle) | Affiches de films et séries. | Nouvelle clé gratuite sur themoviedb.org. |
+| **Clé TMDB** | `config\config.json` du PC (le téléphone n'a pas de champ pour elle) ; copie dans les réglages du PC gardés par le serveur (depuis le 9 décembre 2026) | Affiches de films et séries. | Reprendre les réglages de l'ancien PC depuis le serveur (§3.3 e), sinon nouvelle clé gratuite sur themoviedb.org. |
 | **Jeton d'appairage** de chaque appareil | `config\sync.json` (PC), réglages internes (téléphone) | Prouver au serveur que l'appareil est à toi. | Rien : on appaire à nouveau (§3.2). Les jetons des appareils morts se révoquent (§3.2). |
 | **Box internet** | Étiquette de la box | Wi-Fi, bail fixe du serveur. | Celle de la nouvelle maison remplace l'ancienne. |
 
@@ -171,7 +171,7 @@ Réglages → bloc **Synchronisation** : adresse du serveur (§3.2) + code `pair
 journaux, recettes, photos, livres, musique (~18 Go : compter une bonne heure en Wi-Fi), calendrier, budget… Laisse
 l'appli ouverte pendant ce temps.
 
-**e. Ce qui ne revient PAS du serveur, à refaire à la main**
+**e. Ce qui revient du serveur en un clic, et ce qui est à refaire à la main**
 
 - **Réglages** (`config\config.json`) : ils reviennent du serveur **en un clic** (depuis le 9 décembre 2026). Juste après
   **Appairer**, le bloc Synchronisation montre « Reprendre les réglages d'un autre PC » : choisir l'ancien PC (avec sa
@@ -267,6 +267,15 @@ restent ouverts, dans l'ordre :
 
 Le PC Windows reste l'appli complète dans tous les cas, et le serveur n'est pas concerné.
 
+**Ne jamais installer un APK plus ancien que celui du téléphone.** Une appli plus ancienne ne sait pas lire une base
+déjà passée à la version d'après : elle plante en boucle à l'ouverture. Depuis le 9 décembre 2026, le numéro de
+version de l'APK monte à chaque commit (`git rev-list --count HEAD`) : Android refuse alors l'installation
+(`INSTALL_FAILED_VERSION_DOWNGRADE`, que l'installeur par câble explique). Prendre l'APK le plus récent (Drive,
+`kit/` du disque, ou `build-mobile.ps1` depuis `dev` à jour) ; **ne pas désinstaller pour forcer**, ce qui effacerait
+ce que le téléphone n'a pas encore envoyé au serveur. Les APK d'avant cette date portent tous le numéro 1 : le premier
+APK numéroté s'installe par-dessus sans souci. `build-mobile.ps1` et `build-restore-kit.ps1` s'arrêtent aussi si la
+clé de signature du PC manque ou n'est pas celle du Drive (§2).
+
 ---
 
 ## 4. Les outils extérieurs, un par un
@@ -300,8 +309,25 @@ Pour chacun : à quoi il sert, où il est, ce qui le menace, et comment réparer
   illisible trouvé le 2 décembre 2026 : §7, risque 16), branché sur Windows puis arraché (devient en
   lecture seule pour Linux : le rebrancher sur Windows, l'éjecter proprement), plein, **même lieu que le serveur**
   (incendie, vol, surtension : les deux disparaissent ensemble ; §7 risque 3).
-- **Retrouver une chose perdue** (une erreur remarquée tard : import raté, suppression en masse, une recette
-  écrasée) : les dates gardées sont dans `akashic-sauvegarde/base/`. Pour **regarder** une ancienne copie sans rien
+- **Retrouver une chose perdue**, dans cet ordre :
+  1. **Corbeille Akashic** (d'abord, et sans rien toucher au serveur) : l'écran « Corbeille Akashic » du PC et du
+     téléphone. Une chose supprimée y reste 30 jours, sur tous les appareils, avec ses fichiers, puis part pour de
+     bon ; **Restaurer** la remet partout. Y vont : entrées de journal et leurs photos, notes rapides, événements,
+     anniversaires, recettes, recueils et poèmes, œuvres et leurs observations, « À voir », photos et albums, images
+     de référence, projets et tâches, transitions et étapes, livres et passages surlignés, billets, mots à apprendre,
+     projets artistiques (avec leur toile). Une appli reliée au serveur ne vide sa corbeille qu'après une synchro
+     réussie (depuis le 9 décembre 2026) : restaurer sur un appareil gagne toujours. Les **Documents** ont leur propre
+     corbeille, dans le coffre ouvert (« Corbeille des documents », 30 jours aussi), pour que leurs titres n'en sortent
+     jamais. **Passent encore à côté** (supprimés tout de suite, partout) : retirer une couverture ou une affiche, le
+     budget (opérations, catégories, règles, plans), les morceaux de musique et les téléchargements, les humeurs et
+     les styles, une case ou une flèche seule de la toile et un lien du Fil, les axes et notes d'évaluation, les
+     essais du jeu de profil. Pour ceux-là : point 2 ou 3.
+  2. **Sauvegarde locale du PC** (si la chose venait du PC et que la corbeille n'y peut rien) :
+     `.github\rules\backup-data.ps1` garde les 3 dernières copies datées du dossier de l'appli dans
+     `.github\data-backup\` (base, médias, livres, références, réglages ; la musique en une seule copie tenue à jour).
+     Ouvrir la base de la copie avec sqlite3 et recopier ce qui manque.
+  3. **Disque STOCKAGE** (une erreur remarquée tard : import raté, suppression en masse, une recette écrasée) : les
+     dates gardées sont dans `akashic-sauvegarde/base/`. Pour **regarder** une ancienne copie sans rien
   changer, l'ouvrir avec sqlite3 (sur le serveur ou un PC : `sqlite3 hub-2026-11-30.db`, tables `entities`) et
   recopier à la main ce qui manque. Pour **remettre tout le serveur** à une date (seulement quand aucun appareil n'a
   survécu : sinon ils renvoient leurs données actuelles au serveur remis, voir §6) :
@@ -526,7 +552,7 @@ Pour que le disque suffise seul, même sans PC ni GitHub, la sauvegarde de nuit 
 |---|---|---|
 | `LISEZ-MOI.txt` | écrit par la sauvegarde | les commandes de la reprise, dans l'ordre |
 | `hub-linux-x64/` | le hub qui tourne sur le serveur, recopié chaque nuit (sans `hub.local.json`, qui est dans `reglages/`) | réinstaller le serveur (`install.sh`, `restore.sh`, `setup-backup.sh` y sont) |
-| `pc/appli-pc-win-x64.zip` | `build-restore-kit.ps1` sur le PC | l'appli Windows, autonome : décompresser, lancer `AkashicRecords.App.exe`, rien à installer |
+| `pc/appli-pc-win-x64.zip` | `build-restore-kit.ps1` sur le PC | l'appli Windows, autonome : décompresser, lancer `AkashicRecords.App.exe`, rien à installer. Elle garde ses données **à côté de son exe** (`data`, `media`, `config`…) : décompresser dans un dossier qui restera (pas Téléchargements ni un dossier temporaire), et la sauvegarder avec `backup-data.ps1 -AppDir <ce dossier>` |
 | `pc/akashic-records.apk` | idem (la dernière faite par `build-mobile.ps1`) | l'appli du téléphone |
 | `pc/debug.keystore` | idem | la clé de signature de l'APK (§2) |
 | `pc/akashic-records.bundle` | idem | tout le code et son historique : `git clone akashic-records.bundle akashic-records` |

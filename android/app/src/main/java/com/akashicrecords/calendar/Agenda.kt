@@ -106,32 +106,22 @@ object Agenda {
         val items = ArrayList<AgendaItem>()
 
         for (b in db.birthdayDao().getAll()) {
-            val date = anniversaryIn(b.Month, b.Day, from, to) ?: continue
-            items += AgendaItem(
-                date = date,
-                title = birthdayTitle(b.Name),
-                subtitle = b.BirthYear?.let { turningAge(it, date.year) } ?: "",
-                source = AgendaSource.Birthday,
-                refId = b.Id,
-            )
+            for (date in birthdayDates(b.Month, b.Day, b.BirthYear, from, to)) {
+                items += AgendaItem(
+                    date = date,
+                    title = birthdayTitle(b.Name),
+                    subtitle = b.BirthYear?.let { turningAge(it, date.year) } ?: "",
+                    source = AgendaSource.Birthday,
+                    refId = b.Id,
+                )
+            }
         }
 
         for (e in db.calendarEventDao().getAll()) {
             val start = day(e.Date) ?: continue
             val kind = EventKind.of(e.Kind)
-            if (e.RecurringYearly) {
-                val date = anniversaryIn(start.monthValue, start.dayOfMonth, from, to) ?: continue
-                items += eventItem(e, kind, date, first = true)
-                continue
-            }
-            // Multi-day: one row per covered day inside the window, the hour on the first day only.
-            val end = day(e.EndDate)?.takeIf { it > start } ?: start
-            var d = maxOf(start, from)
-            val last = minOf(end, to)
-            while (d <= last) {
-                items += eventItem(e, kind, d, first = d == start)
-                d = d.plusDays(1)
-            }
+            for ((d, first) in eventDays(start, day(e.EndDate), e.RecurringYearly, from, to))
+                items += eventItem(e, kind, d, first)
         }
 
         for (p in db.personalProjectDao().getAll()) {
@@ -183,12 +173,32 @@ object Agenda {
     // Date part of a desktop DateTime.ToString("O") ("2026-09-12T00:00:00.0000000") or a plain date.
     fun day(iso: String?): LocalDate? = iso?.takeIf { it.length >= 10 }?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
 
-    private fun anniversaryIn(month: Int, dayOfMonth: Int, from: LocalDate, to: LocalDate): LocalDate? {
-        for (year in from.year..to.year) {
-            val candidate = safeDate(year, month, dayOfMonth)
-            if (candidate in from..to) return candidate
+    // Every anniversary of a birthday inside [from, to]: with a known birth year, the first one is the
+    // year after it (as on the desktop); without one, every year shows.
+    fun birthdayDates(month: Int, dayOfMonth: Int, birthYear: Int?, from: LocalDate, to: LocalDate): List<LocalDate> {
+        val firstYear = maxOf(from.year, birthYear?.plus(1) ?: Int.MIN_VALUE)
+        return (firstYear..to.year).map { safeDate(it, month, dayOfMonth) }.filter { it in from..to }
+    }
+
+    // The days an event covers inside [from, to], each with "is it the occurrence's first day" (the
+    // hour shows there only). Multi-day: every covered day. Yearly: the same length every year from
+    // the year it starts, never before; a span may begin the year before the window (30 Dec - 2 Jan).
+    fun eventDays(start: LocalDate, endDate: LocalDate?, yearly: Boolean, from: LocalDate, to: LocalDate): List<Pair<LocalDate, Boolean>> {
+        if (to < from) return emptyList()
+        val spanDays = endDate?.takeIf { it > start }?.let { java.time.temporal.ChronoUnit.DAYS.between(start, it) } ?: 0L
+        val starts = if (yearly)
+            (maxOf(from.year - 1, start.year)..to.year).map { safeDate(it, start.monthValue, start.dayOfMonth) }
+        else listOf(start)
+        val out = ArrayList<Pair<LocalDate, Boolean>>()
+        for (s in starts) {
+            var d = maxOf(s, from)
+            val last = minOf(s.plusDays(spanDays), to)
+            while (d <= last) {
+                out += d to (d == s)
+                d = d.plusDays(1)
+            }
         }
-        return null
+        return out
     }
 
     // 29 Feb in a non-leap year lands on 28 Feb: kept visible, never dropped.

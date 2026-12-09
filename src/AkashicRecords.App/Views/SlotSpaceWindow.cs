@@ -309,7 +309,11 @@ public sealed class SlotSpaceWindow : Window
         await sync.HaltAsync();
         try
         {
-            await SlotSpace.DestroyAsync(sync.SlotHub); // false when a file was still open: taken on the way out (below)
+            // The compute box's objects this profile's records point to (style copies, requests and results) go first.
+            var settings = sync.Settings;
+            using var box = sync.SlotHub is null || !settings.IsPaired ? null
+                : new CacheClient(settings.HubUrl, settings.Token, ComputeBox.Keys, settings.DeviceName.Length > 0 ? settings.DeviceName : Environment.MachineName);
+            await SlotSpace.DestroyAsync(sync.SlotHub, box); // false when a file was still open: taken on the way out (below)
         }
         catch (HubException ex)
         {

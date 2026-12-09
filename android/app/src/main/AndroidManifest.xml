@@ -69,9 +69,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Share → « Billet Akashic »: train tickets, boarding passes… (PDF or picture, several at once), attached to
@@ -93,6 +90,38 @@
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Share → « Archives Akashic »: pictures and videos (one or several) imported into Archives → Photos
+             (archives/ShareToArchives.kt). Same activity; MainActivity tells it apart by this alias's name. -->
+        <activity-alias
+            android:name=".ShareArchives"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher"
+            android:label="Archives Akashic"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Share → « Télécharger la musique »: a YouTube link (or several) to the server's download board
+             (music.MusicShare); nothing opens. Same activity; MainActivity tells it apart by this alias's name. -->
+        <activity-alias
+            android:name=".ShareMusic"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher"
+            android:label="Télécharger la musique"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity-alias>
 
@@ -284,7 +313,8 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_crossword" />
         </receiver>
-        <!-- Documents « Photographier »: lends the camera app one file in the cache (res/xml/vault_camera_paths.xml). -->
+        <!-- Documents « Photographier »: lends the camera app one file in the cache; « Partager » lends copies of pictures
+             (res/xml/vault_camera_paths.xml). -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.vaultcamera"

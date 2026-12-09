@@ -156,4 +156,51 @@ object ComputeBox {
     } catch (e: GeneralSecurityException) {
         null
     }
+
+    // ---------------------------------------------------------------- what a slot left in the box
+
+    /** Which record of a slot's store points into the box, and the aad it is sealed with (null: none). */
+    internal fun leftoverAad(label: String?): String? = when {
+        label == null -> null
+        label.startsWith(SlotJobs.WAIT_PREFIX) || label.startsWith(SlotJobs.LABEL_PREFIX) -> "job\n"
+        label.startsWith("ladder/") -> "ladder\n"
+        label.startsWith(SlotJobs.StyleCopies.LABEL_PREFIX) -> "style\n"
+        else -> null
+    }
+
+    /**
+     * The box objects a slot's store points to: its style copies ("style/" records, field "box") and the jobs it sent
+     * ("wait/", "jobs/", "ladder/" records, field "box_name"), each job with its result's name. Same as the PC's
+     * ComputeBox.LeftoversAsync. Records that do not open with the store's keys are skipped.
+     */
+    fun leftovers(store: CacheClient): List<String> {
+        val names = LinkedHashSet<String>()
+        for (o in store.list()) {
+            val aad = leftoverAad(o.label) ?: continue
+            val bytes = store.get(o.name) ?: continue
+            val plain = try { store.keys.open(String(bytes, Charsets.UTF_8), aad + o.name) } catch (e: GeneralSecurityException) { continue } catch (e: IllegalArgumentException) { continue }
+            try {
+                val json = JSONObject(String(plain, Charsets.UTF_8))
+                val style = aad == "style\n"
+                val box = json.optString(if (style) "box" else "box_name")
+                if (isName(box)) { names += box; if (!style) names += resultName(box) }
+            } catch (e: org.json.JSONException) {
+                // not a record of this kind
+            } finally {
+                plain.fill(0)
+            }
+        }
+        return names.toList()
+    }
+
+    internal fun isName(s: String?): Boolean = s != null && s.length == 64 && s.all { it in '0'..'9' || it in 'a'..'f' }
+
+    /** Deletes those box objects (one already gone is fine). Throws [com.akashicrecords.sync.HubException] when the hub is away. */
+    fun removeLeftovers(store: CacheClient, box: CacheClient): Int {
+        var removed = 0
+        for (name in leftovers(store)) {
+            try { box.delete(name); removed++ } catch (e: com.akashicrecords.sync.HubException) { if (e.status != 404) throw e }
+        }
+        return removed
+    }
 }

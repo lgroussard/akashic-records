@@ -299,6 +299,15 @@ public partial class SettingsView : Window
     {
         var sync = Sync.SyncService.Instance;
         panel.Children.Clear();
+        if (sync.BrakeDeletes > 0)
+        {
+            // The delete brake: many rows gone at once looks like a replaced database. The way out when they were deleted on purpose.
+            var card = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+            card.Children.Add(Line($"{sync.BrakeDeletes} éléments ont disparu d'un coup de cet ordinateur : rien n'a été envoyé, au cas où ce serait une erreur. " +
+                "Si tu les as supprimés exprès, envoie ces suppressions ; sinon « Réinitialiser la synchro » les fait revenir du serveur.", "SetWarn"));
+            card.Children.Add(Buttons(Mini("C'était voulu : envoyer ces suppressions", () => _ = sync.SendDeletesAnyway())));
+            panel.Children.Add(card);
+        }
         if (sync.PushHold is { } hold)
         {
             var card = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
@@ -523,7 +532,8 @@ public partial class SettingsView : Window
             "À faire si le serveur est nouveau, a été remis à zéro ou restauré depuis une ancienne sauvegarde " +
             "(la synchro dit alors « le serveur est en retard »).\n\n" +
             "Cet ordinateur relit tout ce que le serveur contient, puis lui renvoie tout ce qu'il a. " +
-            "Rien n'est supprimé, ni ici ni sur le serveur. Si un même texte a changé des deux côtés, la version écartée reste lisible ici.",
+            "Rien n'est supprimé, ni ici ni sur le serveur : ce qui a disparu d'ici sans être encore envoyé revient du serveur. " +
+            "Si un même texte a changé des deux côtés, la version écartée reste lisible ici.",
             "Réinitialiser la synchro", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
         if (!ok) return;
         SyncResetButton.IsEnabled = false;

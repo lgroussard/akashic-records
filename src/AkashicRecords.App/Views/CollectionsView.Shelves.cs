@@ -249,9 +249,10 @@ public partial class CollectionsView
 
     // ------------------------------------------------------------------ « Ce soir »
 
-    // The day's pick: the same rule as the Film du jour widget and the phone's « Ce soir » (TonightPick).
+    // The day's pick: the same rule as the Film du jour widget and the phone's « Ce soir » (TonightPick), with this
+    // PC's shift of the day shared with the widget's ↻ (FilmPicks).
     private WatchlistItem? TonightsPick(WatchlistCategory category) =>
-        TonightPick.Pick(_watchlistRepository.GetByCategory(category), DateOnly.FromDateTime(DateTime.Today));
+        FilmPicks.Pick(_watchlistRepository, category, _config);
 
     private void RenderHero()
     {
@@ -361,6 +362,10 @@ public partial class CollectionsView
         var seen = WatchedButton(pick, "Coll.HeroButton");
         seen.Margin = new Thickness(8, 0, 0, 0);
         chips.Children.Add(seen);
+        // « Autre chose »: the next pick for today on this PC, the same shift as the desktop widget's ↻ (FilmPicks).
+        var other = new Button { Content = "Autre chose", Style = (Style)StyleRoot.FindResource("Coll.HeroButton"), Margin = new Thickness(8, 0, 0, 0) };
+        other.Click += (_, _) => { FilmPicks.Next(_config); RenderHero(); };
+        chips.Children.Add(other);
         text.Children.Add(chips);
         content.Children.Add(text);
         hero.Children.Add(content);

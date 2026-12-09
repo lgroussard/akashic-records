@@ -92,11 +92,11 @@ class MusicWidget : AkashicWidget<NowPlaying.State?>() {
                     )
                 }
                 if (data?.suggestion == true) {
-                    Button(if (data.saved) R.drawable.ic_downloaded else R.drawable.ic_download, "Télécharger", actionRunCallback<DownloadAction>(), W.muted, 40.dp)
+                    Button(if (data.saved) R.drawable.ic_downloaded else R.drawable.ic_download, "Télécharger", actionRunCallback<DownloadAction>(), W.muted, 48.dp)
                 }
-                Button(R.drawable.ic_prev, "Précédent", actionRunCallback<PrevAction>(), W.text, 40.dp)
+                Button(R.drawable.ic_prev, "Précédent", actionRunCallback<PrevAction>(), W.text, 48.dp)
                 Box(
-                    GlanceModifier.size(44.dp).cornerRadius(22.dp).background(ColorProvider(Color.White)).clickable(actionRunCallback<PlayPauseAction>()),
+                    GlanceModifier.size(48.dp).cornerRadius(24.dp).background(ColorProvider(Color.White)).clickable(actionRunCallback<PlayPauseAction>()),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
@@ -104,7 +104,7 @@ class MusicWidget : AkashicWidget<NowPlaying.State?>() {
                         modifier = GlanceModifier.size(24.dp), colorFilter = ColorFilter.tint(W.tile),
                     )
                 }
-                Button(R.drawable.ic_next, "Suivant", actionRunCallback<NextAction>(), W.text, 40.dp)
+                Button(R.drawable.ic_next, "Suivant", actionRunCallback<NextAction>(), W.text, 48.dp)
             }
         }
     }
@@ -133,10 +133,11 @@ class MusicWidget : AkashicWidget<NowPlaying.State?>() {
     }
 
     @Composable
-    private fun Button(icon: Int, label: String, action: androidx.glance.action.Action, tint: ColorProvider? = null, side: androidx.compose.ui.unit.Dp = 44.dp) {
+    private fun Button(icon: Int, label: String, action: androidx.glance.action.Action, tint: ColorProvider? = null, side: androidx.compose.ui.unit.Dp = 48.dp) {
+        // 48 dp to touch (the icon itself 24 dp inside).
         Image(
             ImageProvider(icon), contentDescription = label, colorFilter = tint?.let { ColorFilter.tint(it) },
-            modifier = GlanceModifier.size(side).padding(10.dp).clickable(action),
+            modifier = GlanceModifier.size(side).padding(12.dp).clickable(action),
         )
     }
 }

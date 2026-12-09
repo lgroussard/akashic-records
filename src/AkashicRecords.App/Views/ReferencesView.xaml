@@ -62,11 +62,17 @@
                         <TextBlock x:Name="ViewerTitle" Foreground="{DynamicResource TextBrush}" FontSize="16" TextWrapping="Wrap"/>
                         <TextBlock x:Name="ViewerMeta" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0"/>
                         <DockPanel Margin="0,10,0,0" LastChildFill="False">
+                            <Button x:Name="ViewerPreviousButton" Content="‹" Style="{DynamicResource SecondaryButtonStyle}" Padding="12,4"
+                                    Margin="0,0,4,0" Click="ViewerPrevious_OnClick" Visibility="Collapsed" ToolTip="Image précédente (←)"/>
+                            <Button x:Name="ViewerNextButton" Content="›" Style="{DynamicResource SecondaryButtonStyle}" Padding="12,4"
+                                    Margin="0,0,12,0" Click="ViewerNext_OnClick" Visibility="Collapsed" ToolTip="Image suivante (→)"/>
                             <TextBlock Text="Tableau :" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <ComboBox x:Name="ViewerBoard" Width="200" Style="{DynamicResource DarkComboBoxStyle}"
                                       SelectionChanged="ViewerBoard_OnSelectionChanged"/>
                             <Button x:Name="ViewerSourceButton" Content="Source ↗" Style="{DynamicResource SecondaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerSource_OnClick"/>
+                            <Button x:Name="ViewerRenameButton" Content="Titre et auteur…" Style="{DynamicResource SecondaryButtonStyle}"
+                                    Margin="8,0,0,0" Click="ViewerRename_OnClick" Visibility="Collapsed"/>
                             <Button x:Name="ViewerObservationsButton" Content="✎ Observations" Style="{DynamicResource SecondaryButtonStyle}"
                                     Margin="8,0,0,0" Click="ViewerObservations_OnClick"/>
                             <Button x:Name="ViewerEditButton" Content="Modifier" Style="{DynamicResource SecondaryButtonStyle}"

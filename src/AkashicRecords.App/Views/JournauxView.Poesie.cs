@@ -60,6 +60,7 @@ public partial class JournauxView
         PoemSideColumn.Width = isNew ? new GridLength(250) : new GridLength(0);
         PoemOrganisationRow.Visibility = isNew ? Visibility.Collapsed : Visibility.Visible;
         PoemTextInput.HorizontalAlignment = isNew ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        UpdatePoemWrittenButton();
 
         if (isNew)
         {

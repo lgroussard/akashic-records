@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Documents;
 using System.Windows.Media.Imaging;
 using AkashicRecords.App.Themes;
+using static AkashicRecords.App.Views.EditorPalette;
 
 namespace AkashicRecords.App.Views;
 
@@ -17,13 +18,6 @@ namespace AkashicRecords.App.Views;
 /// </summary>
 public sealed partial class LookEditorPanel : Border
 {
-    private static readonly Color Purple = Color.FromRgb(0x6D, 0x4A, 0xFF);
-    private static readonly Color PurpleInk = Color.FromRgb(0x4A, 0x2F, 0xD0);
-    private static readonly Color PurpleSoft = Color.FromRgb(0xEF, 0xEA, 0xFF);
-    private static readonly Color Ink = Color.FromRgb(0x1E, 0x18, 0x38);
-    private static readonly Color Muted = Color.FromRgb(0x5F, 0x58, 0x80);
-    private static readonly Color Line = Color.FromRgb(0xE6, 0xE1, 0xF7);
-    private static readonly Color Warn = Color.FromRgb(0xB4, 0x23, 0x18);
 
     /// <summary>The sections offered, with their French names (the scope keys of SPEC §2).</summary>
     public static readonly (RedesignTheme.Section Section, string Name)[] Sections =
@@ -320,7 +314,7 @@ public sealed partial class LookEditorPanel : Border
         var photo = new Border
         {
             Margin = new Thickness(18, 12, 18, 8), Padding = new Thickness(12, 11, 12, 11), CornerRadius = new CornerRadius(10),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0xB7, 0xAC, 0xE6)), BorderThickness = new Thickness(1.5), Cursor = Cursors.Hand,
+            BorderBrush = new SolidColorBrush(LineStrong), BorderThickness = new Thickness(1.5), Cursor = Cursors.Hand,
             Child = new TextBlock { Text = "Prendre les couleurs d'une photo…", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(PurpleInk) },
         };
         photo.MouseLeftButtonUp += (_, _) => FromPhoto();
@@ -407,6 +401,7 @@ public sealed partial class LookEditorPanel : Border
     private void FromPhoto()
     {
         var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
         byte[] pixels;
         try
@@ -527,7 +522,7 @@ public sealed partial class LookEditorPanel : Border
     {
         Margin = new Thickness(18, 0, 18, 8), Padding = new Thickness(14, 9, 14, 9), CornerRadius = new CornerRadius(12), Cursor = Cursors.Hand,
         BorderBrush = new SolidColorBrush(on ? Purple : Line), BorderThickness = new Thickness(on ? 2 : 1),
-        Background = on ? new SolidColorBrush(Color.FromRgb(0xF7, 0xF4, 0xFF)) : Brushes.White, Child = content,
+        Background = on ? new SolidColorBrush(Wash) : Brushes.White, Child = content,
     };
 
     private static TextBlock Group(string text) => new()
@@ -572,7 +567,7 @@ public sealed class LookHoverAdorner : System.Windows.Documents.Adorner
     private static Pen CreatePen(bool solid)
     {
         var pen = solid
-            ? new Pen(new SolidColorBrush(Color.FromRgb(0x6D, 0x4A, 0xFF)), 2)
+            ? new Pen(new SolidColorBrush(Purple), 2)
             : new Pen(new SolidColorBrush(Color.FromArgb(0xC0, 0x6D, 0x4A, 0xFF)), 1.5) { DashStyle = new DashStyle(new double[] { 3, 2 }, 0) };
         pen.Freeze();
         return pen;

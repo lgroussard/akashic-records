@@ -34,6 +34,19 @@ public static class VideoFrames
         }
     }
 
+    /// <summary>
+    /// Default mode: the file under `root`\cache\posters where the PC keeps a video's poster (VideoPosters), keyed by the
+    /// video's full path, length and write time; null when the video is not on disk. Read it before the video goes.
+    /// </summary>
+    public static string? PosterCacheFile(string root, string fullPath)
+    {
+        var info = new FileInfo(fullPath);
+        if (!info.Exists) return null;
+        var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            $"{fullPath.ToLowerInvariant()}|{info.Length}|{info.LastWriteTimeUtc.Ticks}")))[..32];
+        return Path.Combine(root, "cache", "posters", key + ".jpg");
+    }
+
     /// <summary>The poster of a stored video (full path), at most `maxSide` pixels; null when it cannot be made.</summary>
     public static byte[]? PosterOfStored(string fullPath, int maxSide)
     {

@@ -35,7 +35,6 @@
     <SolidColorBrush x:Key="Rd.Poesie.CoverRule" Color="#99E6C47F"/>
     <SolidColorBrush x:Key="Rd.Poesie.CoverCount" Color="#BFEDE7D7"/>
     <SolidColorBrush x:Key="Rd.Poesie.CoverBand" Color="#59000000"/>
-    <SolidColorBrush x:Key="Rd.Poesie.CoverChip" Color="#80FFFFFF"/>
 
     <!-- ===== Layout of the section ===== -->
     <Style x:Key="JournauxRootStyle" TargetType="Border">

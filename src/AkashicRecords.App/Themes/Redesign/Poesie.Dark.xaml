@@ -28,7 +28,6 @@
 
     <!-- Section's own -->
     <SolidColorBrush x:Key="Rd.Poesie.Hand" Color="#FF9DBBEE"/>      <!-- the observations' hand -->
-    <SolidColorBrush x:Key="Rd.Poesie.SelectionBg" Color="#55DDB86E"/>
     <!-- The taped photo: a print on cream with a strip of gold tape. -->
     <SolidColorBrush x:Key="Rd.Poesie.Print" Color="#FFF3EFE4"/>
     <SolidColorBrush x:Key="Rd.Poesie.Tape" Color="#73DDB86E"/>

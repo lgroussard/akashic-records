@@ -468,7 +468,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             if (_run is not null)
             {
                 var export = Action("Exporter les stats", "SecondaryButtonStyle", ExportStats);
-                export.ToolTip = "Écrit les statistiques de la run et des runs finies (dégâts, soins, or, temps, build par étage) dans un fichier JSON (Documents\\Akashic).";
+                export.ToolTip = "Montre les statistiques de la run et des runs finies (dégâts, soins, or, temps, build par étage) en JSON, à copier.";
                 _gameActions.Children.Add(export);
             }
             _gameActions.Children.Add(Action("Nouvelle partie", "SecondaryButtonStyle", AskNewGame));

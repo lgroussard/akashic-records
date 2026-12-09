@@ -62,14 +62,13 @@ private fun HeaderRow(title: String, shuffleKey: String?, classic: Boolean = fal
     }
 }
 
-/** ↻: the next item of the day on this widget. */
+/** ↻: the next item of the day on this widget (48 dp to touch, the glyph centred in it). */
 @Composable
 private fun ShuffleButton(key: String, color: androidx.glance.unit.ColorProvider) {
-    Text(
-        "↻",
-        style = TextStyle(color = color, fontSize = 18.sp),
-        modifier = GlanceModifier.padding(horizontal = 8.dp).clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to key))),
-    )
+    Box(
+        GlanceModifier.size(48.dp).clickable(actionRunCallback<ShuffleAction>(actionParametersOf(WIDGET_KEY to key))),
+        contentAlignment = Alignment.Center,
+    ) { Text("↻", style = TextStyle(color = color, fontSize = 18.sp)) }
 }
 
 private fun openItem(context: Context, section: String, tab: String?, itemId: Int?) =
@@ -284,7 +283,9 @@ data class WatchData(val film: WatchPick?, val animation: WatchPick?)
 class WatchlistWidget : AkashicWidget<WatchData>() {
     override suspend fun load(context: Context, shift: Int): WatchData {
         val items = runCatching { AkashicDatabase.default(context).watchlistItemDao().getAll() }.getOrDefault(emptyList())
-        fun pick(category: Int) = TonightPick.pick(items.filter { it.Category == category }, shift = shift)
+        // The phone's shift of the day, shared with « Autre chose » in Collections (FilmPickShift), not this widget's own.
+        val dayShift = com.akashicrecords.collections.FilmPickShift.get(context)
+        fun pick(category: Int) = TonightPick.pick(items.filter { it.Category == category }, shift = dayShift)
             ?.let { WatchPick(it, cover(context, it.CoverImagePath, 240)) }
         return WatchData(pick(0), pick(1))
     }
@@ -293,7 +294,7 @@ class WatchlistWidget : AkashicWidget<WatchData>() {
     // the animated film side by side, each a poster with its kind and title beside it at the bottom.
     @Composable
     override fun Content(context: Context, data: WatchData) {
-        WidgetCard(Material.CINEMA, GlanceModifier.clickable(actionStartActivity(W.open(context, "Collections"))), padded = false) {
+        WidgetCard(Material.CINEMA, GlanceModifier.clickable(actionStartActivity(W.open(context, "Collections", "Watchlist"))), padded = false) {
             Column(GlanceModifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("À VOIR CE SOIR", style = TextStyle(color = W.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold), modifier = GlanceModifier.defaultWeight(), maxLines = 1)
@@ -328,10 +329,10 @@ class WatchlistWidget : AkashicWidget<WatchData>() {
         }
     }
 
-    // « Classique »: the dark card, Animation and Film side by side, a small cover beside each title.
+    // « Classique »: the dark card, Film and Animation side by side (Film first, as everywhere), a small cover beside each title.
     @Composable
     override fun Classic(context: Context, data: WatchData) {
-        ClassicCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Collections")))) {
+        ClassicCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Collections", "Watchlist")))) {
             HeaderRow("À voir ce soir", if (data.film != null || data.animation != null) "watch" else null, classic = true)
             if (data.film == null && data.animation == null) {
                 Text("Liste « À voir » vide.", style = TextStyle(color = W.muted, fontSize = 13.sp))
@@ -339,9 +340,9 @@ class WatchlistWidget : AkashicWidget<WatchData>() {
             }
             Spacer(GlanceModifier.height(4.dp))
             Row(GlanceModifier.fillMaxWidth()) {
-                ClassicPick(data.animation, "Animation", GlanceModifier.defaultWeight())
-                Spacer(GlanceModifier.width(10.dp))
                 ClassicPick(data.film, "Film", GlanceModifier.defaultWeight())
+                Spacer(GlanceModifier.width(10.dp))
+                ClassicPick(data.animation, "Animation", GlanceModifier.defaultWeight())
             }
         }
     }

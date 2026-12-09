@@ -148,6 +148,8 @@ private fun CalendarSectionClassic(
     val pickTickets = rememberTicketPicker { addingTickets = it }
     LaunchedEffect(version, TicketStore.changes) {
         withContext(Dispatchers.IO) {
+            // An event moved on the PC: its tickets follow (an edit made here already moved them).
+            com.akashicrecords.tickets.TicketStore.followEvents(context, db)
             tickets = db.ticketDao().getAll()
             eventIds = db.calendarEventDao().getAll().map { it.Id }.toSet()
         }
@@ -170,6 +172,14 @@ private fun CalendarSectionClassic(
         AgendaSource.Deadline, AgendaSource.Ticket -> null
     }.orEmpty()
 
+    // Another month (arrows or swipe): the selected day follows, on the same day of the month where it exists,
+    // as in Nouveau — otherwise the list under the grid still shows the old month's day.
+    fun goToMonth(m: YearMonth) {
+        if (m == month) return
+        month = m
+        selected = m.atDay(selected.dayOfMonth.coerceAtMost(m.lengthOfMonth()))
+    }
+
     fun open(item: AgendaItem) {
         // A ticket's row shows the ticket, among the others of its day.
         if (item.source == AgendaSource.Ticket) {
@@ -189,9 +199,9 @@ private fun CalendarSectionClassic(
     }
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             item {
-                MonthHeader(month, onPrev = { month = month.minusMonths(1) }, onNext = { month = month.plusMonths(1) }) {
+                MonthHeader(month, onPrev = { goToMonth(month.minusMonths(1)) }, onNext = { goToMonth(month.plusMonths(1)) }) {
                     month = YearMonth.now()
                     selected = LocalDate.now()
                 }
@@ -201,7 +211,7 @@ private fun CalendarSectionClassic(
                 SwipePages(
                     count = MONTH_PAGES,
                     page = MONTH_PAGES / 2 + ChronoUnit.MONTHS.between(origin, month).toInt(),
-                    onPageChange = { month = origin.plusMonths((it - MONTH_PAGES / 2).toLong()) },
+                    onPageChange = { goToMonth(origin.plusMonths((it - MONTH_PAGES / 2).toLong())) },
                     modifier = SwipeInList,
                 ) { p ->
                     val shown = origin.plusMonths((p - MONTH_PAGES / 2).toLong())
@@ -220,6 +230,17 @@ private fun CalendarSectionClassic(
                     // All the tickets, coming up and past.
                     TextButton(onClick = { remindersPanel = true }) { Text("Rappels", fontSize = 13.sp) }
                     TextButton(onClick = onOpenTickets) { Text("🎫 Billets", fontSize = 13.sp) }
+                    // « + » in the layout (no floating button over the list): adds on the selected day.
+                    Box {
+                        IconButton(onClick = { addMenu = true }) {
+                            Icon(Icons.Filled.Add, contentDescription = "Ajouter", tint = Palette.Accent)
+                        }
+                        DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                            DropdownMenuItem(text = { Text("Événement") }, onClick = { addMenu = false; editing = Editing.Event(null, selected) })
+                            DropdownMenuItem(text = { Text("Anniversaire") }, onClick = { addMenu = false; editing = Editing.Bday(null, selected) })
+                            DropdownMenuItem(text = { Text("Billet (PDF, image)") }, onClick = { addMenu = false; pickTickets() })
+                        }
+                    }
                 }
                 // Tickets of this day that belong to no (remaining) event and have no time (those are rows below).
                 val dayTickets = tickets.filter { it.Date == selected.toString() && it.Hour == null && (it.EventId == null || it.EventId !in eventIds) }
@@ -245,17 +266,6 @@ private fun CalendarSectionClassic(
                 item { Text("Rien dans les 30 prochains jours.", color = Palette.TextFaint, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
             }
             items(next, key = { "u:" + it.notificationKey }) { AgendaRow(it, showDate = true, linksOf(it), onOpenLink, ticketsOf(it).size, { showTickets(ticketsOf(it), it.date) }) { open(it) } }
-        }
-
-        Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-            FloatingActionButton(onClick = { addMenu = true }, containerColor = Palette.Accent) {
-                Icon(Icons.Filled.Add, contentDescription = "Ajouter")
-            }
-            DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
-                DropdownMenuItem(text = { Text("Événement") }, onClick = { addMenu = false; editing = Editing.Event(null, selected) })
-                DropdownMenuItem(text = { Text("Anniversaire") }, onClick = { addMenu = false; editing = Editing.Bday(null, selected) })
-                DropdownMenuItem(text = { Text("Billet (PDF, image)") }, onClick = { addMenu = false; pickTickets() })
-            }
         }
     }
 
@@ -416,7 +426,8 @@ internal fun EventEditor(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var title by rememberSaveable { mutableStateOf(existing?.Title ?: initialTitle) }
-    var kind by rememberSaveable { mutableStateOf(existing?.let { EventKind.of(it.Kind) } ?: EventKind.Sortie) }
+    // A new event from the add field: « rdv … », « dentiste … » start as a Rendez-vous.
+    var kind by rememberSaveable { mutableStateOf(existing?.let { EventKind.of(it.Kind) } ?: QuickAdd.guessKind(initialTitle) ?: EventKind.Sortie) }
     var date by rememberSaveable { mutableStateOf(existing?.let { Agenda.day(it.Date) } ?: day) }
     var endDate by rememberSaveable { mutableStateOf(existing?.let { Agenda.day(it.EndDate) }) }
     var hour by rememberSaveable { mutableStateOf(existing?.StartHour ?: initialHour) }
@@ -447,6 +458,8 @@ internal fun EventEditor(
                     CreatedAt = existing?.CreatedAt ?: nowIso(),
                 )
                 if (existing == null) db.calendarEventDao().add(row) else db.calendarEventDao().update(row)
+                // Its tickets move with it (same number of days) and take its new name.
+                if (existing != null) com.akashicrecords.tickets.TicketStore.followEvents(context, db, Agenda.day(existing.Date)?.let { mapOf(existing.Id to it) }.orEmpty())
             }
             onDone()
         }

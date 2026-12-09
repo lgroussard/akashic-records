@@ -31,6 +31,9 @@ public sealed class SlotCompute
     private readonly SemaphoreSlim _jobsGate = new(1, 1);
     // Requests this computer could not do in this run (unchanged since): not tried again at every pass.
     private readonly HashSet<string> _skipped = new(StringComparer.Ordinal);
+    // Requests done and filed in this run whose deletion from the store failed (hub away): only the deletion is tried
+    // again, so the work is never filed twice (no duplicate photos, edits or copies).
+    private readonly HashSet<string> _filed = new(StringComparer.Ordinal);
 
     /// <summary>AI edits in this slot: this computer's ComfyUI has what they need.</summary>
     public static bool EditsAvailable => AppPaths.InSlot && ComfyUi.Instance.Available;
@@ -115,6 +118,7 @@ public sealed class SlotCompute
             foreach (var o in SealedJobs.Select(await hub.ListAsync()))
             {
                 if (_skipped.Contains(o.Name + o.Hash)) continue;
+                if (_filed.Contains(o.Name)) { await hub.DeleteAsync(o.Name); _filed.Remove(o.Name); continue; }
                 var bytes = await hub.GetAsync(o.Name);
                 if (bytes is null || SealedJobs.Open(hub.Keys, o.Name, bytes) is not { } job || job.Error is not null)
                 {
@@ -141,7 +145,9 @@ public sealed class SlotCompute
                             CryptographicOperations.ZeroMemory(png);
                         }
                         SyncService.Instance.NotifyLocalChange();
+                        _filed.Add(o.Name);
                         await hub.DeleteAsync(o.Name);
+                        _filed.Remove(o.Name);
                     }
                     catch (HubException) { throw; }
                     catch (Exception ex) { await SealedJobs.PutAsync(hub, job with { Error = ex.Message }); }
@@ -163,7 +169,9 @@ public sealed class SlotCompute
                     }
                     else if (job.Kind == "upscale") await UpscaleRowAsync(job.Table, localId, path);
                     else throw new InvalidOperationException("Demande inconnue.");
+                    _filed.Add(o.Name);
                     await hub.DeleteAsync(o.Name);
+                    _filed.Remove(o.Name);
                 }
                 catch (HubException) { throw; }
                 catch (Exception ex)

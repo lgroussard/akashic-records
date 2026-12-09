@@ -90,7 +90,7 @@ public sealed class HubComputeWorker(HubOptions options, ComputeStore jobs, Comp
                 // Off the request threads: minutes of processor work on the hub.
                 await Task.Run(() =>
                 {
-                    using var upscaler = OnnxUpscaler.Load(catalog.ModelPath(job.Model), preferGpu: false);
+                    using var upscaler = OnnxUpscaler.Load(catalog.ModelPath(job.Model), preferGpu: false, leaveOneCore: true);
                     upscaler.Run(blobs.PathOf(job.InputHash), output, stop);
                 }, stop);
                 clock.Stop();

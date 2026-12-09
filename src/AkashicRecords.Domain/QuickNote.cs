@@ -11,3 +11,15 @@ public sealed class QuickNote
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
+
+public static class QuickNoteChecklist
+{
+    /// <summary>A checklist's lines as (text, done), blank ones left out: « Vers projet » makes one task of each.</summary>
+    public static List<(string Text, bool Done)> Items(string text) =>
+        text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Select(l =>
+        {
+            var done = l.StartsWith("[x]", StringComparison.OrdinalIgnoreCase);
+            var t = done || l.StartsWith("[ ]") ? l[3..].Trim() : l;
+            return (t, done);
+        }).Where(i => i.t.Length > 0).ToList();
+}

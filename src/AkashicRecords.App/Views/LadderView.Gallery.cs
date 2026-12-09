@@ -145,18 +145,19 @@ public sealed partial class LadderView
         return tile;
     }
 
-    /// <summary>Why a picture must stay (the run under way fights on its floor), or null when it may go.</summary>
+    /// <summary>Why a picture must stay (the run under way fights on its floor, or shows the floor below's picture as
+    /// the one it opened last: the boss), or null when it may go.</summary>
     private static string? Kept(LadderGame game, LadderShot shot)
     {
         if (!game.IsCurrent || RogueRun.FromJson(game.State) is not { } run || run.Over || shot.Round != run.RunIndex) return null;
         var floor = LadderPrompts.IsEnemyStage(shot.Stage) ? (shot.Stage - 100) / 2 : shot.Stage;
-        return floor >= run.Floor
-            ? $"La run en cours se bat à cet étage : l'image pourra être supprimée quand la run sera montée plus haut ou finie."
+        return floor >= KeptFrom(run)
+            ? "La run en cours a encore besoin de cette image : elle pourra être supprimée quand la run sera montée plus haut ou finie."
             : null;
     }
 
     /// <summary>The first floor whose pictures the run under way still needs.</summary>
-    private static int KeptFrom(LadderGame game, RogueRun run) => run.Floor;
+    private static int KeptFrom(RogueRun run) => Math.Max(1, run.Floor - 1);
 
     private void AskDeleteShot(GalleryRun run, LadderShot shot)
     {
@@ -178,7 +179,7 @@ public sealed partial class LadderView
         var text = $"{stagePictures} image{(stagePictures > 1 ? "s" : "")} d'étage{(deletable.Count > stagePictures ? " et les images de ses ennemis" : "")} " +
                    "sont effacées pour de bon. Ce ne pourra pas être annulé.";
         if (kept > 0)
-            text += $"\n\nLa run est en cours : les images à partir de l'étage {KeptFrom(run.Game, RogueRun.FromJson(run.Game.State)!)} restent, elle en a encore besoin.";
+            text += $"\n\nLa run est en cours : les images à partir de l'étage {KeptFrom(RogueRun.FromJson(run.Game.State)!)} restent, elle en a encore besoin.";
         if (!Confirm(kept > 0 ? "Supprimer les images déjà passées ?" : "Supprimer cette run ?", text, "Supprimer")) return;
         Delete(deletable);
     }

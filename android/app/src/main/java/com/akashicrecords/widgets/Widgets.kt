@@ -177,7 +177,8 @@ internal data class Material(
         /** The app's dark card (what has no material of its own). */
         val DARK = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF8A8AA6), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
         /** « Classique »: the original dark card shared by every widget, its inks as they were. */
-        val CLASSIC = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF6F6F8C), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
+        // faint #8A8AA8 (was #6F6F8C, 3.7:1): 5.3:1 on the card, as the app's Palette.TextFaint.
+        val CLASSIC = Material(Color(0xF216162A), Color(0xFFECECF4), Color(0xFFA0A0BD), Color(0xFF8A8AA8), Color(0xFF5B8CFF), Color(0xFF23233D), 20.dp)
 
         private val R = 22.dp
         /** Calendrier: white card, navy ink, blue weekday; tile = an event's tint. */
@@ -308,6 +309,9 @@ object Widgets {
     // « Plat de la semaine » (« Autres idées » in the recipes).
     suspend fun refreshRecipes(context: Context) = bump(context, RecipeWidget::class.java, RecipeWidget())
 
+    // « À voir ce soir » (« Autre chose » in Collections, « À voir » changed in the app).
+    suspend fun refreshWatchlist(context: Context) = bump(context, WatchlistWidget::class.java, WatchlistWidget())
+
     // The next-ticket widget (its alarm, a ticket added / changed / synced). No widget placed: no alarm left behind.
     suspend fun refreshTicket(context: Context) {
         if (!NextTicket.hasWidget(context)) { NextTicket.arm(context, null); return }
@@ -365,7 +369,8 @@ class ShuffleAction : ActionCallback {
         when (parameters[WIDGET_KEY]) {
             "poem" -> PoemWidget().update(context, glanceId)
             "recipe" -> RecipeWidget().update(context, glanceId)
-            "watch" -> WatchlistWidget().update(context, glanceId)
+            // One shift for the phone (FilmPickShift), shared with « Autre chose » in Collections: every film widget moves.
+            "watch" -> { com.akashicrecords.collections.FilmPickShift.next(context); Widgets.refreshWatchlist(context) }
             "photo" -> PhotoWidget().update(context, glanceId)
         }
     }

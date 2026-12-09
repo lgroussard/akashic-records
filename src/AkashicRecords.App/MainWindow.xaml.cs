@@ -68,9 +68,9 @@ public partial class MainWindow : Window
         _config = _configService.Load();
         _filmOfTheDayService = new FilmOfTheDayService(_watchlistRepository);
         new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
-        // « Corbeille Akashic »: what has waited 30 days goes for good (also when the bin is opened).
-        try { new AkashicBin(new SqliteConnectionFactory()).PurgeExpired(); }
-        catch (Exception ex) { System.Diagnostics.Trace.WriteLine("[bin] " + ex.Message); }
+        // « Corbeille Akashic »: what has waited 30 days goes for good (also when the bin is opened). Paired: only after the
+        // first successful sync of this run, so a restore made on another device meanwhile is here first (PurgeAllowed).
+        PurgeBinWhenAllowed();
         FitToScreen();
         ApplyModuleVisibility();
         ApplySlotLook();
@@ -134,6 +134,32 @@ public partial class MainWindow : Window
                 IsHitTestVisible = false,
             });
         }
+    }
+
+    // The bin's 30-day purge, now when allowed, else once after the first sync of this run that succeeds (never while
+    // offline: the items only wait longer). Off the UI thread: removing files can take a moment.
+    private void PurgeBinWhenAllowed()
+    {
+        var sync = Sync.SyncService.Instance;
+        var done = 0;
+        void Purge()
+        {
+            if (Interlocked.Exchange(ref done, 1) == 1) return;
+            Task.Run(() =>
+            {
+                try { new AkashicBin(new SqliteConnectionFactory()).PurgeExpired(); }
+                catch (Exception ex) { System.Diagnostics.Trace.WriteLine("[bin] " + ex.Message); }
+            });
+        }
+        if (AkashicBin.PurgeAllowed(sync.Settings.IsPaired, null, AkashicBin.SessionStart)) { Purge(); return; }
+        Action? afterSync = null;
+        afterSync = () =>
+        {
+            if (!AkashicBin.PurgeAllowed(sync.Settings.IsPaired, sync.LastSuccess, AkashicBin.SessionStart)) return;
+            sync.StateChanged -= afterSync;
+            Purge();
+        };
+        sync.StateChanged += afterSync;
     }
 
     private void FitToScreen()
@@ -327,6 +353,7 @@ public partial class MainWindow : Window
         _trayIcon?.SetFilmChecked(_config.ShowFilmOfTheDay && hasFilm);
         if (_config.ShowFilmOfTheDay && hasFilm) ShowFilmWidget();
         ScheduleMidnightRefresh();
+        FilmPicks.Changed += OnFilmPicksChanged;
 
         ComputeWeekRecipes();
         _trayIcon?.SetRecipeChecked(_config.ShowRecipeOfTheWeek && _weekRecipes.Count > 0);
@@ -341,8 +368,8 @@ public partial class MainWindow : Window
     // is stored (the old FilmOfTheDay*Id settings are no longer read).
     private void ComputeTodaysFilms()
     {
-        _todaysFilmPick = _filmOfTheDayService.PickForDay(AkashicRecords.Domain.WatchlistCategory.Film);
-        _todaysAnimPick = _filmOfTheDayService.PickForDay(AkashicRecords.Domain.WatchlistCategory.FilmAnimation);
+        _todaysFilmPick = _filmOfTheDayService.PickForDay(AkashicRecords.Domain.WatchlistCategory.Film, shift: FilmPicks.Shift(_config));
+        _todaysAnimPick = _filmOfTheDayService.PickForDay(AkashicRecords.Domain.WatchlistCategory.FilmAnimation, shift: FilmPicks.Shift(_config));
     }
 
     private static string? ResolveCover(AkashicRecords.Domain.WatchlistItem? item)
@@ -488,6 +515,37 @@ public partial class MainWindow : Window
         NavigateToSearchResult(new SearchResult(SearchResultKind.Recipe, "Journaux", string.Empty, string.Empty, recipeId, null, null));
     }
 
+    // « À voir » changed (a film added, seen, removed) or ↻ / « Autre chose » moved the day's shift: the widget follows.
+    private void OnFilmPicksChanged()
+    {
+        ComputeTodaysFilms();
+        if (_filmWidget is null) return;
+        if (_todaysFilmPick is null && _todaysAnimPick is null)
+        {
+            _filmWidget.Hide();
+            return;
+        }
+        if (_filmWidget.IsVisible)
+            _filmWidget.ShowPicks(_todaysFilmPick, ResolveCover(_todaysFilmPick), _todaysAnimPick, ResolveCover(_todaysAnimPick));
+        else if (_config.ShowFilmOfTheDay) ShowFilmWidget();
+    }
+
+    // The widget's « Ouvrir dans Collections »: the main window on « À voir ».
+    private void OpenWatchlistFromWidget(AkashicRecords.Domain.WatchlistItem item)
+    {
+        if (!_config.IsEnabled("Collections")) return;
+        if (!IsVisible) ToggleVisibility();
+        Activate();
+        NavigateToSearchResult(new SearchResult(SearchResultKind.WatchlistItem, "Collections", item.Title, string.Empty, item.Id, null, null));
+    }
+
+    // The widget's « Vu ✓ »: filed in Collections at that tier (as the « À voir » tab does), then the next pick shows.
+    private void MarkWatchedFromWidget(AkashicRecords.Domain.WatchlistItem item, AkashicRecords.Domain.Tier tier)
+    {
+        _watchlistRepository.MoveToCollections(item, tier);
+        FilmPicks.NotifyChanged();
+    }
+
     private void ShowFilmWidget()
     {
         if (AppPaths.InSlot) return; // nothing from a profile slot on the desktop
@@ -503,6 +561,9 @@ public partial class MainWindow : Window
             _filmWidget.PositionChanged += (l, t) => { _config.FilmWidgetLeft = l; _config.FilmWidgetTop = t; };
             _filmWidget.PositionCommitted += (l, t) => { _config.FilmWidgetLeft = l; _config.FilmWidgetTop = t; _configService.Save(_config); };
             _filmWidget.Loaded += (_, _) => PositionFilmWidget();
+            _filmWidget.RerollRequested += () => { FilmPicks.Next(_config); _configService.Save(_config); };
+            _filmWidget.OpenRequested += OpenWatchlistFromWidget;
+            _filmWidget.WatchedRequested += MarkWatchedFromWidget;
             _filmWidget.ShowPicks(_todaysFilmPick, filmCover, _todaysAnimPick, animCover);
             _filmWidget.Show();
         }

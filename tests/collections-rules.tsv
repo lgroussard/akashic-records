@@ -1,0 +1,13 @@
+# Collections rules shared by the PC (Storage.SmokeTest) and the phone (CollectionsRulesTest).
+# axisorder: axes as name:used(1/0) separated by |  -> expected order
+# filmshift: stored day, stored shift, today -> the shift « Autre chose » / the widget's ↻ apply today (one per device, both places)
+# shown: has film, has animation -> the widget's/app's order (Film first, then Animation)
+axisorder	Visuel:0|Émotion:1|acteurs:0|Scénario:1	Émotion|Scénario|acteurs|Visuel
+axisorder	Zèbre:0|éclat:0|Avion:0	Avion|éclat|Zèbre
+axisorder		
+filmshift	2026-12-09	3	2026-12-09	3
+filmshift	2026-12-08	3	2026-12-09	0
+filmshift		5	2026-12-09	0
+shown	1	1	Film|Animation
+shown	0	1	Animation
+shown	1	0	Film

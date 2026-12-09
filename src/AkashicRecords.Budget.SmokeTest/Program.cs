@@ -222,24 +222,45 @@ Section("5. Import dans la base : relevé prouvé = vérité de sa période, cho
 
     // « Toujours ranger ici ? » (BudgetAutoFile): the rule kept, the other rows of the shop moved, an old rule replaced.
     var fun = CatId("Divertissement") ?? catRepo.Add(new BudgetCategory { Name = "Divertissement", Color = "#444444" });
-    foreach (var (day, amount) in new[] { ("2026-11-21", -9m), ("2026-11-22", -11m) })
+    foreach (var (day, amount) in new[] { ("2026-11-20", -6m), ("2026-11-21", -9m), ("2026-11-22", -11m) })
         txRepo.Add(new BudgetTransaction { Date = D(day), Label = $"DU {day[8..]}1126 PAY*CINE LUMIERE 23.11", Amount = amount, Source = "manuel", ImportedAt = now });
-    txRepo.SetCategory(Row("DU 211126 PAY*CINE LUMIERE 23.11").Id, food); // filed wrongly by hand first
+    var handFiled = Row("DU 201126 PAY*CINE LUMIERE 23.11");
+    txRepo.SetCategory(handFiled.Id, food); // a choice made by hand: never moved by « aussi »
     var picked = Row("DU 221126 PAY*CINE LUMIERE 23.11");
     txRepo.SetCategory(picked.Id, fun);
     var kw = BudgetKeyword.Suggest(picked.Label)!;
-    var others = BudgetAutoFile.Others(kw, fun, picked.Id, txRepo);
-    Check(kw == "CINE LUMIERE" && !BudgetAutoFile.AlreadyRemembered(kw, fun, ruleRepo) && others.Count == 1,
-        $"toujours ranger ici : « {kw} » proposé, 1 autre opération à déplacer");
+    var others = BudgetAutoFile.Others(kw, fun, picked.Id, txRepo, catRepo, ruleRepo);
+    Check(kw == "CINE LUMIERE" && !BudgetAutoFile.AlreadyRemembered(kw, fun, ruleRepo) && others.Count == 1
+          && others[0].Label.StartsWith("DU 211126"),
+        $"toujours ranger ici : « {kw} » proposé, 1 autre opération à déplacer (pas celle rangée à la main)");
     var movedRows = BudgetAutoFile.Remember(kw, fun, others, ruleRepo, txRepo);
     txRepo.Add(new BudgetTransaction { Date = D("2026-11-25"), Label = "DU 251126 CINE LUMIERE 26.11", Amount = -8m, Source = "manuel", ImportedAt = now });
     BudgetClassification.ApplyAll(txRepo, catRepo, ruleRepo);
-    Check(movedRows == 1 && txRepo.GetAll().Where(t => t.Label.Contains("CINE LUMIERE")).All(t => t.CategoryId == fun)
-          && BudgetAutoFile.AlreadyRemembered(kw, fun, ruleRepo),
-        "toujours ranger ici : la règle gardée, l'autre opération déplacée, la suivante rangée à l'import");
+    Check(movedRows == 1 && txRepo.GetAll().Where(t => t.Label.Contains("CINE LUMIERE") && t.Id != handFiled.Id).All(t => t.CategoryId == fun)
+          && Row(handFiled.Label).CategoryId == food && BudgetAutoFile.AlreadyRemembered(kw, fun, ruleRepo),
+        "toujours ranger ici : la règle gardée, l'autre opération déplacée, celle rangée à la main laissée, la suivante rangée à l'import");
     BudgetAutoFile.Remember("cine lumiere", food, null, ruleRepo, txRepo);
     Check(ruleRepo.GetAll().Count(r => LabelMatcher.Fold(r.Keyword) == "cine lumiere") == 1 && BudgetAutoFile.AlreadyRemembered(kw, food, ruleRepo),
         "toujours ranger ici : une règle du même nom vers une autre catégorie est remplacée, pas doublée");
+
+    // Manual add and « ＋ Régler »: the user's rules together, the most precise keyword wins (not the first in the list).
+    ruleRepo.Add(new BudgetRule { Keyword = "ZEPHYRMART", CategoryId = food });
+    ruleRepo.Add(new BudgetRule { Keyword = "ZEPHYRMART CAFE", CategoryId = fun });
+    txRepo.Add(new BudgetTransaction { Date = D("2026-11-26"), Label = "CB ZEPHYRMART CAFE 2611", Amount = -4m, Source = "manuel", ImportedAt = now });
+    txRepo.Add(new BudgetTransaction { Date = D("2026-11-27"), Label = "CB ZEPHYRMART 2711", Amount = -30m, Source = "manuel", ImportedAt = now });
+    var byUserRules = BudgetClassification.ApplyUserRules(txRepo, ruleRepo);
+    Check(byUserRules == 2 && Row("CB ZEPHYRMART CAFE 2611").CategoryId == fun && Row("CB ZEPHYRMART 2711").CategoryId == food,
+        "ajout à la main / « Régler » : le mot-clé le plus précis gagne");
+
+    // A click on an envelope: that category's operations of that month, newest first; « Non classé seulement ».
+    var funNov = BudgetTotals.InCategory(txRepo.GetAll(), fun, "2026-11");
+    var allRows = txRepo.GetAll();
+    Check(funNov.Count > 0 && funNov.All(t => t.CategoryId == fun && t.Date.Month == 11)
+          && funNov.Count == allRows.Count(t => t.CategoryId == fun && BudgetTotals.MonthOf(t.Date) == "2026-11")
+          && funNov.Zip(funNov.Skip(1)).All(p => p.First.Date >= p.Second.Date)
+          && BudgetTotals.InCategory(allRows, fun, "2026-10").Count == 0
+          && BudgetTotals.InCategory(allRows, null, null).Count == allRows.Count(t => t.CategoryId is null),
+        $"une enveloppe cliquée : ses {funNov.Count} opérations du mois ; « Non classé seulement »");
 }
 
 // ------------------------------------------------------------------ Shop names for « toujours ranger ici ? »

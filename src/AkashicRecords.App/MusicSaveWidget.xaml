@@ -14,14 +14,12 @@
         MouseLeftButtonDown="Root_OnMouseLeftButtonDown"
         Closing="MusicSaveWidget_OnClosing">
     <Window.Resources>
-        <!-- « Style des widgets » = Classique: the pill as it always was. Nouveau points these keys at the Musique
-             tokens (Themes\WidgetStyler, on WidgetCard). -->
-        <SolidColorBrush x:Key="W.Bg" Color="#EE1A1A2E"/>
-        <SolidColorBrush x:Key="W.Line" Color="#553B82F6"/>
-        <SolidColorBrush x:Key="W.ButtonBg" Color="#2A2A45"/>
-        <SolidColorBrush x:Key="W.ButtonInk" Color="White"/>
-        <SolidColorBrush x:Key="W.ButtonHoverBg" Color="#3B82F6"/>
-        <SolidColorBrush x:Key="W.ButtonHoverInk" Color="White"/>
+        <ResourceDictionary>
+        <!-- « Style des widgets » = Classique: the pill in the shared dark card's colours (Themes\ClassicWidget.xaml).
+             Nouveau points these keys at the Musique tokens (Themes\WidgetStyler, on WidgetCard). -->
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="/Themes/ClassicWidget.xaml"/>
+        </ResourceDictionary.MergedDictionaries>
 
         <Style x:Key="SaveIconButton" TargetType="Button">
             <Setter Property="Foreground" Value="{DynamicResource W.ButtonInk}"/>
@@ -48,6 +46,7 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Border x:Name="WidgetCard" Background="{DynamicResource W.Bg}" CornerRadius="18"

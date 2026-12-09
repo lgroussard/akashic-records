@@ -8,6 +8,18 @@ plugins {
     id("com.google.devtools.ksp") version "2.3.15"
 }
 
+// The number of commits behind this tree: the app's versionCode (see defaultConfig).
+val commitCount: Int = runCatching {
+    providers.exec {
+        commandLine("git", "rev-list", "--count", "HEAD")
+        workingDir = rootDir
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().toInt()
+}.getOrElse {
+    logger.warn("versionCode : git introuvable, versionCode = 1 (le telephone accepterait une version plus ancienne par-dessus).")
+    1
+}
+
 android {
     namespace = "com.akashicrecords"
     compileSdk = 37
@@ -23,8 +35,11 @@ android {
 
         // yt-dlp ships native Python per ABI: phones (arm64) + emulator (x86_64) only, to keep the APK small.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        versionCode = 1
-        versionName = "1.0"
+        // Rises with every commit (git rev-list --count HEAD): Android then refuses an older APK over a newer one
+        // (INSTALL_FAILED_VERSION_DOWNGRADE) instead of letting it open a database too new for it and crash-loop.
+        // Without git (a source copy without .git), 1, said in the build output.
+        versionCode = commitCount
+        versionName = "1.0.$commitCount"
     }
 
     buildTypes {

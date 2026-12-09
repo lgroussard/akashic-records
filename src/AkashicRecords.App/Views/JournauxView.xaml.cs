@@ -206,6 +206,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             case SearchResultKind.Recipe:
                 SwitchJournalTab(RecipesJournalTab, "Recipes");
                 _selectedRecipeCategoryFilter = null;
+                _recipeUntestedOnly = false;
                 RecipeSearchInput.Text = string.Empty;
                 _selectedRecipe = _recipeRepository.GetAll().FirstOrDefault(r => r.Id == result.PrimaryId);
                 RefreshRecipesList();
@@ -622,6 +623,8 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         ElementCanvas.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (e.OriginalSource != ElementCanvas) return; // a child element handles its own drag instead
+            SelectConnector(null); // a click on the empty board lets go of a chosen arrow
+            CanvasRoot.Focus();    // so Ctrl+V / Suppr reach the board, not the last note typed in
 
             panStart = e.GetPosition(CanvasScrollViewer);
             panStartHOffset = CanvasScrollViewer.HorizontalOffset;
@@ -647,6 +650,12 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
 
     private void CanvasScrollViewer_OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            ZoomBoard(e.Delta > 0 ? 1.1 : 1 / 1.1, e.GetPosition(CanvasScrollViewer));
+            e.Handled = true;
+            return;
+        }
         if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) return;
 
         CanvasScrollViewer.ScrollToHorizontalOffset(CanvasScrollViewer.HorizontalOffset - e.Delta);

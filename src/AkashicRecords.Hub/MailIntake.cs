@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using MailKit;
 using MailKit.Net.Imap;
@@ -13,7 +14,8 @@ public sealed record MailSettings(string Host, int Port, string User, string Pas
 /// Bookings by mail. A mailbox of its own (e.g. a free Infomaniak address), to which booking mails are forwarded or
 /// sent directly; every 10 minutes the hub reads the new ones (IMAP over TLS, nothing deleted or changed in the
 /// mailbox), and each booking found (<see cref="Bookings"/>) becomes a calendar event for every device, its PDF
-/// tickets becoming tickets (Billets) linked to it. A booking already added is never added twice.
+/// tickets becoming tickets (Billets) linked to it. A booking already added is never added twice: a new time for it
+/// moves its event, a cancellation puts the event in the Akashic bin; PDFs sent alone become tickets on their day.
 /// The state (last mail read, bookings added) is &lt;data&gt;/mail-state.json.
 /// </summary>
 public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blobs, RequestLog log) : BackgroundService
@@ -23,13 +25,26 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
     public static string SettingsPath(HubOptions o) => Path.Combine(o.DataDir, "mail.json");
     private string StatePath => Path.Combine(options.DataDir, "mail-state.json");
 
-    private sealed class State
+    /// <summary>mail-state.json. Added = keys of bookings already added (older keys held the time; kept so nothing
+    /// comes twice). Events = per booking key, the event it became and what was last written to it, so a new time
+    /// moves that event and a cancellation puts it in the bin. Pdfs = content hashes of the tickets already added.</summary>
+    public sealed class State
     {
         public uint UidValidity { get; set; }
         public uint LastUid { get; set; }
         public List<string> Added { get; set; } = new();
+        public Dictionary<string, BookedEvent> Events { get; set; } = new();
+        public List<string> Pdfs { get; set; } = new();
         public string? LastCheck { get; set; }
         public string? LastProblem { get; set; }
+    }
+
+    /// <summary>The event a booking became (its sync id), and the time and title last written to it.</summary>
+    public sealed class BookedEvent
+    {
+        public string EventId { get; set; } = "";
+        public string When { get; set; } = "";
+        public string Title { get; set; } = "";
     }
 
     protected override async Task ExecuteAsync(CancellationToken stop)
@@ -118,25 +133,186 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
     private async Task<int> AddAsync(MimeMessage message, State state, CancellationToken ct)
     {
         var (bookings, pdfs) = await ReadAsync(message, ct);
-        var count = 0;
+        var outcomes = await ApplyAsync(store, blobs, state, bookings, pdfs, message.Subject ?? "", Received(message), ct);
+        return outcomes.Count(o => o != Seen);
+    }
+
+    // What ApplyAsync did with each booking (and with the PDFs of a mail without one).
+    public const string Added = "ajouté", Moved = "déplacé", Cancelled = "annulé", Seen = "déjà vu", TicketsOnly = "billets seuls";
+
+    /// <summary>
+    /// One mail into the calendar. A booking not seen yet becomes an event (the mail's PDFs, its tickets, go with the
+    /// first one: a return trip's two legs share one PDF). One already there is moved when its time changed (a
+    /// reschedule: same booking, new time), its tickets with it, or put in the Akashic bin when the mail cancels it.
+    /// PDFs of a mail with no booking still become tickets, on the day the mail came; a PDF already added is not added
+    /// again. Returns one outcome per booking (and <see cref="TicketsOnly"/> for PDFs alone).
+    /// </summary>
+    public static async Task<List<string>> ApplyAsync(HubStore store, BlobStore blobs, State state, List<Booking> bookings,
+        List<(string Name, byte[] Bytes)> pdfs, string subject, DateTime received, CancellationToken ct)
+    {
+        var outcomes = new List<string>();
+        var pending = pdfs.ToList(); // the PDFs not placed yet
+        async Task<List<(string Name, string Hash, long Size)>> TakeTickets()
+        {
+            var list = new List<(string Name, string Hash, long Size)>();
+            foreach (var (name, bytes) in pending)
+            {
+                using var s = new MemoryStream(bytes);
+                var saved = await blobs.SaveAsync(s, null, long.MaxValue, ct);
+                if (state.Pdfs.Contains(saved.Hash)) continue; // the same ticket came before (a reminder)
+                list.Add((name, saved.Hash, saved.Size));
+            }
+            pending.Clear();
+            return list;
+        }
+        bool Ok(PushResponse r) => r.Results.All(x => x.Status != MutationStatus.Conflict);
+
         foreach (var b in bookings)
         {
-            if (state.Added.Contains(b.Key)) continue;
-            // The tickets only go with the mail's first booking (a return trip's two legs share one PDF).
-            var tickets = new List<(string Name, string Hash, long Size)>();
-            if (count == 0)
-                foreach (var (name, bytes) in pdfs)
+            var (eventId, record) = FindEvent(store, state, b);
+            if (b.Cancelled)
+            {
+                if (eventId is null || store.Current("CalendarEvent", eventId) is not { } row) { outcomes.Add(Seen); continue; }
+                var bin = Set(row, new() { ["DeletedAt"] = DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) });
+                if (!Ok(store.Push(HubStore.HubDevice, [Change("CalendarEvent", eventId, store.Rev("CalendarEvent", eventId), bin)]))) continue;
+                state.Events.Remove(b.Key);
+                outcomes.Add(Cancelled);
+                continue;
+            }
+            if (eventId is null)
+            {
+                if (state.Added.Contains(b.Key)) { outcomes.Add(Seen); continue; }
+                var tickets = await TakeTickets();
+                var rows = Rows(b, tickets);
+                if (!Ok(store.Push(HubStore.HubDevice, rows))) continue;
+                state.Added.Add(b.Key);
+                state.Events[b.Key] = new BookedEvent { EventId = rows[0].EntityId, When = WhenOf(b), Title = b.Title };
+                state.Pdfs.AddRange(tickets.Select(t => t.Hash));
+                outcomes.Add(Added);
+                continue;
+            }
+            var current = store.Current("CalendarEvent", eventId)!.Value;
+            var outcome = Seen;
+            // A new time: the event moves (its title too, unless renamed by hand since), and its tickets with it.
+            if (WhenOf(b) != (record?.When ?? WhenOf(current)))
+            {
+                var title = Text(current, "Title");
+                var change = new Dictionary<string, object?>
                 {
-                    using var s = new MemoryStream(bytes);
-                    var saved = await blobs.SaveAsync(s, null, long.MaxValue, ct);
-                    tickets.Add((name, saved.Hash, saved.Size));
+                    ["Date"] = b.Date.ToString("O"), ["EndDate"] = b.EndDate?.ToString("O"), ["StartHour"] = b.Hour, ["StartMinute"] = b.Minute,
+                };
+                if (title == (record?.Title ?? title) || title.StartsWith(b.Stem, StringComparison.Ordinal)) change["Title"] = b.Title;
+                if (b.Location.Length > 0) change["Location"] = b.Location;
+                if (!Ok(store.Push(HubStore.HubDevice, [Change("CalendarEvent", eventId, store.Rev("CalendarEvent", eventId), Set(current, change))]))) continue;
+                MoveTickets(store, eventId, current, b);
+                outcome = Moved;
+            }
+            state.Events[b.Key] = new BookedEvent { EventId = eventId, When = WhenOf(b), Title = b.Title };
+            // Tickets sent later for a booking already in (the e-tickets after the confirmation).
+            if (pending.Count > 0)
+            {
+                var tickets = await TakeTickets();
+                if (tickets.Count > 0 && Ok(store.Push(HubStore.HubDevice, TicketRows(b, eventId, Text(store.Current("CalendarEvent", eventId)!.Value, "Title"), tickets))))
+                {
+                    state.Pdfs.AddRange(tickets.Select(t => t.Hash));
+                    if (outcome == Seen) outcome = Added;
                 }
-            var result = store.Push(HubStore.HubDevice, Rows(b, tickets));
-            if (result.Results.Any(r => r.Status == MutationStatus.Conflict)) continue;
-            state.Added.Add(b.Key);
-            count++;
+            }
+            outcomes.Add(outcome);
         }
-        return count;
+
+        // A mail with PDFs and no booking (a ticket sent on its own): the tickets go on the day the mail came, under its subject.
+        if (bookings.Count == 0 && pending.Count > 0)
+        {
+            var tickets = await TakeTickets();
+            if (tickets.Count > 0)
+            {
+                var day = new Booking("", subject.Trim(), Bookings.Autre, received.Date, null, null, null, "", "");
+                if (Ok(store.Push(HubStore.HubDevice, TicketRows(day, null, subject.Trim(), tickets))))
+                {
+                    state.Pdfs.AddRange(tickets.Select(t => t.Hash));
+                    outcomes.Add(TicketsOnly);
+                }
+            }
+        }
+        return outcomes;
+    }
+
+    private static DateTime Received(MimeMessage message) => message.Date == DateTimeOffset.MinValue ? DateTime.Now : message.Date.LocalDateTime;
+
+    // The time a booking or an event row says, compared to tell a reschedule from a reminder.
+    private static string WhenOf(Booking b) => $"{b.Date:yyyy-MM-dd}|{b.EndDate:yyyy-MM-dd}|{b.Hour}|{b.Minute}";
+
+    private static string WhenOf(JsonElement row)
+    {
+        string Day(string f) => Text(row, f) is { Length: >= 10 } d ? d[..10] : "";
+        string Num(string f) => row.TryGetProperty(f, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetRawText() : "";
+        return $"{Day("Date")}|{Day("EndDate")}|{Num("StartHour")}|{Num("StartMinute")}";
+    }
+
+    private static string Text(JsonElement row, string field) =>
+        row.TryGetProperty(field, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+
+    /// <summary>
+    /// The live event a booking already became: the one remembered for its key, else (a booking added before the
+    /// events were remembered) a hub-made event whose notes carry the same booking number and whose title has the same
+    /// route. Events put in the bin are not found (a new booking adds a new one).
+    /// </summary>
+    private static (string? EventId, BookedEvent? Record) FindEvent(HubStore store, State state, Booking b)
+    {
+        if (state.Events.TryGetValue(b.Key, out var rec) && store.Current("CalendarEvent", rec.EventId) is { } row && !Binned(row))
+            return (rec.EventId, rec);
+        if (b.Reference.Length == 0) return (null, null);
+        string? afterType = null, afterId = null;
+        while (true)
+        {
+            var page = store.Snapshot("CalendarEvent", afterType, afterId, 500);
+            foreach (var e in page.Entities)
+            {
+                if (e.Deleted || e.Payload is not { } p || Binned(p)) continue;
+                if (Text(p, "Notes").Contains($"Réservation {b.Reference}.", StringComparison.Ordinal) && Text(p, "Title").StartsWith(b.Stem, StringComparison.Ordinal))
+                    return (e.EntityId, null);
+            }
+            if (!page.HasMore) return (null, null);
+            (afterType, afterId) = (page.NextAfterType, page.NextAfterId);
+        }
+    }
+
+    private static bool Binned(JsonElement row) => Text(row, "DeletedAt").Length > 0;
+
+    /// <summary>A row with some fields changed, every other field kept as it is.</summary>
+    private static JsonElement Set(JsonElement row, Dictionary<string, object?> change)
+    {
+        var all = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(row.GetRawText())!
+            .ToDictionary(kv => kv.Key, kv => (object?)kv.Value);
+        foreach (var (k, v) in change) all[k] = v;
+        return JsonSerializer.SerializeToElement(all);
+    }
+
+    private static Mutation Change(string type, string id, long rev, JsonElement payload) =>
+        new(Guid.NewGuid().ToString(), type, id, rev, payload, false);
+
+    /// <summary>The event's tickets move by as many days as it did; one at the old departure time takes the new one.</summary>
+    private static void MoveTickets(HubStore store, string eventId, JsonElement before, Booking b)
+    {
+        if (Text(before, "Date") is not { Length: >= 10 } d || !DateTime.TryParse(d[..10], CultureInfo.InvariantCulture, DateTimeStyles.None, out var oldStart)) return;
+        var shift = (b.Date - oldStart.Date).Days;
+        string Num(JsonElement r, string f) => r.TryGetProperty(f, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetRawText() : "";
+        var changes = new List<Mutation>();
+        foreach (var id in store.LiveIdsWhere("Ticket", ("EventId", eventId)))
+        {
+            if (store.Current("Ticket", id) is not { } t) continue;
+            var change = new Dictionary<string, object?>();
+            if (shift != 0 && DateTime.TryParse(Text(t, "Date"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var td))
+                change["Date"] = td.AddDays(shift).ToString("yyyy-MM-dd");
+            if (Num(t, "Hour") == Num(before, "StartHour") && Num(t, "Minute") == Num(before, "StartMinute") && Num(t, "Hour").Length > 0)
+            {
+                change["Hour"] = b.Hour;
+                change["Minute"] = b.Minute;
+            }
+            if (change.Count > 0) changes.Add(Change("Ticket", id, store.Rev("Ticket", id), Set(t, change)));
+        }
+        if (changes.Count > 0) store.Push(HubStore.HubDevice, changes);
     }
 
     /// <summary>What one mail holds: its bookings (<see cref="Bookings"/>) and its PDF attachments (the tickets).</summary>
@@ -160,7 +336,7 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
                 if (ms.Length is > 0 and < 30_000_000) pdfs.Add((Path.GetFileNameWithoutExtension(part.FileName ?? "Billet"), ms.ToArray()));
             }
         }
-        var received = message.Date == DateTimeOffset.MinValue ? DateTime.Now : message.Date.LocalDateTime;
+        var received = Received(message);
         return (Bookings.Read(message.HtmlBody, calendars, message.Subject ?? "", received), pdfs);
     }
 
@@ -176,7 +352,7 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
         var files = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.eml").OrderBy(f => f, StringComparer.Ordinal).ToArray() : [];
         if (files.Length == 0) { Console.Error.WriteLine($"Aucun fichier .eml dans {dir}"); return 2; }
 
-        var seen = new HashSet<string>();
+        var seen = new Dictionary<string, string>(); // booking key → its time, as last read
         var messages = new List<MimeMessage>();
         int total = 0, tickets = 0;
         foreach (var file in files)
@@ -185,17 +361,29 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
             messages.Add(message);
             var (bookings, pdfs) = await ReadAsync(message, CancellationToken.None);
             Console.WriteLine($"{Path.GetFileName(file)}  — {message.Subject}");
-            if (bookings.Count == 0) Console.WriteLine("    (rien : aucune réservation lisible)");
+            if (bookings.Count == 0 && pdfs.Count == 0) Console.WriteLine("    (rien : aucune réservation lisible)");
+            if (bookings.Count == 0 && pdfs.Count > 0)
+            {
+                Console.WriteLine($"    billet(s) seul(s), au jour du mail : {string.Join(", ", pdfs.Select(p => $"{p.Name}.pdf"))}");
+                tickets += pdfs.Count;
+            }
             var first = true;
             foreach (var b in bookings)
             {
                 var when = b.Date.ToString("yyyy-MM-dd") + (b.Hour is { } h ? $" {h:00}:{b.Minute ?? 0:00}" : " (journée)")
                     + (b.EndDate is { } e ? $" → {e:yyyy-MM-dd}" : "");
                 var kind = b.Kind switch { Bookings.Sortie => "Sortie", Bookings.Voyage => "Voyage", Bookings.Rendezvous => "Rendez-vous", _ => "Autre" };
-                var again = !seen.Add(b.Key);
+                if (b.Cancelled)
+                {
+                    Console.WriteLine($"    {(seen.Remove(b.Key) ? "x annulée, mise à la corbeille : " : "x annulation (événement inconnu ici) : ")}{b.Title}");
+                    continue;
+                }
+                var again = seen.TryGetValue(b.Key, out var before);
+                seen[b.Key] = when;
                 var withTickets = first && !again && pdfs.Count > 0;
-                Console.WriteLine($"    {(again ? "= déjà vue, ignorée : " : "+ ")}{b.Title}");
+                Console.WriteLine($"    {(!again ? "+ " : before == when ? "= déjà vue, ignorée : " : $"~ déplacée (avant {before}) : ")}{b.Title}");
                 Console.WriteLine($"        {when}  [{kind}]  {b.Location}");
+                if (b.Notes.Length > 0) Console.WriteLine($"        {b.Notes}");
                 if (withTickets) Console.WriteLine($"        billet(s) : {string.Join(", ", pdfs.Select(p => $"{p.Name}.pdf ({p.Bytes.Length / 1024.0:0.#} Ko)"))}");
                 if (!again) { total++; if (withTickets) tickets += pdfs.Count; first = false; }
             }
@@ -230,14 +418,23 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
     public static List<Mutation> Rows(Booking b, IEnumerable<(string Name, string Hash, long Size)> tickets)
     {
         var eventId = Guid.NewGuid().ToString();
-        var now = DateTime.Now.ToString("O");
         var row = new Dictionary<string, object?>
         {
             ["Title"] = b.Title, ["Kind"] = b.Kind, ["Date"] = b.Date.ToString("O"), ["EndDate"] = b.EndDate?.ToString("O"),
             ["StartHour"] = b.Hour, ["StartMinute"] = b.Minute, ["RecurringYearly"] = 0, ["Location"] = b.Location,
-            ["Notes"] = b.Notes, ["CreatedAt"] = now,
+            ["Notes"] = b.Notes, ["CreatedAt"] = DateTime.Now.ToString("O"),
         };
         var mutations = new List<Mutation> { new(Guid.NewGuid().ToString(), "CalendarEvent", eventId, 0, JsonSerializer.SerializeToElement(row), false) };
+        mutations.AddRange(TicketRows(b, eventId, b.Title, tickets));
+        return mutations;
+    }
+
+    /// <summary>Per PDF ticket: its MediaFile listing then its Ticket row, on the booking's day and time, attached to the
+    /// event (its sync id) or, null, to the day alone.</summary>
+    public static List<Mutation> TicketRows(Booking b, string? eventId, string eventTitle, IEnumerable<(string Name, string Hash, long Size)> tickets)
+    {
+        var now = DateTime.Now.ToString("O");
+        var mutations = new List<Mutation>();
         foreach (var (name, hash, size) in tickets)
         {
             var path = "media/tickets/" + Guid.NewGuid().ToString("N") + ".pdf";
@@ -245,8 +442,8 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
                 JsonSerializer.SerializeToElement(new Dictionary<string, object?> { ["Path"] = path, ["Hash"] = hash, ["Size"] = size }), false));
             var ticket = new Dictionary<string, object?>
             {
-                ["Title"] = name.Length > 0 ? name : b.Title, ["FilePath"] = path.Replace('/', '\\'), ["MimeType"] = "application/pdf",
-                ["Date"] = b.Date.ToString("yyyy-MM-dd"), ["EventId"] = eventId, ["EventTitle"] = b.Title, ["CreatedAt"] = now,
+                ["Title"] = name.Length > 0 ? name : b.Title.Length > 0 ? b.Title : "Billet", ["FilePath"] = path.Replace('/', '\\'), ["MimeType"] = "application/pdf",
+                ["Date"] = b.Date.ToString("yyyy-MM-dd"), ["EventId"] = eventId, ["EventTitle"] = eventTitle, ["CreatedAt"] = now,
                 ["Hour"] = b.Hour, ["Minute"] = b.Minute,
             };
             mutations.Add(new Mutation(Guid.NewGuid().ToString(), "Ticket", Guid.NewGuid().ToString(), 0, JsonSerializer.SerializeToElement(ticket), false));

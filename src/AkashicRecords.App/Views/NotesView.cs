@@ -236,6 +236,13 @@ public sealed partial class NotesView : UserControl
         bar.Children.Add(mode);
         var delete = Pill("Supprimer", "SecondaryPillButtonStyle", () => DeleteNote(note));
         delete.Margin = new Thickness(8, 0, 0, 0);
+        if (note.IsChecklist)
+        {
+            var toProject = Pill("Vers projet", "SecondaryPillButtonStyle", () => ToProject(note));
+            toProject.Margin = new Thickness(8, 0, 0, 0);
+            toProject.ToolTip = "Créer un projet dans Organisation, une tâche par ligne (la liste reste ici)";
+            bar.Children.Add(toProject);
+        }
         bar.Children.Add(delete);
 
         var panel = new DockPanel { Margin = new Thickness(24, 18, 24, 18) };
@@ -264,6 +271,25 @@ public sealed partial class NotesView : UserControl
         SaveOpen();
         RefreshList();
         ShowEditor();
+    }
+
+    // « Vers projet »: a project named after the list's first line, one task per line (ticked ones done), opened in
+    // Organisation. The list itself stays in Notes.
+    private void ToProject(QuickNote note)
+    {
+        SaveOpen();
+        var items = QuickNoteChecklist.Items(note.Text);
+        if (items.Count == 0) return;
+        var factory = new SqliteConnectionFactory();
+        var projectId = new PersonalProjectRepository(factory).Add(new PersonalProject
+        {
+            Title = items[0].Text, Status = ProjectStatus.Active, CreatedAt = DateTime.Now,
+        });
+        var tasks = new ProjectTaskRepository(factory);
+        for (var i = 0; i < items.Count; i++)
+            tasks.Add(new ProjectTask { ProjectId = projectId, Text = items[i].Text, IsDone = items[i].Done, SortOrder = i });
+        (Application.Current.MainWindow as MainWindow)?.NavigateToSearchResult(
+            new SearchResult(SearchResultKind.PersonalProject, "Organisation", string.Empty, string.Empty, projectId, null, null));
     }
 
     private void DeleteNote(QuickNote note)
@@ -318,7 +344,7 @@ public sealed partial class NotesView : UserControl
             {
                 Text = Clean(line), FontSize = 14, Padding = new Thickness(6, 4, 6, 4), BorderThickness = new Thickness(0, 0, 0, 1),
                 Background = Brushes.Transparent, Foreground = Brush(isDone ? "TextMutedBrush" : "TextBrush"), BorderBrush = Brush("BorderStrongBrush"),
-                CaretBrush = Brush("TextBrush"),
+                CaretBrush = Brush("TextBrush"), ToolTip = "Alt+↑ / Alt+↓ : déplacer la ligne",
             };
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
             row.Children.Add(check);
@@ -328,7 +354,22 @@ public sealed partial class NotesView : UserControl
             text.PreviewKeyDown += (_, e) =>
             {
                 var index = items.Children.IndexOf(row);
-                if (e.Key == Key.Enter)
+                // Alt+↑ / Alt+↓: the line moves up or down, the caret stays in it.
+                if (e.Key == Key.System && e.SystemKey is Key.Up or Key.Down)
+                {
+                    var to = index + (e.SystemKey == Key.Up ? -1 : 1);
+                    if (to >= 0 && to < items.Children.Count)
+                    {
+                        var caret = text.CaretIndex;
+                        items.Children.Remove(row);
+                        items.Children.Insert(to, row);
+                        text.Focus();
+                        text.CaretIndex = caret;
+                        Write();
+                    }
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.Enter)
                 {
                     var next = AddRow("[ ] ", index + 1);
                     ((TextBox)next.Children[1]).Focus();

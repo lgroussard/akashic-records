@@ -135,11 +135,12 @@ public partial class CalendarView
         return fill;
     }
 
-    // Opens what a block stands for: its day, and its form when it can be edited here (deadlines stay in Organisation).
+    // Opens what a block stands for: its form when it can be edited here, its day; a deadline opens its project.
     private void OpenPlannerItem(AgendaItem item)
     {
+        if (item.Source == AgendaSource.Deadline) { OpenDeadlineProject(item.RefId); return; }
         NavigateToDay(item.Date);
-        if (item.Source != AgendaSource.Deadline) OpenEditForm(item);
+        OpenEditForm(item);
     }
 
     // ------------------------------------------------------------------ Jour / Semaine
