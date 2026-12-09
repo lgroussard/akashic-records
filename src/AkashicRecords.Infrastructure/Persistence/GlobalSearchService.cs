@@ -25,6 +25,8 @@ public sealed class GlobalSearchService
     private readonly CalendarEventRepository _calendarEventRepository;
     private readonly BirthdayRepository _birthdayRepository;
     private readonly WatchlistItemRepository _watchlistRepository;
+    private readonly ProjectTaskRepository _projectTaskRepository;
+    private readonly CanvasElementRepository _canvasElementRepository;
 
     public GlobalSearchService(SqliteConnectionFactory connectionFactory)
     {
@@ -44,7 +46,13 @@ public sealed class GlobalSearchService
         _calendarEventRepository = new CalendarEventRepository(connectionFactory);
         _birthdayRepository = new BirthdayRepository(connectionFactory);
         _watchlistRepository = new WatchlistItemRepository(connectionFactory);
+        _projectTaskRepository = new ProjectTaskRepository(connectionFactory);
+        _canvasElementRepository = new CanvasElementRepository(connectionFactory);
     }
+
+    private static int? Rank(string query, string? title, params string?[] body) => SearchCore.Rank(query, title, body);
+    private static string Snippet(string query, string? title, params string?[] body) => SearchCore.Snippet(query, title, body);
+    private static string NoteTitle(string text) => SearchCore.NoteTitle(text);
 
     private static readonly System.Globalization.CultureInfo French = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
 
@@ -101,6 +109,15 @@ public sealed class GlobalSearchService
             Add(Rank(q, project.Title), () => new SearchResult(
                 SearchResultKind.ArtisticProject, "Journaux", project.Title, Snippet(q, project.Title),
                 project.Id, null, null));
+            // The notes written on its canvas: a hit opens the project.
+            foreach (var note in _canvasElementRepository.GetByProject(project.Id))
+            {
+                if (note.Type != CanvasElementType.TextNote || string.IsNullOrWhiteSpace(note.TextContent)) continue;
+                var noteTitle = SearchCore.NoteTitle(note.TextContent);
+                Add(Rank(q, noteTitle, note.TextContent), () => new SearchResult(
+                    SearchResultKind.ArtisticProject, "Journaux", noteTitle, $"Note du canevas · {project.Title}",
+                    project.Id, null, null));
+            }
         }
 
         foreach (var entry in _journalEntryRepository.GetAll())
@@ -167,6 +184,13 @@ public sealed class GlobalSearchService
             Add(Rank(q, project.Title, project.Description), () => new SearchResult(
                 SearchResultKind.PersonalProject, "Organisation", project.Title, Snippet(q, project.Title, project.Description),
                 project.Id, null, null));
+            // Its tasks: a hit opens the project (« Tâche · project »).
+            foreach (var task in _projectTaskRepository.GetByProject(project.Id))
+            {
+                Add(Rank(q, task.Text), () => new SearchResult(
+                    SearchResultKind.PersonalProject, "Organisation", task.Text, $"Tâche · {project.Title}",
+                    project.Id, null, null));
+            }
         }
 
         foreach (var transition in _transitionRepository.GetAll())
@@ -178,12 +202,24 @@ public sealed class GlobalSearchService
         }
 
         // --- Musique: tracks ---
-        foreach (var track in _musicTrackRepository.GetAll())
+        var tracks = _musicTrackRepository.GetAll();
+        foreach (var track in tracks)
         {
             var title = track.Artist.Length > 0 ? $"{track.Title} — {track.Artist}" : track.Title;
             Add(Rank(q, track.Title, track.Artist), () => new SearchResult(
                 SearchResultKind.MusicTrack, "Musique", title, Snippet(q, track.Title, track.Artist),
                 track.Id, null, null));
+        }
+        // Albums, once each (by name; the artist shown when it is a single one): a hit opens the album's first song.
+        foreach (var album in tracks.Where(t => t.Album.Trim().Length > 0).GroupBy(t => TextFold.Fold(t.Album.Trim())))
+        {
+            var first = album.OrderBy(t => t.Id).First();
+            var name = first.Album.Trim();
+            var count = album.Count();
+            var artists = album.Select(t => TextFold.Fold(t.Artist.Trim())).Distinct().Count();
+            Add(Rank(q, name), () => new SearchResult(
+                SearchResultKind.MusicTrack, "Musique", artists == 1 && first.Artist.Length > 0 ? $"{name} — {first.Artist}" : name,
+                $"Album · {count} morceau{(count > 1 ? "x" : "")}", first.Id, null, null));
         }
 
         // --- Budget: imported transactions ---
@@ -194,75 +230,7 @@ public sealed class GlobalSearchService
                 tx.Id, null, null));
         }
 
-        return scored
-            .OrderBy(s => s.Rank)
-            .ThenBy(s => s.Result.Title, StringComparer.CurrentCultureIgnoreCase)
-            .Take(maxResults)
-            .Select(s => s.Result)
-            .ToList();
-    }
-
-    // 0 = title exact, 1 = title prefix, 2 = title contains, 3 = a body field contains; null = no match.
-    private static int? Rank(string query, string? title, params string?[] body)
-    {
-        var t = TextFold.Fold(title);
-        if (t.Length > 0)
-        {
-            if (t == query) return 0;
-            if (t.StartsWith(query, StringComparison.Ordinal)) return 1;
-            if (t.Contains(query, StringComparison.Ordinal)) return 2;
-        }
-        foreach (var field in body)
-        {
-            if (!string.IsNullOrEmpty(field) && TextFold.Fold(field).Contains(query, StringComparison.Ordinal))
-            {
-                return 3;
-            }
-        }
-        return null;
-    }
-
-    // The matched field (title preferred), collapsed to one line and clipped to ~80 chars around the match.
-    private static string Snippet(string query, string? title, params string?[] body)
-    {
-        var t = title ?? string.Empty;
-        if (t.Length > 0 && TextFold.Fold(t).Contains(query, StringComparison.Ordinal))
-        {
-            return Clip(t, query);
-        }
-        foreach (var field in body)
-        {
-            if (!string.IsNullOrEmpty(field) && TextFold.Fold(field).Contains(query, StringComparison.Ordinal))
-            {
-                return Clip(field, query);
-            }
-        }
-        return Clip(t, query);
-    }
-
-    private const int SnippetLength = 80;
-
-    // One line of ~80 chars. A long text is cut around the first match (centred on it, starting at a word when
-    // possible), with "…" on the side(s) cut away, so the words searched for are always in view.
-    private static string Clip(string text, string query)
-    {
-        var normalized = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        if (normalized.Length <= SnippetLength) return normalized;
-
-        var at = TextFold.IndexOf(normalized, query);
-        if (at < 0) return normalized[..SnippetLength] + "…";
-
-        var start = Math.Max(0, at - (SnippetLength - query.Length) / 2);
-        start = Math.Min(start, normalized.Length - SnippetLength);
-        if (start > 0)
-        {
-            // Begin at the next word rather than in the middle of one, if that still keeps the match in view.
-            var space = normalized.IndexOf(' ', start);
-            if (space >= 0 && space < at) start = space + 1;
-        }
-        var end = Math.Min(normalized.Length, start + SnippetLength);
-        var excerpt = normalized[start..end].Trim();
-        return (start > 0 ? "…" : string.Empty) + excerpt + (end < normalized.Length ? "…" : string.Empty);
+        return SearchCore.Order(scored.Select(s => (s.Rank, s.Result.Title, s.Result)), maxResults);
     }
 
     /// <summary>
@@ -316,13 +284,6 @@ public sealed class GlobalSearchService
         return birthday.BirthYear is int year ? $"{text} {year}" : text;
     }
 
-    // A quick note's name: its first non-empty line, without a checklist's "[ ]" / "[x]" mark.
-    private static string NoteTitle(string text)
-    {
-        var first = text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? string.Empty;
-        if (first.StartsWith("[ ]") || first.StartsWith("[x]", StringComparison.OrdinalIgnoreCase)) first = first[3..].TrimStart();
-        return first;
-    }
 
     private static SearchPreview? Pick<T>(T? item, Func<T, (string? Image, string? Body)> project) where T : class
     {

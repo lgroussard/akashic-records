@@ -1,0 +1,21 @@
+# Global search rules shared by the PC (Storage smoke test) and the phone (SearchCoreTest).
+# fold	text	folded
+# rank	query	title	other fields (separated by |)	rank (0 exact, 1 start, 2 contains, 3 other field, empty = no match)	snippet
+# order	titles in input order with their rank (title:rank, separated by |)	expected order (separated by |)
+fold	Crème Brûlée	creme brulee
+fold	BŒUF	boeuf
+fold	Ça va, Ñandú ?	ca va, nandu ?
+fold	Straße 12 🎵	strasse 12 🎵
+rank	creme	Crème	Une crème au chocolat	0	Crème
+rank	creme	Crème brûlée	Facile	1	Crème brûlée
+rank	brule	Crème brûlée	Facile	2	Crème brûlée
+rank	vanille	Crème brûlée	Lait|Une gousse de vanille fendue	3	Une gousse de vanille fendue
+rank	cafe	Crème brûlée	Lait|Sucre		Crème brûlée
+rank	marche	Promenade	Le matin, avant que la ville ne s'éveille, nous avons pris le chemin du port pour une longue marche au bord de l'eau, puis le café chez Paul.	3	…le chemin du port pour une longue marche au bord de l'eau, puis le café chez Pau…
+rank	paul	Promenade	Le matin, avant que la ville ne s'éveille, nous avons pris le chemin du port pour une longue marche au bord de l'eau, puis le café chez Paul.	3	…chemin du port pour une longue marche au bord de l'eau, puis le café chez Paul.
+rank	matin	Promenade	Le matin, avant que la ville ne s'éveille, nous avons pris le chemin du port pour une longue marche au bord de l'eau, puis le café chez Paul.	3	Le matin, avant que la ville ne s'éveille, nous avons pris le chemin du port pou…
+rank	note	(sans titre)	Ligne 1\nUne note sur deux lignes	3	Ligne 1 Une note sur deux lignes
+order	Été:2|ete:0|Avion:2|abricot:1|Zèbre:2	ete|abricot|Avion|Été|Zèbre
+notetitle	[ ] Acheter du pain\nlait	Acheter du pain
+notetitle	\n\n  Idées pour Noël  \nsuite	Idées pour Noël
+notetitle	[x] fait	fait
