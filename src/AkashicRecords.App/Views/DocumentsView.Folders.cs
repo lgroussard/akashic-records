@@ -175,6 +175,7 @@ public sealed partial class DocumentsView
         var save = Link("Enregistrer une copie", async () =>
         {
             var dialog = new SaveFileDialog { FileName = Safe(d.Title) + d.Ext, Filter = "Document|*" + d.Ext };
+            ProfileDialogs.Quiet(dialog);
             if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
             if (await store.ReadAsync(d) is { } content) await File.WriteAllBytesAsync(dialog.FileName, content);
             else _status.Text = "Ce document n'est ni ici ni joignable sur le serveur.";

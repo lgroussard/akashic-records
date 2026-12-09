@@ -407,6 +407,7 @@ public sealed partial class LookEditorPanel : Border
     private void FromPhoto()
     {
         var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
         byte[] pixels;
         try

@@ -168,6 +168,7 @@ public sealed class LookIconPicker : Window
     private void PickImage()
     {
         var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog(this) != true) return;
         var value = LookIcons.FromFile(dialog.FileName);
         if (value is null)

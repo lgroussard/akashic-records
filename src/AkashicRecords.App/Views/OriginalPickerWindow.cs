@@ -70,6 +70,7 @@ public sealed class OriginalPickerWindow : Window
             {
                 Title = "L'original de cette image", Filter = "Images|*.jpg;*.jpeg;*.png;*.webp;*.heic;*.bmp;*.tif;*.tiff|Tous|*.*",
             };
+            ProfileDialogs.Quiet(dialog);
             if (dialog.ShowDialog(this) != true) return;
             ChosenFile = dialog.FileName;
             DialogResult = true;

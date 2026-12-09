@@ -210,6 +210,7 @@ public partial class JournauxView
         if (_currentProject is null) return;
 
         var dialog = new OpenFileDialog { Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
 
         var relativePath = _mediaStorage.ImportArtwork(dialog.FileName);

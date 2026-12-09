@@ -533,6 +533,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     private void ChooseAddCoverButton_OnClick(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
 
         _pendingAddCoverPath = dialog.FileName;
@@ -695,6 +696,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         if (_selectedFilm is null) return;
 
         var dialog = new OpenFileDialog { Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
 
         var relativePath = _mediaStorage.ImportCover(dialog.FileName);
@@ -936,6 +938,7 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         coverButton.Click += (_, _) =>
         {
             var dialog = new OpenFileDialog { Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+            ProfileDialogs.Quiet(dialog);
             if (dialog.ShowDialog() != true) return;
             var old = item.CoverImagePath;
             var relative = _mediaStorage.ImportCover(dialog.FileName);

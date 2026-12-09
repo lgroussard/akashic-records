@@ -604,6 +604,7 @@ public partial class JournauxView
     private void AddEntryPhotoButton_OnClick(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = MediaKinds.PicturesAndVideosFilter };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
 
         var entry = EnsureSelectedEntryExists();

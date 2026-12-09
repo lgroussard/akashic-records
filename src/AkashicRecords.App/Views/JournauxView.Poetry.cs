@@ -1373,6 +1373,7 @@ public partial class JournauxView
         if (_selectedPoem is null) return;
 
         var dialog = new OpenFileDialog { Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
 
         var relativePath = _mediaStorage.ImportPoemImage(dialog.FileName);

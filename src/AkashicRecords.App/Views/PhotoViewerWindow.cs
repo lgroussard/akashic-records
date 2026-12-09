@@ -199,6 +199,7 @@ public sealed class PhotoViewerWindow : Window
             FileName = "journal-photo-" + (_index + 1) + extension,
             Filter = $"{(MediaKinds.IsVideo(extension) ? "Vidéo" : "Image")} (*{extension})|*{extension}|Tous les fichiers|*.*",
         };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog(this) != true) return;
         try
         {

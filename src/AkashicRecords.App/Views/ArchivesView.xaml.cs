@@ -795,6 +795,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             Multiselect = true,
             Filter = MediaKinds.PicturesAndVideosFilter
         };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
 
         // One unreadable file used to abort the whole batch mid-way, leaving a half-imported set with no
