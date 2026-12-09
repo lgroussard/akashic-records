@@ -30,28 +30,54 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.akashicrecords.Launch
+import com.akashicrecords.crossword.CrosswordLogic
+import com.akashicrecords.crossword.PlayMeta
 import com.akashicrecords.crossword.Puzzle
 import com.akashicrecords.crossword.Thumbnail
 import com.akashicrecords.data.AkashicDatabase
 
-// ---- Jeux → Mots croisés: the grid in progress, at a glance ----
+// ---- Jeux → Mots croisés: today's grid (« Grille du jour ») when there is one, else the grid in progress ----
 //
-// Its picture (squares already filled in blue), name and progress; a tap opens it where it was left. With no grid in
-// progress, a tap opens the crosswords to start a new one.
-data class CrosswordData(val id: Int?, val title: String, val share: Float, val thumb: Bitmap?, val finishedCount: Int)
+// Its picture (squares already filled in blue), name, progress and the clue where it was left (« 4 horiz. · … (5) »);
+// a tap opens it there. With no grid, a tap opens the crosswords to start a new one.
+data class CrosswordData(
+    val id: Int?, val title: String, val share: Float, val thumb: Bitmap?, val finishedCount: Int,
+    val clue: String? = null, val done: String? = null,
+)
 
 class CrosswordWidget : AkashicWidget<CrosswordData>() {
     override suspend fun load(context: Context, shift: Int): CrosswordData {
         val games = runCatching { AkashicDatabase.default(context).crosswordGameDao().getAll() }.getOrDefault(emptyList())
         val finished = games.count { it.CompletedAt != null }
-        val g = games.firstOrNull { it.CompletedAt == null } ?: return CrosswordData(null, "", 0f, null, finished)
+        val today = java.time.LocalDate.now()
+        val g = games.firstOrNull { CrosswordLogic.isDailyOf(it.Source, it.CreatedAt, today) }
+            ?: games.firstOrNull { it.CompletedAt == null } ?: return CrosswordData(null, "", 0f, null, finished)
+        val puzzle = runCatching { Puzzle.fromJson(g.PuzzleJson) }.getOrNull()
         // « Classique »: the app's own thumbnail, as it first was; otherwise the newspaper grid, in the current theme's
         // inks (a bitmap in several colours cannot be a day / night pair: drawn for the theme of the moment).
         val thumb = runCatching {
-            val puzzle = Puzzle.fromJson(g.PuzzleJson)
-            if (classicLook(context)) Thumbnail.render(puzzle, g.Progress, 270) else newsprint(puzzle, g.Progress, 300, widgetIsDark(context))
+            if (classicLook(context)) Thumbnail.render(puzzle!!, g.Progress, 270) else newsprint(puzzle!!, g.Progress, 300, widgetIsDark(context))
         }.getOrNull()
-        return CrosswordData(g.Id, g.Title, Thumbnail.filled(g.Progress), thumb, finished)
+        val meta = PlayMeta.read(g.PuzzleJson)
+        val clue = if (g.CompletedAt != null || puzzle == null) null else runCatching {
+            val lines = g.Progress.split('\n')
+            val letters = (0 until puzzle.rows).flatMap { r -> (0 until puzzle.cols).map { c -> lines.getOrNull(r)?.getOrNull(c) ?: '.' } }
+            CrosswordLogic.clueOf(puzzle, CrosswordLogic.resume(puzzle, letters, meta.cursor))?.let(CrosswordLogic::clueLine)
+        }.getOrNull()
+        val done = if (g.CompletedAt != null) CrosswordLogic.finishedLabel(meta) else null
+        return CrosswordData(g.Id, g.Title, Thumbnail.filled(g.Progress), thumb, finished, clue, done)
+    }
+
+    companion object {
+        /** Redrawn after a grid was played (the play screen calls it on leaving). */
+        suspend fun refresh(context: Context) {
+            runCatching {
+                androidx.glance.appwidget.GlanceAppWidgetManager(context).getGlanceIds(CrosswordWidget::class.java).forEach { id ->
+                    androidx.glance.appwidget.state.updateAppWidgetState(context, id) { it[TICK] = System.nanoTime() }
+                    CrosswordWidget().update(context, id)
+                }
+            }
+        }
     }
 
     // Mots croisés' newspaper: white card (near black at night), the grid as printed, then « MOTS CROISÉS », the
@@ -78,9 +104,9 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
                 }
                 Column(GlanceModifier.defaultWeight()) {
                     WidgetHeader("Mots croisés", color = W.muted)
-                    DisplayTitle(context, "${(data.share * 100).toInt()} %", Face.FRAUNCES, 36f, W.text, maxWidthDp = 140)
+                    DisplayTitle(context, if (data.done != null) "✓" else "${(data.share * 100).toInt()} %", Face.FRAUNCES, 36f, W.text, maxWidthDp = 140)
                     if (data.title.isNotBlank()) DisplayTitle(context, data.title, Face.FRAUNCES_ITALIC, 14f, W.muted, maxWidthDp = 170)
-                    Text("toucher pour reprendre", style = TextStyle(color = W.faint, fontSize = 12.sp), maxLines = 1, modifier = GlanceModifier.padding(top = 6.dp))
+                    Text(data.clue ?: data.done ?: "toucher pour reprendre", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 2, modifier = GlanceModifier.padding(top = 6.dp))
                 }
             }
         }
@@ -109,7 +135,7 @@ class CrosswordWidget : AkashicWidget<CrosswordData>() {
                 }
                 Column(GlanceModifier.defaultWeight()) {
                     Text(data.title, style = TextStyle(color = W.text, fontSize = 15.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-                    Text("${(data.share * 100).toInt()} % rempli · touche pour reprendre", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 2)
+                    Text(data.done ?: data.clue ?: "${(data.share * 100).toInt()} % rempli · touche pour reprendre", style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 2)
                     Spacer(GlanceModifier.height(6.dp))
                     LinearProgressIndicator(progress = data.share, modifier = GlanceModifier.fillMaxWidth().height(4.dp), color = W.accent, backgroundColor = W.faint)
                 }
