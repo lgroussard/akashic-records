@@ -144,6 +144,41 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     }
 }
 
+// ---- EXIF orientation (grids and viewers turn camera pictures upright): a minimal JPEG header with the tag. ----
+{
+    static byte[] Jpeg(bool little, ushort orientation)
+    {
+        byte[] U16(int v) => little ? [(byte)v, (byte)(v >> 8)] : [(byte)(v >> 8), (byte)v];
+        byte[] U32(int v) => little ? [(byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24)] : [(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v];
+        var tiff = new List<byte>(little ? "II"u8.ToArray() : "MM"u8.ToArray());
+        tiff.AddRange(U16(42)); tiff.AddRange(U32(8)); tiff.AddRange(U16(2));
+        tiff.AddRange(U16(0x010F)); tiff.AddRange(U16(2)); tiff.AddRange(U32(4)); tiff.AddRange(U32(0)); // Make (ignored)
+        tiff.AddRange(U16(0x0112)); tiff.AddRange(U16(3)); tiff.AddRange(U32(1)); tiff.AddRange(U16(orientation)); tiff.AddRange(U16(0));
+        tiff.AddRange(U32(0));
+        var app1 = new List<byte>("Exif\0\0"u8.ToArray()); app1.AddRange(tiff);
+        var len = app1.Count + 2;
+        var file = new List<byte> { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xE1, (byte)(len >> 8), (byte)len };
+        file.AddRange(app1);
+        file.AddRange(new byte[] { 0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9 });
+        return file.ToArray();
+    }
+    Check(ExifOrientation.Read(Jpeg(true, 6)) == 6 && ExifOrientation.QuarterTurns(6) == 1, "EXIF : orientation 6 (Intel) → un quart de tour");
+    Check(ExifOrientation.Read(Jpeg(false, 8)) == 8 && ExifOrientation.QuarterTurns(8) == 3, "EXIF : orientation 8 (Motorola) → trois quarts");
+    Check(ExifOrientation.Read(Jpeg(true, 1)) == 1 && ExifOrientation.QuarterTurns(3) == 2, "EXIF : droite / 180°");
+    Check(ExifOrientation.Read("\x89PNG\r\n"u8) == 1 && ExifOrientation.Read(Jpeg(true, 6).AsSpan(0, 20)) == 1, "EXIF : PNG ou en-tête coupé → droit");
+}
+
+// ---- « Il y a N ans » (MemoryPick): ±3 days of today in the nearest earlier year, as the phone. ----
+{
+    var today = new DateTime(2026, 12, 9);
+    DateTime[] days = [new(2025, 12, 12), new(2025, 12, 20), new(2023, 12, 9), new(2026, 12, 8)];
+    var pick = MemoryPick.Nearest(days, d => d, today);
+    Check(pick is { Years: 1 } p1 && p1.Items.SequenceEqual([new DateTime(2025, 12, 12)]), "souvenir : 3 jours d'écart l'an dernier → il y a 1 an");
+    Check(MemoryPick.Nearest([new DateTime(2025, 12, 13), new DateTime(2023, 12, 10)], d => d, today) is { Years: 3 }, "souvenir : 4 jours d'écart ignoré, 2023 → il y a 3 ans");
+    Check(MemoryPick.Nearest([new DateTime(2026, 12, 8)], d => d, today) is null, "souvenir : rien cette année");
+    Check(MemoryPick.Nearest([new DateTime(2025, 12, 31)], d => d, new DateTime(2027, 1, 2)) is { Years: 1 }, "souvenir : à cheval sur le nouvel an");
+}
+
 // ---- The calendar's add field (QuickAdd): the PC and the phone read « ven 19h30 dîner » alike. The SAME cases are
 // read by android app/src/test/.../calendar/QuickAddTest.kt, from tests/calendar-quick-add.tsv. ----
 {

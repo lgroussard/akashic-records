@@ -10,6 +10,7 @@ namespace AkashicRecords.App.Views;
 //  - « Ranger l'album » / « Ressortir »: a put-away album (PhotoAlbum.HiddenAt, synced) leaves the list and its photos
 //    leave « Tout » and the favourites; it is kept, listed under « Albums rangés (N) » (collapsed) at the bottom, and
 //    opens normally from there;
+//  - « Renommer… »: a new name (the phone: « Renommer » in the album's long-press bar);
 //  - « Supprimer l'album… »: the album and its photos go to the Corbeille Akashic together; restoring the album there
 //    brings them back.
 // The phone offers the same two actions (long press on an album chip, archives/PhotoAlbums.kt).
@@ -20,12 +21,30 @@ public partial class ArchivesView
 
     private void AddAlbumActions(ContextMenu menu, PhotoAlbum album)
     {
+        var rename = new MenuItem { Header = "Renommer…" };
+        rename.Click += (_, _) => RenameAlbum(album);
+        menu.Items.Add(rename);
         var hide = new MenuItem { Header = album.IsHidden ? "Ressortir" : "Ranger l'album" };
         hide.Click += (_, _) => SetAlbumHidden(album, !album.IsHidden);
         var delete = new MenuItem { Header = "Supprimer l'album…" };
         delete.Click += (_, _) => DeleteAlbum(album);
         menu.Items.Add(hide);
         menu.Items.Add(delete);
+    }
+
+    // « Renommer… »: the same rules as « Nouvel album » (not empty, not the name of another album).
+    private void RenameAlbum(PhotoAlbum album)
+    {
+        var name = PromptForText("Renommer l'album", "Nouveau nom", album.Name)?.Trim();
+        if (string.IsNullOrEmpty(name) || name == album.Name) return;
+        if (_albumRepo.GetAll().Any(a => a.Id != album.Id && string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            MessageBox.Show($"Un album « {name} » existe déjà.", "Renommer l'album", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        _albumRepo.Rename(album.Id, name);
+        BuildAlbumList();
+        RefreshGrid();
     }
 
     private void SetAlbumHidden(PhotoAlbum album, bool hidden)
@@ -100,7 +119,8 @@ public partial class ArchivesView
     public static bool ScreenshotHold { get; private set; }
 
     // AlbumMenu: the right-click menu of the first album; AlbumsRanges: « Albums rangés » open on its first album;
-    // AlbumDelete: the delete question of the first album with photos (answer « Non »: nothing is deleted).
+    // AlbumDelete: nothing any more (a delete asks no question now: it goes to the bin with « Annuler »; a capture must
+    // never delete).
     private void AlbumsForScreenshot(string what)
     {
         var albums = _albumRepo.GetAll();
@@ -119,13 +139,6 @@ public partial class ArchivesView
         {
             ScreenshotMenu = menu;
             ScreenshotMenuAnchor = row;
-        }
-        if (what == "AlbumDelete")
-        {
-            var photos = _photoRepo.GetAll();
-            if (albums.Where(a => !a.IsHidden).FirstOrDefault(a => photos.Any(p => p.AlbumId == a.Id)) is not { } album) return;
-            ScreenshotHold = true;
-            Dispatcher.BeginInvoke(() => { DeleteAlbum(album); ScreenshotHold = false; }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         }
     }
 

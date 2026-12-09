@@ -10,6 +10,9 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -70,6 +73,7 @@ fun ReferencesJournal(db: AkashicDatabase) {
     if (com.akashicrecords.style.isNewLook()) ReferencesJournalNew(db) else ReferencesJournalClassic(db)
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ReferencesJournalClassic(db: AkashicDatabase) {
     val context = LocalContext.current
@@ -84,6 +88,8 @@ private fun ReferencesJournalClassic(db: AkashicDatabase) {
     var viewing by remember { mutableStateOf<RefImage?>(null) }
     var naming by remember { mutableStateOf<RefBoard?>(null) } // new (Id 0) or renamed board
     var deleting by remember { mutableStateOf<RefBoard?>(null) }
+    var selected by remember { mutableStateOf<Set<Int>>(emptySet()) } // long press: several images, « Partager »
+    var refQuery by rememberSaveable { mutableStateOf("") } // the filter box of the open board
 
     LaunchedEffect(version, ReferenceStore.changes) {
         withContext(Dispatchers.IO) {
@@ -93,6 +99,15 @@ private fun ReferencesJournalClassic(db: AkashicDatabase) {
         }
         if (filter >= 0 && boards.none { it.Id == filter }) filter = ALL
     }
+
+    // The board shown (chip), narrowed by its filter box: also the viewer's « Préc. / Suiv. ».
+    val inBoard = when (filter) {
+        ALL -> images
+        UNSORTED -> images.filter { it.BoardId == null }
+        else -> images.filter { it.BoardId == filter }
+    }
+    val shown = inBoard.filter { RefFilters.matches(it, refQuery) }
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -113,6 +128,15 @@ private fun ReferencesJournalClassic(db: AkashicDatabase) {
             return@Column
         }
 
+        // Selecting (long press on images): how many, and « Partager » them at once, in a bar above the board.
+        if (selected.isNotEmpty()) Row(Modifier.fillMaxWidth().background(Palette.Surface2).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { selected = emptySet() }) { Text("Annuler") }
+            Text("${selected.size} sélectionnée(s)", fontSize = 14.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = {
+                val chosen = images.filter { it.Id in selected }
+                scope.launch { shareReferences(context, chosen)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } ?: run { selected = emptySet() } }
+            }) { Text("Partager") }
+        }
         val chipRow = rememberChipRowState()
         Row(Modifier.fillMaxWidth().chipRowScroll(chipRow).padding(horizontal = 12.dp, vertical = 6.dp)) {
             FilterChip(selected = filter == ALL, onClick = { filter = ALL }, label = { Text("Tout · ${images.size}") }, modifier = Modifier.keepInView(chipRow, filter == ALL))
@@ -131,19 +155,20 @@ private fun ReferencesJournalClassic(db: AkashicDatabase) {
                 TextButton(onClick = { deleting = b }) { Text("Supprimer le tableau", fontSize = 12.sp, color = Palette.TextMuted) }
             }
         }
+        // The board's filter box (title, author, source, note), once there is something to narrow.
+        if (inBoard.size > 1 || refQuery.isNotEmpty()) OutlinedTextField(
+            refQuery, { refQuery = it }, singleLine = true, placeholder = { Text("Filtrer ce tableau (titre, auteur)") },
+            trailingIcon = { if (refQuery.isNotEmpty()) TextButton(onClick = { refQuery = "" }) { Text("✕") } },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+        )
 
-        val shown = when (filter) {
-            ALL -> images
-            UNSORTED -> images.filter { it.BoardId == null }
-            else -> images.filter { it.BoardId == filter }
-        }
         if (!loaded) {
             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Palette.Accent) }
         } else if (shown.isEmpty()) {
             Text(
                 if (images.isEmpty()) "Aucune image pour l'instant. Cherche-en ci-dessus, ou partage une image ou un lien " +
                     "vers Akashic depuis Pinterest, Instagram ou ton navigateur."
-                else "Rien dans ce tableau.",
+                else if (refQuery.isNotBlank()) "Aucune image ne correspond à « ${refQuery.trim()} »." else "Rien dans ce tableau.",
                 color = Palette.TextMuted, fontSize = 14.sp, modifier = Modifier.padding(16.dp),
             )
         } else {
@@ -155,12 +180,20 @@ private fun ReferencesJournalClassic(db: AkashicDatabase) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(shown, key = { it.Id }) { img ->
-                    LocalImage(
-                        img.ImagePath,
-                        Modifier.fillMaxWidth().aspectRatio(ratio(img.Width, img.Height)).clip(RoundedCornerShape(8.dp))
-                            .clickable { viewing = img },
-                        maxSide = 600,
-                    )
+                    val isSelected = img.Id in selected
+                    Box {
+                        LocalImage(
+                            img.ImagePath,
+                            Modifier.fillMaxWidth().aspectRatio(ratio(img.Width, img.Height)).clip(RoundedCornerShape(8.dp))
+                                .then(if (isSelected) Modifier.border(3.dp, Palette.Accent, RoundedCornerShape(8.dp)) else Modifier)
+                                .combinedClickable(
+                                    onLongClick = { selected = selected + img.Id },
+                                    onClick = { if (selected.isEmpty()) viewing = img else selected = if (isSelected) selected - img.Id else selected + img.Id },
+                                ),
+                            maxSide = 600,
+                        )
+                        if (isSelected) com.akashicrecords.archives.SelectedMark(Modifier.align(Alignment.TopEnd).padding(6.dp), Palette.Accent, Palette.AppBg)
+                    }
                 }
             }
         }
@@ -191,6 +224,7 @@ private fun ReferencesJournalClassic(db: AkashicDatabase) {
                 }
             },
             onClose = { viewing = null },
+            siblings = shown, onGo = { viewing = it },
         )
     }
     naming?.let { b ->
@@ -347,6 +381,8 @@ internal fun HitPreview(db: AkashicDatabase, hit: ImageHit, boards: List<RefBoar
 internal fun ImageViewer(
     db: AkashicDatabase, img: RefImage, boards: List<RefBoard>, onMove: (Int?) -> Unit, onNewBoard: () -> Unit, onDelete: () -> Unit,
     onEdited: () -> Unit, onClose: () -> Unit,
+    /** The images shown around it (the board, filtered): « ‹ Préc. » / « Suiv. › » go to them through [onGo]. */
+    siblings: List<RefImage> = emptyList(), onGo: (RefImage) -> Unit = {},
 ) = com.akashicrecords.ClassicMaterial {
     val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
@@ -355,6 +391,8 @@ internal fun ImageViewer(
     val paired = remember { HubCompute.canAsk(context) }
     var upscaling by remember { mutableStateOf(false) }
     var note by remember(img.Id) { mutableStateOf<String?>(null) } // the answer to « Agrandir ×4 »
+    var naming by remember { mutableStateOf(false) } // « Titre et auteur »
+    val (previous, next) = RefFilters.neighbours(siblings, img.Id)
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Color(0xF00E0E12)).padding(12.dp)) {
             // Pinch / double tap to zoom (media/Zoomable.kt); a single tap closes, as before, unless zoomed in.
@@ -370,9 +408,15 @@ internal fun ImageViewer(
                 // Wraps onto a second line when the buttons do not fit the width.
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow {
+                    // The neighbours in the board, in the bar under the picture (never over it).
+                    if (siblings.size > 1) {
+                        TextButton(enabled = previous != null, onClick = { previous?.let(onGo) }) { Text("‹ Préc.") }
+                        TextButton(enabled = next != null, onClick = { next?.let(onGo) }) { Text("Suiv. ›") }
+                    }
                     (img.PageUrl ?: img.SourceUrl)?.let { url -> TextButton(onClick = { open(context, url) }) { Text("Source ↗") } }
                     // Upscale ×4 on the PC or the hub: the result joins the same board, here at the next sync.
-                    if (paired) TextButton(enabled = !upscaling, onClick = {
+                    // Not on a picture that already is a ×4 result (the hub refuses it: same rule, media/UpscaleArrivals).
+                    if (paired && !com.akashicrecords.media.UpscaleArrivals.isUpscaled(img.ImagePath)) TextButton(enabled = !upscaling, onClick = {
                         val id = img.Id
                         upscaling = true
                         note = "Envoi pour agrandissement…"
@@ -380,13 +424,29 @@ internal fun ImageViewer(
                     }) { Text("Agrandir ×4") }
                     // Rotate, crop, contrast, saturation; the editor also offers « Revenir à l'original » and « Rendre définitif » after an edit.
                     TextButton(onClick = { editing = true }) { Text("Modifier") }
+                    TextButton(onClick = { naming = true }) { Text("Titre et auteur") }
+                    if (!com.akashicrecords.slot.ProfileSlot.active) TextButton(onClick = { scope.launch { note = shareReferences(context, listOf(img)) } }) { Text("Partager") }
                     TextButton(onClick = { confirm = true }) { Text("Supprimer", color = Palette.TextMuted) }
                     TextButton(onClick = onClose) { Text("Fermer") }
                 }
                 note?.let { Text(it, fontSize = 12.sp, color = Palette.Accent) }
+                // « La version ×4 est arrivée » (media/UpscaleArrivals), with « Voir ».
+                com.akashicrecords.media.UpscaleArrivals.arrived?.takeIf { it.table == "RefImage" }?.let { a ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(a.text, fontSize = 13.sp, color = Palette.Accent, modifier = Modifier.weight(1f))
+                        a.rowId?.let { id ->
+                            TextButton(onClick = {
+                                com.akashicrecords.media.UpscaleArrivals.dismiss()
+                                scope.launch { withContext(Dispatchers.IO) { db.refImageDao().getById(id) }?.let(onGo); onEdited() }
+                            }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Voir") }
+                        }
+                        TextButton(onClick = { com.akashicrecords.media.UpscaleArrivals.dismiss() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("OK") }
+                    }
+                }
             }
         }
     }
+    if (naming) RefInfoDialog(db, img) { saved -> naming = false; if (saved) onEdited() }
     if (confirm) com.akashicrecords.corbeille.ConfirmToBin("cette image", onConfirm = { confirm = false; onDelete() }, onDismiss = { confirm = false })
     if (editing) ImageEditor(
         table = "RefImage", id = img.Id, currentPath = img.ImagePath,

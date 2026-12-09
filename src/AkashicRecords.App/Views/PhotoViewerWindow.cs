@@ -27,6 +27,7 @@ public sealed class PhotoViewerWindow : Window
     private readonly Button? _final;
     private readonly VideoView _video = new() { Margin = new Thickness(16, 16, 16, 0), Visibility = Visibility.Collapsed };
     private readonly List<UIElement> _pictureOnly = new(); // edit and upscale buttons: not for a video
+    private Button? _upscale;
 
     /// <summary>True once a picture was edited or reverted here: the caller refreshes what it shows.</summary>
     public bool ImagesChanged { get; private set; }
@@ -85,6 +86,7 @@ public sealed class PhotoViewerWindow : Window
             upscale.ToolTip = "Demande au serveur une version 4 fois plus grande, ajoutée à côté de l'originale";
             bar.Children.Add(upscale);
             _pictureOnly.Add(upscale);
+            _upscale = upscale;
             bar.Children.Add(new Border { Width = 8 });
         }
         bar.Children.Add(close);
@@ -156,6 +158,7 @@ public sealed class PhotoViewerWindow : Window
         _image.Visibility = isVideo ? Visibility.Collapsed : Visibility.Visible;
         _video.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
         foreach (var element in _pictureOnly) element.Visibility = isVideo ? Visibility.Collapsed : Visibility.Visible;
+        if (_upscale is not null && !isVideo && UpscaleAction.IsUpscaled(_paths[index])) _upscale.Visibility = Visibility.Collapsed; // already a ×4 result
         if (isVideo)
         {
             _image.Source = null;

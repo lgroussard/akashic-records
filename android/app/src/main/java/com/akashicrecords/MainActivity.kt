@@ -145,8 +145,10 @@ class MainActivity : ComponentActivity() {
         }
         launch = Launch.from(intent)
         ticketShare = sharedTickets(intent)
-        share = if (!isTicketShare(intent)) SharedRef.from(intent) else null
+        share = if (!isTicketShare(intent) && !com.akashicrecords.archives.ShareToArchives.isFor(intent)) SharedRef.from(intent) else null
         openedForShare = (share != null || ticketShare != null) && savedInstanceState == null
+        // Share → « Archives Akashic »: imported, then Archives → Photos opens (archives/ShareToArchives).
+        if (savedInstanceState == null) com.akashicrecords.archives.ShareToArchives.handle(this, intent) { openArchivesPhotos() }
         setContent {
             MaterialTheme(colorScheme = AkashicColorScheme, typography = AkashicTypography) {
                 // Default text colour for every Text that sets none (M3 falls back to black otherwise).
@@ -221,10 +223,16 @@ class MainActivity : ComponentActivity() {
         }
         launch = Launch.from(intent)
         if (isTicketShare(intent)) sharedTickets(intent)?.let { ticketShare = it }
+        else if (com.akashicrecords.archives.ShareToArchives.isFor(intent)) com.akashicrecords.archives.ShareToArchives.handle(this, intent) { openArchivesPhotos() }
         else SharedRef.from(intent)?.let { share = it }
     }
 
     private fun isTicketShare(intent: Intent?) = intent?.component?.className?.endsWith(".ShareTicket") == true
+
+    private fun openArchivesPhotos() {
+        ConfigStore(applicationContext).saveArchivesTab("Photos")
+        launch = Launch("Archives", "Photos", null)
+    }
 
     // Files shared to « Billet Akashic » (the .ShareTicket alias): one or several PDFs / pictures. Nothing usable: says
     // so (never falls back to the Références sheet).

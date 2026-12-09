@@ -9,9 +9,9 @@ import androidx.room.Update
 
 // ---- Références (Journaux): image boards, in place of Pinterest ----
 //
-// Each device keeps its own boards for now: the phone's are phone-owned (DesktopImport leaves both tables
-// alone, like the books) and the PC's stay on the PC, until the server syncs them. Same two tables on both
-// sides (SchemaInitializer on the PC), so that sync has nothing to translate.
+// Boards and their images sync between the devices through the server (sync/AkashicCatalog: RefBoard, RefImage
+// and its ImagePath file); DesktopImport leaves both tables alone, like the books. Same two tables on both sides
+// (SchemaInitializer on the PC), so that sync has nothing to translate.
 //
 // Images are copied locally: <filesDir>/references/<file> on the phone (outside media/, which an import fills).
 // BoardId null = « À trier » (shared or found, not filed yet).

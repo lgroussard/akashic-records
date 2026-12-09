@@ -245,3 +245,50 @@ internal fun LongPressFilterChip(selected: Boolean, label: String, onClick: () -
         interactionSource = source,
     )
 }
+
+/** The error for renaming [album] to [name] among [albums], or null when the name can be taken. */
+internal fun albumRenameError(album: PhotoAlbum, name: String, albums: List<PhotoAlbum>): String? = when {
+    name.isBlank() -> "Donne un nom à l'album."
+    albums.any { it.Id != album.Id && it.Name.equals(name.trim(), ignoreCase = true) } -> "Un album porte déjà ce nom."
+    else -> null
+}
+
+/**
+ * « Renommer » (long press on an album chip): the album's name in a field; saved on « Renommer » (the row's Name,
+ * synced like any edit). Inside a [com.akashicrecords.style.ProvideSectionStyle] it takes the section's colours.
+ */
+@Composable
+internal fun RenameAlbumDialog(db: AkashicDatabase, album: PhotoAlbum, onDone: (renamed: Boolean) -> Unit) {
+    var name by remember { mutableStateOf(album.Name) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val muted = com.akashicrecords.style.LocalProvidedSectionStyle.current?.inkMuted ?: Palette.TextMuted
+    AlertDialog(
+        onDismissRequest = { onDone(false) },
+        title = { Text("Renommer l'album") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it; error = null },
+                    label = { Text("Nom de l'album") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                error?.let { Text(it, fontSize = 13.sp, color = muted, modifier = Modifier.padding(top = 6.dp)) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val wanted = name.trim()
+                if (wanted == album.Name) { onDone(false); return@TextButton }
+                scope.launch {
+                    val problem = withContext(Dispatchers.IO) {
+                        val all = db.photoAlbumDao().getAll()
+                        albumRenameError(album, wanted, all)
+                            ?: null.also { db.photoAlbumDao().update((all.firstOrNull { it.Id == album.Id } ?: album).copy(Name = wanted)) }
+                    }
+                    if (problem != null) error = problem else onDone(true)
+                }
+            }) { Text("Renommer") }
+        },
+        dismissButton = { TextButton(onClick = { onDone(false) }) { Text("Annuler") } },
+    )
+}

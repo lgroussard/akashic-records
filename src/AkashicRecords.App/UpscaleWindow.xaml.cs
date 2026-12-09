@@ -379,6 +379,7 @@ public partial class UpscaleWindow : Window
         bmp.BeginInit();
         bmp.CacheOption = BitmapCacheOption.OnLoad;
         bmp.UriSource = new Uri(path);
+        Views.MediaImage.TurnUpright(bmp, path);
         if (width > 0) bmp.DecodePixelWidth = width;
         bmp.EndInit();
         bmp.Freeze();
