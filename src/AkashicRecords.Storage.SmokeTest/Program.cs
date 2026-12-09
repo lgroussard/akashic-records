@@ -1012,6 +1012,25 @@ Check(!File.Exists(Path.Combine(normalRoot, @"media\photos\j.jpg")), "intake: th
 Check(SlotIntake.RetryPendingAsync(hubDown).GetAwaiter().GetResult() == 3 && SlotIntake.RetryPendingAsync(hubUp).GetAwaiter().GetResult() == 0
       && sentToHub.Contains(new("JournalEntry", "sj1", null)) && sentToHub.Contains(new("JournalPhoto", "sjp1", null)) && sentToHub.Contains(new(null, null, H(journalPic))),
     "intake: the kept request is sent at the next try, then forgotten");
+{
+    // A moved video takes the PC's poster of it (cache\posters, keyed by path, length and date) with it.
+    var videoFull = Path.Combine(normalRoot, @"media\archive\v.mp4");
+    File.WriteAllBytes(videoFull, RandomNumberGenerator.GetBytes(4096));
+    var poster = VideoFrames.PosterCacheFile(normalRoot, videoFull)!;
+    Directory.CreateDirectory(Path.GetDirectoryName(poster)!);
+    File.WriteAllBytes(poster, [1, 2, 3]);
+    long videoId;
+    using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = normalDb, Pooling = false }.ToString()))
+    {
+        n.Open();
+        using var ins = n.CreateCommand();
+        ins.CommandText = @"INSERT INTO Photo (ImagePath, Title, ImportedAt) VALUES ('media\archive\v.mp4', 'Vidéo', '2026-07-17T00:00:00'); SELECT last_insert_rowid();";
+        videoId = (long)ins.ExecuteScalar()!;
+    }
+    var videoMove = intake.MovePhotosAsync([(int)videoId], hubUp).GetAwaiter().GetResult();
+    Check(videoMove.Moved == 1 && !File.Exists(videoFull) && !File.Exists(poster) && poster.StartsWith(Path.Combine(normalRoot, "cache", "posters")),
+        "intake: a moved video's poster cache file is deleted with it");
+}
 SqliteConnection.ClearAllPools();
 var normalFilesAfter = Directory.EnumerateFiles(normalRoot, "*", SearchOption.AllDirectories).ToList();
 Check(normalFilesAfter.All(normalFilesBefore.Contains), "intake: nothing new written under the default root (only deletions)");

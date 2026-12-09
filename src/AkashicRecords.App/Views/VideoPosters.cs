@@ -36,6 +36,10 @@ internal static class VideoPosters
         return made;
     }
 
+    /// <summary>Default mode: where a video's poster is kept on disk (null when the video is absent). The key lives in
+    /// VideoFrames.PosterCacheFile so that intake (Infrastructure) can purge the same file before moving a video.</summary>
+    public static string? CacheFile(string fullPath) => VideoFrames.PosterCacheFile(AppPaths.Base, fullPath);
+
     private static byte[]? Make(string fullPath)
     {
         try
@@ -45,10 +49,7 @@ internal static class VideoPosters
                 if (!File.Exists(fullPath) && SlotObjects.ReadThumbnail(fullPath) is { } preview) return preview;
                 return VideoFrames.PosterOfStored(fullPath, Side);
             }
-            var info = new FileInfo(fullPath);
-            if (!info.Exists) return null;
-            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{fullPath.ToLowerInvariant()}|{info.Length}|{info.LastWriteTimeUtc.Ticks}")))[..32];
-            var cached = Path.Combine(AppPaths.Base, "cache", "posters", key + ".jpg");
+            if (CacheFile(fullPath) is not { } cached) return null;
             if (File.Exists(cached)) return File.ReadAllBytes(cached);
             var jpeg = VideoFrames.PosterOfStored(fullPath, Side);
             if (jpeg is null) return null;
