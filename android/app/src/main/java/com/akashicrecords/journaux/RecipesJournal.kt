@@ -55,6 +55,7 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     var recipes by remember { mutableStateOf<List<Recipe>>(emptyList()) }
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<String?>(null) }
+    var untested by remember { mutableStateOf(false) } // « À tester »: only the recipes never cooked
     var openId by remember { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING && cookRequest(it) == null }) }
     var shopping by remember { mutableStateOf(initialOpen == OPEN_SHOPPING) }
     // The recipe « + » just created: removed if left as it came, as in the Nouveau look (dropRecipeIfUntouched).
@@ -90,11 +91,11 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     LaunchedEffect(synced) { if (synced > 0) reload() }
 
     val categories = recipeCategories(recipes)
+    val cooks = remember(logs) { CookStats.summaries(logs) }
     fun inCategory(r: Recipe, c: String?) =
         (c == null || sameCategory(r.Category, c)) &&
-            (search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients).any { it.containsFolded(search) })
+            recipeMatches(r, search) && (!untested || cooks[r.Id] == null)
     val filtered = recipes.filter { inCategory(it, category) }
-    val cooks = remember(logs) { CookStats.summaries(logs) }
     val week = rememberWeekPlan(db, recipes, logs)
 
     cooking?.let { c ->
@@ -174,10 +175,12 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { shopping = true }) { Text("🛒") }
         }
-        if (categories.isNotEmpty()) {
+        if (recipes.isNotEmpty()) {
             val chipRow = rememberChipRowState()
             Row(Modifier.chipRowScroll(chipRow).padding(horizontal = 12.dp)) {
                 FilterChip(selected = category == null, onClick = { category = null }, label = { Text("Toutes") }, modifier = Modifier.keepInView(chipRow, category == null))
+                Spacer(Modifier.width(4.dp))
+                FilterChip(selected = untested, onClick = { untested = !untested }, label = { Text("À tester") })
                 categories.forEach { c ->
                     Spacer(Modifier.width(4.dp))
                     FilterChip(selected = category == c, onClick = { category = if (category == c) null else c }, label = { Text(c) }, modifier = Modifier.keepInView(chipRow, category == c))
@@ -278,6 +281,12 @@ private fun RecipePage(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> Uni
                 fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(top = 4.dp),
             )
         }
+        // « Je l'ai faite »: counts a time cooked without the cooking mode (also for a recipe with no step). Once per opening.
+        var loggedNow by remember { mutableStateOf(false) }
+        TextButton(
+            onClick = { loggedNow = true; scope.launch { cooked = logCookedNow(db, r.Id); onSaved() } },
+            enabled = !loggedNow,
+        ) { Text(if (loggedNow) "Notée ✓" else "Je l'ai faite") }
         Field("Titre", r.Title, { r = r.copy(Title = it) })
         Field("Catégorie", r.Category, { r = r.copy(Category = it) })
         // Empty = not said; the shopping list then falls back on a "Pour 4 personnes" line in the ingredients.
