@@ -94,7 +94,7 @@ public static class HubApp
                     if (lastTouch.TryGetValue(device, out var seen) ? seen != minute : true)
                     {
                         lastTouch[device] = minute;
-                        store.Touch(device);
+                        store.Touch(device, ctx.Request.Headers[HubStore.BuildHeader].FirstOrDefault()?.Trim() is { Length: > 0 } b ? b : null);
                     }
                 }
                 await next(ctx);

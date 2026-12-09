@@ -22,6 +22,13 @@ internal fun unreachable(e: Exception): HubException {
 
 const val UNREACHABLE = "Serveur injoignable."
 
+/** The header carrying [appBuild] (HubStore.BuildHeader on the hub). */
+const val BUILD_HEADER = "X-Akashic-Build"
+
+/** When this app was installed from its build (UTC, « 2026-12-09T10:31Z »): sent with every call, kept per device by the
+ * hub, shown on the server screens (« version plus ancienne »). Set by [SyncService.init]; null = not sent. */
+@Volatile var appBuild: String? = null
+
 /** Said instead of [UNREACHABLE] when the phone has no network at all (airplane mode, no Wi-Fi nor data). */
 const val OFFLINE = "Hors ligne — la synchro reprendra à la reconnexion."
 
@@ -201,6 +208,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
             connectTimeout = 4_000
             readTimeout = 120_000
             token?.let { setRequestProperty("Authorization", "Bearer $it") }
+            appBuild?.let { setRequestProperty(BUILD_HEADER, it) }
         }
 
     private inline fun <T> transfer(block: () -> T): T =
@@ -342,6 +350,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
                 readTimeout = 20_000
                 setRequestProperty("Accept", "application/json")
                 token?.let { setRequestProperty("Authorization", "Bearer $it") }
+                appBuild?.let { setRequestProperty(BUILD_HEADER, it) }
                 if (body != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")

@@ -77,6 +77,7 @@ public sealed partial class HubStore
             """;
         cmd.ExecuteNonQuery();
         EnsureSettingsTable(c);
+        EnsureBuildColumn(c); // HubStore.Auth.cs
     }
 
     public long HeadSeq()
@@ -181,8 +182,11 @@ public sealed partial class HubStore
     /// one lacks. Devices send every column they know (null included), so a missing key is a column the sender's version
     /// does not have yet: an older app editing a row must not wipe the value a newer one gave it. Keys starting with `_`
     /// (the edit time) describe one version and are not carried over.
+    /// A missing `XAt` whose `IsX` flag the sender did change (an older device ticking or unticking a step: IsDone without
+    /// DoneAt) is not carried but emptied: the stored date belonged to the previous state, and kept it would show a stale
+    /// « fait le … » once the step is ticked again.
     /// </summary>
-    internal static string? CarryOver(JsonElement? incoming, EntityState? current)
+    public static string? CarryOver(JsonElement? incoming, EntityState? current)
     {
         if (incoming is not { } p) return null;
         if (p.ValueKind != JsonValueKind.Object || current is not { Deleted: false, Payload: { ValueKind: JsonValueKind.Object } stored })
@@ -190,8 +194,13 @@ public sealed partial class HubStore
         var missing = stored.EnumerateObject().Where(s => !s.Name.StartsWith('_') && !p.TryGetProperty(s.Name, out _)).ToList();
         if (missing.Count == 0) return p.GetRawText();
         var merged = System.Text.Json.Nodes.JsonObject.Create(p)!;
-        foreach (var s in missing) merged[s.Name] = System.Text.Json.Nodes.JsonNode.Parse(s.Value.GetRawText());
+        foreach (var s in missing)
+            merged[s.Name] = FlagChanged(s.Name) ? null : System.Text.Json.Nodes.JsonNode.Parse(s.Value.GetRawText());
         return merged.ToJsonString();
+
+        bool FlagChanged(string name) =>
+            name.Length > 2 && name.EndsWith("At", StringComparison.Ordinal) && "Is" + name[..^2] is var flag &&
+            p.TryGetProperty(flag, out var now) && (!stored.TryGetProperty(flag, out var before) || now.GetRawText() != before.GetRawText());
     }
 
     /// <summary>Journal rows with seq &gt; since, in seq order, tombstones included.</summary>

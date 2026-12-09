@@ -275,7 +275,14 @@ object SyncService {
     private var lastFiles: FileSyncReport? = null
 
     /** Reads the saved pairing; called once at start so the settings show the right state. */
-    fun init(context: Context) = publish(context, busy = false)
+    fun init(context: Context) {
+        // This app's build, as the hub keeps it per device (the time the APK was installed: built and installed together).
+        if (appBuild == null) appBuild = runCatching {
+            val at = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", java.util.Locale.ROOT).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(at))
+        }.getOrNull()
+        publish(context, busy = false)
+    }
 
     private fun publish(context: Context, busy: Boolean) {
         val p = prefs(context)

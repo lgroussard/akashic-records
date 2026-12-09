@@ -280,6 +280,11 @@ private fun DevicesCard(devices: org.json.JSONArray) = Card("APPAREILS") {
             val seen = if (hub) null else d.str("last_seen_at")?.let { "vu " + whenText(it) } ?: "jamais vu"
             val change = d.str("last_change_at")?.let { "modifié " + whenText(it) } ?: "aucune modification"
             Text(listOfNotNull(seen, change).joinToString(" · "), fontSize = 12.sp, color = Palette.TextMuted)
+            // Which build of the app it runs: an older one may lack a column or a fix the others have.
+            if (!hub) d.str("build")?.let { buildDay(it) }?.let { day ->
+                val older = d.optBoolean("older")
+                Text("version du $day" + if (older) " · version plus ancienne : à mettre à jour" else "", fontSize = 12.sp, color = if (older) Late else Palette.TextMuted)
+            }
         }
     }
     if (revoked > 0) Text("$revoked appareil(s) retiré(s)", fontSize = 11.sp, color = Palette.TextFaint)
@@ -326,3 +331,9 @@ private fun since(iso: String): String {
     val up = Duration.between(t, Instant.now())
     return when { up.toDays() >= 1 -> "${up.toDays()} j"; up.toHours() >= 1 -> "${up.toHours()} h"; else -> "${up.toMinutes()} min" }
 }
+
+/** « 9 déc. 2026, 10:31 » for a build stamp (UTC ISO), null when unreadable. */
+private fun buildDay(iso: String): String? = runCatching {
+    java.time.OffsetDateTime.parse(iso).atZoneSameInstant(java.time.ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", java.util.Locale.FRENCH))
+}.getOrNull()
