@@ -18,8 +18,8 @@ public sealed class ArtworkRepository
         using var command = connection.CreateCommand();
         command.CommandText =
             """
-            INSERT INTO Artwork (Title, Category, Tier, CreatedAt, CoverImagePath, WatchPriority)
-            VALUES ($title, $category, $tier, $createdAt, $coverImagePath, $watchPriority);
+            INSERT INTO Artwork (Title, Category, Tier, CreatedAt, CoverImagePath)
+            VALUES ($title, $category, $tier, $createdAt, $coverImagePath);
             SELECT last_insert_rowid();
             """;
         command.Parameters.AddWithValue("$title", artwork.Title);
@@ -27,7 +27,6 @@ public sealed class ArtworkRepository
         command.Parameters.AddWithValue("$tier", (int)artwork.Tier);
         command.Parameters.AddWithValue("$createdAt", artwork.CreatedAt.ToString("O"));
         command.Parameters.AddWithValue("$coverImagePath", (object?)artwork.CoverImagePath ?? DBNull.Value);
-        command.Parameters.AddWithValue("$watchPriority", (int)artwork.WatchPriority);
         return Convert.ToInt32((long)command.ExecuteScalar()!);
     }
 
@@ -35,7 +34,7 @@ public sealed class ArtworkRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Category, Tier, CreatedAt, CoverImagePath, WatchPriority FROM Artwork WHERE Category = $category AND DeletedAt IS NULL ORDER BY Title;";
+        command.CommandText = "SELECT Id, Title, Category, Tier, CreatedAt, CoverImagePath FROM Artwork WHERE Category = $category AND DeletedAt IS NULL ORDER BY Title;";
         command.Parameters.AddWithValue("$category", (int)category);
 
         var results = new List<Artwork>();
@@ -51,7 +50,7 @@ public sealed class ArtworkRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Category, Tier, CreatedAt, CoverImagePath, WatchPriority FROM Artwork WHERE Id = $id AND DeletedAt IS NULL;";
+        command.CommandText = "SELECT Id, Title, Category, Tier, CreatedAt, CoverImagePath FROM Artwork WHERE Id = $id AND DeletedAt IS NULL;";
         command.Parameters.AddWithValue("$id", id);
 
         using var reader = command.ExecuteReader();
@@ -88,33 +87,6 @@ public sealed class ArtworkRepository
         command.ExecuteNonQuery();
     }
 
-    public void UpdateWatchPriority(int id, WatchPriority priority)
-    {
-        using var connection = _connectionFactory.CreateOpenConnection();
-        using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE Artwork SET WatchPriority = $watchPriority WHERE Id = $id;";
-        command.Parameters.AddWithValue("$watchPriority", (int)priority);
-        command.Parameters.AddWithValue("$id", id);
-        command.ExecuteNonQuery();
-    }
-
-    // Candidates for the "Film du jour" widget: flagged with a watch priority and among the
-    // watchable categories (Film=0, FilmAnimation=1, Anime=2) - books are excluded.
-    public IReadOnlyList<Artwork> GetWatchlistCandidates()
-    {
-        using var connection = _connectionFactory.CreateOpenConnection();
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, Title, Category, Tier, CreatedAt, CoverImagePath, WatchPriority FROM Artwork WHERE DeletedAt IS NULL AND WatchPriority <> 0 AND Category IN (0, 1, 2) ORDER BY Title;";
-
-        var results = new List<Artwork>();
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
-        {
-            results.Add(ReadArtwork(reader));
-        }
-        return results.OrderBy(a => a.Title, FrenchOrder.Comparer).ToList();
-    }
-
     public void Delete(int id)
     {
         using var connection = _connectionFactory.CreateOpenConnection();
@@ -131,7 +103,6 @@ public sealed class ArtworkRepository
         Category = (ArtworkCategory)reader.GetInt32(2),
         Tier = (Tier)reader.GetInt32(3),
         CreatedAt = DateTime.Parse(reader.GetString(4)),
-        CoverImagePath = reader.IsDBNull(5) ? null : reader.GetString(5),
-        WatchPriority = (WatchPriority)reader.GetInt32(6)
+        CoverImagePath = reader.IsDBNull(5) ? null : reader.GetString(5)
     };
 }
