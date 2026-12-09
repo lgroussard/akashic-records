@@ -59,6 +59,9 @@ import com.akashicrecords.Palette
 import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.Modules
 import com.akashicrecords.style.LookColors
+import com.akashicrecords.style.LookElements
+import com.akashicrecords.style.LookIcon
+import com.akashicrecords.style.LookIcons
 import com.akashicrecords.style.LookFonts
 import com.akashicrecords.style.LookKeys
 import com.akashicrecords.style.LookScope
@@ -117,7 +120,7 @@ fun LookEditBadge(scopeName: String) {
     }
 }
 
-private enum class EditorTab(val label: String) { Couleurs("Couleurs"), Ecriture("Écriture"), Formes("Formes") }
+private enum class EditorTab(val label: String) { Element("Cet élément"), Couleurs("Couleurs"), Ecriture("Écriture"), Formes("Formes") }
 
 /** The panel, docked at the bottom while [scopeName] is edited. */
 @Composable
@@ -127,7 +130,7 @@ fun LookEditorPanel(db: AkashicDatabase, scopeName: String) {
     val c = remember(dark) { EditorColors(dark) }
     val context = LocalContext.current
     val launcher = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(EditorTab.Couleurs) }
+    var tab by remember { mutableStateOf(EditorTab.Element) }
     var refusal by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<String?>(null) } // the colour key whose free picker is open
     var saving by remember { mutableStateOf(false) }
@@ -140,6 +143,10 @@ fun LookEditorPanel(db: AkashicDatabase, scopeName: String) {
     val appWide = effective.filter { it.scope == LookKeys.ALL }
 
     BackHandler { LookTweaks.cancel() }
+
+    // A tap on a button, title, tab or chip of the page selects it: « Cet élément » (SPEC §7.3).
+    val selectedElement = com.akashicrecords.style.LookElements.selected
+    androidx.compose.runtime.LaunchedEffect(selectedElement) { if (selectedElement != null) { tab = EditorTab.Element; picking = null } }
 
     fun setValue(key: String, value: String?) {
         val d = LookTweaks.draft ?: return
@@ -211,20 +218,30 @@ fun LookEditorPanel(db: AkashicDatabase, scopeName: String) {
             if (tab == EditorTab.Couleurs) T(if (dark) "en sombre" else "en clair", c.muted, 12.sp)
         }
         scope.hint?.let { T(it, c.muted, 12.sp, modifier = Modifier.padding(top = 2.dp)) }
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             EditorTab.entries.forEach { t ->
                 val on = t == tab
+                // « Cet élément » with an element chosen: filled purple, as in the mockup.
+                val strong = on && t == EditorTab.Element && selectedElement != null
                 Box(
-                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.purpleSoft else Color.Transparent)
-                        .clickable { tab = t; picking = null }.padding(horizontal = 14.dp),
+                    Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).background(if (strong) c.purple else if (on) c.purpleSoft else Color.Transparent)
+                        .clickable { tab = t; picking = null }.padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center,
-                ) { T(t.label, if (on) c.purple else c.ink, 14.sp, if (on) FontWeight.SemiBold else FontWeight.Normal) }
+                ) { T(t.label, if (strong) c.onPurple else if (on) c.purple else c.ink, 14.sp, if (on) FontWeight.SemiBold else FontWeight.Normal) }
             }
         }
         refusal?.let { T("⚠ $it", c.ink, 13.sp, FontWeight.SemiBold, Modifier.padding(bottom = 6.dp)) }
 
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when (tab) {
+                EditorTab.Element -> ElementTab(
+                    db, scope, dark, c, origin, current, values, draft.toAll,
+                    picking = picking, onPicking = { picking = it },
+                    onRefusal = { refusal = it },
+                    setSection = { key, value, originValue -> if (originValue == null) setValue(key, value) else setPlain(key, value ?: originValue, originValue) },
+                    tryAccent = { tryColour(LookKeys.ACCENT, it) },
+                    isAccentSet = isSet(LookKeys.ACCENT),
+                )
                 EditorTab.Couleurs -> {
                     Label("Couleurs de la section", c)
                     ColourRow("Fond de page", "le papier de la section", current.page, isSet(LookKeys.PAGE), picking == LookKeys.PAGE, c,
@@ -480,9 +497,12 @@ fun LookSettingsBlock(db: AkashicDatabase, disabled: Set<String>, onEdit: (Strin
     var confirmReset by remember { mutableStateOf(false) }
     val rows = LookTweaks.rows
     val n = LookTweaks.changedSections()
+    val (elementCount, iconCount) = LookTweaks.changedCounts()
     val summary = buildString {
         append(when (n) { 0 -> "Aucune section changée"; 1 -> "1 section changée"; else -> "$n sections changées" })
         if (LookTweaks.hasAppWide()) append(" + toute l'app")
+        if (elementCount > 0) append(if (elementCount == 1) " · 1 élément" else " · $elementCount éléments")
+        if (iconCount > 0) append(if (iconCount == 1) " · 1 icône" else " · $iconCount icônes")
     }
     Text("Personnalisation", fontSize = 15.sp, color = Palette.Text)
     Text("Couleurs, écriture et formes du style Nouveau, pour une section ou toute l'app.", fontSize = 12.sp, color = Palette.TextMuted)
@@ -539,3 +559,343 @@ fun LookSettingsBlock(db: AkashicDatabase, disabled: Set<String>, onEdit: (Strin
         )
     }
 }
+
+// ---- « Cet élément » (SPEC §7.3)
+
+/** The navigation entries that can take an icon (both devices; [where] says when only one shows it). */
+private val NAV_SECTIONS = listOf(
+    Triple("Journaux", "Quotidien", ""), Triple("Musique", "Musique", ""), Triple("Calendrier", "Calendrier", ""),
+    Triple("Lecture", "Lecture", "téléphone"), Triple("Art", "Art", ""), Triple("Organisation", "Organisation", ""),
+    Triple("Collections", "Collections", ""), Triple("Archives", "Archives", ""), Triple("Budget", "Budget", "PC"),
+)
+
+/** One button, title, tab or chip on its own; with none chosen, how to choose, and the section icons. */
+@Composable
+private fun ElementTab(
+    db: AkashicDatabase, scope: LookScope, dark: Boolean, c: EditorColors, origin: SectionStyle, current: SectionStyle,
+    values: com.akashicrecords.style.LookValues, toAll: Boolean,
+    picking: String?, onPicking: (String?) -> Unit, onRefusal: (String?) -> Unit,
+    /** A section key (§3); originValue non-null = a plain value equal to it goes back to the origin. */
+    setSection: (key: String, value: String?, originValue: String?) -> Unit,
+    tryAccent: (Int) -> Unit, isAccentSet: Boolean,
+) {
+    val launcher = rememberCoroutineScope()
+    var iconFor by remember { mutableStateOf<Pair<String, String>?>(null) } // (nav section or "", label) whose icon is being picked
+    var all by remember { mutableStateOf(false) }
+    val sel = LookElements.selected
+    androidx.compose.runtime.LaunchedEffect(sel) { all = false }
+    val effective = LookTweaks.effectiveRows()
+    val elements = LookElements.group(effective, scope.name, dark)
+
+    fun setElement(kind: String, label: String, prop: String, value: String?) {
+        val d = LookTweaks.draft ?: return
+        val written = elements[kind to LookElements.fold(label)]?.label ?: label
+        LookTweaks.draft = d.copy(values = d.values + ((LookElements.modeOf(prop, dark) to LookElements.key(kind, written, prop)) to value))
+    }
+
+    fun resetElement(kind: String, label: String) {
+        val d = LookTweaks.draft ?: return
+        val fold = LookElements.fold(label)
+        fun mine(key: String) = LookElements.parse(key)?.let { it.first == kind && LookElements.fold(it.second) == fold } == true
+        val keys = (LookTweaks.rows.filter { it.scope == scope.name && mine(it.key) }.map { it.mode to it.key } +
+            d.values.filter { it.value != null && mine(it.key.second) }.keys).distinct()
+        LookTweaks.draft = d.copy(values = d.values + keys.associateWith { null })
+    }
+
+    @Composable
+    fun ChangedList() {
+        if (elements.isEmpty()) return
+        Label("Changés dans cette section", c)
+        elements.entries.sortedBy { it.value.label.lowercase() }.forEach { (id, look) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                T("${LookElements.kindName(id.first)} « ${look.label} »", c.ink, 14.sp,
+                    modifier = Modifier.weight(1f).clickable { LookElements.selected = LookElements.Element(id.first, look.label) })
+                Box(Modifier.size(44.dp).clip(CircleShape).clickable { resetElement(id.first, look.label) }, contentAlignment = Alignment.Center) {
+                    T("↺", c.purple, 20.sp, FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun Segment(left: String, right: String) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(12.dp)).background(c.purpleSoft).padding(3.dp)) {
+            listOf(false to left, true to right).forEach { (isRight, text) ->
+                val on = isRight == all
+                Box(
+                    Modifier.weight(1f).heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.bg else Color.Transparent)
+                        .clickable { all = isRight }.padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) { T(text, if (on) c.ink else c.muted, 13.sp, if (on) FontWeight.SemiBold else FontWeight.Normal) }
+            }
+        }
+    }
+
+    @Composable
+    fun Fonts(sample: String, chosen: String, originFont: String, pick: (String) -> Unit) {
+        LookKeys.FONTS.forEach { f ->
+            val on = f == chosen
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 3.dp).heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
+                    .border(if (on) 2.dp else 1.dp, if (on) c.purple else c.line, RoundedCornerShape(12.dp))
+                    .clickable { pick(f) }.padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(sample, color = c.ink, fontSize = 22.sp, fontFamily = LookFonts.family(f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                T(if (on) "✓" else if (f == originFont) "origine" else LookFonts.label(f), if (on) c.purple else c.muted, 12.sp)
+            }
+        }
+    }
+
+    @Composable
+    fun Shapes(chosen: String, fill: Color, onFill: Color, pick: (String) -> Unit) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LookKeys.SHAPES.forEach { sh ->
+                val on = sh == chosen
+                val shape = LookFonts.corner(sh)?.let { RoundedCornerShape(it) } ?: CircleShape
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                        .border(if (on) 2.dp else 1.dp, if (on) c.purple else c.line, RoundedCornerShape(12.dp))
+                        .clickable { pick(sh) }.padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.fillMaxWidth().height(32.dp).clip(shape).background(fill), contentAlignment = Alignment.Center) { T("Aa", onFill, 13.sp, FontWeight.SemiBold) }
+                    Spacer(Modifier.height(4.dp))
+                    T(LookFonts.shapeLabel(sh), if (on) c.purple else c.ink, 12.sp)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun IconLine(name: String, sub: String, icon: String?, onChange: () -> Unit) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = onChange), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(c.purpleSoft), contentAlignment = Alignment.Center) {
+                if (icon != null) LookIcon(icon, c.purple, 22.dp) else T("—", c.muted, 14.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                T(name, c.ink, 14.sp)
+                T(sub, c.muted, 12.sp)
+            }
+            T("Changer…", c.purple, 13.sp, FontWeight.SemiBold)
+        }
+    }
+
+    if (sel == null) {
+        T("Touche un bouton, un titre, un onglet ou une pastille de la page : il se règle ici, tout seul.", c.ink, 13.sp,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.purpleSoft).padding(12.dp))
+        ChangedList()
+        Label("Icônes des sections", c)
+        T("Dans la barre du téléphone et l'en-tête du PC. Gardées tout de suite, pour tous les appareils.", c.muted, 12.sp)
+        NAV_SECTIONS.forEach { (section, name, where) ->
+            val icon = LookTweaks.navIcon(section)
+            val state = if (icon == null) "aucune" else "choisie"
+            IconLine(name, if (where.isEmpty()) state else "$state · $where seulement", icon) { iconFor = section to name }
+        }
+    } else {
+        val (kind, label) = sel
+        val props = elements[kind to LookElements.fold(label)]?.props ?: emptyMap()
+        T("${LookElements.kindName(kind)} « $label »", c.ink, 16.sp, FontWeight.Bold, Modifier.padding(bottom = 6.dp))
+        when (kind) {
+            LookElements.BUTTON -> Segment("Ce bouton seulement", "Tous les boutons principaux")
+            LookElements.TITLE -> Segment("Ce titre seulement", "Tous les titres")
+            LookElements.TAB -> Segment("Cet onglet seulement", "Tous les onglets")
+            else -> Segment("Cette pastille seulement", "Toutes les pastilles")
+        }
+        val originFont = LookFonts.nameOf(origin.display)
+        if (all) {
+            T(if (toAll) "Pour toute l'app (voir « Appliquer à »)." else "Pour toute la section ${scope.label}.", c.muted, 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+            if (kind == LookElements.TITLE) {
+                Label("Écriture des titres", c)
+                Fonts(scope.title, values.titleFont ?: originFont, originFont) { setSection(LookKeys.TITLE_FONT, it, originFont) }
+            } else {
+                ColourRow("Couleur principale", "boutons, puce choisie", current.accent, isAccentSet, picking == LookKeys.ACCENT, c,
+                    onOpen = { onPicking(if (picking == LookKeys.ACCENT) null else LookKeys.ACCENT) }, onReset = { setSection(LookKeys.ACCENT, null, null); onRefusal(null) })
+                if (picking == LookKeys.ACCENT) FreePicker(current.accent, c) { tryAccent(it) }
+                Label("Forme des boutons et des puces", c)
+                Shapes(values.buttonShape ?: "pill", current.accent, current.onAccent) { setSection(LookKeys.BUTTON_SHAPE, it, "pill") }
+            }
+        } else {
+            T("Le PC et le téléphone règlent le même élément quand il porte le même nom.", c.muted, 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+            val page = current.page.toArgb()
+            if (kind == LookElements.TITLE) {
+                Label("Écriture", c)
+                val sectionFont = values.titleFont ?: originFont
+                Fonts(label, props["font"] ?: sectionFont, originFont) { f -> setElement(kind, label, "font", if (f == sectionFont) null else f) }
+                val own = props["color"]?.let { LookColors.parse(it) }
+                val colour = own?.let { Color(it) } ?: current.ink
+                ColourRow("Couleur", "le titre", colour, own != null, picking == "el.color", c,
+                    onOpen = { onPicking(if (picking == "el.color") null else "el.color") }, onReset = { setElement(kind, label, "color", null); onRefusal(null) })
+                if (picking == "el.color") FreePicker(colour, c) { picked ->
+                    if (LookColors.contrast(picked, page) < 4.5) onRefusal("Pas assez lisible sur ce fond : choisis une couleur plus foncée ou plus claire.")
+                    else { onRefusal(null); setElement(kind, label, "color", LookColors.hex(picked)) }
+                }
+                Label("Taille", c)
+                val size = (props["size"]?.toDoubleOrNull() ?: 1.0).toFloat()
+                var live by remember(size, label) { mutableStateOf(size) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("A", c.ink, 13.sp)
+                    Slider(
+                        value = live, onValueChange = { live = it }, valueRange = LookElements.MIN_SIZE.toFloat()..LookElements.MAX_SIZE.toFloat(), steps = 15,
+                        onValueChangeFinished = { setElement(kind, label, "size", if (kotlin.math.abs(live - 1f) < 0.001f) null else LookKeys.scaleText(live.toDouble())) },
+                        colors = sliderColors(c), modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    )
+                    T("A", c.ink, 22.sp)
+                }
+                T("${(live * 100).toInt()} %", c.muted, 12.sp)
+            } else {
+                val own = props["bg"]?.let { LookColors.parse(it) }
+                val colour = own?.let { Color(it) } ?: current.accent
+                val title = if (kind == LookElements.BUTTON) "Fond" else "Couleur quand il est choisi"
+                ColourRow(title, "le texte se choisit tout seul pour rester lisible", colour, own != null, picking == "el.bg", c,
+                    onOpen = { onPicking(if (picking == "el.bg") null else "el.bg") }, onReset = { setElement(kind, label, "bg", null); onRefusal(null) })
+                if (picking == "el.bg") FreePicker(colour, c) { picked ->
+                    if (LookColors.contrast(LookColors.onAccent(picked), picked) < 4.5) onRefusal("Pas assez lisible : le texte ne ressortirait pas sur ce fond.")
+                    else { onRefusal(null); setElement(kind, label, "bg", LookColors.hex(picked)) }
+                }
+                Label("Forme", c)
+                val sectionShape = values.buttonShape ?: "pill"
+                Shapes(props["shape"] ?: sectionShape, colour, Color(LookColors.onAccent(colour.toArgb()))) { sh -> setElement(kind, label, "shape", if (sh == sectionShape) null else sh) }
+                if (kind == LookElements.BUTTON) {
+                    Spacer(Modifier.height(6.dp))
+                    val icon = props["icon"]?.takeIf { LookIcons.valid(it) }
+                    IconLine("Icône", if (icon == null) "d'origine" else "changée", icon) { iconFor = "" to label }
+                }
+            }
+        }
+        ChangedList()
+    }
+
+    iconFor?.let { (section, name) ->
+        val currentIcon = if (section.isEmpty()) sel?.let { s -> elements[s.kind to LookElements.fold(s.label)]?.props?.get("icon") } else LookTweaks.navIcon(section)
+        IconPickerDialog(
+            title = if (section.isEmpty()) "Icône du bouton" else "Icône de la section", name = name, current = currentIcon, c = c,
+            onDismiss = { iconFor = null },
+            onKeep = { value ->
+                iconFor = null
+                if (section.isEmpty()) sel?.let { setElement(it.kind, it.label, "icon", value) }
+                else launcher.launch(NonCancellable) { runCatching { LookTweaks.saveNavIcon(db, section, value) } }
+            },
+        )
+    }
+}
+
+/** The icon picker: the app's icons, an emoji, or one's own picture; a preview in the bar. [onKeep] null = the origin. */
+@Composable
+private fun IconPickerDialog(title: String, name: String, current: String?, c: EditorColors, onDismiss: () -> Unit, onKeep: (String?) -> Unit) {
+    val context = LocalContext.current
+    val launcher = rememberCoroutineScope()
+    var tab by remember { mutableStateOf(if (current?.startsWith("emoji:") == true) 1 else if (current?.startsWith("img:") == true) 2 else 0) }
+    var choice by remember { mutableStateOf(current) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var typed by remember { mutableStateOf("") }
+    val photo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) launcher.launch {
+            val value = withContext(Dispatchers.Default) { iconFromPhoto(context, uri) }
+            if (value == null) error = "Cette image n'a pas pu être lue." else { error = null; choice = value }
+        }
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.bg).padding(16.dp).verticalScroll(rememberScrollState())) {
+            T(title, c.muted, 12.sp)
+            T(name, c.ink, 18.sp, FontWeight.Bold)
+            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("Icônes de l'app", "Emoji", "Ma propre image").forEachIndexed { i, label ->
+                    val on = i == tab
+                    Box(
+                        Modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.purpleSoft else Color.Transparent)
+                            .clickable { tab = i; error = null }.padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { T(label, if (on) c.purple else c.ink, 13.sp, if (on) FontWeight.SemiBold else FontWeight.Normal) }
+                }
+            }
+            @Composable
+            fun Grid(values: List<String>) {
+                values.chunked(4).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { v ->
+                            val on = v == choice
+                            Box(
+                                Modifier.weight(1f).padding(vertical = 4.dp).height(52.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(c.purpleSoft).border(2.dp, if (on) c.purple else Color.Transparent, RoundedCornerShape(12.dp))
+                                    .clickable { choice = v },
+                                contentAlignment = Alignment.Center,
+                            ) { LookIcon(v, c.purple, 26.dp) }
+                        }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+            when (tab) {
+                0 -> Grid(LookIcons.all.map { "app:${it.name}" })
+                1 -> {
+                    Grid(PICKER_EMOJI.map { "emoji:$it" })
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = typed, onValueChange = { typed = it.take(16) }, singleLine = true, label = { Text("Ou un autre emoji") },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, c.purple, RoundedCornerShape(10.dp))
+                                .clickable { if (typed.isNotBlank()) choice = "emoji:" + typed.trim() }.padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { T("Utiliser", c.purple, 13.sp, FontWeight.SemiBold) }
+                    }
+                }
+                else -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(12.dp)).background(c.purpleSoft), contentAlignment = Alignment.Center) {
+                            if (choice?.startsWith("img:") == true) LookIcon(choice, c.purple, 52.dp)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Box(
+                            Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).border(1.5.dp, c.purple, RoundedCornerShape(12.dp))
+                                .clickable { photo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }.padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) { T("Ma propre image… (recadrée en carré)", c.purple, 14.sp, FontWeight.SemiBold) }
+                    }
+                    T("Gardée en couleurs. Elle suit sur le PC et dans la sauvegarde avec le reste de la personnalisation.", c.muted, 12.sp, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+            error?.let { T("⚠ $it", c.ink, 13.sp, FontWeight.SemiBold, Modifier.padding(top = 6.dp)) }
+            // Preview: the phone's bottom bar with this icon.
+            T("Aperçu", c.muted, 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFFF6F4EA)).padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (choice != null) LookIcon(choice, Color(0xFF2E2F1C), 24.dp) else Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFD9D7C3)))
+                T(name, Color(0xFF2E2F1C), 11.sp, FontWeight.SemiBold)
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, c.line, RoundedCornerShape(12.dp)).clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) { T("Annuler", c.ink, 15.sp, FontWeight.SemiBold) }
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(c.purple)
+                        .clickable { if (choice == null || choice == current) onDismiss() else onKeep(choice) },
+                    contentAlignment = Alignment.Center,
+                ) { T("Garder", c.onPurple, 15.sp, FontWeight.SemiBold) }
+            }
+            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { onKeep(null) }, contentAlignment = Alignment.Center) {
+                T("Revenir à l'icône d'origine", c.muted, 13.sp)
+            }
+        }
+    }
+}
+
+private val PICKER_EMOJI = listOf("🍋", "🌿", "🍲", "📖", "🎵", "📷", "❤️", "⭐", "🏠", "☕", "🎨", "📅", "💶", "🗂️", "🎬", "✨")
+
+/** A picked picture as an « img: » icon value (SPEC §7.2), or null if it can't be read. */
+private fun iconFromPhoto(context: android.content.Context, uri: Uri): String? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 192) sample *= 2
+    val full = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return null
+    LookIcons.fromBitmap(full).also { full.recycle() }
+}.getOrNull()

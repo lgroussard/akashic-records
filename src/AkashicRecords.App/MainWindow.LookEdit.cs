@@ -12,15 +12,20 @@ public partial class MainWindow
 {
     private LookEditorPanel? _lookEditor;
     private LookHoverAdorner? _lookHover;
+    private LookHoverAdorner? _lookSelected;
+    private readonly Dictionary<System.Windows.Controls.Primitives.ToggleButton, object> _navLabels = new();
 
     /// <summary>« Personnalisation » changed (edit mode, or a sync from the phone): the open screen takes it at once.</summary>
     private void HookLookTweaks()
     {
+        LookElements.HookLoaded();
         Action restyle = () =>
         {
             if (SectionContent.Content is IStyledSection styled) styled.ApplyAppStyle();
             _musicPlayer?.ApplyAppStyle();
+            ApplyNavIcons();
         };
+        Loaded += (_, _) => ApplyNavIcons();
         LookTweaks.Changed += restyle;
         Closed += (_, _) => LookTweaks.Changed -= restyle;
     }
@@ -32,7 +37,22 @@ public partial class MainWindow
         OpenLookSection(s);
         OpenLookEditor(s);
         if (_lookEditor is null) return;
-        LookTweaks.SetDraft(LookTweaks.ModeOf(RedesignTheme.IsDark(_config)), "accent", "#5E6B2E");
+        var mode = LookTweaks.ModeOf(RedesignTheme.IsDark(_config));
+        if (tab is "Element" or "ElementNone")
+        {
+            // Part 2 (SPEC §7): « Nouvelle recette » on its own (terracotta, rounded, a lemon), the title in Caveat, and a
+            // section icon shown in the header (not saved).
+            LookTweaks.SetDraft(mode, LookElements.Key(LookElements.Button, "Nouvelle recette", "bg"), "#8C3B2E");
+            LookTweaks.SetDraft("", LookElements.Key(LookElements.Button, "Nouvelle recette", "shape"), "round");
+            LookTweaks.SetDraft("", LookElements.Key(LookElements.Button, "Nouvelle recette", "icon"), "emoji:🍋");
+            LookTweaks.PreviewNavIcons["Journaux"] = "app:cuisine";
+            LookTweaks.PreviewNavIcons["Budget"] = "app:courbe";
+            ApplyNavIcons();
+            if (tab == "Element") _lookEditor.SelectElement(LookElements.Button, "Nouvelle recette");
+            else _lookEditor.OpenTab("Cet élément");
+            return;
+        }
+        LookTweaks.SetDraft(mode, "accent", "#5E6B2E");
         LookTweaks.SetDraft("", "titleFont", "Fraunces");
         _lookEditor.OpenTab(tab ?? "Couleurs");
     }
@@ -73,6 +93,7 @@ public partial class MainWindow
         SectionContent.PreviewMouseMove -= LookEdit_OnMouseMove;
         SectionContent.MouseLeave -= LookEdit_OnMouseLeave;
         ClearLookHover();
+        ClearLookSelection();
         LookEditorHost.Child = null;
         LookEditorHost.Visibility = Visibility.Collapsed;
         LookEditBadge.Visibility = Visibility.Collapsed;
@@ -116,7 +137,10 @@ public partial class MainWindow
         {
             if (_lookEditor is null) return;
             if (SectionStyler.FindLookScope(SectionContent) is { } scope && Enum.TryParse<RedesignTheme.Section>(scope, out var section))
+            {
+                ClearLookSelection();
                 _lookEditor.Retarget(section);
+            }
             else CloseLookEditor();
         }, System.Windows.Threading.DispatcherPriority.ContextIdle);
     }
@@ -126,17 +150,65 @@ public partial class MainWindow
     private void LookEdit_OnMouseUp(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
+        ClearLookSelection();
+        // A button, title, tab or chip: « Cet élément » (SPEC §7.3); anything else: the tab that sets it.
+        if (LookHoverAdorner.FindElement(e.OriginalSource as DependencyObject, SectionContent) is { } element)
+        {
+            _lookEditor?.SelectElement(element.Kind, element.Label);
+            if (AdornerLayer.GetAdornerLayer(element.Element) is { } selectedLayer)
+            {
+                _lookSelected = new LookHoverAdorner(element.Element, selected: true);
+                selectedLayer.Add(_lookSelected);
+            }
+            return;
+        }
         var hit = LookHoverAdorner.Classify(e.OriginalSource as DependencyObject, SectionContent);
         _lookEditor?.OpenTab(hit?.Tab ?? "Couleurs");
     }
 
+    private void ClearLookSelection()
+    {
+        if (_lookSelected is null) return;
+        AdornerLayer.GetAdornerLayer(_lookSelected.AdornedElement)?.Remove(_lookSelected);
+        _lookSelected = null;
+    }
+
+    /// <summary>The header bar: the section icons the user chose (« nav|…|icon », SPEC §7.2) before the names, when
+    /// « Icônes des sections dans l'en-tête » is on (Nouveau only). The calendar button shows the icon alone.</summary>
+    private void ApplyNavIcons()
+    {
+        var on = RedesignTheme.IsNew(_config) && _config.LookHeaderIcons;
+        foreach (var nav in new[] { OrganisationNav, JournauxNav, ArtNav, CollectionsNav, ArchivesNav, BudgetNav, JeuxNav, CalendarNav })
+        {
+            if (!_navLabels.TryGetValue(nav, out var original)) _navLabels[nav] = original = nav.Content;
+            var icon = on && nav.Tag is string tag ? LookTweaks.NavIcon(tag) : null;
+            if (icon is null || LookIcons.Build(icon, null, nav == CalendarNav ? 17 : 15) is not { } glyph)
+            {
+                if (!ReferenceEquals(nav.Content, original)) nav.Content = original;
+                continue;
+            }
+            glyph.VerticalAlignment = VerticalAlignment.Center;
+            if (nav == CalendarNav)
+            {
+                nav.Content = glyph;
+                continue;
+            }
+            glyph.Margin = new Thickness(0, 0, 6, 0);
+            var panel = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+            panel.Children.Add(glyph);
+            panel.Children.Add(new System.Windows.Controls.TextBlock { Text = original as string ?? "", VerticalAlignment = VerticalAlignment.Center });
+            nav.Content = panel;
+        }
+    }
+
     private void LookEdit_OnMouseMove(object sender, MouseEventArgs e)
     {
-        var hit = LookHoverAdorner.Classify(e.OriginalSource as DependencyObject, SectionContent);
-        if (hit?.Element == _lookHover?.AdornedElement) return;
+        FrameworkElement? target = LookHoverAdorner.FindElement(e.OriginalSource as DependencyObject, SectionContent)?.Element
+            ?? LookHoverAdorner.Classify(e.OriginalSource as DependencyObject, SectionContent)?.Element;
+        if (target == _lookHover?.AdornedElement) return;
         ClearLookHover();
-        if (hit is not { } h || AdornerLayer.GetAdornerLayer(h.Element) is not { } layer) return;
-        _lookHover = new LookHoverAdorner(h.Element);
+        if (target is null || target == _lookSelected?.AdornedElement || AdornerLayer.GetAdornerLayer(target) is not { } layer) return;
+        _lookHover = new LookHoverAdorner(target);
         layer.Add(_lookHover);
     }
 

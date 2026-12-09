@@ -51,12 +51,15 @@ public sealed class LookTweakRepository
         transaction.Commit();
     }
 
-    /// <summary>« Revenir à l'origine » for one scope (null = every scope: « Tout remettre à l'origine »).</summary>
+    /// <summary>« Revenir à l'origine » for one scope (null = every scope: « Tout remettre à l'origine »). The whole app's
+    /// scope keeps its section icons (« nav|… » keys, docs/look-tweaks/SPEC.md §7.2): only « Tout remettre » removes them.</summary>
     public void Clear(string? scope)
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = scope is null ? "DELETE FROM LookTweak;" : "DELETE FROM LookTweak WHERE Scope = $scope;";
+        command.CommandText = scope is null ? "DELETE FROM LookTweak;"
+            : scope == "*" ? "DELETE FROM LookTweak WHERE Scope = $scope AND Key NOT LIKE 'nav|%';"
+            : "DELETE FROM LookTweak WHERE Scope = $scope;";
         if (scope is not null) command.Parameters.AddWithValue("$scope", scope);
         command.ExecuteNonQuery();
     }

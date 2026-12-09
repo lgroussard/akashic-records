@@ -76,6 +76,8 @@ public sealed class AppConfig
     // Ambient desktop widgets (§45): whether each is currently shown, plus the persisted
     // daily film pick and last-known widget positions.
     public bool ShowFilmOfTheDay { get; set; } = true;
+    // « Personnalisation »: the section icons chosen by the user also show in the header bar (docs/look-tweaks/SPEC.md §7.2).
+    public bool LookHeaderIcons { get; set; } = true;
     public bool ShowDesktopReminders { get; set; } = true;
     public int? FilmOfTheDayArtworkId { get; set; }
     // FilmOfTheDayFilmId / AnimationId / Date: no longer read or written (the pick is TonightPick's rule, shared with

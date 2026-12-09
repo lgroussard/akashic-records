@@ -1020,9 +1020,11 @@ public partial class MainWindow : Window
                 if (SectionContent.Content is Themes.IStyledSection styled) styled.ApplyAppStyle();
                 _musicPlayer?.ApplyAppStyle();
                 UpdateSectionBackdrop();
+                ApplyNavIcons();
                 ApplyWidgetStyle(); // « Thème » also colours the Nouveau widgets
             };
             _settingsView.WidgetStyleChanged += ApplyWidgetStyle;
+            _settingsView.LookHeaderIconsChanged += ApplyNavIcons;
             _settingsView.LookEditRequested += () =>
             {
                 _settingsView?.Hide();

@@ -15,7 +15,7 @@ namespace AkashicRecords.App.Views;
 /// §6). Every change goes into <see cref="LookTweaks.Draft"/>, so the section on screen shows it at once; « Garder » writes
 /// it, « Annuler » / Échap drops it. The panel has its own neutral purple look, the same in every section.
 /// </summary>
-public sealed class LookEditorPanel : Border
+public sealed partial class LookEditorPanel : Border
 {
     private static readonly Color Purple = Color.FromRgb(0x6D, 0x4A, 0xFF);
     private static readonly Color PurpleInk = Color.FromRgb(0x4A, 0x2F, 0xD0);
@@ -42,7 +42,7 @@ public sealed class LookEditorPanel : Border
     private readonly bool _dark;
     private readonly Action<RedesignTheme.Section> _openSection;
     private RedesignTheme.Section _section;
-    private string _tab = "Couleurs";
+    private string _tab = ElementTab;
     private bool _wholeApp;
     private readonly StackPanel _body = new();
     private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 6, 16, 10) };
@@ -147,6 +147,7 @@ public sealed class LookEditorPanel : Border
     {
         _section = section;
         _wholeApp = false;
+        _element = null;
         Select(section);
         LookTweaks.StartDraft(Scope);
         Rebuild();
@@ -168,8 +169,22 @@ public sealed class LookEditorPanel : Border
     public void OpenTab(string tab)
     {
         _tab = tab;
+        if (tab != ElementTab) _element = null;
         Rebuild();
     }
+
+    /// <summary>A button, title, tab or chip was clicked: « Cet élément » sets it (SPEC §7.3).</summary>
+    public void SelectElement(string kind, string label)
+    {
+        _element = (kind, label);
+        _elementAll = false;
+        _tab = ElementTab;
+        Rebuild();
+    }
+
+    private const string ElementTab = "Cet élément";
+    private (string Kind, string Label)? _element;
+    private bool _elementAll;
 
     private void Finish(bool keep)
     {
@@ -181,7 +196,8 @@ public sealed class LookEditorPanel : Border
     private void ResetScope()
     {
         var what = _wholeApp ? "toute l'app" : SectionName;
-        if (MessageBox.Show($"Les couleurs, l'écriture, les formes et la taille de « {what} » reviennent à l'origine, ici et sur le téléphone.",
+        var also = _wholeApp ? " Les icônes des sections restent." : " Les éléments réglés seuls aussi.";
+        if (MessageBox.Show($"Les couleurs, l'écriture, les formes et la taille de « {what} » reviennent à l'origine, ici et sur le téléphone.{also}",
                 "Revenir à l'origine", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         LookTweaks.Clear(Scope);
         LookTweaks.StartDraft(Scope);
@@ -251,14 +267,16 @@ public sealed class LookEditorPanel : Border
         _building = false;
 
         _tabs.Children.Clear();
-        foreach (var tab in new[] { "Couleurs", "Écriture", "Formes", "Taille" })
+        foreach (var tab in new[] { ElementTab, "Couleurs", "Écriture", "Formes", "Taille" })
         {
             var on = tab == _tab;
+            // « Cet élément » with an element chosen: filled purple, as in the mockup.
+            var strong = on && tab == ElementTab && _element is not null;
             var t = new Border
             {
-                Background = on ? new SolidColorBrush(PurpleSoft) : Brushes.Transparent, CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(11, 7, 11, 7), Margin = new Thickness(0, 0, 4, 0), Cursor = Cursors.Hand,
-                Child = new TextBlock { Text = tab, FontSize = 13.5, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal, Foreground = new SolidColorBrush(on ? PurpleInk : Muted) },
+                Background = strong ? new SolidColorBrush(Purple) : on ? new SolidColorBrush(PurpleSoft) : Brushes.Transparent, CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(8, 7, 8, 7), Margin = new Thickness(0, 0, 3, 0), Cursor = Cursors.Hand,
+                Child = new TextBlock { Text = tab, FontSize = 13, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal, Foreground = strong ? Brushes.White : new SolidColorBrush(on ? PurpleInk : Muted) },
             };
             var name = tab;
             t.MouseLeftButtonUp += (_, _) => OpenTab(name);
@@ -268,6 +286,7 @@ public sealed class LookEditorPanel : Border
         _body.Children.Clear();
         switch (_tab)
         {
+            case ElementTab: BuildElement(); break;
             case "Couleurs": BuildColours(); break;
             case "Écriture": BuildFonts(); break;
             case "Formes": BuildShapes(); break;
@@ -320,7 +339,7 @@ public sealed class LookEditorPanel : Border
             Width = 34, Height = 34, CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(ColorOf(key)), Cursor = Cursors.Hand,
             BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0)), BorderThickness = new Thickness(1), ToolTip = "Choisir une couleur",
         };
-        swatch.MouseLeftButtonUp += (_, _) => PickColour(swatch, key);
+        swatch.MouseLeftButtonUp += (_, _) => PickColour(swatch, ColorOf(key), c => SetColor(key, c));
         row.Children.Add(swatch);
         var text = new StackPanel { Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = label, FontSize = 14 });
@@ -339,7 +358,7 @@ public sealed class LookEditorPanel : Border
     }
 
     /// <summary>A small picker: a grid of tones and a « #RRGGBB » field.</summary>
-    private void PickColour(FrameworkElement anchor, string key)
+    private void PickColour(FrameworkElement anchor, Color start, Action<Color> pick)
     {
         var popup = new Popup { PlacementTarget = anchor, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true };
         var grid = new WrapPanel { Width = 9 * 26 };
@@ -350,10 +369,10 @@ public sealed class LookEditorPanel : Border
                 grid.Children.Add(Tone(FromHsl(h, l is > 0.85 or < 0.2 ? 0.35 : 0.55, l)));
         foreach (var g in new[] { 0xFF, 0xF2, 0xD9, 0xA6, 0x73, 0x4D, 0x33, 0x1F, 0x0D })
             grid.Children.Add(Tone(Color.FromRgb((byte)g, (byte)g, (byte)g)));
-        var hex = new TextBox { Text = LookColors.Hex(ColorOf(key)), FontSize = 14, Margin = new Thickness(0, 8, 8, 0), Width = 110 };
+        var hex = new TextBox { Text = LookColors.Hex(start), FontSize = 14, Margin = new Thickness(0, 8, 8, 0), Width = 110 };
         var ok = PanelButton("OK", true, () =>
         {
-            if (LookColors.Parse(hex.Text.Trim()) is { } c) { popup.IsOpen = false; SetColor(key, c); }
+            if (LookColors.Parse(hex.Text.Trim()) is { } c) { popup.IsOpen = false; pick(c); }
         });
         ok.Margin = new Thickness(0, 8, 0, 0);
         ok.Width = 70;
@@ -373,7 +392,7 @@ public sealed class LookEditorPanel : Border
         Border Tone(Color c)
         {
             var b = new Border { Width = 22, Height = 22, Margin = new Thickness(2), CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(c), Cursor = Cursors.Hand, BorderBrush = new SolidColorBrush(Line), BorderThickness = new Thickness(1) };
-            b.MouseLeftButtonUp += (_, _) => { popup.IsOpen = false; SetColor(key, c); };
+            b.MouseLeftButtonUp += (_, _) => { popup.IsOpen = false; pick(c); };
             return b;
         }
     }
@@ -539,13 +558,22 @@ public sealed class LookEditorPanel : Border
 /// <summary>Edit mode: the dashed outline around what is under the mouse (what a click would set).</summary>
 public sealed class LookHoverAdorner : System.Windows.Documents.Adorner
 {
-    private static readonly Pen Dash = CreatePen();
+    private static readonly Pen Dash = CreatePen(false);
+    private static readonly Pen Solid = CreatePen(true);
+    private readonly bool _selected;
 
-    public LookHoverAdorner(UIElement target) : base(target) => IsHitTestVisible = false;
-
-    private static Pen CreatePen()
+    /// <param name="selected">The element « Cet élément » is setting: a solid outline (else the dashed hover one).</param>
+    public LookHoverAdorner(UIElement target, bool selected = false) : base(target)
     {
-        var pen = new Pen(new SolidColorBrush(Color.FromArgb(0xC0, 0x6D, 0x4A, 0xFF)), 1.5) { DashStyle = new DashStyle(new double[] { 3, 2 }, 0) };
+        IsHitTestVisible = false;
+        _selected = selected;
+    }
+
+    private static Pen CreatePen(bool solid)
+    {
+        var pen = solid
+            ? new Pen(new SolidColorBrush(Color.FromRgb(0x6D, 0x4A, 0xFF)), 2)
+            : new Pen(new SolidColorBrush(Color.FromArgb(0xC0, 0x6D, 0x4A, 0xFF)), 1.5) { DashStyle = new DashStyle(new double[] { 3, 2 }, 0) };
         pen.Freeze();
         return pen;
     }
@@ -553,7 +581,16 @@ public sealed class LookHoverAdorner : System.Windows.Documents.Adorner
     protected override void OnRender(DrawingContext dc)
     {
         var size = AdornedElement.RenderSize;
-        dc.DrawRoundedRectangle(null, Dash, new Rect(-4, -4, size.Width + 8, size.Height + 8), 6, 6);
+        var gap = _selected ? 5 : 4;
+        dc.DrawRoundedRectangle(null, _selected ? Solid : Dash, new Rect(-gap, -gap, size.Width + 2 * gap, size.Height + 2 * gap), 7, 7);
+    }
+
+    /// <summary>The button, title, tab or chip <paramref name="source"/> is in (SPEC §7.1), or null.</summary>
+    public static (FrameworkElement Element, string Kind, string Label)? FindElement(DependencyObject? source, DependencyObject stop)
+    {
+        for (var d = source; d is not null && d != stop; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is FrameworkElement fe && LookElements.Identify(fe) is { } id) return (fe, id.Kind, id.Label);
+        return null;
     }
 
     /// <summary>What a click on <paramref name="source"/> would set: the closest button (main colour), title (font) or

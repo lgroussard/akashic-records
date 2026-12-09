@@ -464,7 +464,10 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                             selected = section == item.section,
                             onClick = { go(item.section) },
                             icon = {
-                                if (item.iconRes != 0) Icon(androidx.compose.ui.res.painterResource(item.iconRes), contentDescription = item.label)
+                                // « Personnalisation »: the icon the user chose for this section (LookElements.kt, SPEC §7.2).
+                                val own = if (com.akashicrecords.style.isNewLook()) com.akashicrecords.style.LookTweaks.navIcon(item.section) else null
+                                if (own != null) com.akashicrecords.style.LookIcon(own, androidx.compose.material3.LocalContentColor.current, 24.dp)
+                                else if (item.iconRes != 0) Icon(androidx.compose.ui.res.painterResource(item.iconRes), contentDescription = item.label)
                                 else Icon(item.icon!!, contentDescription = item.label)
                             },
                             label = { NavLabel(item.label) },
