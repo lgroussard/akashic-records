@@ -59,7 +59,9 @@ import kotlinx.coroutines.withContext
 /** A tile: a stage and its picture, or locked (null). */
 private class GalleryTile(val stage: Int, val shot: LadderShot?, val name: String)
 
-private class GalleryRun(val key: String, val title: String, val tiles: List<GalleryTile>, val all: List<LadderShot>, val deletable: Boolean) {
+// keptFrom: the first floor the run under way still needs (its floor, and the floor below whose picture the boss
+// shows); a picture from there on cannot be deleted. Int.MAX_VALUE for a finished run.
+private class GalleryRun(val key: String, val title: String, val tiles: List<GalleryTile>, val all: List<LadderShot>, val deletable: Boolean, val keptFrom: Int = Int.MAX_VALUE) {
     val visible: List<GalleryTile> get() = tiles.filter { it.shot != null }
 }
 
@@ -87,7 +89,8 @@ private suspend fun loadGallery(context: android.content.Context): List<GalleryR
                 else ofRound.firstOrNull { it.Stage == k }?.let { GalleryTile(k, it, name(round, k)) }
             }
             if (ofRound.isEmpty() && !current) continue
-            out.add(GalleryRun("${game.Id}/$round", "Run ${round + 1}" + (if (current) " (en cours)" else "") + " · ${game.Subject}", tiles, ofRound, !current))
+            out.add(GalleryRun("${game.Id}/$round", "Run ${round + 1}" + (if (current) " (en cours)" else "") + " · ${game.Subject}", tiles, ofRound, !current,
+                if (current) maxOf(1, run.floor - 1) else Int.MAX_VALUE))
         }
     }
     out
@@ -169,6 +172,7 @@ private fun GalleryViewer(run: GalleryRun, start: Int, onClose: () -> Unit, onDe
     val pager = rememberPagerState(initialPage = start) { tiles.size }
     var zoomed by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<LadderShot?>(null) }
+    var blocked by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(s.deep)) {
             Row(Modifier.fillMaxWidth().background(s.bar).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -177,7 +181,10 @@ private fun GalleryViewer(run: GalleryRun, start: Int, onClose: () -> Unit, onDe
                     "${pager.currentPage + 1} / ${tiles.size}", style = small(s, s.inkMuted),
                     textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
                 )
-                TextAction("Supprimer", onClick = { confirm = tiles[pager.currentPage].shot }, color = s.inkMuted)
+                TextAction("Supprimer", onClick = {
+                    val current = tiles[pager.currentPage]
+                    if (current.stage >= run.keptFrom) blocked = true else confirm = current.shot
+                }, color = s.inkMuted)
             }
             HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f), userScrollEnabled = !zoomed) { page ->
                 val zoom = rememberPageZoomState(page == pager.currentPage) { zoomed = it }
@@ -200,5 +207,12 @@ private fun GalleryViewer(run: GalleryRun, start: Int, onClose: () -> Unit, onDe
                 dismissButton = { TextAction("Annuler", onClick = { confirm = null }, color = s.inkMuted) },
             )
         }
+        if (blocked) AlertDialog(
+            onDismissRequest = { blocked = false },
+            containerColor = s.card,
+            title = { Text("Cette image doit rester", style = s.displayText(20.sp)) },
+            text = { Text("La run en cours a encore besoin de cette image : elle pourra être supprimée quand la run sera montée plus haut ou finie.", style = s.bodyText(s.inkSoft)) },
+            confirmButton = { TextAction("OK", onClick = { blocked = false }) },
+        )
     }
 }
