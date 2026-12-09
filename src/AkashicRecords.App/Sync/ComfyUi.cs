@@ -54,6 +54,48 @@ public sealed class ComfyUi
 
     private readonly HttpClient _http = new() { BaseAddress = new Uri(Url), Timeout = TimeSpan.FromMinutes(2) };
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    // ---- turns: one piece of work at a time on the graphics card; the user's own before the game's background work
+
+    /// <summary>True in the flow of background work (the profile game preparing ahead, LadderWorker): such work steps
+    /// aside while one of the user's own waits (<see cref="UserWaiting"/>).</summary>
+    public static readonly AsyncLocal<bool> Background = new();
+
+    private int _userWaiting;
+    private volatile bool _heldByBackground;
+
+    /// <summary>Something the user asked (a picture to make, an edit…) is waiting for its turn.</summary>
+    public bool UserWaiting => Volatile.Read(ref _userWaiting) > 0;
+
+    /// <summary>Some piece of work has the card right now.</summary>
+    public bool Busy => _gate.CurrentCount == 0;
+
+    /// <summary>The card is busy with background work (the game's) right now.</summary>
+    public bool HeldByBackground => _heldByBackground && _gate.CurrentCount == 0;
+
+    /// <summary>A turn began or ended (raised on a worker thread): the game and the waiting windows update their line.</summary>
+    public event Action? TurnChanged;
+
+    private async Task EnterAsync()
+    {
+        var background = Background.Value;
+        if (!background)
+        {
+            Interlocked.Increment(ref _userWaiting);
+            TurnChanged?.Invoke();
+        }
+        try { await _gate.WaitAsync(); }
+        finally { if (!background) Interlocked.Decrement(ref _userWaiting); }
+        _heldByBackground = background;
+        TurnChanged?.Invoke();
+    }
+
+    private void Leave()
+    {
+        _heldByBackground = false;
+        _gate.Release();
+        TurnChanged?.Invoke();
+    }
     private Process? _process; // the ComfyUI this app started (one already running is used, never stopped)
     private DateTime _lastUse = DateTime.MinValue;
     private Timer? _idleTimer;
@@ -117,7 +159,7 @@ public sealed class ComfyUi
     public async Task<List<byte[]>> RunAsync(EditInput input, string? jobId)
     {
         var leaveNothing = jobId is null;
-        await _gate.WaitAsync();
+        await EnterAsync();
         var uploaded = new List<string>();
         var produced = new List<string>();
         var prompts = new List<string>();
@@ -189,7 +231,7 @@ public sealed class ComfyUi
             SweepStyleFiles();
             Cleanup(uploaded, produced);
             if (leaveNothing) await ForgetAsync(prompts);
-            _gate.Release();
+            Leave();
         }
     }
 
@@ -265,7 +307,7 @@ public sealed class ComfyUi
     /// </summary>
     public async Task<(string Answer, byte[] FaceMask)> LookAsync(byte[] png, string question)
     {
-        await _gate.WaitAsync();
+        await EnterAsync();
         var uploaded = new List<string>();
         var produced = new List<string>();
         var prompts = new List<string>();
@@ -298,7 +340,7 @@ public sealed class ComfyUi
             _lastUse = DateTime.UtcNow;
             Cleanup(uploaded, produced);
             await ForgetAsync(prompts);
-            _gate.Release();
+            Leave();
         }
     }
 
@@ -309,7 +351,7 @@ public sealed class ComfyUi
     /// </summary>
     public async Task<string> AskAsync(string prompt, int maxLength)
     {
-        await _gate.WaitAsync();
+        await EnterAsync();
         var prompts = new List<string>();
         try
         {
@@ -330,7 +372,7 @@ public sealed class ComfyUi
         {
             _lastUse = DateTime.UtcNow;
             await ForgetAsync(prompts);
-            _gate.Release();
+            Leave();
         }
     }
 
@@ -340,7 +382,7 @@ public sealed class ComfyUi
     /// </summary>
     public async Task<string> SeeAsync(byte[] png, string question, int maxLength)
     {
-        await _gate.WaitAsync();
+        await EnterAsync();
         var uploaded = new List<string>();
         var prompts = new List<string>();
         try
@@ -367,7 +409,7 @@ public sealed class ComfyUi
             _lastUse = DateTime.UtcNow;
             Cleanup(uploaded, new List<string>());
             await ForgetAsync(prompts);
-            _gate.Release();
+            Leave();
         }
     }
 
@@ -397,7 +439,7 @@ public sealed class ComfyUi
     /// </summary>
     public async Task<List<byte[]>> GenerateAsync(string prompt, int width, int height, int tries, IReadOnlyList<GivenStyle>? styles = null)
     {
-        await _gate.WaitAsync();
+        await EnterAsync();
         var produced = new List<string>();
         var prompts = new List<string>();
         try
@@ -447,7 +489,7 @@ public sealed class ComfyUi
             SweepStyleFiles();
             Cleanup(new List<string>(), produced);
             await ForgetAsync(prompts);
-            _gate.Release();
+            Leave();
         }
     }
 
@@ -464,8 +506,8 @@ public sealed class ComfyUi
     /// <summary>For a training: ComfyUI's memory back now (waits for a run in progress).</summary>
     public async Task StopForTrainingAsync()
     {
-        await _gate.WaitAsync();
-        try { Stop(); _process = null; } finally { _gate.Release(); }
+        await EnterAsync();
+        try { Stop(); _process = null; } finally { Leave(); }
     }
 
     private const string RealVisXlFile = @"ComfyUI\models\checkpoints\realvisxl_v5_fp16.safetensors";

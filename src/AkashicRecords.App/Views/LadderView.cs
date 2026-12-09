@@ -38,6 +38,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     private readonly ToggleButton _gameTab = new() { Content = "Partie" };
     private readonly ToggleButton _galleryTab = new() { Content = "Galerie" };
     private readonly StackPanel _gameActions = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _workLine = new() { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 520 };
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly LadderRepository _repo = new(new SqliteConnectionFactory());
@@ -80,6 +81,9 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         _galleryTab.Click += (_, _) => ShowTab(gallery: true);
         DockPanel.SetDock(_gameActions, Dock.Right);
         header.Children.Add(_gameActions);
+        // What the game is preparing in the background, on every screen (« Écriture des 15 étages… »), or nothing.
+        _workLine.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        header.Children.Add(_workLine);
 
         var layout = new DockPanel();
         DockPanel.SetDock(header, Dock.Top);
@@ -93,6 +97,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         {
             ApplySectionStyle();
             LadderWorker.Instance.Changed += OnWorkerChanged;
+            ShowWork();
             Load();
             ShowTab(_galleryTab.IsChecked == true);
             _lastTick = _clock.Elapsed.TotalSeconds;
@@ -372,9 +377,23 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     private string EnemyName(int floor, int e) =>
         StageRow(floor) is { } row ? LadderPrompts.Enemies(row.Enemies)[e].Name : "";
 
+    /// <summary>The header's line: what is being prepared now, why it waits, or the last failure; empty when idle.</summary>
+    private void ShowWork()
+    {
+        var worker = LadderWorker.Instance;
+        var text = worker.Error is { } error ? "⚠ " + error
+            : worker.Status.Length == 0 ? ""
+            : worker.Running && ComfyUi.Instance.Busy && !ComfyUi.Instance.HeldByBackground
+                ? "⟳ " + worker.Status + " (après une autre demande en cours)"
+                : (worker.Running ? "⟳ " : "") + worker.Status;
+        _workLine.Text = text;
+        _workLine.ToolTip = text.Length > 0 ? text : null;
+    }
+
     private void OnWorkerChanged() => Dispatcher.InvokeAsync(() =>
     {
         if (!IsLoaded) return;
+        ShowWork();
         ReloadRows();
         if (_galleryTab.IsChecked == true) { RefreshGallery(); return; }
         Sync();

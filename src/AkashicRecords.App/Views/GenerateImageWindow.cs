@@ -115,7 +115,24 @@ public sealed class GenerateImageWindow : Window
         var tries = (int)((ComboBoxItem)_tries.SelectedItem).Tag;
         _busy = true;
         _go.IsEnabled = false;
-        _status.Text = tries == 1 ? "Génération… (environ 15 s, plus au premier lancement)" : $"Génération de {tries} versions… (environ 15 s chacune, plus au premier lancement)";
+        var working = tries == 1 ? "Génération… (environ 15 s, plus au premier lancement)" : $"Génération de {tries} versions… (environ 15 s chacune, plus au premier lancement)";
+        // While the card finishes something else (the game preparing ahead, another edit), say so: this one goes next.
+        var started = false;
+        void Follow() => Dispatcher.InvokeAsync(() =>
+        {
+            if (!_busy || started) return;
+            if (ComfyUi.Instance.Busy && ComfyUi.Instance.UserWaiting)
+                _status.Text = ComfyUi.Instance.HeldByBackground
+                    ? "En attente de la carte graphique : le jeu finit une étape de préparation, ton image passe juste après."
+                    : "En attente de la carte graphique : une autre demande se termine, ton image passe juste après.";
+            else
+            {
+                started = true;
+                _status.Text = working;
+            }
+        });
+        _status.Text = working;
+        ComfyUi.Instance.TurnChanged += Follow;
         try
         {
             var versions = await Task.Run(() => ComfyUi.Instance.GenerateAsync(prompt, w, h, tries));
@@ -128,6 +145,7 @@ public sealed class GenerateImageWindow : Window
         }
         finally
         {
+            ComfyUi.Instance.TurnChanged -= Follow;
             _busy = false;
             _go.IsEnabled = true;
         }
