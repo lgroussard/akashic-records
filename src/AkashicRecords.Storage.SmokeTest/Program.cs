@@ -929,6 +929,23 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
             "apprendre : un mot supprimé va dans la corbeille (« Mot »)");
         bin.Purge("LearnWord", wordId);
         Check(learn.GetCard("mots", wordKey) is null, "apprendre : purgé, sa carte part avec lui");
+
+        // « écrit le » changed: the poem's « Vers manquant » card (keyed on its CreatedAt) follows, the same row.
+        var verse = new PoemRepository(factory);
+        var poemId = verse.Add(new Poem { Title = "Vers de test", Text = "un\ndeux\ntrois\nquatre", CreatedAt = new DateTime(2026, 3, 1, 9, 30, 0) });
+        string PoemKey() { using var c = factory.CreateOpenConnection(); return (string)Scalar(c, $"SELECT CreatedAt FROM Poem WHERE Id = {poemId}")!; }
+        var oldKey = PoemKey();
+        learn.UpsertCard(new LearnCard(0, "vers", oldKey, "2026-12-20", 3, 2.7, 2, 1, "2026-12-17", ""));
+        var cardId = learn.GetCard("vers", oldKey)!.Id;
+        verse.UpdateCreatedAt(poemId, new DateTime(2026, 2, 14, 9, 30, 0));
+        var newKey = PoemKey();
+        Check(newKey != oldKey && learn.GetCard("vers", oldKey) is null && learn.GetCard("vers", newKey) is { Reps: 2, Lapses: 1, Due: "2026-12-20" } c2 && c2.Id == cardId,
+            "apprendre : changer « écrit le » d'un poème garde sa carte « Vers manquant » (même ligne, nouvelle clé)");
+        // Another card already on the new key (two poems written at the same instant): nothing moves, nothing breaks.
+        learn.UpsertCard(new LearnCard(0, "vers", new DateTime(2026, 1, 5, 9, 30, 0).ToString("O"), null, 0, 2.5, 0, 0, null, ""));
+        verse.UpdateCreatedAt(poemId, new DateTime(2026, 1, 5, 9, 30, 0));
+        Check(PoemKey() == new DateTime(2026, 1, 5, 9, 30, 0).ToString("O") && learn.GetCard("vers", newKey)?.Id == cardId,
+            "apprendre : la clé déjà prise, la date change quand même et aucune carte n'est écrasée");
     }
 
     // Collections' « Envies » (WishItem) and Art › Inspirations (Inspiration): add, move, done, bin.
