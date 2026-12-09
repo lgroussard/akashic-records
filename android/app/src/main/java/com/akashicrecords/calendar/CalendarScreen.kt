@@ -426,7 +426,8 @@ internal fun EventEditor(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var title by rememberSaveable { mutableStateOf(existing?.Title ?: initialTitle) }
-    var kind by rememberSaveable { mutableStateOf(existing?.let { EventKind.of(it.Kind) } ?: EventKind.Sortie) }
+    // A new event from the add field: « rdv … », « dentiste … » start as a Rendez-vous.
+    var kind by rememberSaveable { mutableStateOf(existing?.let { EventKind.of(it.Kind) } ?: QuickAdd.guessKind(initialTitle) ?: EventKind.Sortie) }
     var date by rememberSaveable { mutableStateOf(existing?.let { Agenda.day(it.Date) } ?: day) }
     var endDate by rememberSaveable { mutableStateOf(existing?.let { Agenda.day(it.EndDate) }) }
     var hour by rememberSaveable { mutableStateOf(existing?.StartHour ?: initialHour) }
