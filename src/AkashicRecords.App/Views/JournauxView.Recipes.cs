@@ -26,17 +26,25 @@ public partial class JournauxView
     // A sidebar (search + category chips + title list) and a single recipe "page", like a real
     // recipe book you flip through rather than a flat card grid.
 
+    // « À tester »: only the recipes never cooked (no CookLog row), on top of the category and the search.
+    private bool _recipeUntestedOnly;
+
     private List<Recipe> GetFilteredRecipes()
     {
         var recipes = _recipeRepository.GetAll();
         var search = RecipeSearchInput.Text.Trim();
+        var cooked = _recipeUntestedOnly ? new CookLogRepository(new SqliteConnectionFactory()).ByRecipe() : null;
 
+        // The search, as the phone's: title, tags, ingredients, the steps and the personal notes.
         return recipes.Where(recipe =>
             (_selectedRecipeCategoryFilter is null || string.Equals(recipe.Category.Trim(), _selectedRecipeCategoryFilter, StringComparison.OrdinalIgnoreCase)) &&
+            (cooked is null || !cooked.ContainsKey(recipe.Id)) &&
             (search.Length == 0 ||
              TextFold.Contains(recipe.Title, search) ||
              TextFold.Contains(recipe.Tags, search) ||
-             TextFold.Contains(recipe.Ingredients, search))).ToList();
+             TextFold.Contains(recipe.Ingredients, search) ||
+             TextFold.Contains(recipe.Instructions, search) ||
+             TextFold.Contains(recipe.Notes, search))).ToList();
     }
 
     private void RefreshRecipesList()
@@ -64,6 +72,16 @@ public partial class JournauxView
             RefreshRecipesList();
         };
         RecipeCategoryFilterPanel.Children.Add(allChip);
+
+        // « À tester »: the recipes never cooked yet (a toggle, on top of the category).
+        var untestedChip = new Button { Content = "À tester", ToolTip = "Les recettes jamais cuisinées" };
+        untestedChip.SetResourceReference(StyleProperty, _recipeUntestedOnly ? "RecipeFilterChipSelectedStyle" : "RecipeFilterChipStyle");
+        untestedChip.Click += (_, _) =>
+        {
+            _recipeUntestedOnly = !_recipeUntestedOnly;
+            RefreshRecipesList();
+        };
+        RecipeCategoryFilterPanel.Children.Add(untestedChip);
 
         foreach (var category in categories)
         {
@@ -183,6 +201,7 @@ public partial class JournauxView
         }
 
         RenderRecipeReadPage(recipe);
+        UpdateRecipeCookedButtons();
         UpdateRecipeMode();
     }
 
@@ -483,5 +502,86 @@ public partial class JournauxView
 
         _selectedRecipe = null;
         RefreshRecipesList();
+    }
+
+    // « Je l'ai faite »: one time cooked, now, without the phone's cooking mode (also for a recipe with no step). Once per
+    // opening of the recipe: the button then says « Notée ✓ » until another recipe opens.
+    private int? _recipeLoggedId;
+
+    private void RecipeCookedButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedRecipe is null || _recipeLoggedId == _selectedRecipe.Id) return;
+        new CookLogRepository(new SqliteConnectionFactory()).Add(_selectedRecipe.Id, DateTime.Now);
+        _recipeLoggedId = _selectedRecipe.Id;
+        RefreshRecipesList(); // « Cuisinée N× » in the list, « À tester » follows
+        UpdateRecipeCookedButtons();
+    }
+
+    private void UpdateRecipeCookedButtons()
+    {
+        var logged = _selectedRecipe is not null && _recipeLoggedId == _selectedRecipe.Id;
+        foreach (var button in new[] { RecipeCookedButton, RecipeCookedFormButton })
+        {
+            button.Content = logged ? "Notée ✓" : "Je l'ai faite";
+            button.IsEnabled = _selectedRecipe is not null && !logged;
+        }
+    }
+
+    // « Coller une recette »: the text of a recipe (from the clipboard, editable here) becomes a new recipe, its title,
+    // ingredients, steps and notes sorted out by RecipePaste; the form then opens on it to check and complete.
+    private void PasteRecipeButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var box = new TextBox
+        {
+            Text = Clipboard.ContainsText() ? Clipboard.GetText() : string.Empty,
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalContentAlignment = VerticalAlignment.Top, Height = 320, Margin = new Thickness(0, 6, 0, 0),
+        };
+        box.SetResourceReference(StyleProperty, "DarkTextBoxStyle");
+        var dialog = new Window
+        {
+            Title = "Coller une recette", Width = 560, SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize,
+            Owner = Window.GetWindow(this),
+        };
+        dialog.SetResourceReference(BackgroundProperty, "Surface1Brush");
+        var hint = new TextBlock
+        {
+            Text = "Le texte de la recette (la première ligne devient le titre ; « Ingrédients », « Préparation », « Notes » séparent les parties).",
+            TextWrapping = TextWrapping.Wrap,
+        };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+        var create = new Button { Content = "Créer la recette", IsDefault = false, Margin = new Thickness(0, 10, 8, 0) };
+        create.SetResourceReference(StyleProperty, "PrimaryButtonStyle");
+        create.Click += (_, _) => { dialog.DialogResult = true; };
+        var cancel = new Button { Content = "Annuler", IsCancel = true, Margin = new Thickness(0, 10, 0, 0) };
+        cancel.SetResourceReference(StyleProperty, "SecondaryButtonStyle");
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        buttons.Children.Add(create);
+        buttons.Children.Add(cancel);
+        var stack = new StackPanel { Margin = new Thickness(16) };
+        stack.Children.Add(hint);
+        stack.Children.Add(box);
+        stack.Children.Add(buttons);
+        dialog.Content = stack;
+        box.Loaded += (_, _) => { box.Focus(); box.CaretIndex = box.Text.Length; };
+        if (dialog.ShowDialog() != true || box.Text.Trim().Length == 0) return;
+
+        var pasted = RecipePaste.Parse(box.Text);
+        RecipeSearchInput.Text = string.Empty;
+        _selectedRecipeCategoryFilter = null;
+        _recipeUntestedOnly = false;
+        DropFreshRecipeIfUntouched(refresh: false);
+        var recipe = new Recipe
+        {
+            Title = pasted.Title, Ingredients = pasted.Ingredients, Instructions = pasted.Instructions, Notes = pasted.Notes,
+            CreatedAt = DateTime.Now,
+        };
+        recipe.Id = _recipeRepository.Add(recipe);
+        _selectedRecipe = recipe;
+        RefreshRecipesList();
+        _recipeEditing = true; // the form, to check what was sorted out and add the category, portions, photo
+        UpdateRecipeMode();
+        RecipeTitleInput.Focus();
     }
 }

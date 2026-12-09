@@ -521,6 +521,10 @@
                                  ItemTemplate="{DynamicResource RecipeListItemTemplate}"
                                  SelectionChanged="RecipeTitleList_OnSelectionChanged"/>
 
+                        <!-- « Coller une recette »: the text of a recipe → a new recipe, its form open (PasteRecipeButton_OnClick). -->
+                        <Button DockPanel.Dock="Bottom" x:Name="PasteRecipeButton" Content="Coller une recette"
+                                Style="{DynamicResource SecondaryButtonStyle}" HorizontalAlignment="Stretch" Margin="0,8,0,0"
+                                Click="PasteRecipeButton_OnClick" ToolTip="Créer une recette à partir d'un texte copié (titre, ingrédients, étapes)"/>
                         <!-- "＋ Nouvelle recette" CTA pinned to the bottom -->
                         <Button DockPanel.Dock="Bottom" x:Name="NewRecipeButton" Content="＋ Nouvelle recette"
                                 Style="{DynamicResource NewRecipeButtonStyle}" HorizontalAlignment="Stretch"
@@ -641,6 +645,8 @@
                                 <Button x:Name="RecipeDoneButton" Content="✓ Terminé" Style="{DynamicResource PrimaryButtonStyle}"
                                         Click="RecipeDoneButton_OnClick" ToolTip="Enregistrer et revenir à la page de la recette"/>
                             </Border>
+                            <Button x:Name="RecipeCookedFormButton" Content="Je l'ai faite" Style="{DynamicResource MiniButtonStyle}"
+                                    Click="RecipeCookedButton_OnClick" Margin="0,0,8,0" ToolTip="Compter une fois cuisinée, aujourd'hui"/>
                             <Button x:Name="RecipeObservationsButton" Content="✎ Observations" Style="{DynamicResource MiniButtonStyle}"
                                     Click="RecipeObservationsButton_OnClick" Margin="0,0,8,0"/>
                             <Button x:Name="DeleteRecipeButton" Content="Supprimer la recette" Style="{DynamicResource MiniButtonStyle}" Click="DeleteRecipeButton_OnClick"/>
@@ -667,6 +673,8 @@
                                     ToolTip="Recette précédente" Margin="0,0,8,0"/>
                             <Button Content="›" Style="{DynamicResource Rd.HeroIconButton}" Click="NextRecipeButton_OnClick"
                                     ToolTip="Recette suivante" Margin="0,0,16,0"/>
+                            <Button x:Name="RecipeCookedButton" Content="Je l'ai faite" Style="{DynamicResource Rd.HeroButton}"
+                                    Click="RecipeCookedButton_OnClick" Margin="0,0,8,0" ToolTip="Compter une fois cuisinée, aujourd'hui"/>
                             <Button Content="{Binding Content, ElementName=RecipeObservationsButton}"
                                     IsEnabled="{Binding IsEnabled, ElementName=RecipeObservationsButton}"
                                     Style="{DynamicResource Rd.HeroButton}" Click="RecipeObservationsButton_OnClick"/>

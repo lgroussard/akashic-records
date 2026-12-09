@@ -206,6 +206,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
             case SearchResultKind.Recipe:
                 SwitchJournalTab(RecipesJournalTab, "Recipes");
                 _selectedRecipeCategoryFilter = null;
+                _recipeUntestedOnly = false;
                 RecipeSearchInput.Text = string.Empty;
                 _selectedRecipe = _recipeRepository.GetAll().FirstOrDefault(r => r.Id == result.PrimaryId);
                 RefreshRecipesList();

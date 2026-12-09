@@ -100,6 +100,20 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     }
 }
 
+// ---- « Coller une recette » (RecipePaste): pasted text → title, ingredients, steps, notes. ----
+{
+    var withHeaders = RecipePaste.Parse("Houmous maison\r\n\r\nIngrédients :\r\n- 250 g de pois chiches\r\n• 2 c. à soupe de tahini\r\nSel\r\n\r\nPréparation\r\n1. Mixer les pois chiches.\r\n2. Ajouter le tahini.\r\nTemps de repos : 1 h\r\nConseils :\r\nServir tiède.");
+    Check(withHeaders.Title == "Houmous maison", $"coller : titre « {withHeaders.Title} »");
+    Check(withHeaders.Ingredients == "250 g de pois chiches\n2 c. à soupe de tahini\nSel", $"coller : ingrédients « {withHeaders.Ingredients} »");
+    Check(withHeaders.Instructions == "1. Mixer les pois chiches.\n2. Ajouter le tahini.", $"coller : étapes « {withHeaders.Instructions} »");
+    Check(withHeaders.Notes == "Temps de repos : 1 h\nServir tiède.", $"coller : notes « {withHeaders.Notes} »");
+
+    var plain = RecipePaste.Parse("Taboulé\nPour 4 personnes\n200 g de boulgour\n1 botte de persil\nRincer le boulgour et le laisser gonfler.\n3 tomates en dés, à ajouter à la fin");
+    Check(plain.Ingredients == "Pour 4 personnes\n200 g de boulgour\n1 botte de persil", $"coller sans titres : ingrédients « {plain.Ingredients} »");
+    Check(plain.Instructions == "Rincer le boulgour et le laisser gonfler.\n3 tomates en dés, à ajouter à la fin", $"coller sans titres : étapes « {plain.Instructions} »");
+    Check(RecipePaste.Parse("  ").Title == "Recette collée", "coller : texte vide → « Recette collée »");
+}
+
 // ---- Photo dates from file names (PhotoNameDate): the same answers as the phone's PhotoNameDateTest, from
 // tests/photo-name-dates.tsv. ----
 {
