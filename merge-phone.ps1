@@ -85,7 +85,7 @@ foreach ($w in $PhoneWins) { $toolArgs += @('--phone-wins', $w) }
 dotnet build (Join-Path $repo 'tools\MergePhone') -c Release --nologo -v quiet | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Echec du build de tools\MergePhone." }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-dotnet (Join-Path $repo 'tools\MergePhone\bin\Release\net8.0\MergePhone.dll') @toolArgs | Tee-Object -FilePath $report
+dotnet (Join-Path $repo 'tools\MergePhone\bin\Release\net10.0\MergePhone.dll') @toolArgs | Tee-Object -FilePath $report
 $code = $LASTEXITCODE
 if ($code -eq 1) { throw "La fusion a echoue : rien n'a ete modifie sur le PC." }
 
