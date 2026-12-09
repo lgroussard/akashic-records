@@ -24,6 +24,8 @@ object WidgetCatalog {
         Entry("Archives", "Une photo souvenir du jour", PhotoWidgetReceiver::class.java, "Archives.Photos"),
         Entry("Mots croisés", "La grille en cours, à reprendre d'un geste", CrosswordWidgetReceiver::class.java, "Jeux.Crosswords"),
         Entry("Billet", "Les billets du jour, chacun à ouvrir d'un geste", TicketWidgetReceiver::class.java, "Calendrier"),
+        // Its games each follow their own switch (Jeux.Mots, .Cuisine, .Observations, .Vers): off together, the section is off.
+        Entry("Défi", "Une question de tes jeux d'apprentissage, à répondre d'un geste", DefiWidgetReceiver::class.java, "Jeux"),
     )
 
     fun isEnabled(context: Context, e: Entry): Boolean =

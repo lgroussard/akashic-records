@@ -302,6 +302,9 @@ object Widgets {
 
     suspend fun refreshMusic(context: Context) = bump(context, MusicWidget::class.java, MusicWidget())
 
+    // « Défi » (after a tap in it: a choice, Voir, Suivant).
+    suspend fun refreshDefi(context: Context) = bump(context, DefiWidget::class.java, DefiWidget())
+
     suspend fun refreshShopping(context: Context) = bump(context, ShoppingWidget::class.java, ShoppingWidget())
 
     suspend fun refreshNotes(context: Context) = bump(context, NotesWidget::class.java, NotesWidget())
@@ -328,6 +331,7 @@ object Widgets {
             NotesWidget::class.java to NotesWidget(), WatchlistWidget::class.java to WatchlistWidget(),
             OrganisationWidget::class.java to OrganisationWidget(), PhotoWidget::class.java to PhotoWidget(),
             CrosswordWidget::class.java to CrosswordWidget(), TicketWidget::class.java to TicketWidget(),
+            DefiWidget::class.java to DefiWidget(),
         )
         all.forEach { (cls, widget) ->
             runCatching {
@@ -351,6 +355,7 @@ object Widgets {
         bump(context, OrganisationWidget::class.java, OrganisationWidget())
         bump(context, PhotoWidget::class.java, PhotoWidget())
         bump(context, CrosswordWidget::class.java, CrosswordWidget())
+        refreshDefi(context)
         refreshTicket(context)
     }
 }

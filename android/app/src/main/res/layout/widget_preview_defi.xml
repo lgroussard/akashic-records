@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher preview of the « Défi » widget (android:previewLayout in xml/widget_defi.xml): its name and what it shows. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_preview_bg"
+    android:orientation="vertical"
+    android:padding="14dp">
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Défi · Mots"
+        android:textColor="#FF5B8CFF"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:maxLines="2"
+        android:text="Que veut dire « éphémère » ?"
+        android:textColor="#FFECECF4"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:background="#FF23233D"
+        android:minHeight="48dp"
+        android:gravity="center_vertical"
+        android:paddingStart="10dp"
+        android:text="Qui dure peu de temps"
+        android:textColor="#FFECECF4"
+        android:textSize="13sp" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="#FF23233D"
+        android:minHeight="48dp"
+        android:gravity="center_vertical"
+        android:paddingStart="10dp"
+        android:text="Qui brille dans la nuit"
+        android:textColor="#FFECECF4"
+        android:textSize="13sp" />
+</LinearLayout>

@@ -295,6 +295,10 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
     var bookmarks by remember { mutableStateOf(ReaderPrefs.bookmarks(context, bookId)) }
     var volumeOn by remember { mutableStateOf(ReaderPrefs.volumeKeys(context)) }
     var zoomed by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) } // a picture shown alone
+    // A word long-pressed in the text (« Ajouter à mes mots », Jeux → Mots), and the word being added.
+    var selectedWord by remember { mutableStateOf("") }
+    var addWord by remember { mutableStateOf<com.akashicrecords.games.learn.WordDraft?>(null) }
+    val wordsOn = remember { com.akashicrecords.games.learn.LearnData.enabledGames(context).any { it.moduleKey == "Mots" } }
 
     LaunchedEffect(bookId) {
         val b = withContext(Dispatchers.IO) { db.bookDao().getById(bookId) }
@@ -392,6 +396,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                 override fun onToggleChrome() {} // taps turn pages: the bars stay where they are
                 override fun onSelection(start: Int, end: Int, text: String) { edit = HighlightEdit.New(chapter, start, end, text) }
                 override fun onHighlightTapped(id: Int) { highlights.firstOrNull { it.Id == id }?.let { edit = HighlightEdit.Existing(it) } }
+                override fun onWordSelected(word: String) { selectedWord = word }
                 override fun onImageTapped(url: String) {
                     val w = web ?: return
                     scope.launch { withContext(Dispatchers.IO) { w.imageBytes(url)?.let { decodeBookImage(it) } }?.let { zoomed = it } }
@@ -420,6 +425,17 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
         // ☆ marks the page shown (★ once marked: a tap takes the bookmark away). The list is with the passages.
         val marked = bookmarks.any { it.isAt(chapter, page, pages) }
         val bookmarkGlyph = if (marked) "★" else "☆"
+        // « Ajouter à mes mots »: the dictionary's definition prefilled (editable), the book as its source.
+        fun addSelectedWord() {
+            val w = wordToKeep(selectedWord)
+            if (w.isBlank()) return
+            web?.evaluateJavascript("window.getSelection().removeAllRanges()", null)
+            selectedWord = ""
+            scope.launch {
+                val definition = withContext(Dispatchers.IO) { com.akashicrecords.games.learn.LearnData.define(context, w) }
+                addWord = com.akashicrecords.games.learn.WordDraft(null, w, definition.orEmpty(), "", "Lecture : ${b.Title}")
+            }
+        }
         fun toggleBookmark() {
             val progression = if (pages > 1) page.toDouble() / (pages - 1) else 0.0
             val mark = Bookmark(chapter, progression, e.overall(chapter, progression), chapterTitle, nowIso())
@@ -445,6 +461,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                 },
                 bottomStart = {
                     ReaderPassagesChip(highlights.size) { sheet = "marks" }
+                    if (wordsOn && selectedWord.isNotEmpty()) ReaderAddWordChip(wordToKeep(selectedWord)) { addSelectedWord() }
                 },
             ) {
                 Column(Modifier.fillMaxSize()) {
@@ -462,6 +479,7 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
                     Text(b.Title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(chapterTitle, fontSize = 12.sp, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (wordsOn && selectedWord.isNotEmpty()) TextButton(onClick = { addSelectedWord() }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) { Text("+ Mot") }
                 TextButton(onClick = { toggleBookmark() }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) { Text(bookmarkGlyph) }
                 TextButton(onClick = { sheet = "toc" }) { Text("☰") }
                 TextButton(onClick = { sheet = "marks" }) { Text("✎") }
@@ -551,6 +569,8 @@ internal fun ReaderScreen(db: AkashicDatabase, config: ConfigStore, bookId: Int,
             }
         }
     }
+
+    addWord?.let { d -> com.akashicrecords.games.learn.WordDialog(db, d, onDone = { addWord = null }) }
 
     edit?.let { current ->
         HighlightDialog(
