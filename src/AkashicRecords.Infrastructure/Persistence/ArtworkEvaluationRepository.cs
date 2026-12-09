@@ -12,44 +12,21 @@ public sealed class ArtworkEvaluationRepository
         _connectionFactory = connectionFactory;
     }
 
-    // Overwrites any existing score for this artwork/axis pair rather than accumulating duplicates.
+    // One score per artwork and axis: changes the existing one in place (an edit for the sync, not a delete + a new row).
     public void Set(int artworkId, int axisId, int score)
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText =
             """
-            DELETE FROM ArtworkEvaluation WHERE ArtworkId = $artworkId AND AxisId = $axisId;
-            INSERT INTO ArtworkEvaluation (ArtworkId, AxisId, Score) VALUES ($artworkId, $axisId, $score);
+            UPDATE ArtworkEvaluation SET Score = $score WHERE ArtworkId = $artworkId AND AxisId = $axisId;
+            INSERT INTO ArtworkEvaluation (ArtworkId, AxisId, Score) SELECT $artworkId, $axisId, $score
+                WHERE NOT EXISTS (SELECT 1 FROM ArtworkEvaluation WHERE ArtworkId = $artworkId AND AxisId = $axisId);
             """;
         command.Parameters.AddWithValue("$artworkId", artworkId);
         command.Parameters.AddWithValue("$axisId", axisId);
         command.Parameters.AddWithValue("$score", score);
         command.ExecuteNonQuery();
-    }
-
-    // Average score per artwork for a whole category, used for the tier list card badges (avoids one query per artwork).
-    public IReadOnlyDictionary<int, double> GetAverageScoresByCategory(ArtworkCategory category)
-    {
-        using var connection = _connectionFactory.CreateOpenConnection();
-        using var command = connection.CreateCommand();
-        command.CommandText =
-            """
-            SELECT e.ArtworkId, AVG(e.Score)
-            FROM ArtworkEvaluation e
-            JOIN Artwork a ON a.Id = e.ArtworkId
-            WHERE a.Category = $category
-            GROUP BY e.ArtworkId;
-            """;
-        command.Parameters.AddWithValue("$category", (int)category);
-
-        var results = new Dictionary<int, double>();
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
-        {
-            results[reader.GetInt32(0)] = reader.GetDouble(1);
-        }
-        return results;
     }
 
     public IReadOnlyList<ArtworkEvaluation> GetByArtwork(int artworkId)

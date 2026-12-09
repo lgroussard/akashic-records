@@ -42,7 +42,7 @@ public partial class CollectionsView
 
     // ------------------------------------------------------------------ shelves
 
-    private void RenderShelves(IReadOnlyList<Artwork> films, IReadOnlyDictionary<int, double> ratings, IReadOnlyDictionary<int, int> observationCounts)
+    private void RenderShelves(IReadOnlyList<Artwork> films, IReadOnlyDictionary<int, int> observationCounts)
     {
         ShelvesPanel.Children.Clear();
         foreach (var tier in TierOrder)
@@ -87,7 +87,7 @@ public partial class CollectionsView
             shelf.Children.Add(header);
 
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            foreach (var film in works) row.Children.Add(BuildPoster(film, ratings, observationCounts));
+            foreach (var film in works) row.Children.Add(BuildPoster(film, observationCounts));
             row.Children.Add(BuildAddPoster(tier));
             var scroll = new ScrollViewer
             {
@@ -123,8 +123,8 @@ public partial class CollectionsView
         return widest <= width ? max : Math.Max(min, Math.Floor(max * width / widest));
     }
 
-    // A poster: the cover large, the title under it, its rating and observation count when it has some.
-    private Button BuildPoster(Artwork film, IReadOnlyDictionary<int, double> ratings, IReadOnlyDictionary<int, int> observationCounts)
+    // A poster: the cover large, the title under it, its observation count when it has some (no overall score).
+    private Button BuildPoster(Artwork film, IReadOnlyDictionary<int, int> observationCounts)
     {
         var cover = new Border
         {
@@ -179,7 +179,6 @@ public partial class CollectionsView
         stack.Children.Add(title);
 
         var badges = new List<string>();
-        if (ratings.TryGetValue(film.Id, out var avg)) badges.Add($"★ {avg:0.0}");
         if (observationCounts.TryGetValue(film.Id, out var obsCount) && obsCount > 0) badges.Add($"{obsCount} obs.");
         if (badges.Count > 0)
         {

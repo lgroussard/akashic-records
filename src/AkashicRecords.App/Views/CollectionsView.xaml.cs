@@ -24,7 +24,6 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     private const double ChipWidth = 118, CoverHeight = 96;
 
     // Display-only wrappers so list items can carry their db Id for the delete buttons.
-    private sealed record EvaluationItem(int Id, string Text);
 
     private readonly ArtworkRepository _artworkRepository = new(new SqliteConnectionFactory());
     private readonly EvaluationAxisRepository _axisRepository = new(new SqliteConnectionFactory());
@@ -352,7 +351,6 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
     private void RefreshArtworks()
     {
         var films = _artworkRepository.GetByCategory(_selectedCategory);
-        var ratings = _evaluationRepository.GetAverageScoresByCategory(_selectedCategory);
         var observationCounts = _observationRepository.GetCountsByCategory(_selectedCategory);
 
         var tierItems = new Dictionary<Tier, StackPanel>
@@ -371,15 +369,15 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
             foreach (var film in films.Where(f => f.Tier == tier))
             {
-                panel.Children.Add(CreateChip(film, ratings, observationCounts));
+                panel.Children.Add(CreateChip(film, observationCounts));
             }
         }
-        if (_styler.IsNew) RenderShelves(films, ratings, observationCounts);
+        if (_styler.IsNew) RenderShelves(films, observationCounts);
         RenderHero();
     }
 
-    // A work card: cover on top (or a placeholder), title, then a star rating and observation-count row.
-    private Button CreateChip(Artwork film, IReadOnlyDictionary<int, double> ratings, IReadOnlyDictionary<int, int> observationCounts)
+    // A work card: cover on top (or a placeholder), title, then its observation count (no overall score: each axis keeps its own).
+    private Button CreateChip(Artwork film, IReadOnlyDictionary<int, int> observationCounts)
     {
         var chip = new Button
         {
@@ -409,13 +407,12 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             HorizontalAlignment = HorizontalAlignment.Center
         };
 
-        // Cover + title + a star rating / observation-count row, as the mockup shows. The count uses
+        // Cover + title + an observation-count row. The count uses
         // plain text ("N obs.") not an emoji, which renders as tofu in this app's font.
         var meta = new StackPanel { Margin = new Thickness(8, 7, 8, 9), HorizontalAlignment = HorizontalAlignment.Stretch };
         meta.Children.Add(title);
 
         var badges = new List<string>();
-        if (ratings.TryGetValue(film.Id, out var avg)) badges.Add($"\u2605 {avg:0.0}");
         if (observationCounts.TryGetValue(film.Id, out var obsCount) && obsCount > 0) badges.Add($"{obsCount} obs.");
 
         if (badges.Count > 0)
@@ -756,52 +753,6 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
 
         RefreshCoverImage();
         RefreshArtworks();
-    }
-
-    private void RefreshEvaluations()
-    {
-        if (_selectedFilm is null) return;
-
-        var axesById = _axisRepository.GetAll().ToDictionary(a => a.Id);
-        var evaluations = _evaluationRepository.GetByArtwork(_selectedFilm.Id);
-        EvaluationsList.ItemsSource = evaluations
-            .Where(ev => axesById.ContainsKey(ev.AxisId))
-            .Select(ev => new EvaluationItem(ev.Id, $"{axesById[ev.AxisId].Name}: {ev.Score}/5"))
-            .ToList();
-    }
-
-    private void AddEvaluationButton_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (_selectedFilm is null) return;
-
-        var newAxisName = NewAxisNameInput.Text.Trim();
-        int axisId;
-        if (newAxisName.Length > 0)
-        {
-            axisId = _axisRepository.Add(new EvaluationAxis { Name = newAxisName });
-        }
-        else if (AxisPicker.SelectedItem is EvaluationAxis selectedAxis)
-        {
-            axisId = selectedAxis.Id;
-        }
-        else
-        {
-            return;
-        }
-
-        var score = int.Parse(((ComboBoxItem)ScoreInput.SelectedItem).Content.ToString()!);
-        _evaluationRepository.Set(_selectedFilm.Id, axisId, score);
-
-        NewAxisNameInput.Clear();
-        AxisPicker.ItemsSource = _axisRepository.GetAll();
-        RefreshEvaluations();
-    }
-
-    private void DeleteEvaluationButton_OnClick(object sender, RoutedEventArgs e)
-    {
-        var id = (int)((Button)sender).Tag;
-        _evaluationRepository.Delete(id);
-        RefreshEvaluations();
     }
 
     private void RefreshObservations()

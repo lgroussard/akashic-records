@@ -50,6 +50,9 @@ interface ArtworkEvaluationDao {
     @Query("DELETE FROM ArtworkEvaluation WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
+    @Query("UPDATE ArtworkEvaluation SET Score = :score WHERE Id = :id")
+    suspend fun setScore(id: Int, score: Int)
+
     @Query("SELECT * FROM ArtworkEvaluation WHERE ArtworkId = :artworkId")
     suspend fun forArtwork(artworkId: Int): List<ArtworkEvaluation>
 }
