@@ -152,14 +152,16 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
     {
         var outcomes = new List<string>();
         var pending = pdfs.ToList(); // the PDFs not placed yet
-        async Task<List<(string Name, string Hash, long Size)>> TakeTickets()
+        async Task<List<(string Name, string Hash, long Size)>> TakeTickets(string? eventId = null)
         {
             var list = new List<(string Name, string Hash, long Size)>();
+            // The files of the event's tickets: a booking added before Pdfs was kept has its tickets there only.
+            var onEvent = eventId is null ? new HashSet<string>() : TicketHashes(store, eventId);
             foreach (var (name, bytes) in pending)
             {
                 using var s = new MemoryStream(bytes);
                 var saved = await blobs.SaveAsync(s, null, long.MaxValue, ct);
-                if (state.Pdfs.Contains(saved.Hash)) continue; // the same ticket came before (a reminder)
+                if (state.Pdfs.Contains(saved.Hash) || onEvent.Contains(saved.Hash)) continue; // the same ticket came before (a reminder)
                 list.Add((name, saved.Hash, saved.Size));
             }
             pending.Clear();
@@ -173,8 +175,13 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
             if (b.Cancelled)
             {
                 if (eventId is null || store.Current("CalendarEvent", eventId) is not { } row) { outcomes.Add(Seen); continue; }
-                var bin = Set(row, new() { ["DeletedAt"] = DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) });
-                if (!Ok(store.Push(HubStore.HubDevice, [Change("CalendarEvent", eventId, store.Rev("CalendarEvent", eventId), bin)]))) continue;
+                // Its tickets go to the bin with it, under the same stamp (as an album takes its photos along).
+                var stamp = new Dictionary<string, object?> { ["DeletedAt"] = DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture) };
+                var bin = new List<Mutation> { Change("CalendarEvent", eventId, store.Rev("CalendarEvent", eventId), Set(row, stamp)) };
+                foreach (var t in store.LiveIdsWhere("Ticket", ("EventId", eventId)))
+                    if (store.Current("Ticket", t) is { } ticket && !Binned(ticket))
+                        bin.Add(Change("Ticket", t, store.Rev("Ticket", t), Set(ticket, stamp)));
+                if (!Ok(store.Push(HubStore.HubDevice, bin))) continue;
                 state.Events.Remove(b.Key);
                 outcomes.Add(Cancelled);
                 continue;
@@ -214,7 +221,7 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
             // Tickets sent later for a booking already in (the e-tickets after the confirmation).
             if (pending.Count > 0)
             {
-                var tickets = await TakeTickets();
+                var tickets = await TakeTickets(eventId);
                 if (tickets.Count > 0 && Ok(store.Push(HubStore.HubDevice, TicketRows(b, eventId, Text(store.Current("CalendarEvent", eventId)!.Value, "Title"), tickets))))
                 {
                     state.Pdfs.AddRange(tickets.Select(t => t.Hash));
@@ -301,6 +308,16 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
     }
 
     private static bool Binned(JsonElement row) => Text(row, "DeletedAt").Length > 0;
+
+    /// <summary>The content hashes of the files of an event's tickets (those not in the bin).</summary>
+    private static HashSet<string> TicketHashes(HubStore store, string eventId)
+    {
+        var hashes = new HashSet<string>();
+        foreach (var id in store.LiveIdsWhere("Ticket", ("EventId", eventId)))
+            if (store.Current("Ticket", id) is { } t && !Binned(t) && Text(t, "FilePath") is { Length: > 0 } path && store.FileHash(path) is { } hash)
+                hashes.Add(hash);
+        return hashes;
+    }
 
     /// <summary>A row with some fields changed, every other field kept as it is.</summary>
     private static JsonElement Set(JsonElement row, Dictionary<string, object?> change)

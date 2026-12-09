@@ -1992,6 +1992,7 @@ await Scenario("27. Reservations par mail : rappel, nouvel horaire, annulation, 
         "annulation : l'evenement est annule");
     Check(Field("CalendarEvent", id, "DeletedAt").Length > 0 && Field("CalendarEvent", id, "Title").StartsWith("Train Nantes"),
         "il va a la corbeille Akashic (recuperable), le reste de la ligne garde");
+    Check(Field("Ticket", ticket, "DeletedAt") == Field("CalendarEvent", id, "DeletedAt"), "son billet va a la corbeille avec lui, meme horodatage");
     Check((await Apply(Train("2026-12-24T07:00:00+01:00", "2026-12-24T08:00:00+01:00", status: "Cancelled"))).SequenceEqual([MailWorker.Seen]),
         "la meme annulation une deuxieme fois : rien");
 
@@ -2059,6 +2060,20 @@ await Scenario("28. Reservations par mail ajoutees avant le 9 decembre : pas de 
     store.Push("pc", [new Mutation(Guid.NewGuid().ToString(), "CalendarEvent", concertId, store.Rev("CalendarEvent", concertId), null, true)]);
     Check((await Apply(Read(concert))).SequenceEqual([MailWorker.Seen]) && !Events().Any(e => Field("CalendarEvent", e, "Title") == "Concert"),
         "un evenement d'avant supprime par l'utilisateur ne revient pas");
+
+    // A booking added before with its ticket (Pdfs empty): its reminder, same PDF, adds no second ticket; a new PDF is added.
+    string Train(string number) => $$$"""
+        <script type="application/ld+json">{"@type":"TrainReservation","reservationNumber":"{{{number}}}",
+         "reservationFor":{"@type":"TrainTrip","trainNumber":"8823","departureStation":{"name":"Nantes"},"departureTime":"2026-12-22T07:00:00+01:00",
+                           "arrivalStation":{"name":"Rennes"},"arrivalTime":"2026-12-22T08:15:00+01:00"}}</script>
+        """;
+    var ticketPdf = ("e-billet", Encoding.UTF8.GetBytes("%PDF-1.4 billet d'avant"));
+    var trainId = await AddedBefore(Bookings.Read(Train("OLD-1"), [], "", received).Single(), [ticketPdf]);
+    List<string> TicketsOf(string ev) => Live("Ticket").Where(t => Field("Ticket", t, "EventId") == ev).ToList();
+    Check((await Apply(Bookings.Read(Train("OLD-1"), [], "", received), [ticketPdf])).SequenceEqual([MailWorker.Seen]) && TicketsOf(trainId).Count == 1,
+        "rappel d'une reservation d'avant avec le meme billet : pas de billet en double");
+    Check((await Apply(Bookings.Read(Train("OLD-1"), [], "", received), [("retour", Encoding.UTF8.GetBytes("%PDF-1.4 autre"))])).SequenceEqual([MailWorker.Added])
+          && TicketsOf(trainId).Count == 2, "un autre PDF pour elle : ajoute");
 
     // #23: several events of one invitation under one UID stay several events.
     var series = Ics("REQUEST",
