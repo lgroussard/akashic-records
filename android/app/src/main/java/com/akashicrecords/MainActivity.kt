@@ -143,9 +143,9 @@ class MainActivity : ComponentActivity() {
             ProfileSlotSession.restart(this, null, intent)
             return
         }
-        launch = Launch.from(intent)
+        launch = Launch.from(intent) ?: wordsShare(intent)
         ticketShare = sharedTickets(intent)
-        share = if (!isTicketShare(intent)) SharedRef.from(intent) else null
+        share = if (!isTicketShare(intent) && !isWordsShare(intent)) SharedRef.from(intent) else null
         openedForShare = (share != null || ticketShare != null) && savedInstanceState == null
         setContent {
             MaterialTheme(colorScheme = AkashicColorScheme, typography = AkashicTypography) {
@@ -219,12 +219,31 @@ class MainActivity : ComponentActivity() {
             ProfileSlotSession.restart(this, null, intent)
             return
         }
-        launch = Launch.from(intent)
+        launch = Launch.from(intent) ?: wordsShare(intent)
         if (isTicketShare(intent)) sharedTickets(intent)?.let { ticketShare = it }
-        else SharedRef.from(intent)?.let { share = it }
+        else if (!isWordsShare(intent)) SharedRef.from(intent)?.let { share = it }
     }
 
     private fun isTicketShare(intent: Intent?) = intent?.component?.className?.endsWith(".ShareTicket") == true
+
+    private fun isWordsShare(intent: Intent?) = intent?.component?.className?.endsWith(".ShareWords") == true
+
+    // A text or a .txt shared to « Ajouter à mes mots » (the .ShareWords alias): handed to Jeux → Mots → Importer, which
+    // shows its preview before anything is saved.
+    private fun wordsShare(intent: Intent?): Launch? {
+        if (intent == null || !isWordsShare(intent) || intent.action != Intent.ACTION_SEND) return null
+        @Suppress("DEPRECATION")
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
+            ?: intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { uri ->
+                runCatching { contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
+            }
+        if (text.isNullOrBlank()) {
+            android.widget.Toast.makeText(this, "Ce partage ne contient pas de texte.", android.widget.Toast.LENGTH_LONG).show()
+            return null
+        }
+        com.akashicrecords.games.learn.LearnShare.offer(text)
+        return Launch("Jeux", "Mots", null)
+    }
 
     // Files shared to « Billet Akashic » (the .ShareTicket alias): one or several PDFs / pictures. Nothing usable: says
     // so (never falls back to the Références sheet).
@@ -289,7 +308,7 @@ val SECTION_LABELS = mapOf("Journaux" to "Quotidien", "Musique" to "Musique", "C
 private val MORE_SUBTITLES = mapOf(
     "Journaux" to "Journal intime et recettes", "Musique" to "Bibliothèque, recherche, hors ligne", "Calendrier" to "Agenda et billets",
     "Lecture" to "Livres", "Art" to "Poésie, archive artistique, références", "Organisation" to "Projets et transitions",
-    "Collections" to "Films, séries, livres, jeux — par tier", "Archives" to "Photos et documents", "Jeux" to "Mots croisés",
+    "Collections" to "Films, séries, livres, jeux — par tier", "Archives" to "Photos et documents", "Jeux" to "Mots croisés, mots, cuisine, observations",
 )
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

@@ -92,6 +92,21 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity-alias>
+        <!-- Share → « Ajouter à mes mots »: a text (a Samsung Notes note, a list) or a .txt file goes to Jeux → Mots →
+             Importer, with its preview. Same activity; MainActivity tells it apart by this alias's name. -->
+        <activity-alias
+            android:name=".ShareWords"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher"
+            android:label="Ajouter à mes mots"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/tab-separated-values" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Restart of the app on another data root (slot.ProfileSlotSession): a short-lived second process. -->
         <activity
@@ -280,6 +295,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_crossword" />
+        </receiver>
+        <receiver
+            android:name=".widgets.DefiWidgetReceiver"
+            android:exported="true"
+            android:label="Akashic · Défi">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_defi" />
         </receiver>
         <!-- Documents « Photographier »: lends the camera app one file in the cache (res/xml/vault_camera_paths.xml). -->
         <provider
