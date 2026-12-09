@@ -18,7 +18,7 @@ public sealed class StepDateLabelConverter : IValueConverter
         if (parameter as string == "tip")
         {
             var added = step.CreatedAt is { } c ? $"Ajoutée le {Day(c)}" : "Date d'ajout inconnue";
-            return step.IsDone ? $"{added}\nCliquer pour changer la date" : added;
+            return (step.IsDone ? $"{added}\nCliquer pour changer la date" : added) + "\nAlt+↑ / Alt+↓ : déplacer l'étape";
         }
         return step.IsDone && step.DoneAt is { } d ? $"fait le {Day(d)}" : "";
     }

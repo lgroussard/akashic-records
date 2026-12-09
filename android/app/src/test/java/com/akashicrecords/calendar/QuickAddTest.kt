@@ -108,8 +108,9 @@ class QuickAddTest {
             val got = listOf(
                 parsed.title, parsed.date?.toString() ?: "",
                 parsed.hour?.let { "%02d:%02d".format(it, parsed.minute ?: 0) } ?: "", QuickAdd.describe(parsed),
+                QuickAdd.guessKind(p[1])?.label ?: "",
             ).joinToString(" | ")
-            val expected = (2..5).joinToString(" | ") { p.getOrElse(it) { "" } }
+            val expected = (2..6).joinToString(" | ") { p.getOrElse(it) { "" } }
             assertEquals("« ${p[1]} »", expected, got)
         }
     }

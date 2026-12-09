@@ -22,6 +22,9 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
     private readonly CalendarEventRepository _eventRepo = new(new SqliteConnectionFactory());
     private readonly CalendarService _calendarService = new(new SqliteConnectionFactory());
     private readonly CalendarEventLinkRepository _linkRepo = new(new SqliteConnectionFactory());
+    // Billets (made on the phone or from a booking mail): a chip on their event opens them. Read again on every refresh.
+    private readonly TicketRepository _ticketRepo = new(new SqliteConnectionFactory());
+    private Dictionary<int, List<TicketInfo>> _ticketsByEvent = new();
     private readonly GlobalSearchService _searchService = new(new SqliteConnectionFactory());
 
     // Working copy of the links for the calendar entry currently open in the form (saved on
@@ -298,6 +301,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
     private void RefreshAll()
     {
         UpdateMonthHeader();
+        _ticketsByEvent = _ticketRepo.ByEvent();
         var timeGrid = _styler.IsNew && _viewMode != CalViewMode.Month;
         MonthHost.Visibility = timeGrid ? Visibility.Collapsed : Visibility.Visible;
         TimeGridHost.Visibility = timeGrid ? Visibility.Visible : Visibility.Collapsed;
@@ -395,6 +399,52 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
             Foreground = (Brush)StyleRoot.FindResource(_styler.IsNew ? "Rd.AccentText" : "AccentBrush"),
             Margin = new Thickness(2, 10, 0, 4),
         };
+    }
+
+    // A project deadline leads to its project (Organisation › Projets), as a search result would.
+    private static void OpenDeadlineProject(int projectId) =>
+        (Application.Current.MainWindow as MainWindow)?.NavigateToSearchResult(
+            new SearchResult(SearchResultKind.PersonalProject, "Organisation", string.Empty, string.Empty, projectId, null, null));
+
+    // « 🎫 Billet » / « 🎫 2 billets » under an event that has tickets: one opens in the PDF/image viewer of Windows,
+    // several give a menu, one line per ticket.
+    private FrameworkElement? BuildTicketChip(AgendaItem item)
+    {
+        if (item.Source != AgendaSource.Event || !_ticketsByEvent.TryGetValue(item.RefId, out var tickets) || tickets.Count == 0) return null;
+        var chip = new Button
+        {
+            Content = new Emoji.Wpf.TextBlock { Text = tickets.Count == 1 ? "🎫 Billet" : $"🎫 {tickets.Count} billets" },
+            Style = (Style)StyleRoot.FindResource("MiniButtonStyle"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 5, 0, 0),
+            ToolTip = string.Join("\n", tickets.Select(t => t.Title.Length > 0 ? t.Title : "Billet")),
+        };
+        chip.Click += (_, _) =>
+        {
+            if (tickets.Count == 1) { OpenTicket(tickets[0]); return; }
+            var menu = new ContextMenu { PlacementTarget = chip };
+            foreach (var t in tickets)
+            {
+                var entry = new MenuItem { Header = (t.Title.Length > 0 ? t.Title : "Billet") + " · " + t.Date };
+                entry.Click += (_, _) => OpenTicket(t);
+                menu.Items.Add(entry);
+            }
+            menu.IsOpen = true;
+        };
+        return chip;
+    }
+
+    private static void OpenTicket(TicketInfo ticket)
+    {
+        var path = MediaStorage.ResolveFullPath(ticket.FilePath);
+        if (!System.IO.File.Exists(path))
+        {
+            MessageBox.Show("Le fichier de ce billet n'est pas encore arrivé sur ce PC (il viendra avec la prochaine synchronisation).",
+                "Billet", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) { MessageBox.Show("Impossible d'ouvrir le billet : " + ex.Message, "Billet", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     // Compact link chips for an agenda row: thumbnail + section badge + title, clickable straight
@@ -551,21 +601,24 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         // Linked items show right on the agenda line — no detour through the edit form to see
         // (or open) what an event or birthday points at.
         if (BuildLinksStrip(item) is { } linksStrip) titleStack.Children.Add(linksStrip);
+        if (BuildTicketChip(item) is { } ticketChip) titleStack.Children.Add(ticketChip);
 
-        if (item.Source != AgendaSource.Deadline)
+        // An event or a birthday is edited here; a deadline opens its project in Organisation.
+        var action = new Button
         {
-            var edit = new Button
-            {
-                Content = "Modifier",
-                Style = (Style)StyleRoot.FindResource("MiniButtonStyle"),
-                Margin = new Thickness(8, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            var captured = item;
-            edit.Click += (_, _) => OpenEditForm(captured);
-            Grid.SetColumn(edit, 3);
-            grid.Children.Add(edit);
-        }
+            Content = item.Source == AgendaSource.Deadline ? "Ouvrir le projet" : "Modifier",
+            Style = (Style)StyleRoot.FindResource("MiniButtonStyle"),
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var captured = item;
+        action.Click += (_, _) =>
+        {
+            if (captured.Source == AgendaSource.Deadline) OpenDeadlineProject(captured.RefId);
+            else OpenEditForm(captured);
+        };
+        Grid.SetColumn(action, 3);
+        grid.Children.Add(action);
 
         return new Border
         {
@@ -772,13 +825,36 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         }
         QuickAddPreview.Text = text ?? string.Empty;
         QuickAddPreview.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+        QuickAddUndoButton.Visibility = _quickAddUndoId is not null && QuickAddInput.Text.Trim().Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    // The event the last Entrée added, while « Ajouté : … » shows (« Annuler » removes it).
+    private int? _quickAddUndoId;
 
     private void QuickAddInput_OnTextChanged(object sender, TextChangedEventArgs e)
     {
-        if (QuickAddInput.Text.Length > 0) _quickAddDone = null;
+        if (QuickAddInput.Text.Length > 0) { _quickAddDone = null; _quickAddUndoId = null; }
         UpdateQuickAddPreview();
     }
+
+    // Takes the event just added away (an add undone, not a deletion: no trip through the bin) and gives the line back.
+    private void QuickAddUndoButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_quickAddUndoId is not { } id) return;
+        var added = _eventRepo.GetById(id);
+        _eventRepo.Delete(id);
+        _quickAddUndoId = null;
+        _quickAddDone = null;
+        _notifySettingsChanged?.Invoke();
+        if (_quickAddLine is { } line) QuickAddInput.Text = line;
+        QuickAddInput.Focus();
+        QuickAddInput.CaretIndex = QuickAddInput.Text.Length;
+        if (added is not null) NavigateToDay(added.Date);
+        else UpdateQuickAddPreview();
+    }
+
+    // The line as typed before the last Entrée, given back by « Annuler ».
+    private string? _quickAddLine;
 
     private void QuickAddInput_OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
@@ -794,10 +870,12 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         var p = ReadQuickAdd();
         if (p.Title.Length == 0) return; // the preview already says the title is missing
         var date = p.Date!.Value.ToDateTime(TimeOnly.MinValue);
-        _eventRepo.Add(new CalendarEvent
+        var line = QuickAddInput.Text;
+        var id = _eventRepo.Add(new CalendarEvent
         {
             Title = p.Title,
-            Kind = CalendarEventKind.Sortie, // the full form's (and the phone's) first choice
+            // « rdv … », « dentiste … »: a Rendez-vous; otherwise the full form's (and the phone's) first choice.
+            Kind = QuickAdd.GuessKind(line) ?? CalendarEventKind.Sortie,
             Date = date,
             StartHour = p.Hour,
             StartMinute = p.Hour is null ? null : p.Minute ?? 0,
@@ -806,6 +884,8 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         _notifySettingsChanged?.Invoke();
         _quickAddDone = $"Ajouté : {QuickAddSummary(p)}.";
         QuickAddInput.Clear();
+        _quickAddUndoId = id;
+        _quickAddLine = line;
         NavigateToDay(date); // shows the day it went to (and refreshes the preview line)
     }
 
@@ -817,6 +897,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         if (typed is null) return;
         EventTitleInput.Text = typed.Title;
         EventDateInput.SelectedDate = typed.Date!.Value.ToDateTime(TimeOnly.MinValue);
+        if (QuickAdd.GuessKind(QuickAddInput.Text) is { } kind) SelectKind(kind);
         if (typed.Hour is int h)
         {
             EventAllDayToggle.IsChecked = false;

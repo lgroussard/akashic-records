@@ -298,8 +298,14 @@
                                      views:TextHint.Text="Écrire un événement… (ven 19h30 dîner)"
                                      TextChanged="QuickAddInput_OnTextChanged" PreviewKeyDown="QuickAddInput_OnPreviewKeyDown"/>
                         </DockPanel>
-                        <TextBlock x:Name="QuickAddPreview" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
-                                   Margin="2,5,0,0" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+                        <!-- « Annuler » after « Ajouté : … » takes the event just added away again. -->
+                        <DockPanel>
+                            <Button x:Name="QuickAddUndoButton" DockPanel.Dock="Right" Content="Annuler" Style="{DynamicResource MiniButtonStyle}"
+                                    Margin="8,4,0,0" VerticalAlignment="Center" Visibility="Collapsed" Click="QuickAddUndoButton_OnClick"
+                                    ToolTip="Retirer l'événement qui vient d'être ajouté"/>
+                            <TextBlock x:Name="QuickAddPreview" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
+                                       Margin="2,5,0,0" TextTrimming="CharacterEllipsis" Visibility="Collapsed" VerticalAlignment="Center"/>
+                        </DockPanel>
                     </StackPanel>
 
                     <!-- Actions + source filters -->

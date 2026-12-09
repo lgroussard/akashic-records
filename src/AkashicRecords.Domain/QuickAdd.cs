@@ -154,4 +154,12 @@ public static class QuickAdd
         p.Date?.ToString("dddd d MMMM", French),
         p.Hour is int h ? $"{h:D2}:{p.Minute ?? 0:D2}" : null,
     }.Where(s => s is not null));
+
+    // Words that make a line an appointment: « rdv dentiste jeudi 9h » is a Rendez-vous, not a Sortie.
+    private static readonly HashSet<string> AppointmentWords = ["rdv", "rendez-vous", "dentiste", "medecin", "docteur"];
+
+    /// <summary>The kind a line names (« rdv », « dentiste », « médecin » → Rendez-vous); null = the field's default.</summary>
+    public static CalendarEventKind? GuessKind(string text) =>
+        text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(Norm).Any(AppointmentWords.Contains)
+            ? CalendarEventKind.Rendezvous : null;
 }

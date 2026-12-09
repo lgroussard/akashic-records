@@ -82,9 +82,20 @@ private fun ProjectsTabClassic(db: AkashicDatabase) {
 
     open?.let { id -> ProjectPage(db, id, onBack = { open = null; version++ }); return }
 
+    fun addProject() {
+        scope.launch {
+            val id = withContext(Dispatchers.IO) {
+                db.personalProjectDao().add(PersonalProject(Title = "Nouveau projet", Description = "", Status = 0, Deadline = null, CreatedAt = nowIso())).toInt()
+            }
+            open = id
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
-        if (projects.isEmpty()) Text("Aucun projet. Touche + pour en créer un.", color = Palette.TextMuted, modifier = Modifier.padding(16.dp))
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+            // « + » in the layout, above the cards (no floating button over them).
+            item { AddRow("Nouveau projet", ::addProject) }
+            if (projects.isEmpty()) item { Text("Aucun projet. Touche + pour en créer un.", color = Palette.TextMuted, modifier = Modifier.padding(16.dp)) }
             items(projects, key = { it.Id }) { p ->
                 val t = tasks[p.Id].orEmpty()
                 Card(onClick = { open = p.Id }) {
@@ -102,18 +113,16 @@ private fun ProjectsTabClassic(db: AkashicDatabase) {
                 }
             }
         }
-        FloatingActionButton(
-            onClick = {
-                scope.launch {
-                    val id = withContext(Dispatchers.IO) {
-                        db.personalProjectDao().add(PersonalProject(Title = "Nouveau projet", Description = "", Status = 0, Deadline = null, CreatedAt = nowIso())).toInt()
-                    }
-                    open = id
-                }
-            },
-            containerColor = Palette.Accent,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        ) { Text("+", fontSize = 24.sp) }
+    }
+}
+
+// The Classique lists' « + » row: a full-width 48 dp button at the top of the list.
+@Composable
+private fun AddRow(label: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("+ $label", color = Palette.Accent, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -203,9 +212,21 @@ private fun TransitionsTabClassic(db: AkashicDatabase) {
 
     open?.let { id -> TransitionPage(db, id, onBack = { open = null; version++ }); return }
 
+    fun addTransition() {
+        scope.launch {
+            val id = withContext(Dispatchers.IO) {
+                db.transitionDao().add(
+                    Transition(Title = "Nouvelle transition", Description = "", CurrentState = "", DesiredState = "", Notes = "", Resources = "", ReminderText = "", ShowOnDesktop = false, CreatedAt = nowIso()),
+                ).toInt()
+            }
+            open = id
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
-        if (transitions.isEmpty()) Text("Aucune transition. Touche + pour en créer une.", color = Palette.TextMuted, modifier = Modifier.padding(16.dp))
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+            item { AddRow("Nouvelle transition", ::addTransition) }
+            if (transitions.isEmpty()) item { Text("Aucune transition. Touche + pour en créer une.", color = Palette.TextMuted, modifier = Modifier.padding(16.dp)) }
             items(transitions, key = { it.Id }) { tr ->
                 val s = steps[tr.Id].orEmpty()
                 Card(onClick = { open = tr.Id }) {
@@ -220,20 +241,6 @@ private fun TransitionsTabClassic(db: AkashicDatabase) {
                 }
             }
         }
-        FloatingActionButton(
-            onClick = {
-                scope.launch {
-                    val id = withContext(Dispatchers.IO) {
-                        db.transitionDao().add(
-                            Transition(Title = "Nouvelle transition", Description = "", CurrentState = "", DesiredState = "", Notes = "", Resources = "", ReminderText = "", ShowOnDesktop = false, CreatedAt = nowIso()),
-                        ).toInt()
-                    }
-                    open = id
-                }
-            },
-            containerColor = Palette.Accent,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        ) { Text("+", fontSize = 24.sp) }
     }
 }
 

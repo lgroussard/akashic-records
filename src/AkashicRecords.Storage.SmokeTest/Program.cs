@@ -157,11 +157,31 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
             string Col(int i) => i < p.Length ? p[i] : "";
             var parsed = QuickAdd.Parse(p[1], DateOnly.ParseExact(p[0], "yyyy-MM-dd"));
             var got = string.Join(" | ", parsed.Title, parsed.Date?.ToString("yyyy-MM-dd") ?? "",
-                parsed.Hour is int h ? $"{h:D2}:{parsed.Minute ?? 0:D2}" : "", QuickAdd.Describe(parsed));
-            var expected = string.Join(" | ", Col(2), Col(3), Col(4), Col(5));
+                parsed.Hour is int h ? $"{h:D2}:{parsed.Minute ?? 0:D2}" : "", QuickAdd.Describe(parsed),
+                QuickAdd.GuessKind(p[1]) is CalendarEventKind.Rendezvous ? "Rendez-vous" : "");
+            var expected = string.Join(" | ", Col(2), Col(3), Col(4), Col(5), Col(6));
             Check(got == expected, $"ajout rapide : « {p[1]} » → « {got} »" + (got == expected ? "" : $" (attendu « {expected} »)"));
         }
     }
+}
+
+// ---- Organisation: moving a task or a step (LineOrder.Move), a transition's history line ----
+{
+    Check(LineOrder.Move([1, 2, 3], 3, -1) is [1, 3, 2] && LineOrder.Move([1, 2, 3], 1, 1) is [2, 1, 3], "lignes : monter, descendre");
+    Check(LineOrder.Move([1, 2, 3], 1, -1) is null && LineOrder.Move([1, 2, 3], 3, 1) is null && LineOrder.Move([1, 2], 9, 1) is null,
+        "lignes : la première ne monte pas, la dernière ne descend pas");
+    var year = DateTime.Today.Year;
+    var history = LineOrder.StepHistory([
+        new TransitionStep { Text = "Signer le bail", IsDone = true, DoneAt = new DateTime(year, 3, 10), SortOrder = 1 },
+        new TransitionStep { Text = "Chercher", IsDone = true, DoneAt = new DateTime(year, 3, 3), SortOrder = 0 },
+        new TransitionStep { Text = "Déménager", IsDone = false, SortOrder = 2 },
+        new TransitionStep { Text = "Ancienne", IsDone = true, DoneAt = new DateTime(year - 1, 12, 1), SortOrder = 3 },
+    ]);
+    Check(history == $"Historique : 1 déc. {year - 1} Ancienne · 3 mars Chercher · 10 mars Signer le bail", $"transition : ligne d'historique ({history})");
+    Check(LineOrder.StepHistory([new TransitionStep { Text = "x", IsDone = false }]) == "", "transition : pas d'historique sans étape faite");
+    var listItems = QuickNoteChecklist.Items("[ ] Cartons\n[x] Bail signé\n\n[ ]   \nÉlectricité");
+    Check(listItems.Count == 3 && listItems[0] == ("Cartons", false) && listItems[1] == ("Bail signé", true) && listItems[2] == ("Électricité", false),
+        "notes : « Vers projet » lit une tâche par ligne, faites comprises, vides ignorées");
 }
 
 // ---- « Plats de la semaine »: the PC and the phone pick the same dishes (WeekDishes). The SAME cases are read by
@@ -708,6 +728,11 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
     Check(new PersonalProjectRepository(factory).GetAll().Count == 0 && new ProjectTaskRepository(factory).GetByProject(1).Count == 1, "bin: a project in the bin; a task in the bin is out of its list");
     bin.Restore("ProjectTask", 1);
     Check(new PersonalProjectRepository(factory).GetAll().Count == 1 && new ProjectTaskRepository(factory).GetByProject(1).Count == 2, "bin: restoring a task brings its project back too");
+    // Alt+↑/↓ on a task: the order written back, one SortOrder per line.
+    var taskRepo = new ProjectTaskRepository(factory);
+    var taskIds = taskRepo.GetByProject(1).Select(t => t.Id).ToList();
+    taskRepo.SetOrder(LineOrder.Move(taskIds, taskIds[1], -1)!);
+    Check(taskRepo.GetByProject(1).Select(t => t.Id).SequenceEqual(new[] { taskIds[1], taskIds[0] }), "organisation: a task moved up takes the place above");
 
     bin.Purge("Recipe", 1);
     Check(recipes.GetAll().Count == 1, "bin: « Supprimer définitivement » leaves an item in use alone");

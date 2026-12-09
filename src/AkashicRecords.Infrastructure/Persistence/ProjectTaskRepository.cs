@@ -65,6 +65,23 @@ public sealed class ProjectTaskRepository
         command.ExecuteNonQuery();
     }
 
+    /// <summary>Lines moved by hand (Alt+↑/↓): each id takes its index in [ids] as SortOrder, in one transaction.</summary>
+    public void SetOrder(IReadOnlyList<int> ids)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var transaction = connection.BeginTransaction();
+        for (var i = 0; i < ids.Count; i++)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE ProjectTask SET SortOrder = $order WHERE Id = $id AND SortOrder <> $order;";
+            command.Parameters.AddWithValue("$order", i);
+            command.Parameters.AddWithValue("$id", ids[i]);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
     public void Delete(int id)
     {
         using var connection = _connectionFactory.CreateOpenConnection();

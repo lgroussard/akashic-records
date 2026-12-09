@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -53,6 +54,7 @@ internal fun ShoppingListNew(
     onManual: (String) -> Unit,
     onAddManual: () -> Unit,
     onToggle: (ShoppingItem) -> Unit,
+    onEdit: (ShoppingItem) -> Unit,
     onPick: () -> Unit,
     onBack: () -> Unit,
     onRemoveDone: () -> Unit,
@@ -93,8 +95,12 @@ internal fun ShoppingListNew(
                 )
             }
             if (todo.isNotEmpty()) {
-                item { GroupHeader("À prendre") }
-                itemsIndexed(todo) { i, it -> CardSegment(i, todo.size) { ItemLine(it) { onToggle(it) } } }
+                // By aisle, as the shop is walked: one card per aisle once there are two.
+                val aisles = ShoppingAisles.group(todo) { it.Name }
+                for ((aisle, lines) in aisles) {
+                    item { GroupHeader(if (aisles.size > 1) aisle else "À prendre") }
+                    itemsIndexed(lines) { i, it -> CardSegment(i, lines.size) { ItemLine(it, onEdit = { onEdit(it) }) { onToggle(it) } } }
+                }
             }
             if (done.isNotEmpty()) {
                 item {
@@ -102,14 +108,18 @@ internal fun ShoppingListNew(
                         TextAction("Retirer les cochés", onRemoveDone, size = s.base.chipText)
                     }
                 }
-                itemsIndexed(done) { i, it -> CardSegment(i, done.size) { ItemLine(it) { onToggle(it) } } }
+                itemsIndexed(done) { i, it -> CardSegment(i, done.size) { ItemLine(it, onEdit = { onEdit(it) }) { onToggle(it) } } }
             }
-            if (todo.isNotEmpty() || done.isNotEmpty()) item {
+            if (todo.isNotEmpty() || done.isNotEmpty()) item { Column {
+                Text(
+                    SHOPPING_EDIT_HINT, style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted),
+                    modifier = Modifier.padding(start = s.base.gutter, end = s.base.gutter, top = g * 1.5f),
+                )
                 TextAction(
                     "🗑 Vider la liste", onClear, color = s.inkMuted, size = s.base.chipText,
                     modifier = Modifier.padding(start = s.base.gutter - g, top = g),
                 )
-            }
+            } }
         }
     }
 }
@@ -202,12 +212,14 @@ private fun amountOf(item: ShoppingItem): String? {
     return full.removeSuffix(item.Name).trimEnd().removeSuffix("d'").removeSuffix(" de").trim().ifEmpty { null }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ItemLine(item: ShoppingItem, onToggle: () -> Unit) {
+private fun ItemLine(item: ShoppingItem, onEdit: () -> Unit, onToggle: () -> Unit) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = g * 2, vertical = g * 1.25f),
+        // A touch ticks; a long press opens the line (change it, take it off).
+        Modifier.fillMaxWidth().combinedClickable(onClick = onToggle, onLongClick = onEdit).padding(horizontal = g * 2, vertical = g * 1.25f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Tick(item.IsDone)
