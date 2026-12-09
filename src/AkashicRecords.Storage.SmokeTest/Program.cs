@@ -41,6 +41,42 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     }
 }
 
+// ---- Global search rules (SearchCore): the same answers as the phone's SearchCoreTest, from tests/search-core.tsv. ----
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "tests", "search-core.tsv"))) dir = dir.Parent;
+    Check(dir is not null, "recherche : tests/search-core.tsv trouvé");
+    if (dir is not null)
+    {
+        static string Esc(string s) => s.Replace("\\n", "\n");
+        foreach (var p in File.ReadAllLines(Path.Combine(dir.FullName, "tests", "search-core.tsv")).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.Split('\t')))
+        {
+            string got, expected;
+            switch (p[0])
+            {
+                case "fold":
+                    (got, expected) = (TextFold.Fold(p[1]), p[2]);
+                    break;
+                case "rank":
+                    var q = TextFold.Fold(p[1]);
+                    var body = p[3].Split('|').Select(Esc).ToArray();
+                    var rank = SearchCore.Rank(q, Esc(p[2]), body);
+                    got = $"{rank?.ToString() ?? ""} | {(rank is null ? Esc(p[2]) : SearchCore.Snippet(q, Esc(p[2]), body))}";
+                    expected = $"{p[4]} | {p[5]}";
+                    break;
+                case "order":
+                    var items = p[1].Split('|').Select(x => x.Split(':')).Select(x => (int.Parse(x[1]), x[0], x[0]));
+                    (got, expected) = (string.Join("|", SearchCore.Order(items, 50)), p[2]);
+                    break;
+                default: // notetitle
+                    (got, expected) = (SearchCore.NoteTitle(Esc(p[1])), p[2]);
+                    break;
+            }
+            Check(got == expected, $"recherche : {p[0]} « {p[1][..Math.Min(p[1].Length, 30)]} » → « {got} »" + (got == expected ? "" : $" (attendu « {expected} »)"));
+        }
+    }
+}
+
 // ---- Photo dates from file names (PhotoNameDate): the same answers as the phone's PhotoNameDateTest, from
 // tests/photo-name-dates.tsv. ----
 {

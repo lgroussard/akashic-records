@@ -305,6 +305,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     var showServer by remember { mutableStateOf(false) }
     var showTrash by remember { mutableStateOf(false) }
     var showBin by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) } // « Rechercher » (Plus): search/SearchScreen.kt
     var showSync by remember { mutableStateOf(false) } // the sync screen, from the bar's sync line
     // The full player (from the mini-player, or a link to the old Queue / Similar tabs); null = closed.
     var fullPlayer by remember { mutableStateOf<Boolean?>(null) }
@@ -381,7 +382,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     // A link of a calendar event or birthday (made on the PC) → the item in its module. Poems and recipes open
     // on the item itself; the other kinds open their module on the right tab.
     // The same coordinates serve the Fil of an artistic project (kind + id of the item an observation is about).
-    fun openItem(kind: String, id: Int, category: Int?) {
+    fun openItem(kind: String, id: Int, category: Int?, date: String? = null) {
         val target = when (kind) {
             "Poem" -> Launch("Art", "Poetry", null, id)
             "Recipe" -> Launch("Journaux", "Recipes", null, id)
@@ -396,6 +397,14 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             "PersonalProject" -> { config.saveOrganisationTab("Projets"); Launch("Organisation", null, null, null) }
             "Transition" -> { config.saveOrganisationTab("Transitions"); Launch("Organisation", null, null, null) }
             "MusicTrack" -> Launch("Musique", null, null, null)
+            // From « Rechercher » (search/PhoneSearch.kt).
+            "QuickNote" -> Launch("Journaux", "Notes", null, null)
+            "CalendarEvent" -> Launch("Calendrier", null, date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }, null)
+            "Birthday" -> Launch("Calendrier", null, null, null)
+            "WatchlistItem" -> {
+                config.saveCollectionsCategory(com.akashicrecords.collections.WATCHLIST_TAB.toString())
+                Launch("Collections", null, null, null)
+            }
             else -> null
         }
         target?.let { handle(it) }
@@ -534,6 +543,8 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         ModalBottomSheet(onDismissRequest = { showMore = false }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Surface1) {
             // Scrolls: with many sections in « Plus » the list is taller than the screen, and every row must stay reachable.
             Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                MoreRow("Rechercher", "Dans tout ce qui est sur le téléphone") { showMore = false; showSearch = true }
+                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 6.dp))
                 moreItems.forEach { s -> MoreRow(SECTION_LABELS[s] ?: s, MORE_SUBTITLES[s] ?: "") { showMore = false; go(s) } }
                 HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 6.dp))
                 // In a profile slot the AI jobs (upscales, edits) are followed here; outside, « Agrandir » is a home icon (Réglages).
@@ -551,6 +562,10 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     if (showServer) com.akashicrecords.sync.ServerScreen(onClose = { showServer = false }, onPhoneTrash = if (com.akashicrecords.slot.ProfileSlot.active) null else ({ showTrash = true }))
     if (showSync) com.akashicrecords.sync.SyncScreen(onClose = { showSync = false })
     if (showTrash && !com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.archives.PhoneTrashScreen(onClose = { showTrash = false })
+    if (showSearch) com.akashicrecords.search.SearchScreen(db, onClose = { showSearch = false }) { hit ->
+        showSearch = false
+        openItem(hit.kind, hit.id, hit.category, hit.date)
+    }
     if (showBin) {
         var changed by remember { mutableStateOf(false) }
         com.akashicrecords.corbeille.AkashicBinScreen(db, onClose = { showBin = false; if (changed) dataVersion++ }, onChanged = { changed = true })
