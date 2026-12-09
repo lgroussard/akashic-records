@@ -306,6 +306,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         if (_styler.IsNew) UpdateRangeHeader();
         RenderSelectedDay();
         RenderUpcoming();
+        UpdateQuickAddPreview(); // « Compris : » names the chosen day when the line names none
     }
 
     // Public: MainWindow's notification toast maps rows to the same palette without duplicating it.
@@ -741,6 +742,92 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         ShowForm("Nouvel événement");
     }
 
+    // =================================================================== quick add
+
+    // « Ajouté : … » after an Entrée, shown under the empty field until something new is typed.
+    private string? _quickAddDone;
+    // The open « Nouvel événement » form came from « Détails… »: saving it empties the field.
+    private bool _quickAddInForm;
+
+    /// <summary>The line typed, with the chosen day when it names none (what Entrée would add).</summary>
+    private QuickAdd.Parsed ReadQuickAdd()
+    {
+        var parsed = QuickAdd.Parse(QuickAddInput.Text, DateOnly.FromDateTime(DateTime.Today));
+        return parsed with { Date = parsed.Date ?? DateOnly.FromDateTime(_selectedDate) };
+    }
+
+    private static string QuickAddSummary(QuickAdd.Parsed p) =>
+        $"« {p.Title} », {QuickAdd.Describe(p)}" + (p.Hour is null ? ", toute la journée" : "");
+
+    private void UpdateQuickAddPreview()
+    {
+        string? text;
+        if (QuickAddInput.Text.Trim().Length == 0) text = _quickAddDone;
+        else
+        {
+            var p = ReadQuickAdd();
+            text = p.Title.Length == 0
+                ? $"Compris : {QuickAdd.Describe(p)} — il manque le titre."
+                : $"Compris : {QuickAddSummary(p)}";
+        }
+        QuickAddPreview.Text = text ?? string.Empty;
+        QuickAddPreview.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void QuickAddInput_OnTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (QuickAddInput.Text.Length > 0) _quickAddDone = null;
+        UpdateQuickAddPreview();
+    }
+
+    private void QuickAddInput_OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape && QuickAddInput.Text.Length > 0)
+        {
+            QuickAddInput.Clear();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key != System.Windows.Input.Key.Enter) return;
+        e.Handled = true;
+        if (QuickAddInput.Text.Trim().Length == 0) return;
+        var p = ReadQuickAdd();
+        if (p.Title.Length == 0) return; // the preview already says the title is missing
+        var date = p.Date!.Value.ToDateTime(TimeOnly.MinValue);
+        _eventRepo.Add(new CalendarEvent
+        {
+            Title = p.Title,
+            Kind = CalendarEventKind.Sortie, // the full form's (and the phone's) first choice
+            Date = date,
+            StartHour = p.Hour,
+            StartMinute = p.Hour is null ? null : p.Minute ?? 0,
+            CreatedAt = DateTime.Now,
+        });
+        _notifySettingsChanged?.Invoke();
+        _quickAddDone = $"Ajouté : {QuickAddSummary(p)}.";
+        QuickAddInput.Clear();
+        NavigateToDay(date); // shows the day it went to (and refreshes the preview line)
+    }
+
+    // The full form, filled with what the line says (empty line: the same as « + Événement »).
+    private void QuickAddDetailsButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var typed = QuickAddInput.Text.Trim().Length > 0 ? ReadQuickAdd() : null;
+        NewEventButton_OnClick(sender, e);
+        if (typed is null) return;
+        EventTitleInput.Text = typed.Title;
+        EventDateInput.SelectedDate = typed.Date!.Value.ToDateTime(TimeOnly.MinValue);
+        if (typed.Hour is int h)
+        {
+            EventAllDayToggle.IsChecked = false;
+            EventTimeInput.Text = $"{h:D2}:{typed.Minute ?? 0:D2}";
+        }
+        // The line stays in the field until the form is saved: « Annuler » gives it back as it was.
+        _quickAddInForm = true;
+        EventTitleInput.Focus();
+        EventTitleInput.CaretIndex = EventTitleInput.Text.Length;
+    }
+
     private void OpenEditForm(AgendaItem item)
     {
         if (item.Source == AgendaSource.Birthday)
@@ -800,6 +887,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
     private void CloseForm()
     {
         _mode = FormMode.None;
+        _quickAddInForm = false;
         FormRoot.Visibility = Visibility.Collapsed;
         AgendaRoot.Visibility = Visibility.Visible;
     }
@@ -836,6 +924,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
             FormErrorText.Visibility = Visibility.Visible;
             return;
         }
+        if (_quickAddInForm && _mode == FormMode.NewEvent) QuickAddInput.Clear();
         CloseForm();
         RefreshAll();
     }

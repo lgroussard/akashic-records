@@ -282,8 +282,25 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
+
+                    <!-- Quick add, in both styles: « ven 19h30 dîner » + Entrée adds the event (on the chosen day when the
+                         line names none); the line under it says what was understood, then what was added. « Détails… »
+                         opens the full form with it filled in, like the phone's add field. -->
+                    <StackPanel Grid.Row="1" Margin="0,0,0,12">
+                        <DockPanel>
+                            <Button x:Name="QuickAddDetailsButton" DockPanel.Dock="Right" Content="Détails…" Style="{DynamicResource MiniButtonStyle}"
+                                    Margin="8,0,0,0" VerticalAlignment="Center" Click="QuickAddDetailsButton_OnClick"
+                                    ToolTip="Ouvrir le formulaire complet, rempli avec ce qui est écrit"/>
+                            <TextBox x:Name="QuickAddInput" Style="{DynamicResource DarkTextBoxStyle}"
+                                     views:TextHint.Text="Écrire un événement… (ven 19h30 dîner)"
+                                     TextChanged="QuickAddInput_OnTextChanged" PreviewKeyDown="QuickAddInput_OnPreviewKeyDown"/>
+                        </DockPanel>
+                        <TextBlock x:Name="QuickAddPreview" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
+                                   Margin="2,5,0,0" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+                    </StackPanel>
 
                     <!-- Actions + source filters -->
                     <Grid Grid.Row="0" Margin="0,0,0,10" Style="{DynamicResource ClassiqueOnly}">
@@ -306,7 +323,7 @@
                     </Grid>
 
                     <!-- Selected-day card: sizes to content, capped so the upcoming card below keeps room -->
-                    <Border Grid.Row="1" Style="{DynamicResource CalDayCardStyle}">
+                    <Border Grid.Row="2" Style="{DynamicResource CalDayCardStyle}">
                         <DockPanel LastChildFill="True">
                             <TextBlock x:Name="SelectedDayHeader" DockPanel.Dock="Top" Style="{DynamicResource CalCardTitleStyle}" Margin="0,0,0,10"/>
                             <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
@@ -321,7 +338,7 @@
                     </Border>
 
                     <!-- Upcoming horizon card: fills the remaining height -->
-                    <Border Grid.Row="2" Style="{DynamicResource CalUpcomingCardStyle}">
+                    <Border Grid.Row="3" Style="{DynamicResource CalUpcomingCardStyle}">
                         <DockPanel LastChildFill="True">
                             <TextBlock Text="À VENIR (30 JOURS)" DockPanel.Dock="Top" Style="{DynamicResource CalOverlineStyle}" Margin="0,0,0,8"/>
                             <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">

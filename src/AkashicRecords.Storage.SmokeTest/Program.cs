@@ -94,6 +94,26 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     }
 }
 
+// ---- The calendar's add field (QuickAdd): the PC and the phone read « ven 19h30 dîner » alike. The SAME cases are
+// read by android app/src/test/.../calendar/QuickAddTest.kt, from tests/calendar-quick-add.tsv. ----
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "tests", "calendar-quick-add.tsv"))) dir = dir.Parent;
+    Check(dir is not null, "ajout rapide : tests/calendar-quick-add.tsv trouvé");
+    if (dir is not null)
+    {
+        foreach (var p in File.ReadAllLines(Path.Combine(dir.FullName, "tests", "calendar-quick-add.tsv")).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.Split('\t')))
+        {
+            string Col(int i) => i < p.Length ? p[i] : "";
+            var parsed = QuickAdd.Parse(p[1], DateOnly.ParseExact(p[0], "yyyy-MM-dd"));
+            var got = string.Join(" | ", parsed.Title, parsed.Date?.ToString("yyyy-MM-dd") ?? "",
+                parsed.Hour is int h ? $"{h:D2}:{parsed.Minute ?? 0:D2}" : "", QuickAdd.Describe(parsed));
+            var expected = string.Join(" | ", Col(2), Col(3), Col(4), Col(5));
+            Check(got == expected, $"ajout rapide : « {p[1]} » → « {got} »" + (got == expected ? "" : $" (attendu « {expected} »)"));
+        }
+    }
+}
+
 // ---- « Plats de la semaine »: the PC and the phone pick the same dishes (WeekDishes). The SAME cases are read by
 // android app/src/test/.../journaux/WeekDishesTest.kt, from tests/week-dishes.tsv. ----
 {

@@ -1,0 +1,35 @@
+# The calendar's add field (QuickAdd): a line typed in French → title, day, time. Read by the PC (Storage smoke test)
+# and the phone (QuickAddTest). Columns: today	line typed	title	date (yyyy-MM-dd, empty = none)	time (HH:mm, empty = none)	« Compris : » text
+# 2026-12-03 is a Thursday.
+2026-12-03	ven 19h30 dîner	Dîner	2026-12-04	19:30	vendredi 4 décembre · 19:30
+2026-12-03	demain 8h		2026-12-04	08:00	vendredi 4 décembre · 08:00
+2026-12-03	12/12 anniversaire Léa	Anniversaire Léa	2026-12-12		samedi 12 décembre
+2026-12-03	1/3 dentiste	Dentiste	2027-03-01		lundi 1 mars
+2026-12-03	1.3.2027 dentiste	Dentiste	2027-03-01		lundi 1 mars
+2026-12-03	5/1/26 rappel	Rappel	2026-01-05		lundi 5 janvier
+2026-12-03	lundi		2026-12-07		lundi 7 décembre
+2026-12-03	jeudi piscine	Piscine	2026-12-03		jeudi 3 décembre
+2026-12-03	jeudi prochain piscine	Piscine	2026-12-10		jeudi 10 décembre
+2026-12-03	Concert le 1er mai 2027 à 20h	Concert	2027-05-01	20:00	samedi 1 mai · 20:00
+2026-12-03	réveillon 24 décembre	Réveillon	2026-12-24		jeudi 24 décembre
+2026-12-03	15 Août fête	Fête	2027-08-15		dimanche 15 août
+2026-12-03	déjeuner midi	Déjeuner		12:00	12:00
+2026-12-03	train 18:45	Train		18:45	18:45
+2026-12-03	réveil 8 h	Réveil		08:00	08:00
+2026-12-03	café vers 10h	Café		10:00	10:00
+2026-12-03	pique-nique au bord de la mer	Pique-nique au bord de la mer			
+2026-12-03	piscine mer 18h	Piscine	2026-12-09	18:00	mercredi 9 décembre · 18:00
+2026-12-03	appeler maman	Appeler maman			
+2026-12-03	25h réunion	25h réunion			
+2026-12-03	32/12 fête	32/12 fête			
+2026-12-03	dîner chez Léa vendredi 20h	Dîner chez Léa	2026-12-04	20:00	vendredi 4 décembre · 20:00
+2026-12-03	aujourd'hui 14h coiffeur	Coiffeur	2026-12-03	14:00	jeudi 3 décembre · 14:00
+2026-12-03	après-demain marché	Marché	2026-12-05		samedi 5 décembre
+2026-12-03	après demain marché	Marché	2026-12-05		samedi 5 décembre
+2026-12-03	rdv 12 mars à 9h	Rdv	2027-03-12	09:00	vendredi 12 mars · 09:00
+2026-12-03	cinéma 12/03 20h30	Cinéma	2027-03-12	20:30	vendredi 12 mars · 20:30
+2026-12-03	Sortie le samedi 14h	Sortie	2026-12-05	14:00	samedi 5 décembre · 14:00
+2026-12-03	minuit nouvel an 31/12	Nouvel an	2026-12-31	00:00	jeudi 31 décembre · 00:00
+2026-12-03	Ven. 9h, yoga	Yoga	2026-12-04	09:00	vendredi 4 décembre · 09:00
+2026-02-27	mariage 29/02	Mariage 29/02			
+2028-02-27	mariage 29/02	Mariage	2028-02-29		mardi 29 février
