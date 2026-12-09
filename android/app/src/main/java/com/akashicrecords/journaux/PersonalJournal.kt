@@ -48,17 +48,17 @@ import java.util.Locale
 // that actually exist; the calendar tints the days that have one.
 // « Style de l'app »: Nouveau = PersonalJournalNew.kt, Classique = the screens below.
 @Composable
-internal fun PersonalJournal(db: AkashicDatabase) {
-    if (com.akashicrecords.style.isNewLook()) PersonalJournalNew(db) else PersonalJournalClassic(db)
+internal fun PersonalJournal(db: AkashicDatabase, startDate: LocalDate? = null) {
+    if (com.akashicrecords.style.isNewLook()) PersonalJournalNew(db, startDate) else PersonalJournalClassic(db, startDate)
 }
 
 @Composable
-private fun PersonalJournalClassic(db: AkashicDatabase) {
+private fun PersonalJournalClassic(db: AkashicDatabase, startDate: LocalDate? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
-    var date by remember { mutableStateOf(LocalDate.now()) }
-    var month by remember { mutableStateOf(YearMonth.now()) }
+    var date by remember { mutableStateOf(startDate ?: LocalDate.now()) } // [startDate]: a day opened from a search hit or a link
+    var month by remember { mutableStateOf(YearMonth.from(startDate ?: LocalDate.now())) }
     var showCalendar by remember { mutableStateOf(false) }
     var intake by remember { mutableStateOf(false) }
     var intakeDone by remember { mutableStateOf(0) }

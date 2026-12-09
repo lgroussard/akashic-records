@@ -127,6 +127,15 @@ class PlayerConnection(context: Context) {
         c.addMediaItem(c.currentMediaItemIndex + 1, toItem(track, uri))
     }
 
+    // Plays [track] at once without replacing the queue: inserted after the current track and started (a search hit).
+    fun playNow(track: MusicTrack, uri: android.net.Uri) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return playQueue(listOf(track to uri), 0)
+        c.addMediaItem(c.currentMediaItemIndex + 1, toItem(track, uri))
+        c.seekTo(c.currentMediaItemIndex + 1, 0)
+        c.play()
+    }
+
     // Plays a suggestion right after the current track (desktop PlayNext on a remote entry):
     // [uri] is the full track fetched by yt-dlp ([full]) or the 30 s clip. [album] keeps the run's
     // album so a ⤓ from it files the download in the same zone.

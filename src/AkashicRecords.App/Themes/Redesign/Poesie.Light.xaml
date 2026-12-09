@@ -28,7 +28,6 @@
 
     <!-- Section's own -->
     <SolidColorBrush x:Key="Rd.Poesie.Hand" Color="#FF2A4C9C"/>
-    <SolidColorBrush x:Key="Rd.Poesie.SelectionBg" Color="#4094641C"/>
     <SolidColorBrush x:Key="Rd.Poesie.Print" Color="#FFFFFFFF"/>
     <SolidColorBrush x:Key="Rd.Poesie.Tape" Color="#73DDB86E"/>
     <DropShadowEffect x:Key="Rd.Poesie.PrintShadow" BlurRadius="12" ShadowDepth="4" Direction="270" Opacity="0.22" Color="#FF1E1E3C"/>

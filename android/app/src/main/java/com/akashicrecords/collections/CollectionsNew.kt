@@ -49,10 +49,11 @@ fun CollectionsNew(
     db: AkashicDatabase,
     categories: List<Pair<String, Int>>,
     category: Int,
+    openWork: Int? = null, // a work opened from a search hit or a link
     onCategory: (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var open by rememberSaveable { mutableStateOf<Int?>(null) }
+    var open by rememberSaveable { mutableStateOf(openWork) }
     var works by remember { mutableStateOf<List<Artwork>>(emptyList()) }
     var watch by remember { mutableStateOf<List<WatchlistItem>>(emptyList()) }
     var shift by remember { mutableStateOf(0) }
