@@ -95,6 +95,8 @@
                         </MultiBinding>
                     </TextBlock.Text>
                 </TextBlock>
+                <!-- « Cuisinée 3× · 14 nov. » / « Jamais testée » (CookLog, the phone's cooking mode). -->
+                <TextBlock Margin="0,2,0,0" Style="{StaticResource Rd.Meta}" Text="{Binding CookedSummary}" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
         </Grid>
     </DataTemplate>

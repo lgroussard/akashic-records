@@ -17,4 +17,7 @@ public sealed class Recipe
     // shopping list scales the ingredients from it.
     public int Servings { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    // Not stored: « Cuisinée 3× · 14 nov. » / « Jamais testée » from CookLog, set by the list that shows it.
+    public string CookedSummary { get; set; } = string.Empty;
 }

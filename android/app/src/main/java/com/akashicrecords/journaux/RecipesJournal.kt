@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,14 +55,27 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     var recipes by remember { mutableStateOf<List<Recipe>>(emptyList()) }
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<String?>(null) }
-    var openId by remember { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING }) }
+    var openId by remember { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING && cookRequest(it) == null }) }
     var shopping by remember { mutableStateOf(initialOpen == OPEN_SHOPPING) }
     // The recipe « + » just created: removed if left as it came, as in the Nouveau look (dropRecipeIfUntouched).
     var fresh by remember { mutableStateOf<Int?>(null) }
     com.akashicrecords.collections.DropUntouchedOnLeave({ fresh }) { dropRecipeIfUntouched(db, it) }
+    var logs by remember { mutableStateOf<List<com.akashicrecords.data.CookLog>>(emptyList()) }
+    // The widget's « Cuisiner »: that recipe straight in cooking mode, as in the Nouveau look (its page when it has no step).
+    var cooking by rememberSaveable(stateSaver = CookingSessionSaver) { mutableStateOf<CookingSession?>(null) }
+    var cookHandled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val id = cookRequest(initialOpen) ?: return@LaunchedEffect
+        if (cookHandled) return@LaunchedEffect
+        cookHandled = true
+        val r = withContext(Dispatchers.IO) { db.recipeDao().getById(id) } ?: return@LaunchedEffect
+        cookingSessionFor(r)?.let { cooking = it } ?: run { openId = r.Id }
+    }
 
     suspend fun reload() {
-        recipes = withContext(Dispatchers.IO) { db.recipeDao().getAll() }.sortedByFrench { it.Title }
+        val (all, cooked) = withContext(Dispatchers.IO) { db.recipeDao().getAll() to db.cookLogDao().getAll() }
+        recipes = all.sortedByFrench { it.Title }
+        logs = cooked
     }
     LaunchedEffect(Unit) { reload() }
     LaunchedEffect(openId) {
@@ -80,6 +94,16 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
         (c == null || sameCategory(r.Category, c)) &&
             (search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients).any { it.containsFolded(search) })
     val filtered = recipes.filter { inCategory(it, category) }
+    val cooks = remember(logs) { CookStats.summaries(logs) }
+    val week = rememberWeekPlan(db, recipes, logs)
+
+    cooking?.let { c ->
+        BackHandler { cooking = null; scope.launch { reload() } }
+        com.akashicrecords.style.ProvideSectionStyle(com.akashicrecords.style.RecipesStyles) {
+            CookingMode(db, c, onExit = { cooking = null; scope.launch { reload() } })
+        }
+        return
+    }
 
     val open = openId
     if (open != null) {
@@ -170,6 +194,8 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
         ) { page ->
             val shown = recipes.filter { inCategory(it, pagesByCategory[page]) }
             LazyColumn(Modifier.fillMaxSize()) {
+                // « Cette semaine » heads the whole list (« Toutes », nothing searched), as in the Nouveau look.
+                if (week != null && page == 0 && search.isBlank()) item(key = "week") { WeekSectionClassic(week, cooks) { openId = it } }
                 if (shown.isEmpty()) item {
                     Text(if (recipes.isEmpty()) "Aucune recette. « + » pour en créer une." else "Aucun résultat.", color = Palette.TextMuted, modifier = Modifier.padding(12.dp))
                 }
@@ -183,6 +209,7 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
                         Column {
                             Text(r.Title, fontWeight = FontWeight.Bold)
                             if (r.Category.isNotBlank()) Text(r.Category, fontSize = 11.sp, color = Palette.TextMuted)
+                            Text(CookStats.cardLine(cooks[r.Id]), fontSize = 11.sp, color = Palette.TextMuted)
                         }
                     }
                 }
@@ -242,6 +269,15 @@ private fun RecipePage(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> Uni
                 .clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
         )
         Text("Toucher la photo pour la changer", fontSize = 10.sp, color = Palette.TextFaint)
+        // The carnet, as on the Nouveau page (« Cuisinée 3 fois · la dernière : 14 nov. » / « Jamais testée »).
+        var cooked by remember { mutableStateOf<List<com.akashicrecords.data.CookLog>?>(null) }
+        LaunchedEffect(r.Id) { cooked = withContext(Dispatchers.IO) { db.cookLogDao().forRecipe(r.Id) } }
+        cooked?.let { log ->
+            Text(
+                CookStats.pageLine(log.firstOrNull()?.let { CookStats.Summary(log.size, it.CookedAt) }),
+                fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(top = 4.dp),
+            )
+        }
         Field("Titre", r.Title, { r = r.copy(Title = it) })
         Field("Catégorie", r.Category, { r = r.copy(Category = it) })
         // Empty = not said; the shopping list then falls back on a "Pour 4 personnes" line in the ingredients.

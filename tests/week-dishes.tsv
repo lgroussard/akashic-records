@@ -1,0 +1,18 @@
+# « Plats de la semaine »: the same answers on the PC (Storage smoke test) and the phone (WeekDishesTest).
+# R	title	ingredients	category	last cooked (yyyy-MM-dd, empty = never)
+# W	monday	shift	expected titles (;)
+R	Moujaddara	lentilles, riz, oignons	Plat	
+R	Fattoush	pain, tomates, menthe	Plat	2026-11-30
+R	Soupe de champignons	champignons, ail	Soupe	2026-10-01
+R	Taboulé	boulgour, persil	Plat	
+R	Curry de pois chiches	pois chiches, lait de coco	Plat	2026-12-05
+R	Citronnade	citrons, sucre	Boisson	
+R	Mouhalabieh	lait d'amande, fleur d'oranger	Dessert	
+R	Moujaddara	lentilles corail, riz	Plat	2026-11-01
+W	2026-12-07	0	Taboulé;Curry de pois chiches
+W	2026-12-07	1	Fattoush;Moujaddara (lentilles corail, riz)
+W	2026-12-07	-1	Moujaddara (lentilles, riz, oignons);Soupe de champignons
+W	2026-12-14	0	Curry de pois chiches;Fattoush
+W	2026-12-21	0	Taboulé;Curry de pois chiches
+W	2026-12-28	0	Curry de pois chiches;Fattoush
+W	2027-01-04	3	Moujaddara (lentilles, riz, oignons);Soupe de champignons

@@ -41,6 +41,27 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     }
 }
 
+// ---- « Plats de la semaine »: the PC and the phone pick the same dishes (WeekDishes). The SAME cases are read by
+// android app/src/test/.../journaux/WeekDishesTest.kt, from tests/week-dishes.tsv. ----
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "tests", "week-dishes.tsv"))) dir = dir.Parent;
+    Check(dir is not null, "plats de la semaine : tests/week-dishes.tsv trouvé");
+    if (dir is not null)
+    {
+        var lines = File.ReadAllLines(Path.Combine(dir.FullName, "tests", "week-dishes.tsv")).Where(l => !l.StartsWith('#')).Select(l => l.Split('\t')).ToList();
+        var recipes = lines.Where(p => p[0] == "R").Select(p => (Title: p[1], Ingredients: p[2], Category: p[3], Last: p[4].Length > 0 ? DateOnly.Parse(p[4]) : (DateOnly?)null))
+            .Select(r => new Tuple<string, string, string, DateOnly?>(r.Title, r.Ingredients, r.Category, r.Last)).ToList();
+        foreach (var w in lines.Where(p => p[0] == "W"))
+        {
+            var monday = DateOnly.Parse(w[1]);
+            var picks = WeekDishes.Pick(recipes, r => r.Item1, r => r.Item2, r => r.Item3, r => r.Item4 is { } d && d < monday ? d : null, monday, int.Parse(w[2]));
+            var got = string.Join(";", picks.Select(p => p.Item1 + (p.Item1 == "Moujaddara" ? " (" + p.Item2 + ")" : "")));
+            Check(got == w[3], $"plats de la semaine : semaine du {w[1]}, décalage {w[2]} → {got}" + (got == w[3] ? "" : $" (attendu {w[3]})"));
+        }
+    }
+}
+
 // ---- « Ce soir »: the PC and the phone pick the same film on the same evening (TonightPick). The SAME fixture and
 // answers are in android app/src/test/.../collections/TonightPickTest.kt — change both together. ----
 {

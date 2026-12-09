@@ -58,6 +58,7 @@ fun CollectionsNew(
     var shift by remember { mutableStateOf(0) }
     var version by remember { mutableStateOf(0) }
     var fresh by remember { mutableStateOf<Int?>(null) }
+    var watched by remember { mutableStateOf<WatchlistItem?>(null) } // « Vu ✓ » on « Ce soir »: asking its tier
     DropUntouchedOnLeave(db) { fresh }
     LaunchedEffect(version, open, category) {
         if (open != null) return@LaunchedEffect
@@ -70,6 +71,7 @@ fun CollectionsNew(
         }
     }
 
+    WatchedFlow(db, watched, onDismiss = { watched = null }, onChanged = { version++ }, onOpenWork = { open = it })
     open?.let { id -> ArtworkPage(db, id, autoCover = id == fresh, onBack = { open = null; version++ }); return }
 
     // « + Œuvre » / the « + » of a shelf: the title (and tier) first, in a small dialog; then the fiche.
@@ -102,7 +104,7 @@ fun CollectionsNew(
             Column(Modifier.fillMaxSize().background(s.page)) {
                 chips()
                 SectionTitle("À voir", Modifier.padding(start = s.pageInsetStart, end = s.base.gutter, top = s.base.titleTop, bottom = g * 2))
-                WatchlistScreen(db)
+                WatchlistScreen(db, onOpenWork = { open = it })
             }
             return@ProvideSectionStyle
         }
@@ -119,7 +121,7 @@ fun CollectionsNew(
                 }
             }
             if (tonight != null) {
-                item(key = "tonight") { Tonight(tonight, onOther = if (watch.size > 1) ({ shift++ }) else null) }
+                item(key = "tonight") { Tonight(tonight, onOther = if (watch.size > 1) ({ shift++ }) else null, onWatched = { watched = tonight }) }
                 val next = (1..3).mapNotNull { TonightPick.pick(watch, shift = shift + it) }.distinct().filter { it != tonight }
                 if (next.isNotEmpty()) {
                     item(key = "next") {
@@ -192,9 +194,9 @@ private fun Poster(path: String?, title: String, modifier: Modifier) {
     }
 }
 
-/** « Ce soir »: the pick as a large poster, its title over the darkened foot; « Autre chose » under it. */
+/** « Ce soir »: the pick as a large poster, its title over the darkened foot; « Vu ✓ » and « Autre chose » under it. */
 @Composable
-private fun Tonight(item: WatchlistItem, onOther: (() -> Unit)?) {
+private fun Tonight(item: WatchlistItem, onOther: (() -> Unit)?, onWatched: () -> Unit) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     val context = LocalContext.current
@@ -215,9 +217,10 @@ private fun Tonight(item: WatchlistItem, onOther: (() -> Unit)?) {
                 )
             }
         }
-        if (onOther != null) {
-            Spacer(Modifier.height(g * 2))
-            PillButton("Autre chose", onOther, Modifier.fillMaxWidth(), primary = false)
+        Spacer(Modifier.height(g * 2))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(g)) {
+            PillButton("Vu ✓", onWatched, Modifier.weight(1f))
+            if (onOther != null) PillButton("Autre chose", onOther, Modifier.weight(1f), primary = false)
         }
     }
 }

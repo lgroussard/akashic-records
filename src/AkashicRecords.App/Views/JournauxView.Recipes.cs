@@ -79,6 +79,8 @@ public partial class JournauxView
         }
 
         var filtered = GetFilteredRecipes();
+        var cooked = new CookLogRepository(new SqliteConnectionFactory()).ByRecipe();
+        foreach (var recipe in filtered) recipe.CookedSummary = CookLogRepository.Summary(cooked.GetValueOrDefault(recipe.Id));
         RecipeTitleList.ItemsSource = filtered;
 
         if (_selectedRecipe is not null && filtered.Any(recipe => recipe.Id == _selectedRecipe.Id))

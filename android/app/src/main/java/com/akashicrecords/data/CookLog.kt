@@ -27,4 +27,8 @@ interface CookLogDao {
 
     @Query("SELECT * FROM CookLog WHERE RecipeId = :recipeId ORDER BY CookedAt DESC")
     suspend fun forRecipe(recipeId: Int): List<CookLog>
+
+    /** Every time any recipe was cooked, in one read: the list's « Cuisinée 3× · 14 nov. » and « Cette semaine ». */
+    @Query("SELECT * FROM CookLog")
+    suspend fun getAll(): List<CookLog>
 }

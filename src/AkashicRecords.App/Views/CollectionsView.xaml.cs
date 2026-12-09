@@ -856,6 +856,41 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         RefreshWatchlist();
     }
 
+    /// <summary>« Vu ✓ »: a menu of the tiers; the film then moves into Collections with its poster and its page opens,
+    /// instead of being typed again there.</summary>
+    private Button WatchedButton(WatchlistItem item, string style = "SecondaryButtonStyle")
+    {
+        var button = new Button
+        {
+            Content = "Vu ✓",
+            Margin = new Thickness(0, 0, 6, 0),
+            Style = (Style)StyleRoot.FindResource(style),
+            ToolTip = "Je l'ai vu : le ranger dans Collections, avec son affiche",
+        };
+        var menu = new ContextMenu();
+        menu.Items.Add(new MenuItem { Header = "Quel tier ?", IsEnabled = false });
+        foreach (var tier in Enum.GetValues<Tier>())
+        {
+            var entry = new MenuItem { Header = $"Tier {tier}" };
+            entry.Click += (_, _) =>
+            {
+                var id = _watchlistRepository.MoveToCollections(item, tier);
+                RefreshWatchlist();
+                var category = item.Category == WatchlistCategory.FilmAnimation ? ArtworkCategory.FilmAnimation : ArtworkCategory.Film;
+                ApplySearchResult(new SearchResult(SearchResultKind.Artwork, "Collections", item.Title, string.Empty, id, null, (int)category));
+            };
+            menu.Items.Add(entry);
+        }
+        button.ContextMenu = menu;
+        button.Click += (_, _) =>
+        {
+            menu.PlacementTarget = button;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            menu.IsOpen = true;
+        };
+        return button;
+    }
+
     private void RefreshWatchlist()
     {
         WatchlistPanel.Children.Clear();
@@ -960,6 +995,8 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             RefreshWatchlist();
         };
         actions.Children.Add(coverButton);
+
+        actions.Children.Add(WatchedButton(item));
 
         var deleteButton = new Button { Content = "✕", Style = (Style)StyleRoot.FindResource("MiniButtonStyle") };
         deleteButton.Click += (_, _) =>

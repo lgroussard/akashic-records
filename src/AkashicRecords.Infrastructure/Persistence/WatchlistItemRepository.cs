@@ -77,6 +77,37 @@ public sealed class WatchlistItemRepository
         command.ExecuteNonQuery();
     }
 
+    /// <summary>« Vu ✓ »: the film leaves « À voir » for Collections, at <paramref name="tier"/>, with its poster (the
+    /// same file: the work owns it now, which is why the row is removed outright and not put in the bin, whose purge
+    /// would delete the poster). One transaction. Returns the new work's id. Same as the phone (collections/Watchlist.kt).</summary>
+    public int MoveToCollections(WatchlistItem item, Tier tier)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var tx = connection.BeginTransaction();
+        using var insert = connection.CreateCommand();
+        insert.Transaction = tx;
+        insert.CommandText =
+            """
+            INSERT INTO Artwork (Title, Category, Tier, CreatedAt, CoverImagePath, WatchPriority)
+            VALUES ($title, $category, $tier, $createdAt, $cover, 0);
+            SELECT last_insert_rowid();
+            """;
+        insert.Parameters.AddWithValue("$title", item.Title);
+        // The two watchlist kinds have the same numbers as the work categories (Film 0, Film d'animation 1).
+        insert.Parameters.AddWithValue("$category", (int)(item.Category == WatchlistCategory.FilmAnimation ? ArtworkCategory.FilmAnimation : ArtworkCategory.Film));
+        insert.Parameters.AddWithValue("$tier", (int)tier);
+        insert.Parameters.AddWithValue("$createdAt", DateTime.Now.ToString("O"));
+        insert.Parameters.AddWithValue("$cover", (object?)item.CoverImagePath ?? DBNull.Value);
+        var id = Convert.ToInt32((long)insert.ExecuteScalar()!);
+        using var delete = connection.CreateCommand();
+        delete.Transaction = tx;
+        delete.CommandText = "DELETE FROM WatchlistItem WHERE Id = $id;";
+        delete.Parameters.AddWithValue("$id", item.Id);
+        delete.ExecuteNonQuery();
+        tx.Commit();
+        return id;
+    }
+
     public void Delete(int id)
     {
         using var connection = _connectionFactory.CreateOpenConnection();
