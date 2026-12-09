@@ -202,7 +202,8 @@ object ReadingStore {
 
     // The book and its highlights go to the Akashic bin (schema v22); its file and cover stay until the bin lets it go
     // (AkashicBin.purge). The observations they fed stay in the Collections fiche (notes of their own by then), and so
-    // does the fiche.
+    // does the fiche. Its bookmarks (ReaderPrefs) stay too, so a restore brings them back; ids are never reused
+    // (autoGenerate = AUTOINCREMENT), so a purged book's bookmarks cannot land on another book.
     @Suppress("UNUSED_PARAMETER")
     suspend fun delete(context: Context, db: AkashicDatabase, book: Book) = AkashicBin.put(db, "Book", book.Id)
 }

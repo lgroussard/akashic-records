@@ -14,7 +14,8 @@ namespace AkashicRecords.App.Views;
 
 // Journaux → Références (PC). Same model as the phone: boards (« À trier » = not filed), search on two free
 // sources, and — the PC's « Partager → Akashic » — drag-and-drop or Ctrl+V of an image, an image file or a link.
-// Boards stay per device until the server syncs them.
+// Boards and images sync between devices like every other row (RefBoard, RefImage). In the viewer: ‹ › (or the arrow
+// keys) step through the images shown, « Titre et auteur… » edits them; the box after the boards filters the one shown.
 public partial class ReferencesView : UserControl
 {
     private const int All = -1;
@@ -44,6 +45,8 @@ public partial class ReferencesView : UserControl
     private RefImage? _viewing;
     private ReferenceHit? _previewing;
     private bool _fillingViewer;
+    private IReadOnlyList<RefImage> _shownSaved = Array.Empty<RefImage>();
+    private readonly TextBox _boardFilter = new() { Width = 170, Margin = new Thickness(10, 0, 0, 4), ToolTip = "Filtrer les images affichées (titre, auteur, source)" };
 
     // Thumbnails of web images, fetched with our own client (a descriptive User-Agent, which Wikimedia requires).
     private static readonly Dictionary<string, BitmapSource> RemoteCache = new();
@@ -69,6 +72,9 @@ public partial class ReferencesView : UserControl
         }
         // The in-box hint, shown while the field is empty (TextBox has no placeholder).
         SearchInput.TextChanged += (_, _) => SearchHint.Visibility = SearchInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _boardFilter.SetResourceReference(StyleProperty, "DarkTextBoxStyle");
+        TextHint.SetText(_boardFilter, "Filtrer ce tableau");
+        _boardFilter.TextChanged += (_, _) => { if (_query is null) ShowSaved(); };
         Loaded += (_, _) => Refresh();
     }
 
@@ -95,6 +101,9 @@ public partial class ReferencesView : UserControl
             AddChip($"{b.Title} · {_images.Count(i => i.BoardId == id)}", _filter == id, () => _filter = id);
         }
 
+        // The filter box (title, author, source) of the board shown; kept across rebuilds.
+        if (_boardFilter.Parent is Panel old) old.Children.Remove(_boardFilter);
+        BoardsBar.Children.Add(_boardFilter);
         if (_naming is not null)
         {
             var input = new TextBox
@@ -176,10 +185,15 @@ public partial class ReferencesView : UserControl
             Unsorted => _images.Where(i => i.BoardId is null).ToList(),
             _ => _images.Where(i => i.BoardId == _filter).ToList(),
         };
+        var words = _boardFilter.Text.Trim();
+        if (words.Length > 0)
+            shown = shown.Where(i => i.Title.Contains(words, StringComparison.OrdinalIgnoreCase) || i.Author.Contains(words, StringComparison.OrdinalIgnoreCase)
+                                     || i.Source.Contains(words, StringComparison.OrdinalIgnoreCase)).ToList();
+        _shownSaved = shown;
         SetStatus(_images.Count == 0
             ? "Aucune image pour l'instant. Cherche-en ci-dessus, ou glisse ici une image, un fichier ou un lien " +
               "(depuis le navigateur, Pinterest…), ou colle-la avec Ctrl+V."
-            : shown.Count == 0 ? "Rien dans ce tableau." : null);
+            : shown.Count == 0 ? (words.Length > 0 ? "Aucune image ne correspond au filtre." : "Rien dans ce tableau.") : null);
         Layout(shown.Select(img => new Tile(
             img.Width, img.Height,
             () => LoadLocalAsync(img.ImagePath),
@@ -365,7 +379,9 @@ public partial class ReferencesView : UserControl
         ViewerDeleteButton.Visibility = Visibility.Visible;
         ViewerObservationsButton.Visibility = Visibility.Visible;
         ViewerObservationsButton.Content = ObservationsDialog.ButtonLabel(Observation.RefImageOwner, img.Id);
-        ViewerUpscaleButton.Visibility = UpscaleAction.Available ? Visibility.Visible : Visibility.Collapsed;
+        ViewerUpscaleButton.Visibility = UpscaleAction.Available && !UpscaleAction.IsUpscaled(img.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
+        ViewerRenameButton.Visibility = Visibility.Visible;
+        ViewerPreviousButton.Visibility = ViewerNextButton.Visibility = _shownSaved.Count > 1 && _shownSaved.Any(i => i.Id == img.Id) ? Visibility.Visible : Visibility.Collapsed;
         ViewerEditButton.Visibility = Visibility.Visible;
         ViewerRevertButton.Visibility = ImageEditing.IsEdited(img.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
         ViewerUndoButton.Visibility = ImageEditing.HasPreviousStep(img.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
@@ -429,6 +445,7 @@ public partial class ReferencesView : UserControl
         ViewerObservationsButton.Visibility = Visibility.Collapsed; // a search hit is not saved yet
         ViewerUpscaleButton.Visibility = Visibility.Collapsed;
         ViewerEditButton.Visibility = Visibility.Collapsed;
+        ViewerRenameButton.Visibility = ViewerPreviousButton.Visibility = ViewerNextButton.Visibility = Visibility.Collapsed;
         ViewerRevertButton.Visibility = Visibility.Collapsed;
         ViewerFinalButton.Visibility = Visibility.Collapsed;
         ViewerStatus.Visibility = Visibility.Collapsed;
@@ -547,6 +564,34 @@ public partial class ReferencesView : UserControl
         if (_images.FirstOrDefault(i => i.Id == img.Id) is { } updated) OpenSaved(updated);
     }
 
+    // ‹ / › : the previous or next image of those shown (board and filter), looping.
+    private void ViewerPrevious_OnClick(object sender, RoutedEventArgs e) => StepSaved(-1);
+    private void ViewerNext_OnClick(object sender, RoutedEventArgs e) => StepSaved(1);
+
+    private void StepSaved(int delta)
+    {
+        if (_viewing is null || _shownSaved.Count < 2) return;
+        var at = _shownSaved.ToList().FindIndex(i => i.Id == _viewing.Id);
+        if (at < 0) return;
+        OpenSaved(_shownSaved[((at + delta) % _shownSaved.Count + _shownSaved.Count) % _shownSaved.Count]);
+    }
+
+    private void ViewerRename_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_viewing is not { } img) return;
+        var title = ThemedDialog.Field(img.Title);
+        var author = ThemedDialog.Field(img.Author);
+        var body = new StackPanel();
+        body.Children.Add(ThemedDialog.Label("Titre"));
+        body.Children.Add(title);
+        body.Children.Add(ThemedDialog.Label("Auteur", 10));
+        body.Children.Add(author);
+        if (!ThemedDialog.Show(this, null, "Titre et auteur", body, "Enregistrer", title)) return;
+        _imageRepository.SetTitleAuthor(img.Id, title.Text.Trim(), author.Text.Trim());
+        Refresh();
+        if (_images.FirstOrDefault(i => i.Id == img.Id) is { } updated) OpenSaved(updated);
+    }
+
     // Opens a saved image in the viewer by id (a global-search hit, or a card of a project's Fil).
     public void OpenImage(int imageId)
     {
@@ -577,6 +622,12 @@ public partial class ReferencesView : UserControl
     private async void Root_OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && Viewer.Visibility == Visibility.Visible) { Viewer.Visibility = Visibility.Collapsed; e.Handled = true; return; }
+        if (e.Key is Key.Left or Key.Right && Viewer.Visibility == Visibility.Visible && _viewing is not null && e.OriginalSource is not TextBox)
+        {
+            StepSaved(e.Key == Key.Left ? -1 : 1);
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.V || Keyboard.Modifiers != ModifierKeys.Control || e.OriginalSource is TextBox) return;
         e.Handled = true;
         await ImportAsync(Clipboard.GetDataObject());

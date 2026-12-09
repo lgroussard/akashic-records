@@ -97,6 +97,8 @@ internal fun CalendarSectionNew(
 
     LaunchedEffect(version, TicketStore.changes) {
         withContext(Dispatchers.IO) {
+            // An event moved on the PC: its tickets follow (an edit made here already moved them).
+            com.akashicrecords.tickets.TicketStore.followEvents(context, db)
             tickets = db.ticketDao().getAll()
             eventIds = db.calendarEventDao().getAll().map { it.Id }.toSet()
         }

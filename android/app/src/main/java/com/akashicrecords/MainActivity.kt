@@ -143,10 +143,18 @@ class MainActivity : ComponentActivity() {
             ProfileSlotSession.restart(this, null, intent)
             return
         }
+        // « Partager → Télécharger la musique »: queued, a message, and straight back to the app that shared.
+        if (isMusicShare(intent)) {
+            if (savedInstanceState == null) com.akashicrecords.music.MusicShare.receive(applicationContext, intent)
+            finish()
+            return
+        }
         launch = Launch.from(intent) ?: wordsShare(intent)
         ticketShare = sharedTickets(intent)
-        share = if (!isTicketShare(intent) && !isWordsShare(intent)) SharedRef.from(intent) else null
+        share = if (!isTicketShare(intent) && !isWordsShare(intent) && !com.akashicrecords.archives.ShareToArchives.isFor(intent)) SharedRef.from(intent) else null
         openedForShare = (share != null || ticketShare != null) && savedInstanceState == null
+        // Share → « Archives Akashic »: imported, then Archives → Photos opens (archives/ShareToArchives).
+        if (savedInstanceState == null) com.akashicrecords.archives.ShareToArchives.handle(this, intent) { openArchivesPhotos() }
         setContent {
             MaterialTheme(colorScheme = AkashicColorScheme, typography = AkashicTypography) {
                 // Default text colour for every Text that sets none (M3 falls back to black otherwise).
@@ -219,12 +227,20 @@ class MainActivity : ComponentActivity() {
             ProfileSlotSession.restart(this, null, intent)
             return
         }
+        if (isMusicShare(intent)) { com.akashicrecords.music.MusicShare.receive(applicationContext, intent); return }
         launch = Launch.from(intent) ?: wordsShare(intent)
         if (isTicketShare(intent)) sharedTickets(intent)?.let { ticketShare = it }
+        else if (com.akashicrecords.archives.ShareToArchives.isFor(intent)) com.akashicrecords.archives.ShareToArchives.handle(this, intent) { openArchivesPhotos() }
         else if (!isWordsShare(intent)) SharedRef.from(intent)?.let { share = it }
     }
 
     private fun isTicketShare(intent: Intent?) = intent?.component?.className?.endsWith(".ShareTicket") == true
+    private fun isMusicShare(intent: Intent?) = intent?.component?.className?.endsWith(".ShareMusic") == true
+
+    private fun openArchivesPhotos() {
+        ConfigStore(applicationContext).saveArchivesTab("Photos")
+        launch = Launch("Archives", "Photos", null)
+    }
 
     private fun isWordsShare(intent: Intent?) = intent?.component?.className?.endsWith(".ShareWords") == true
 
@@ -333,8 +349,6 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
     var gameItem by remember { mutableStateOf<Int?>(null) } // …and the grid to open in it (widget)
     var journalItem by remember { mutableStateOf<Int?>(null) }
     var journalDate by remember { mutableStateOf<LocalDate?>(null) } // a journal day to open (search hit)
-    var collectionsWork by remember { mutableStateOf<Int?>(null) } // a work whose fiche opens (search hit, link)
-    var collectionsObservation by remember { mutableStateOf<Int?>(null) } // …on this observation
     val player = rememberPlayerConnection()
     val openScope = androidx.compose.runtime.rememberCoroutineScope() // openItem: reads an item before opening it
     var showSettings by remember { mutableStateOf(false) }
@@ -360,8 +374,6 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         // A deep-linked poem/recipe/day/tab applies once, not to the next visits of the section.
         journalItem = null
         journalDate = null
-        collectionsWork = null
-        collectionsObservation = null
         calendarDate = null
         musicTab = null
         gameTab = null
@@ -457,6 +469,8 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             "RefImage" -> Launch("Art", "References", null, null)
             "Artwork", "Observation" -> {
                 category?.let { config.saveCollectionsCategory(it.toString()) }
+                // The work's fiche, landed on the observation the hit was found in (taken by the list when it appears).
+                com.akashicrecords.collections.CollectionsLink.request(id, observation)
                 Launch("Collections", null, null, null)
             }
             "Photo" -> { config.saveArchivesTab("Photos"); Launch("Archives", null, null, null) }
@@ -483,8 +497,6 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             else -> null
         } ?: return false
         handle(target)
-        // After handle (its go() clears them): the work's fiche, on the observation the hit was found in.
-        if (kind == "Artwork" || kind == "Observation") { collectionsWork = id; collectionsObservation = observation }
         return true
     }
     fun openCalendarLink(link: CalendarEventLink) { openItem(link.Kind, link.PrimaryId, link.Category) }
@@ -596,7 +608,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                         "Art" -> com.akashicrecords.journaux.ArtSection(db, config, openItem = journalItem, onOpenItem = { kind, id, category -> openItem(kind, id, category) })
                         "Musique" -> MusicSection(db, config, player, initialTab = musicTab, onOpenPlayer = { similar -> fullPlayer = similar })
                         "Calendrier" -> CalendarSection(db, openDate = calendarDate, onOpenLink = { openCalendarLink(it) }, onOpenTickets = { ticketsHub = false })
-                        "Collections" -> CollectionsSection(db, config, collectionsWork, collectionsObservation) { collectionsWork = null; collectionsObservation = null }
+                        "Collections" -> CollectionsSection(db, config)
                         "Lecture" -> com.akashicrecords.reading.LectureSection(db, config)
                         "Archives" -> ArchivesSection(db, config)
                         "Jeux" -> com.akashicrecords.games.GamesSection(db, disabled, openGame = gameTab, openItem = gameItem)
@@ -831,9 +843,7 @@ private val COLLECTION_CATEGORIES = listOf(
 )
 
 @Composable
-private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore, openWork: Int? = null, openObservation: Int? = null, onOpened: () -> Unit = {}) {
-    // A work to open (search hit, link): once; cleared so a later redraw (sync) does not open it again.
-    LaunchedEffect(Unit) { if (openWork != null) onOpened() }
+private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore) {
     val restored = remember { config.load().collectionsActiveCategory }
     val disabled = remember { config.disabledModules() }
     // The categories by ordinal, then « À voir » (the watchlist, -1) as on the PC's last tab.
@@ -851,7 +861,6 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore, openWor
             db,
             shown,
             cat,
-            openWork = openWork, // [openObservation]: for the fiche to land on it (collections agent's entry point)
         ) { cat = it; config.saveCollectionsCategory(it.toString()) }
         return
     }
@@ -873,7 +882,7 @@ private fun CollectionsSection(db: AkashicDatabase, config: ConfigStore, openWor
     }
     // Covers grouped by tier, a fiche per work, + to add one (collections/CollectionsScreen.kt); « À voir »: its list.
     if (cat == watch) com.akashicrecords.collections.WatchlistScreen(db)
-    else com.akashicrecords.collections.CollectionGrid(db, cat, COLLECTION_CATEGORIES.firstOrNull { it.second == cat }?.first ?: "Collections", openWork = openWork)
+    else com.akashicrecords.collections.CollectionGrid(db, cat, COLLECTION_CATEGORIES.firstOrNull { it.second == cat }?.first ?: "Collections")
 }
 
 // ---- Archives ----

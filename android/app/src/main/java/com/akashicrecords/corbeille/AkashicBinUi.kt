@@ -48,8 +48,11 @@ import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.style.NotesStyles
 import com.akashicrecords.style.isNewLook
 import com.akashicrecords.style.rememberSectionStyle
+import androidx.compose.foundation.layout.size
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -223,7 +226,7 @@ fun AkashicBinScreen(db: AkashicDatabase, onClose: () -> Unit, onChanged: () -> 
                             )
                         }
                         items(group, key = { "${it.table}/${it.id}" }) { e ->
-                            BinRow(e, c,
+                            BinRow(db, e, c,
                                 onRestore = {
                                     scope.launch {
                                         val refused = AkashicBin.restore(db, e.table, e.id)
@@ -288,19 +291,41 @@ private fun KindChip(label: String, on: Boolean, c: BinColors, modifier: Modifie
 }
 
 @Composable
-private fun BinRow(e: AkashicBin.Entry, c: BinColors, onRestore: () -> Unit, onPurge: () -> Unit) {
+private fun BinRow(db: AkashicDatabase, e: AkashicBin.Entry, c: BinColors, onRestore: () -> Unit, onPurge: () -> Unit) {
+    // A photo or a reference image: its picture (from the row's ImagePath), not its file path as a title.
+    val picture = e.table == "Photo" || e.table == "RefImage"
+    var path by remember(e.table, e.id) { mutableStateOf<String?>(null) }
+    if (picture) LaunchedEffect(e.table, e.id) {
+        path = withContext(Dispatchers.IO) {
+            runCatching {
+                db.openHelper.readableDatabase.query("SELECT ImagePath FROM `${e.table}` WHERE Id = ?", arrayOf<Any?>(e.id))
+                    .use { cur -> if (cur.moveToFirst()) cur.getString(0) else null }
+            }.getOrNull()
+        }
+    }
+    val untitled = e.title.isBlank() || (path != null && e.title == path)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(10.dp)).background(c.card)
             .padding(start = 12.dp, end = 4.dp, top = 10.dp),
     ) {
+      Row(verticalAlignment = Alignment.Top) {
+        if (picture) {
+            Box(Modifier.padding(end = 12.dp).size(64.dp).clip(RoundedCornerShape(8.dp))) {
+                if (path != null && !com.akashicrecords.media.Videos.isVideo(path!!)) com.akashicrecords.media.LocalImage(path, Modifier.fillMaxSize(), maxSide = 200, crop = true)
+                else Box(Modifier.fillMaxSize().background(c.chip), contentAlignment = Alignment.Center) { if (path != null) Text("▶", color = c.chipInk) }
+            }
+        }
+        Column(Modifier.weight(1f)) {
         Text(e.kind, fontSize = 12.sp, color = c.muted)
-        Text(e.title.ifBlank { "(sans titre)" }, fontSize = 15.sp, color = c.ink, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(if (untitled) "(sans titre)" else e.title, fontSize = 15.sp, color = c.ink, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (e.detail.isNotBlank()) Text(e.detail, fontSize = 13.sp, color = c.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val left = e.daysLeft()
         Text(
             when (left) { 0L -> "Part pour de bon aujourd'hui"; 1L -> "Encore 1 jour dans la corbeille"; else -> "Encore $left jours dans la corbeille" },
             fontSize = 12.sp, color = c.muted, modifier = Modifier.padding(top = 2.dp),
         )
+        }
+      }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onPurge, modifier = Modifier.heightIn(min = 48.dp)) { Text("Supprimer définitivement", color = c.danger, fontSize = 13.sp) }
             Spacer(Modifier.width(2.dp))

@@ -88,31 +88,46 @@ class FileSync(
                 report.toSendMusic = todo.drop(i).count { isMusic(it.path) }
                 return
             }
-            var hash: String? = null
-            var uploaded = false
-            db.query("SELECT hash, uploaded FROM sync_file_local WHERE path = ? AND size = ? AND modified = ?", arrayOf<Any?>(c.path, c.size, c.modified)).use { cur ->
-                if (cur.moveToFirst()) {
-                    hash = cur.getString(0)
-                    uploaded = cur.getLong(1) != 0L
-                }
+            try {
+                publishOne(c, resend, report)
+            } catch (e: HubException) {
+                if (e.status == 401) throw e // this phone is no longer paired: stop here
+                report.failed++
+                report.lastFailure = "${c.path} : ${e.message}"
+                if (e.offline && runCatching { hub.health() }.isFailure) return // the hub is gone: the rest waits too
+            } catch (e: Exception) {
+                // One file that cannot be read or sent must not stop the others, nor the rows (same as the desktop).
+                report.failed++
+                report.lastFailure = "${c.path} : ${e.message ?: e.javaClass.simpleName}"
             }
-            val known = hash ?: sha256(c.open).also {
-                db.execSQL("INSERT OR REPLACE INTO sync_file_local(path, size, modified, hash, uploaded) VALUES (?, ?, ?, ?, 0)", arrayOf<Any?>(c.path, c.size, c.modified, it))
-                uploaded = false
-            }
-            if (!uploaded) {
-                // The content first, the listing after: a device that sees the listing can fetch at once.
-                if (!hub.hasFile(known)) {
-                    hub.uploadStream(c.size, known, c.open)
-                    report.uploaded++
-                    if (known.lowercase() in resend) report.resent++
-                }
-                db.execSQL("UPDATE sync_file_local SET uploaded = 1 WHERE path = ?", arrayOf<Any?>(c.path))
-            }
-            // Listed once, unless the catalogue already lists that path (the PC may spell its case differently).
-            val listed = db.query("SELECT COUNT(*) FROM sync_file WHERE lower(Path) = ?", arrayOf<Any?>(c.path.lowercase())).use { cur -> cur.moveToFirst() && cur.getLong(0) > 0 }
-            if (!listed) { db.execSQL("INSERT OR IGNORE INTO sync_file(Path, Hash, Size) VALUES (?, ?, ?)", arrayOf<Any?>(c.path, known, c.size)); report.listed++ }
         }
+    }
+
+    private fun publishOne(c: Candidate, resend: Set<String>, report: FileSyncReport) {
+        var hash: String? = null
+        var uploaded = false
+        db.query("SELECT hash, uploaded FROM sync_file_local WHERE path = ? AND size = ? AND modified = ?", arrayOf<Any?>(c.path, c.size, c.modified)).use { cur ->
+            if (cur.moveToFirst()) {
+                hash = cur.getString(0)
+                uploaded = cur.getLong(1) != 0L
+            }
+        }
+        val known = hash ?: sha256(c.open).also {
+            db.execSQL("INSERT OR REPLACE INTO sync_file_local(path, size, modified, hash, uploaded) VALUES (?, ?, ?, ?, 0)", arrayOf<Any?>(c.path, c.size, c.modified, it))
+            uploaded = false
+        }
+        if (!uploaded) {
+            // The content first, the listing after: a device that sees the listing can fetch at once.
+            if (!hub.hasFile(known)) {
+                hub.uploadStream(c.size, known, c.open)
+                report.uploaded++
+                if (known.lowercase() in resend) report.resent++
+            }
+            db.execSQL("UPDATE sync_file_local SET uploaded = 1 WHERE path = ?", arrayOf<Any?>(c.path))
+        }
+        // Listed once, unless the catalogue already lists that path (the PC may spell its case differently).
+        val listed = db.query("SELECT COUNT(*) FROM sync_file WHERE lower(Path) = ?", arrayOf<Any?>(c.path.lowercase())).use { cur -> cur.moveToFirst() && cur.getLong(0) > 0 }
+        if (!listed) { db.execSQL("INSERT OR IGNORE INTO sync_file(Path, Hash, Size) VALUES (?, ?, ?)", arrayOf<Any?>(c.path, known, c.size)); report.listed++ }
     }
 
     private fun state(key: String): String? =

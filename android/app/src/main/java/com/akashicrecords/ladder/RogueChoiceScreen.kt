@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,7 +38,7 @@ import com.akashicrecords.style.displayText
 // 2), a skill after each boss.
 
 @Composable
-internal fun RoguePick(run: RogueRun, onPick: (Int) -> Unit) {
+internal fun RoguePick(run: RogueRun, onPick: (Int) -> Unit, onGiveUp: () -> Unit) {
     val s = LocalSectionStyle.current
     var version by remember { mutableIntStateOf(0) }
     if (version < 0) return // read: a reroll recomposes the cards
@@ -79,11 +80,12 @@ internal fun RoguePick(run: RogueRun, onPick: (Int) -> Unit) {
         Text("Tes bonus durent jusqu'à la fin de la run.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 8.dp))
         Text("Tes bonus", style = s.bodyText().copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 16.dp))
         PassivesTab(run)
+        GiveUpAction(onGiveUp)
     }
 }
 
 @Composable
-internal fun RogueReward(run: RogueRun, onPick: (Int) -> Unit) {
+internal fun RogueReward(run: RogueRun, onPick: (Int) -> Unit, onGiveUp: () -> Unit) {
     val s = LocalSectionStyle.current
     var selected by remember { mutableStateOf<Int?>(null) }
     val unlocked = choiceUnlocked()
@@ -114,6 +116,7 @@ internal fun RogueReward(run: RogueRun, onPick: (Int) -> Unit) {
         }
         PillButton("Choisir", onClick = { selected?.let(onPick) }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), enabled = selected != null)
         Text("Tu gardes ${RogueMath.MAX_SKILLS} compétences au plus : une fois pleines, seuls des niveaux sont proposés.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 8.dp))
+        GiveUpAction(onGiveUp)
     }
 }
 
@@ -144,4 +147,20 @@ private fun choiceUnlocked(): Boolean {
     var unlocked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(CHOICE_LOCK_MS); unlocked = true }
     return unlocked
+}
+
+/** « Abandonner la run », at the foot of a choice (as in the fight's menu), after a confirmation. */
+@Composable
+internal fun GiveUpAction(onGiveUp: () -> Unit) {
+    val s = LocalSectionStyle.current
+    var asking by remember { mutableStateOf(false) }
+    TextAction("Abandonner la run", onClick = { asking = true }, color = s.inkMuted, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        containerColor = s.card,
+        title = { Text("Abandonner la run ?", style = s.displayText(20.sp)) },
+        text = { Text("Elle s'arrête ici : seules les images atteintes restent dans la galerie.", style = s.bodyText(s.inkSoft)) },
+        confirmButton = { TextAction("Abandonner", onClick = { asking = false; onGiveUp() }) },
+        dismissButton = { TextAction("Continuer", onClick = { asking = false }, color = s.inkMuted) },
+    )
 }

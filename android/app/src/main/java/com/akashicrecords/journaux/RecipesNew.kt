@@ -59,6 +59,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     var recipes by remember { mutableStateOf<List<Recipe>>(emptyList()) }
     var search by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var untested by rememberSaveable { mutableStateOf(false) } // « À tester »: only the recipes never cooked
     var openId by rememberSaveable { mutableStateOf(initialOpen?.takeIf { it != OPEN_SHOPPING && cookRequest(it) == null }) }
     var shopping by rememberSaveable { mutableStateOf(initialOpen == OPEN_SHOPPING) }
     var logs by remember { mutableStateOf<List<com.akashicrecords.data.CookLog>>(emptyList()) }
@@ -94,11 +95,11 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     LaunchedEffect(synced) { if (synced > 0) reload() }
 
     val categories = recipeCategories(recipes)
+    val cooks = remember(logs) { CookStats.summaries(logs) }
     fun inCategory(r: Recipe, c: String?) =
         (c == null || sameCategory(r.Category, c)) &&
-            (search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients).any { it.containsFolded(search) })
+            recipeMatches(r, search) && (!untested || cooks[r.Id] == null)
     val filtered = recipes.filter { inCategory(it, category) }
-    val cooks = remember(logs) { CookStats.summaries(logs) }
     val week = rememberWeekPlan(db, recipes, logs)
     val closePage = { openId = null; scope.launch { reload() }; Unit }
 
@@ -147,6 +148,8 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                 onSearch = { search = it },
                 category = category,
                 onCategory = { category = it },
+                untested = untested,
+                onUntested = { untested = !untested },
                 inCategory = ::inCategory,
                 onOpen = { openId = it },
                 onShopping = { shopping = true },
@@ -182,6 +185,8 @@ private fun RecipeList(
     onSearch: (String) -> Unit,
     category: String?,
     onCategory: (String?) -> Unit,
+    untested: Boolean,
+    onUntested: () -> Unit,
     inCategory: (Recipe, String?) -> Boolean,
     onOpen: (Int) -> Unit,
     onShopping: () -> Unit,
@@ -220,7 +225,7 @@ private fun RecipeList(
             PillButton("+ Nouvelle recette", onNew)
             PillButton("Liste de courses", onShopping, primary = false)
         }
-        if (categories.isNotEmpty()) {
+        if (recipes.isNotEmpty()) {
             Spacer(Modifier.height(g * 1.5f))
             val chipRow = rememberChipRowState()
             Row(
@@ -228,6 +233,7 @@ private fun RecipeList(
                 horizontalArrangement = Arrangement.spacedBy(g * 0.75f),
             ) {
                 PillChip("Toutes", selected = category == null, modifier = Modifier.keepInView(chipRow, category == null), onClick = { onCategory(null) })
+                PillChip("À tester", selected = untested, onClick = onUntested)
                 categories.forEach { c -> PillChip(c, selected = category == c, modifier = Modifier.keepInView(chipRow, category == c), onClick = { onCategory(if (category == c) null else c) }) }
             }
         }
@@ -317,6 +323,7 @@ private fun RecipeLoaderNew(db: AkashicDatabase, id: Int, onDeleted: () -> Unit,
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> Unit, onSaved: () -> Unit, onCook: (CookingSession) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -328,6 +335,7 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
     var editing by rememberSaveable { mutableStateOf(recipe.Ingredients.isBlank() && recipe.Instructions.isBlank()) }
     var viewing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var loggedNow by remember { mutableStateOf(false) }
 
     AutoSave(r) { v -> withContext(Dispatchers.IO) { db.recipeDao().update(v) } }
 
@@ -375,9 +383,15 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
             if (kicker.isNotEmpty()) Kicker(kicker)
             SectionTitle(r.Title.ifBlank { "Sans titre" }, Modifier.padding(top = g / 2), maxLines = 4) // the whole title, on as many lines as it needs
             Spacer(Modifier.height(g * 2))
-            Row(horizontalArrangement = Arrangement.spacedBy(g), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(g), verticalArrangement = Arrangement.spacedBy(g)) {
                 if (steps.isNotEmpty() && !editing) PillButton("Passer en cuisine", { cook(0, prep = true) })
                 PillButton(if (editing) "Terminé" else "Modifier", { editing = !editing }, primary = false)
+                // « Je l'ai faite »: counts a time cooked without the cooking mode (also for a recipe with no step). Once per opening.
+                if (!editing) PillButton(
+                    if (loggedNow) "Notée ✓" else "Je l'ai faite",
+                    { if (!loggedNow) { loggedNow = true; scope.launch { cooked = logCookedNow(db, r.Id); onSaved() } } },
+                    primary = false,
+                )
             }
             val log = cooked
             if (!editing && log != null) {

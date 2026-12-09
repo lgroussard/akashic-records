@@ -95,13 +95,12 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
     }
 
     fun add() {
-        val v = input.trim()
-        if (v.isEmpty()) return
-        val isLink = v.startsWith("http://") || v.startsWith("https://")
-        val query = if (isLink) v else "ytsearch1:${v.replace("\"", "")}"
+        // Several links pasted at once: one track each.
+        val requests = DownloadInput.requests(input)
+        if (requests.isEmpty()) return
         input = ""
         scope.launch {
-            HubDownloads.add(context, query, v, target?.id)
+            for (r in requests) HubDownloads.add(context, r.query, r.label, target?.id)
             HubDownloads.followUntilDone(context)
         }
     }

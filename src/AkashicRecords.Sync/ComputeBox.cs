@@ -150,6 +150,56 @@ public static class ComputeBox
         catch (CryptographicException) { return null; }
     }
 
+    // ---------------------------------------------------------------- what a data root left in the box
+
+    /// <summary>
+    /// The box objects a keyed data root's store points to: the style copies (StyleCopies records, "style/") and the
+    /// jobs it sent (records "wait/", "jobs/" with aad "job\n" + name, and the game's "ladder/" with aad
+    /// "ladder\n" + name, each with "box_name"), each job with its result's name. Records it cannot open are skipped.
+    /// </summary>
+    public static async Task<List<string>> LeftoversAsync(CacheClient store, CancellationToken ct = default)
+    {
+        var names = new List<string>();
+        foreach (var o in await store.ListAsync(ct))
+        {
+            var label = o.Label ?? "";
+            var aad = label.StartsWith("wait/", StringComparison.Ordinal) || label.StartsWith(SealedJobs.LabelPrefix, StringComparison.Ordinal) ? "job\n"
+                : label.StartsWith("ladder/", StringComparison.Ordinal) ? "ladder\n"
+                : StyleCopies.IsLabel(label) ? "style" : null;
+            if (aad is null) continue;
+            var bytes = await store.GetAsync(o.Name, ct);
+            if (bytes is null) continue;
+            if (aad == "style")
+            {
+                if (StyleCopies.Open(store.Keys, o.Name, bytes) is { } copy) { CryptographicOperations.ZeroMemory(copy.Key); names.Add(copy.Box); }
+                continue;
+            }
+            byte[] plain;
+            try { plain = store.Keys.Open(Encoding.UTF8.GetString(bytes), aad + o.Name); }
+            catch (CryptographicException) { continue; }
+            try
+            {
+                if (JsonNode.Parse(plain) is JsonObject json && json["box_name"] is JsonValue v && v.TryGetValue<string>(out var box) && IsName(box))
+                    names.AddRange([box, ResultName(box)]);
+            }
+            catch (System.Text.Json.JsonException) { }
+            finally { CryptographicOperations.ZeroMemory(plain); }
+        }
+        return names.Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>Deletes those box objects (one already gone is fine). Throws HubException when the hub cannot be reached.</summary>
+    public static async Task<int> RemoveLeftoversAsync(CacheClient store, CacheClient box, CancellationToken ct = default)
+    {
+        var removed = 0;
+        foreach (var name in await LeftoversAsync(store, ct))
+        {
+            try { await box.DeleteAsync(name, ct); removed++; }
+            catch (HubException ex) when (ex.Status == System.Net.HttpStatusCode.NotFound) { }
+        }
+        return removed;
+    }
+
     // ---------------------------------------------------------------- offer
 
     public static byte[] Offer(byte[] spki, string device, bool edits) => Encoding.UTF8.GetBytes(new JsonObject

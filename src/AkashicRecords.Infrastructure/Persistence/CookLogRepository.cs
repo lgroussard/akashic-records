@@ -37,4 +37,18 @@ public sealed class CookLogRepository
     public static string Summary(IReadOnlyList<DateTime>? cooked) =>
         cooked is not { Count: > 0 } ? "Jamais testée"
         : $"Cuisinée {cooked.Count}× · {cooked[0].ToString(cooked[0].Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy", CultureInfo.GetCultureInfo("fr-FR"))}";
+
+    /// <summary>« Je l'ai faite »: one time cooked now, with no time counted (the same row the phone's « C'est prêt ! »
+    /// writes, Minutes = 0). Synchronised like the phone's rows.</summary>
+    public void Add(int recipeId, DateTime cookedAt)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO CookLog (RecipeId, CookedAt, Minutes, CreatedAt) VALUES ($recipe, $at, 0, $created);";
+        command.Parameters.AddWithValue("$recipe", recipeId);
+        // The phone's shape (« 2026-12-09T19:30:00.0000000 », local time, no offset), which both sides read.
+        command.Parameters.AddWithValue("$at", cookedAt.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$created", DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff", CultureInfo.InvariantCulture));
+        command.ExecuteNonQuery();
+    }
 }

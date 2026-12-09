@@ -55,6 +55,17 @@ public sealed class PhotoAlbumRepository
         command.ExecuteNonQuery();
     }
 
+    /// <summary>« Renommer… »: a new name for the album (its photos stay in it).</summary>
+    public void Rename(int id, string name)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE PhotoAlbum SET Name = $name WHERE Id = $id;";
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
     public void Delete(int id)
     {
         using var connection = _connectionFactory.CreateOpenConnection();

@@ -130,6 +130,32 @@ object TicketStore {
             }
         }.sortedBy { it.second }
 
+    // A ticket's day once its event is moved: by the same number of days when the old start is known (the return
+    // ticket stays on the trip's last day), kept inside the event's days; else kept when still inside, or the first day.
+    fun followedDate(ticket: LocalDate, start: LocalDate, end: LocalDate?, oldStart: LocalDate? = null): LocalDate {
+        val last = end?.takeIf { it > start } ?: start
+        val moved = if (oldStart != null && oldStart != start) ticket.plusDays(java.time.temporal.ChronoUnit.DAYS.between(oldStart, start)) else ticket
+        return if (moved < start || moved > last) start else moved
+    }
+
+    // Tickets follow their (one-off) event: its days and its name, after an edit here ([oldStart] known) or one
+    // that came from the PC (then a ticket left outside the event's days goes to its first day). Yearly events are not trips.
+    suspend fun followEvents(context: Context, db: AkashicDatabase, oldStarts: Map<Int, LocalDate> = emptyMap()) {
+        val events = db.calendarEventDao().getAll().filter { !it.RecurringYearly }.associateBy { it.Id }
+        var any = false
+        for (t in db.ticketDao().getAll()) {
+            val e = events[t.EventId ?: continue] ?: continue
+            val start = Agenda.day(e.Date) ?: continue
+            val date = Agenda.day(t.Date) ?: continue
+            val newDate = followedDate(date, start, Agenda.day(e.EndDate), oldStarts[e.Id])
+            if (newDate != date || t.EventTitle != e.Title) {
+                db.ticketDao().update(t.copy(Date = newDate.toString(), EventTitle = e.Title))
+                any = true
+            }
+        }
+        if (any) changed(context)
+    }
+
     // Today's tickets, or else the next day that has some: what the « Billets » shortcut opens on.
     suspend fun current(db: AkashicDatabase, today: LocalDate = LocalDate.now()): List<Ticket> {
         val ahead = db.ticketDao().from(today.toString())

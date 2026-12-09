@@ -323,6 +323,7 @@ private fun ModuleSwitches(disabled: Set<String>, onToggle: (String, Boolean) ->
         val sectionOn = section.key !in disabled
         ModuleRow(section.label, sectionOn, enabled = true, indent = 0) { onToggle(section.key, it) }
         section.children.forEach { child ->
+            if (ProfileSlot.active && child.key in Modules.SLOT_OFF) return@forEach // Jeux.Vers: never in a slot
             ModuleRow(child.label, child.key !in disabled, enabled = sectionOn, indent = 20) { onToggle(child.key, it) }
         }
     }

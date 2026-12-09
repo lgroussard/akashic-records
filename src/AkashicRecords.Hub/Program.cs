@@ -57,7 +57,6 @@ try
     {
         Console.WriteLine($"Adresse   : {options.EffectiveUrl}");
         Console.WriteLine($"Donnees   : {options.DataDir}");
-        Console.WriteLine($"Retention : {options.RetentionDays} jours");
         Console.WriteLine($"Types     : {string.Join(", ", options.EntityTypes)}");
         return 0;
     }

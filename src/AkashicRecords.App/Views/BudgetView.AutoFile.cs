@@ -36,11 +36,11 @@ public partial class BudgetView
         panel.Children.Add(keyword);
         panel.Children.Add(Words($"dans {category.Name} ?") );
 
-        var also = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0), IsChecked = true, FontSize = 12,
+        var also = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 10, 0), IsChecked = false, FontSize = 12,
             Foreground = (Brush)StyleRoot.FindResource("TextBrush") };
         void CountOthers()
         {
-            var n = keyword.Text.Trim().Length < 3 ? 0 : BudgetAutoFile.Others(keyword.Text, category.Id, t.Id, _txnRepo).Count;
+            var n = keyword.Text.Trim().Length < 3 ? 0 : BudgetAutoFile.Others(keyword.Text, category.Id, t.Id, _txnRepo, _catRepo, _ruleRepo).Count;
             also.Content = n == 1 ? "et l'autre opération déjà là" : $"et les {n} autres opérations déjà là";
             also.Visibility = n == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -62,7 +62,7 @@ public partial class BudgetView
             var word = keyword.Text.Trim();
             if (LabelMatcher.Fold(word).Length < 3) { keyword.Focus(); return; }
             var others = also.IsChecked == true && also.Visibility == Visibility.Visible
-                ? BudgetAutoFile.Others(word, category.Id, t.Id, _txnRepo) : null;
+                ? BudgetAutoFile.Others(word, category.Id, t.Id, _txnRepo, _catRepo, _ruleRepo) : null;
             BudgetAutoFile.Remember(word, category.Id, others, _ruleRepo, _txnRepo);
             RefreshAll(); // the rows moved, the totals and the rules list
         };

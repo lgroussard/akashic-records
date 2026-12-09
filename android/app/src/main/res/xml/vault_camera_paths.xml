@@ -2,4 +2,6 @@
 <!-- « Photographier » (Documents): the camera app writes the shot here; read, sealed and deleted at once. -->
 <paths>
     <cache-path name="vault_camera" path="vault-camera/" />
+    <!-- « Partager » (photo viewer, Références): a copy of the shared pictures, replaced at the next share (media/ShareFiles.kt). -->
+    <cache-path name="share" path="share/" />
 </paths>

@@ -68,8 +68,8 @@ internal fun PersonalJournalNew(db: AkashicDatabase, startDate: LocalDate? = nul
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
-    var date by remember { mutableStateOf(startDate ?: LocalDate.now()) } // [startDate]: a day opened from a search hit or a link
-    var month by remember { mutableStateOf(YearMonth.from(startDate ?: LocalDate.now())) }
+    var date by remember(startDate) { mutableStateOf(startDate ?: LocalDate.now()) }
+    var month by remember(startDate) { mutableStateOf(YearMonth.from(startDate ?: LocalDate.now())) }
     var showCalendar by remember { mutableStateOf(false) }
     var intake by remember { mutableStateOf(false) }
     var intakeDone by remember { mutableStateOf(0) }
@@ -78,22 +78,27 @@ internal fun PersonalJournalNew(db: AkashicDatabase, startDate: LocalDate? = nul
     suspend fun reload() {
         entries = withContext(Dispatchers.IO) { db.journalEntryDao().getAll() }
     }
-    // As the classic page: read again on every date change, after a sync that received something, after an intake.
-    var loadedFor by remember { mutableStateOf<LocalDate?>(null) }
+    // The page is built from a fresh read of the database: on every date change and after an intake ([page] = the
+    // day and intake it was read for; until then the old page stays or nothing shows). A sync only reads the list
+    // again (arrows, calendar): the open page refreshes itself in place from the database (EntryEditor.refreshFromDb),
+    // never from this list, so what is being typed is neither reverted nor saved over with an older copy.
+    var page by remember { mutableStateOf<Pair<LocalDate, Int>?>(null) }
     val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
-    LaunchedEffect(date, synced, intakeDone) {
+    LaunchedEffect(date, intakeDone) {
         awaitPendingWrites()
         reload()
-        loadedFor = date
+        page = date to intakeDone
     }
+    LaunchedEffect(synced) { awaitPendingWrites(); reload() }
     // The search reads every entry: again when it opens, after the page left has saved its last keystrokes.
     LaunchedEffect(search.open) { if (search.open) { awaitPendingWrites(); reload() } }
     if (intake) {
-        com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Entries) { moved -> intake = false; if (moved > 0) intakeDone++ }
+        com.akashicrecords.slot.IntakePicker(com.akashicrecords.slot.IntakeKind.Entries) { moved -> intake = false; if (moved > 0) { page = null; intakeDone++ } }
         return
     }
 
     val byDate = entriesByDay(entries)
+    val tagsInUse = remember(entries) { JournalSearch.tagsInUse(entries.sortedByDescending { it.EntryDate }.map { it.Tags }) }
     val datesWithEntries = byDate.keys.sorted()
     val prev = datesWithEntries.lastOrNull { it < date }
     val next = datesWithEntries.firstOrNull { it > date }
@@ -138,10 +143,12 @@ internal fun PersonalJournalNew(db: AkashicDatabase, startDate: LocalDate? = nul
         Column(Modifier.fillMaxSize().background(s.page)) {
             if (!landscape) header()
             Box(Modifier.weight(1f)) {
-                if (loadedFor == date) key(date, synced, intakeDone) {
+                page?.takeIf { it.first == date }?.let { built -> key(built) {
                     EntryPageNew(
                         db, date, byDate[date],
-                        yearAgo = byDate[date.minusYears(1)],
+                        pastYears = sameDayPastYears(byDate, date),
+                        tagsInUse = tagsInUse,
+                        onSearchTag = { t -> search.query = ""; search.tag = t; search.open = true },
                         onGo = ::go,
                         calendarOpen = showCalendar,
                         onToggleCalendar = { showCalendar = !showCalendar },
@@ -150,8 +157,9 @@ internal fun PersonalJournalNew(db: AkashicDatabase, startDate: LocalDate? = nul
                         onChanged = { scope.launch { reload() } },
                         context = context,
                         sideHeader = if (landscape) header else null,
+                        synced = synced,
                     )
-                }
+                } }
             }
         }
     }
@@ -162,7 +170,9 @@ private fun EntryPageNew(
     db: AkashicDatabase,
     date: LocalDate,
     existing: JournalEntry?,
-    yearAgo: JournalEntry?,
+    pastYears: List<Pair<Int, JournalEntry>>,
+    tagsInUse: List<String>,
+    onSearchTag: (String) -> Unit,
     onGo: (LocalDate) -> Unit,
     calendarOpen: Boolean,
     onToggleCalendar: () -> Unit,
@@ -172,18 +182,19 @@ private fun EntryPageNew(
     context: android.content.Context,
     /** Landscape: the day's header, put at the top of the left pane (the writing takes the right one). */
     sideHeader: (@Composable () -> Unit)? = null,
+    synced: Int = 0,
 ) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     val scope = rememberCoroutineScope()
-    val ed = rememberEntryEditor(db, date, existing, onChanged, context)
+    val ed = rememberEntryEditor(db, date, existing, onChanged, context, synced)
     var editingTags by remember { mutableStateOf(false) }
     var confirmPhoto by remember { mutableStateOf<JournalPhoto?>(null) }
     var confirmEntry by remember { mutableStateOf(false) }
     var viewing by rememberSaveable { mutableStateOf<Int?>(null) } // index of the photo opened large
 
-    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch { ed.addPhoto(uri) }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        if (uris.isNotEmpty()) scope.launch { ed.addPhotos(uris) }
     }
     val small = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.inkFaint)
 
@@ -202,16 +213,10 @@ private fun EntryPageNew(
             Row(
                 Modifier.padding(top = g / 2).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(g),
-            ) { tags.forEach { PillChip(it, onClick = { editingTags = true }) } }
+            ) { tags.forEach { t -> PillChip(t, onClick = { onSearchTag(t) }) } } // a tap: the pages with this tag; « Tags » edits them
         }
         if (editingTags) {
-            TokenTextField(
-                ed.tags, { ed.tags = it },
-                Modifier.padding(top = g / 2),
-                label = "Tags (séparés par des virgules)",
-                placeholder = "paisible, pluie…",
-                singleLine = true,
-            )
+            TagsWithSuggestions(ed.tags, { ed.tags = it }, tagsInUse, Modifier.padding(top = g / 2))
         }
         Spacer(Modifier.height(g * 1.5f))
         TokenTextField(
@@ -248,11 +253,12 @@ private fun EntryPageNew(
             Text(if (ed.photos.size == 1) "1 photo" else "${ed.photos.size} photos", style = small)
         }
         ed.entryId?.let { StyledObservations(rememberObservations(db, "JournalEntry", it)) }
-        yearAgo?.takeIf { it.Text.isNotBlank() || it.Title.isNotBlank() }?.let { old ->
-            Spacer(Modifier.height(g * 3))
-            StyleCard(Modifier.clickable { onGo(date.minusYears(1)) }) {
+        // « Ce jour-là »: this day in every past year that has a page, the most recent first; a tap opens it.
+        pastYears.forEachIndexed { i, (years, old) ->
+            Spacer(Modifier.height(if (i == 0) g * 3 else g))
+            StyleCard(Modifier.clickable { onGo(date.minusYears(years.toLong())) }) {
                 Text(
-                    "Il y a un an : « ${old.Text.ifBlank { old.Title }.trim().take(160)}${if (old.Text.length > 160) "…" else ""} »",
+                    "${yearsAgoLabel(years)} : « ${old.Text.ifBlank { old.Title }.trim().take(160)}${if (old.Text.length > 160) "…" else ""} »",
                     style = s.displayText(s.base.bodySize, italic = true, color = s.inkMuted).copy(lineHeight = s.base.bodyLineHeight),
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,

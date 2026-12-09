@@ -20,6 +20,7 @@ public partial class ArchivesView
     private void ImportFolderIntoAlbum(int albumId)
     {
         var dialog = new OpenFolderDialog { Title = "Dossier à importer" };
+        ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         var folder = dialog.FolderName;
 

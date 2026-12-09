@@ -547,12 +547,12 @@ internal fun DownloadsPanel(db: AkashicDatabase, musicFolder: String, onLibraryC
     val queued = items.count { it.Status == Downloader.QUEUED }
 
     val add: () -> Unit = add@{
-        val v = input.trim()
-        if (v.isEmpty()) return@add
-        val isLink = v.startsWith("http://") || v.startsWith("https://")
+        // Several links pasted at once: one track each.
+        val requests = DownloadInput.requests(input)
+        if (requests.isEmpty()) return@add
         scope.launch {
             withContext(Dispatchers.IO) {
-                Downloader.enqueue(db, if (isLink) v else "ytsearch1:${v.replace("\"", "")}", v, zoneForNew)
+                for (r in requests) Downloader.enqueue(db, r.query, r.label, zoneForNew)
             }
             input = ""
             reload()

@@ -287,6 +287,19 @@
                         <Button Grid.Column="1" Content="＋ Ajouter" Style="{DynamicResource SecondaryButtonStyle}"
                                 Padding="12,4" Margin="8,0,0,0" Click="ManualTxButton_OnClick"/>
                     </Grid>
+                    <!-- « Non classé seulement », and the envelope picked in the overview (its month), removable. -->
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8" VerticalAlignment="Center">
+                        <CheckBox x:Name="TxUncategorizedOnly" Content="Non classé seulement" FontSize="12" VerticalAlignment="Center"
+                                  Foreground="{DynamicResource TextBrush}" Margin="0,0,14,0"
+                                  Checked="TxUncategorizedOnly_OnChanged" Unchecked="TxUncategorizedOnly_OnChanged"/>
+                        <Border x:Name="TxScopeChip" Background="{DynamicResource Surface2Brush}" CornerRadius="10" Padding="10,2,4,2" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="TxScopeText" FontSize="12" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                                <Button Content="✕" Style="{DynamicResource SecondaryButtonStyle}" Width="22" Height="22" Padding="0" Margin="6,0,0,0"
+                                        ToolTip="Toutes les opérations" Click="TxScopeClear_OnClick"/>
+                            </StackPanel>
+                        </Border>
+                    </WrapPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
                         <StackPanel>
                             <StackPanel x:Name="TxListPanel"/>

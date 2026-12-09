@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +40,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -252,8 +255,8 @@ internal fun RogueGame(
     }
     when (run.phase) {
         RogueRun.DEAD, RogueRun.WON -> RogueEnd(data, run, onNewRun, onSetup)
-        RogueRun.PICK -> RoguePick(run) { id -> if (run.pickPassive(id)) { save(); tick++ } }
-        RogueRun.REWARD -> RogueReward(run) { sk -> if (run.pickSkill(sk)) { save(); tick++ } }
+        RogueRun.PICK -> RoguePick(run, onPick = { id -> if (run.pickPassive(id)) { save(); tick++ } }, onGiveUp = { run.died(); holder[0] = null; save(); tick++ })
+        RogueRun.REWARD -> RogueReward(run, onPick = { sk -> if (run.pickSkill(sk)) { save(); tick++ } }, onGiveUp = { run.died(); holder[0] = null; save(); tick++ })
         else -> {
             val f = holder[0]
             if (!data.ready(run) || f == null) RoguePreparation(data, run, onSetup)
@@ -386,7 +389,7 @@ private fun RogueFightScreen(
                         DropdownMenuItem(text = { Text("Placer l'auto-clic 2", style = s.bodyText()) }, onClick = { menu = false; onMoveAuto(true) })
                     DropdownMenuItem(text = { Text("Placer les points faibles", style = s.bodyText()) }, onClick = { menu = false; onPlace() })
                     DropdownMenuItem(text = { Text("Traits et variante", style = s.bodyText()) }, onClick = { menu = false; traitsOpen = true })
-                    if (!farming) DropdownMenuItem(text = { Text("Abandonner la run", style = s.bodyText(s.inkMuted)) }, onClick = { menu = false; giveUp = true })
+                    DropdownMenuItem(text = { Text("Abandonner la run", style = s.bodyText(s.inkMuted)) }, onClick = { menu = false; giveUp = true })
                 }
             }
         }
@@ -500,17 +503,36 @@ private fun FightPicture(
     var size by remember { mutableStateOf(IntSize(1, 1)) }
     val tap by rememberUpdatedState(onTap)
     val density = LocalDensity.current
+    // Zoom (two fingers: pinch, and move while zoomed), reset for each new picture. One finger always hits at once,
+    // where it lands in the picture (mapped back through the zoom); the weak point and the numbers zoom with it.
+    var scale by remember(path) { mutableFloatStateOf(1f) }
+    var pan by remember(path) { mutableStateOf(Offset.Zero) }
     Box(
         modifier.clip(RoundedCornerShape(s.base.photoRadius)).background(s.pageAlt)
             .onSizeChanged { size = it }
-            .pointerInput(Unit) {
+            .pointerInput(path) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    tap((down.position.x / size.width).coerceIn(0f, 1f), (down.position.y / size.height).coerceIn(0f, 1f))
+                    val (x, y) = FightZoom.toPicture(down.position.x, down.position.y, size.width.toFloat(), size.height.toFloat(), scale, pan.x, pan.y)
+                    tap(x, y)
                     down.consume()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        if (event.changes.none { it.pressed }) break
+                        if (event.changes.count { it.pressed } >= 2) {
+                            val next = (scale * event.calculateZoom()).coerceIn(1f, FightZoom.MAX)
+                            val moved = pan + event.calculatePan()
+                            scale = if (next < 1.02f) 1f else next
+                            pan = if (scale == 1f) Offset.Zero else Offset(
+                                FightZoom.clamp(moved.x, size.width.toFloat(), scale), FightZoom.clamp(moved.y, size.height.toFloat(), scale),
+                            )
+                            event.changes.forEach { it.consume() }
+                        }
+                    }
                 }
             },
     ) {
+        Box(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = pan.x; translationY = pan.y }) {
         if (path != null) LocalImage(path, Modifier.fillMaxSize(), maxSide = 1024)
         // Floor 1's boss: its own picture as a dark silhouette until it is beaten.
         if (shade) Box(Modifier.fillMaxSize().background(Color(0xD80A0807)))
@@ -571,6 +593,25 @@ private fun FightPicture(
                 modifier = Modifier.offset(x = x, y = y).alpha(1f - p * p),
             )
         }
+        }
+    }
+}
+
+/** The fight picture's zoom: scale about the centre, then a pan kept inside the picture. Pure (tested). */
+internal object FightZoom {
+    const val MAX = 4f
+
+    /** Where a touch at (x, y) of the w × h view falls in the picture, in 0..1. */
+    fun toPicture(x: Float, y: Float, w: Float, h: Float, scale: Float, panX: Float, panY: Float): Pair<Float, Float> {
+        val px = (w / 2 + (x - w / 2 - panX) / scale) / w
+        val py = (h / 2 + (y - h / 2 - panY) / scale) / h
+        return px.coerceIn(0f, 1f) to py.coerceIn(0f, 1f)
+    }
+
+    /** A pan that keeps the zoomed picture covering the view. */
+    fun clamp(pan: Float, side: Float, scale: Float): Float {
+        val max = (scale - 1f) * side / 2
+        return pan.coerceIn(-max, max)
     }
 }
 

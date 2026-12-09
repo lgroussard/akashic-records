@@ -24,3 +24,43 @@ fun Poem.withMobileSize(s: Double) = seeded().copy(MobileFontSize = s)
 fun Poem.withMobileBold(b: Boolean) = seeded().copy(MobileBold = b)
 fun Poem.withMobileItalic(i: Boolean) = seeded().copy(MobileItalic = i)
 fun Poem.withPcLayout() = copy(MobileTextAlignment = null, MobileFontSize = null, MobileBold = null, MobileItalic = null)
+
+// ---- Recueils and the date a poem was written (both looks) ----
+
+/** The PC's catch-all recueil for unfiled poems (JournauxView.Poetry: its oldest row of that title). */
+internal const val UNCLASSIFIED_RECUEIL = "Sans classement"
+
+internal fun unclassifiedRecueil(recueils: List<com.akashicrecords.data.Recueil>): com.akashicrecords.data.Recueil? =
+    recueils.filter { it.Title == UNCLASSIFIED_RECUEIL }.minByOrNull { it.Id }
+
+/**
+ * What a poem's recueil menu offers: every recueil, « Sans classement » first. No « Aucun »: an unfiled poem belongs to
+ * « Sans classement »; when that recueil is not on this phone yet, the choice is kept as « no recueil » (null), which
+ * the PC files there.
+ */
+internal fun recueilChoices(recueils: List<com.akashicrecords.data.Recueil>): List<Pair<Int?, String>> {
+    val catchAll = unclassifiedRecueil(recueils)
+    val first: Pair<Int?, String> = (catchAll?.Id) to UNCLASSIFIED_RECUEIL
+    return listOf(first) + recueils.filter { it.Id != catchAll?.Id }.map { it.Id to it.Title }
+}
+
+/** The recueil a poem shows: its recueil's title, « Sans classement » when it has none. */
+internal fun recueilName(recueils: List<com.akashicrecords.data.Recueil>, id: Int?): String =
+    recueils.firstOrNull { it.Id == id }?.Title ?: UNCLASSIFIED_RECUEIL
+
+/** The recueil a new poem lands in: the one open in the list, else « Sans classement » when it is on this phone. */
+internal fun recueilForNewPoem(recueils: List<com.akashicrecords.data.Recueil>, open: Int?): Int? = open ?: unclassifiedRecueil(recueils)?.Id
+
+/** The poems in list order: as given (by title, French order) or by the day they were written, the oldest first. */
+internal fun orderPoems(poems: List<com.akashicrecords.data.Poem>, byDate: Boolean): List<com.akashicrecords.data.Poem> =
+    if (!byDate) poems else poems.sortedWith(compareBy<com.akashicrecords.data.Poem>({ datePart(it.CreatedAt) }, { it.CreatedAt }, { it.Id }))
+
+/** CreatedAt with its day changed to [day] (« écrit le »), its time and offset kept. */
+internal fun withWrittenDay(createdAt: String, day: java.time.LocalDate): String =
+    if (datePart(createdAt) != null) day.toString() + createdAt.drop(10) else dateIso(day)
+
+/** « écrit le … »: the system date picker on the poem's day; [onPick] gets the new CreatedAt. */
+internal fun pickWrittenDay(context: android.content.Context, createdAt: String, onPick: (String) -> Unit) {
+    val d = datePart(createdAt) ?: java.time.LocalDate.now()
+    android.app.DatePickerDialog(context, { _, y, m, day -> onPick(withWrittenDay(createdAt, java.time.LocalDate.of(y, m + 1, day))) }, d.year, d.monthValue - 1, d.dayOfMonth).show()
+}

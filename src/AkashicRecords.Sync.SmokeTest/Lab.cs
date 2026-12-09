@@ -133,7 +133,7 @@ public sealed class Device : IDisposable
     private readonly HubClient _hub;
     private SyncEngine _engine;
     private readonly FlakyHandler _handler = new();
-    private readonly bool _hasServings;
+    private bool _hasServings;
 
     public string Name { get; }
 
@@ -218,6 +218,13 @@ public sealed class Device : IDisposable
     {
         public Task<HubPushResponse> PushAsync(IReadOnlyList<HubMutation> mutations, CancellationToken ct = default) => inner.PushAsync(mutations, ct);
         public Task<HubPullResponse> PullAsync(long since, int limit, CancellationToken ct = default) => inner.PullAsync(since, limit, ct);
+    }
+
+    /// <summary>This device gets the update that adds the Servings column (empty, as the app's migration leaves it).</summary>
+    public void UpgradeServings()
+    {
+        Exec("ALTER TABLE Recipe ADD COLUMN Servings INTEGER NOT NULL DEFAULT 0");
+        _hasServings = true;
     }
 
     /// <summary>As an engine older than the list of caught-up types left the database.</summary>

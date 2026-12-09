@@ -88,6 +88,12 @@
         </Setter>
     </Style>
 
+    <!-- « Prochaines tâches », the fold of finished projects: the same quiet link as « ＋ Nouveau projet ». -->
+    <Style x:Key="OrgListLinkStyle" TargetType="Button" BasedOn="{StaticResource OrgNewLinkStyle}">
+        <Setter Property="Margin" Value="0"/>
+        <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    </Style>
+
     <!-- A 4 px progress line. -->
     <Style x:Key="Rd.Org.ThinProgress" TargetType="ProgressBar">
         <Setter Property="Height" Value="4"/>

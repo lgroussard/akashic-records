@@ -62,4 +62,15 @@ public sealed class ArtisticProjectRepository
             CreatedAt = DateTime.Parse(reader.GetString(2))
         };
     }
+
+    /// <summary>« Renommer » a project (PC and phone).</summary>
+    public void Rename(int id, string title)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE ArtisticProject SET Title = $title WHERE Id = $id;";
+        command.Parameters.AddWithValue("$title", title);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
 }

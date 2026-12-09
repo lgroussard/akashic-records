@@ -346,7 +346,7 @@ public sealed class RecycleBinWindow : Window
             bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
             bmp.DecodePixelWidth = width;
             if (IsVideo(item)) bmp.StreamSource = new MemoryStream(VideoPosters.Jpeg(item.DataPath), writable: false);
-            else bmp.UriSource = new Uri(item.DataPath);
+            else { bmp.UriSource = new Uri(item.DataPath); MediaImage.TurnUpright(bmp, item.DataPath); }
             bmp.EndInit();
             bmp.Freeze();
             return bmp;

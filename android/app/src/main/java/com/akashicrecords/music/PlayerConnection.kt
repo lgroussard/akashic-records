@@ -131,7 +131,7 @@ class PlayerConnection(context: Context) {
     fun playNow(track: MusicTrack, uri: android.net.Uri) {
         val c = controller ?: return
         if (c.mediaItemCount == 0) return playQueue(listOf(track to uri), 0)
-        c.addMediaItem(c.currentMediaItemIndex + 1, toItem(track, uri))
+        playNext(track, uri)
         c.seekTo(c.currentMediaItemIndex + 1, 0)
         c.play()
     }

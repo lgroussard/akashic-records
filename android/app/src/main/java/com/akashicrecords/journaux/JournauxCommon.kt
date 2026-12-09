@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akashicrecords.Palette
+import com.akashicrecords.containsFolded
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -137,3 +138,27 @@ internal fun PageNav(onBack: () -> Unit, onPrev: (() -> Unit)?, onNext: (() -> U
         if (onDelete != null) TextButton(onClick = onDelete) { Text("🗑", color = Palette.TextMuted, fontSize = 15.sp) }
     }
 }
+
+// The recipe search, as on the PC: title, tags, ingredients, the steps and the personal notes (accents and case aside).
+internal fun recipeMatches(r: com.akashicrecords.data.Recipe, search: String): Boolean =
+    search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients, r.Instructions, r.Notes).any { it.containsFolded(search) }
+
+// « Je l'ai faite »: one CookLog row now (no time counted), the same row « C'est prêt ! » writes; returns the recipe's log.
+internal suspend fun logCookedNow(db: com.akashicrecords.data.AkashicDatabase, recipeId: Int): List<com.akashicrecords.data.CookLog> =
+    kotlinx.coroutines.withContext(Dispatchers.IO) {
+        db.cookLogDao().add(com.akashicrecords.data.CookLog(RecipeId = recipeId, CookedAt = nowIso(), Minutes = 0, CreatedAt = nowIso()))
+        db.cookLogDao().forRecipe(recipeId)
+    }
+
+// « Ce jour-là »: the entries written on this day in every past year (most recent first), with how many years ago.
+// A 29 February looks at the 28th in the other years (LocalDate.minusYears).
+internal fun sameDayPastYears(
+    byDate: Map<LocalDate, com.akashicrecords.data.JournalEntry>, date: LocalDate,
+): List<Pair<Int, com.akashicrecords.data.JournalEntry>> {
+    val first = byDate.keys.minOfOrNull { it.year } ?: return emptyList()
+    return (1..(date.year - first).coerceAtLeast(0)).mapNotNull { n ->
+        byDate[date.minusYears(n.toLong())]?.takeIf { it.Text.isNotBlank() || it.Title.isNotBlank() }?.let { n to it }
+    }
+}
+
+internal fun yearsAgoLabel(n: Int): String = if (n == 1) "Il y a un an" else "Il y a $n ans"

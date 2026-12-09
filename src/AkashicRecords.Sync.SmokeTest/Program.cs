@@ -85,7 +85,7 @@ async Task Scenario(string name, Func<Lab, Task> body)
 
 // 0. The lists of columns that hold a file's path (GUIDE-REPRISE.md §7, risk 11). The hub's clean-up keeps a file only
 // while a row names it in one of HubStore.FileColumns: a column missing there and its files are removed 30 days later,
-// while still in use. The PC (AkashicCatalog.cs), the phone (AkashicCatalog.kt) and the hub keep that list by hand;
+// while still in use. The PC and the hub share one list (src/AkashicRecords.Sync/FileColumns.cs), the phone keeps its own (AkashicCatalog.kt);
 // here they must agree, and every column of a synchronised table in the PC's schema that looks like a file path must
 // be on it (or on NotFiles, with the reason).
 {
@@ -219,6 +219,21 @@ await Scenario("5. Garde-fous", async lab =>
     try { await phone.Sync(); } catch (SyncSafetyException) { stopped = true; }
     await pc.Sync();
     Check(stopped && pc.Count() == 10, "10 recettes disparues d'un coup : la synchro s'arrete, rien n'est supprime ailleurs");
+
+    // Way out 1: « Réinitialiser la synchro » forgets those deletions; the recipes come back from the hub.
+    SyncEngine.ResetForHub(phone.DbPath, Lab.Tables);
+    await phone.Sync(); await pc.Sync();
+    Check(phone.Count() == 10 && pc.Count() == 10 && phone.Dump() == pc.Dump(), "« Reinitialiser » : les recettes reviennent du serveur, plus de blocage");
+
+    // Way out 2: they were deleted on purpose: « C'était voulu : envoyer ces suppressions », once.
+    foreach (var n in names) phone.DeleteByTitle(n);
+    var brake = 0;
+    try { await phone.Sync(); } catch (SyncSafetyException ex) { brake = ex.BrakeDeletes; }
+    phone.Engine.AllowMassDelete = true;
+    var wanted = await phone.Sync();
+    phone.Engine.AllowMassDelete = false;
+    await pc.Sync();
+    Check(brake == 10 && wanted.PushedDeletes == 10 && pc.Count() == 0, $"« C'etait voulu » : le compte est donne ({brake}) et les suppressions partent [{wanted}]");
 
     // Deleting a couple of recipes on purpose still works.
     var (pc2, phone2) = await lab.SeededPair(names.Select(n => "B " + n).ToArray());
@@ -1479,6 +1494,66 @@ await Scenario("25. Serveur remis depuis la sauvegarde, PC et telephone intacts"
     var tablet = await lab.Device("tablette");
     await tablet.Sync();
     Check(tablet.Count() == expected.Count, $"un nouvel appareil recoit tout, sans doublon ({tablet.Count()} recettes)");
+});
+
+// 26. A column added by an update of the app (TransitionStep.DoneAt, 9 December 2026). The device updated first fills
+// it; the other one, still on the old version, edits the row (its version lacks the key: the hub keeps the value), then
+// gets the update: its new, empty column is not an edit and must not be sent over the value, it is filled from the hub.
+await Scenario("26. Une colonne ajoutee par une mise a jour n'efface jamais la valeur de l'autre appareil", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var old = await lab.Device("vieux-telephone", withoutServings: true);
+    pc.Add("Falafels"); pc.Add("Houmous"); pc.Add("Taboule");
+    await pc.Sync(); await old.Sync();
+    pc.Set("Falafels", "Servings", "4"); pc.Set("Houmous", "Servings", "6"); pc.Set("Taboule", "Servings", "2");
+    await pc.Sync(); await old.Sync();
+
+    // Still old: it edits Houmous (its payload has no Servings key).
+    old.Edit("Houmous", "plus de citron");
+    await old.Sync();
+    var witness = await lab.Device("temoin");
+    await witness.Sync();
+    Check(witness.Get("Houmous") is { Servings: 6, Notes: "plus de citron" }, "un appareil ancien modifie la ligne : le serveur garde la valeur de la colonne qu'il ne connait pas");
+
+    // Updated: Falafels untouched, Taboule edited while the update was installed (before any sync).
+    old.UpgradeServings();
+    old.Edit("Taboule", "persil plat");
+    Check(old.Stamp() == 1, $"apres la mise a jour, seule la vraie modification compte comme a envoyer ({old.Stamp()})");
+    var r = await old.Sync();
+    await pc.Sync(); await witness.Sync();
+    Check(pc.Get("Falafels")?.Servings == 4 && pc.Get("Houmous")?.Servings == 6 && pc.Get("Taboule")?.Servings == 2, $"le PC garde ses valeurs [{r}]");
+    Check(old.Get("Falafels")?.Servings == 4 && old.Get("Houmous")?.Servings == 6 && old.Get("Taboule")?.Servings == 2, "l'appareil mis a jour recoit les valeurs du serveur");
+    Check(pc.Get("Taboule")?.Notes == "persil plat" && witness.Get("Taboule") is { Servings: 2, Notes: "persil plat" }, "sa modification faite pendant la mise a jour arrive, sans effacer la valeur");
+    Check(r.Pushed == 1, $"seule la ligne vraiment modifiee est envoyee ({r.Pushed})");
+    var quiet = new[] { await old.Sync(), await pc.Sync() };
+    Check(quiet.All(x => x.NothingToDo) && pc.Dump() == old.Dump(), "puis plus rien a echanger, memes contenus");
+
+    // A later value set on the updated device travels as usual.
+    old.Set("Falafels", "Servings", "8");
+    await old.Sync(); await pc.Sync();
+    Check(pc.Get("Falafels")?.Servings == 8, "une valeur mise ensuite sur l'appareil mis a jour arrive normalement");
+});
+
+// 27. One bad file (locked by another program while the sync runs) used to stop the PC's whole run: the other files, the
+// rows, and the « last success » that keeps the PC from believing it was away.
+await Scenario("27. Un fichier verrouille n'arrete ni les autres fichiers ni les lignes", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    pc.AddPhoto("media/photos/a.jpg", [1, 2, 3], "a");
+    pc.AddPhoto("media/photos/b.jpg", [4, 5, 6], "b");
+    pc.Add("Houmous");
+    using (new FileStream(Path.Combine(pc.BaseDir, "media", "photos", "a.jpg"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+    {
+        await pc.Sync();
+        var f = pc.LastFiles;
+        Check(f.FailedUploads == 1 && f.Uploaded == 1 && f.FailedLine is { } line && line.StartsWith("1 fichier non envoyé : media/photos/a.jpg"),
+            $"le fichier verrouille est compte, l'autre part ({f.FailedLine})");
+    }
+    await phone.Sync();
+    Check(phone.Get("Houmous") is not null && phone.FileBytes("media/photos/b.jpg") is not null, "les lignes et l'autre fichier sont arrives");
+    await pc.Sync(); await phone.Sync();
+    Check(pc.LastFiles.FailedUploads == 0 && phone.FileBytes("media/photos/a.jpg") is not null, "deverrouille, il part a la synchro suivante");
 });
 
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");

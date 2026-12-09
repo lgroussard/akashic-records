@@ -35,7 +35,7 @@ private val SLOT_GAMES = listOf(
 val GAMES = listOf(
     Game("Crosswords", "Mots croisés", "Grilles de 7 à 9 cases, ou importées (.ipuz)", com.akashicrecords.R.drawable.g_white_crossword, 0xFF3CB6C9, "pin_crossword",
         com.akashicrecords.R.drawable.pin_crossword),
-    // Phone only, never in a profile slot (Modules.SLOT_OFF): rereading your own poems (games/vers).
+    // Phone only, never in a profile slot (Modules.SLOT_OFF): rereading your own poems (games/vers). No home icon yet.
     Game("Vers", "Vers manquant", "Retrouve le vers caché de tes poèmes", com.akashicrecords.R.drawable.g_white_poetry, 0xFF6F7FC8, ""),
     // The learning games (games/learn), on one spaced-repetition engine; phone only, never in a profile slot either.
     Game("Mots", "Mots", "Tes mots et leurs définitions, à retenir", com.akashicrecords.R.drawable.g_white_book, 0xFF4F8A5B, ""),

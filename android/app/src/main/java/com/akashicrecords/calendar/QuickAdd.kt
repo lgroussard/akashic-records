@@ -132,4 +132,11 @@ object QuickAdd {
         p.date?.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)),
         p.hour?.let { "%02d:%02d".format(it, p.minute ?: 0) },
     ).joinToString(" · ")
+
+    // Words that make a line an appointment: « rdv dentiste jeudi 9h » is a Rendez-vous, not a Sortie.
+    private val APPOINTMENT_WORDS = setOf("rdv", "rendez-vous", "dentiste", "medecin", "docteur")
+
+    /** The kind a line names (« rdv », « dentiste », « médecin » → Rendez-vous); null = the field's default. */
+    fun guessKind(text: String): EventKind? =
+        if (text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.map(::norm).any { it in APPOINTMENT_WORDS }) EventKind.Rendezvous else null
 }

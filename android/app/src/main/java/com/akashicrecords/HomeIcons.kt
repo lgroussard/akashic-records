@@ -38,7 +38,7 @@ object HomeIcons {
         Icon("pin_upscale", "Agrandir", "Agrandir des photos du téléphone", R.drawable.pin_upscale, R.drawable.g_white_upscale, 0xFFEF7B45, Launch.UPSCALE, null),
     ) +
         // One per game of the Jeux section, opening the game itself: label, colour and glyph come from games.GAMES.
-        com.akashicrecords.games.GAMES.map { g ->
+        com.akashicrecords.games.GAMES.filter { it.homeIconId.isNotEmpty() }.map { g -> // a game without its own icon (Vers) has none
             Icon(g.homeIconId, g.label, g.description, g.pinRes, g.glyphRes, g.color, "Jeux", g.key, "Jeux.${g.key}")
         }
 

@@ -6,8 +6,9 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** A failure worth showing to the user as it is (French, no stack trace). */
-class HubException(message: String, val status: Int? = null) : Exception(message)
+/** A failure worth showing to the user as it is (French, no stack trace). [offline]: the hub could not be reached at all
+ * (« Hors ligne », not an error), typed rather than read from the message. */
+class HubException(message: String, val status: Int? = null, val offline: Boolean = false) : Exception(message)
 
 /** A device whose settings the hub keeps (« Reprendre les réglages de… »); `savedAt` is UTC ISO. */
 data class SavedSettings(val deviceId: String, val name: String, val savedAt: String, val revoked: Boolean)
@@ -16,10 +17,17 @@ data class SavedSettings(val deviceId: String, val name: String, val savedAt: St
  * /10.0.2.2:5299 », in English) in logcat only. */
 internal fun unreachable(e: Exception): HubException {
     android.util.Log.w("Sync", "hub unreachable", e)
-    return HubException(UNREACHABLE)
+    return HubException(UNREACHABLE, offline = true)
 }
 
 const val UNREACHABLE = "Serveur injoignable."
+
+/** The header carrying [appBuild] (HubStore.BuildHeader on the hub). */
+const val BUILD_HEADER = "X-Akashic-Build"
+
+/** When this app was installed from its build (UTC, « 2026-12-09T10:31Z »): sent with every call, kept per device by the
+ * hub, shown on the server screens (« version plus ancienne »). Set by [SyncService.init]; null = not sent. */
+@Volatile var appBuild: String? = null
 
 /** Said instead of [UNREACHABLE] when the phone has no network at all (airplane mode, no Wi-Fi nor data). */
 const val OFFLINE = "Hors ligne — la synchro reprendra à la reconnexion."
@@ -200,6 +208,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
             connectTimeout = 4_000
             readTimeout = 120_000
             token?.let { setRequestProperty("Authorization", "Bearer $it") }
+            appBuild?.let { setRequestProperty(BUILD_HEADER, it) }
         }
 
     private inline fun <T> transfer(block: () -> T): T =
@@ -341,6 +350,7 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
                 readTimeout = 20_000
                 setRequestProperty("Accept", "application/json")
                 token?.let { setRequestProperty("Authorization", "Bearer $it") }
+                appBuild?.let { setRequestProperty(BUILD_HEADER, it) }
                 if (body != null) {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")

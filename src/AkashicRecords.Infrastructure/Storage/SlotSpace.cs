@@ -282,13 +282,16 @@ public static class SlotSpace
     /// « Détruire »: the hub's store goes first (refused with a HubException when the hub cannot be reached or is not
     /// set up: nothing is touched then), then this slot's folder, database included. False when some local file could
     /// not be deleted yet (still open): the caller tries again with <see cref="WipeLocal"/> on the way out.
+    /// With `box` (the compute box), what the store points to there goes before the store: its style copies and the
+    /// jobs and results of its requests (ComputeBox.RemoveLeftoversAsync), which could otherwise still be listed.
     /// </summary>
-    public static async Task<bool> DestroyAsync(CacheClient? client, CancellationToken ct = default)
+    public static async Task<bool> DestroyAsync(CacheClient? client, CacheClient? box = null, CancellationToken ct = default)
     {
         if (AppPaths.Slot is not { } slot) return false;
         if (!HubGone)
         {
             if (client is null) throw new HubException("Aucun hub relié : rien n'a été effacé.");
+            if (box is not null) await ComputeBox.RemoveLeftoversAsync(client, box, ct);
             await client.RemoveStoreAsync(ct);
         }
         SlotObjects.Configure(null);

@@ -52,11 +52,10 @@ fun CollectionsNew(
     db: AkashicDatabase,
     categories: List<Pair<String, Int>>,
     category: Int,
-    openWork: Int? = null, // a work opened from a search hit or a link
     onCategory: (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var open by rememberSaveable { mutableStateOf(openWork) } // [openWork]: a work opened from a search hit or a link
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }
     // A fiche asked from outside (CollectionsLink: « Rechercher » → a work or one of its observations).
     var focusObservation by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) { CollectionsLink.take()?.let { open = it.artworkId; focusObservation = it.observationId } }

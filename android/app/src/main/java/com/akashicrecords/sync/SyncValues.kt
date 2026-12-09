@@ -203,7 +203,7 @@ internal object SyncValues {
         return if ((order <= 0) == creation) ours else theirs
     }
 
-    private fun isEmpty(v: Any?) = v == null || v == "" || v == 0L || v == 0.0
+    fun isEmpty(v: Any?) = v == null || v == "" || v == 0L || v == 0.0
 
     /** True when the local row holds exactly what the payload says, for every field the payload carries. */
     fun matches(local: Map<String, Any?>, payload: Map<String, Any?>): Boolean =

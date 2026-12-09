@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -35,7 +37,6 @@ import com.akashicrecords.journaux.datePart
 import com.akashicrecords.journaux.nowIso
 import com.akashicrecords.style.*
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -61,6 +62,11 @@ internal fun GameListNew(db: AkashicDatabase, onOpen: (Int) -> Unit, onExit: () 
     var generating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<CrosswordGame?>(null) }
 
+    // The day's grid, made on the first open of the day (« Création… » meanwhile).
+    LaunchedEffect(Unit) {
+        if (CrosswordGames.ensureDaily(db, context, onMaking = { generating = true })) version++
+        generating = false
+    }
     LaunchedEffect(version) {
         games = withContext(Dispatchers.IO) {
             val dao = db.crosswordGameDao()
@@ -76,32 +82,12 @@ internal fun GameListNew(db: AkashicDatabase, onOpen: (Int) -> Unit, onExit: () 
         }
     }
 
-    // A generated grid is named by its number ("Grille n°12"); an imported one keeps its own title.
-    suspend fun save(puzzle: Puzzle, source: String, title: String? = null): Int = withContext(Dispatchers.IO) {
-        val now = nowIso()
-        val name = title ?: "Grille n°${db.crosswordGameDao().getAll().size + 1}"
-        db.crosswordGameDao().add(
-            CrosswordGame(
-                Title = name, Source = source, PuzzleJson = puzzle.toJson(),
-                Progress = puzzle.solution.joinToString("\n") { row -> row.map { if (it == '#') '#' else '.' }.joinToString("") },
-                CreatedAt = now, UpdatedAt = now, CompletedAt = null,
-            ),
-        ).toInt()
-    }
-
+    // One button: the size (7 to 9) is picked at random.
     fun newGrid() {
         if (generating) return
         generating = true
-        val size = (7..9).random()
         scope.launch {
-            val puzzle = withContext(Dispatchers.Default) {
-                val words = WordList.load(context)
-                // Words of the last 15 grids are left out, so the next ones do not repeat them.
-                val recent = withContext(Dispatchers.IO) { db.crosswordGameDao().latestPuzzles(15) }
-                    .flatMap { runCatching { Puzzle.fromJson(it).clues.map { c -> c.answer } }.getOrDefault(emptyList()) }.toSet()
-                Generator.generate(words, size, avoid = recent)
-            }
-            val id = save(puzzle, "Générée")
+            val id = CrosswordGames.generate(db, context)
             generating = false
             onOpen(id)
         }
@@ -117,7 +103,7 @@ internal fun GameListNew(db: AkashicDatabase, onOpen: (Int) -> Unit, onExit: () 
                     Ipuz.parse(text, name).also { require(it.clues.isNotEmpty()) { "aucune définition dans ce fichier" } } to name
                 }
             }
-            result.onSuccess { (puzzle, name) -> onOpen(save(puzzle, "Importée", title = puzzle.title.ifBlank { name })) }
+            result.onSuccess { (puzzle, name) -> onOpen(CrosswordGames.save(db, puzzle, "Importée", title = puzzle.title.ifBlank { name })) }
                 .onFailure { Toast.makeText(context, "Fichier illisible (.ipuz attendu) : ${it.message}", Toast.LENGTH_LONG).show() }
         }
     }
@@ -214,10 +200,10 @@ private fun ArchiveRow(game: CrosswordGame, onOpen: () -> Unit, onDelete: () -> 
                 if (sub.isNotEmpty()) Text(sub, style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted))
             }
             Text(
-                if (game.CompletedAt != null) "✓ terminée" else "${(Thumbnail.filled(game.Progress) * 100).toInt()} %",
+                if (game.CompletedAt != null) CrosswordLogic.finishedLabel(PlayMeta.read(game.PuzzleJson)) else "${(Thumbnail.filled(game.Progress) * 100).toInt()} %",
                 style = TextStyle(fontFamily = s.base.body, fontSize = 14.sp, color = s.inkMuted),
             )
-            TextAction("✕", onClick = onDelete, color = s.inkFaint)
+            TextAction("✕", onClick = onDelete, color = s.inkFaint, modifier = Modifier.widthIn(min = 48.dp))
         }
         HorizontalDivider(color = s.divider)
     }
@@ -225,84 +211,27 @@ private fun ArchiveRow(game: CrosswordGame, onOpen: () -> Unit, onDelete: () -> 
 
 // ---- Playing a grid ----
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun PlayingNew(db: AkashicDatabase, game: CrosswordGame, puzzle: Puzzle, onBack: () -> Unit) {
     val context = LocalContext.current
+    val state = rememberCrosswordState(db, game, puzzle)
     val rows = puzzle.rows
     val cols = puzzle.cols
-    // Letters typed, row-major ('.' = empty).
-    val letters = remember(game.Id) {
-        val saved = game.Progress.split('\n')
-        mutableStateListOf<Char>().apply {
-            for (r in 0 until rows) for (c in 0 until cols) {
-                val ch = saved.getOrNull(r)?.getOrNull(c) ?: '.'
-                add(if (puzzle.isBlack(r, c)) '#' else if (ch in 'A'..'Z') ch else '.')
-            }
-        }
-    }
-    fun at(r: Int, c: Int) = letters[r * cols + c]
-    val firstClue = puzzle.clues.minByOrNull { it.number * 2 + if (it.across) 0 else 1 }
-    var row by remember(game.Id) { mutableStateOf(firstClue?.row ?: 0) }
-    var col by remember(game.Id) { mutableStateOf(firstClue?.col ?: 0) }
-    var across by remember(game.Id) { mutableStateOf(firstClue?.across ?: true) }
-    var wrong by remember(game.Id) { mutableStateOf<Set<Int>>(emptySet()) }
-    var completed by remember(game.Id) { mutableStateOf(game.CompletedAt != null) }
     var revealAll by remember { mutableStateOf(false) }
-
-    val clue = puzzle.clueAt(row, col, across) ?: puzzle.clueAt(row, col, !across)
-    val wordCells = clue?.cells()?.toSet() ?: emptySet()
-    val ordered = remember(puzzle) { puzzle.clues.sortedWith(compareBy({ !it.across }, { it.number })) }
-
-    // Progress saved shortly after each change; the grid is finished when every letter is right.
-    val progress = (0 until rows).joinToString("\n") { r -> (0 until cols).map { c -> at(r, c) }.joinToString("") }
-    LaunchedEffect(progress) {
-        delay(400)
-        val solved = (0 until rows).all { r -> (0 until cols).all { c -> puzzle.isBlack(r, c) || at(r, c) == puzzle.letter(r, c) } }
-        if (solved && !completed) {
-            completed = true
-            Toast.makeText(context, "Bravo, grille terminée !", Toast.LENGTH_LONG).show()
-        }
-        withContext(Dispatchers.IO) {
-            db.crosswordGameDao().update(
-                game.copy(Progress = progress, UpdatedAt = nowIso(), CompletedAt = if (solved) game.CompletedAt ?: nowIso() else null),
-            )
-        }
-    }
-
-    fun select(r: Int, c: Int) {
-        if (puzzle.isBlack(r, c)) return
-        if (r == row && c == col) {
-            if (puzzle.clueAt(r, c, !across) != null) across = !across
-        } else {
-            row = r; col = c
-            if (puzzle.clueAt(r, c, across) == null) across = !across
-        }
-    }
-    fun goTo(target: Clue) {
-        across = target.across
-        // The first empty square of the word, else its start.
-        val (r, c) = target.cells().firstOrNull { (r, c) -> at(r, c) == '.' } ?: (target.row to target.col)
-        row = r; col = c
-    }
-    fun type(ch: Char) {
-        letters[row * cols + col] = ch
-        wrong = wrong - (row * cols + col)
-        val cells = clue?.cells() ?: return
-        val i = cells.indexOf(row to col)
-        cells.getOrNull(i + 1)?.let { (r, c) -> row = r; col = c }
-    }
-    fun erase() {
-        val index = row * cols + col
-        if (letters[index] != '.') { letters[index] = '.'; return }
-        val cells = clue?.cells() ?: return
-        val i = cells.indexOf(row to col)
-        cells.getOrNull(i - 1)?.let { (r, c) -> row = r; col = c; letters[r * cols + c] = '.' }
-    }
+    var showClues by remember { mutableStateOf(false) }
 
     com.akashicrecords.TintBottomBar(CrosswordStyles) // the bottom bar in the crossword's colours
     ProvideSectionStyle(CrosswordStyles) {
         val s = LocalSectionStyle.current
         val g = s.base.grid
+        if (showClues) {
+            ClueListScreen(state, page = s.page, ink = s.ink, muted = s.inkMuted, onClose = { showClues = false }, font = s.base.body)
+            return@ProvideSectionStyle
+        }
+        val clue = state.clue
+        val wordCells = state.wordCells
+        val cursor = state.cursor
         val wordTint = s.swatches.getOrNull(0) ?: s.chip
         val wrongInk = s.swatches.getOrNull(1) ?: s.accentInk
         Column(Modifier.fillMaxSize().background(s.page)) {
@@ -312,10 +241,11 @@ internal fun PlayingNew(db: AkashicDatabase, game: CrosswordGame, puzzle: Puzzle
                     game.Title, style = TextStyle(fontFamily = s.base.body, fontSize = 13.sp, color = s.inkMuted),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
+                val completed = state.completed
                 Text(
-                    if (completed) "✓ terminée" else "${(Thumbnail.filled(progress) * 100).toInt()} %",
+                    state.status,
                     style = TextStyle(fontFamily = s.base.body, fontSize = 13.sp, fontWeight = if (completed) FontWeight.SemiBold else FontWeight.Normal, color = if (completed) s.ink else s.inkMuted),
-                    modifier = Modifier.padding(end = g),
+                    maxLines = 1, modifier = Modifier.padding(end = g),
                 )
             }
 
@@ -328,7 +258,7 @@ internal fun PlayingNew(db: AkashicDatabase, game: CrosswordGame, puzzle: Puzzle
                         for (c in 0 until cols) {
                             val black = puzzle.isBlack(r, c)
                             val index = r * cols + c
-                            val selected = r == row && c == col
+                            val selected = r == cursor.row && c == cursor.col
                             val inWord = (r to c) in wordCells
                             Box(
                                 Modifier.size(cell)
@@ -341,18 +271,21 @@ internal fun PlayingNew(db: AkashicDatabase, game: CrosswordGame, puzzle: Puzzle
                                         },
                                     )
                                     .border(0.5.dp, s.rule)
-                                    .clickable(enabled = !black) { select(r, c) },
+                                    .clickable(enabled = !black) { state.select(r, c) },
                             ) {
                                 puzzle.numbers[r to c]?.let { n ->
                                     Text("$n", style = TextStyle(fontFamily = s.base.body, fontSize = 10.sp, color = s.inkMuted), modifier = Modifier.padding(start = 2.dp))
                                 }
-                                val ch = letters[index]
+                                val ch = state.letters[index]
                                 if (!black && ch != '.') {
+                                    val isWrong = index in state.wrong
                                     Text(
                                         ch.toString(),
                                         style = TextStyle(
                                             fontFamily = s.base.body, fontSize = (cell.value * 0.5f).sp, fontWeight = FontWeight.Bold,
-                                            color = if (index in wrong) wrongInk else s.ink, textAlign = TextAlign.Center,
+                                            color = if (isWrong) wrongInk else s.ink, textAlign = TextAlign.Center,
+                                            // Wrong letters: coloured and underlined (not by colour alone).
+                                            textDecoration = if (isWrong) TextDecoration.Underline else null,
                                         ),
                                         modifier = Modifier.align(Alignment.Center),
                                     )
@@ -363,35 +296,33 @@ internal fun PlayingNew(db: AkashicDatabase, game: CrosswordGame, puzzle: Puzzle
                 }
             }
 
-            // Help
-            Row(Modifier.fillMaxWidth().padding(horizontal = g, vertical = g * 0.5f), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextAction("Vérifier", onClick = {
-                    wrong = letters.indices.filter { i -> letters[i] in 'A'..'Z' && letters[i] != puzzle.solution[i / cols][i % cols] }.toSet()
-                    Toast.makeText(context, if (wrong.isEmpty()) "Aucune erreur" else "${wrong.size} lettre(s) fausse(s)", Toast.LENGTH_SHORT).show()
-                })
-                TextAction("Une lettre", onClick = { type(puzzle.letter(row, col)) })
-                TextAction("Le mot", onClick = { clue?.cells()?.forEach { (r, c) -> letters[r * cols + c] = puzzle.letter(r, c) } })
-                TextAction("Solution", onClick = { revealAll = true }, color = s.inkMuted)
+            // Help: five actions sharing the width by the length of their label.
+            Row(Modifier.fillMaxWidth().padding(horizontal = g * 0.5f, vertical = g * 0.5f)) {
+                HelpActionNew("Vérifier") {
+                    val n = state.check()
+                    Toast.makeText(context, if (n == 0) "Aucune erreur" else "$n lettre(s) fausse(s)", Toast.LENGTH_SHORT).show()
+                }
+                HelpActionNew("Une lettre", onClick = state::revealLetter)
+                HelpActionNew("Le mot", onClick = state::revealWord)
+                HelpActionNew("Définitions") { showClues = true }
+                HelpActionNew("Solution", color = s.inkMuted) { revealAll = true }
             }
 
-            // Current clue, right above the keyboard, with the previous / next one.
+            // Current clue, right above the keyboard, with the previous / next one; a tap on it lists every clue, a
+            // long press shows one of its letters.
             Row(Modifier.fillMaxWidth().background(s.bar).padding(horizontal = g * 0.5f), verticalAlignment = Alignment.CenterVertically) {
-                TextAction("‹", onClick = {
-                    val i = ordered.indexOf(clue)
-                    ordered.getOrNull(if (i <= 0) ordered.lastIndex else i - 1)?.let(::goTo)
-                }, color = s.onPhoto, size = 20.sp)
+                TextAction("‹", onClick = state::previousClue, color = s.onPhoto, size = 20.sp, modifier = Modifier.widthIn(min = 48.dp))
                 Text(
                     buildClue(clue),
                     style = TextStyle(fontFamily = s.base.body, fontSize = 15.sp, lineHeight = 20.sp, color = s.onPhoto),
-                    modifier = Modifier.weight(1f).padding(vertical = g * 1.5f), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).combinedClickable(onClick = { showClues = true }, onLongClick = state::revealOneInClue)
+                        .padding(vertical = g * 1.5f),
+                    maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
-                TextAction("›", onClick = {
-                    val i = ordered.indexOf(clue)
-                    ordered.getOrNull(if (i < 0 || i >= ordered.lastIndex) 0 else i + 1)?.let(::goTo)
-                }, color = s.onPhoto, size = 20.sp)
+                TextAction("›", onClick = state::nextClue, color = s.onPhoto, size = 20.sp, modifier = Modifier.widthIn(min = 48.dp))
             }
 
-            KeyboardNew(onLetter = ::type, onErase = ::erase)
+            KeyboardNew(onLetter = state::type, onErase = state::erase)
         }
     }
 
@@ -399,15 +330,23 @@ internal fun PlayingNew(db: AkashicDatabase, game: CrosswordGame, puzzle: Puzzle
         AlertDialog(
             onDismissRequest = { revealAll = false },
             title = { Text("Afficher la solution ?") },
-            text = { Text("Toute la grille sera remplie.") },
+            text = { Text("Toute la grille sera remplie (elle ne comptera pas comme gagnée).") },
             confirmButton = {
-                TextButton(onClick = {
-                    revealAll = false
-                    for (r in 0 until rows) for (c in 0 until cols) if (!puzzle.isBlack(r, c)) letters[r * cols + c] = puzzle.letter(r, c)
-                }) { Text("Afficher") }
+                TextButton(onClick = { revealAll = false; state.revealAll() }) { Text("Afficher") }
             },
             dismissButton = { TextButton(onClick = { revealAll = false }) { Text("Annuler") } },
         )
+    }
+}
+
+@Composable
+private fun RowScope.HelpActionNew(label: String, color: androidx.compose.ui.graphics.Color = LocalSectionStyle.current.accentInk, onClick: () -> Unit) {
+    val s = LocalSectionStyle.current
+    Box(
+        Modifier.weight(label.length + 2f).heightIn(min = 48.dp).clip(s.pillShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = TextStyle(fontFamily = s.base.body, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = color), maxLines = 1)
     }
 }
 
@@ -442,7 +381,7 @@ private fun KeyboardNew(onLetter: (Char) -> Unit, onErase: () -> Unit) {
 private fun KeyNew(label: String, modifier: Modifier, strong: Boolean = false, onClick: () -> Unit) {
     val s = LocalSectionStyle.current
     Box(
-        modifier.padding(horizontal = 2.5.dp).height(46.dp).clip(RoundedCornerShape(5.dp))
+        modifier.padding(horizontal = 2.5.dp).height(54.dp).clip(RoundedCornerShape(5.dp))
             .background(if (strong) s.deepRaised else s.card).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

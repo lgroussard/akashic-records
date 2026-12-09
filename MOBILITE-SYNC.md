@@ -5,6 +5,38 @@ Ce document fige les conclusions de la reflexion pour les reprendre plus tart sa
 
 Derniére passe : 2026-09-23.
 
+> **Ce qui existe vraiment (décembre 2026).** La synchro est en service : hub sur le mini-PC, moteur PC
+> (`src/AkashicRecords.Sync/SyncEngine.cs`) et moteur téléphone (`android/.../sync/SyncEngine.kt`), même logique.
+> Elle **ne suit pas** le « contrat d'entité » du §3 : aucune colonne `Rev / BaseRev / Deleted` n'a été ajoutée aux
+> tables de l'app, et il n'y a pas d'outbox. À la place, chaque appareil garde à côté de ses tables :
+>
+> - `sync_map` — une ligne par élément synchronisé : `(entity_type, entity_id)` (l'identifiant partagé), `local_id`
+>   (le rowid local), `rev` (la dernière révision du hub connue), `synced_hash` + `synced_values` (l'**ancêtre** : la
+>   ligne telle qu'elle était à la dernière synchro, base de la fusion champ par champ), `seen_hash` / `edited_at`
+>   (quand une modification locale a été vue), `alias`, `deleted`. Une modification locale = la ligne diffère de son
+>   ancêtre ; une suppression locale = un `local_id` qui n'existe plus dans la table.
+> - `sync_state` — le curseur (`seq` du journal du hub), `caught_up`, `journal_id` (renouvelé à chaque restauration
+>   du hub) et les marques `fill:<table>` décrites plus bas.
+>
+> Le hub garde `sync_log` (journal) et `entities` (dernier état) comme prévu au §3.
+>
+> **Colonne ajoutée par une mise à jour.** Une colonne absente de l'ancêtre et vide localement n'est pas une
+> modification : la ligne est re-basée sans être envoyée, la table reçoit une marque `fill:<table>` avec ces colonnes,
+> et le passage suivant les remplit depuis l'instantané du hub (seulement si elles sont toujours vides localement),
+> puis efface la marque. Côté hub, une modification qui n'envoie pas une clé déjà connue la **garde** (`HubStore.CarryOver`,
+> sauf les clés `_…`) : un appareil pas encore à jour n'efface pas la valeur posée par un autre. Exception : une date
+> `XAt` dont l'appareil a changé le drapeau `IsX` est vidée (sinon un « fait le … » périmé resterait).
+>
+> **Freins.** Plus de 5 suppressions locales touchant plus de 90 % des éléments liés (une table vidée) arrêtent l'envoi ; PC et téléphone
+> affichent le nombre et un bouton unique « C'était voulu : envoyer ces suppressions ». « Réinitialiser la synchro »
+> oublie les suppressions en attente : ces éléments reviennent du hub.
+>
+> **Fichiers.** Envoyés et reçus à part des lignes, par empreinte (`sync_file`, `sync_file_local`) ; un fichier en
+> échec est compté et nommé (« 1 fichier non envoyé : … ») sans arrêter le reste. La liste des colonnes qui portent un
+> chemin de fichier est commune au PC et au hub (`src/AkashicRecords.Sync/FileColumns.cs`) ; le téléphone a la sienne
+> (`AkashicCatalog.kt`), vérifiée par le test de fumée Sync. Chaque appareil envoie sa version (`X-Akashic-Build`) ;
+> les écrans Serveur signalent une « version plus ancienne ».
+
 ---
 
 ## 0. Les decisions déja prises

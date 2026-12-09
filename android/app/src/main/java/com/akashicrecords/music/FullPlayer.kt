@@ -94,6 +94,7 @@ private fun FullPlayerClassic(db: AkashicDatabase, player: PlayerConnection, sta
                 Spacer(Modifier.width(8.dp))
                 FilterChip(selected = section == "Similar", onClick = { section = "Similar" }, label = { Text("Similaires") })
                 Spacer(Modifier.weight(1f))
+                SleepTimerButton(newLook = false, color = Palette.TextMuted, size = 14.sp)
                 TextButton(onClick = { player.stop(); onClose() }) { Text("■ Arrêter", color = Palette.TextMuted) }
             }
             Box(Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp)) {

@@ -22,8 +22,9 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         if (SyncedFormSnapshot.Focused(this) is not { } box) return;
         if (box.Tag is int id)
         {
-            // A task or step line saves only its own text.
-            if (TaskList.IsAncestorOf(box)) _taskRepo.UpdateText(id, box.Text);
+            // A task or step line saves only its own text (an emptied one is not saved blank: leaving it removes it).
+            if (string.IsNullOrWhiteSpace(box.Text)) { }
+            else if (TaskList.IsAncestorOf(box)) _taskRepo.UpdateText(id, box.Text);
             else if (StepList.IsAncestorOf(box)) _stepRepo.UpdateText(id, box.Text);
         }
         else if (_selectedProject is not null && ProjectDetailPanel.IsAncestorOf(box))
@@ -55,7 +56,6 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
                 ProjectDeadlineInput.SelectedDate = fresh.Deadline;
                 _isInitializingDetail = false;
                 _selectedProject = fresh;
-                _selectedStatusLabel = fresh.Status.ToString();
                 UpdateDeadlineWatermark();
                 if (!inLine) RefreshTasks();
             }
@@ -131,9 +131,6 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     private bool _isInitializingDetail;
     private bool _isRefreshingList;
 
-    // Live status label shown on the project detail pill (Active/Done/Archived).
-    private string _selectedStatusLabel = "Active";
-    public string SelectedStatusLabel => _selectedStatusLabel;
 
     // Deadline label shown next to the deadline picker ("Échéance à définir" or the formatted date).
     public string DeadlineText => _selectedProject?.Deadline is { } d
@@ -409,7 +406,14 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     {
         _isRefreshingList = true;
 
-        var items = _projectRepo.GetAll().Select(project =>
+        // Finished and archived projects stay folded under the active ones, unless asked for (or the one to select is one).
+        var all = _projectRepo.GetAll();
+        var finished = all.Count(p => p.Status != ProjectStatus.Active);
+        if (selectId is { } wanted && all.Any(p => p.Id == wanted && p.Status != ProjectStatus.Active)) _showFinished = true;
+        FinishedFoldButton.Visibility = finished > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FinishedFoldButton.Content = _showFinished ? $"▾  Masquer les terminés et archivés ({finished})" : $"▸  Terminés et archivés ({finished})";
+
+        var items = all.Where(p => _showFinished || p.Status == ProjectStatus.Active).Select(project =>
         {
             var tasks = _taskRepo.GetByProject(project.Id);
             var done = tasks.Count(t => t.IsDone);
@@ -434,7 +438,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         // Auto-select the first item when nothing is selected/persisted, so the detail panel
         // fills the column instead of leaving ~80% of the screen empty (Doctrine §1). Done while
         // still guarded to avoid a redundant double-fire through SelectionChanged.
-        var autoSelectFirst = selectId is null && _selectedProject is null && items.Count > 0;
+        var autoSelectFirst = selectId is null && _selectedProject is null && items.Count > 0 && NextTasksPanel.Visibility != Visibility.Visible;
         if (autoSelectFirst)
         {
             ProjectList.SelectedItem = items[0];
@@ -446,16 +450,75 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         {
             OpenProjectDetail(items[0].Id);
         }
+        else if (NextTasksPanel.Visibility == Visibility.Visible)
+        {
+            RefreshNextTasks(all);
+        }
         else if (items.Count == 0)
         {
             _selectedProject = null;
             ProjectDetailPanel.Visibility = Visibility.Collapsed;
-            ShowProjectEmptyState("Aucun projet — clique sur ＋ Nouveau");
+            ShowProjectEmptyState(finished > 0 ? "Aucun projet actif — les terminés sont en bas de la liste" : "Aucun projet — clique sur ＋ Nouveau");
         }
         else if (_selectedProject is null)
         {
             ShowProjectEmptyState("Sélectionne un projet…");
         }
+    }
+
+    private bool _showFinished;
+
+    private void FinishedFoldButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        _showFinished = !_showFinished;
+        // Folding away the open finished project leaves its page open; the list just no longer shows it.
+        RefreshProjects(_showFinished ? _selectedProject?.Id : _selectedProject is { Status: ProjectStatus.Active } p ? p.Id : null);
+    }
+
+    // ----- Prochaines tâches: one open task per active project, ticked from here -----
+
+    private sealed record NextTaskItem(int TaskId, int ProjectId, string ProjectTitle, string TaskText);
+
+    private void NextTasksButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedProject is not null) SaveCurrentProject();
+        _selectedProject = null;
+        SaveActiveItem();
+        ProjectDetailPanel.Visibility = Visibility.Collapsed;
+        ProjectEmptyState.Visibility = Visibility.Collapsed;
+        NextTasksPanel.Visibility = Visibility.Visible;
+        _isRefreshingList = true;
+        ProjectList.SelectedItem = null;
+        _isRefreshingList = false;
+        RefreshNextTasks(_projectRepo.GetAll());
+    }
+
+    private void RefreshNextTasks(IReadOnlyList<PersonalProject> projects)
+    {
+        var items = projects.Where(p => p.Status == ProjectStatus.Active)
+            .Select(p => (Project: p, Task: _taskRepo.GetByProject(p.Id).FirstOrDefault(t => !t.IsDone)))
+            .Where(x => x.Task is not null)
+            .Select(x => new NextTaskItem(x.Task!.Id, x.Project.Id,
+                x.Project.Title + (x.Project.Deadline is { } d ? " · échéance " + d.ToString("d MMM", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) : ""),
+                x.Task.Text))
+            .ToList();
+        NextTasksList.ItemsSource = items;
+        NextTasksTitle.Text = items.Count switch { 0 => "Tes projets", 1 => "1 chose à faire", _ => $"{items.Count} choses à faire" };
+        NextTasksEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void NextTaskCheck_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: int id }) return;
+        _taskRepo.SetDone(id, true);
+        RefreshProjects(); // the progress in the list, and this page (the project's next task takes the place)
+    }
+
+    private void NextTaskOpen_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: int id }) return;
+        RefreshProjects(id);
+        OpenProjectDetail(id);
     }
 
     private void ShowProjectEmptyState(string text)
@@ -516,13 +579,13 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         ProjectDescriptionInput.Text = project.Description;
         ProjectStatusInput.SelectedIndex = Math.Max(0, Array.IndexOf(StatusOrder, project.Status));
         ProjectDeadlineInput.SelectedDate = project.Deadline;
-        _selectedStatusLabel = project.Status.ToString();
         UpdateDeadlineWatermark();
 
         _isInitializingDetail = false;
 
         RefreshTasks();
         ProjectEmptyState.Visibility = Visibility.Collapsed;
+        NextTasksPanel.Visibility = Visibility.Collapsed;
         ProjectDetailPanel.Visibility = Visibility.Visible;
     }
 
@@ -542,7 +605,6 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         _selectedProject.Description = ProjectDescriptionInput.Text;
         _selectedProject.Status = status;
         _selectedProject.Deadline = deadline;
-        _selectedStatusLabel = status.ToString();
 
         RefreshProjects(_selectedProject.Id);
     }
@@ -550,18 +612,6 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     private void ProjectField_OnLostFocus(object sender, RoutedEventArgs e) => SaveCurrentProject();
 
     private void ProjectStatusInput_OnSelectionChanged(object sender, SelectionChangedEventArgs e) => SaveCurrentProject();
-
-    // Toggles the status order (Active → Done → Archived) on each click of the status pill.
-    private void ProjectStatusPill_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (_selectedProject is null || _isInitializingDetail) return;
-
-        var current = Array.IndexOf(StatusOrder, _selectedProject.Status);
-        var next = (current + 1) % StatusOrder.Length;
-        _selectedProject.Status = StatusOrder[next];
-        _selectedStatusLabel = _selectedProject.Status.ToString();
-        SaveCurrentProject();
-    }
 
     // Clears the placeholder text as soon as the user starts typing a new task.
     private void NewTaskInput_TextChanged(object sender, TextChangedEventArgs e)
@@ -648,7 +698,59 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     private void TaskText_OnLostFocus(object sender, RoutedEventArgs e)
     {
         if (sender is not TextBox { Tag: int id } textBox) return;
+        if (string.IsNullOrWhiteSpace(textBox.Text))
+        {
+            // An emptied line is removed (to the bin, as with ×), not kept as a blank task. Deferred: the list is
+            // rebuilt under the box that is losing the focus.
+            Dispatcher.BeginInvoke(() => DeleteTaskButton_OnClick(new Button { Tag = id }, e));
+            return;
+        }
         _taskRepo.UpdateText(id, textBox.Text);
+    }
+
+    // Alt+↑ / Alt+↓ in a task's line moves it up or down; the focus stays in it.
+    private void TaskText_OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (sender is not TextBox { Tag: int id } textBox || _selectedProject is null || MoveDelta(e) is not { } delta) return;
+        e.Handled = true;
+        if (!string.IsNullOrWhiteSpace(textBox.Text)) _taskRepo.UpdateText(id, textBox.Text);
+        var order = LineOrder.Move(_taskRepo.GetByProject(_selectedProject.Id).Select(t => t.Id).ToList(), id, delta);
+        if (order is null) return;
+        _taskRepo.SetOrder(order);
+        RefreshTasks();
+        FocusLine(TaskList, id, textBox.CaretIndex);
+    }
+
+    // Alt+↑ → -1, Alt+↓ → +1 (Alt makes WPF report the arrow as a system key); null for any other key.
+    private static int? MoveDelta(System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.System) return null;
+        return e.SystemKey switch
+        {
+            System.Windows.Input.Key.Up => -1,
+            System.Windows.Input.Key.Down => 1,
+            _ => null,
+        };
+    }
+
+    // Once the list is drawn again: the focus back in the moved line, the caret where it was.
+    private void FocusLine(ItemsControl list, int id, int caret) =>
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+        {
+            if (FindLineBox(list, id) is not { } box) return;
+            box.Focus();
+            box.CaretIndex = Math.Min(caret, box.Text.Length);
+        });
+
+    private static TextBox? FindLineBox(DependencyObject root, int id)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is TextBox { Tag: int tag } box && tag == id) return box;
+            if (FindLineBox(child, id) is { } found) return found;
+        }
+        return null;
     }
 
     private void DeleteTaskButton_OnClick(object sender, RoutedEventArgs e)
@@ -817,6 +919,8 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         var done = steps.Count(s => s.IsDone);
         TransitionProgressBar.Value = steps.Count == 0 ? 0 : 100.0 * done / steps.Count;
         TransitionProgressText.Text = steps.Count == 0 ? "Aucune étape" : $"{done}/{steps.Count} étapes";
+        StepHistoryText.Text = LineOrder.StepHistory(steps);
+        StepHistoryText.Visibility = StepHistoryText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         // Nouveau: the steps as stops on the road, filled up to the current one (the first not done).
         var current = steps.ToList().FindIndex(s => !s.IsDone);
@@ -884,7 +988,26 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     private void StepText_OnLostFocus(object sender, RoutedEventArgs e)
     {
         if (sender is not TextBox { Tag: int id } textBox) return;
+        if (string.IsNullOrWhiteSpace(textBox.Text))
+        {
+            // An emptied step is removed (to the bin, as with ×), not kept blank.
+            Dispatcher.BeginInvoke(() => DeleteStepButton_OnClick(new Button { Tag = id }, e));
+            return;
+        }
         _stepRepo.UpdateText(id, textBox.Text);
+    }
+
+    // Alt+↑ / Alt+↓ in a step's line moves it up or down; the focus stays in it.
+    private void StepText_OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (sender is not TextBox { Tag: int id } textBox || _selectedTransition is null || MoveDelta(e) is not { } delta) return;
+        e.Handled = true;
+        if (!string.IsNullOrWhiteSpace(textBox.Text)) _stepRepo.UpdateText(id, textBox.Text);
+        var order = LineOrder.Move(_stepRepo.GetByTransition(_selectedTransition.Id).Select(s => s.Id).ToList(), id, delta);
+        if (order is null) return;
+        _stepRepo.SetOrder(order);
+        RefreshSteps();
+        FocusLine(StepList, id, textBox.CaretIndex);
     }
 
     private void DeleteStepButton_OnClick(object sender, RoutedEventArgs e)

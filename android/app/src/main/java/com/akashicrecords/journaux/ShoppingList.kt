@@ -2,6 +2,7 @@ package com.akashicrecords.journaux
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -123,14 +124,34 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
         }
     }
 
+    // « 200 g farine »: the amount read apart, so it adds up with the same product already waiting (from a recipe or typed).
     fun addManual() {
         val text = manual.trim()
         if (text.isEmpty()) return
         manual = ""
         scope.launch {
             withContext(Dispatchers.IO) {
-                db.shoppingItemDao().add(ShoppingItem(Name = text, Quantity = null, Unit = "", IsDone = false, Source = "", CreatedAt = nowIso()))
+                val line = ShoppingParser.typed(text)
+                val dao = db.shoppingItemDao()
+                val same = dao.getAll().firstOrNull { !it.IsDone && ShoppingParser.key(it.Name, it.Unit) == ShoppingParser.key(line.name, line.unit) }
+                when {
+                    same == null -> dao.add(ShoppingItem(Name = line.name, Quantity = line.quantity, Unit = line.unit, IsDone = false, Source = "", CreatedAt = nowIso()))
+                    // An amount adds to an amount; a line waiting without one takes it; a bare name already waiting stays as it is.
+                    line.quantity != null -> dao.update(same.copy(Quantity = (same.Quantity ?: 0.0) + line.quantity))
+                    else -> {}
+                }
             }
+            reload()
+        }
+    }
+
+    // A long press on a line: change its text (read again as typed: « 300 g farine ») or take it off the list.
+    var editing by remember { mutableStateOf<ShoppingItem?>(null) }
+    fun saveEdit(item: ShoppingItem, text: String) {
+        val line = ShoppingParser.typed(text)
+        if (line.name.isBlank()) return
+        scope.launch {
+            withContext(Dispatchers.IO) { db.shoppingItemDao().update(item.copy(Name = line.name, Quantity = line.quantity, Unit = line.unit)) }
             reload()
         }
     }
@@ -157,6 +178,7 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
         onManual = { manual = it },
         onAddManual = ::addManual,
         onToggle = ::toggle,
+        onEdit = { editing = it },
         onPick = { picking = true },
         onBack = onBack,
         onRemoveDone = ::removeDone,
@@ -186,7 +208,14 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
             }
             // No item keys on purpose: a ticked line moves to the bottom block, and a keyed list would scroll after it
             // when it was the first one on screen. Without keys the view stays where the user was reading.
-            items(todo) { ShoppingRow(it) { toggle(it) } }
+            // By aisle, as the shop is walked (a heading per aisle once there are two).
+            val aisles = ShoppingAisles.group(todo) { it.Name }
+            for ((aisle, lines) in aisles) {
+                if (aisles.size > 1) item {
+                    Text(aisle, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Palette.TextMuted, modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp))
+                }
+                items(lines) { ShoppingRow(it, onEdit = { editing = it }) { toggle(it) } }
+            }
             if (done.isNotEmpty()) {
                 item {
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -194,13 +223,14 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
                         TextButton(onClick = { removeDone() }) { Text("Retirer les cochés") }
                     }
                 }
-                items(done) { ShoppingRow(it) { toggle(it) } }
+                items(done) { ShoppingRow(it, onEdit = { editing = it }) { toggle(it) } }
             }
-            if (items.isNotEmpty()) item {
-                TextButton(onClick = { confirmClear = true }, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 24.dp)) {
+            if (items.isNotEmpty()) item { Column {
+                Text(SHOPPING_EDIT_HINT, fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(start = 12.dp, top = 12.dp))
+                TextButton(onClick = { confirmClear = true }, modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 24.dp)) {
                     Text("Vider la liste", color = Palette.TextMuted)
                 }
-            }
+            } }
         }
     }
 
@@ -213,12 +243,36 @@ internal fun ShoppingList(db: AkashicDatabase, recipes: List<Recipe>, onBack: ()
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Annuler") } },
         )
     }
+
+    editing?.let { item ->
+        var text by remember(item.Id) { mutableStateOf(ShoppingParser.display(item.Name, item.Quantity, item.Unit)) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Article") },
+            text = { OutlinedTextField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = {
+                TextButton(onClick = { editing = null; saveEdit(item, text) }, enabled = text.isNotBlank()) { Text("Enregistrer") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        editing = null
+                        remove(listOf(item), "« ${ShoppingParser.display(item.Name, item.Quantity, item.Unit)} » retiré de la liste")
+                    }) { Text("Retirer", color = Palette.TextMuted) }
+                    TextButton(onClick = { editing = null }) { Text("Annuler") }
+                }
+            },
+        )
+    }
 }
 
+internal const val SHOPPING_EDIT_HINT = "Appui long sur un article : le modifier ou le retirer."
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ShoppingRow(item: ShoppingItem, onToggle: () -> Unit) {
+private fun ShoppingRow(item: ShoppingItem, onEdit: () -> Unit, onToggle: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 4.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onToggle, onLongClick = onEdit).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked = item.IsDone, onCheckedChange = { onToggle() })

@@ -120,11 +120,27 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
             {
                 "tags" => (string.Join("|", JournalSearch.ParseTags(p[1])), p[2]),
                 "inuse" => (string.Join("|", JournalSearch.TagsInUse(p[1].Split('|'))), p[2]),
+                "suggest" => (string.Join("|", JournalSearch.SuggestTags(p[1], p[2].Split('|'))), p[3]),
+                "complete" => (JournalSearch.CompleteTag(p[1], p[2]), p[3]),
                 _ => (JournalSearch.Matches(p[1], p[2], p[3], p[4], p[5]) ? "yes" : "no", p[6]),
             };
             Check(got == expected, $"journal : {p[0]} « {string.Join(" / ", p.Skip(1).Take(5))} » → « {got} »" + (got == expected ? "" : $" (attendu « {expected} »)"));
         }
     }
+}
+
+// ---- « Coller une recette » (RecipePaste): pasted text → title, ingredients, steps, notes. ----
+{
+    var withHeaders = RecipePaste.Parse("Houmous maison\r\n\r\nIngrédients :\r\n- 250 g de pois chiches\r\n• 2 c. à soupe de tahini\r\nSel\r\n\r\nPréparation\r\n1. Mixer les pois chiches.\r\n2. Ajouter le tahini.\r\nTemps de repos : 1 h\r\nConseils :\r\nServir tiède.");
+    Check(withHeaders.Title == "Houmous maison", $"coller : titre « {withHeaders.Title} »");
+    Check(withHeaders.Ingredients == "250 g de pois chiches\n2 c. à soupe de tahini\nSel", $"coller : ingrédients « {withHeaders.Ingredients} »");
+    Check(withHeaders.Instructions == "1. Mixer les pois chiches.\n2. Ajouter le tahini.", $"coller : étapes « {withHeaders.Instructions} »");
+    Check(withHeaders.Notes == "Temps de repos : 1 h\nServir tiède.", $"coller : notes « {withHeaders.Notes} »");
+
+    var plain = RecipePaste.Parse("Taboulé\nPour 4 personnes\n200 g de boulgour\n1 botte de persil\nRincer le boulgour et le laisser gonfler.\n3 tomates en dés, à ajouter à la fin");
+    Check(plain.Ingredients == "Pour 4 personnes\n200 g de boulgour\n1 botte de persil", $"coller sans titres : ingrédients « {plain.Ingredients} »");
+    Check(plain.Instructions == "Rincer le boulgour et le laisser gonfler.\n3 tomates en dés, à ajouter à la fin", $"coller sans titres : étapes « {plain.Instructions} »");
+    Check(RecipePaste.Parse("  ").Title == "Recette collée", "coller : texte vide → « Recette collée »");
 }
 
 // ---- Photo dates from file names (PhotoNameDate): the same answers as the phone's PhotoNameDateTest, from
@@ -144,6 +160,41 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     }
 }
 
+// ---- EXIF orientation (grids and viewers turn camera pictures upright): a minimal JPEG header with the tag. ----
+{
+    static byte[] Jpeg(bool little, ushort orientation)
+    {
+        byte[] U16(int v) => little ? [(byte)v, (byte)(v >> 8)] : [(byte)(v >> 8), (byte)v];
+        byte[] U32(int v) => little ? [(byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24)] : [(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v];
+        var tiff = new List<byte>(little ? "II"u8.ToArray() : "MM"u8.ToArray());
+        tiff.AddRange(U16(42)); tiff.AddRange(U32(8)); tiff.AddRange(U16(2));
+        tiff.AddRange(U16(0x010F)); tiff.AddRange(U16(2)); tiff.AddRange(U32(4)); tiff.AddRange(U32(0)); // Make (ignored)
+        tiff.AddRange(U16(0x0112)); tiff.AddRange(U16(3)); tiff.AddRange(U32(1)); tiff.AddRange(U16(orientation)); tiff.AddRange(U16(0));
+        tiff.AddRange(U32(0));
+        var app1 = new List<byte>("Exif\0\0"u8.ToArray()); app1.AddRange(tiff);
+        var len = app1.Count + 2;
+        var file = new List<byte> { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xE1, (byte)(len >> 8), (byte)len };
+        file.AddRange(app1);
+        file.AddRange(new byte[] { 0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9 });
+        return file.ToArray();
+    }
+    Check(ExifOrientation.Read(Jpeg(true, 6)) == 6 && ExifOrientation.QuarterTurns(6) == 1, "EXIF : orientation 6 (Intel) → un quart de tour");
+    Check(ExifOrientation.Read(Jpeg(false, 8)) == 8 && ExifOrientation.QuarterTurns(8) == 3, "EXIF : orientation 8 (Motorola) → trois quarts");
+    Check(ExifOrientation.Read(Jpeg(true, 1)) == 1 && ExifOrientation.QuarterTurns(3) == 2, "EXIF : droite / 180°");
+    Check(ExifOrientation.Read("\x89PNG\r\n"u8) == 1 && ExifOrientation.Read(Jpeg(true, 6).AsSpan(0, 20)) == 1, "EXIF : PNG ou en-tête coupé → droit");
+}
+
+// ---- « Il y a N ans » (MemoryPick): ±3 days of today in the nearest earlier year, as the phone. ----
+{
+    var today = new DateTime(2026, 12, 9);
+    DateTime[] days = [new(2025, 12, 12), new(2025, 12, 20), new(2023, 12, 9), new(2026, 12, 8)];
+    var pick = MemoryPick.Nearest(days, d => d, today);
+    Check(pick is { Years: 1 } p1 && p1.Items.SequenceEqual([new DateTime(2025, 12, 12)]), "souvenir : 3 jours d'écart l'an dernier → il y a 1 an");
+    Check(MemoryPick.Nearest([new DateTime(2025, 12, 13), new DateTime(2023, 12, 10)], d => d, today) is { Years: 3 }, "souvenir : 4 jours d'écart ignoré, 2023 → il y a 3 ans");
+    Check(MemoryPick.Nearest([new DateTime(2026, 12, 8)], d => d, today) is null, "souvenir : rien cette année");
+    Check(MemoryPick.Nearest([new DateTime(2025, 12, 31)], d => d, new DateTime(2027, 1, 2)) is { Years: 1 }, "souvenir : à cheval sur le nouvel an");
+}
+
 // ---- The calendar's add field (QuickAdd): the PC and the phone read « ven 19h30 dîner » alike. The SAME cases are
 // read by android app/src/test/.../calendar/QuickAddTest.kt, from tests/calendar-quick-add.tsv. ----
 {
@@ -157,11 +208,31 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
             string Col(int i) => i < p.Length ? p[i] : "";
             var parsed = QuickAdd.Parse(p[1], DateOnly.ParseExact(p[0], "yyyy-MM-dd"));
             var got = string.Join(" | ", parsed.Title, parsed.Date?.ToString("yyyy-MM-dd") ?? "",
-                parsed.Hour is int h ? $"{h:D2}:{parsed.Minute ?? 0:D2}" : "", QuickAdd.Describe(parsed));
-            var expected = string.Join(" | ", Col(2), Col(3), Col(4), Col(5));
+                parsed.Hour is int h ? $"{h:D2}:{parsed.Minute ?? 0:D2}" : "", QuickAdd.Describe(parsed),
+                QuickAdd.GuessKind(p[1]) is CalendarEventKind.Rendezvous ? "Rendez-vous" : "");
+            var expected = string.Join(" | ", Col(2), Col(3), Col(4), Col(5), Col(6));
             Check(got == expected, $"ajout rapide : « {p[1]} » → « {got} »" + (got == expected ? "" : $" (attendu « {expected} »)"));
         }
     }
+}
+
+// ---- Organisation: moving a task or a step (LineOrder.Move), a transition's history line ----
+{
+    Check(LineOrder.Move([1, 2, 3], 3, -1) is [1, 3, 2] && LineOrder.Move([1, 2, 3], 1, 1) is [2, 1, 3], "lignes : monter, descendre");
+    Check(LineOrder.Move([1, 2, 3], 1, -1) is null && LineOrder.Move([1, 2, 3], 3, 1) is null && LineOrder.Move([1, 2], 9, 1) is null,
+        "lignes : la première ne monte pas, la dernière ne descend pas");
+    var year = DateTime.Today.Year;
+    var history = LineOrder.StepHistory([
+        new TransitionStep { Text = "Signer le bail", IsDone = true, DoneAt = new DateTime(year, 3, 10), SortOrder = 1 },
+        new TransitionStep { Text = "Chercher", IsDone = true, DoneAt = new DateTime(year, 3, 3), SortOrder = 0 },
+        new TransitionStep { Text = "Déménager", IsDone = false, SortOrder = 2 },
+        new TransitionStep { Text = "Ancienne", IsDone = true, DoneAt = new DateTime(year - 1, 12, 1), SortOrder = 3 },
+    ]);
+    Check(history == $"Historique : 1 déc. {year - 1} Ancienne · 3 mars Chercher · 10 mars Signer le bail", $"transition : ligne d'historique ({history})");
+    Check(LineOrder.StepHistory([new TransitionStep { Text = "x", IsDone = false }]) == "", "transition : pas d'historique sans étape faite");
+    var listItems = QuickNoteChecklist.Items("[ ] Cartons\n[x] Bail signé\n\n[ ]   \nÉlectricité");
+    Check(listItems.Count == 3 && listItems[0] == ("Cartons", false) && listItems[1] == ("Bail signé", true) && listItems[2] == ("Électricité", false),
+        "notes : « Vers projet » lit une tâche par ligne, faites comprises, vides ignorées");
 }
 
 // ---- « Plats de la semaine »: the PC and the phone pick the same dishes (WeekDishes). The SAME cases are read by
@@ -708,6 +779,11 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
     Check(new PersonalProjectRepository(factory).GetAll().Count == 0 && new ProjectTaskRepository(factory).GetByProject(1).Count == 1, "bin: a project in the bin; a task in the bin is out of its list");
     bin.Restore("ProjectTask", 1);
     Check(new PersonalProjectRepository(factory).GetAll().Count == 1 && new ProjectTaskRepository(factory).GetByProject(1).Count == 2, "bin: restoring a task brings its project back too");
+    // Alt+↑/↓ on a task: the order written back, one SortOrder per line.
+    var taskRepo = new ProjectTaskRepository(factory);
+    var taskIds = taskRepo.GetByProject(1).Select(t => t.Id).ToList();
+    taskRepo.SetOrder(LineOrder.Move(taskIds, taskIds[1], -1)!);
+    Check(taskRepo.GetByProject(1).Select(t => t.Id).SequenceEqual(new[] { taskIds[1], taskIds[0] }), "organisation: a task moved up takes the place above");
 
     bin.Purge("Recipe", 1);
     Check(recipes.GetAll().Count == 1, "bin: « Supprimer définitivement » leaves an item in use alone");
@@ -1104,6 +1180,25 @@ Check(!File.Exists(Path.Combine(normalRoot, @"media\photos\j.jpg")), "intake: th
 Check(SlotIntake.RetryPendingAsync(hubDown).GetAwaiter().GetResult() == 3 && SlotIntake.RetryPendingAsync(hubUp).GetAwaiter().GetResult() == 0
       && sentToHub.Contains(new("JournalEntry", "sj1", null)) && sentToHub.Contains(new("JournalPhoto", "sjp1", null)) && sentToHub.Contains(new(null, null, H(journalPic))),
     "intake: the kept request is sent at the next try, then forgotten");
+{
+    // A moved video takes the PC's poster of it (cache\posters, keyed by path, length and date) with it.
+    var videoFull = Path.Combine(normalRoot, @"media\archive\v.mp4");
+    File.WriteAllBytes(videoFull, RandomNumberGenerator.GetBytes(4096));
+    var poster = VideoFrames.PosterCacheFile(normalRoot, videoFull)!;
+    Directory.CreateDirectory(Path.GetDirectoryName(poster)!);
+    File.WriteAllBytes(poster, [1, 2, 3]);
+    long videoId;
+    using (var n = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = normalDb, Pooling = false }.ToString()))
+    {
+        n.Open();
+        using var ins = n.CreateCommand();
+        ins.CommandText = @"INSERT INTO Photo (ImagePath, Title, ImportedAt) VALUES ('media\archive\v.mp4', 'Vidéo', '2026-07-17T00:00:00'); SELECT last_insert_rowid();";
+        videoId = (long)ins.ExecuteScalar()!;
+    }
+    var videoMove = intake.MovePhotosAsync([(int)videoId], hubUp).GetAwaiter().GetResult();
+    Check(videoMove.Moved == 1 && !File.Exists(videoFull) && !File.Exists(poster) && poster.StartsWith(Path.Combine(normalRoot, "cache", "posters")),
+        "intake: a moved video's poster cache file is deleted with it");
+}
 SqliteConnection.ClearAllPools();
 var normalFilesAfter = Directory.EnumerateFiles(normalRoot, "*", SearchOption.AllDirectories).ToList();
 Check(normalFilesAfter.All(normalFilesBefore.Contains), "intake: nothing new written under the default root (only deletions)");
@@ -1533,6 +1628,26 @@ try
         File.WriteAllText(vectorPath, styleVector.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
         Console.WriteLine($"    style vectors written to {vectorPath}");
     }
+
+    // « Détruire »: what the slot's records point to in the box (the style copy, a request's job and result, a game
+    // job) is found with the slot's keys and removed; another box object stays.
+    var waitJob = ComputeBox.NewJobName();
+    var ladderJob = ComputeBox.NewJobName();
+    var otherJob = ComputeBox.NewJobName();
+    foreach (var n in new[] { waitJob, ComputeBox.ResultName(waitJob), ladderJob, otherJob }) await phoneBox.PutAsync(n, [1, 2, 3], ComputeBox.JobLabel);
+    var waitId = SealedJobs.NewId();
+    var waitRecord = keys3.Keyed("job\n" + waitId);
+    await phoneSlot.PutAsync(waitRecord, Encoding.UTF8.GetBytes(keys3.Seal(Encoding.UTF8.GetBytes($"{{\"id\":\"{waitId}\",\"box_name\":\"{waitJob}\"}}"), "job\n" + waitRecord)), "wait/" + waitId);
+    var ladderId = SealedJobs.NewId();
+    var ladderRecord = keys3.Keyed("ladder\n" + ladderId);
+    await phoneSlot.PutAsync(ladderRecord, Encoding.UTF8.GetBytes(keys3.Seal(Encoding.UTF8.GetBytes($"{{\"id\":\"{ladderId}\",\"box_name\":\"{ladderJob}\"}}"), "ladder\n" + ladderRecord)), "ladder/" + ladderId);
+    var leftovers = await ComputeBox.LeftoversAsync(pcSlot);
+    Check(leftovers.Contains(boxName) && leftovers.Contains(waitJob) && leftovers.Contains(ComputeBox.ResultName(waitJob)) && leftovers.Contains(ladderJob)
+          && !leftovers.Contains(otherJob), "destroy: the slot's box objects are found through its records (style copy, request, game job, results)");
+    await ComputeBox.RemoveLeftoversAsync(pcSlot, pcBox);
+    Check(await pcBox.HeadAsync(boxName) is null && await pcBox.HeadAsync(waitJob) is null && await pcBox.HeadAsync(ComputeBox.ResultName(waitJob)) is null
+          && await pcBox.HeadAsync(ladderJob) is null && await pcBox.HeadAsync(otherJob) is not null,
+        "destroy: those box objects are removed, another device's stays");
 }
 finally
 {
