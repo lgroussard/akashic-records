@@ -214,6 +214,7 @@ private fun OpenedNew(store: PapersStore, onLocked: () -> Unit) {
     val scope = rememberCoroutineScope()
     var docs by remember { mutableStateOf(store.docs) }
     var status by remember { mutableStateOf<String?>("Synchronisation…") }
+    var query by remember { mutableStateOf("") } // the search box: title, category, note
     var category by remember { mutableStateOf<String?>(null) }
     var openId by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf<Pair<ByteArray, String>?>(null) }
@@ -266,6 +267,12 @@ private fun OpenedNew(store: PapersStore, onLocked: () -> Unit) {
                 TextAction("Verrouiller", { PapersSession.lock(); onLocked() }, size = s.base.chipText)
             }
             SmallText(status ?: "Ouverts", s.inkFaint, Modifier.padding(start = s.pageInsetStart, end = s.pageInsetStart, top = g / 2))
+            // A neutral reminder of the dates coming up (no alarm): « 2 documents arrivent à échéance dans les 3 mois ».
+            PaperFilters.reminder(docs)?.let { Text(it, style = s.bodyText(s.inkMuted), modifier = Modifier.padding(start = s.pageInsetStart, end = s.pageInsetStart, top = g)) }
+            if (docs.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = s.pageInsetStart, end = s.pageInsetStart - g, top = g * 1.5f), verticalAlignment = Alignment.CenterVertically) {
+                TokenTextField(query, { query = it }, Modifier.weight(1f), placeholder = "Rechercher (titre, catégorie, note)", singleLine = true)
+                if (query.isNotEmpty()) TextAction("Effacer", { query = "" }, size = s.base.chipText)
+            }
             val present = PapersStore.CATEGORIES.filter { c -> docs.any { it.category == c } }
             // A chosen category can empty out (its last paper moved or deleted): the chips stay, so « Tout » is reachable.
             if (present.size > 1 || category != null) {
@@ -278,10 +285,10 @@ private fun OpenedNew(store: PapersStore, onLocked: () -> Unit) {
                     present.forEach { c -> PillChip(c, selected = category == c, modifier = Modifier.keepInView(chipRow, category == c), onClick = { category = if (category == c) null else c }) }
                 }
             } else Spacer(Modifier.height(g * 2))
-            val shown = docs.filter { category == null || it.category == category }
+            val shown = docs.filter { (category == null || it.category == category) && PaperFilters.matches(it, query) }
             if (shown.isEmpty()) {
                 Text(
-                    if (docs.isEmpty()) "Aucun document. « Ajouter un papier » pour en mettre un (PDF ou photo)." else "Rien dans cette catégorie.",
+                    if (docs.isEmpty()) "Aucun document. « Ajouter un papier » pour en mettre un (PDF ou photo)." else if (query.isNotBlank()) "Aucun document ne correspond à « ${query.trim()} »." else "Rien dans cette catégorie.",
                     style = s.bodyText(s.inkMuted),
                     modifier = Modifier.padding(horizontal = s.pageInsetStart, vertical = g),
                 )
