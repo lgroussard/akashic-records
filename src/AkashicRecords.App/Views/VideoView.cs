@@ -73,12 +73,13 @@ public sealed class VideoView : Grid
             _position.Maximum = _media.NaturalDuration.HasTimeSpan ? Math.Max(0.1, _media.NaturalDuration.TimeSpan.TotalSeconds) : 1;
             UpdateTime();
         };
-        _media.MediaEnded += (_, _) => { _media.Pause(); _media.Position = TimeSpan.Zero; SetPlaying(false); UpdateTime(); };
+        _media.MediaEnded += (_, _) => { _media.Pause(); _media.Position = TimeSpan.Zero; SetPlaying(false); UpdateTime(); Ended?.Invoke(); };
         _media.MediaFailed += (_, e) =>
         {
             SetPlaying(false);
             _message.Text = "Cette vidéo ne peut pas être lue sur ce PC (" + (e.ErrorException?.Message ?? "format inconnu") + ").";
             _message.Visibility = Visibility.Visible;
+            Ended?.Invoke();
         };
         _tick.Tick += (_, _) => { if (!_dragging) UpdateTime(); };
         PreviewKeyDown += (_, e) =>
@@ -117,6 +118,20 @@ public sealed class VideoView : Grid
         _media.Pause();
         SetPlaying(false);
         _tick.Start();
+    }
+
+    /// <summary>Raised when the shown video reaches its end, or cannot be played (the slideshow moves on).</summary>
+    public event Action? Ended;
+
+    /// <summary>Whether a video is loaded (false when its file has not arrived).</summary>
+    public bool HasMedia => _media.Source is not null;
+
+    /// <summary>Starts playing the loaded video (the slideshow).</summary>
+    public void Play()
+    {
+        if (_media.Source is null || _playing) return;
+        _media.Play();
+        SetPlaying(true);
     }
 
     /// <summary>Stops and lets go of the shown video (and of its loopback URL).</summary>

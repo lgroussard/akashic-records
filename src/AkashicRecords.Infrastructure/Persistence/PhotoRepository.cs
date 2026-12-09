@@ -137,6 +137,29 @@ public sealed class PhotoRepository
         transaction.Commit();
     }
 
+    /// <summary>The selection bar's « ★ »: several photos made favourites (or not) in one go.</summary>
+    public void SetFavorite(IReadOnlyCollection<int> ids, bool isFavorite) => SetEach(ids, "IsFavorite", isFavorite ? 1 : 0);
+
+    /// <summary>The selection bar's « Changer la date… »: the same taken date for several photos.</summary>
+    public void SetTakenDate(IReadOnlyCollection<int> ids, DateTime? takenDate) => SetEach(ids, "TakenDate", takenDate?.ToString("O"));
+
+    private void SetEach(IReadOnlyCollection<int> ids, string column, object? value)
+    {
+        if (ids.Count == 0) return;
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var transaction = connection.BeginTransaction();
+        foreach (var id in ids)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"UPDATE Photo SET {column} = $value WHERE Id = $id;";
+            command.Parameters.AddWithValue("$value", value ?? DBNull.Value);
+            command.Parameters.AddWithValue("$id", id);
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
     // The pictures that came from this one keep living: their link goes empty (the column's ON DELETE SET NULL,
     // written out as well so it holds whatever the connection's foreign-key setting).
     public void Delete(int id)

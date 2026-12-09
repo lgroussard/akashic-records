@@ -116,14 +116,18 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         _styler = new Themes.SectionStyler(StyleRoot, Themes.RedesignTheme.Section.Photos, config, ("ArchTitleInk", "Rd.Ink"), ("ArchViewerPanel", "Rd.Surface"));
         if (AppPaths.InSlot) IntakePhotosButton.Visibility = Visibility.Visible;
 
-        _slideshowTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _slideshowTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(SlideshowSeconds(config.ArchivesSlideshowSeconds)) };
         // The slideshow waits while a field of the viewer is being typed in.
         _slideshowTimer.Tick += (_, _) => { if (Keyboard.FocusedElement is not TextBoxBase) StepPhoto(+1); };
+        // A video plays to its end, then the slideshow goes on.
+        ViewerVideo.Ended += () => { if (_slideshowOn && ViewerOverlay.Visibility == Visibility.Visible) Dispatcher.BeginInvoke(() => StepPhoto(+1)); };
 
         Loaded += (_, _) =>
         {
             RestoreActiveItem();
             ApplySectionStyle();
+            ShowSlideshowSpeed();
+            SetUpArchivesExtras();
             BuildAlbumList();
             RefreshGrid();
         };
@@ -136,6 +140,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         {
             StopSlideshow();
             _slideshowTimer?.Stop();
+            ExitFullScreen();
         };
     }
 
@@ -315,13 +320,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         }
 
         var query = SearchInput.Text.Trim();
-        if (query.Length > 0)
-        {
-            photos = photos.Where(p =>
-                p.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                p.Tags.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                p.Description.Contains(query, StringComparison.OrdinalIgnoreCase));
-        }
+        if (query.Length > 0) photos = photos.Where(MatchesSearch(query));
 
         return photos.ToList();
     }
@@ -344,6 +343,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         _selected.IntersectWith(_filteredPhotos.Select(p => p.Id));
         UpdateSelectionBar();
 
+        _tiles.Clear();
         ThumbnailPanel.Children.Clear();
         if (_styler.IsNew) RenderPhotoGroups();
         else
@@ -423,10 +423,11 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             BorderBrush = BorderStrong,
             BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
-            ToolTip = "Clic : ouvrir · Ctrl+clic : sélectionner (puis « Déplacer vers… ») · glisser sur un album pour l'y ranger",
+            ToolTip = "Clic : ouvrir · Ctrl+clic : sélectionner · Maj+clic : sélectionner jusqu'ici · Ctrl+A : tout · glisser sur un album pour l'y ranger",
         };
         if (_styler.IsNew) StyleTile(button);
         ShowSelected(button, photo.Id);
+        _tiles[photo.Id] = button;
 
         // Ctrl+click picks; a drag (of the picked ones, or of this one) goes onto an album of the sidebar.
         Point? pressedAt = null;
@@ -446,9 +447,15 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         {
             pressedAt = null;
             if (dragged) { dragged = false; return; }
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && _selectAnchor is int anchor)
+            {
+                SelectRange(anchor, photo.Id);
+                return;
+            }
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
             {
                 if (!_selected.Remove(photo.Id)) _selected.Add(photo.Id);
+                _selectAnchor = photo.Id;
                 ShowSelected(button, photo.Id);
                 UpdateSelectionBar();
                 return;
@@ -796,56 +803,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
             Filter = MediaKinds.PicturesAndVideosFilter
         };
         if (dialog.ShowDialog() != true) return;
-
-        // One unreadable file used to abort the whole batch mid-way, leaving a half-imported set with no
-        // message (the global handler swallows it). Skip the bad file, keep the rest, report at the end.
-        var failed = new List<string>();
-        var already = new List<string>();
-        var albumId = _albumFilterId;
-        var duplicates = new ArchiveDuplicates(new SqliteConnectionFactory());
-        foreach (var fileName in dialog.FileNames)
-        {
-            try
-            {
-                // Already in the Archives (same content, any name): not imported a second time.
-                var hash = ArchiveDuplicates.HashOf(fileName);
-                if (duplicates.Contains(hash))
-                {
-                    already.Add(Path.GetFileName(fileName));
-                    continue;
-                }
-                var taken = await PhotoTakenDate.ReadAsync(fileName);
-                var relativePath = _mediaStorage.ImportArchivePhoto(fileName);
-                _photoRepo.Add(new Photo
-                {
-                    ImagePath = relativePath,
-                    AlbumId = albumId,
-                    TakenDate = taken,
-                    ImportedAt = DateTime.Now
-                });
-                duplicates.Add(hash);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                failed.Add(Path.GetFileName(fileName));
-            }
-        }
-
-        var notes = new List<string>();
-        if (already.Count > 0)
-            notes.Add(already.Count == 1
-                ? $"« {already[0]} » est déjà dans les Archives : pas importée une deuxième fois."
-                : $"{already.Count} photos sont déjà dans les Archives : pas importées une deuxième fois.");
-        if (failed.Count > 0)
-            notes.Add($"{failed.Count} fichier(s) n'ont pas pu être importés : {string.Join(", ", failed)}");
-        if (notes.Count > 0)
-        {
-            MessageBox.Show(string.Join("\n\n", notes), failed.Count > 0 ? "Import partiel" : "Importer",
-                MessageBoxButton.OK, failed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
-        }
-
-        RefreshGrid();
-        BuildAlbumList();
+        await ImportFilesAsync(dialog.FileNames);
     }
 
     // In a profile slot only: photos of the default root brought here (SlotIntakeWindow).
@@ -893,12 +851,13 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         else
         {
             ViewerVideo.Close();
-            ViewerImage.Source = LoadImage(MediaStorage.ResolveFullPath(photo.ImagePath));
+            _ = ShowViewerPictureAsync(photo);
         }
+        ContinueSlideshow(isVideo);
         ViewerEditButton.Visibility = isVideo ? Visibility.Collapsed : Visibility.Visible;
         ViewerCounterText.Text = $"{_viewerIndex + 1} / {_filteredPhotos.Count}";
         ViewerObservationsButton.Content = ObservationsDialog.ButtonLabel(Observation.PhotoOwner, photo.Id);
-        ViewerUpscaleButton.Visibility = UpscaleAction.Available && !isVideo ? Visibility.Visible : Visibility.Collapsed;
+        ViewerUpscaleButton.Visibility = UpscaleAction.Available && !isVideo && !UpscaleAction.IsUpscaled(photo.ImagePath) && !InUpscaledAlbum(photo) ? Visibility.Visible : Visibility.Collapsed;
         ViewerUpscaleStatus.Visibility = Visibility.Collapsed;
         ViewerRevertButton.Visibility = !isVideo && ImageEditing.IsEdited(photo.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
         ViewerUndoButton.Visibility = !isVideo && ImageEditing.HasPreviousStep(photo.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
@@ -1003,10 +962,13 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
 
     private void CloseViewer()
     {
+        ExitFullScreen();
         SaveViewerFields();
         StopSlideshow();
         ViewerOverlay.Visibility = Visibility.Collapsed;
         ViewerImage.Source = null;
+        _viewerLoad++;
+        _viewerPreload = null;
         ViewerVideo.Close();
         _viewerIndex = -1;
         // Forget the photo, or the next visit would reopen the one the user just closed.
@@ -1090,6 +1052,14 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
 
         switch (e.Key)
         {
+            case Key.Escape when _fullScreen is not null:
+                ExitFullScreen();
+                e.Handled = true;
+                break;
+            case Key.F or Key.F11:
+                ToggleFullScreen();
+                e.Handled = true;
+                break;
             case Key.Escape:
                 CloseViewer();
                 e.Handled = true;
@@ -1113,22 +1083,92 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         }
     }
 
+    // ---- Slideshow: a picture stays the chosen time (« 3 s » cycles 2 / 3 / 5 / 10 s); a video plays to its end. ----
+
+    private bool _slideshowOn;
+    private static readonly int[] SlideshowChoices = [2, 3, 5, 10];
+
+    private static int SlideshowSeconds(int stored) => SlideshowChoices.Contains(stored) ? stored : 3;
+
     private void SlideshowButton_OnClick(object sender, RoutedEventArgs e)
     {
-        if (_slideshowTimer.IsEnabled) StopSlideshow();
+        if (_slideshowOn) StopSlideshow();
         else StartSlideshow();
     }
 
+    private void SlideshowSpeedButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var now = SlideshowSeconds(_config.ArchivesSlideshowSeconds);
+        var next = SlideshowChoices[(Array.IndexOf(SlideshowChoices, now) + 1) % SlideshowChoices.Length];
+        _config.ArchivesSlideshowSeconds = next;
+        _slideshowTimer.Interval = TimeSpan.FromSeconds(next);
+        ShowSlideshowSpeed();
+    }
+
+    private void ShowSlideshowSpeed() => SlideshowSpeedButton.Content = $"{SlideshowSeconds(_config.ArchivesSlideshowSeconds)} s";
+
     private void StartSlideshow()
     {
-        _slideshowTimer.Start();
+        _slideshowOn = true;
         SlideshowButton.Content = "❚❚ Pause";
+        ContinueSlideshow(ViewerVideo.Visibility == Visibility.Visible);
     }
 
     private void StopSlideshow()
     {
+        _slideshowOn = false;
         _slideshowTimer.Stop();
         SlideshowButton.Content = "▶ Diaporama";
+    }
+
+    // Called for every photo shown: a picture restarts the countdown, a video that can play plays and the countdown waits.
+    private void ContinueSlideshow(bool isVideo)
+    {
+        if (!_slideshowOn) return;
+        _slideshowTimer.Stop();
+        if (isVideo && ViewerVideo.HasMedia) ViewerVideo.Play();
+        else _slideshowTimer.Start();
+    }
+
+    // ---- Viewer picture: the thumbnail at once, a quick 1800 px decode, then the full resolution under the same zoom
+    // (as References); the next photo's quick decode is made ahead so stepping through feels instant. ----
+
+    private int _viewerLoad;
+    private (string Path, BitmapImage Image)? _viewerPreload;
+    private const int ViewerFastWidth = 1800;
+
+    private async Task ShowViewerPictureAsync(Photo photo)
+    {
+        var load = ++_viewerLoad;
+        var path = MediaStorage.ResolveFullPath(photo.ImagePath);
+        BitmapImage? fast = null;
+        if (_viewerPreload is { } ahead && string.Equals(ahead.Path, path, StringComparison.OrdinalIgnoreCase)) fast = ahead.Image;
+        if (fast is null)
+        {
+            BitmapImage? thumb;
+            lock (ThumbCache) ThumbCache.TryGetValue(path, out thumb);
+            ViewerImage.Source = thumb;
+            fast = await Task.Run(() => LoadImage(path, ViewerFastWidth));
+            if (load != _viewerLoad) return;
+        }
+        ViewerImage.Source = fast;
+        if (fast is null) return;
+        PreloadNextViewerPicture(load);
+        var full = await Task.Run(() => LoadImage(path));
+        if (load == _viewerLoad && full is not null && ViewerOverlay.Visibility == Visibility.Visible) ViewerImage.ReplaceSource(full);
+    }
+
+    private void PreloadNextViewerPicture(int load)
+    {
+        if (_filteredPhotos.Count < 2) return;
+        var next = _filteredPhotos[(_viewerIndex + 1) % _filteredPhotos.Count];
+        if (MediaKinds.IsVideo(next.ImagePath)) return;
+        var path = MediaStorage.ResolveFullPath(next.ImagePath);
+        if (_viewerPreload is { } ahead && string.Equals(ahead.Path, path, StringComparison.OrdinalIgnoreCase)) return;
+        _ = Task.Run(() => LoadImage(path, ViewerFastWidth)).ContinueWith(t =>
+        {
+            if (load == _viewerLoad && t.Result is { } image) _viewerPreload = (path, image);
+        }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
     private void ViewerFavoriteButton_OnClick(object sender, RoutedEventArgs e)

@@ -196,19 +196,16 @@ public partial class ArchivesView
         }
     }
 
-    // « Il y a un an aujourd'hui »: the photos of this day in earlier years (all albums), when there are some and the
-    // whole archive is shown (no album, favourite or search filter).
+    // « Il y a un an aujourd'hui »: the photos taken within three days of this day in an earlier year (the nearest such
+    // year), as on the phone; only the photos « Tout » shows (not those of a put-away album), so a click always opens
+    // one. Shown when the whole archive is (no album, favourite or search filter).
     private void RenderMemory()
     {
         MemoryHost.Child = null;
         if (_albumFilterId is not null || _favoritesOnly || SearchInput.Text.Trim().Length > 0) return;
         var today = DateTime.Today;
-        var day = _photoRepo.GetAll()
-            .Where(p => PhotoDay(p).Month == today.Month && PhotoDay(p).Day == today.Day && PhotoDay(p).Year < today.Year)
-            .GroupBy(p => PhotoDay(p).Year).OrderByDescending(g => g.Key).FirstOrDefault();
-        if (day is null) return;
-        var photos = day.ToList();
-        var years = today.Year - day.Key;
+        if (MemoryPick.Nearest(_filteredPhotos, PhotoDay, today) is not { } memory) return;
+        var (years, photos) = memory;
 
         var thumbHost = new Border { Width = 84, Height = 60, CornerRadius = new CornerRadius(4), ClipToBounds = true };
         thumbHost.SetResourceReference(Border.BackgroundProperty, "Rd.Field");
@@ -223,7 +220,7 @@ public partial class ArchivesView
         title.SetResourceReference(TextBlock.ForegroundProperty, "Rd.Ink");
         var sub = new TextBlock
         {
-            Text = $"{day.First().TakenDate?.ToString("d MMMM yyyy", CultureInfo.CurrentCulture) ?? PhotoDay(photos[0]).ToString("d MMMM yyyy", CultureInfo.CurrentCulture)} · {photos.Count} photo{(photos.Count > 1 ? "s" : "")}"
+            Text = $"{photos[0].TakenDate?.ToString("d MMMM yyyy", CultureInfo.CurrentCulture) ?? PhotoDay(photos[0]).ToString("d MMMM yyyy", CultureInfo.CurrentCulture)} · {photos.Count} photo{(photos.Count > 1 ? "s" : "")}"
                    + (photos.FirstOrDefault(p => p.Title.Length > 0) is { } named ? " · " + named.Title : ""),
             FontSize = 13,
         };

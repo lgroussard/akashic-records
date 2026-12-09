@@ -53,6 +53,8 @@ public sealed class AppConfig
     public int? ArchivesAlbumFilterId { get; set; }
     public bool ArchivesFavoritesOnly { get; set; }
     public int? ArchivesActivePhotoId { get; set; }
+    // The viewer's slideshow: seconds per picture (2, 3, 5 or 10); a video plays to its end.
+    public int ArchivesSlideshowSeconds { get; set; } = 3;
 
     // Collections: last category tab + the specific fiche (film) id currently open.
     public string? CollectionsActiveCategory { get; set; }
