@@ -30,4 +30,15 @@ class ShelfGroupsTest {
         val g = shelfGroups(emptyList())
         assertEquals(0, g.reading.size + g.unread.size + g.finished.size)
     }
+
+    @Test
+    fun pageBookReadToItsLastPageIsFinished() {
+        assertEquals(1.0, pageProgress(9, 10), 0.0)
+        assertEquals(0.0, pageProgress(0, 10), 0.0)
+        assertEquals(0.5, pageProgress(5, 11), 1e-9)
+        assertEquals(1.0, pageProgress(0, 1), 0.0)
+        assertEquals(true, isFinished(book(1, pageProgress(199, 200))))
+        assertEquals(false, isFinished(book(2, pageProgress(197, 200))))
+        assertEquals(listOf(1), shelfGroups(listOf(book(1, pageProgress(19, 20)))).finished.map { it.Id })
+    }
 }

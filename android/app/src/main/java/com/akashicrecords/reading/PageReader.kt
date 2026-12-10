@@ -78,7 +78,7 @@ private fun PageReader(db: AkashicDatabase, config: ConfigStore, book: Book, onC
             doc?.let { d ->
                 val p = page
                 val count = d.pageCount
-                AppScope.launch { ReadingStore.savePosition(db, book.Id, p, 0.0, count) }
+                AppScope.launch { ReadingStore.savePosition(db, book.Id, p, 0.0, count, pageProgress(p, count)) }
             }
             doc?.close()
         }
@@ -89,7 +89,7 @@ private fun PageReader(db: AkashicDatabase, config: ConfigStore, book: Book, onC
         if (d == null) return@LaunchedEffect
         scale = 1f; offset = Offset.Zero
         delay(500)
-        withContext(Dispatchers.IO) { ReadingStore.savePosition(db, book.Id, page, 0.0, d.pageCount) }
+        withContext(Dispatchers.IO) { ReadingStore.savePosition(db, book.Id, page, 0.0, d.pageCount, pageProgress(page, d.pageCount)) }
     }
     BackHandler { if (scale > 1f) { scale = 1f; offset = Offset.Zero } else onClose() }
 
@@ -104,7 +104,7 @@ private fun PageReader(db: AkashicDatabase, config: ConfigStore, book: Book, onC
     val bookmarkGlyph = if (marked) "★" else "☆"
     fun toggleBookmark() {
         val count = d?.pageCount ?: return
-        val overall = if (count > 1) page.toDouble() / (count - 1) else 1.0
+        val overall = pageProgress(page, count)
         bookmarks = Bookmark.toggle(bookmarks, Bookmark(page, 0.0, overall, "Page ${page + 1}", com.akashicrecords.journaux.nowIso()), 0, 1)
         ReaderPrefs.saveBookmarks(context, book.Id, bookmarks)
     }
