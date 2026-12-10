@@ -82,6 +82,8 @@ user can still change each colour.
 - Changes show live on the screen as a draft; Garder writes the rows, Annuler / Échap drops the draft.
 - PC only: while editing, clicks on the page don't act; a dashed outline follows the element under the mouse; a click
   opens the tab that controls it (button → Couleurs/principale, title → Écriture, card → Formes, else Couleurs).
+- PC only: in Nouveau, the header bar takes a subtle tint and border from the active section's accent; its near-opaque
+  dark base preserves navigation contrast, and page opacity does not affect it. Classique keeps its original header.
 - Colours are edited for the theme in use (light or dark); the panel says « en clair » / « en sombre ».
 
 ## 7. Part 2 (2026-12-09): one element on its own, own icons

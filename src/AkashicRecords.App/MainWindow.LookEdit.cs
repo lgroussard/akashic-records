@@ -19,16 +19,26 @@ public partial class MainWindow
     private void HookLookTweaks()
     {
         LookElements.HookLoaded();
+        RedesignTheme.PageOwnershipChanged += UpdateSectionBackdrop;
         Action restyle = () =>
         {
             if (SectionContent.Content is IStyledSection styled) styled.ApplyAppStyle();
             _musicPlayer?.ApplyAppStyle();
             ApplyWidgetStyle(); // the desktop widgets too (WidgetStyler rebuilds its cards after a change)
             ApplyNavIcons();
+            ApplyHeaderLook();
         };
-        Loaded += (_, _) => ApplyNavIcons();
+        Loaded += (_, _) =>
+        {
+            ApplyNavIcons();
+            ApplyHeaderLook();
+        };
         LookTweaks.Changed += restyle;
-        Closed += (_, _) => LookTweaks.Changed -= restyle;
+        Closed += (_, _) =>
+        {
+            LookTweaks.Changed -= restyle;
+            RedesignTheme.PageOwnershipChanged -= UpdateSectionBackdrop;
+        };
     }
 
     /// <summary>Capture (App --screenshot LookEdit:Section[:Tab]): edit mode on that section with a sample unsaved change.</summary>
