@@ -8,7 +8,6 @@ import android.os.Bundle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
@@ -117,15 +116,7 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
             // Shuffle switched: what is left to play after the current track is no longer the same.
             if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) onQueueMoved()
         }
-
-        // Unplayable entry (expired stream, bad file): move on instead of stopping.
-        override fun onPlayerError(error: PlaybackException) {
-            if (player.hasNextMediaItem()) {
-                player.seekToNextMediaItem()
-                player.prepare()
-                player.play()
-            }
-        }
+        // Unplayable entries are skipped by PlaybackService's one error handler (two handlers skipped twice).
     }
 
     init {

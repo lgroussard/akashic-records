@@ -149,15 +149,18 @@ class PlaybackService : MediaSessionService() {
                 if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED)) SavedQueue.savePosition(this@PlaybackService, p)
             }
 
-            // A track read from the server that the server no longer answers for (network gone, away from home): said,
-            // and the queue goes on with the next one instead of stopping without a word.
+            // The one error handler of the player: an unplayable track (read from a server no longer answering, a file
+            // removed from the phone, an expired stream) is said, and the queue goes on with the next one instead of
+            // stopping without a word. Skipped once here only (SuggestionChain has no handler of its own).
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 val item = player.currentMediaItem ?: return
-                if (!HubStream.isStream(item.localConfiguration?.uri)) return
-                android.util.Log.w("Music", "stream from the server failed", error)
-                // The server answered without the file (it does not hold it): not an offline matter.
-                val missing = generateSequence<Throwable>(error) { it.cause }.any { it is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException }
-                notOnPhone(this@PlaybackService, if (missing) NOT_ON_SERVER else NOT_ON_PHONE)
+                android.util.Log.w("Music", "track could not be played", error)
+                val text = if (HubStream.isStream(item.localConfiguration?.uri)) {
+                    // The server answered without the file (it does not hold it): not an offline matter.
+                    val missing = generateSequence<Throwable>(error) { it.cause }.any { it is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException }
+                    if (missing) NOT_ON_SERVER else NOT_ON_PHONE
+                } else UNPLAYABLE
+                notOnPhone(this@PlaybackService, text)
                 if (player.hasNextMediaItem()) {
                     player.seekToNextMediaItem()
                     player.prepare()

@@ -209,6 +209,9 @@ const val NOT_ON_PHONE = "Morceau pas sur ce téléphone (hors ligne)"
 /** Said when the server was reached but does not hold the track's file. */
 const val NOT_ON_SERVER = "Morceau ni sur ce téléphone ni sur le serveur"
 
+/** Said when a track of the queue cannot be played (file removed, stream expired): the next one follows. */
+const val UNPLAYABLE = "Morceau illisible (fichier introuvable) : morceau suivant"
+
 @Volatile private var lastNotOnPhone = 0L
 
 fun notOnPhone(context: Context, text: String = NOT_ON_PHONE) {
