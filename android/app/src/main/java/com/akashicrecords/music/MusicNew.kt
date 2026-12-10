@@ -257,7 +257,7 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
                 Column(Modifier.fillMaxSize()) {
                     when (tabs[page].second) {
                         "Search" -> {
-                            SearchPanel(db, player, playable) { t -> library.uriFor(t)?.let { player.playNext(t, it) } }
+                            SearchPanel(db, player, playable) { t -> player.playNow(context, library, t) }
                             return@Column
                         }
                         "Server" -> {

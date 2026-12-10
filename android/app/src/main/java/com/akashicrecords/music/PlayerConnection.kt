@@ -136,6 +136,12 @@ class PlayerConnection(context: Context) {
         c.play()
     }
 
+    /** A library hit touched in Rechercher / Similaires: plays it now, or says it cannot be reached (hub-only, offline). */
+    fun playNow(context: Context, library: MusicLibrary, track: MusicTrack) {
+        val uri = library.uriFor(track) ?: return notOnPhone(context)
+        playNow(track, uri)
+    }
+
     // Plays a suggestion right after the current track (desktop PlayNext on a remote entry):
     // [uri] is the full track fetched by yt-dlp ([full]) or the 30 s clip. [album] keeps the run's
     // album so a ⤓ from it files the download in the same zone.

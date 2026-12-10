@@ -174,7 +174,7 @@ internal fun FullPlayerNew(db: AkashicDatabase, player: PlayerConnection, startO
                     ) {
                         if (section == "Queue") QueueListNew(player)
                         else Column(Modifier.fillMaxSize()) {
-                            SimilarPanel(db, player, playable) { t -> library.uriFor(t)?.let { player.playNext(t, it) } }
+                            SimilarPanel(db, player, playable) { t -> player.playNow(context, library, t) }
                         }
                     }
                 }
