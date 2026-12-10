@@ -59,6 +59,8 @@ public partial class MainWindow : Window
 
     private readonly GlobalSearchService _searchService = new(new SqliteConnectionFactory());
     private readonly DispatcherTimer _searchDebounce;
+    private System.Windows.Media.Brush? _defaultHeaderBackground;
+    private System.Windows.Media.Brush? _defaultHeaderBorderBrush;
 
     // Parameterless ctor: used by the XAML loader (StartupUri="MainWindow.xaml").
     public MainWindow()
@@ -93,7 +95,6 @@ public partial class MainWindow : Window
             _musicPlayer?.ApplyAppStyle();
             ApplyWidgetStyle();
         };
-        Themes.RedesignTheme.PageOwnershipChanged += UpdateSectionBackdrop;
         HookLookTweaks();
     }
 
@@ -1511,6 +1512,14 @@ public partial class MainWindow : Window
         };
 
         UpdateSectionBackdrop();
+        if (SectionContent.Content is FrameworkElement content)
+        {
+            if (content.IsLoaded) ApplyHeaderLook();
+            else content.Loaded += (_, _) =>
+            {
+                if (ReferenceEquals(SectionContent.Content, content)) ApplyHeaderLook();
+            };
+        }
 
         if (_activeSection is not null)
         {
@@ -1525,6 +1534,46 @@ public partial class MainWindow : Window
         SectionBackdrop.Background = _activeSection is null || SectionContent.Content is Themes.IStyledSection { OwnsPage: true }
             ? System.Windows.Media.Brushes.Transparent
             : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0xEE, 0x1A, 0x1A, 0x2E));
+        ApplyHeaderLook();
+    }
+
+    private void ApplyHeaderLook()
+    {
+        _defaultHeaderBackground ??= HeaderBar.Background;
+        _defaultHeaderBorderBrush ??= HeaderBar.BorderBrush;
+
+        var scope = Themes.SectionStyler.FindLookScope(SectionContent.Content as DependencyObject);
+        if (!Themes.RedesignTheme.IsNew(_config) ||
+            !Enum.TryParse<Themes.RedesignTheme.Section>(scope, out var section))
+        {
+            HeaderBar.Background = _defaultHeaderBackground;
+            HeaderBar.BorderBrush = _defaultHeaderBorderBrush;
+            return;
+        }
+
+        var tokens = Themes.RedesignTheme.Create(section, Themes.RedesignTheme.IsDark(_config));
+        if (tokens["Rd.Accent"] is not System.Windows.Media.SolidColorBrush accent ||
+            _defaultHeaderBackground is not System.Windows.Media.SolidColorBrush background ||
+            _defaultHeaderBorderBrush is not System.Windows.Media.SolidColorBrush border)
+            throw new InvalidOperationException("The redesigned header requires solid accent and default brushes.");
+
+        // Keep the existing dark chrome for contrast; the active section contributes its accent, not page opacity.
+        HeaderBar.Background = new System.Windows.Media.SolidColorBrush(BlendHeaderColor(background.Color, accent.Color, 0.16));
+        HeaderBar.BorderBrush = new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromArgb(border.Color.A, accent.Color.R, accent.Color.G, accent.Color.B));
+    }
+
+    private static System.Windows.Media.Color BlendHeaderColor(
+        System.Windows.Media.Color background,
+        System.Windows.Media.Color accent,
+        double amount)
+    {
+        static byte Mix(byte from, byte to, double amount) => (byte)Math.Round(from + (to - from) * amount);
+        return System.Windows.Media.Color.FromArgb(
+            background.A,
+            Mix(background.R, accent.R, amount),
+            Mix(background.G, accent.G, amount),
+            Mix(background.B, accent.B, amount));
     }
 
     // Headless capture: opens the named section and, if a sub-tab is given, selects it so the
