@@ -1,21 +1,20 @@
 package com.akashicrecords
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.akashicrecords.calendar.Reminders
 import com.akashicrecords.data.Modules
 import com.akashicrecords.widgets.WidgetCatalog
+import com.akashicrecords.widgets.Widgets
 
 /**
  * What lives outside the app follows the module switches of this phone (Réglages → Modules): a module switched off
  * also switches off its launcher shortcuts (long press on the app icon), its pinned home icons (greyed out by the
- * launcher, with a message) and its widgets (gone from the picker; placed copies stop loading). Switched back on, they
- * come back — a widget only if it was the module that switched it off, not the user in Réglages → Widgets.
+ * launcher, with a message) and its widgets (placed copies show « Module désactivé », see applyWidgets). Switched back on, they
+ * come back.
  */
 object ModuleLinks {
     /** A launcher shortcut (long press on the app icon). They used to be static (res/xml/shortcuts.xml), which can't be
@@ -38,11 +37,11 @@ object ModuleLinks {
     fun isOn(disabled: Set<String>, module: String?) = module == null || Modules.isEnabled(disabled, module)
 
     private const val PREFS = "module_links"
-    private const val MODULE_OFF_WIDGETS = "moduleOffWidgets" // receivers this switched off (class names)
+    private const val MODULE_OFF_WIDGETS = "moduleOffWidgets" // receivers an earlier version switched off with their module (class names)
     private const val OFF_MESSAGE = "Module désactivé dans les réglages"
 
     /** Off the main thread, at start and after every module switch; never in a profile slot (its switches are its own). */
-    fun apply(context: Context, disabled: Set<String>) {
+    suspend fun apply(context: Context, disabled: Set<String>) {
         runCatching { applyShortcuts(context, disabled) }
         runCatching { applyWidgets(context, disabled) }
     }
@@ -80,21 +79,16 @@ object ModuleLinks {
             .build()
     }
 
-    private fun applyWidgets(context: Context, disabled: Set<String>) {
+    // A module switched off no longer disables the widget receivers: Android then deletes every placed copy. The
+    // receivers stay on and the widgets draw « Module désactivé » (AkashicWidget, WidgetCatalog.moduleOff); disabling
+    // a receiver is left to the user's own switch in Réglages → Widgets.
+    private suspend fun applyWidgets(context: Context, disabled: Set<String>) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val mine = prefs.getStringSet(MODULE_OFF_WIDGETS, null)?.toMutableSet() ?: mutableSetOf()
-        val pm = context.packageManager
-        for (e in WidgetCatalog.all) {
-            val name = e.receiver.name
-            val component = ComponentName(context, e.receiver)
-            val enabled = pm.getComponentEnabledSetting(component) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            if (!isOn(disabled, e.module)) {
-                if (enabled) { WidgetCatalog.setEnabled(context, e, false); mine += name }
-            } else if (name in mine) {
-                WidgetCatalog.setEnabled(context, e, true)
-                mine -= name
-            }
+        // Receivers an earlier version switched off with their module: back on, once.
+        prefs.getStringSet(MODULE_OFF_WIDGETS, null)?.let { mine ->
+            for (e in WidgetCatalog.all) if (e.receiver.name in mine) runCatching { WidgetCatalog.setEnabled(context, e, true) }
+            prefs.edit().remove(MODULE_OFF_WIDGETS).apply()
         }
-        prefs.edit().putStringSet(MODULE_OFF_WIDGETS, mine).apply()
+        if (WidgetCatalog.saveModules(context, disabled)) Widgets.restyleAll(context)
     }
 }

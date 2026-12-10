@@ -73,10 +73,14 @@ object PhoneSearch {
                     c.getInt(0), com.akashicrecords.data.WishLists.ALL.indexOf(c.s(3)).coerceAtLeast(0))
             }
         }
-        // The day of a journal entry's observation, so the hit opens that day.
+        // The day of a journal entry's observation, so the hit opens that day. Not when its owner is in the bin (the hit
+        // would open an empty day, and restoring the observation alone is refused).
+        val ownerAlive = listOf("Artwork", "JournalEntry", "Poem", "Recipe", "Photo", "RefImage", "MusicTrack")
+            .filter { alive(it) != "1" }
+            .joinToString("") { " AND NOT (o.OwnerKind = '$it' AND o.OwnerId IN (SELECT Id FROM $it WHERE DeletedAt IS NOT NULL))" }
         each("SELECT o.Subject, o.Content, o.OwnerKind, o.OwnerId, a.Category, o.Id, " +
             "(SELECT substr(j.EntryDate, 1, 10) FROM JournalEntry j WHERE o.OwnerKind = 'JournalEntry' AND j.Id = o.OwnerId) " +
-            "FROM Observation o LEFT JOIN Artwork a ON a.Id = o.ArtworkId WHERE ${alive("Observation").let { if (it == "1") it else "o.$it" }}") { c ->
+            "FROM Observation o LEFT JOIN Artwork a ON a.Id = o.ArtworkId WHERE ${alive("Observation").let { if (it == "1") it else "o.$it" }}$ownerAlive") { c ->
             val subject = c.s(0).ifBlank { "(observation)" }
             add(SearchCore.rank(q, c.s(0), c.s(1))) {
                 SearchHit(c.s(2).ifBlank { "Artwork" }, sectionOf(c.s(2)), subject, SearchCore.snippet(q, c.s(0), c.s(1)), c.getInt(3),
@@ -100,7 +104,8 @@ object PhoneSearch {
         each("SELECT Id, Title FROM ArtisticProject WHERE ${alive("ArtisticProject")}") { c ->
             add(SearchCore.rank(q, c.s(1))) { SearchHit("ArtisticProject", "Art", c.s(1), SearchCore.snippet(q, c.s(1)), c.getInt(0)) }
         }
-        each("SELECT e.TextContent, p.Id, p.Title FROM CanvasElement e JOIN ArtisticProject p ON p.Id = e.ProjectId WHERE e.Type = 0 AND trim(ifnull(e.TextContent, '')) <> ''") { c ->
+        each("SELECT e.TextContent, p.Id, p.Title FROM CanvasElement e JOIN ArtisticProject p ON p.Id = e.ProjectId WHERE e.Type = 0 AND trim(ifnull(e.TextContent, '')) <> ''" +
+            alive("ArtisticProject").let { if (it == "1") "" else " AND p.$it" }) { c -> // not the notes of a binned project
             val title = SearchCore.noteTitle(c.s(0))
             add(SearchCore.rank(q, title, c.s(0))) { SearchHit("ArtisticProject", "Art", title, "Note du canevas · ${c.s(2)}", c.getInt(1)) }
         }

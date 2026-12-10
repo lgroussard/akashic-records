@@ -17,10 +17,17 @@ object SettingsBackup {
 
     /** The preference files that hold settings, and which of their keys go. */
     private val FILES: Map<String, (String) -> Boolean> = mapOf(
-        "akashic_config" to { key -> key !in SKIPPED },
+        "akashic_config" to { key -> key !in SKIPPED && SKIPPED_PREFIXES.none { key.startsWith(it) } },
         "akashic_reminders" to { key -> key.startsWith("lead_") }, // the rest is what already rang
         "akashic_upscale" to { _ -> true },
     )
+
+    /** Whether [key] of the preference file [file] is kept on the hub (and taken back). */
+    fun keeps(file: String, key: String): Boolean = FILES[file]?.invoke(key) ?: false
+
+    // Per-book reading state is keyed by the book's local id, which a reinstalled phone gives to other books: taken
+    // back, bookmarks and « quel tier ? » answers would land on the wrong books.
+    private val SKIPPED_PREFIXES = listOf("reading_bookmarks_", "reading_tier_asked")
 
     private val SKIPPED = setOf(
         "LastActiveSection", "JournauxActiveTab", "JournauxActiveItem", "OrganisationActiveTab", "OrganisationActiveProjectId",
