@@ -790,6 +790,21 @@ await Scenario("16. Agrandir une image de l'app : le resultat se range a cote de
     Check(second.GetProperty("attached_path").GetString() == @"media\archive\plage-x4-2.jpg" && copy.GetProperty("X").GetDouble() == 424
           && copy.GetProperty("ProjectId").GetString() == "proj" && copy.GetProperty("Width").GetDouble() == 300,
         "image d'un canevas : la copie se pose a cote (meme projet, meme taille), sans ecraser le -x4 deja la");
+
+    // The original went to the bin while the ×4 was being made: the copy arrives in use, not in the bin.
+    var binned = Guid.NewGuid().ToString();
+    await pc.PushRawAsync([
+        Row("MediaFile", Guid.NewGuid().ToString(), new { Path = "media/archive/dune.jpg", Hash = originalHash, Size = original.Length }),
+        Row("Photo", binned, new { ImagePath = @"media\archive\dune.jpg", Title = "Dune", Description = "", TakenDate = (string?)null, Tags = "", IsFavorite = 0, AlbumId = album, ImportedAt = "2026-11-22T10:00:00.0000000", DeletedAt = "2026-12-10T09:00:00" }),
+    ]);
+    var fromBin = Json(await phone.Http.PostAsJsonAsync("/compute/jobs/from", new { entity_type = "Photo", entity_id = binned }, SimDevice.Wire));
+    await pc.Http.PostAsJsonAsync("/compute/claim", new { name = "LOHAN", rid = "win-x64", models = new[] { "nomos-webphoto-4x" } }, SimDevice.Wire);
+    var binDone = Json(await pc.Http.PostAsJsonAsync($"/compute/jobs/{fromBin.GetProperty("id").GetString()}/complete", new { result_hash = resultHash, seconds = 9.5 }, SimDevice.Wire));
+    var dune = hub.Store.Snapshot("Photo", null, null, 50).Entities.Where(e => !e.Deleted).Select(e => e.Payload!.Value)
+        .Single(p => p.GetProperty("ImagePath").GetString() == @"media\archive\dune-x4.jpg");
+    Check(binDone.GetProperty("attached_path").GetString() == @"media\archive\dune-x4.jpg"
+          && dune.GetProperty("DeletedAt").ValueKind == JsonValueKind.Null && dune.GetProperty("VersionOfId").GetString() == binned,
+        "x4 d'une photo mise a la corbeille entre-temps : la copie arrive hors de la corbeille, liee a son original");
 });
 
 await Scenario("17. Images agrandies depuis l'outil : rangees dans l'album Agrandies des Archives", async hub =>
