@@ -932,7 +932,7 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
         {
             var lines = File.ReadAllLines(Path.Combine(fixtureDir.FullName, "tests", "bin-purge.tsv")).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.Split('\t')).ToList();
             var baseSql = lines.First(p => p[0] == "SETUP_BASE")[1];
-            string[] wipe = ["CanvasConnector", "CanvasElement", "Reference", "Observation", "ArtisticProject", "JournalPhoto", "JournalEntry", "BookHighlight", "Book", "Ticket", "LearnCard", "LearnWord", "CalendarEventLink", "Artwork", "WishItem", "Inspiration"];
+            string[] wipe = ["CanvasConnector", "CanvasElement", "Reference", "Observation", "ArtisticProject", "JournalPhoto", "JournalEntry", "BookHighlight", "Book", "Ticket", "LearnCard", "LearnWord", "CalendarEventLink", "CalendarEvent", "Artwork", "WishItem", "Inspiration"];
             foreach (var p in lines.Where(p => p[0] != "SETUP_BASE"))
             {
                 using (var c = factory.CreateOpenConnection())
@@ -1010,6 +1010,23 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
         Check(tickets.ByEvent()[77].Count == 2, "billets : les deux billets d'un événement s'affichent");
         bin.Put("Ticket", 902);
         Check(tickets.ByEvent()[77].Select(t => t.Id).SequenceEqual([901]), "billets : un billet mis à la corbeille ne s'affiche plus sur l'agenda");
+
+        // An event moved on the PC: its tickets follow (days, name, a ticket at the old departure time takes the new one).
+        using (var c = factory.CreateOpenConnection())
+        {
+            Run(c, "DELETE FROM Ticket");
+            Run(c, "INSERT INTO Ticket (Id, Title, FilePath, MimeType, Date, EventId, EventTitle, CreatedAt, Hour, Minute) VALUES " +
+                   "(911, 'Aller', 'tickets/a.pdf', 'application/pdf', '2026-12-10', 78, 'Festival', '2026-12-01T10:00:00', 7, 15), " +
+                   "(912, 'Retour', 'tickets/b.pdf', 'application/pdf', '2026-12-12', 78, 'Festival', '2026-12-01T10:00:00', 18, 0), " +
+                   "(913, 'Veille', 'tickets/c.pdf', 'application/pdf', '2026-12-09', 78, 'Festival', '2026-12-01T10:00:00', NULL, NULL)");
+        }
+        var followed = tickets.FollowEvent(78, new DateTime(2026, 12, 10), new DateTime(2026, 12, 12), 7, 15, "Festival d'hiver",
+            new DateTime(2026, 12, 17), new DateTime(2026, 12, 19), 9, 30);
+        string Row(int id) { using var c = factory.CreateOpenConnection(); return (string)Scalar(c, $"SELECT Date || ' ' || COALESCE(Hour, '-') || ':' || COALESCE(Minute, '-') || ' ' || EventTitle FROM Ticket WHERE Id = {id}")!; }
+        Check(followed == 3 && Row(911) == "2026-12-17 9:30 Festival d'hiver" && Row(912) == "2026-12-19 18:0 Festival d'hiver" && Row(913) == "2026-12-16 -:- Festival d'hiver",
+            "billets : l'événement déplacé sur le PC, ses billets suivent (jours, nom, heure de départ)");
+        Check(TicketRepository.FollowedDate(new DateTime(2026, 12, 12), new DateTime(2026, 12, 10), new DateTime(2026, 12, 12), new DateTime(2026, 12, 17), new DateTime(2026, 12, 18))
+              == new DateTime(2026, 12, 17), "billets : voyage raccourci, un billet hors des nouveaux jours va au premier");
         using (var c = factory.CreateOpenConnection()) Run(c, "DELETE FROM Ticket");
     }
 
