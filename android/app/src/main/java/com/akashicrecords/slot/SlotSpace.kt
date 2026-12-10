@@ -172,8 +172,60 @@ object SlotSpace {
             db.endTransaction()
         }
         // The rows first: a file that cannot go now is only a leftover, never a row pointing at nothing.
-        for (path in files) runCatching { MediaFiles.delete(context, path) }
+        // Every version of each picture goes with it (the original, the earlier edits), when no row names it any more.
+        val referenced = referencedKeys(db)
+        for (path in unusedVersions(files, { dir, prefix -> ProfileSlot.listStored(context, dir, prefix) }, referenced))
+            runCatching { MediaFiles.delete(context, path) }
         return count
+    }
+
+    private const val EDIT_MARK = ".edit-"
+
+    /**
+     * The files to remove after rows were removed: each of [paths] and every version of its root (the original `root`,
+     * its edits `root.edit-*`, as listed by [listStored] (folder, name prefix) → folder + name), minus those a row still
+     * names ([referenced], keys of [pathKey]). Same rule as the PC's SlotSpace.UnusedVersions.
+     */
+    fun unusedVersions(paths: Collection<String>, listStored: (String, String) -> List<String>, referenced: Set<String>): List<String> {
+        val result = ArrayList<String>()
+        val seen = HashSet<String>()
+        fun add(p: String) {
+            val k = pathKey(p)
+            if (k !in referenced && seen.add(k)) result += p
+        }
+        for (path in paths) {
+            if (path.isEmpty()) continue
+            add(path)
+            val cut = maxOf(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1
+            val dir = path.substring(0, cut)
+            val name = path.substring(cut)
+            val at = name.indexOf(EDIT_MARK, ignoreCase = true)
+            val root = if (at >= 0) name.substring(0, at) else name
+            if (root.isEmpty()) continue
+            for (stored in listStored(dir, root)) {
+                if (stored.length <= dir.length) continue
+                val n = stored.substring(dir.length)
+                if (n.equals(root, ignoreCase = true) || n.startsWith(root + EDIT_MARK, ignoreCase = true)) add(stored)
+            }
+        }
+        return result
+    }
+
+    /** A path as compared between rows and stored files: forward slashes, no leading one, lower case. */
+    fun pathKey(path: String): String = path.replace('\\', '/').trimStart('/').lowercase()
+
+    // Every path a row of the slot still names (rows in the bin included: they come back with their files).
+    private fun referencedKeys(db: SupportSQLiteDatabase): Set<String> {
+        val keys = HashSet<String>()
+        for ((table, column) in com.akashicrecords.sync.AkashicCatalog.fileColumns) {
+            if (!hasTable(db, table)) continue
+            runCatching {
+                db.query("SELECT `$column` FROM `$table` WHERE `$column` IS NOT NULL AND `$column` <> ''").use { c ->
+                    while (c.moveToNext()) keys += pathKey(c.getString(0))
+                }
+            }
+        }
+        return keys
     }
 
     // Observations (and their references) and calendar links of a removed item, as the screens do when one is deleted.
