@@ -554,7 +554,7 @@ internal fun Viewer(
                 val gone = current
                 list = list.filter { it.Id != gone.Id }
                 page = page.coerceAtMost((list.size - 1).coerceAtLeast(0))
-                scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "Photo", gone.Id); reload++; onChanged() }
+                com.akashicrecords.corbeille.BinUndo.putSoon(db, "Photo", gone.Id) { reload++; onChanged() }
             }) { Text("🗑") }
         }
         // Pinch / double tap to zoom (media/Zoomable.kt); while the shown photo is zoomed a drag moves around it
