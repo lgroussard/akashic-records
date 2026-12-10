@@ -59,6 +59,7 @@ import com.akashicrecords.media.MediaFiles
 import com.akashicrecords.references.ReferenceStore
 import com.akashicrecords.slot.DataFiles
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -205,6 +206,13 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
         }
     }
     LaunchedEffect(project.Id) { reload() }
+    // Something came in from another device: the canvas again, once nothing is being typed and no element is held.
+    val synced = rememberSyncedWhenIdle()
+    LaunchedEffect(synced) {
+        if (synced == 0 || !loaded) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { dragMove == Offset.Zero && dragSize == Offset.Zero }.first { it }
+        reload()
+    }
 
     // One change: done off the main thread, its reverse kept for « Annuler », then the canvas reloads.
     fun change(work: suspend () -> (suspend () -> Unit)?) {
@@ -495,8 +503,8 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
                                                 val ny = (e.Y + d.y).coerceAtLeast(0.0).roundToInt().toDouble()
                                                 elements = elements.map { if (it.Id == e.Id) it.copy(X = nx, Y = ny) else it }
                                                 change {
-                                                    db.canvasElementDao().update(e.copy(X = nx, Y = ny))
-                                                    suspend { db.canvasElementDao().update(e) }
+                                                    db.canvasElementDao().updatePosition(e.Id, nx, ny)
+                                                    suspend { db.canvasElementDao().updatePosition(e.Id, e.X, e.Y) }
                                                 }
                                             }
                                         },
@@ -538,8 +546,8 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
                                                     val nh = (h0 + d.y).coerceAtLeast(40f).roundToInt().toDouble()
                                                     elements = elements.map { if (it.Id == e.Id) it.copy(Width = nw, Height = nh) else it }
                                                     change {
-                                                        db.canvasElementDao().update(e.copy(Width = nw, Height = nh))
-                                                        suspend { db.canvasElementDao().update(e) }
+                                                        db.canvasElementDao().updateSize(e.Id, nw, nh)
+                                                        suspend { db.canvasElementDao().updateSize(e.Id, e.Width, e.Height) }
                                                     }
                                                 }
                                             },
@@ -568,8 +576,8 @@ internal fun CanvasEditor(db: AkashicDatabase, project: ArtisticProject, onOpenI
                 TextButton(onClick = {
                     editing = null
                     if (text != e.TextContent) change {
-                        db.canvasElementDao().update(e.copy(TextContent = text))
-                        suspend { db.canvasElementDao().update(e) }
+                        db.canvasElementDao().updateText(e.Id, text)
+                        suspend { db.canvasElementDao().updateText(e.Id, e.TextContent) }
                     }
                 }) { Text("Enregistrer") }
             },

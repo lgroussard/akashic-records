@@ -66,6 +66,9 @@ private fun PoetryJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
         }
     }
     LaunchedEffect(Unit) { reload() }
+    // Something came in from another device: the list again, once nothing is being typed (the open page refreshes itself).
+    val synced = rememberSyncedWhenIdle()
+    LaunchedEffect(synced) { if (synced > 0) reload() }
 
     fun inBook(p: Poem, book: Int?) =
         (book == null || p.RecueilId == book) &&
@@ -86,7 +89,7 @@ private fun PoetryJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
         )
         if (index < 0) {
             // Not in the loaded list yet (e.g. a deep link before the first load): plain page, no swipe.
-            key(open) { PoemLoader(db, open, recueils, onDeleted = { openId = null; scope.launch { reload() } }) }
+            key(open) { PoemLoader(db, open, recueils, onDeleted = { if (openId == open) { openId = null; scope.launch { reload() } } }) }
             return
         }
         SwipePages(
@@ -96,7 +99,8 @@ private fun PoetryJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
             key = { siblings[it].Id },
             modifier = Modifier.fillMaxSize(),
         ) { p ->
-            PoemLoader(db, siblings[p].Id, recueils, onDeleted = { openId = null; scope.launch { reload() } })
+            val pid = siblings[p].Id
+            PoemLoader(db, pid, recueils, onDeleted = { if (openId == pid) { openId = null; scope.launch { reload() } } })
         }
         return
     }
@@ -202,7 +206,8 @@ private fun PoemLoader(db: AkashicDatabase, id: Int, recueils: List<Recueil>, on
     var poem by remember { mutableStateOf<Poem?>(null) }
     LaunchedEffect(id) {
         awaitPendingWrites()
-        poem = withContext(Dispatchers.IO) { db.poemDao().getById(id) }
+        // Gone (left untouched and dropped, or in the bin): the page closes instead of showing nothing to type into.
+        poem = withContext(Dispatchers.IO) { db.poemDao().getById(id) } ?: run { onDeleted(); null }
     }
     poem?.let { PoemPage(db, it, recueils, onDeleted) }
 }
@@ -221,7 +226,16 @@ private fun PoemPage(db: AkashicDatabase, original: Poem, recueils: List<Recueil
     var confirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    AutoSave(p) { v -> withContext(Dispatchers.IO) { db.poemDao().update(v) } }
+    // Only the fields changed here, onto the row as it is now; the row gone or in the bin: the page closes.
+    var generation by remember { mutableStateOf(0) }
+    val gone by rememberUpdatedState(onDeleted)
+    AutoSaveFrom(p, generation) { base, v -> if (!savePoemEdits(db, base, v)) withContext(Dispatchers.Main) { gone() } }
+    RefreshAfterSync(p, read = { db.poemDao().getById(p.Id) }, onFresh = { f ->
+        p = f
+        rich = RichPoem.of(f.Text, f.RichContent)
+        if (field.text != rich.text) field = TextFieldValue(rich.text)
+        generation++
+    }, onGone = onDeleted)
 
     val look = p.look()
     val align = when (look.align) {

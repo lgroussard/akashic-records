@@ -262,6 +262,17 @@ interface CanvasElementDao {
     @Query("DELETE FROM CanvasElement WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
+    // One change, one set of fields (as the PC's CanvasElementRepository.UpdatePosition…): what a sync brought in
+    // on the element's other fields stays.
+    @Query("UPDATE CanvasElement SET X = :x, Y = :y WHERE Id = :id")
+    suspend fun updatePosition(id: Int, x: Double, y: Double)
+
+    @Query("UPDATE CanvasElement SET Width = :width, Height = :height WHERE Id = :id")
+    suspend fun updateSize(id: Int, width: Double?, height: Double?)
+
+    @Query("UPDATE CanvasElement SET TextContent = :text WHERE Id = :id")
+    suspend fun updateText(id: Int, text: String?)
+
     @Query("SELECT * FROM CanvasElement WHERE ProjectId = :projectId")
     suspend fun forProject(projectId: Int): List<CanvasElement>
 
