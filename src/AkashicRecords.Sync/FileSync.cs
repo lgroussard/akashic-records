@@ -158,6 +158,27 @@ public sealed class FileSync
     /// <summary>The clock of the two checks above (the smoke test moves it forward).</summary>
     public Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
 
+    /// <summary>How long a file that could not be fetched waits at the back of the queue (see FetchOrder).</summary>
+    public static readonly TimeSpan FailedRetry = TimeSpan.FromMinutes(10);
+
+    /// <summary>Files of this run that failed to come in (database|path → until when they wait at the back). In memory:
+    /// a restart gives every file its normal place again.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> FailedUntil = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The order files are fetched in: pictures and books before music, and a file that failed lately (a time out, a
+    /// folder that cannot be written) after everything else, until `failedUntil` says it may take its place again. A
+    /// file that fails every time (slowly, eating the time budget) then no longer holds back the ones after it. Same as
+    /// the phone's FileSync.fetchOrder.
+    /// </summary>
+    public static List<string> FetchOrder(IEnumerable<string> paths, IReadOnlyDictionary<string, DateTime> failedUntil, DateTime now) =>
+        paths.Select((p, i) => (p, i))
+            .OrderBy(x => failedUntil.TryGetValue(x.p, out var until) && until > now ? 1 : 0)
+            .ThenBy(x => failedUntil.TryGetValue(x.p, out var until) && until > now ? until : DateTime.MinValue)
+            .ThenBy(x => IsMusic(x.p))
+            .ThenBy(x => x.i)
+            .Select(x => x.p).ToList();
+
     /// <summary>How many listed files the hub does not hold, as last seen here (for the settings, between runs).</summary>
     public static int MissingOnHubCount(string dbPath)
     {
@@ -417,7 +438,13 @@ public sealed class FileSync
             asked.Add(w);
         }
 
-        var order = asked.OrderBy(w => IsMusic(w.Path)).ToList();
+        // A file that failed lately goes after the others (FetchOrder): one that fails slowly every time no longer eats
+        // the time budget of the ones after it.
+        string Key(string p) => _connectionString + "|" + p;
+        var failedUntil = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        var byPath = asked.GroupBy(w => w.Path, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        foreach (var p in byPath.Keys) if (FailedUntil.TryGetValue(Key(p), out var until)) failedUntil[p] = until;
+        var order = FetchOrder(byPath.Keys, failedUntil, now).Select(p => byPath[p]).ToList();
         for (var i = 0; i < order.Count; i++)
         {
             if (i > 0 && clock.Elapsed > Budget) { report.ToFetch = order.Count - i; report.ToFetchMusic = order.Skip(i).Count(w => IsMusic(w.Path)); return; }
@@ -431,6 +458,7 @@ public sealed class FileSync
                         ("$p", path), ("$s", file.Length), ("$m", file.LastWriteTimeUtc.Ticks), ("$h", hash));
                     Exec(db, "DELETE FROM sync_file_missing WHERE path = $p", ("$p", path));
                     report.Downloaded++;
+                    FailedUntil.TryRemove(Key(path), out _);
                 }
                 else
                 {
@@ -443,7 +471,8 @@ public sealed class FileSync
             catch (Exception ex) when (!Fatal(ex, ct))
             {
                 // A refusal, a time out, a content different from its fingerprint, a folder that cannot be written: this
-                // file waits for the next run, the others go on.
+                // file waits for the next run, after the others (FetchOrder), and the others go on.
+                FailedUntil[Key(path)] = UtcNow() + FailedRetry;
                 report.Fail(upload: false, path, ex);
                 System.Diagnostics.Trace.WriteLine($"[sync] fichier non recu {path} : {ex.Message}");
                 if (ex is HubException { Offline: true } && !await StillThereAsync(ct)) return;

@@ -217,7 +217,12 @@ class FileSync(
         )
         for ((p, h) in plan.mark) mark(p, h)
         report.missingOnHub += plan.skip.size
-        val asked = wanted.filter { it.path !in plan.skip }.sortedBy { isMusic(it.path) }
+        // A file that failed lately goes after the others (fetchOrder): one that fails slowly every time no longer eats
+        // the time budget of the ones after it.
+        fun key(p: String) = baseDir.path + "|" + p
+        val byPath = wanted.filter { it.path !in plan.skip }.associateBy { it.path }
+        val failed = byPath.keys.mapNotNull { p -> failedUntil[key(p)]?.let { p to it } }.toMap()
+        val asked = fetchOrder(byPath.keys.toList(), failed, nowMs()).map { byPath.getValue(it) }
 
         for ((i, w) in asked.withIndex()) {
             if (i > 0 && SystemClock.elapsedRealtime() - start > budgetMs) {
@@ -237,6 +242,7 @@ class FileSync(
                     db.execSQL("INSERT OR REPLACE INTO sync_file_local(path, size, modified, hash, uploaded) VALUES (?, ?, 0, ?, 1)", arrayOf<Any?>(w.path, temp.length(), w.hash))
                     report.downloaded++
                     report.downloadedMusic++
+                    failedUntil.remove(key(w.path))
                     db.execSQL("DELETE FROM sync_file_missing WHERE path = ?", arrayOf<Any?>(w.path))
                 } finally {
                     temp.delete()
@@ -250,6 +256,7 @@ class FileSync(
                         arrayOf<Any?>(w.path, target.length(), target.lastModified(), w.hash),
                     )
                     report.downloaded++
+                    failedUntil.remove(key(w.path))
                     db.execSQL("DELETE FROM sync_file_missing WHERE path = ?", arrayOf<Any?>(w.path))
                 } else {
                     // Not on the hub: said in the settings, asked for again later (see [planMissing]).
@@ -258,10 +265,13 @@ class FileSync(
             }
             } catch (e: HubException) {
                 if (e.status == 401) throw e // this phone is no longer paired: stop here
+                failedUntil[key(w.path)] = nowMs() + FAILED_RETRY_MS // after the others next time (fetchOrder)
                 report.failed++
                 report.lastFailure = "${w.path} : ${e.message}"
             } catch (e: Exception) {
-                // One file that cannot be written here must not stop the others, nor the rows of this sync.
+                // One file that cannot be written here must not stop the others, nor the rows of this sync; it waits
+                // after them next time (fetchOrder).
+                failedUntil[key(w.path)] = nowMs() + FAILED_RETRY_MS
                 report.failed++
                 report.lastFailure = "${w.path} : ${e.message ?: e.javaClass.simpleName}"
             }
@@ -322,6 +332,29 @@ class FileSync(
          * contents it holds, and how often this phone checks that the hub still holds what it sent (the desktop's
          * FileSync.MissingRetry). */
         const val MISSING_RETRY_MS = 24 * 3_600_000L
+
+        /** How long a file that could not be fetched waits at the back of the queue (see [fetchOrder]). */
+        const val FAILED_RETRY_MS = 10 * 60_000L
+
+        /** Files that failed to come in (folder|path → until when they wait at the back, ms). In memory: a restart gives
+         * every file its normal place again. */
+        private val failedUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+        /**
+         * The order files are fetched in: pictures and books before music, and a file that failed lately (a time out,
+         * a folder that cannot be written) after everything else, until [failed] says it may take its place again. A
+         * file that fails every time (slowly, eating the time budget) then no longer holds back the ones after it. Same
+         * as the desktop's FileSync.FetchOrder.
+         */
+        fun fetchOrder(paths: List<String>, failed: Map<String, Long>, nowMs: Long): List<String> =
+            paths.withIndex().sortedWith(
+                compareBy<IndexedValue<String>>(
+                    { (failed[it.value] ?: 0L) > nowMs },
+                    { failed[it.value]?.takeIf { until -> until > nowMs } ?: Long.MIN_VALUE },
+                    { isMusic(it.value) },
+                    { it.index },
+                ),
+            ).map { it.value }
 
         /** What [planMissing] decides: the wanted files not asked for at this run ([skip]), the marks to drop and
          * the marks to write (path to hash). */

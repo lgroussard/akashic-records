@@ -1663,5 +1663,27 @@ await Scenario("30. L'avis « garde » survit a une synchro qui echoue apres la 
     Check(pc.Field("Taboule", "Notes") == "menthe fraiche" && SyncNotices.List(pc.DbPath).Count(n => n.Kind == "revived") == 1, "la recette et l'avis arrivent sur le PC");
 });
 
+// 31. A file that cannot be written here goes to the back of the queue: it no longer takes the time budget of the files
+// after it at every run (here a budget of one file per run, and a folder where the first picture must go).
+await Scenario("31. Un fichier qui echoue passe en dernier et ne bloque plus les suivants", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone", budgetMs: 0);
+    pc.AddPhoto("media/photos/a.jpg", [1, 2, 3], "a");
+    pc.AddPhoto("media/photos/b.jpg", [4, 5, 6], "b");
+    await pc.Sync();
+    Directory.CreateDirectory(Path.Combine(phone.BaseDir, "media", "photos", "a.jpg")); // cannot be written: a folder is in the way
+    await phone.Sync();
+    var first = phone.LastFiles;
+    await phone.Sync();
+    Check(first.FailedDownloads == 1 && phone.FileBytes("media/photos/b.jpg") is not null,
+        $"le fichier en echec passe apres l'autre, qui arrive ({first.FailedDownloads} echec, b : {phone.FileBytes("media/photos/b.jpg") is not null})");
+    var now = DateTime.UtcNow;
+    var order = FileSync.FetchOrder(["music/x.mp3", "media/a.jpg", "media/b.jpg"], new Dictionary<string, DateTime> { ["media/a.jpg"] = now.AddMinutes(5) }, now);
+    var later = FileSync.FetchOrder(["music/x.mp3", "media/a.jpg", "media/b.jpg"], new Dictionary<string, DateTime> { ["media/a.jpg"] = now.AddMinutes(-1) }, now);
+    Check(order.SequenceEqual(["media/b.jpg", "music/x.mp3", "media/a.jpg"]) && later.SequenceEqual(["media/a.jpg", "media/b.jpg", "music/x.mp3"]),
+        $"l'ordre : images, musique, puis ce qui a echoue ; a l'heure dite il reprend sa place ({string.Join(", ", order)})");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;
