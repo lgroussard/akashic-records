@@ -64,6 +64,52 @@ class SyncEngineRestoredHubTest {
         assertTrue("then nothing left to exchange", sync(pc).nothingToDo && sync(phone).nothingToDo)
     }
 
+    /** Same as the desktop smoke test's "29. Serveur remis : la copie plus ancienne d'un appareil n'ecrase pas la
+     * modification de l'autre": after a restore one device's copy can be the older one; it must not overwrite the other's
+     * edit, either way round, and a row deleted after the backup stays deleted. */
+    @Test
+    fun theOlderCopyOfOneDeviceDoesNotOverwriteTheOtherAfterARestore() {
+        val hub = FakeHub().apply { journalId = "journal-1" }
+        val pc = device()
+        val phone = device()
+        val pcHub = hub.client("pc")
+        val phoneHub = hub.client("phone")
+        val t0 = 1_800_000_000_000L
+        var pcNow = t0
+        var phoneNow = t0
+        fun sync(d: JvmDb) = SyncEngine(d.db, if (d === pc) pcHub else phoneHub, tables).apply { nowMs = { if (d === pc) pcNow else phoneNow } }.run()
+        fun JvmDb.notes(title: String) = strings("SELECT Notes FROM Recipe WHERE Title = '$title'").singleOrNull()
+
+        for (t in listOf("Houmous", "Taboule", "Falafels", "Moutabal")) pc.exec("INSERT INTO Recipe (Title) VALUES ('$t')")
+        sync(pc); sync(phone)
+        val backup = hub.backup()
+
+        phoneNow = t0 + 3_600_000
+        phone.exec("UPDATE Recipe SET Notes = 'plus de tahini' WHERE Title = 'Houmous'")
+        sync(phone); sync(pc)
+        pc.exec("DELETE FROM Recipe WHERE Title = 'Falafels'")
+        sync(pc); sync(phone)
+        assertEquals(null, phone.notes("Falafels"))
+
+        phoneNow = t0 + 7_200_000
+        phone.exec("UPDATE Recipe SET Notes = 'persil plat' WHERE Title = 'Taboule'")
+        sync(phone) // reaches the hub after the backup; the PC never gets it
+        pcNow = t0 + 10_800_000
+        pc.exec("UPDATE Recipe SET Notes = 'plus de tahini, et du cumin' WHERE Title = 'Houmous'") // never reaches the hub
+
+        hub.restore(backup)
+        assertTrue(sync(pc).hubRestored)
+        sync(phone); sync(pc); sync(phone)
+
+        assertEquals("the PC's edit is kept", "plus de tahini, et du cumin", phone.notes("Houmous"))
+        assertEquals("plus de tahini, et du cumin", pc.notes("Houmous"))
+        assertEquals("the phone's edit is not overwritten by the PC's older copy", "persil plat", pc.notes("Taboule"))
+        assertEquals("persil plat", phone.notes("Taboule"))
+        assertEquals("deleted after the backup: stays deleted", listOf("Houmous", "Moutabal", "Taboule"), pc.titles())
+        assertEquals(listOf("Houmous", "Moutabal", "Taboule"), phone.titles())
+        assertTrue("then nothing left to exchange", sync(pc).nothingToDo && sync(phone).nothingToDo)
+    }
+
     @Test
     fun aHubWithoutJournalIdKeepsTheOldCheck() {
         val hub = FakeHub() // no journal id: an older hub

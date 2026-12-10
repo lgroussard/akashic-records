@@ -2113,5 +2113,43 @@ await Scenario("Envies et inspirations : deux nouveaux types, la couverture d'un
     Check(pc.State[wish].Deleted && !hub.Store.ReferencedPaths().Contains("media/covers/tower.jpg"), "l'envie rangee (ligne retiree) : sa couverture n'est plus comptee ici");
 }, h => h.EntityTypes.AddRange(["WishItem", "Inspiration"]));
 
+// A phone reinstalled leaves its old pairing behind: not seen for a month it is no longer « version plus ancienne », and
+// another device can remove it (« Retirer », POST /devices/{id}/revoke) — never itself, never the hub.
+await Scenario("Retirer un ancien appareil", async hub =>
+{
+    JsonElement Json(HttpResponseMessage r) => JsonDocument.Parse(r.Content.ReadAsStringAsync().Result).RootElement;
+    var pc = await hub.Device("pc");
+    var phone = await hub.Device("phone-new");
+    var ghost = await hub.Device("phone-old");
+    hub.Store.Touch("pc", "2026-12-09T10:00Z");
+    hub.Store.Touch("phone-new", "2026-12-09T11:00Z");
+    hub.Store.Touch("phone-old", "2026-11-01T10:00Z");
+    using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(hub.DataDir, "hub.db")}"))
+    {
+        c.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE devices SET last_seen_at = $at WHERE device_id = 'phone-old'";
+        cmd.Parameters.AddWithValue("$at", DateTime.UtcNow.AddDays(-40).ToString("O"));
+        cmd.ExecuteNonQuery();
+    }
+    var rows = Json(await pc.Http.GetAsync("/server")).GetProperty("devices").EnumerateArray()
+        .ToDictionary(d => d.GetProperty("id").GetString()!, d => (Stale: d.GetProperty("stale").GetBoolean(), Older: d.GetProperty("older").GetBoolean()));
+    Check(rows["phone-old"] == (true, false) && rows["pc"] == (false, false) && rows["phone-new"] == (false, false),
+        "pas vu depuis 40 jours : signale comme ancien, plus « version plus ancienne »");
+    Check(ServerStatus.IsStale(DateTime.UtcNow.AddDays(-31).ToString("O"), DateTime.UtcNow) && !ServerStatus.IsStale(DateTime.UtcNow.AddDays(-29).ToString("O"), DateTime.UtcNow),
+        "ancien : plus de 30 jours sans nouvelles");
+
+    Check((await pc.Http.PostAsync("/devices/pc/revoke", null)).StatusCode == HttpStatusCode.BadRequest, "un appareil ne peut pas se retirer lui-meme");
+    Check((await pc.Http.PostAsync($"/devices/{HubStore.HubDevice}/revoke", null)).StatusCode == HttpStatusCode.BadRequest, "le serveur ne se retire pas");
+    Check((await pc.Http.PostAsync("/devices/personne/revoke", null)).StatusCode == HttpStatusCode.NotFound, "appareil inconnu -> 404");
+    using (var anonymous = hub.Anonymous())
+        Check((await anonymous.PostAsync("/devices/phone-old/revoke", null)).StatusCode == HttpStatusCode.Unauthorized, "sans jeton -> 401");
+    Check((await pc.Http.PostAsync("/devices/phone-old/revoke", null)).StatusCode == HttpStatusCode.OK, "le PC retire l'ancien telephone");
+    Check((await ghost.Http.GetAsync("/devices")).StatusCode == HttpStatusCode.Unauthorized, "son jeton ne marche plus");
+    Check((await pc.Http.PostAsync("/devices/phone-old/revoke", null)).StatusCode == HttpStatusCode.NotFound, "deja retire -> 404");
+    var names = Json(await phone.Http.GetAsync("/devices")).GetProperty("devices").EnumerateArray().Select(d => d.GetProperty("device_id").GetString()).ToList();
+    Check(!names.Contains("phone-old") && names.Contains("pc") && names.Contains("phone-new"), "il n'est plus dans la liste des appareils");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

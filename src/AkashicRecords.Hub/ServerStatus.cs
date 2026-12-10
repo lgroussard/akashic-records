@@ -29,8 +29,21 @@ public static class ServerStatus
     public static readonly TimeSpan BackupAlertAfter = TimeSpan.FromDays(2);
     /// <summary>`Build`: when the device's app was built (UTC, as it sends it in HubStore.BuildHeader; null = an app older
     /// than that). `Older`: more than a day older than the newest build among the paired devices (« version plus ancienne »:
-    /// that device may lack a column or a fix the others have).</summary>
-    public sealed record Device(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub, string? Build = null, bool Older = false);
+    /// that device may lack a column or a fix the others have).
+    /// `Id`: the device id (for « Retirer », POST /devices/{id}/revoke). `Stale`: not seen for <see cref="StaleAfter"/>
+    /// (a phone reinstalled or given away leaves its old pairing behind): it is not compared for « version plus
+    /// ancienne », and the apps offer to remove it.</summary>
+    public sealed record Device(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub, string? Build = null, bool Older = false,
+        string? Id = null, bool Stale = false);
+
+    /// <summary>See Device.Stale.</summary>
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromDays(30);
+
+    /// <summary>True when the device was never seen, or last seen more than <see cref="StaleAfter"/> before `now`.</summary>
+    public static bool IsStale(string? lastSeenAt, DateTime now) =>
+        !DateTime.TryParse(lastSeenAt, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var seen)
+        || now - seen > StaleAfter;
 
     /// <summary>See Device.Older.</summary>
     public static bool OlderBuild(string? build, IEnumerable<string?> all)
@@ -73,9 +86,13 @@ public static class ServerStatus
         if (tools > 0) kinds.Add(new StorageKind("tools", 0, tools));
 
         var activities = store.DeviceActivities();
+        var now = DateTime.UtcNow;
+        bool Stale(HubStore.DeviceActivity d) => d.DeviceId != HubStore.HubDevice && IsStale(d.LastSeenAt ?? d.CreatedAt, now);
+        // « Version plus ancienne » among the devices in use: one not seen for a month is neither compared nor flagged.
+        var inUse = activities.Where(a => !a.Revoked && !Stale(a)).Select(a => a.Build).ToList();
         var devices = activities
             .Select(d => new Device(d.Name, d.LastSeenAt, d.LastChangeAt, d.Changes, d.Revoked, d.DeviceId == HubStore.HubDevice,
-                d.Build, OlderBuild(d.Build, activities.Where(a => !a.Revoked).Select(a => a.Build))))
+                d.Build, !Stale(d) && OlderBuild(d.Build, inUse), d.DeviceId, !d.Revoked && Stale(d)))
             .ToList();
 
         static Work Count(IEnumerable<string> statuses)

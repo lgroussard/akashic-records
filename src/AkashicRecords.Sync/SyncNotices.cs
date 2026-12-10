@@ -141,12 +141,30 @@ public static class SyncNotices
         if (!HasTable(db, Table)) return 0;
         using var tx = db.BeginTransaction();
         var added = 0;
+        // Items kept by edit-beats-delete that the engine wrote down itself (field '', SyncEngine.Revived): they come from
+        // the table, the same ones in `revived` are not added twice.
+        var durable = new HashSet<(string, string)>();
         if (HasTable(db, "sync_conflict"))
         {
             // lost_device = "cet appareil": this device's text was not kept (the other device's won, or its change went
             // with a parent deleted elsewhere: no kept value then).
             // kept_device (newer engines): whose version was kept then, named on the card.
             var kept = HasColumn(db, "sync_conflict", "kept_device") ? "COALESCE(kept_device, '')" : "''";
+            using (var q = db.CreateCommand())
+            {
+                q.Transaction = tx;
+                q.CommandText = "SELECT entity_type, sync_id FROM sync_conflict WHERE field = ''";
+                using var r = q.ExecuteReader();
+                while (r.Read()) durable.Add((r.GetString(0), r.GetString(1)));
+            }
+            added += Exec(db, tx, $"""
+                INSERT INTO SyncNotice(Kind, EntityType, EntitySyncId, Label, Field, KeptDevice, LostDevice, CreatedAt)
+                SELECT 'revived', entity_type, sync_id, label, '',
+                       CASE WHEN lost_device = 'cet appareil' THEN {kept} ELSE $own END,
+                       CASE WHEN lost_device = 'cet appareil' THEN $own ELSE lost_device END,
+                       created_at
+                FROM sync_conflict WHERE field = '' ORDER BY id
+                """, ("$own", ownDevice));
             added += Exec(db, tx, $"""
                 INSERT INTO SyncNotice(Kind, EntityType, EntitySyncId, Label, Field, KeptValue, LostValue, KeptDevice, LostDevice, CreatedAt)
                 SELECT CASE WHEN kept_value IS NULL AND lost_device = 'cet appareil' THEN 'lost'
@@ -156,12 +174,13 @@ public static class SyncNotices
                        CASE WHEN lost_device = 'cet appareil' THEN {kept} ELSE $own END,
                        CASE WHEN lost_device = 'cet appareil' THEN $own ELSE lost_device END,
                        created_at
-                FROM sync_conflict ORDER BY id
+                FROM sync_conflict WHERE field <> '' ORDER BY id
                 """, ("$own", ownDevice), ("$mark", GroupMark));
             Exec(db, tx, "DELETE FROM sync_conflict");
         }
         foreach (var r in revived)
         {
+            if (durable.Contains((r.EntityType, r.SyncId))) continue;
             added += Exec(db, tx, """
                 INSERT INTO SyncNotice(Kind, EntityType, EntitySyncId, Label, Field, KeptDevice, LostDevice, CreatedAt)
                 VALUES ('revived', $t, $s, $l, '', $kept, $lost, $at)

@@ -80,8 +80,9 @@ public sealed record LogRow(
     bool Deleted,
     string CommittedAt);
 
-/// <summary>`NextCursor` is the value to send as `since` on the next pull.</summary>
-public sealed record PullResponse(List<LogRow> Rows, long NextCursor, bool HasMore, long HeadSeq, string? JournalId = null);
+/// <summary>`NextCursor` is the value to send as `since` on the next pull. `JournalBase`: where the backup put back ended
+/// (HubStore.ReadJournalBase), null when unknown.</summary>
+public sealed record PullResponse(List<LogRow> Rows, long NextCursor, bool HasMore, long HeadSeq, string? JournalId = null, long? JournalBase = null);
 
 public static class MutationStatus
 {

@@ -147,6 +147,10 @@ class HubClient(hubUrl: String, private val token: String? = null) : RowTranspor
     /** The hub's state for the "Serveur" screen (the hub's ServerStatus.cs). */
     fun server(): JSONObject = call("GET", "/server", null)
 
+    /** « Retirer » an old pairing (a phone reinstalled or given away): its token stops working. The hub refuses this
+     * device itself. */
+    fun revokeDevice(deviceId: String): JSONObject = call("POST", "/devices/" + java.net.URLEncoder.encode(deviceId, "UTF-8") + "/revoke", JSONObject())
+
     /** Only the last copy to the external disk (cheap, for BackupAlert's once-a-day check). A hub from before the route: null. */
     fun serverBackup(): JSONObject? = try {
         call("GET", "/server/backup", null)

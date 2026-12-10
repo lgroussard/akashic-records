@@ -461,7 +461,8 @@ public sealed class SyncEngine
         EnsureSchema(db);
         using var tx = db.BeginTransaction();
         if (tables is not null) ForgetPendingDeletes(db, tx, tables);
-        ResetState(db, tx);
+        // What the hub holds up to where this device had read is not newer than this device's rows: sent on top, as before.
+        ResetState(db, tx, GetCursor(db, tx));
         tx.Commit();
     }
 
@@ -481,13 +482,54 @@ public sealed class SyncEngine
         }
     }
 
-    private static void ResetState(SqliteConnection db, SqliteTransaction tx)
+    /// <summary>
+    /// Starts over with the hub (see ResetForHub). `floor`: the journal rows at or below it are older than this device's
+    /// rows (a restored backup's, or what this device had already read): they only give their revision, and this device's
+    /// version goes on top of them (StaleAfterReset); a row this device deleted since is deleted there again. The rows
+    /// above it were written after the restore by another device: every revision is forgotten (rev = 0) so they are
+    /// merged against the last synchronised version, the newer edit winning, instead of being skipped and overwritten
+    /// by this device's older copy (MergeAfterReset). Same as the phone.
+    /// </summary>
+    private static void ResetState(SqliteConnection db, SqliteTransaction tx, long floor)
     {
-        // "Not sent as it is": the next scan sends every live row again (its rev as the base; a hub that does not
-        // know the row answers with its own revision and the next round goes on top of it).
+        // "Not sent as it is": the next scan sends every live row again. synced_values stays: the ancestor of the merge.
         Exec(db, tx, "UPDATE sync_map SET synced_hash = NULL WHERE deleted = 0 AND local_id IS NOT NULL");
+        Exec(db, tx, "UPDATE sync_map SET rev = 0");
         Exec(db, tx, "DELETE FROM sync_state WHERE key IN ('cursor', $k)", ("$k", CaughtUpKey));
+        Exec(db, tx, "INSERT INTO sync_state(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            ("$k", RestoreFloorKey), ("$v", floor.ToString(CultureInfo.InvariantCulture)));
         Exec(db, tx, "DELETE FROM sync_deferred");
+        // Rows refused under the old journal: the journal read again brings them back (and their revisions mean nothing now).
+        Exec(db, tx, "DELETE FROM sync_failed");
+    }
+
+    private const string RestoreFloorKey = "restore_floor";
+    /// <summary>synced_hash of a row deleted here that the restored hub still holds: its delete is sent again (Scan).</summary>
+    private const string ResendDelete = "resend-delete";
+
+    private static long? GetRestoreFloor(SqliteConnection db, SqliteTransaction? tx)
+    {
+        using var cmd = Cmd(db, tx, "SELECT value FROM sync_state WHERE key = $k", ("$k", RestoreFloorKey));
+        return cmd.ExecuteScalar() is string s ? long.Parse(s, CultureInfo.InvariantCulture) : null;
+    }
+
+    /// <summary>
+    /// A journal row read again after a reset, at or below the floor (see ResetState): older than this device's version.
+    /// Its revision is taken (this device's version then goes on top of it), nothing else; a row deleted here and alive
+    /// there gets its delete sent again. False when the row is to be applied as usual.
+    /// </summary>
+    private static bool StaleAfterReset(SqliteConnection db, SqliteTransaction tx, HubLogRow row, long? floor)
+    {
+        if (floor is not { } f || row.Seq <= 0 || row.Seq > f) return false;
+        var map = MapEntry.BySyncId(db, tx, row.EntityType, row.EntityId);
+        if (map is null) return false; // never known here: applied as usual
+        if (row.Rev <= map.Rev) return true;
+        if (map.Deleted)
+            Exec(db, tx, "UPDATE sync_map SET rev = $r, synced_hash = $h WHERE entity_type = $t AND sync_id = $s",
+                ("$r", row.Rev), ("$h", row.Deleted || row.Payload is null ? null : ResendDelete), ("$t", row.EntityType), ("$s", row.EntityId));
+        else
+            Exec(db, tx, "UPDATE sync_map SET rev = $r WHERE entity_type = $t AND sync_id = $s", ("$r", row.Rev), ("$t", row.EntityType), ("$s", row.EntityId));
+        return true;
     }
 
     // ---- The hub's journal id (HubStore.Journal.cs). A hub put back from a backup hands out again sequence numbers
@@ -498,14 +540,17 @@ public sealed class SyncEngine
     private const string JournalKey = "journal_id";
 
     /// <summary>True when this device started over (the hub's journal is not the one it last synchronised with).</summary>
-    private static bool FollowJournal(SqliteConnection db, string? journalId)
+    private static bool FollowJournal(SqliteConnection db, HubPullResponse page)
     {
+        var journalId = page.JournalId;
         if (string.IsNullOrEmpty(journalId)) return false;
         using var tx = db.BeginTransaction();
         using var cmd = Cmd(db, tx, "SELECT value FROM sync_state WHERE key = $k", ("$k", JournalKey));
         var known = cmd.ExecuteScalar() as string;
         var restart = known is not null && known != journalId;
-        if (restart) ResetState(db, tx);
+        // The backup's rows that this device had read are older than its own (see ResetState). Where the backup ends is
+        // told by the hub; an older hub does not say: its head now (rows another device sent meanwhile then count as old).
+        if (restart) ResetState(db, tx, Math.Min(GetCursor(db, tx), page.JournalBase ?? page.HeadSeq));
         if (known != journalId)
             Exec(db, tx, "INSERT INTO sync_state(key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 ("$k", JournalKey), ("$v", journalId));
@@ -520,7 +565,7 @@ public sealed class SyncEngine
         var list = new List<SyncConflict>();
         using var exists = Cmd(db, null, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sync_conflict'");
         if ((long)exists.ExecuteScalar()! == 0) return list;
-        using var cmd = Cmd(db, null, "SELECT id, entity_type, local_id, label, field, kept_value, lost_value, lost_device, created_at FROM sync_conflict ORDER BY id DESC");
+        using var cmd = Cmd(db, null, "SELECT id, entity_type, local_id, label, field, kept_value, lost_value, lost_device, created_at FROM sync_conflict WHERE field <> '' ORDER BY id DESC");
         using var r = cmd.ExecuteReader();
         while (r.Read())
             list.Add(new SyncConflict(r.GetInt64(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetInt64(2), r.GetString(3), r.GetString(4),
@@ -587,7 +632,7 @@ public sealed class SyncEngine
         {
             var cursor = GetCursor(db);
             var page = await _hub.PullAsync(cursor, PullPage, ct);
-            if (FollowJournal(db, page.JournalId))
+            if (FollowJournal(db, page))
             {
                 report.HubRestored = true;
                 SetCaughtUp(db, tables); // read from the start of the journal: every type comes with it
@@ -601,15 +646,18 @@ public sealed class SyncEngine
 
             using (var tx = db.BeginTransaction())
             {
+                var floor = GetRestoreFloor(db, tx);
                 foreach (var row in page.Rows)
                 {
                     var table = tables.FirstOrDefault(t => t.Def.EntityType == row.EntityType);
                     if (table is null) continue; // a type this device does not synchronise
                     report.Pulled++;
+                    if (StaleAfterReset(db, tx, row, floor)) continue;
                     ApplyGuarded(db, tx, table, row, report);
                 }
                 RetryDeferred(db, tx, tables, report);
                 SetCursor(db, tx, page.NextCursor);
+                if (floor is { } f && page.NextCursor >= f) Exec(db, tx, "DELETE FROM sync_state WHERE key = $k", ("$k", RestoreFloorKey));
                 tx.Commit();
             }
             if (!page.HasMore) break;
@@ -888,6 +936,22 @@ public sealed class SyncEngine
         return values;
     }
 
+    /// <summary>
+    /// An item kept by edit-beats-delete. Written down in `sync_conflict` (field '': SyncNotices.Publish makes it a
+    /// « revived » notice) in the same transaction as the row itself, so the notice is not lost when the run fails after
+    /// this pull; also in the report, for the run's summary.
+    /// </summary>
+    private static void Revived(SqliteConnection db, SqliteTransaction tx, SyncReport report, SyncRevived r, long? localId)
+    {
+        report.Revived.Add(r);
+        Exec(db, tx, """
+            INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at, kept_device)
+            VALUES ($t, $s, $l, $label, '', NULL, NULL, $lost, $at, $kept)
+            """, ("$t", r.EntityType), ("$s", r.SyncId), ("$l", localId), ("$label", r.Label),
+            ("$lost", r.DeletedHere ? "cet appareil" : r.Device), ("$at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")),
+            ("$kept", r.DeletedHere ? r.Device : null));
+    }
+
     /// <summary>Brings one entity's state on the hub (`payload` null = deleted there) into this database.</summary>
     private static void ApplyRemote(SqliteConnection db, SqliteTransaction tx, TableInfo t, string syncId, long rev,
         SortedDictionary<string, object?>? payload, string device, SyncReport report, DateTime? theirsAt = null)
@@ -975,7 +1039,7 @@ public sealed class SyncEngine
             // scan pushes our row back on top of the delete.
             MapEntry.Upsert(db, tx, type, syncId, map.LocalId, rev, null, false);
             report.Conflicts++;
-            report.Revived.Add(new SyncRevived(type, syncId, t.LabelOf(local), false, device));
+            Revived(db, tx, report, new SyncRevived(type, syncId, t.LabelOf(local), false, device), map.LocalId);
             return;
         }
         if (local is null)
@@ -985,7 +1049,7 @@ public sealed class SyncEngine
             MapEntry.Upsert(db, tx, type, syncId, id, rev, t.JsonOfRow(db, tx, id), false);
             report.Inserted++;
             report.Conflicts++;
-            report.Revived.Add(new SyncRevived(type, syncId, t.LabelOf(payload), true, device));
+            Revived(db, tx, report, new SyncRevived(type, syncId, t.LabelOf(payload), true, device), id);
             return;
         }
         if (payload.All(kv => Equals(local[kv.Key], kv.Value)))
@@ -1000,6 +1064,9 @@ public sealed class SyncEngine
         // Each side's edit time (UTC): the latest edit wins a field both changed (see Merge).
         var oursAt = ParseUtc(map.EditedAt);
         var (take, setAside) = Merge(local, payload, ancestor, t.Def.AllMatchColumns, t.Def.FieldGroups, oursAt, theirsAt);
+        // Not synchronised since a reset (ResetState forgot the hash, kept the ancestor): see MergeAfterReset.
+        if (map.SyncedHash is null && ancestor is not null)
+            (take, setAside) = MergeAfterReset(take, setAside, local, payload, ancestor, t.Def.FieldGroups, oursAt, theirsAt);
         foreach (var c in setAside)
         {
             Exec(db, tx, """
@@ -1178,6 +1245,47 @@ public sealed class SyncEngine
         // celle-ci » can then put back the poem with its formatting, not only its plain text.
         static SetAsideField Aside(string[] g, IReadOnlyDictionary<string, object?> kept, IReadOnlyDictionary<string, object?> lost, bool lostIsOurs) =>
             new(g[0], SyncNotices.Pack(g, f => kept[f]), SyncNotices.Pack(g, f => lost[f]), lostIsOurs);
+    }
+
+    /// <summary>
+    /// The merge of a row not synchronised since a reset (a hub put back from a backup): a field the hub's version
+    /// changed and this device did not is not necessarily newer here. After a restore each device sends all its rows
+    /// again, and the other device's copy may be the older one (it never received this device's last edit). So the
+    /// edit times decide (each side's last edit of the row, see Merge): theirs newer, or only theirs known: taken, as
+    /// usual; ours newer, or only ours known: ours stays and theirs is set aside; neither known: theirs is taken and
+    /// ours is set aside. Nothing is replaced silently unless it is known to be older. Same as the phone's.
+    /// </summary>
+    internal static (SortedDictionary<string, object?> Take, List<SetAsideField> SetAside) MergeAfterReset(
+        SortedDictionary<string, object?> merged, List<SetAsideField> mergedAside,
+        IReadOnlyDictionary<string, object?> local, IReadOnlyDictionary<string, object?> payload, IReadOnlyDictionary<string, object?> ancestor,
+        IReadOnlyList<string[]> groups, DateTime? oursAt, DateTime? theirsAt)
+    {
+        bool? theirsWin = oursAt is { } oa && theirsAt is { } ta ? ta > oa : theirsAt is not null ? true : oursAt is not null ? false : null;
+        if (theirsWin == true) return (merged, mergedAside);
+        var take = new SortedDictionary<string, object?>(merged, StringComparer.Ordinal);
+        var aside = new List<SetAsideField>(mergedAside);
+        object? Ours(string f) => local.TryGetValue(f, out var v) ? v : null;
+        // Taken only because the hub's version changed it: what Merge took from payload where ours is the ancestor.
+        bool OnlyTheirs(string f) => payload.TryGetValue(f, out var th) && merged.TryGetValue(f, out var tk) && Equals(tk, th)
+            && ancestor.TryGetValue(f, out var common) && Equals(Ours(f), common);
+        var whole = groups.Where(g => g.All(f => payload.ContainsKey(f) && local.ContainsKey(f))).ToList();
+        var grouped = whole.SelectMany(g => g).ToHashSet(StringComparer.Ordinal);
+        foreach (var f in merged.Keys)
+        {
+            if (grouped.Contains(f) || IsTimestamp(f) || !OnlyTheirs(f)) continue;
+            // (an empty version set aside would only be noise)
+            if (theirsWin == false) { take.Remove(f); if (!IsEmpty(payload[f])) aside.Add(new SetAsideField(f, Ours(f), payload[f])); }
+            else if (!IsEmpty(Ours(f))) aside.Add(new SetAsideField(f, payload[f], Ours(f), true));
+        }
+        foreach (var g in whole)
+        {
+            if (!g.All(OnlyTheirs)) continue;
+            var packedOurs = SyncNotices.Pack(g, f => Ours(f));
+            var packedTheirs = SyncNotices.Pack(g, f => payload[f]);
+            if (theirsWin == false) { foreach (var f in g) take.Remove(f); aside.Add(new SetAsideField(g[0], packedOurs, packedTheirs)); }
+            else aside.Add(new SetAsideField(g[0], packedTheirs, packedOurs, true));
+        }
+        return (take, aside);
     }
 
     /// <summary>The column that puts a row in the Akashic bin (« Corbeille Akashic »): the time it was deleted, NULL
@@ -1363,6 +1471,9 @@ public sealed class SyncEngine
         }
         pending = ready;
         pending.AddRange(deletes.Select(m => new Pending(t, m.SyncId, null, m.Rev, null, null)));
+        // Deleted here after the backup a restored hub was put back from: deleted there again (StaleAfterReset). Not
+        // counted by the brake: these deletions already went through it once.
+        pending.AddRange(maps.Where(m => m.Deleted && m.SyncedHash == ResendDelete).Select(m => new Pending(t, m.SyncId, null, m.Rev, null, null)));
 
         tx.Commit();
         return pending;
@@ -1393,7 +1504,9 @@ public sealed class SyncEngine
                     // The hub moved since we last looked: merge with what it holds now (same rules
                     // as a pull); the next round sends the result on top of its revision.
                     var map = MapEntry.BySyncId(db, tx, type, p.SyncId)!;
-                    if (res.Current is null || res.Current.Rev <= map.Rev)
+                    if (map.Deleted && res.Current is null)
+                        MapEntry.Upsert(db, tx, type, p.SyncId, null, 0, null, true); // a delete sent again, of something the hub never had
+                    else if (res.Current is null || res.Current.Rev <= map.Rev)
                         MapEntry.Upsert(db, tx, type, p.SyncId, map.LocalId, res.Rev, null, false); // unknown to this hub: send as it is
                     else
                     {

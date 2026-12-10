@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -75,6 +76,7 @@ fun ServerScreen(onClose: () -> Unit, onPhoneTrash: (() -> Unit)? = null) {
     var error by remember { mutableStateOf<String?>(null) }
     var readAt by remember { mutableStateOf<Instant?>(null) }
     var askWipe by remember { mutableStateOf<JSONObject?>(null) } // « Effacer maintenant » waiting for a yes
+    var askRemove by remember { mutableStateOf<Pair<String, String>?>(null) } // « Retirer » (id, name) waiting for a yes
 
     suspend fun refresh() {
         val creds = SyncService.credentials(context)
@@ -174,7 +176,34 @@ fun ServerScreen(onClose: () -> Unit, onPhoneTrash: (() -> Unit)? = null) {
                     )
                 }
                 BackupCard(s.getJSONObject("backup"))
-                DevicesCard(s.getJSONArray("devices"))
+                DevicesCard(s.getJSONArray("devices"), SyncService.ownDeviceId(context)) { id, name -> askRemove = id to name }
+                askRemove?.let { (id, name) ->
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { askRemove = null },
+                        title = { Text("Retirer « $name » ?") },
+                        text = {
+                            Text(
+                                "Cet appareil ne pourra plus se synchroniser avec le serveur (un téléphone réinstallé ou donné laisse " +
+                                    "son ancienne liaison derrière lui). Rien n'est supprimé ; s'il revient, il suffit de le relier avec un code.",
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                askRemove = null
+                                scope.launch {
+                                    val creds = SyncService.credentials(context) ?: return@launch
+                                    val message = runCatching { withContext(Dispatchers.IO) { HubClient(creds.first, creds.second).revokeDevice(id) } }.fold(
+                                        onSuccess = { "« $name » retiré." },
+                                        onFailure = { "Pas retiré : ${it.message}" },
+                                    )
+                                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                                    refresh()
+                                }
+                            }) { Text("Retirer", color = Warn) }
+                        },
+                        dismissButton = { TextButton(onClick = { askRemove = null }) { Text("Annuler") } },
+                    )
+                }
                 Card("TRAVAUX DU SERVEUR") {
                     WorkLine("Téléchargements de musique", s.getJSONObject("downloads"))
                     WorkLine("Agrandissements d'images", s.getJSONObject("compute"))
@@ -269,21 +298,30 @@ private fun BackupCard(b: JSONObject) = Card("SAUVEGARDE SUR LE DISQUE EXTERNE")
 }
 
 @Composable
-private fun DevicesCard(devices: org.json.JSONArray) = Card("APPAREILS") {
+private fun DevicesCard(devices: org.json.JSONArray, ownId: String, onRemove: (String, String) -> Unit) = Card("APPAREILS") {
     var revoked = 0
     for (i in 0 until devices.length()) {
         val d = devices.getJSONObject(i)
         if (d.optBoolean("revoked")) { revoked++; continue }
         val hub = d.optBoolean("hub")
-        Column(Modifier.padding(bottom = 8.dp)) {
-            Text(if (hub) "Le serveur lui-même" else d.optString("name"), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            val seen = if (hub) null else d.str("last_seen_at")?.let { "vu " + whenText(it) } ?: "jamais vu"
-            val change = d.str("last_change_at")?.let { "modifié " + whenText(it) } ?: "aucune modification"
-            Text(listOfNotNull(seen, change).joinToString(" · "), fontSize = 12.sp, color = Palette.TextMuted)
-            // Which build of the app it runs: an older one may lack a column or a fix the others have.
-            if (!hub) d.str("build")?.let { buildDay(it) }?.let { day ->
-                val older = d.optBoolean("older")
-                Text("version du $day" + if (older) " · version plus ancienne : à mettre à jour" else "", fontSize = 12.sp, color = if (older) Late else Palette.TextMuted)
+        val id = d.str("id")
+        val older = d.optBoolean("older")
+        val stale = d.optBoolean("stale")
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (hub) "Le serveur lui-même" else d.optString("name"), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                val seen = if (hub) null else d.str("last_seen_at")?.let { "vu " + whenText(it) } ?: "jamais vu"
+                val change = d.str("last_change_at")?.let { "modifié " + whenText(it) } ?: "aucune modification"
+                Text(listOfNotNull(seen, change).joinToString(" · "), fontSize = 12.sp, color = Palette.TextMuted)
+                // Which build of the app it runs: an older one may lack a column or a fix the others have.
+                if (!hub) d.str("build")?.let { buildDay(it) }?.let { day ->
+                    Text("version du $day" + if (older) " · version plus ancienne : à mettre à jour" else "", fontSize = 12.sp, color = if (older) Late else Palette.TextMuted)
+                }
+                if (stale) Text("pas vu depuis plus d'un mois", fontSize = 12.sp, color = Palette.TextMuted)
+            }
+            // An old pairing (not seen for a month, or an older version): « Retirer ». Never this phone, never the server.
+            if (!hub && id != null && id != ownId && (stale || older)) {
+                TextButton(onClick = { onRemove(id, d.optString("name")) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retirer") }
             }
         }
     }

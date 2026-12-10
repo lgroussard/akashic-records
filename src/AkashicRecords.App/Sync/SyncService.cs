@@ -277,6 +277,7 @@ public sealed class SyncService
         if (AppPaths.InSlot) return await RunSlotAsync();
         if (!await _gate.WaitAsync(0)) return null;
         SyncReport? report = null;
+        var allowDeletes = false; // « C'était voulu » as this pass took it (see the catch below)
         try
         {
             try { BeforeSync?.Invoke(); } catch { /* a view that cannot save must not stop the sync */ }
@@ -285,7 +286,7 @@ public sealed class SyncService
             var since = LastSuccess;
             var held = PushHold;
             var sendAnyway = _sendAnyway;
-            var allowDeletes = _allowDeletes;
+            allowDeletes = _allowDeletes;
             (int, int)? newHold = null;
             Dictionary<string, string>? fetchedNames = null;
             var appConfig = new ConfigService().Load();
@@ -359,7 +360,8 @@ public sealed class SyncService
             LastError = ex.Message;
             Offline = ex is HubException { Offline: true };
             BrakeDeletes = ex is SyncSafetyException { BrakeDeletes: > 0 } brake ? brake.BrakeDeletes : 0;
-            _allowDeletes = false;
+            // Only the permission this pass used: « C'était voulu » pressed while it was going holds for the next one.
+            if (allowDeletes) _allowDeletes = false;
         }
         catch (Exception ex)
         {
@@ -639,7 +641,11 @@ public sealed class SyncService
     {
         if (AppPaths.InSlot) throw new HubException("Indisponible ici.");
         var current = Settings;
-        var paired = await Task.Run(() => SyncSettings.PairAsync(current, hubUrl, code, Environment.MachineName));
+        // The name chosen here (« Nom de cet appareil ») goes with the new pairing; the names of the other devices are kept
+        // until they are asked for again.
+        var name = current.DeviceName.Length > 0 ? current.DeviceName : Environment.MachineName;
+        var paired = await Task.Run(() => SyncSettings.PairAsync(current, hubUrl, code, name));
+        paired.KnownDevices = current.KnownDevices;
         // A hub behind where this computer stopped reading is a new or reset one (or restored from an old backup).
         // Pairing with it is the user's choice: the exchange starts over and everything here is sent to it. Left as
         // it was, every pass would refuse (« le serveur est en retard ») and nothing would ever go up. Same as the phone.
@@ -655,6 +661,7 @@ public sealed class SyncService
         }
         finally { _gate.Release(); }
         Settings = paired;
+        _namesFetched = false; // the names as this hub has them, at the next pass
         Settings.Save(_settingsPath);
         LastError = null;
         LastSuccess = null;
