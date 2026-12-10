@@ -44,7 +44,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.akashicrecords.Palette
 import com.akashicrecords.media.ZoomableBitmap
 import com.akashicrecords.media.rememberZoomState
+import com.akashicrecords.journaux.AppScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -271,7 +273,9 @@ private fun Opened(store: PapersStore, onLocked: () -> Unit) {
         EditDialog(addingTitle, "", null, "", onDismiss = { adding = null }) { title, cat, exp, note ->
             adding = null
             scope.launch {
-                val d = store.add(bytes, title, cat, ext, exp, note)
+                // On the app's scope: putting the app away (it locks, this screen goes) while the opening sync holds the
+                // store must not cancel the add and lose the paper.
+                val d = AppScope.async { store.add(bytes, title, cat, ext, exp, note) }.await()
                 docs = store.docs
                 openId = d.id
                 status = "Envoi…"
