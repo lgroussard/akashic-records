@@ -41,12 +41,12 @@ import com.akashicrecords.data.Artwork
 import com.akashicrecords.data.Observation
 import com.akashicrecords.data.deleteObservation
 import com.akashicrecords.journaux.AppScope
-import com.akashicrecords.journaux.AutoSave
 import com.akashicrecords.journaux.awaitPendingWrites
 import com.akashicrecords.journaux.ConfirmDelete
 import com.akashicrecords.journaux.nowIso
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
+import com.akashicrecords.slot.findActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,7 +66,11 @@ fun CollectionGrid(db: AkashicDatabase, category: Int, categoryLabel: String = "
     LaunchedEffect(Unit) { CollectionsLink.take()?.let { open = it.artworkId; focusObservation = it.observationId } }
     var works by remember { mutableStateOf<List<Artwork>>(emptyList()) }
     var version by remember { mutableStateOf(0) }
+    // Rows arrived from another device: the list is read again in place (an open fiche reads its own row).
+    com.akashicrecords.OnSynced { version++ }
     var fresh by remember { mutableStateOf<Int?>(null) }
+    // « + Œuvre »: a title already in the category asks first, as on the PC.
+    val addChecked = rememberAddWork(db, category) { id -> fresh = id; open = id }
     DropUntouchedOnLeave(db) { fresh }
     LaunchedEffect(version, open, category) {
         if (open != null) return@LaunchedEffect
@@ -131,11 +135,7 @@ fun CollectionGrid(db: AkashicDatabase, category: Int, categoryLabel: String = "
     // The title (and tier) first, in a small dialog; then the fiche of a real work.
     if (adding) AddWorkDialog(categoryLabel, onDismiss = { adding = false }) { title, tier ->
         adding = false
-        scope.launch {
-            val id = addWork(db, category, title, tier)
-            fresh = id
-            open = id
-        }
+        addChecked(title, tier)
     }
 }
 
@@ -167,8 +167,13 @@ internal fun DropUntouchedOnLeave(db: AkashicDatabase, fresh: () -> Int?) = Drop
 internal fun DropUntouchedOnLeave(fresh: () -> Int?, drop: suspend (Int) -> Unit) {
     val latest by rememberUpdatedState(fresh)
     val dropLatest by rememberUpdatedState(drop)
+    val activity = LocalContext.current.findActivity()
     DisposableEffect(Unit) {
-        onDispose { latest()?.let { id -> AppScope.launch(Dispatchers.Main) { dropLatest(id) } } }
+        onDispose {
+            // A rotation (the activity made anew) is not leaving: the fiche opens again and the work stays.
+            if (activity?.isChangingConfigurations == true) return@onDispose
+            latest()?.let { id -> AppScope.launch(Dispatchers.Main) { dropLatest(id) } }
+        }
     }
 }
 
@@ -196,7 +201,10 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var work by remember { mutableStateOf<Artwork?>(null) }
+    // The work as it is now: read again when rows arrive from another device; a save writes only the fields changed on
+    // the fiche (a tier, a cover or a bin set elsewhere meanwhile is never written back stale). Binned elsewhere: closes.
+    val row = remember { com.akashicrecords.LiveRow(::mergeArtwork) }
+    var work by row
     var observations by remember { mutableStateOf<List<Observation>>(emptyList()) }
     var confirm by remember { mutableStateOf(false) }
     var removingObservation by remember { mutableStateOf<Observation?>(null) }
@@ -207,7 +215,6 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
     var autoPath by remember { mutableStateOf<String?>(null) }
     val tried = remember { mutableSetOf<String>() }
     var searching by remember { mutableStateOf(false) }
-    val current by rememberUpdatedState(work)
     val alive = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
     DisposableEffect(Unit) { onDispose { alive.set(false) } }
 
@@ -229,37 +236,31 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
             observations = list
         }
     }
-    LaunchedEffect(id) {
-        withContext(Dispatchers.IO) {
-            work = db.artworkDao().getById(id)
-        }
-        reloadObservations()
-    }
+    com.akashicrecords.LiveRowEffects(row, id, load = { db.artworkDao().getById(id) }, update = { db.artworkDao().update(it) }, onGone = onBack)
+    val synced = com.akashicrecords.LocalShownSync.current
+    LaunchedEffect(id, synced) { reloadObservations() }
     val w = work ?: return@ClassicMaterial
-    AutoSave(w) { v -> withContext(Dispatchers.IO) { db.artworkDao().update(v) } }
-    // A cover found for [title] (on the main thread): taken while the fiche is open and the work still has that title and
-    // no cover of the user's; once the fiche has left, written to the work directly (after its last save), same rule.
-    fun applyFoundCover(title: String, path: String, replaceable: String?) {
-        val cur = current
-        if (alive.get() && cur != null) {
-            val old = cur.CoverImagePath
-            if ((old == null || old == replaceable) && cur.Title.trim() == title) {
-                work = cur.copy(CoverImagePath = path)
-                autoPath = path
-                if (old != null) AppScope.launch { MediaFiles.delete(context, old) }
-            } else AppScope.launch { MediaFiles.delete(context, path) }
-            return
-        }
+    // A cover file stored (from the gallery, « Chercher en ligne », the lookup on add): written on the work's row at once,
+    // on the app's scope, so it lands even when the fiche has left meanwhile; [accept] says whether the row, as it is
+    // now, still takes it. The fiche then shows it; the old file goes once the row points at the new one.
+    fun storeCover(path: String, accept: (Artwork) -> Boolean, onStored: () -> Unit = {}) {
+        val app = context.applicationContext
         AppScope.launch {
             awaitPendingWrites()
-            val row = db.artworkDao().getById(id)
-            val old = row?.CoverImagePath
-            if (row != null && (old == null || old == replaceable) && row.Title.trim() == title) {
-                db.artworkDao().update(row.copy(CoverImagePath = path))
-                if (old != null) MediaFiles.delete(context, old)
-            } else MediaFiles.delete(context, path)
+            val cur = db.artworkDao().getById(id)
+            if (cur != null && accept(cur)) {
+                if (cur.CoverImagePath != path) db.artworkDao().update(cur.copy(CoverImagePath = path))
+                if (cur.CoverImagePath != null && cur.CoverImagePath != path) MediaFiles.delete(app, cur.CoverImagePath)
+                withContext(Dispatchers.Main) {
+                    if (alive.get()) { row.external { it.copy(CoverImagePath = path) }; onStored() }
+                }
+            } else MediaFiles.delete(app, path)
         }
     }
+    // A cover found for [title] by the automatic lookup: taken while the work still has that title and no cover of the
+    // user's (none, or the one an earlier lookup put there).
+    fun applyFoundCover(title: String, path: String, replaceable: String?) =
+        storeCover(path, accept = { r -> (r.CoverImagePath == null || r.CoverImagePath == replaceable) && r.Title.trim() == title }) { autoPath = path }
     // A work just added: its cover is looked up online at once with the title it was added with (as the desktop does on
     // « Ajouter »), and again once a changed title is left alone a moment. Offline or nothing found: nothing happens.
     val firstLookup = remember { booleanArrayOf(true) }
@@ -274,20 +275,18 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
         val appContext = context.applicationContext
         AppScope.launch {
             val path = CoverSearch.findAndStore(appContext, title, w.Category) ?: return@launch
-            withContext(Dispatchers.Main) { applyFoundCover(title, path, replaceable) }
+            applyFoundCover(title, path, replaceable)
         }
     }
+    // The picked image is copied and written on the work on the app's scope (a sync, or the fiche closing, while the
+    // copy runs no longer loses it). The new file first; the old one is deleted once the work points at the new one.
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
-            val path = withContext(Dispatchers.IO) { runCatching { MediaFiles.import(context, uri, "covers") }.getOrNull() }
-            // The new file first; the old one is deleted once the work points at the new one (a failed copy keeps it).
-            val cur = current ?: return@launch
-            if (path != null) {
-                val old = cur.CoverImagePath
-                work = cur.copy(CoverImagePath = path)
-                autoPath = null
-                if (old != null && old != path) AppScope.launch { MediaFiles.delete(context, old) } // as « Chercher en ligne »
-            } else android.widget.Toast.makeText(context, "Impossible de copier cette image.", android.widget.Toast.LENGTH_LONG).show()
+        if (uri == null) return@rememberLauncherForActivityResult
+        val app = context.applicationContext
+        AppScope.launch {
+            val path = runCatching { MediaFiles.import(app, uri, "covers") }.getOrNull()
+            if (path != null) storeCover(path, accept = { true }) { autoPath = null }
+            else withContext(Dispatchers.Main) { android.widget.Toast.makeText(app, "Impossible de copier cette image.", android.widget.Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -351,20 +350,17 @@ internal fun ArtworkPage(db: AkashicDatabase, id: Int, autoCover: Boolean = fals
                     enabled = !searching && w.Title.isNotBlank() && w.Title != NEW_ARTWORK_TITLE,
                     onClick = {
                         val title = w.Title.trim()
+                        val category = w.Category
+                        val app = context.applicationContext
                         searching = true
-                        scope.launch {
-                            val path = CoverSearch.findAndStore(context, title, w.Category)
-                            searching = false
-                            val cur = current
-                            if (path == null || cur == null || !alive.get()) {
-                                if (path == null) android.widget.Toast.makeText(context, "Aucune couverture trouvée pour « $title ». Vérifie l'orthographe ou la connexion.", android.widget.Toast.LENGTH_LONG).show()
-                                else AppScope.launch { MediaFiles.delete(context, path) }
-                                return@launch
+                        // On the app's scope: a sync or the fiche closing while it looks no longer drops the cover found.
+                        AppScope.launch {
+                            val path = CoverSearch.findAndStore(app, title, category)
+                            withContext(Dispatchers.Main) {
+                                searching = false
+                                if (path == null) android.widget.Toast.makeText(app, "Aucune couverture trouvée pour « $title ». Vérifie l'orthographe ou la connexion.", android.widget.Toast.LENGTH_LONG).show()
                             }
-                            val old = cur.CoverImagePath
-                            work = cur.copy(CoverImagePath = path)
-                            autoPath = null
-                            if (old != null) AppScope.launch { MediaFiles.delete(context, old) }
+                            if (path != null) storeCover(path, accept = { true }) { autoPath = null }
                         }
                     },
                 ) { Text(if (searching) "Recherche…" else "Chercher en ligne", fontSize = 12.sp) }

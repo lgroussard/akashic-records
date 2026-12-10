@@ -84,6 +84,9 @@ internal fun CalendarSectionNew(
     var dayItems by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
     var upcoming by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
     var version by remember { mutableStateOf(0) }
+    // Rows arrived from another device: the month, the day and « Prochainement » are read again in place (an open
+    // editor stays open, its untouched fields follow; EventEditor).
+    com.akashicrecords.OnSynced { version++ }
     var editing by rememberEditing(db) // open again after a rotation
     var addMenu by remember { mutableStateOf(false) }
     var remindersPanel by remember { mutableStateOf(false) }

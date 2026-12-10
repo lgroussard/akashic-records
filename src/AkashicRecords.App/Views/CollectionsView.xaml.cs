@@ -645,8 +645,9 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         var result = await _imageSearchService.TryFindImageAsync(artwork.Title, SearchKindFor(artwork.Category));
         if (result is null) return;
 
-        // The item may have been deleted while the fetch was in flight.
-        if (_artworkRepository.GetById(artwork.Id) is null) return;
+        // The item may have been deleted while the fetch was in flight, or given a cover meanwhile (picked by hand, or
+        // arrived from the phone): that one stays.
+        if (_artworkRepository.GetById(artwork.Id) is not { CoverImagePath: null }) return;
 
         var relativePath = _mediaStorage.ImportCoverFromBytes(result.Value.Data, result.Value.Extension);
         _artworkRepository.UpdateCoverImage(artwork.Id, relativePath);
@@ -899,7 +900,22 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
         var result = await _imageSearchService.TryFindImageAsync(item.Title, kind);
         if (result is null) return;
 
+        // Where the poster goes now: the row, unless it got a poster meanwhile (picked by hand, or from the phone), which
+        // stays; filed with « Vu ✓ » while the poster was looked up, the work it became (when it has no cover yet).
+        var current = _watchlistRepository.GetAll().FirstOrDefault(w => w.Id == item.Id);
+        if (current is { CoverImagePath: not null }) return;
+        var work = current is null
+            ? _artworkRepository.GetByCategory(WatchlistItem.SeenCategory(item.Category)).FirstOrDefault(a => a.Title == item.Title && a.CoverImagePath is null)
+            : null;
+        if (current is null && work is null) return;
+
         var relativePath = _mediaStorage.ImportCoverFromBytes(result.Value.Data, result.Value.Extension);
+        if (work is not null)
+        {
+            _artworkRepository.UpdateCoverImage(work.Id, relativePath);
+            RefreshArtworks();
+            return;
+        }
         _watchlistRepository.UpdateCover(item.Id, relativePath);
         item.CoverImagePath = relativePath;
         WatchlistChanged();
@@ -923,8 +939,10 @@ public partial class CollectionsView : UserControl, ISearchNavigable, IRemembers
             var entry = new MenuItem { Header = $"Tier {tier}" };
             entry.Click += (_, _) =>
             {
-                var id = _watchlistRepository.MoveToCollections(item, tier);
+                var moved = _watchlistRepository.MoveToCollections(item, tier);
                 WatchlistChanged();
+                // Already filed or removed on another device meanwhile: nothing added (no second work), the list caught up.
+                if (moved is not { } id) return;
                 var category = WatchlistItem.SeenCategory(item.Category);
                 ApplySearchResult(new SearchResult(SearchResultKind.Artwork, "Collections", item.Title, string.Empty, id, null, (int)category));
             };

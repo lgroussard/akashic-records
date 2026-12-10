@@ -602,15 +602,15 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             }
         },
     ) { padding ->
-        // Something arrived from another device: these sections are drawn again from the database (the journal
-        // and the music reload themselves; reading and games keep their place; the Archives' photos reload their lists
-        // in place, so an open viewer, editor or selection stays). Not while the keyboard is open:
-        // what is being typed is never thrown away, the reload waits until it closes.
+        // Something arrived from another device: no section is drawn again from scratch. The journal and the music
+        // reload themselves; reading and games keep their place; the Archives' photos reload their lists in place;
+        // Organisation, Calendrier and Collections read their rows again in place too (LocalShownSync, SyncedRows.kt),
+        // so an open page, event editor, fiche or cover picker stays. Not while the keyboard is open: what is being
+        // typed is never thrown away, their reload waits until it closes.
         val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
         val typing = keyboardOpen
         var shownSync by remember { mutableStateOf(synced) }
         LaunchedEffect(synced, typing) { if (!typing) shownSync = synced }
-        val syncKey = if (section in setOf("Organisation", "Calendrier", "Collections")) shownSync else 0
         // A photo removed for good on another device: its file here goes too, once no row names it (ArchiveSweep).
         LaunchedEffect(synced) {
             if (synced == 0) return@LaunchedEffect
@@ -618,7 +618,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             com.akashicrecords.archives.ArchiveSweep.runSoon(context)
         }
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
-            key(dataVersion, syncKey) {
+            key(dataVersion) { CompositionLocalProvider(com.akashicrecords.LocalShownSync provides shownSync) {
                 Column(Modifier.fillMaxSize().padding(top = 4.dp)) {
                     when (section) {
                         "Organisation" -> OrganisationSection(db, config)
@@ -632,7 +632,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
                         "Jeux" -> com.akashicrecords.games.GamesSection(db, disabled, openGame = gameTab, openItem = gameItem)
                     }
                 }
-            }
+            } }
         }
     }
 

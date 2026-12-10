@@ -148,6 +148,8 @@ internal fun WatchlistScreen(
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<WatchlistItem>>(emptyList()) }
     var version by remember { mutableStateOf(0) }
+    // Rows arrived from another device: the list is read again in place (an open fiche reads its own row).
+    com.akashicrecords.OnSynced { version++ }
     var title by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(0) }
     var priority by remember { mutableStateOf(PRIORITY_WANT) }
@@ -200,13 +202,16 @@ internal fun WatchlistScreen(
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val item = coverFor
         coverFor = null
-        if (uri != null && item != null) scope.launch {
-            val path = withContext(Dispatchers.IO) { runCatching { MediaFiles.import(context, uri, "covers") }.getOrNull() } ?: return@launch
-            withContext(Dispatchers.IO) {
-                db.watchlistItemDao().update(item.copy(CoverImagePath = path))
-                MediaFiles.delete(context, item.CoverImagePath) // only after the row points at the new file
-            }
-            version++
+        // On the app's scope, on the row as it is now (a priority or title changed meanwhile stays; a sync landing
+        // while the copy runs no longer loses it).
+        val app = context.applicationContext
+        if (uri != null && item != null) AppScope.launch {
+            val path = runCatching { MediaFiles.import(app, uri, "covers") }.getOrNull() ?: return@launch
+            val row = db.watchlistItemDao().getAll().firstOrNull { it.Id == item.Id }
+            if (row == null) { MediaFiles.delete(app, path); return@launch }
+            db.watchlistItemDao().update(row.copy(CoverImagePath = path))
+            if (row.CoverImagePath != path) MediaFiles.delete(app, row.CoverImagePath) // only after the row points at the new file
+            withContext(Dispatchers.Main) { version++ }
         }
     }
 
@@ -364,12 +369,15 @@ internal fun watchedArtwork(w: WatchlistItem, tier: Int, now: String): Artwork =
 internal fun watchedMessage(w: WatchlistItem, tier: Int): String =
     "« ${w.Title} » rangé dans ${watchSeenListName(w.Category)} (tier ${TIER_LETTERS.getOrElse(tier) { "?" }})"
 
-/** In one transaction: the work added, the watchlist row deleted. Returns the work's id. */
-internal suspend fun markWatched(db: AkashicDatabase, w: WatchlistItem, tier: Int): Int = withContext(Dispatchers.IO) {
+/**
+ * In one transaction: the watchlist row deleted, the work added. Returns the work's id, or null when the row is no longer
+ * in « À voir » (already filed or removed on another device): then nothing is added (no second work).
+ */
+internal suspend fun markWatched(db: AkashicDatabase, w: WatchlistItem, tier: Int): Int? = withContext(Dispatchers.IO) {
     db.withTransaction {
-        val id = db.artworkDao().add(watchedArtwork(w, tier, nowIso())).toInt()
+        if (db.watchlistItemDao().getAll().none { it.Id == w.Id }) return@withTransaction null
         db.watchlistItemDao().deleteById(w.Id)
-        id
+        db.artworkDao().add(watchedArtwork(w, tier, nowIso())).toInt()
     }
 }
 
@@ -433,6 +441,11 @@ internal fun WatchedFlow(db: AkashicDatabase, film: WatchlistItem?, onDismiss: (
         onDismiss()
         scope.launch {
             val id = markWatched(db, w, tier)
+            if (id == null) {
+                android.widget.Toast.makeText(appContext, "« ${w.Title} » n'est plus dans À voir (déjà rangé ou retiré sur un autre appareil).", android.widget.Toast.LENGTH_LONG).show()
+                onChanged()
+                return@launch
+            }
             AppScope.launch { com.akashicrecords.widgets.Widgets.refreshWatchlist(appContext) }
             onChanged()
             com.akashicrecords.corbeille.BinUndo.offer(watchedMessage(w, tier), action = "Ouvrir" to { onOpenWork(id) }) {
@@ -466,5 +479,39 @@ internal fun watchDuplicate(title: String, watchTitles: List<String>, seenTitles
         has(watchTitles) -> "« ${title.trim()} » est déjà dans la liste À voir. L'ajouter quand même ?"
         has(seenTitles) -> "« ${title.trim()} » est déjà dans tes Collections (vu). L'ajouter quand même à la liste À voir ?"
         else -> null
+    }
+}
+
+/** « Une œuvre « Titre » existe déjà. L'ajouter quand même ? » when [title] is already among [titles] (the works of the
+ * category it goes in), as the PC asks; null when it is new. Accents, case and spacing ignored. */
+internal fun workDuplicate(title: String, titles: List<String>): String? {
+    val key = com.akashicrecords.search.SearchCore.fold(title.trim())
+    return if (titles.any { com.akashicrecords.search.SearchCore.fold(it.trim()) == key }) "Une œuvre « ${title.trim()} » existe déjà. L'ajouter quand même ?" else null
+}
+
+/** « + Œuvre »: the title checked against the works of [category] first; a work already there asks (« Déjà présent »). */
+@Composable
+internal fun rememberAddWork(db: AkashicDatabase, category: Int, onAdded: (Int) -> Unit): (String, Int) -> Unit {
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf<Triple<String, String, Int>?>(null) } // message, title, tier
+    val added by rememberUpdatedState(onAdded)
+    fun create(title: String, tier: Int) { scope.launch { added(addWork(db, category, title, tier)) } }
+    asking?.let { (message, title, tier) ->
+        com.akashicrecords.ClassicMaterial {
+            AlertDialog(
+                onDismissRequest = { asking = null },
+                title = { Text("Déjà présent") },
+                text = { Text(message) },
+                confirmButton = { TextButton(onClick = { asking = null; create(title, tier) }) { Text("Ajouter quand même") } },
+                dismissButton = { TextButton(onClick = { asking = null }) { Text("Annuler") } },
+            )
+        }
+    }
+    return { title, tier ->
+        scope.launch {
+            val titles = withContext(Dispatchers.IO) { db.artworkDao().getAll().filter { it.Category == category }.map { it.Title } }
+            val message = workDuplicate(title, titles)
+            if (message == null) create(title, tier) else asking = Triple(message, title, tier)
+        }
     }
 }

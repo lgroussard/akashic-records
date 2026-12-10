@@ -421,6 +421,7 @@ object SyncService {
         if (report != null && report.received > 0) {
             _dataVersion.value++
             runCatching { com.akashicrecords.widgets.Widgets.refreshTicket(app) } // a ticket may have come in
+            runCatching { com.akashicrecords.widgets.Widgets.refreshWatchlist(app) } // « À voir » may have changed elsewhere
         }
         refreshConflicts(app)
         // Download requests made while the hub could not be reached: it can now.
@@ -469,6 +470,7 @@ object SyncService {
         if (files.downloaded > 0) {
             _dataVersion.value++
             runCatching { com.akashicrecords.widgets.Widgets.refreshTicket(app) } // a ticket's file may have come in
+            runCatching { com.akashicrecords.widgets.Widgets.refreshWatchlist(app) } // or a poster of « À voir »
         }
         // A kept track has arrived: the music library rescans. A transfer that stopped at its time budget after
         // moving something goes on right away, so a batch does not wait for the next period.

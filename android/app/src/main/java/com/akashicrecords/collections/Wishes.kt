@@ -86,12 +86,16 @@ object WishPickShift {
 internal fun wishArtwork(w: WishItem, category: Int, tier: Int, now: String): Artwork =
     Artwork(Title = w.Title, Category = category, Tier = tier, CreatedAt = now, CoverImagePath = w.CoverImagePath, WatchPriority = 0)
 
-/** In one transaction: the work added, the wish row removed for good (not binned: the purge would take the cover). */
-internal suspend fun markWishDone(db: AkashicDatabase, w: WishItem, category: Int, tier: Int): Int = withContext(Dispatchers.IO) {
+/**
+ * In one transaction: the wish row removed for good (not binned: the purge would take the cover), the work added.
+ * Returns the work's id, or null when the wish is no longer there (already filed or removed on another device): then
+ * nothing is added (no second work).
+ */
+internal suspend fun markWishDone(db: AkashicDatabase, w: WishItem, category: Int, tier: Int): Int? = withContext(Dispatchers.IO) {
     db.withTransaction {
-        val id = db.artworkDao().add(wishArtwork(w, category, tier, nowIso())).toInt()
+        if (db.wishItemDao().getById(w.Id) == null) return@withTransaction null
         db.wishItemDao().remove(w.Id)
-        id
+        db.artworkDao().add(wishArtwork(w, category, tier, nowIso())).toInt()
     }
 }
 
@@ -112,6 +116,7 @@ private fun listName(category: Int) = when (category) { 2 -> "Anime / manga"; 3 
 @Composable
 internal fun WishDoneFlow(db: AkashicDatabase, item: WishItem?, onDismiss: () -> Unit, onChanged: () -> Unit, onOpenWork: (Int) -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
     val w = item ?: return
     val category = WishLists.doneCategory(w.List, w.Kind)
     if (category != null) {
@@ -119,6 +124,11 @@ internal fun WishDoneFlow(db: AkashicDatabase, item: WishItem?, onDismiss: () ->
             onDismiss()
             scope.launch {
                 val id = markWishDone(db, w, category, tier)
+                if (id == null) {
+                    android.widget.Toast.makeText(context, "« ${w.Title} » n'est plus dans la liste (déjà rangé ou retiré sur un autre appareil).", android.widget.Toast.LENGTH_LONG).show()
+                    onChanged()
+                    return@launch
+                }
                 onChanged()
                 com.akashicrecords.corbeille.BinUndo.offer("« ${w.Title} » rangé dans ${listName(category)} (tier ${TIER_LETTERS.getOrElse(tier) { "?" }})", action = "Ouvrir" to { onOpenWork(id) }) {
                     runCatching { unmarkWishDone(db, w, id) }
@@ -180,6 +190,8 @@ internal fun WishesScreen(
     val scope = rememberCoroutineScope()
     var items by remember(list) { mutableStateOf<List<WishItem>>(emptyList()) }
     var version by remember { mutableStateOf(0) }
+    // Rows arrived from another device: the list is read again in place (an open fiche reads its own row).
+    com.akashicrecords.OnSynced { version++ }
     var title by remember(list) { mutableStateOf("") }
     val kinds = WishLists.kinds(list)
     var kind by remember(list) { mutableStateOf(kinds.first()) }
@@ -233,13 +245,15 @@ internal fun WishesScreen(
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val item = coverFor
         coverFor = null
-        if (uri != null && item != null) scope.launch {
-            val path = withContext(Dispatchers.IO) { runCatching { MediaFiles.import(context, uri, "covers") }.getOrNull() } ?: return@launch
-            withContext(Dispatchers.IO) {
-                db.wishItemDao().update(item.copy(CoverImagePath = path, UpdatedAt = nowIso()))
-                MediaFiles.delete(context, item.CoverImagePath)
-            }
-            version++
+        // On the app's scope, on the row as it is now (a priority or title changed meanwhile stays).
+        val app = context.applicationContext
+        if (uri != null && item != null) AppScope.launch {
+            val path = runCatching { MediaFiles.import(app, uri, "covers") }.getOrNull() ?: return@launch
+            val row = db.wishItemDao().getById(item.Id)
+            if (row == null) { MediaFiles.delete(app, path); return@launch }
+            db.wishItemDao().update(row.copy(CoverImagePath = path, UpdatedAt = nowIso()))
+            if (row.CoverImagePath != path) MediaFiles.delete(app, row.CoverImagePath)
+            withContext(Dispatchers.Main) { version++ }
         }
     }
     viewing?.let { w ->

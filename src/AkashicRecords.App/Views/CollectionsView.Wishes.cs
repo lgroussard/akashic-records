@@ -256,7 +256,12 @@ public partial class CollectionsView
                 var entry = new MenuItem { Header = $"Tier {tier}" };
                 entry.Click += (_, _) =>
                 {
-                    if (_wishRepository.MoveToCollections(item, tier) is not { } id) return;
+                    if (_wishRepository.MoveToCollections(item, tier) is not { } id)
+                    {
+                        // Already filed or removed on another device meanwhile: nothing added (no second work), the list catches up.
+                        WishesChanged();
+                        return;
+                    }
                     ApplySearchResult(new SearchResult(SearchResultKind.Artwork, "Collections", item.Title, string.Empty, id, null, (int)category));
                 };
                 menu.Items.Add(entry);

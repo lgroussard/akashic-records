@@ -135,6 +135,9 @@ private fun CalendarSectionClassic(
     var monthItems by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
     var upcoming by remember { mutableStateOf<List<AgendaItem>>(emptyList()) }
     var version by remember { mutableStateOf(0) }
+    // Rows arrived from another device: the month, the day and « Prochainement » are read again in place (an open
+    // editor stays open, its untouched fields follow; EventEditor).
+    com.akashicrecords.OnSynced { version++ }
     var editing by rememberEditing(db) // open again after a rotation
     var addMenu by remember { mutableStateOf(false) }
     var remindersPanel by remember { mutableStateOf(false) }
@@ -436,31 +439,51 @@ internal fun EventEditor(
     var location by rememberSaveable { mutableStateOf(existing?.Location ?: "") }
     var notes by rememberSaveable { mutableStateOf(existing?.Notes ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
+    // « Enregistrer » touched twice: one save (a new event is added once).
+    var saving by remember { mutableStateOf(false) }
+
+    // The event as the editor last read it. Rows arrive from another device while it is open: it stays open, the fields
+    // not touched here take the new values (what was changed here stays); « Enregistrer » writes only what was changed.
+    var base by remember { mutableStateOf(existing) }
+    if (existing != null) {
+        val synced = com.akashicrecords.LocalShownSync.current
+        LaunchedEffect(synced) {
+            val b = base ?: return@LaunchedEffect
+            val fresh = withContext(Dispatchers.IO) { db.calendarEventDao().getAll().firstOrNull { it.Id == existing.Id } } ?: return@LaunchedEffect
+            if (fresh == b) return@LaunchedEffect
+            title = com.akashicrecords.keepEdit(b.Title, title, fresh.Title)
+            kind = com.akashicrecords.keepEdit(EventKind.of(b.Kind), kind, EventKind.of(fresh.Kind))
+            date = com.akashicrecords.keepEdit(Agenda.day(b.Date) ?: day, date, Agenda.day(fresh.Date) ?: day)
+            endDate = com.akashicrecords.keepEdit(Agenda.day(b.EndDate), endDate, Agenda.day(fresh.EndDate))
+            hour = com.akashicrecords.keepEdit(b.StartHour, hour, fresh.StartHour)
+            minute = com.akashicrecords.keepEdit(b.StartMinute, minute, fresh.StartMinute)
+            yearly = com.akashicrecords.keepEdit(b.RecurringYearly, yearly, fresh.RecurringYearly)
+            location = com.akashicrecords.keepEdit(b.Location, location, fresh.Location)
+            notes = com.akashicrecords.keepEdit(b.Notes, notes, fresh.Notes)
+            base = fresh
+        }
+    }
 
     val chooseDate = pickDate(date) { date = it; if (endDate != null && endDate!! < it) endDate = it }
     val chooseEnd = pickDate(endDate ?: date) { endDate = if (it > date) it else null }
 
     fun save() {
-        val t = title.trim().ifEmpty { kind.label }
+        if (saving) return
+        saving = true
+        val edited = eventRow(existing?.Id ?: 0, existing?.CreatedAt ?: nowIso(), title, kind, date, endDate, hour, minute, yearly, location, notes)
+        val b = base
         scope.launch {
-            withContext(Dispatchers.IO) {
-                val row = CalendarEvent(
-                    Id = existing?.Id ?: 0,
-                    Title = t,
-                    Kind = kind.ordinal,
-                    Date = dateIso(date),
-                    EndDate = endDate?.let { dateIso(it) },
-                    StartHour = hour,
-                    StartMinute = if (hour != null) minute ?: 0 else null,
-                    RecurringYearly = yearly,
-                    Location = location.trim(),
-                    Notes = notes.trim(),
-                    CreatedAt = existing?.CreatedAt ?: nowIso(),
-                )
-                if (existing == null) db.calendarEventDao().add(row) else db.calendarEventDao().update(row)
+            val gone = withContext(Dispatchers.IO) {
+                if (existing == null || b == null) { db.calendarEventDao().add(edited); return@withContext false }
+                // Moved to the bin on another device meanwhile: not brought back by this save.
+                val current = db.calendarEventDao().getAll().firstOrNull { it.Id == existing.Id } ?: return@withContext true
+                val row = mergeEvent(asEdited(b, day), edited, current)
+                if (row != current) db.calendarEventDao().update(row)
                 // Its tickets move with it (same number of days) and take its new name.
-                if (existing != null) com.akashicrecords.tickets.TicketStore.followEvents(context, db, Agenda.day(existing.Date)?.let { mapOf(existing.Id to com.akashicrecords.tickets.TicketStore.Span.of(it, Agenda.day(existing.EndDate))) }.orEmpty())
+                com.akashicrecords.tickets.TicketStore.followEvents(context, db, Agenda.day(current.Date)?.let { mapOf(existing.Id to com.akashicrecords.tickets.TicketStore.Span.of(it, Agenda.day(current.EndDate))) }.orEmpty())
+                false
             }
+            if (gone) android.widget.Toast.makeText(context, "Cet événement a été supprimé sur un autre appareil : rien n'a été enregistré.", android.widget.Toast.LENGTH_LONG).show()
             onDone()
         }
     }
@@ -470,7 +493,7 @@ internal fun EventEditor(
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (existing == null) "Nouvel événement" else "Événement", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
             TextButton(onClick = { onCancel(title) }) { Text("Annuler") }
-            Button(onClick = ::save) { Text("Enregistrer") }
+            Button(onClick = ::save, enabled = !saving) { Text("Enregistrer") }
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             OutlinedTextField(title, { title = it }, label = { Text("Titre") }, singleLine = true, modifier = Modifier.fillMaxWidth())

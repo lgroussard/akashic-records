@@ -79,11 +79,19 @@ public sealed class WatchlistItemRepository
 
     /// <summary>« Vu ✓ »: the title leaves « À voir » for Collections, at <paramref name="tier"/>, with its poster (the
     /// same file: the work owns it now, which is why the row is removed outright and not put in the bin, whose purge
-    /// would delete the poster). One transaction. Returns the new work's id. Same as the phone (collections/Watchlist.kt).</summary>
-    public int MoveToCollections(WatchlistItem item, Tier tier)
+    /// would delete the poster). One transaction. Returns the new work's id, or null when the row is no longer in « À voir »
+    /// (already filed or removed on another device): then nothing is added, never a second work. Same as the phone
+    /// (collections/Watchlist.kt).</summary>
+    public int? MoveToCollections(WatchlistItem item, Tier tier)
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var tx = connection.BeginTransaction();
+        // The row first: gone already, nothing is filed.
+        using var delete = connection.CreateCommand();
+        delete.Transaction = tx;
+        delete.CommandText = "DELETE FROM WatchlistItem WHERE Id = $id AND DeletedAt IS NULL;";
+        delete.Parameters.AddWithValue("$id", item.Id);
+        if (delete.ExecuteNonQuery() == 0) return null;
         using var insert = connection.CreateCommand();
         insert.Transaction = tx;
         insert.CommandText =
@@ -99,11 +107,6 @@ public sealed class WatchlistItemRepository
         insert.Parameters.AddWithValue("$createdAt", DateTime.Now.ToString("O"));
         insert.Parameters.AddWithValue("$cover", (object?)item.CoverImagePath ?? DBNull.Value);
         var id = Convert.ToInt32((long)insert.ExecuteScalar()!);
-        using var delete = connection.CreateCommand();
-        delete.Transaction = tx;
-        delete.CommandText = "DELETE FROM WatchlistItem WHERE Id = $id;";
-        delete.Parameters.AddWithValue("$id", item.Id);
-        delete.ExecuteNonQuery();
         tx.Commit();
         return id;
     }

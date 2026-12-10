@@ -73,7 +73,8 @@ internal fun ArtworkScores(db: AkashicDatabase, artworkId: Int) {
         val category = db.artworkDao().getById(artworkId)?.Category
         usedHere = if (category == null) emptySet() else db.artworkEvaluationDao().axesUsedIn(category).toSet()
     }
-    LaunchedEffect(artworkId) { reload() }
+    // Again when rows arrive from another device (the fiche stays open).
+    LaunchedEffect(artworkId, com.akashicrecords.LocalShownSync.current) { reload() }
 
     fun set(axisId: Int, score: Int) = scope.launch {
         withContext(Dispatchers.IO) {
