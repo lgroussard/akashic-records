@@ -143,6 +143,22 @@ object SlotJobs {
 
     private val random = SecureRandom()
 
+    /** Records filed in this process whose removal from the store did not go through yet: record name → result name
+     *  in the box. */
+    private val filed = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** How long a "jobs/" request is left to a PC opened on the profile before this phone sends it to the box. */
+    const val LEAVE_TO_PROFILE_MINUTES = 10L
+
+    /** True when the "jobs/" request written at [addedAt] (local "yyyy-MM-ddTHH:mm:ss", as this phone writes it) has
+     *  waited long enough for the box; an unreadable date counts as old. */
+    fun readyForBox(addedAt: String, now: Long): Boolean {
+        val at = runCatching {
+            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.ROOT).parse(addedAt.take(19))?.time
+        }.getOrNull() ?: return true
+        return now - at >= LEAVE_TO_PROFILE_MINUTES * 60_000L
+    }
+
     /** Requests can be left: in a slot, with the phone paired. */
     fun available(): Boolean = ProfileSlot.active && SlotSync.client() != null
 
@@ -310,6 +326,13 @@ object SlotJobs {
         val client = SlotSync.client() ?: return@withContext
         val box = ComputeBox.client(context) ?: return@withContext
         try {
+            // Results filed in an earlier pass whose removal failed (hub away): only the removal is tried again, so a
+            // result is never filed twice.
+            for ((name, resultName) in filed.entries.toList()) {
+                client.delete(name)
+                box.delete(resultName)
+                filed.remove(name)
+            }
             val mine = client.list().filter { it.label?.startsWith(WAIT_PREFIX) == true || it.label?.startsWith(LABEL_PREFIX) == true }
             if (mine.isEmpty()) return@withContext
             var offer: ComputeBox.Offer? = null
@@ -318,6 +341,9 @@ object SlotJobs {
                 if (!record.isNull("error")) continue
                 val id = record.getString("id")
                 if (o.label!!.startsWith(LABEL_PREFIX)) {
+                    // A PC opened on the profile does these itself (SlotCompute.PollAsync, after each of its passes):
+                    // sent to the box only when none has taken it for a while, so it is never done twice.
+                    if (!readyForBox(record.optString("added_at"), System.currentTimeMillis())) continue
                     val localId = if (record.optString("kind") == "generate") null
                     else localIdOf(context, record.getString("table"), record.getString("sync_id")) ?: continue
                     offer = offer ?: ComputeBox.readOffer(box) ?: return@withContext
@@ -343,9 +369,15 @@ object SlotJobs {
                     }.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
                     data.fill(0)
                 }
-                if (error == null) client.delete(o.name)
-                else client.put(o.name, seal(client.keys, record.put("error", error)), WAIT_PREFIX + id)
-                box.delete(resultName)
+                if (error == null) {
+                    filed[o.name] = resultName
+                    client.delete(o.name)
+                    box.delete(resultName)
+                    filed.remove(o.name)
+                } else {
+                    client.put(o.name, seal(client.keys, record.put("error", error)), WAIT_PREFIX + id)
+                    box.delete(resultName)
+                }
             }
         } catch (e: HubException) {
             // hub away: the next pass
@@ -533,7 +565,7 @@ fun SlotJobsScreen(onClose: () -> Unit) {
             Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
                 Text(
                     when {
-                        !SlotJobs.available() -> "Ce téléphone n'est pas relié au serveur."
+                        !SlotJobs.available() -> SlotSync.noLinkText(context)
                         problem != null -> "Serveur injoignable : $problem"
                         jobs == null -> "Lecture de la liste…"
                         else -> "Ces demandes sont faites par le PC dès qu'Akashic y tourne, même en mode normal : il ne voit que l'image envoyée. Le résultat arrive ici tout seul."

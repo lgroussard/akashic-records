@@ -24,7 +24,7 @@ object SyncConflicts {
     /** Newest first. */
     fun list(db: SupportSQLiteDatabase): List<SyncConflict> {
         db.execSQL(CREATE)
-        return db.query("SELECT id, entity_type, label, field, kept_value, lost_value, lost_device, created_at FROM sync_conflict ORDER BY id DESC")
+        return db.query("SELECT id, entity_type, label, field, kept_value, lost_value, lost_device, created_at FROM sync_conflict WHERE field <> '' ORDER BY id DESC")
             .use { c ->
                 buildList {
                     while (c.moveToNext()) {

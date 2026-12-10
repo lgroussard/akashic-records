@@ -165,6 +165,46 @@ internal object SyncValues {
     private fun groupAside(g: List<String>, kept: Map<String, Any?>, lost: Map<String, Any?>, lostIsOurs: Boolean) =
         SetAside(g[0], SyncNotices.pack(g) { kept[it] }, SyncNotices.pack(g) { lost[it] }, lostIsOurs)
 
+    /**
+     * The merge of a row not synchronised since a reset (a hub put back from a backup): a field the hub's version
+     * changed and this phone did not is not necessarily newer there. After a restore each device sends all its rows
+     * again, and the other device's copy may be the older one (it never received this phone's last edit). So the edit
+     * times decide (each side's last edit of the row): theirs newer, or only theirs known: taken, as usual; ours newer,
+     * or only ours known: ours stays and theirs is set aside; neither known: theirs is taken and ours is set aside.
+     * Nothing is replaced silently unless it is known to be older. Same as the desktop's SyncEngine.MergeAfterReset.
+     */
+    fun mergeAfterReset(
+        merged: Merge, local: Map<String, Any?>, payload: Map<String, Any?>, ancestor: Map<String, Any?>,
+        groups: List<List<String>> = emptyList(), oursAt: Long? = null, theirsAt: Long? = null,
+    ): Merge {
+        val theirsWin: Boolean? = when {
+            oursAt != null && theirsAt != null -> theirsAt > oursAt
+            theirsAt != null -> true
+            oursAt != null -> false
+            else -> null
+        }
+        if (theirsWin == true) return merged
+        val take = TreeMap(merged.take)
+        val aside = merged.setAside.toMutableList()
+        // Taken only because the hub's version changed it: what merge took from the payload where ours is the ancestor.
+        fun onlyTheirs(f: String) = payload.containsKey(f) && merged.take.containsKey(f) && merged.take[f] == payload[f] &&
+            ancestor.containsKey(f) && local[f] == ancestor[f]
+        val whole = groups.filter { g -> g.all { payload.containsKey(it) && local.containsKey(it) } }
+        val grouped = whole.flatten().toSet()
+        for (f in merged.take.keys) {
+            if (f in grouped || isTimestamp(f) || !onlyTheirs(f)) continue
+            // (an empty version set aside would only be noise)
+            if (theirsWin == false) { take.remove(f); if (!isEmpty(payload[f])) aside += SetAside(f, local[f], payload[f]) }
+            else if (!isEmpty(local[f])) aside += SetAside(f, payload[f], local[f], lostIsOurs = true)
+        }
+        for (g in whole) {
+            if (!g.all(::onlyTheirs)) continue
+            if (theirsWin == false) { g.forEach { take.remove(it) }; aside += groupAside(g, local, payload, false) }
+            else aside += groupAside(g, payload, local, true)
+        }
+        return Merge(take, aside)
+    }
+
     /** The column that puts a row in the Akashic bin (« Corbeille Akashic »): the time it was deleted, null while it
      * is in use. Same name in the desktop engine (SyncEngine.BinColumn). */
     const val BIN_COLUMN = "DeletedAt"

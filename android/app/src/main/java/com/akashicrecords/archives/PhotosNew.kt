@@ -73,16 +73,25 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
     var opening by remember { mutableStateOf<Int?>(null) } // « Voir » of a ×4 that arrived: opened once it is in the list
     var putAwayOpen by remember { mutableStateOf(false) } // « Albums rangés (N) » open
     val online = rememberOnline()
+    // Something arrived from another device, or « Annuler » brought an item back: the lists are read again in place
+    // (MainActivity no longer rebuilds the Archives), so the viewer, the editor, the selection and the album stay.
+    val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
+    val restored = com.akashicrecords.corbeille.BinUndo.restored?.serial
 
-    LaunchedEffect(version) {
+    LaunchedEffect(version, synced, restored) {
         withContext(Dispatchers.IO) {
             photos = db.photoDao().getAll().sortedByDescending { it.TakenDate ?: it.ImportedAt }
             albums = db.photoAlbumDao().getAll()
+            // A photo moved out of a kept album (here or elsewhere) stops being kept for it; a renamed kept album stays kept.
+            if (!com.akashicrecords.slot.ProfileSlot.active) runCatching { HubPhotos.followKeptAlbums(db.openHelper.writableDatabase) }
             state = HubPhotos.load(db)
             here = photos.filter { HubPhotos.isHere(context, it) }.map { it.Id }.toSet()
         }
         // The open album went to the bin (here or on another device): back to every photo.
         if (filter >= 0 && albums.none { it.Id == filter }) filter = ALL
+        // A selected photo deleted elsewhere leaves the selection; the album held, when it went, its bar.
+        selected = selected.filterTo(HashSet()) { id -> photos.any { it.Id == id } }
+        albumActions = albumActions?.let { held -> albums.firstOrNull { it.Id == held.Id } }
     }
     val visible = if (online || com.akashicrecords.slot.ProfileSlot.active) photos else photos.filter { it.Id in here }
     val row = albumRow(albums)
@@ -264,7 +273,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
                                 Text(if (kept) "Album gardé hors ligne" else "Album visible en ligne", style = small, modifier = Modifier.weight(1f))
                                 if (com.akashicrecords.slot.ProfileSlot.active) TextAction("Générer une image…", { generating = currentAlbum }, size = s.base.chipText)
                                 TextAction(if (kept) "Ne plus garder" else "⤓ Garder l'album", {
-                                    scope.launch { withContext(Dispatchers.IO) { HubPhotos.setAlbumKept(context, db, currentAlbum.Name, !kept) }; version++ }
+                                    scope.launch { withContext(Dispatchers.IO) { HubPhotos.setAlbumKept(context, db, currentAlbum, !kept) }; version++ }
                                 }, size = s.base.chipText)
                             }
                             !online && photos.size > visible.size ->

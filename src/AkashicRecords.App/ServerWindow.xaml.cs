@@ -200,6 +200,20 @@ public partial class ServerWindow : Window
             // Which build of the app it runs: an older one may lack a column or a fix the others have.
             if (!dev.Hub && dev.Build is { } build && DateTimeOffset.TryParse(build, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var built))
                 row.Children.Add(Text("version du " + built.ToLocalTime().ToString("d MMM yyyy, HH:mm", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) + (dev.Older ? "  ·  version plus ancienne : à mettre à jour" : ""), 12, dev.Older ? Late : Muted));
+            if (dev.Stale) row.Children.Add(Text("pas vu depuis plus d'un mois", 12, Muted));
+            // An old pairing (not seen for a month, or an older version): « Retirer ». Never this computer, never the hub.
+            if (!dev.Hub && dev.Id is { } devId && devId != SyncService.Instance.Settings.DeviceId && (dev.Stale || dev.Older))
+            {
+                var line = new DockPanel();
+                var remove = new Button { Content = "Retirer", Style = (Style)FindResource("Btn"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+                var devName = dev.Name;
+                remove.Click += async (_, _) => await RemoveDeviceAsync(devId, devName);
+                DockPanel.SetDock(remove, Dock.Right);
+                line.Children.Add(remove);
+                line.Children.Add(row);
+                devices.Children.Add(line);
+                continue;
+            }
             devices.Children.Add(row);
         }
         var revoked = st.Devices.Count(x => x.Revoked);
@@ -790,6 +804,25 @@ public partial class ServerWindow : Window
             message = "Échec : " + e.Message;
         }
         MessageBox.Show(this, message, "Effacer maintenant");
+        await RefreshAsync();
+    }
+
+    // « Retirer »: an old pairing left behind (a phone reinstalled or given away) is removed on the hub, after a yes.
+    private async Task RemoveDeviceAsync(string id, string name)
+    {
+        var ask = $"Retirer « {name} » ?\n\nCet appareil ne pourra plus se synchroniser avec le serveur (un téléphone réinstallé ou donné " +
+                  "laisse son ancienne liaison derrière lui). Rien n'est supprimé ; s'il revient, il suffit de le relier avec un code.";
+        if (MessageBox.Show(this, ask, "Retirer un appareil", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        var s = SyncService.Instance.Settings;
+        try
+        {
+            using var hub = new HubClient(s.HubUrl, s.Token);
+            await hub.RevokeDeviceAsync(id);
+        }
+        catch (Exception e)
+        {
+            MessageBox.Show(this, "Pas retiré : " + e.Message, "Retirer un appareil");
+        }
         await RefreshAsync();
     }
     private async void Refresh_OnClick(object sender, RoutedEventArgs e) => await RefreshAsync();

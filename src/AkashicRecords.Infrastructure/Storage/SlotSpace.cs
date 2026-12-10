@@ -213,12 +213,73 @@ public static class SlotSpace
             tx.Commit();
         }
         // The rows first: a file that cannot go now is only a leftover, never a row pointing at nothing.
-        foreach (var path in files)
+        // Every version of each picture goes with it (the original, the earlier edits), when no row names it any more.
+        HashSet<string> referenced;
+        using (var c = Open()) referenced = ReferencedKeys(c);
+        foreach (var path in UnusedVersions(files, MediaStorage.ListStored, referenced))
         {
             try { MediaStorage.DeleteFile(path); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException) { }
         }
         return count;
+    }
+
+    private const string EditMark = ".edit-";
+
+    /// <summary>
+    /// The files to remove after rows were removed: each of `paths` and every version of its root (the original
+    /// `root`, its edits `root.edit-*`, as listed by `listStored(folder, namePrefix)`, which returns folder + name),
+    /// minus those a row still names (`referenced`, keys of <see cref="PathKey"/>). Same rule on the phone (SlotSpace.kt).
+    /// </summary>
+    public static List<string> UnusedVersions(IEnumerable<string> paths, Func<string, string, IEnumerable<string>> listStored, ISet<string> referenced)
+    {
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string p)
+        {
+            var k = PathKey(p);
+            if (!referenced.Contains(k) && seen.Add(k)) result.Add(p);
+        }
+        foreach (var path in paths)
+        {
+            if (string.IsNullOrEmpty(path)) continue;
+            Add(path);
+            var cut = Math.Max(path.LastIndexOf('/'), path.LastIndexOf('\\')) + 1;
+            var dir = path[..cut];
+            var name = path[cut..];
+            var at = name.IndexOf(EditMark, StringComparison.OrdinalIgnoreCase);
+            var root = at >= 0 ? name[..at] : name;
+            if (root.Length == 0) continue;
+            foreach (var stored in listStored(dir, root))
+            {
+                if (stored.Length <= dir.Length) continue;
+                var n = stored[dir.Length..];
+                if (n.Equals(root, StringComparison.OrdinalIgnoreCase) || n.StartsWith(root + EditMark, StringComparison.OrdinalIgnoreCase)) Add(stored);
+            }
+        }
+        return result;
+    }
+
+    /// <summary>A path as compared between rows and stored files: forward slashes, no leading one, lower case.</summary>
+    public static string PathKey(string path) => path.Replace('\\', '/').TrimStart('/').ToLowerInvariant();
+
+    // Every path a row of the slot still names (rows in the bin included: they come back with their files).
+    private static HashSet<string> ReferencedKeys(SqliteConnection c)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (table, column) in AkashicCatalog.FileColumns)
+        {
+            if (!HasTable(c, table)) continue;
+            try
+            {
+                using var cmd = c.CreateCommand();
+                cmd.CommandText = $"SELECT \"{column}\" FROM \"{table}\" WHERE \"{column}\" IS NOT NULL AND \"{column}\" <> ''";
+                using var r = cmd.ExecuteReader();
+                while (r.Read()) keys.Add(PathKey(r.GetString(0)));
+            }
+            catch (SqliteException) { /* a column this layout lacks */ }
+        }
+        return keys;
     }
 
     // Observations (and their references) and calendar links of a removed item, as the views do when one is deleted.

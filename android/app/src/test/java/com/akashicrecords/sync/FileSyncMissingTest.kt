@@ -54,4 +54,14 @@ class FileSyncMissingTest {
         r.missingOnHub = 3
         assertEquals("3 fichiers manquent sur le serveur : ils reviendront si un autre appareil les a encore.", r.missingLine)
     }
+
+    /** A file that failed lately goes after the others (same order as the desktop's FileSync.FetchOrder). */
+    @Test
+    fun aFailedFileWaitsAtTheBack() {
+        val paths = listOf("music/x.mp3", "media/a.jpg", "media/b.jpg")
+        val t = 1_800_000_000_000L
+        assertEquals(listOf("media/a.jpg", "media/b.jpg", "music/x.mp3"), FileSync.fetchOrder(paths, emptyMap(), t))
+        assertEquals(listOf("media/b.jpg", "music/x.mp3", "media/a.jpg"), FileSync.fetchOrder(paths, mapOf("media/a.jpg" to t + 60_000), t))
+        assertEquals("its time come, it takes its place again", listOf("media/a.jpg", "media/b.jpg", "music/x.mp3"), FileSync.fetchOrder(paths, mapOf("media/a.jpg" to t - 1), t))
+    }
 }

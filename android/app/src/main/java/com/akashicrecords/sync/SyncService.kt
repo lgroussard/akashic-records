@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.akashicrecords.data.AkashicDatabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -134,6 +135,9 @@ object SyncService {
 
     /** This phone's name for the other devices (the one given at pairing until renamed). */
     fun deviceName(context: Context): String = prefs(context).getString("deviceName", null) ?: "Téléphone ${Build.MODEL}"
+
+    /** This phone's id on the hub ("" before the first pairing): the server screen never offers to remove it. */
+    fun ownDeviceId(context: Context): String = prefs(context).getString("deviceId", "").orEmpty()
 
     /** « Nom de cet appareil »: kept here and given to the hub. Returns a message when the hub could not be told. */
     suspend fun rename(context: Context, name: String): String? {
@@ -325,6 +329,8 @@ object SyncService {
             return null
         }
         var report: SyncReport? = null
+        var deletesWanted = false // « C'était voulu » as this run took it (see the catch of SyncSafetyException)
+        var cancelled = false
         // Before anything is read: what is written during the run marks the next one as needed.
         lastRunAt = System.currentTimeMillis()
         LocalChanges.dirty = false
@@ -337,7 +343,7 @@ object SyncService {
             val since = lastSuccessAt(app)
             val held = pushHold(app)
             val anyway = sendAnyway
-            val deletesWanted = allowDeletes
+            deletesWanted = allowDeletes
             var newHold: Pair<Int, Int>? = null
             val own = p.getString("deviceId", "").orEmpty()
             report = withContext(Dispatchers.IO) {
@@ -381,13 +387,19 @@ object SyncService {
             offline = false
             brakeDeletes = 0
             if (deletesWanted) allowDeletes = false
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // The caller went away (the worker stopped, the app left): not an error. The finally below still tidies up
+            // and asks for another run soon, so the last edits do not wait for the next 15-minute period.
+            cancelled = true
+            throw e
         } catch (e: HubException) {
             offline = e.offline
             lastError = if (e.offline && !com.akashicrecords.music.MusicLibrary.online(app)) OFFLINE else e.message
         } catch (e: SyncSafetyException) {
             lastError = e.message
             brakeDeletes = e.brakeDeletes
-            allowDeletes = false
+            // Only the permission this run used: « C'était voulu » pressed while it was going holds for the next one.
+            if (deletesWanted) allowDeletes = false
             offline = false
         } catch (e: Exception) {
             // Never an exception's name or English text on screen: the details go to logcat.
@@ -396,10 +408,15 @@ object SyncService {
             offline = false
         } finally {
             mutex.unlock()
-            if (lastError != null) pendingChanges = withContext(Dispatchers.IO) {
-                runCatching { SyncEngine(database.openHelper.writableDatabase, HubClient(url, token), TABLES).pendingCount() }.getOrDefault(0)
+            // Not cancellable: a cancelled run must still say it is no longer busy (otherwise every request after it
+            // only set « again » and nothing ran until the next period).
+            withContext(kotlinx.coroutines.NonCancellable) {
+                if (lastError != null) pendingChanges = withContext(Dispatchers.IO) {
+                    runCatching { SyncEngine(database.openHelper.writableDatabase, HubClient(url, token), TABLES).pendingCount() }.getOrDefault(0)
+                }
+                publish(app, busy = false)
+                if (cancelled) { again = false; requestSoon(app, 1) }
             }
-            publish(app, busy = false)
         }
         if (report != null && report.received > 0) {
             _dataVersion.value++
@@ -460,17 +477,21 @@ object SyncService {
     }
 
     /** Pairs this phone with a hub (one-time code shown on the hub), then syncs once.
-     * Throws HubException with a message fit for the user when the hub or the code is wrong. */
-    suspend fun pair(context: Context, hubUrl: String, code: String) {
-        val app = context.applicationContext
+     * Throws HubException with a message fit for the user when the hub or the code is wrong. Runs in this service's
+     * own scope: leaving the settings screen mid-way does not cancel it (the code would be spent for nothing). */
+    suspend fun pair(context: Context, hubUrl: String, code: String) = scope.async { pairHere(context.applicationContext, hubUrl, code) }.await()
+
+    private suspend fun pairHere(app: Context, hubUrl: String, code: String) {
         var url = hubUrl.trim().trimEnd('/')
         if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) url = "http://$url"
         val p = prefs(app)
         val deviceId = p.getString("deviceId", null) ?: UUID.randomUUID().toString()
-        val (id, token) = withContext(Dispatchers.IO) {
+        withContext(Dispatchers.IO) {
             val hub = HubClient(url)
             val head = hub.health().optLong("head_seq", -1) // and a clear "unreachable" before spending the code
-            val paired = hub.pair(code, deviceId, deviceName(app))
+            val (id, token) = hub.pair(code, deviceId, deviceName(app))
+            // The code is spent: the token is kept at once, whatever happens next.
+            p.edit().putString("hubUrl", url).putString("deviceId", id).putString("token", token).apply()
             // A hub behind where this phone stopped reading is a new or reset one (or restored from an old backup).
             // Pairing with it is the user's choice: the exchange starts over and everything here is sent to it.
             // Left as it was, every run would refuse ("le serveur est en retard") and nothing would ever go up.
@@ -478,9 +499,7 @@ object SyncService {
                 val engine = SyncEngine(AkashicDatabase.default(app).openHelper.writableDatabase, hub, TABLES)
                 if (head < engine.localCursor()) engine.resetForHub()
             }
-            paired
         }
-        p.edit().putString("hubUrl", url).putString("deviceId", id).putString("token", token).apply()
         lastError = null
         p.edit().remove("lastSuccessAt").remove("pushHoldDays").remove("pushHoldChanges").apply()
         namesFetched = false
@@ -500,7 +519,9 @@ object SyncService {
      * kept and checked there; a hub that does not know it, or is behind this phone, is another server and is refused
      * (pairing again with a code is the way then). Nothing changes if it refuses. Then syncs once. Same as the PC.
      */
-    suspend fun changeAddress(context: Context, hubUrl: String) {
+    suspend fun changeAddress(context: Context, hubUrl: String) = scope.async { changeAddressHere(context.applicationContext, hubUrl) }.await()
+
+    private suspend fun changeAddressHere(context: Context, hubUrl: String) {
         val app = context.applicationContext
         val (_, token) = credentials(app) ?: throw HubException("Ce téléphone n'est relié à aucun serveur.")
         val url = normalizeUrl(hubUrl)
@@ -526,7 +547,9 @@ object SyncService {
      * restored from an old backup) and every run refuses. The hub's journal is read again from the start and every
      * row of this phone is sent again, merged with what the hub holds. Nothing is deleted. Then syncs once.
      */
-    suspend fun resetSync(context: Context) {
+    suspend fun resetSync(context: Context) = scope.async { resetSyncHere(context.applicationContext) }.await()
+
+    private suspend fun resetSyncHere(context: Context) {
         val app = context.applicationContext
         val (url, token) = credentials(app) ?: return
         withContext(Dispatchers.IO) {

@@ -790,6 +790,21 @@ await Scenario("16. Agrandir une image de l'app : le resultat se range a cote de
     Check(second.GetProperty("attached_path").GetString() == @"media\archive\plage-x4-2.jpg" && copy.GetProperty("X").GetDouble() == 424
           && copy.GetProperty("ProjectId").GetString() == "proj" && copy.GetProperty("Width").GetDouble() == 300,
         "image d'un canevas : la copie se pose a cote (meme projet, meme taille), sans ecraser le -x4 deja la");
+
+    // The original went to the bin while the ×4 was being made: the copy arrives in use, not in the bin.
+    var binned = Guid.NewGuid().ToString();
+    await pc.PushRawAsync([
+        Row("MediaFile", Guid.NewGuid().ToString(), new { Path = "media/archive/dune.jpg", Hash = originalHash, Size = original.Length }),
+        Row("Photo", binned, new { ImagePath = @"media\archive\dune.jpg", Title = "Dune", Description = "", TakenDate = (string?)null, Tags = "", IsFavorite = 0, AlbumId = album, ImportedAt = "2026-11-22T10:00:00.0000000", DeletedAt = "2026-12-10T09:00:00" }),
+    ]);
+    var fromBin = Json(await phone.Http.PostAsJsonAsync("/compute/jobs/from", new { entity_type = "Photo", entity_id = binned }, SimDevice.Wire));
+    await pc.Http.PostAsJsonAsync("/compute/claim", new { name = "LOHAN", rid = "win-x64", models = new[] { "nomos-webphoto-4x" } }, SimDevice.Wire);
+    var binDone = Json(await pc.Http.PostAsJsonAsync($"/compute/jobs/{fromBin.GetProperty("id").GetString()}/complete", new { result_hash = resultHash, seconds = 9.5 }, SimDevice.Wire));
+    var dune = hub.Store.Snapshot("Photo", null, null, 50).Entities.Where(e => !e.Deleted).Select(e => e.Payload!.Value)
+        .Single(p => p.GetProperty("ImagePath").GetString() == @"media\archive\dune-x4.jpg");
+    Check(binDone.GetProperty("attached_path").GetString() == @"media\archive\dune-x4.jpg"
+          && dune.GetProperty("DeletedAt").ValueKind == JsonValueKind.Null && dune.GetProperty("VersionOfId").GetString() == binned,
+        "x4 d'une photo mise a la corbeille entre-temps : la copie arrive hors de la corbeille, liee a son original");
 });
 
 await Scenario("17. Images agrandies depuis l'outil : rangees dans l'album Agrandies des Archives", async hub =>
@@ -2112,6 +2127,44 @@ await Scenario("Envies et inspirations : deux nouveaux types, la couverture d'un
     await phone.SyncAsync(); await pc.SyncAsync();
     Check(pc.State[wish].Deleted && !hub.Store.ReferencedPaths().Contains("media/covers/tower.jpg"), "l'envie rangee (ligne retiree) : sa couverture n'est plus comptee ici");
 }, h => h.EntityTypes.AddRange(["WishItem", "Inspiration"]));
+
+// A phone reinstalled leaves its old pairing behind: not seen for a month it is no longer « version plus ancienne », and
+// another device can remove it (« Retirer », POST /devices/{id}/revoke) — never itself, never the hub.
+await Scenario("Retirer un ancien appareil", async hub =>
+{
+    JsonElement Json(HttpResponseMessage r) => JsonDocument.Parse(r.Content.ReadAsStringAsync().Result).RootElement;
+    var pc = await hub.Device("pc");
+    var phone = await hub.Device("phone-new");
+    var ghost = await hub.Device("phone-old");
+    hub.Store.Touch("pc", "2026-12-09T10:00Z");
+    hub.Store.Touch("phone-new", "2026-12-09T11:00Z");
+    hub.Store.Touch("phone-old", "2026-11-01T10:00Z");
+    using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(hub.DataDir, "hub.db")}"))
+    {
+        c.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE devices SET last_seen_at = $at WHERE device_id = 'phone-old'";
+        cmd.Parameters.AddWithValue("$at", DateTime.UtcNow.AddDays(-40).ToString("O"));
+        cmd.ExecuteNonQuery();
+    }
+    var rows = Json(await pc.Http.GetAsync("/server")).GetProperty("devices").EnumerateArray()
+        .ToDictionary(d => d.GetProperty("id").GetString()!, d => (Stale: d.GetProperty("stale").GetBoolean(), Older: d.GetProperty("older").GetBoolean()));
+    Check(rows["phone-old"] == (true, false) && rows["pc"] == (false, false) && rows["phone-new"] == (false, false),
+        "pas vu depuis 40 jours : signale comme ancien, plus « version plus ancienne »");
+    Check(ServerStatus.IsStale(DateTime.UtcNow.AddDays(-31).ToString("O"), DateTime.UtcNow) && !ServerStatus.IsStale(DateTime.UtcNow.AddDays(-29).ToString("O"), DateTime.UtcNow),
+        "ancien : plus de 30 jours sans nouvelles");
+
+    Check((await pc.Http.PostAsync("/devices/pc/revoke", null)).StatusCode == HttpStatusCode.BadRequest, "un appareil ne peut pas se retirer lui-meme");
+    Check((await pc.Http.PostAsync($"/devices/{HubStore.HubDevice}/revoke", null)).StatusCode == HttpStatusCode.BadRequest, "le serveur ne se retire pas");
+    Check((await pc.Http.PostAsync("/devices/personne/revoke", null)).StatusCode == HttpStatusCode.NotFound, "appareil inconnu -> 404");
+    using (var anonymous = hub.Anonymous())
+        Check((await anonymous.PostAsync("/devices/phone-old/revoke", null)).StatusCode == HttpStatusCode.Unauthorized, "sans jeton -> 401");
+    Check((await pc.Http.PostAsync("/devices/phone-old/revoke", null)).StatusCode == HttpStatusCode.OK, "le PC retire l'ancien telephone");
+    Check((await ghost.Http.GetAsync("/devices")).StatusCode == HttpStatusCode.Unauthorized, "son jeton ne marche plus");
+    Check((await pc.Http.PostAsync("/devices/phone-old/revoke", null)).StatusCode == HttpStatusCode.NotFound, "deja retire -> 404");
+    var names = Json(await phone.Http.GetAsync("/devices")).GetProperty("devices").EnumerateArray().Select(d => d.GetProperty("device_id").GetString()).ToList();
+    Check(!names.Contains("phone-old") && names.Contains("pc") && names.Contains("phone-new"), "il n'est plus dans la liste des appareils");
+});
 
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

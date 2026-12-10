@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -105,7 +106,7 @@ object LadderJobs {
      * screen asks for that; the slot's sync passes only collect). Never throws; does nothing while a pass runs.
      */
     suspend fun pass(context: Context, queue: Boolean) = withContext(Dispatchers.IO) {
-        if (!ProfileSlot.active || !mutex.tryLock()) return@withContext
+        if (!ProfileSlot.active || SlotSync.isHalted || !mutex.tryLock()) return@withContext
         try {
             // Never cut halfway by a screen closing (a record without its job, a result filed without its rows).
             withContext(NonCancellable) { step(context.applicationContext, queue) }
@@ -118,6 +119,9 @@ object LadderJobs {
             mutex.unlock()
         }
     }
+
+    /** Waits for the pass running, if any (« Détruire », after SlotSync.halt: no pass starts any more). */
+    suspend fun awaitIdle() = mutex.withLock { }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -140,7 +144,7 @@ object LadderJobs {
         val client = SlotSync.client()
         val box = ComputeBox.client(context)
         if (client == null || box == null) {
-            say("", "Ce téléphone n'est pas relié au serveur : les images se préparent sur le PC (Réglages → Synchronisation).")
+            say("", SlotSync.noLinkText(context))
             return
         }
         val game = LadderStore.current(context) ?: run { say(""); return }

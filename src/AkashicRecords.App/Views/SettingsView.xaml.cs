@@ -303,8 +303,12 @@ public partial class SettingsView : Window
         {
             // The delete brake: many rows gone at once looks like a replaced database. The way out when they were deleted on purpose.
             var card = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-            card.Children.Add(Line($"{sync.BrakeDeletes} éléments ont disparu d'un coup de cet ordinateur : rien n'a été envoyé, au cas où ce serait une erreur. " +
-                "Si tu les as supprimés exprès, envoie ces suppressions ; sinon « Réinitialiser la synchro » les fait revenir du serveur.", "SetWarn"));
+            // In a profile there is no « Réinitialiser la synchro »: only the way out for deletions made on purpose (« Espace »).
+            card.Children.Add(Line(AppPaths.InSlot
+                ? $"{sync.BrakeDeletes} éléments de ce profil ont disparu d'un coup de cet ordinateur : rien n'a été envoyé, au cas où ce serait une erreur. " +
+                  "Si tu les as supprimés exprès, envoie ces suppressions."
+                : $"{sync.BrakeDeletes} éléments ont disparu d'un coup de cet ordinateur : rien n'a été envoyé, au cas où ce serait une erreur. " +
+                  "Si tu les as supprimés exprès, envoie ces suppressions ; sinon « Réinitialiser la synchro » les fait revenir du serveur.", "SetWarn"));
             card.Children.Add(Buttons(Mini("C'était voulu : envoyer ces suppressions", () => _ = sync.SendDeletesAnyway())));
             panel.Children.Add(card);
         }

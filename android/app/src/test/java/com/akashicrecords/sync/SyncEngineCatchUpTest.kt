@@ -96,6 +96,9 @@ internal class FakeHub {
     /** The journal's id (HubStore.Journal.cs); null = a hub older than it, which sends none. */
     var journalId: String? = null
 
+    /** Where the backup put back ended (HubStore.ReadJournalBase); null = unknown (an older hub or restore). */
+    var journalBase: Long? = null
+
     /** What the nightly backup keeps: the hub's whole state at that moment. */
     inner class Backup {
         val entities = this@FakeHub.entities.mapValues { (_, e) -> Entity(e.type, e.id, e.rev, copy(e.payload), e.deleted, e.device) }
@@ -107,11 +110,12 @@ internal class FakeHub {
     fun backup() = Backup()
 
     /** The hub put back from [b], as restore.sh does: the journal gets a new id (unless [newJournal] is false). */
-    fun restore(b: Backup, newJournal: Boolean = true) {
+    fun restore(b: Backup, newJournal: Boolean = true, withBase: Boolean = true) {
         entities.clear(); entities.putAll(b.entities.mapValues { (_, e) -> Entity(e.type, e.id, e.rev, copy(e.payload), e.deleted, e.device) })
         log.clear(); log.addAll(b.log.map { JSONObject(it.toString()) })
         seenMutations.clear(); seenMutations.putAll(b.seen)
         journalId = if (newJournal) java.util.UUID.randomUUID().toString() else b.journalId
+        journalBase = if (newJournal && withBase) log.size.toLong() else null
     }
 
     fun client(device: String): RowTransport = object : RowTransport {
@@ -176,7 +180,7 @@ internal class FakeHub {
         val page = rows.take(limit)
         return JSONObject().put("rows", JSONArray(page.map(::copy))).put("next_cursor", page.lastOrNull()?.getLong("seq") ?: since)
             .put("has_more", rows.size > limit).put("head_seq", log.size.toLong())
-            .also { p -> journalId?.let { p.put("journal_id", it) } }
+            .also { p -> journalId?.let { p.put("journal_id", it) }; journalBase?.let { p.put("journal_base", it) } }
     }
 
     private fun snapshot(type: String, afterId: String?, limit: Int): JSONObject {
@@ -380,6 +384,30 @@ class SyncNoticesTest {
         SyncNotices.dismiss(pc.db, told.id)
         sync(pc, "pc"); sync(phone, "phone")
         assertTrue(SyncNotices.list(phone.db).isEmpty())
+    }
+
+    /** The « gardé » notice is written with the row it is about: a run that fails after the pull (the hub gone before
+     * the push) does not lose it. */
+    @Test
+    fun theKeptNoticeSurvivesARunThatFailsAfterThePull() {
+        val hub = FakeHub()
+        val pc = device()
+        val phone = device()
+        val tables = listOf(recipe, notice)
+        pc.exec("INSERT INTO Recipe (Title) VALUES ('Taboule')")
+        SyncEngine(pc.db, hub.client("pc"), tables).run(); SyncEngine(phone.db, hub.client("phone"), tables).run()
+        pc.exec("DELETE FROM Recipe")
+        phone.exec("UPDATE Recipe SET Notes = 'menthe fraiche'")
+        SyncEngine(pc.db, hub.client("pc"), tables).run()
+        val inner = hub.client("phone")
+        val dying = object : RowTransport {
+            override fun push(mutations: org.json.JSONArray): JSONObject = throw HubException("hors ligne", offline = true)
+            override fun pull(since: Long, limit: Int) = inner.pull(since, limit)
+            override fun snapshot(entityType: String, afterId: String?, limit: Int) = inner.snapshot(entityType, afterId, limit)
+        }
+        assertTrue(runCatching { SyncEngine(phone.db, dying, tables).run() }.isFailure)
+        assertEquals("the notice is there even though the run failed", 1, SyncNotices.publish(phone.db, "phone", emptyList()))
+        assertEquals("revived", SyncNotices.list(phone.db).single().kind)
     }
 
     @Test

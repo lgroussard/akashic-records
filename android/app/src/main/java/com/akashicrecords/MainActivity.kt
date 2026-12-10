@@ -89,13 +89,18 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(ProfileSlotSession.EXTRA_RESTART)
             lifecycleScope.launch {
                 ProfileSlotSession.receive(applicationContext)?.let { ProfileSlot.enter(applicationContext, it) }
-                // Before the slot's data is open: a store removed from the hub by the other device takes this copy along.
+                // Before the slot's data is open: a store removed from the hub takes this copy along. No copy here
+                // before (a new entry): the passphrase is one whose profile was destroyed earlier.
+                var hadCopy = false
                 val afresh = ProfileSlot.active && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    hadCopy = ProfileSlot.key()?.let { ProfileSlot.exists(applicationContext, it) } == true
                     runCatching { com.akashicrecords.slot.SlotSpace.checkStore(applicationContext) }.getOrDefault(false)
                 }
                 start(null)
                 if (afresh) android.widget.Toast.makeText(
-                    this@MainActivity, "Ce profil a été effacé depuis un autre appareil : il repart vide ici, sur ce téléphone seulement.",
+                    this@MainActivity,
+                    if (hadCopy) "Ce profil a été détruit sur le serveur : il repart vide ici, sur ce téléphone seulement, sans synchro."
+                    else "Cette phrase a déjà servi à un profil détruit : le serveur ne la reprend plus. Ce profil reste sur ce téléphone seulement, sans synchro ; pour un profil synchronisé, choisis une autre phrase.",
                     android.widget.Toast.LENGTH_LONG,
                 ).show()
             }
@@ -550,7 +555,8 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             if (editingLook != null) com.akashicrecords.look.LookEditorPanel(db, editingLook) else Column {
                 // « Supprimé · Annuler » after a delete: docked here, never over the page; not in Lecture (nothing is
                 // deleted there, and the page being read gets the whole screen).
-                if (section != "Lecture") com.akashicrecords.corbeille.BinUndoBar(db) { dataVersion++ }
+                // The Archives reload themselves in place (BinUndo.restored): an open viewer stays open.
+                if (section != "Lecture") com.akashicrecords.corbeille.BinUndoBar(db) { if (section != "Archives") dataVersion++ }
                 // Musique switched off: no mini-player either (its tap would open a hidden section).
                 // Folded (⌄), it is a slim strip docked here: nothing floats over the page being read.
                 if (Modules.isEnabled(disabled, "Musique") && showMini) {
@@ -597,13 +603,20 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         },
     ) { padding ->
         // Something arrived from another device: these sections are drawn again from the database (the journal
-        // and the music reload themselves; reading and games keep their place). Not while the keyboard is open:
+        // and the music reload themselves; reading and games keep their place; the Archives' photos reload their lists
+        // in place, so an open viewer, editor or selection stays). Not while the keyboard is open:
         // what is being typed is never thrown away, the reload waits until it closes.
         val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
         val typing = keyboardOpen
         var shownSync by remember { mutableStateOf(synced) }
         LaunchedEffect(synced, typing) { if (!typing) shownSync = synced }
-        val syncKey = if (section in setOf("Organisation", "Calendrier", "Collections", "Archives")) shownSync else 0
+        val syncKey = if (section in setOf("Organisation", "Calendrier", "Collections")) shownSync else 0
+        // A photo removed for good on another device: its file here goes too, once no row names it (ArchiveSweep).
+        LaunchedEffect(synced) {
+            if (synced == 0) return@LaunchedEffect
+            kotlinx.coroutines.delay(3_000)
+            com.akashicrecords.archives.ArchiveSweep.runSoon(context)
+        }
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             key(dataVersion, syncKey) {
                 Column(Modifier.fillMaxSize().padding(top = 4.dp)) {

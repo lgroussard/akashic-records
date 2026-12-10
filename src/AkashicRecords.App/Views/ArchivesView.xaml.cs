@@ -48,6 +48,33 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         _syncSnapshot.Clear();
     }
 
+    /// <summary>
+    /// A sync (or an « Annuler ») brought data while the section is open and no field has the keyboard: the albums and
+    /// the grid are read again in place, instead of the section being rebuilt. The selection, the album shown and an
+    /// open viewer stay; a photo deleted elsewhere gives its place in the viewer to the next one.
+    /// </summary>
+    public void RefreshAfterSync()
+    {
+        var viewing = ViewerOverlay.Visibility == Visibility.Visible ? CurrentPhoto : null;
+        if (_albumFilterId is int open && _albumRepo.GetAll().All(a => a.Id != open)) ShowAllPhotos(); // the album went to the bin
+        BuildAlbumList();
+        RefreshGrid();
+        if (viewing is null) return;
+        var index = _filteredPhotos.FindIndex(p => p.Id == viewing.Id);
+        if (index < 0)
+        {
+            if (_filteredPhotos.Count == 0) CloseViewer();
+            else ShowPhotoAt(Math.Min(_viewerIndex, _filteredPhotos.Count - 1));
+            return;
+        }
+        var fresh = _filteredPhotos[index];
+        // Edited elsewhere (another file): shown again. Otherwise the picture (or the video playing) is left alone.
+        if (!string.Equals(fresh.ImagePath, viewing.ImagePath, StringComparison.OrdinalIgnoreCase)) { ShowPhotoAt(index); return; }
+        _viewerIndex = index;
+        ViewerCounterText.Text = $"{_viewerIndex + 1} / {_filteredPhotos.Count}";
+        FillViewerFields(fresh);
+    }
+
     private const double ThumbnailSize = 150;
     private const int ThumbnailDecodeWidth = 200;
 
@@ -864,7 +891,12 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         ViewerUndoButton.Visibility = !isVideo && ImageEditing.HasPreviousStep(photo.ImagePath) ? Visibility.Visible : Visibility.Collapsed;
         ViewerFinalButton.Visibility = ViewerRevertButton.Visibility;
         ShowLinkedVersions(photo);
+        FillViewerFields(photo);
+    }
 
+    // The viewer's fields and album picker show this photo (nothing is saved).
+    private void FillViewerFields(Photo photo)
+    {
         _isRebuildingCombos = true;
         RebuildViewerAlbums(photo.AlbumId);
         ViewerTitleInput.Text = photo.Title;

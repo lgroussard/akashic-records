@@ -1594,5 +1594,96 @@ await Scenario("28. Envies et inspirations : ajout, modification, corbeille et r
     Check(quiet.All(x => x.NothingToDo) && pc.Long("SELECT COUNT(*) FROM sync_failed") + phone.Long("SELECT COUNT(*) FROM sync_failed") == 0, "plus rien a echanger, aucune ligne refusee");
 });
 
+// 29. After a restore, each device sends all its rows again (25), and one device's copy can be the older one. The PC
+// edits a recipe the hub never hears about before it dies; the phone, which still has the version before, must not
+// send it back over the PC's edit. The other way round: the phone's last edit reached the hub after the backup, the PC
+// never got it, and the PC (first back) sends its older copy: the phone's edit stays. A recipe deleted after the
+// backup stays deleted (the restored hub still has it: the delete is sent again).
+await Scenario("29. Serveur remis : la copie plus ancienne d'un appareil n'ecrase pas la modification de l'autre", async lab =>
+{
+    var (pc, phone) = await lab.SeededPair("Houmous", "Taboule", "Falafels", "Moutabal");
+    var backup = lab.BackupHub();
+    var t0 = DateTime.UtcNow;
+
+    phone.Clock = t0.AddHours(1);
+    phone.Edit("Houmous", "plus de tahini");
+    await phone.Sync(); await pc.Sync();
+    pc.DeleteByTitle("Falafels");
+    await pc.Sync(); await phone.Sync();
+    Check(phone.Field("Houmous", "Notes") == "plus de tahini" && phone.Get("Falafels") is null && pc.Field("Houmous", "Notes") == "plus de tahini",
+        "avant la panne : les deux appareils sont d'accord");
+
+    phone.Clock = t0.AddHours(2);
+    phone.Edit("Taboule", "persil plat");
+    await phone.Sync();                            // reaches the hub after the backup; the PC never gets it
+    pc.Clock = t0.AddHours(3);
+    pc.Edit("Houmous", "plus de tahini, et du cumin"); // never reaches the hub before it dies
+
+    await lab.RestoreHubAsync(backup);
+
+    var first = await pc.Sync();
+    Check(first.HubRestored, $"le PC repart sur le serveur remis [{first}]");
+    await phone.Sync(); await pc.Sync(); await phone.Sync();
+    Check(pc.Field("Houmous", "Notes") == "plus de tahini, et du cumin" && phone.Field("Houmous", "Notes") == "plus de tahini, et du cumin",
+        $"la modification du PC est gardee partout (telephone : « {phone.Field("Houmous", "Notes")} »)");
+    Check(pc.Field("Taboule", "Notes") == "persil plat" && phone.Field("Taboule", "Notes") == "persil plat",
+        $"la modification du telephone n'est pas ecrasee par la copie plus ancienne du PC (PC : « {pc.Field("Taboule", "Notes")} »)");
+    Check(pc.Get("Falafels") is null && phone.Get("Falafels") is null, "la recette supprimee apres la sauvegarde reste supprimee");
+    Check(pc.Get("Moutabal") is not null && phone.Get("Moutabal") is not null, "le reste est la");
+    Check(SyncEngine.WireDump(pc.DbPath, Lab.Tables).SequenceEqual(SyncEngine.WireDump(phone.DbPath, Lab.Tables)), "PC et telephone identiques, ligne a ligne");
+    var quiet = new[] { await pc.Sync(), await phone.Sync() };
+    Check(quiet.All(x => x.NothingToDo), "puis plus rien a echanger");
+    var tablet = await lab.Device("tablette");
+    await tablet.Sync();
+    Check(tablet.Get("Falafels") is null && tablet.Field("Houmous", "Notes") == "plus de tahini, et du cumin" && tablet.Field("Taboule", "Notes") == "persil plat",
+        "un nouvel appareil recoit la meme chose");
+});
+
+// 30. « Supprimé ici, modifié là : gardé » is written with the row it is about: a run that fails after the pull (the
+// answer to the push lost) does not lose the notice.
+await Scenario("30. L'avis « garde » survit a une synchro qui echoue apres la reception", async lab =>
+{
+    var (pc, phone) = await lab.SeededPair("Taboule");
+    SyncTable[] withNotices = [.. Lab.Tables, new("SyncNotice", "SyncNotice")];
+    foreach (var d in new[] { pc, phone }) { d.Sql(SyncNotices.CreateSql); d.UseCatalogue(withNotices); }
+    await pc.Sync(); await phone.Sync();
+    pc.DeleteByTitle("Taboule");
+    phone.Edit("Taboule", "menthe fraiche");
+    await pc.Sync();
+    phone.DropNextPushAnswer();
+    var failed = false;
+    SyncReport? r = null;
+    try { r = await phone.Sync(); } catch (Exception) { failed = true; }
+    Check(failed, $"la synchro du telephone echoue apres avoir recu la suppression [{r}]");
+    Check(SyncNotices.Publish(phone.DbPath, phone.Name, []) == 1 && SyncNotices.List(phone.DbPath).Count(n => n.Kind == "revived") == 1,
+        "l'avis « garde » est la quand meme");
+    var again = await phone.Sync();
+    Check(SyncNotices.Publish(phone.DbPath, phone.Name, again.Revived) == 0 && SyncNotices.List(phone.DbPath).Count(n => n.Kind == "revived") == 1, "et une seule fois");
+    await phone.Sync(); await pc.Sync();
+    Check(pc.Field("Taboule", "Notes") == "menthe fraiche" && SyncNotices.List(pc.DbPath).Count(n => n.Kind == "revived") == 1, "la recette et l'avis arrivent sur le PC");
+});
+
+// 31. A file that cannot be written here goes to the back of the queue: it no longer takes the time budget of the files
+// after it at every run (here a budget of one file per run, and a folder where the first picture must go).
+await Scenario("31. Un fichier qui echoue passe en dernier et ne bloque plus les suivants", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone", budgetMs: 0);
+    pc.AddPhoto("media/photos/a.jpg", [1, 2, 3], "a");
+    pc.AddPhoto("media/photos/b.jpg", [4, 5, 6], "b");
+    await pc.Sync();
+    Directory.CreateDirectory(Path.Combine(phone.BaseDir, "media", "photos", "a.jpg")); // cannot be written: a folder is in the way
+    await phone.Sync();
+    var first = phone.LastFiles;
+    await phone.Sync();
+    Check(first.FailedDownloads == 1 && phone.FileBytes("media/photos/b.jpg") is not null,
+        $"le fichier en echec passe apres l'autre, qui arrive ({first.FailedDownloads} echec, b : {phone.FileBytes("media/photos/b.jpg") is not null})");
+    var now = DateTime.UtcNow;
+    var order = FileSync.FetchOrder(["music/x.mp3", "media/a.jpg", "media/b.jpg"], new Dictionary<string, DateTime> { ["media/a.jpg"] = now.AddMinutes(5) }, now);
+    var later = FileSync.FetchOrder(["music/x.mp3", "media/a.jpg", "media/b.jpg"], new Dictionary<string, DateTime> { ["media/a.jpg"] = now.AddMinutes(-1) }, now);
+    Check(order.SequenceEqual(["media/b.jpg", "music/x.mp3", "media/a.jpg"]) && later.SequenceEqual(["media/a.jpg", "media/b.jpg", "music/x.mp3"]),
+        $"l'ordre : images, musique, puis ce qui a echoue ; a l'heure dite il reprend sa place ({string.Join(", ", order)})");
+});
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

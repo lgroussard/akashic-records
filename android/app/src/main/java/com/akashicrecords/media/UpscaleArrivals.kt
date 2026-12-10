@@ -69,8 +69,11 @@ object UpscaleArrivals {
     private fun rowOf(context: Context, table: String, path: String): Int? = runCatching {
         if (table !in HubCompute.inPlaceKinds) return null
         val want = path.replace('/', '\\').lowercase()
-        AkashicDatabase.get(context).openHelper.readableDatabase
-            .query("SELECT Id FROM $table WHERE lower(replace(ImagePath, '/', '\\')) = ? LIMIT 1", arrayOf<Any?>(want))
+        val sql = AkashicDatabase.get(context).openHelper.readableDatabase
+        // A row in the bin is no arrival (« Voir » could not open it).
+        val binned = sql.query("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = 'DeletedAt'", arrayOf<Any?>(table))
+            .use { c -> c.moveToFirst() && c.getLong(0) > 0 }
+        sql.query("SELECT Id FROM $table WHERE lower(replace(ImagePath, '/', '\\')) = ?${if (binned) " AND DeletedAt IS NULL" else ""} LIMIT 1", arrayOf<Any?>(want))
             .use { c -> if (c.moveToFirst()) c.getInt(0) else null }
     }.getOrNull()
 
