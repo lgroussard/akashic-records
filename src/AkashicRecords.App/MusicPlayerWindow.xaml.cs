@@ -53,7 +53,7 @@ public partial class MusicPlayerWindow : Window
 
     // Normalized titles already heard this session, so the chain never revisits one
     // (MusicBrainz lists bounce A -> B -> A endlessly without this).
-    private readonly HashSet<string> _playedKeys = new();
+    private readonly List<(string Title, string Artist)> _played = new();
 
     // Title/artist of the current queue entry: seed of the similar lookup and of the reseed.
     private string _lastTitle = string.Empty;
@@ -163,7 +163,7 @@ public partial class MusicPlayerWindow : Window
 
     private void PlayQueue(IReadOnlyList<MusicTrack> tracks, int startIndex)
     {
-        _playedKeys.Clear();
+        _played.Clear();
         // New run: the accumulating suggestion pool restarts empty.
         _similarList = new();
         _chainIndex = 0;
@@ -198,7 +198,7 @@ public partial class MusicPlayerWindow : Window
         _currentIndex = index;
         _restoredNotOpened = false;
         var entry = _queue[index];
-        _playedKeys.Add(Normalize(entry.Title));
+        _played.Add((entry.Title, entry.Artist));
         _lastTitle = entry.Title;
         _lastArtist = entry.Artist;
 
@@ -488,15 +488,10 @@ public partial class MusicPlayerWindow : Window
 
         // Already-owned titles (pocket + full library) are not proposed again.
         var library = AllTracks();
-        bool SameAsSeed(SimilarTrack s)
-        {
-            var a = Normalize(seedTitle);
-            var b = Normalize(s.Title);
-            return a.Length > 0 && (a.Contains(b) || b.Contains(a));
-        }
+        bool SameAsSeed(SimilarTrack s) => SameSong(seedTitle, seedArtist, s.Title, s.Artist);
         bool Owned(SimilarTrack s) =>
             SameAsSeed(s) ||
-            PlayedAlready(s.Title) ||
+            PlayedAlready(s) ||
             _queue.Any(q => q.Local is { } l && MatchesSimilar(l, s)) ||
             library.Any(t => MatchesSimilar(t, s));
 
@@ -505,7 +500,7 @@ public partial class MusicPlayerWindow : Window
         foreach (var s in similar)
         {
             if (Owned(s)) continue;
-            if (_similarList.Any(t => SameKey(t.Title, s.Title))) continue;
+            if (_similarList.Any(t => SameKey(t, s))) continue;
             _similarList.Add(s);
         }
 
@@ -527,13 +522,8 @@ public partial class MusicPlayerWindow : Window
             SimilarPanel.Children.Add(BuildSimilarRow(s));
     }
 
-    // Containment match between two suggestion titles (punctuation/case folded).
-    private static bool SameKey(string a, string b)
-    {
-        var x = Normalize(a);
-        var y = Normalize(b);
-        return x.Length > 0 && (x.Contains(y) || y.Contains(x));
-    }
+    // Same song between two suggestions (see SameSong).
+    private static bool SameKey(SimilarTrack a, SimilarTrack b) => SameSong(a.Title, a.Artist, b.Title, b.Artist);
 
     // Next song: the following queue entry, else the next unheard suggestion appended to the queue
     // (so Prev can come back to it). False when nothing is left. A call during a lookup is ignored.
@@ -566,7 +556,7 @@ public partial class MusicPlayerWindow : Window
         while (_chainIndex < _similarList.Count)
         {
             var s = _similarList[_chainIndex++];
-            if (PlayedAlready(s.Title)) continue;
+            if (PlayedAlready(s)) continue;
             var local = AllTracks().FirstOrDefault(t => MatchesSimilar(t, s));
             if (local is not null) return new QueueEntry { Local = local };
             if (!string.IsNullOrWhiteSpace(s.PreviewUrl)) return new QueueEntry { Remote = s };
@@ -581,22 +571,17 @@ public partial class MusicPlayerWindow : Window
         var fresh = await _recommendations.GetSimilarAsync(_lastTitle, _lastArtist, 10);
         foreach (var s in fresh)
         {
-            if (PlayedAlready(s.Title)) continue;
-            if (_similarList.Any(t => SameKey(t.Title, s.Title))) continue;
+            if (PlayedAlready(s)) continue;
+            if (_similarList.Any(t => SameKey(t, s))) continue;
             _similarList.Add(s);
         }
         RenderSimilar();
         return NextSuggestion();
     }
 
-    // True when a suggestion title matches an already-heard one. Containment-based because the
-    // local scanner prefixes the folder name to titles ("AURORA - Black Water Lilies") while the
-    // API returns the bare title ("Black Water Lilies") - exact key equality would miss it.
-    private bool PlayedAlready(string title)
-    {
-        var key = Normalize(title);
-        return key.Length > 0 && _playedKeys.Any(k => k.Contains(key) || key.Contains(k));
-    }
+    // True when a suggestion is a song already heard this run (same rule as MatchesSimilar: the local
+    // scanner's "AURORA - Black Water Lilies" still matches the API's "Black Water Lilies").
+    private bool PlayedAlready(SimilarTrack s) => _played.Any(p => SameSong(p.Title, p.Artist, s.Title, s.Artist));
 
     // --- RECHERCHER EN LIGNE, Spotify-style: best match, songs (re-ranked), artists, albums; an artist or an album
     // opens its songs. Song lines are the SIMILAIRES rows (BuildSimilarRow), with the iTunes cover. ---
@@ -1137,16 +1122,20 @@ public partial class MusicPlayerWindow : Window
         });
     }
 
-    private static bool MatchesSimilar(MusicTrack track, SimilarTrack similar)
+    private static bool MatchesSimilar(MusicTrack track, SimilarTrack similar) =>
+        SameSong(track.Title, track.Artist, similar.Title, similar.Artist);
+
+    // One song rule for the whole player (the phone's Recommendations.matches is the same).
+    private static bool SameSong(string? title1, string? artist1, string? title2, string? artist2)
     {
-        if (string.IsNullOrWhiteSpace(track.Title)) return false;
-        var t = Normalize(track.Title);
-        var s = Normalize(similar.Title);
+        if (string.IsNullOrWhiteSpace(title1) || string.IsNullOrWhiteSpace(title2)) return false;
+        var t = Normalize(title1);
+        var s = Normalize(title2);
         if (t.Length == 0 || s.Length == 0) return false;
         // Two different artists named on both sides: never the same song ("Alone" by Alan Walker is not
         // "Left Outside Alone" by Anastacia).
-        var ta = Normalize(track.Artist);
-        var sa = Normalize(similar.Artist ?? "");
+        var ta = Normalize(artist1 ?? "");
+        var sa = Normalize(artist2 ?? "");
         if (ta.Length > 0 && sa.Length > 0 && !ta.Contains(sa) && !sa.Contains(ta)) return false;
         if (t == s) return true;
         // Containment covers the scanner's "album-title" compound titles ("adelle-rolling-in-the-deep")

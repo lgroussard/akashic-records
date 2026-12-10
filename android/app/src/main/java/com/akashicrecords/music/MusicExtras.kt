@@ -424,7 +424,7 @@ internal fun RemoteTrackRow(
     // Called once the chosen song plays (the search uses it to reset itself). ⤓ never calls it.
     onPicked: () -> Unit = {},
 ) {
-    val local = remember(t, library) { library.firstOrNull { Recommendations.matches(it.Title, t.title) } }
+    val local = remember(t, library) { library.firstOrNull { Recommendations.matches(it.Title, it.Artist, t.title, t.artist) } }
     val url = Downloader.searchQuery(t.title, t.artist)
     // The song tapped is being looked up (yt-dlp, several seconds): the row says so plainly until the sound starts.
     val loading = actions.fetching == t.title

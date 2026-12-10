@@ -85,11 +85,12 @@ object Recommendations {
         return result
     }
 
-    // Same filters as the desktop: no clip = nothing to hear, > 15 min dropped, dedup by title.
+    // Same filters as the desktop: no clip = nothing to hear, > 15 min dropped, dedup by title + artist (two
+    // different songs may share a title).
     private fun add(list: MutableList<SimilarTrack>, seen: MutableSet<String>, title: String, artist: String, page: String?, preview: String?, durationMs: Long?) {
         if (list.size >= MAX_RESULTS || title.isBlank() || preview.isNullOrBlank()) return
         if (durationMs != null && durationMs > MAX_DURATION_MS) return
-        if (!seen.add(title.trim().lowercase())) return
+        if (!seen.add(title.trim().lowercase() + "\u0000" + artist.trim().lowercase())) return
         list += SimilarTrack(title, artist, page, preview)
     }
 
@@ -246,19 +247,26 @@ object Recommendations {
         return (t.ifBlank { cleanTitle(rawTitle) }) to artist
     }
 
-    // Desktop MatchesSimilar: punctuation-folded containment, so "artist-title [id]" file names
-    // match API titles.
-    fun matches(localTitle: String, similarTitle: String): Boolean {
-        if (localTitle.isBlank()) return false
-        fun norm(s: String): String {
-            var t = s.trim()
-            val b = t.indexOf('[')
-            if (b > 0) t = t.substring(0, b)
-            return t.lowercase().filter { it.isLetterOrDigit() }
-        }
+    // Desktop SameSong/MatchesSimilar: punctuation-folded, so "artist-title [id]" file names match API titles.
+    // Two different artists named on both sides: never the same song ("Alone" by Alan Walker is not "Left Outside
+    // Alone" by Anastacia). Containment only when the shorter title is at least 60 % of the longer one.
+    fun matches(localTitle: String, localArtist: String?, similarTitle: String, similarArtist: String?): Boolean {
+        if (localTitle.isBlank() || similarTitle.isBlank()) return false
         val a = norm(localTitle)
         val b = norm(similarTitle)
         if (a.isEmpty() || b.isEmpty()) return false
-        return a == b || a.contains(b) || b.contains(a)
+        val aa = norm(localArtist ?: "")
+        val ba = norm(similarArtist ?: "")
+        if (aa.isNotEmpty() && ba.isNotEmpty() && !aa.contains(ba) && !ba.contains(aa)) return false
+        if (a == b) return true
+        val (shorter, longer) = if (a.length <= b.length) a to b else b to a
+        return longer.contains(shorter) && shorter.length * 10 >= longer.length * 6
+    }
+
+    private fun norm(s: String): String {
+        var t = s.trim()
+        val b = t.indexOf('[')
+        if (b > 0) t = t.substring(0, b)
+        return t.lowercase().filter { it.isLetterOrDigit() }
     }
 }
