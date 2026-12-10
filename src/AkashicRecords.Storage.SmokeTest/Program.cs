@@ -858,6 +858,50 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
         "album: removed for good with its photos and files; the photo deleted before stays in the bin, without an album");
     bin.Empty();
 
+    // Removed for good: a photo's earlier versions (<root>.edit-*) go with it; a picture another row still uses stays.
+    // Same rules as the phone's UnusedMediaTest.
+    bool Here(string relativePath) => File.Exists(MediaStorage.ResolveFullPath(relativePath));
+    var versions = new[] { @"media\archive\ver.jpg", @"media\archive\ver.jpg.edit-1a2b3c4d.jpg", @"media\archive\ver.jpg.edit-9f8e7d6c.from-1a2b3c4d.jpg" };
+    foreach (var f in versions.Concat([@"media\archive\shared.jpg", @"media\archive\shared.jpg.edit-00000001.jpg"])) Put(f);
+    var verId = photos.Add(new AkashicRecords.Domain.Photo { ImagePath = versions[2], ImportedAt = DateTime.Now });
+    var sharedEdit = photos.Add(new AkashicRecords.Domain.Photo { ImagePath = @"media\archive\shared.jpg.edit-00000001.jpg", ImportedAt = DateTime.Now });
+    var sharedId = photos.Add(new AkashicRecords.Domain.Photo { ImagePath = @"media\archive\shared.jpg", ImportedAt = DateTime.Now });
+    bin.Put("Photo", verId);
+    bin.Purge("Photo", verId);
+    Check(versions.All(v => !Here(v)), "bin: a photo removed for good takes its original and every earlier version");
+    bin.Put("Photo", sharedId);
+    bin.Purge("Photo", sharedId);
+    Check(Here(@"media\archive\shared.jpg") && Here(@"media\archive\shared.jpg.edit-00000001.jpg"),
+        "bin: the versions of a picture another photo still uses stay");
+
+    // Removed for good on another device (a pulled delete): this computer's file goes too, only when the sync listed
+    // it, no row names it nor a version of it, and it is over an hour old.
+    using (var c = factory.CreateOpenConnection())
+        Run(c, """
+            CREATE TABLE IF NOT EXISTS sync_file(Id INTEGER PRIMARY KEY AUTOINCREMENT, Path TEXT NOT NULL UNIQUE, Hash TEXT NOT NULL, Size INTEGER NOT NULL);
+            INSERT OR IGNORE INTO sync_file (Path, Hash, Size) VALUES ('media/archive/sweep-gone.jpg', 'h', 3), ('media/archive/sweep-kept.jpg', 'h', 3),
+              ('media/archive/sweep-fresh.jpg', 'h', 3), ('media/archive/shared.jpg', 'h', 3);
+            """);
+    var sweepKept = photos.Add(new AkashicRecords.Domain.Photo { ImagePath = @"media\archive\sweep-kept.jpg", ImportedAt = DateTime.Now });
+    foreach (var f in new[] { "sweep-gone.jpg", "sweep-kept.jpg", "sweep-local.jpg", "sweep-fresh.jpg" })
+    {
+        Put(@"media\archive\" + f);
+        if (f != "sweep-fresh.jpg") File.SetLastWriteTime(MediaStorage.ResolveFullPath(@"media\archive\" + f), DateTime.Now.AddHours(-2));
+    }
+    var swept = UnusedMediaFiles.SweepArchive(factory);
+    Check(swept == 1 && !Here(@"media\archive\sweep-gone.jpg") && Here(@"media\archive\sweep-kept.jpg") && Here(@"media\archive\sweep-local.jpg")
+          && Here(@"media\archive\sweep-fresh.jpg") && Here(@"media\archive\shared.jpg"),
+        "sweep: only the listed, old file no row names goes (not one in use, nor one never sent, nor one just written)");
+    var many = Enumerable.Range(1, 30).Select(i => ($"p{i}.jpg", DateTime.Now.AddHours(-2))).ToList();
+    using (var c = factory.CreateOpenConnection())
+    {
+        Run(c, string.Join(";", many.Select(m => $"INSERT OR IGNORE INTO sync_file (Path, Hash, Size) VALUES ('media/archive/mass/{m.Item1}', 'h', 1)")));
+        Check(UnusedMediaFiles.SweepTargets(c, "media/archive/mass/", many, DateTime.Now).Count == 0, "sweep: never most of a folder at once");
+        Run(c, $"DELETE FROM sync_file WHERE Path LIKE 'media/archive/%'; DELETE FROM Photo WHERE Id IN ({sharedEdit}, {sweepKept});");
+    }
+    foreach (var f in new[] { "shared.jpg", "shared.jpg.edit-00000001.jpg", "sweep-kept.jpg", "sweep-local.jpg", "sweep-fresh.jpg" })
+        File.Delete(MediaStorage.ResolveFullPath(@"media\archive\" + f));
+
     // « Déjà dans les Archives ? » (ArchiveDuplicates): the same content under any name is found; a photo in the
     // Corbeille no longer counts; another picture is not taken for it.
     var dupDir = Path.Combine(baseDir, "dup-sources");
