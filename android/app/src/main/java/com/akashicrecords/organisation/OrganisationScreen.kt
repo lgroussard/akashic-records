@@ -33,7 +33,6 @@ import com.akashicrecords.data.PersonalProject
 import com.akashicrecords.data.ProjectTask
 import com.akashicrecords.data.Transition
 import com.akashicrecords.data.TransitionStep
-import com.akashicrecords.journaux.AutoSave
 import com.akashicrecords.journaux.ConfirmDelete
 import com.akashicrecords.journaux.Field
 import com.akashicrecords.journaux.dateIso
@@ -71,6 +70,8 @@ private fun ProjectsTabClassic(db: AkashicDatabase) {
     var projects by remember { mutableStateOf<List<PersonalProject>>(emptyList()) }
     var tasks by remember { mutableStateOf<Map<Int, List<ProjectTask>>>(emptyMap()) }
     var version by remember { mutableStateOf(0) }
+    // Rows arrived from another device: the list is read again in place (an open page reads its own row).
+    com.akashicrecords.OnSynced { version++ }
 
     LaunchedEffect(version, open) {
         if (open != null) return@LaunchedEffect
@@ -131,17 +132,18 @@ private fun ProjectPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var project by remember { mutableStateOf<PersonalProject?>(null) }
+    // The project as it is now (read again when rows arrive from another device; a save writes only the fields changed
+    // here). Moved to the bin elsewhere: the page closes.
+    val row = remember { com.akashicrecords.LiveRow(::mergeProject) }
+    var project by row
     var tasks by remember { mutableStateOf<List<ProjectTask>>(emptyList()) }
     var confirm by remember { mutableStateOf(false) }
-    LaunchedEffect(id) {
-        withContext(Dispatchers.IO) {
-            project = db.personalProjectDao().getById(id)
-            tasks = db.projectTaskDao().forProject(id).sortedBy { it.SortOrder }
-        }
+    com.akashicrecords.LiveRowEffects(row, id, load = { db.personalProjectDao().getById(id) }, update = { db.personalProjectDao().update(it) }, onGone = onBack)
+    val synced = com.akashicrecords.LocalShownSync.current
+    LaunchedEffect(id, synced) {
+        tasks = withContext(Dispatchers.IO) { db.projectTaskDao().forProject(id).sortedBy { it.SortOrder } }
     }
     val p = project ?: return
-    AutoSave(p) { v -> withContext(Dispatchers.IO) { db.personalProjectDao().update(v) } }
     suspend fun reloadTasks() { tasks = withContext(Dispatchers.IO) { db.projectTaskDao().forProject(id).sortedBy { it.SortOrder } } }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
@@ -157,7 +159,7 @@ private fun ProjectPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = {
                 val d = deadline ?: LocalDate.now()
-                DatePickerDialog(context, { _, y, m, day -> project = p.copy(Deadline = dateIso(LocalDate.of(y, m + 1, day))) }, d.year, d.monthValue - 1, d.dayOfMonth).show()
+                DatePickerDialog(context, { _, y, m, day -> project = project?.copy(Deadline = dateIso(LocalDate.of(y, m + 1, day))) }, d.year, d.monthValue - 1, d.dayOfMonth).show()
             }) { Text(deadline?.let { "Échéance : ${frenchDate(it)}" } ?: "+ Échéance") }
             if (deadline != null) TextButton(onClick = { project = p.copy(Deadline = null) }) { Text("✕", color = Palette.TextFaint) }
         }
@@ -167,7 +169,7 @@ private fun ProjectPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
         if (tasks.isNotEmpty()) Progress(tasks.count { it.IsDone }.toFloat() / tasks.size)
         tasks.forEach { t ->
             CheckRow(t.Text, t.IsDone,
-                onToggle = { scope.launch { withContext(Dispatchers.IO) { db.projectTaskDao().update(t.copy(IsDone = !t.IsDone)) }; reloadTasks() } },
+                onToggle = { scope.launch { setTaskDone(db, t, !t.IsDone); reloadTasks() } },
                 onDelete = { scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "ProjectTask", t.Id); reloadTasks() } },
             )
         }
@@ -201,6 +203,8 @@ private fun TransitionsTabClassic(db: AkashicDatabase) {
     var transitions by remember { mutableStateOf<List<Transition>>(emptyList()) }
     var steps by remember { mutableStateOf<Map<Int, List<TransitionStep>>>(emptyMap()) }
     var version by remember { mutableStateOf(0) }
+    // Rows arrived from another device: the list is read again in place (an open page reads its own row).
+    com.akashicrecords.OnSynced { version++ }
 
     LaunchedEffect(version, open) {
         if (open != null) return@LaunchedEffect
@@ -248,17 +252,17 @@ private fun TransitionsTabClassic(db: AkashicDatabase) {
 private fun TransitionPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val scope = rememberCoroutineScope()
-    var tr by remember { mutableStateOf<Transition?>(null) }
+    // The transition as it is now (read again when rows arrive; a save writes only the fields changed here).
+    val row = remember { com.akashicrecords.LiveRow(::mergeTransition) }
+    var tr by row
     var steps by remember { mutableStateOf<List<TransitionStep>>(emptyList()) }
     var confirm by remember { mutableStateOf(false) }
-    LaunchedEffect(id) {
-        withContext(Dispatchers.IO) {
-            tr = db.transitionDao().getById(id)
-            steps = db.transitionStepDao().forTransition(id).sortedBy { it.SortOrder }
-        }
+    com.akashicrecords.LiveRowEffects(row, id, load = { db.transitionDao().getById(id) }, update = { db.transitionDao().update(it) }, onGone = onBack)
+    val synced = com.akashicrecords.LocalShownSync.current
+    LaunchedEffect(id, synced) {
+        steps = withContext(Dispatchers.IO) { db.transitionStepDao().forTransition(id).sortedBy { it.SortOrder } }
     }
     val t = tr ?: return
-    AutoSave(t) { v -> withContext(Dispatchers.IO) { db.transitionDao().update(v) } }
     suspend fun reloadSteps() { steps = withContext(Dispatchers.IO) { db.transitionStepDao().forTransition(id).sortedBy { it.SortOrder } } }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
@@ -272,10 +276,10 @@ private fun TransitionPage(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
         val context = LocalContext.current
         steps.forEach { s ->
             CheckRow(s.Text, s.IsDone,
-                onToggle = { scope.launch { withContext(Dispatchers.IO) { db.transitionStepDao().update(TransitionSteps.toggled(s)) }; reloadSteps() } },
+                onToggle = { scope.launch { setStepDone(db, s, !s.IsDone); reloadSteps() } },
                 onDelete = { scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "TransitionStep", s.Id); reloadSteps() } },
                 note = TransitionSteps.doneLabel(s),
-                onNote = { pickStepDay(context, s) { picked -> scope.launch { withContext(Dispatchers.IO) { db.transitionStepDao().update(picked) }; reloadSteps() } } },
+                onNote = { pickStepDay(context, s) { picked -> scope.launch { setStepDay(db, picked); reloadSteps() } } },
             )
         }
         AddLine("Nouvelle étape") { text ->

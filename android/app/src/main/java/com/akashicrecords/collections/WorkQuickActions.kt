@@ -60,3 +60,15 @@ object CollectionsLink {
     /** The pending request, once (null when there is none). */
     internal fun take(): Target? = pending.also { pending = null }
 }
+
+/**
+ * A fiche's save (LiveRow): the fields changed on the fiche since [b] are written on the row as it is now ([c]); a tier,
+ * a cover or a move to the bin made meanwhile on another device stays (never written back stale).
+ */
+internal fun mergeArtwork(b: Artwork, e: Artwork, c: Artwork) = c.copy(
+    Title = com.akashicrecords.keepEdit(b.Title, e.Title, c.Title),
+    Category = com.akashicrecords.keepEdit(b.Category, e.Category, c.Category),
+    Tier = com.akashicrecords.keepEdit(b.Tier, e.Tier, c.Tier),
+    CoverImagePath = com.akashicrecords.keepEdit(b.CoverImagePath, e.CoverImagePath, c.CoverImagePath),
+    WatchPriority = com.akashicrecords.keepEdit(b.WatchPriority, e.WatchPriority, c.WatchPriority),
+)
