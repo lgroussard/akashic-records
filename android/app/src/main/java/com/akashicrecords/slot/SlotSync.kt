@@ -40,6 +40,12 @@ object SlotSync {
     /** The slot's store on the hub, or null (not paired, or not started). */
     fun client(): CacheClient? = hub
 
+    /** Why [client] is null, in plain words: this profile refused by the server (removed there), or no pairing at all. */
+    fun noLinkText(context: Context): String =
+        if (client != null && SlotSpace.hubGone(context))
+            "Le serveur ne garde plus ce profil (il y a été détruit) : il reste sur ce téléphone seulement, sans synchro ni PC."
+        else "Ce téléphone n'est pas relié au serveur (Réglages → Synchronisation)."
+
     /** The last pass's problem in plain words, or null (shown in the slot's settings, « Synchronisation de ce profil »). */
     @Volatile var lastError: String? = null
         private set

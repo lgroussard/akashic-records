@@ -67,7 +67,11 @@ fun SyncSettingsBlock() {
     SyncReadingList(state)
 
     val aside by SyncService.conflicts.collectAsState()
-    aside.take(20).forEach { c ->
+    var asideOpen by remember { mutableStateOf(false) }
+    if (aside.isNotEmpty()) TextButton(onClick = { asideOpen = !asideOpen }) {
+        Text((if (asideOpen) "▾ " else "▸ ") + (if (aside.size == 1) "1 version mise de côté" else "${aside.size.coerceAtMost(20)} versions mises de côté"), fontSize = 13.sp)
+    }
+    if (asideOpen) aside.take(20).forEach { c ->
         val kind = AkashicCatalog.frenchName(c.entityType)
         val field = when (c.field) {
             "Text" -> "texte"; "Title" -> "titre"; "Notes" -> "notes"; "Ingredients" -> "ingrédients"
@@ -305,7 +309,14 @@ fun SyncReadingList(state: SyncService.State) {
         TextButton(onClick = { SyncService.sendAnyway(context) }) { Text("Envoyer quand même") }
         Spacer(Modifier.height(6.dp))
     }
-    failures.take(20).forEach { (f, text) ->
+    // Folded by default: each card holds selectable texts, and drawing up to 50 of them in the settings' one long
+    // column made the whole Réglages screen lag (2026-12-10).
+    val count = failures.size.coerceAtMost(20) + notices.size.coerceAtMost(30)
+    var open by remember { mutableStateOf(false) }
+    if (count > 0) TextButton(onClick = { open = !open }) {
+        Text((if (open) "▾ " else "▸ ") + (if (count == 1) "1 point à relire" else "$count points à relire"), fontSize = 13.sp)
+    }
+    if (open) failures.take(20).forEach { (f, text) ->
         Text(text, fontSize = 12.sp, color = SyncWarm)
         Row {
             TextButton(onClick = { SyncService.runNow(context) }) { Text("Réessayer") }
@@ -314,7 +325,7 @@ fun SyncReadingList(state: SyncService.State) {
         }
         Spacer(Modifier.height(6.dp))
     }
-    notices.take(30).forEach { n ->
+    if (open) notices.take(30).forEach { n ->
         val what = SyncNotices.what(n.entityType, n.label)
         val field = SyncNotices.fieldName(n.field)
         when (n.kind) {
@@ -367,7 +378,7 @@ fun SlotSyncBlock() {
     val client = com.akashicrecords.slot.SlotSync.client()
     val last = s.lastSuccessAt?.let { "Dernière synchro de ce profil : ${SyncNotices.relative(it)}." } ?: "Pas encore synchronisé depuis l'ouverture."
     val text = when {
-        client == null -> "Ce téléphone n'est relié à aucun serveur (ou le serveur ne garde plus ce profil) : il reste sur ce téléphone."
+        client == null -> com.akashicrecords.slot.SlotSync.noLinkText(context)
         s.error == null -> last
         s.offline -> "Hors ligne : le serveur ne répond pas, la synchro de ce profil reprendra seule. $last"
         else -> "Synchro de ce profil arrêtée : ${s.error} $last"
