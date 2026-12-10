@@ -2166,5 +2166,29 @@ await Scenario("Retirer un ancien appareil", async hub =>
     Check(!names.Contains("phone-old") && names.Contains("pc") && names.Contains("phone-new"), "il n'est plus dans la liste des appareils");
 });
 
+{
+    Console.WriteLine("\n[Telechargements : la meme demande dans la meme zone n'est mise qu'une fois]");
+    var dir = Path.Combine(Path.GetTempPath(), "akashic-dlstore-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var board = new DownloadStore(Path.Combine(dir, "downloads.db"));
+        var zone = board.AddZone("Album", "Album");
+        var a = board.AddJob("ytsearch1:Alone Alan Walker", "Alone", zone.Id, "phone");
+        var b = board.AddJob("ytsearch1:Alone Alan Walker", "Alone — Alan Walker", zone.Id, "pc");
+        Check(a.Id == b.Id && board.Jobs().Count(j => j.Query == a.Query) == 1, "partage du telephone + ⤓ du PC : un seul travail");
+        var other = board.AddJob("ytsearch1:Alone Alan Walker", "Alone", null, "pc");
+        Check(other.Id != a.Id, "une autre zone : un autre travail");
+        board.Finish(a.Id, null, "introuvable");
+        var again = board.AddJob("ytsearch1:Alone Alan Walker", "Alone", zone.Id, "pc");
+        Check(again.Id == a.Id && board.Job(a.Id)?.Status == "queued", "un travail echoue est remis dans la file");
+    }
+    finally
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try { Directory.Delete(dir, true); } catch { }
+    }
+}
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

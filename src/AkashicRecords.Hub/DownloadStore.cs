@@ -174,6 +174,16 @@ public sealed class DownloadStore
         lock (_lock)
         {
             using var c = Open();
+            // The same request into the same zone (a phone share and a PC ⤓ of one song): the job already on the board,
+            // not a second copy of the song in the catalogue. A failed one is put back in the queue (asked again).
+            var same = Query(c, $"SELECT {JobColumns} FROM dl_job WHERE query = $q AND zone_id IS $z ORDER BY added_at DESC",
+                ReadJob, ("$q", query), ("$z", zoneId));
+            if (same.FirstOrDefault(j => j.Status != "failed") is { } existing) return existing;
+            if (same.FirstOrDefault() is { } failed)
+            {
+                Exec(c, "UPDATE dl_job SET status = 'queued', error = NULL, not_before = 0 WHERE id = $id", ("$id", failed.Id));
+                return failed with { Status = "queued", Error = null };
+            }
             var job = new DownloadJob(Guid.NewGuid().ToString(), query, label, zoneId, "queued", null, Now(), device, null, null, null);
             Exec(c, """
                 INSERT INTO dl_job(id, query, label, zone_id, status, added_at, added_by, not_before)
