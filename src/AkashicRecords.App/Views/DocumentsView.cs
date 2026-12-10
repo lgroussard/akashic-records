@@ -59,7 +59,9 @@ public sealed partial class DocumentsView : UserControl
             if (PapersSession.Store is null || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
             e.Handled = true;
             // After the drop has returned: the form is modal, and the Explorer waits (frozen) until Drop is done.
-            var dropped = files.Where(File.Exists).ToList();
+            // A folder brings its PDFs and pictures (subfolders too); when nothing comes, the line says why.
+            var (dropped, why) = PapersStore.Dropped(files);
+            if (why is not null) { _status.Text = why; return; }
             Dispatcher.InvokeAsync(() => AddFilesAsync(dropped));
         };
         StartIdleLock();
@@ -142,7 +144,9 @@ public sealed partial class DocumentsView : UserControl
             Mouse.OverrideCursor = Cursors.Wait;
             try
             {
-                if (first && !await PapersSession.PhraseKnownOnHubAsync(phrase.Password))
+                var onHub = first ? await PapersSession.PhraseOnHubAsync(phrase.Password) : HubPresence.Exists;
+                if (PapersHubText.Problem(onHub) is { } cannotTell) { error.Text = cannotTell; return; }
+                if (onHub == HubPresence.Absent)
                 {
                     Mouse.OverrideCursor = null;
                     var answer = MessageBox.Show(Window.GetWindow(this),

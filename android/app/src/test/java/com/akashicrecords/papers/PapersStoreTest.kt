@@ -47,4 +47,45 @@ class PapersStoreTest {
             dir.deleteRecursively()
         }
     }
+
+    /** An edit from a copy taken before the bin (or the deletion) keeps the document where it is now. Same as the PC. */
+    @Test
+    fun editFromAStaleCopyNeverUndoesTheBin() = runBlocking {
+        val dir = Files.createTempDirectory("papers").toFile()
+        try {
+            val keys = CacheKeys(PapersKey.derive("une phrase de test"))
+            val store = PapersStore(dir, keys) { null }
+            val doc = store.add("%PDF".toByteArray(), "Bail", "Logement", ".pdf", null, "")
+            val stale = store.docs[0]
+            store.delete(doc.id)
+            store.update(stale.copy(title = "Bail 2027"))
+            assertTrue(store.docs.isEmpty())
+            assertEquals(listOf("Bail 2027"), store.binnedDocs.map { it.title })
+            store.purge(doc.id)
+            store.update(stale.copy(title = "Bail revenu"))
+            assertTrue(store.docs.isEmpty() && store.binnedDocs.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /** A hub that cannot tell is never « nothing there »; 401/410 say « plus relié », the rest « injoignable ». */
+    @Test
+    fun hubProblemsGiveTheRightCause() = runBlocking {
+        val dir = Files.createTempDirectory("papers").toFile()
+        try {
+            assertEquals(HubPresence.ABSENT, PapersStore(dir, CacheKeys(ByteArray(32) { 7 })) { null }.existsOnHub())
+        } finally {
+            dir.deleteRecursively()
+        }
+        assertEquals(HubPresence.UNLINKED, PapersHubText.of(com.akashicrecords.sync.HubException("refusé", 401)))
+        assertEquals(HubPresence.UNLINKED, PapersHubText.of(com.akashicrecords.sync.HubException("parti", 410)))
+        assertEquals(HubPresence.UNREACHABLE, PapersHubText.of(com.akashicrecords.sync.HubException("hors ligne", offline = true)))
+        assertEquals(HubPresence.UNREACHABLE, PapersHubText.of(java.io.IOException("coupé")))
+        assertEquals(null, PapersHubText.problem(HubPresence.ABSENT))
+        assertTrue(PapersHubText.problem(HubPresence.UNREACHABLE)!!.contains("injoignable"))
+        assertTrue(PapersHubText.problem(HubPresence.UNLINKED)!!.contains("plus relié"))
+        assertTrue(PapersHubText.syncFailed(com.akashicrecords.sync.HubException("refusé", 401)).contains("plus relié"))
+        assertTrue(PapersHubText.syncFailed(java.io.IOException("coupé")).contains("injoignable"))
+    }
 }

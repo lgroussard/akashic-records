@@ -82,14 +82,15 @@ internal static class PapersSession
         return null;
     }
 
-    /// <summary>True when the hub already holds documents for this phrase (asked before keeping a first phrase).</summary>
-    public static async Task<bool> PhraseKnownOnHubAsync(string phrase)
+    /// <summary>Whether the hub already holds documents for this phrase (asked before keeping a first phrase); it may
+    /// not be able to tell (unreachable, device no longer paired).</summary>
+    public static async Task<HubPresence> PhraseOnHubAsync(string phrase)
     {
         var master = await Task.Run(() => PapersKey.Derive(phrase));
         var keys = CacheKeys.FromMaster(master);
         CryptographicOperations.ZeroMemory(master);
         using var hub = NewHub(keys);
-        if (hub is null) return false;
+        if (hub is null) return HubPresence.Absent;
         var store = new PapersStore(Path.Combine(Folder, "probe-" + keys.StoreId), keys, () => hub);
         try { return await store.ExistsOnHubAsync(); }
         finally { try { Directory.Delete(Path.Combine(Folder, "probe-" + keys.StoreId), true); } catch (IOException) { } }

@@ -150,7 +150,9 @@ private fun LockedNew(activity: Activity, onOpen: () -> Unit) {
         if (first && phrase != again) { error = "Les deux phrases ne sont pas pareilles."; return }
         busy = true
         scope.launch {
-            if (first && !skipCheck && !PapersSession.phraseKnownOnHub(activity, phrase)) { busy = false; confirmNew = true; return@launch }
+            val onHub = if (first && !skipCheck) PapersSession.phraseOnHub(activity, phrase) else HubPresence.EXISTS
+            PapersHubText.problem(onHub)?.let { busy = false; error = it; return@launch }
+            if (onHub == HubPresence.ABSENT) { busy = false; confirmNew = true; return@launch }
             val why = PapersSession.unlockWithPhrase(activity, phrase)
             busy = false
             if (why == null) onOpen() else error = why
