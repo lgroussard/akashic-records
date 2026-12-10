@@ -67,6 +67,8 @@ fun CollectionsNew(
     val appContext = LocalContext.current.applicationContext
     var shift by remember { mutableStateOf(FilmPickShift.get(appContext)) }
     var version by remember { mutableStateOf(0) }
+    // Rows arrived from another device: the list is read again in place (an open fiche reads its own row).
+    com.akashicrecords.OnSynced { version++ }
     var fresh by remember { mutableStateOf<Int?>(null) }
     var watched by remember { mutableStateOf<WatchlistItem?>(null) } // « Vu ✓ » on « Ce soir »: asking its tier
     var wishes by remember { mutableStateOf<List<WishItem>>(emptyList()) } // Livres / Jeux vidéo: their « Envies » list
@@ -75,6 +77,8 @@ fun CollectionsNew(
     val filters = remember { mutableStateMapOf<Int, String>() }
     var menuFor by remember { mutableStateOf<Int?>(null) } // the work whose long-press tier menu is open
     DropUntouchedOnLeave(db) { fresh }
+    // « + Œuvre »: a title already in the category asks first, as on the PC.
+    val addChecked = rememberAddWork(db, category) { id -> fresh = id; open = id }
     LaunchedEffect(version, open, category) {
         if (open != null) return@LaunchedEffect
         if (category < 0) return@LaunchedEffect // « À voir » and the other « Envies »: their own screens
@@ -102,11 +106,7 @@ fun CollectionsNew(
     adding?.let { tier ->
         AddWorkDialog(categories.firstOrNull { it.second == category }?.first ?: "Collections", tier, onDismiss = { adding = null }) { title, t ->
             adding = null
-            scope.launch {
-                val id = addWork(db, category, title, t)
-                fresh = id
-                open = id
-            }
+            addChecked(title, t)
         }
     }
 
