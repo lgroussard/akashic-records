@@ -106,6 +106,11 @@ object HubPhotos {
     fun setKept(context: Context, db: AkashicDatabase, photo: Photo, keep: Boolean, hash: String?) {
         val sql = db.openHelper.writableDatabase
         FileSync.setKeep(sql, photo.ImagePath, keep)
+        // Kept by hand: it stays kept when it leaves a kept album (followKeptAlbums).
+        if (!com.akashicrecords.slot.ProfileSlot.active) {
+            FileSync.setKeepList(sql, HAND, key(photo), keep)
+            FileSync.setKeepList(sql, VIA_ALBUM, key(photo), false)
+        }
         val local = MediaFiles.resolve(context, photo.ImagePath) ?: return
         if (keep) {
             if (!local.isFile && hash != null) {
@@ -121,9 +126,75 @@ object HubPhotos {
         }
     }
 
-    fun setAlbumKept(context: Context, db: AkashicDatabase, album: String, keep: Boolean) {
-        FileSync.setKeepList(db.openHelper.writableDatabase, "photoalbum", album, keep)
+    fun setAlbumKept(context: Context, db: AkashicDatabase, album: com.akashicrecords.data.PhotoAlbum, keep: Boolean) {
+        val sql = db.openHelper.writableDatabase
+        FileSync.setKeepList(sql, ALBUM, album.Name, keep)
+        if (!com.akashicrecords.slot.ProfileSlot.active) {
+            sql.execSQL("DELETE FROM sync_keep_list WHERE kind = ? AND name LIKE ?", arrayOf<Any?>(ALBUM_ID, "${album.Id}|%"))
+            if (keep) FileSync.setKeepList(sql, ALBUM_ID, "${album.Id}|${album.Name}", true)
+            followKeptAlbums(sql)
+        }
         if (keep) SyncService.runNow(context)
+    }
+
+    // The kept albums go by name (FileSync.applyKeptLists, the same on every device), and each by its row here too
+    // ("<id>|<name>"), so a rename (here, or arriving from another device) moves the name along. The photos marked
+    // kept because of an album (not by hand) are listed apart, so they stop being kept when they leave it.
+    private const val ALBUM = "photoalbum"
+    private const val ALBUM_ID = "photoalbum-id"
+    private const val HAND = "photo-hand"
+    private const val VIA_ALBUM = "photo-album"
+
+    /**
+     * Keeps the kept albums right after a rename and the photos' « kept » after a move (call after a sync, a rename, a
+     * move): the name of a kept album follows its row; a photo kept only because it was in a kept album is no longer
+     * kept once it is in none (its file can then be freed). Returns true when something changed.
+     */
+    fun followKeptAlbums(sql: androidx.sqlite.db.SupportSQLiteDatabase): Boolean {
+        FileSync.ensureSchema(sql)
+        var changed = false
+        val albums = sql.query("SELECT Id, Name, DeletedAt FROM PhotoAlbum").use { c ->
+            buildList { while (c.moveToNext()) add(Triple(c.getInt(0), c.getString(1), c.isNull(2))) }
+        }
+        val byId = albums.associateBy { it.first }
+        fun ids() = FileSync.keptLists(sql, ALBUM_ID).mapNotNull { e ->
+            val cut = e.indexOf('|')
+            e.substring(0, cut.coerceAtLeast(0)).toIntOrNull()?.let { Triple(it, e.substring(cut + 1), e) }
+        }
+        // A kept album from before (by name only): its row, when exactly one album in use has that name.
+        val claimed = ids().map { it.second }.toSet()
+        for (name in FileSync.keptLists(sql, ALBUM) - claimed) {
+            val one = albums.filter { it.second == name && it.third }.singleOrNull() ?: continue
+            FileSync.setKeepList(sql, ALBUM_ID, "${one.first}|$name", true)
+        }
+        // Renamed: the old name goes (unless another kept album still has it), the new one comes.
+        val entries = ids()
+        for ((id, recorded, raw) in entries) {
+            val album = byId[id]
+            if (album == null) { FileSync.setKeepList(sql, ALBUM_ID, raw, false); continue }
+            if (album.second == recorded) continue
+            FileSync.setKeepList(sql, ALBUM_ID, raw, false)
+            FileSync.setKeepList(sql, ALBUM_ID, "$id|${album.second}", true)
+            if (entries.none { it.first != id && it.second == recorded }) FileSync.setKeepList(sql, ALBUM, recorded, false)
+            FileSync.setKeepList(sql, ALBUM, album.second, true)
+            changed = true
+        }
+        // The photos kept because of an album, and those no longer in one.
+        val keptNames = FileSync.keptLists(sql, ALBUM)
+        val keptAlbumIds = albums.filter { it.second in keptNames }.map { it.first }.toSet()
+        val inKept = HashSet<String>()
+        sql.query("SELECT ImagePath, AlbumId FROM Photo WHERE AlbumId IS NOT NULL").use { c ->
+            while (c.moveToNext()) if (c.getInt(1) in keptAlbumIds) inKept.add(MusicFiles.key(c.getString(0)))
+        }
+        val keptRows = sql.query("SELECT path FROM sync_keep WHERE keep = 1").use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+        val hand = FileSync.keptLists(sql, HAND)
+        val via = FileSync.keptLists(sql, VIA_ALBUM)
+        for (p in inKept) if (p in keptRows && p !in hand && p !in via) FileSync.setKeepList(sql, VIA_ALBUM, p, true)
+        for (p in via - inKept) {
+            if (p in keptRows && p !in hand) { sql.execSQL("DELETE FROM sync_keep WHERE path = ?", arrayOf<Any?>(p)); changed = true }
+            FileSync.setKeepList(sql, VIA_ALBUM, p, false)
+        }
+        return changed
     }
 
     /** The photos stored here that are neither kept nor in a kept album, and that the hub already holds. */

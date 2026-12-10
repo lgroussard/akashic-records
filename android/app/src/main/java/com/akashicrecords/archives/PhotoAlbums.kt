@@ -283,7 +283,11 @@ internal fun RenameAlbumDialog(db: AkashicDatabase, album: PhotoAlbum, onDone: (
                     val problem = withContext(Dispatchers.IO) {
                         val all = db.photoAlbumDao().getAll()
                         albumRenameError(album, wanted, all)
-                            ?: null.also { db.photoAlbumDao().update((all.firstOrNull { it.Id == album.Id } ?: album).copy(Name = wanted)) }
+                            ?: null.also {
+                                db.photoAlbumDao().update((all.firstOrNull { it.Id == album.Id } ?: album).copy(Name = wanted))
+                                // Kept offline under its old name: kept under the new one (HubPhotos.followKeptAlbums).
+                                if (!com.akashicrecords.slot.ProfileSlot.active) runCatching { HubPhotos.followKeptAlbums(db.openHelper.writableDatabase) }
+                            }
                     }
                     if (problem != null) error = problem else onDone(true)
                 }
