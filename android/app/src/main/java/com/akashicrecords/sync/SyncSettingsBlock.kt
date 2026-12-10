@@ -384,6 +384,15 @@ fun SlotSyncBlock() {
         else -> "Synchro de ce profil arrêtée : ${s.error} $last"
     }
     Text(text, fontSize = 12.sp, color = if (s.error != null && !s.offline) SyncWarm else Palette.Text)
+    if (client != null && s.brakeDeletes > 0) {
+        // The delete brake, as in normal mode: the way out when they were deleted on purpose (« Espace » → Supprimer).
+        Text(
+            "${s.brakeDeletes} éléments de ce profil ont disparu d'un coup de ce téléphone : rien n'a été envoyé, au cas où ce serait une erreur. " +
+                "Si tu les as supprimés exprès, envoie ces suppressions.",
+            fontSize = 12.sp, color = SyncWarm,
+        )
+        TextButton(onClick = { com.akashicrecords.slot.SlotSync.sendDeletesAnyway(context) }) { Text("C'était voulu : envoyer ces suppressions") }
+    }
     val label = com.akashicrecords.slot.SlotSync.ownLabel()
     fun nameOf(d: String) = SyncNotices.deviceName(d, label, "ce téléphone", emptyMap())
     notices.take(20).forEach { n ->
