@@ -53,7 +53,7 @@ internal fun FullPlayerNew(db: AkashicDatabase, player: PlayerConnection, startO
     val saveUrl = ui.suggestionTitle?.let { Downloader.searchQuery(it, ui.suggestionArtist ?: "") }
     var saved by remember(saveUrl) { mutableStateOf(false) }
     LaunchedEffect(saveUrl) {
-        saved = saveUrl != null && withContext(Dispatchers.IO) { db.downloadItemDao().countByUrl(saveUrl) > 0 }
+        saved = saveUrl != null && withContext(Dispatchers.IO) { db.downloadItemDao().countQueuedByUrl(saveUrl) > 0 }
     }
 
     ProvideSectionStyle(MusicStyles) {
@@ -174,7 +174,7 @@ internal fun FullPlayerNew(db: AkashicDatabase, player: PlayerConnection, startO
                     ) {
                         if (section == "Queue") QueueListNew(player)
                         else Column(Modifier.fillMaxSize()) {
-                            SimilarPanel(db, player, playable) { t -> library.uriFor(t)?.let { player.playNext(t, it) } }
+                            SimilarPanel(db, player, playable) { t -> player.playNow(context, library, t) }
                         }
                     }
                 }

@@ -161,10 +161,11 @@ object Downloader {
 
     fun streamDir(context: Context) = File(context.cacheDir, "stream")
 
-    // Queues a link or search once (desktop QueueDownload dedups by Url). Returns false if already there.
+    // Queues a link or search once (desktop QueueDownload: dedup against requests still queued, so one that failed
+    // can be asked again). Returns false if already waiting.
     suspend fun enqueue(db: AkashicDatabase, url: String, title: String, album: String?): Boolean {
         val dao = db.downloadItemDao()
-        if (dao.countByUrl(url) > 0) return false
+        if (dao.countQueuedByUrl(url) > 0) return false
         dao.add(
             DownloadItem(
                 Url = url,

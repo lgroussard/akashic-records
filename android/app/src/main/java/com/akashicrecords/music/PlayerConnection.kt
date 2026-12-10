@@ -136,6 +136,12 @@ class PlayerConnection(context: Context) {
         c.play()
     }
 
+    /** A library hit touched in Rechercher / Similaires: plays it now, or says it cannot be reached (hub-only, offline). */
+    fun playNow(context: Context, library: MusicLibrary, track: MusicTrack) {
+        val uri = library.uriFor(track) ?: return notOnPhone(context)
+        playNow(track, uri)
+    }
+
     // Plays a suggestion right after the current track (desktop PlayNext on a remote entry):
     // [uri] is the full track fetched by yt-dlp ([full]) or the 30 s clip. [album] keeps the run's
     // album so a ⤓ from it files the download in the same zone.
@@ -202,6 +208,29 @@ const val NOT_ON_PHONE = "Morceau pas sur ce téléphone (hors ligne)"
 
 /** Said when the server was reached but does not hold the track's file. */
 const val NOT_ON_SERVER = "Morceau ni sur ce téléphone ni sur le serveur"
+
+/** Said when a track of the queue cannot be played (file removed, stream expired): the next one follows. */
+const val UNPLAYABLE = "Morceau illisible (fichier introuvable) : morceau suivant"
+
+/** Said when the queue comes back after a long pause and a song that was streamed can no longer be found. */
+const val STREAM_EXPIRED = "Un morceau écouté en ligne n'est plus disponible : retiré de la file"
+
+/**
+ * yt-dlp's stream addresses (Downloader.streamUrl, googlevideo) carry their end of validity, "expire=<unix seconds>",
+ * and stop answering a few hours after. iTunes clips have none: they do not expire.
+ */
+object StreamExpiry {
+    private val EXPIRE = Regex("[?&]expire=(\\d+)")
+
+    fun isStream(url: String) = (url.startsWith("http://") || url.startsWith("https://")) && EXPIRE.containsMatchIn(url)
+
+    /** True when [url] is such a stream and less than a minute of it is left. */
+    fun expired(url: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!isStream(url)) return false
+        val until = EXPIRE.find(url)?.groupValues?.get(1)?.toLongOrNull() ?: return false
+        return until * 1000 < nowMs + 60_000
+    }
+}
 
 @Volatile private var lastNotOnPhone = 0L
 

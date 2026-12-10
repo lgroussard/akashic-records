@@ -166,7 +166,7 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
         Column(Modifier.fillMaxSize()) {
         when (tabs[page].second) {
             "Search" -> {
-                SearchPanel(db, player, playable) { t -> library.uriFor(t)?.let { player.playNext(t, it) } }
+                SearchPanel(db, player, playable) { t -> player.playNow(context, library, t) }
                 return@Column
             }
             "Server" -> {
@@ -555,7 +555,7 @@ fun MiniPlayer(player: PlayerConnection, db: AkashicDatabase, onCollapse: () -> 
     val saveUrl = ui.suggestionTitle?.let { Downloader.searchQuery(it, ui.suggestionArtist ?: "") }
     var saved by remember(saveUrl) { mutableStateOf(false) }
     LaunchedEffect(saveUrl) {
-        saved = saveUrl != null && withContext(Dispatchers.IO) { db.downloadItemDao().countByUrl(saveUrl) > 0 }
+        saved = saveUrl != null && withContext(Dispatchers.IO) { db.downloadItemDao().countQueuedByUrl(saveUrl) > 0 }
     }
     var dragging by remember { mutableStateOf<Float?>(null) }
     fun save() {

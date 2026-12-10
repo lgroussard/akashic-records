@@ -8,7 +8,6 @@ import android.os.Bundle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
@@ -97,7 +96,7 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
 
     private var runKey: String? = null
     private var runAlbum = ""
-    private val played = ArrayList<String>()
+    private val played = ArrayList<Pair<String, String>>()
     private val pool = ArrayList<SimilarTrack>()
     private var job: Job? = null
     private var skipRequested = false
@@ -117,15 +116,7 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
             // Shuffle switched: what is left to play after the current track is no longer the same.
             if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) onQueueMoved()
         }
-
-        // Unplayable entry (expired stream, bad file): move on instead of stopping.
-        override fun onPlayerError(error: PlaybackException) {
-            if (player.hasNextMediaItem()) {
-                player.seekToNextMediaItem()
-                player.prepare()
-                player.play()
-            }
-        }
+        // Unplayable entries are skipped by PlaybackService's one error handler (two handlers skipped twice).
     }
 
     init {
@@ -160,7 +151,7 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
             job?.cancel()
             job = null
         }
-        player.currentMediaItem?.let { played += titleOf(it) }
+        player.currentMediaItem?.let { played += titleOf(it) to artistOf(it) }
         if (ahead() < AHEAD && job?.isActive != true && allowed()) {
             val key = runKey
             // Tops the queue up one track at a time until AHEAD tracks follow the current one.
@@ -180,9 +171,12 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
             ?: item.mediaMetadata.artist?.toString()?.removeSuffix(" · extrait") ?: ""
 
     // Heard already, or waiting in the queue (desktop Owned/PlayedAlready).
-    private fun heard(title: String) =
-        played.any { Recommendations.matches(it, title) } ||
-            (0 until player.mediaItemCount).any { Recommendations.matches(titleOf(player.getMediaItemAt(it)), title) }
+    private fun heard(s: SimilarTrack) =
+        played.any { Recommendations.matches(it.first, it.second, s.title, s.artist) } ||
+            (0 until player.mediaItemCount).any {
+                val item = player.getMediaItemAt(it)
+                Recommendations.matches(titleOf(item), artistOf(item), s.title, s.artist)
+            }
 
     // The « Enchaîner des suggestions » setting. Each suggestion is a whole track to download, so
     // "Wi-Fi seulement" means an unmetered network; no network at all counts as not allowed.
@@ -227,14 +221,14 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
         if (next == null) {
             val fresh = withContext(Dispatchers.IO) { Recommendations.similar(seedTitle, seedArtist) }
             for (s in fresh) {
-                if (Recommendations.matches(seedTitle, s.title)) continue
-                if (pool.none { Recommendations.matches(it.title, s.title) }) pool += s
+                if (Recommendations.matches(seedTitle, seedArtist, s.title, s.artist)) continue
+                if (pool.none { Recommendations.matches(it.title, it.artist, s.title, s.artist) }) pool += s
             }
             next = takeFromPool()
         }
         next ?: return false
 
-        val local = tracks.firstOrNull { Recommendations.matches(it.Title, next.title) }
+        val local = tracks.firstOrNull { Recommendations.matches(it.Title, it.Artist, next.title, next.artist) }
         val item = if (local != null) {
             PlayerItems.local(local, library.uriFor(local)!!)
         } else {
@@ -268,7 +262,7 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
     private fun takeFromPool(): SimilarTrack? {
         while (pool.isNotEmpty()) {
             val s = pool.removeAt(0)
-            if (!heard(s.title)) return s
+            if (!heard(s)) return s
         }
         return null
     }

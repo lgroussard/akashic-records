@@ -146,9 +146,19 @@ internal fun ServerCatalogPanel(db: AkashicDatabase, folder: String) {
     }
     LaunchedEffect(synced, library, sync.busy, folder) { reload() }
 
-    // Removing a file that the app did not create itself needs the system's own confirmation.
-    val confirmDelete = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        Downloader.notifyLibraryChanged()
+    // Removing a file that the app did not create itself needs the system's own confirmation. The tracks stop
+    // being kept only once it is given: refused, they stay on the phone and stay kept (sync would not fetch them
+    // back otherwise, and the list would say « Garder » for a file still there).
+    var pendingForget by remember { mutableStateOf<List<String>>(emptyList()) }
+    val confirmDelete = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val keys = pendingForget
+        pendingForget = emptyList()
+        scope.launch {
+            if (result.resultCode == android.app.Activity.RESULT_OK && keys.isNotEmpty())
+                withContext(Dispatchers.IO) { MusicCatalog.setKeep(db, keys, false) }
+            Downloader.notifyLibraryChanged()
+            reload()
+        }
     }
 
     fun keep(list: List<CatalogTrack>) = scope.launch {
@@ -162,15 +172,20 @@ internal fun ServerCatalogPanel(db: AkashicDatabase, folder: String) {
     }
 
     fun forget(list: List<CatalogTrack>) = scope.launch {
-        withContext(Dispatchers.IO) { MusicCatalog.setKeep(db, list.map { it.key }, false) }
         val uris = list.mapNotNull { it.uri }
+        if (uris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Not on the phone (only wanted): no file to confirm, no longer kept at once.
+            val notHere = list.filter { it.uri == null }.map { it.key }
+            if (notHere.isNotEmpty()) withContext(Dispatchers.IO) { MusicCatalog.setKeep(db, notHere, false) }
+            pendingForget = list.filter { it.uri != null }.map { it.key }
+            confirmDelete.launch(IntentSenderRequest.Builder(MediaStore.createDeleteRequest(context.contentResolver, uris).intentSender).build())
+            reload()
+            return@launch
+        }
+        withContext(Dispatchers.IO) { MusicCatalog.setKeep(db, list.map { it.key }, false) }
         if (uris.isNotEmpty()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                confirmDelete.launch(IntentSenderRequest.Builder(MediaStore.createDeleteRequest(context.contentResolver, uris).intentSender).build())
-            } else {
-                withContext(Dispatchers.IO) { uris.forEach { runCatching { context.contentResolver.delete(it, null, null) } } }
-                Downloader.notifyLibraryChanged()
-            }
+            withContext(Dispatchers.IO) { uris.forEach { runCatching { context.contentResolver.delete(it, null, null) } } }
+            Downloader.notifyLibraryChanged()
         }
         reload()
     }

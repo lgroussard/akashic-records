@@ -43,7 +43,7 @@ private fun FullPlayerClassic(db: AkashicDatabase, player: PlayerConnection, sta
     val saveUrl = ui.suggestionTitle?.let { Downloader.searchQuery(it, ui.suggestionArtist ?: "") }
     var saved by remember(saveUrl) { mutableStateOf(false) }
     LaunchedEffect(saveUrl) {
-        saved = saveUrl != null && withContext(Dispatchers.IO) { db.downloadItemDao().countByUrl(saveUrl) > 0 }
+        saved = saveUrl != null && withContext(Dispatchers.IO) { db.downloadItemDao().countQueuedByUrl(saveUrl) > 0 }
     }
 
     ModalBottomSheet(
@@ -100,7 +100,7 @@ private fun FullPlayerClassic(db: AkashicDatabase, player: PlayerConnection, sta
             Box(Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp)) {
                 if (section == "Queue") QueueList(player)
                 else Column(Modifier.fillMaxSize()) {
-                    SimilarPanel(db, player, playable) { t -> library.uriFor(t)?.let { player.playNext(t, it) } }
+                    SimilarPanel(db, player, playable) { t -> player.playNow(context, library, t) }
                 }
             }
         }

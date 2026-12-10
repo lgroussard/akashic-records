@@ -12,6 +12,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -110,7 +112,13 @@ object HubDownloads {
      * each in the zone of its album. Sent ones are marked done here: the ✓ of the ⤓ buttons keeps working.
      * Throws when the hub does not answer: they stay queued and go at the next sync.
      */
-    suspend fun send(context: Context, db: AkashicDatabase): Int = withContext(Dispatchers.IO) {
+    suspend fun send(context: Context, db: AkashicDatabase): Int = sending.withLock { sendNow(context, db) }
+
+    // One send at a time: the sync (SyncService) and the download queue (Downloader.runQueue) both send, and two at
+    // once read the same queued rows and put each song on the board twice.
+    private val sending = Mutex()
+
+    private suspend fun sendNow(context: Context, db: AkashicDatabase): Int = withContext(Dispatchers.IO) {
         val hub = hub(context) ?: return@withContext 0
         val queued = db.downloadItemDao().getAll().filter { it.Status == Downloader.QUEUED }
         if (queued.isEmpty()) return@withContext 0

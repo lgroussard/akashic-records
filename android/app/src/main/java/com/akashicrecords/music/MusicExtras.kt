@@ -360,41 +360,49 @@ internal class RemoteActions(
     private val db: AkashicDatabase,
     private val player: PlayerConnection,
     private val context: android.content.Context,
-    private val scope: kotlinx.coroutines.CoroutineScope,
 ) {
     var queued by mutableStateOf<Set<String>>(emptySet())
-    var fetching by mutableStateOf<String?>(null)
 
-    suspend fun refreshQueued() {
-        queued = withContext(Dispatchers.IO) { db.downloadItemDao().getAll().map { it.Url }.toSet() }
+    // The song being looked up, shared by every list (Rechercher, Similaires) and kept when the music section closes:
+    // the lookup runs on the app's scope, so the song still plays if the user leaves before the sound starts.
+    fun isFetching(t: SimilarTrack) = Fetch.track?.let { it.title == t.title && it.artist == t.artist } == true
+
+    private object Fetch {
+        var track by mutableStateOf<SimilarTrack?>(null)
+        var job: kotlinx.coroutines.Job? = null
     }
 
-    private var fetchJob: kotlinx.coroutines.Job? = null
+    suspend fun refreshQueued() {
+        queued = withContext(Dispatchers.IO) { db.downloadItemDao().getAll().filter { it.Status == Downloader.QUEUED }.map { it.Url }.toSet() }
+    }
 
     // The full track from its beginning, as soon as possible: played while it streams (only yt-dlp's YouTube search
     // stands before the sound), else downloaded first, else — nothing found — the 30 s iTunes clip alone. (The clip is
     // not played meanwhile: it comes from the middle of the song, so the full track could not take over from it.)
-    // A new tap drops the lookup still running for the previous song. [onStarted] runs once something plays.
+    // A new tap drops the lookup still running for the previous song (a second tap on the same song, title and
+    // artist, is ignored). [onStarted] runs once something plays.
     fun listen(t: SimilarTrack, album: String, onStarted: () -> Unit = {}) {
-        fetching?.let { previous -> if (previous == t.title) return; Downloader.cancelStream(previous) }
-        fetchJob?.cancel()
-        fetching = t.title
-        fetchJob = scope.launch {
-            val uri = Downloader.streamUrl(context, t.title, t.artist)?.let { android.net.Uri.parse(it) }
-                ?: if (isActive) Downloader.fetchStream(context, t.title, t.artist)?.let { android.net.Uri.fromFile(it) } else null
+        if (isFetching(t)) return
+        Fetch.track?.let { previous -> Downloader.cancelStream(previous.title) }
+        Fetch.job?.cancel()
+        Fetch.track = t
+        val app = context.applicationContext
+        Fetch.job = com.akashicrecords.journaux.AppScope.launch(Dispatchers.Main) {
+            val uri = Downloader.streamUrl(app, t.title, t.artist)?.let { android.net.Uri.parse(it) }
+                ?: if (isActive) Downloader.fetchStream(app, t.title, t.artist)?.let { android.net.Uri.fromFile(it) } else null
             if (isActive) {
                 when {
                     uri != null -> { player.playSuggestion(t, uri, album, full = true); onStarted() }
                     t.preview != null -> { player.playSuggestion(t, android.net.Uri.parse(t.preview), album, full = false); onStarted() }
                 }
             }
-            if (fetching == t.title) fetching = null
+            if (Fetch.track === t) Fetch.track = null
         }
     }
 
     fun download(t: SimilarTrack, album: String) {
         val url = Downloader.searchQuery(t.title, t.artist)
-        scope.launch {
+        com.akashicrecords.journaux.AppScope.launch(Dispatchers.Main) {
             withContext(Dispatchers.IO) { Downloader.enqueue(db, url, "${t.title} — ${t.artist}", album) }
             queued = queued + url
         }
@@ -404,8 +412,7 @@ internal class RemoteActions(
 @Composable
 internal fun rememberRemoteActions(db: AkashicDatabase, player: PlayerConnection): RemoteActions {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val actions = remember { RemoteActions(db, player, context, scope) }
+    val actions = remember { RemoteActions(db, player, context) }
     LaunchedEffect(Unit) { actions.refreshQueued() }
     return actions
 }
@@ -424,10 +431,10 @@ internal fun RemoteTrackRow(
     // Called once the chosen song plays (the search uses it to reset itself). ⤓ never calls it.
     onPicked: () -> Unit = {},
 ) {
-    val local = remember(t, library) { library.firstOrNull { Recommendations.matches(it.Title, t.title) } }
+    val local = remember(t, library) { library.firstOrNull { Recommendations.matches(it.Title, it.Artist, t.title, t.artist) } }
     val url = Downloader.searchQuery(t.title, t.artist)
     // The song tapped is being looked up (yt-dlp, several seconds): the row says so plainly until the sound starts.
-    val loading = actions.fetching == t.title
+    val loading = actions.isFetching(t)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).clip(RoundedCornerShape(8.dp))
             .background(if (loading) MusicInk.accent.copy(alpha = 0.12f) else Color.Transparent)

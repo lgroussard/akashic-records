@@ -45,12 +45,15 @@ public sealed class DownloadItemRepository
         return results;
     }
 
-    public bool ExistsByUrl(string url)
+    // Still waiting in the queue. A done or failed row does not count: a song whose download failed (here or, paired,
+    // on the hub) can be asked again.
+    public bool IsQueued(string url)
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT 1 FROM DownloadItem WHERE Url = $url LIMIT 1;";
+        command.CommandText = "SELECT 1 FROM DownloadItem WHERE Url = $url AND Status = $queued LIMIT 1;";
         command.Parameters.AddWithValue("$url", url);
+        command.Parameters.AddWithValue("$queued", (int)DownloadStatus.Queued);
         return command.ExecuteScalar() is not null;
     }
 
