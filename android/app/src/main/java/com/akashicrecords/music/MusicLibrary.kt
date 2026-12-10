@@ -28,7 +28,7 @@ import java.time.format.DateTimeFormatter
 // from the hub (HubStream) when it holds them.
 class MusicLibrary(private val context: Context, private val db: AkashicDatabase) {
 
-    data class LocalFile(val uri: Uri, val relativePath: String, val album: String, val title: String, val artist: String, val durationMs: Long)
+    data class LocalFile(val uri: Uri, val relativePath: String, val album: String, val title: String, val artist: String, val durationMs: Long, val size: Long = 0)
 
     // Normalized FilePath -> playable content Uri, rebuilt on each scan.
     @Volatile
@@ -51,10 +51,12 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
         val now = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         // A new file's name (the YouTube video's) is tidied into a title and an artist, as on the PC (MusicTitles).
         val knownArtists = existing.values.map { it.Artist }.filter { it.isNotEmpty() }.distinct()
+        val relinked = relinkMovedFiles(files, existing)
 
         for (f in files) {
             val key = normalize(f.relativePath)
             val row = existing[key]
+            if (key in relinked) continue
             if (row == null) {
                 val (title, artist) = MusicTitles.tidy(f.title, f.artist, f.album, knownArtists)
                 dao.add(
@@ -76,6 +78,44 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
         available = files.associate { normalize(it.relativePath) to it.uri }
         remote = loadRemote()
         return dao.getAll().also { lastTracks = it }
+    }
+
+    // Desktop RelinkMovedFiles: a file moved to another folder of the phone shows up as a new file while its row points
+    // at a path that is gone. Instead of a second row (the first one keeping the moods, the typed title/artist), the
+    // row is moved onto the new file when the match is unambiguous (see MusicRelink). Only rows whose file was on
+    // this phone are taken: on a paired phone the other rows are the catalogue's tracks kept elsewhere. Returns the
+    // keys of the new files now carried by an existing row.
+    private suspend fun relinkMovedFiles(files: List<LocalFile>, existing: Map<String, MusicTrack>): Set<String> {
+        val newFiles = files.filter { normalize(it.relativePath) !in existing }
+        if (newFiles.isEmpty()) return emptySet()
+        val present = files.mapTo(HashSet()) { normalize(it.relativePath) }
+        val paired = SyncService.credentials(context) != null
+        // Sizes of the files the sync saw on this phone (catalogue key -> bytes).
+        val localSizes: Map<String, Long> = if (!paired) emptyMap() else runCatching {
+            val sql = db.openHelper.writableDatabase
+            FileSync.ensureSchema(sql)
+            sql.query("SELECT path, size FROM sync_file_local").use { c ->
+                buildMap { while (c.moveToNext()) put(normalize(c.getString(0)), c.getLong(1)) }
+            }
+        }.getOrDefault(emptyMap())
+        val wasHere = available.keys
+        val vanished = existing.filter { (key, _) -> key !in present && (!paired || key in localSizes || key in wasHere) }
+        if (vanished.isEmpty()) return emptySet()
+
+        val pairs = MusicRelink.pairs(
+            newFiles.map { MusicRelink.Candidate(it.relativePath, it.size, if (it.durationMs > 0) it.durationMs / 1000.0 else null) },
+            vanished.map { (key, row) -> MusicRelink.Candidate(row.FilePath, localSizes[key] ?: 0, row.DurationSeconds, row.Id) },
+        )
+        val byPath = newFiles.associateBy { it.relativePath }
+        val rows = vanished.values.associateBy { it.Id }
+        val done = HashSet<String>()
+        for ((rowId, path) in pairs) {
+            val f = byPath[path] ?: continue
+            val row = rows[rowId] ?: continue
+            runCatching { db.musicTrackDao().update(row.copy(FilePath = f.relativePath, Album = f.album)) }
+                .onSuccess { done += normalize(f.relativePath) }
+        }
+        return done
     }
 
     // Catalogue key -> hash of the file on the hub, for the tracks the hub holds (empty when not paired).
@@ -121,6 +161,7 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.SIZE,
             pathColumn,
         )
         val selection = "$pathColumn LIKE ?"
@@ -133,6 +174,7 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
                 val nameCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
                 val artistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                 val durCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val sizeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
                 val pathCol = c.getColumnIndexOrThrow(pathColumn)
                 while (c.moveToNext()) {
                     val name = c.getString(nameCol) ?: continue
@@ -156,6 +198,7 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
                         title = name.substringBeforeLast('.'),
                         artist = artist,
                         durationMs = c.getLong(durCol),
+                        size = c.getLong(sizeCol),
                     )
                 }
             }
