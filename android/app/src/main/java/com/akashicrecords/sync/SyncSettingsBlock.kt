@@ -158,7 +158,7 @@ fun SyncSettingsBlock() {
         ) { Text(if (addressChange) "Changer d'adresse" else if (state.paired) "Relier à nouveau" else "Relier") }
         if (state.paired) {
             Row {
-                TextButton(enabled = !state.busy, onClick = { message = null; scope.launch { SyncService.run(context) } }) { Text("Synchroniser maintenant") }
+                TextButton(enabled = !state.busy, onClick = { message = null; SyncService.runNow(context) }) { Text("Synchroniser maintenant") } // in the service's scope: leaving the screen does not cancel it
                 Spacer(Modifier.width(8.dp))
                 TextButton(enabled = !state.busy, onClick = { message = null; SyncService.unpair(context) }) { Text("Dissocier") }
             }
