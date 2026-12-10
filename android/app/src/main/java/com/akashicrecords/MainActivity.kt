@@ -253,6 +253,11 @@ class MainActivity : ComponentActivity() {
     // shows its preview before anything is saved.
     private fun wordsShare(intent: Intent?): Launch? {
         if (intent == null || !isWordsShare(intent) || intent.action != Intent.ACTION_SEND) return null
+        // Jeux → Mots switched off on this phone (or a profile slot): says so instead of opening a game that is off.
+        if (com.akashicrecords.games.learn.LearnData.enabledGames(applicationContext).none { it == com.akashicrecords.games.learn.LearnGameInfo.MOTS }) {
+            android.widget.Toast.makeText(this, "Le jeu Mots est désactivé dans les réglages.", android.widget.Toast.LENGTH_LONG).show()
+            return null
+        }
         @Suppress("DEPRECATION")
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
             ?: intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { uri ->
