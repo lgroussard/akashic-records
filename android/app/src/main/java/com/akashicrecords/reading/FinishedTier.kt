@@ -18,7 +18,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +32,7 @@ import com.akashicrecords.data.Book
 import com.akashicrecords.data.ConfigStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import com.akashicrecords.journaux.AppScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -46,7 +46,6 @@ private val TIER_NAMES = listOf("S", "A", "B", "C", "D")
 @Composable
 internal fun FinishedTierStrip(db: AkashicDatabase, config: ConfigStore, book: Book, atEnd: Boolean) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var asked by remember(book.Id) { mutableStateOf(book.Id.toString() in config.tierAskedBooks()) }
     var current by remember(book.Id) { mutableStateOf<Int?>(null) }
     var filed by remember(book.Id) { mutableStateOf<String?>(null) }
@@ -77,13 +76,14 @@ internal fun FinishedTierStrip(db: AkashicDatabase, config: ConfigStore, book: B
                 Box(
                     Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).clickable {
                         asked = true
-                        config.markTierAsked(book.Id)
-                        scope.launch {
-                            withContext(Dispatchers.IO) {
-                                val fiche = ReadingLinks.ensureArtwork(context, db, book)
-                                if (fiche.Tier != i) db.artworkDao().update(fiche.copy(Tier = i))
-                            }
-                            filed = "Rangé en $name dans Collections → Livres."
+                        // On the app's scope, so closing the book right away doesn't cancel it; marked asked only once
+                        // the tier is written (a failed write asks again next time).
+                        val appContext = context.applicationContext
+                        AppScope.launch {
+                            val fiche = ReadingLinks.ensureArtwork(appContext, db, book)
+                            if (fiche.Tier != i) db.artworkDao().update(fiche.copy(Tier = i))
+                            config.markTierAsked(book.Id)
+                            withContext(Dispatchers.Main) { filed = "Rangé en $name dans Collections → Livres." }
                         }
                     },
                     contentAlignment = Alignment.Center,
