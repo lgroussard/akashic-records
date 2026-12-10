@@ -9,6 +9,7 @@ namespace AkashicRecords.Infrastructure.WindowsIntegration;
 public sealed class TrayIcon : IDisposable
 {
     private readonly NotifyIcon _notifyIcon;
+    private readonly System.Drawing.Icon _appIcon;
     private readonly ToolStripMenuItem _startWithWindowsItem;
     private readonly ToolStripMenuItem _filmWidgetItem;
     private readonly ToolStripMenuItem _remindersItem;
@@ -23,6 +24,11 @@ public sealed class TrayIcon : IDisposable
 
     public TrayIcon(string tooltip, bool startWithWindowsInitiallyChecked)
     {
+        var processPath = Environment.ProcessPath
+            ?? throw new InvalidOperationException("The application executable path is unavailable.");
+        _appIcon = System.Drawing.Icon.ExtractAssociatedIcon(processPath)
+            ?? throw new InvalidOperationException($"Could not load the application icon from '{processPath}'.");
+
         var menu = new ContextMenuStrip();
         menu.Items.Add("Show / Hide", null, (_, _) => ToggleRequested?.Invoke());
 
@@ -53,7 +59,7 @@ public sealed class TrayIcon : IDisposable
 
         _notifyIcon = new NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application,
+            Icon = _appIcon,
             Visible = true,
             Text = tooltip,
             ContextMenuStrip = menu
@@ -95,5 +101,9 @@ public sealed class TrayIcon : IDisposable
     private void RemindersItem_OnCheckedChanged(object? sender, EventArgs e) =>
         RemindersToggled?.Invoke(_remindersItem.Checked);
 
-    public void Dispose() => _notifyIcon.Dispose();
+    public void Dispose()
+    {
+        _notifyIcon.Dispose();
+        _appIcon.Dispose();
+    }
 }

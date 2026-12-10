@@ -122,7 +122,7 @@
                         </Grid>
                     </Border>
 
-                    <Button x:Name="MusicButton" Content="♪ Musique"
+                    <Button x:Name="MusicButton" Content="♪ Musique" Margin="0,0,6,0"
                             VerticalAlignment="Center"
                             Style="{StaticResource ChipButtonStyle}"
                             Click="MusicButton_OnClick"/>
@@ -171,7 +171,7 @@
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
-                    <Button x:Name="SettingsButton" Content="⚙" Width="36" Height="30"
+                    <Button x:Name="SettingsButton" Content="⚙" Width="36" Height="30" Margin="6,0,0,0"
                             VerticalAlignment="Center"
                             Style="{StaticResource ChipButtonStyle}"
                             Click="SettingsButton_OnClick"/>
