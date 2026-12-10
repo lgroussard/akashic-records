@@ -123,6 +123,14 @@ object BinUndo {
         pending = Pending(table, id, ++serial)
     }
 
+    // Outlives the screen: a viewer that closes on its last item would cancel its own scope before the write started.
+    private val lasting = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+
+    /** [put] that finishes even when the calling screen closes right away (the last photo of a viewer); [then] after. */
+    fun putSoon(db: AkashicDatabase, table: String, id: Int, then: () -> Unit = {}) {
+        lasting.launch { runCatching { put(db, table, id) }; then() }
+    }
+
     /**
      * For what has no bin (lines of the shopping list): already removed by the caller, offered back the same way for a
      * few seconds; « Annuler » runs [undo], which writes the rows again and refreshes its own screen.
