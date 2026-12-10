@@ -23,13 +23,8 @@ public static class UnusedMediaFiles
     public static readonly TimeSpan MinAge = TimeSpan.FromHours(1);
 
     /// <summary>The columns that may name a file (the sync's file columns).</summary>
-    public static readonly (string Table, string Column)[] FileColumns =
-    [
-        ("Photo", "ImagePath"), ("JournalPhoto", "ImagePath"), ("RefImage", "ImagePath"), ("CanvasElement", "ImagePath"),
-        ("Recipe", "CoverImagePath"), ("Artwork", "CoverImagePath"), ("Poem", "ImagePath"), ("WatchlistItem", "CoverImagePath"),
-        ("Book", "FilePath"), ("Book", "CoverPath"), ("Ticket", "FilePath"), ("WishItem", "CoverImagePath"),
-        ("MusicTrack", "FilePath"), ("MusicTrack", "CoverImagePath"), ("LadderTool", "IconPath"), ("LadderShot", "ImagePath"),
-    ];
+    // The sync's own list, never a copy: a column added there is protected here at once.
+    public static IReadOnlyList<(string Table, string Column)> FileColumns => AkashicRecords.Sync.AkashicCatalog.FileColumns;
 
     public static string Key(string path) => path.Replace('\\', '/').TrimStart('/').ToLowerInvariant();
 
