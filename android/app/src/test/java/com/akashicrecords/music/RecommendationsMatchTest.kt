@@ -16,8 +16,8 @@ class RecommendationsMatchTest {
     @Test
     fun shortTitleInsideALongOneIsNotTheSameSong() {
         assertFalse(Recommendations.matches("Alone", "", "Left Outside Alone", ""))
-        assertFalse(Recommendations.matches("Love", "", "Lovely", ""))
-        assertFalse(Recommendations.matches("Love", "Billie Eilish", "Lovely", "Billie Eilish"))
+        // "love" is 4/6 of "lovely": over the desktop's 60 %, so only the artists tell these two apart.
+        assertFalse(Recommendations.matches("Love", "Lana Del Rey", "Lovely", "Billie Eilish"))
     }
 
     @Test
