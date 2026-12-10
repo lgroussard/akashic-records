@@ -2015,6 +2015,29 @@ await Scenario("27. Reservations par mail : rappel, nouvel horaire, annulation, 
     var alone = Live("Ticket").Where(t => Field("Ticket", t, "EventTitle") == "Vos billets").ToList();
     Check(only.SequenceEqual([MailWorker.TicketsOnly]) && alone.Count == 1 && Field("Ticket", alone[0], "Date") == "2026-12-01" && Field("Ticket", alone[0], "EventId") == "null",
         "un mail avec seulement des PDF : les billets gardes, au jour du mail");
+
+    // A pass cut short (connection dropped on the second mail): the first mail's booking, with no number to be found
+    // by, is remembered on disk all the same, and the next pass does not add it (or its ticket) again.
+    var saved = "";
+    var cut = new MailWorker.State();
+    var noNumber = Train("2026-12-28T11:00:00+01:00", "2026-12-28T12:00:00+01:00", number: "");
+    var noNumberPdf = ("billet-sans-numero", Encoding.UTF8.GetBytes("%PDF-1.4 billet sans numero"));
+    Task<int> Mail(MailWorker.State s, uint uid) => uid == 1
+        ? MailWorker.ApplyAsync(store, blobs, s, Bookings.Read(noNumber, [], "Votre train", received), [noNumberPdf], "Votre train", received, CancellationToken.None)
+            .ContinueWith(t => t.Result.Count(o => o != MailWorker.Seen))
+        : throw new IOException("connexion perdue");
+    var eventsBefore = Live("CalendarEvent").Count;
+    var ticketsBefore = Live("Ticket").Count;
+    try { await MailWorker.ReadMailsAsync(cut, [1, 2], uid => Mail(cut, uid), s => saved = JsonSerializer.Serialize(s)); }
+    catch (IOException) { }
+    var reread = JsonSerializer.Deserialize<MailWorker.State>(saved)!;
+    Check(reread.LastUid == 1 && Live("CalendarEvent").Count == eventsBefore + 1, "passe interrompue : l'etat du premier mail est ecrit");
+    await MailWorker.ReadMailsAsync(reread, [1, 2], uid => uid == 1 ? Mail(reread, 1) : Task.FromResult(0), _ => { });
+    var again = JsonSerializer.Deserialize<MailWorker.State>(saved)!;
+    again.LastUid = 0; // even read once more from the start (a first look), the booking is known
+    await MailWorker.ReadMailsAsync(again, [1], uid => Mail(again, uid), _ => { });
+    Check(Live("CalendarEvent").Count == eventsBefore + 1 && Live("Ticket").Count == ticketsBefore + 1,
+        "la passe suivante n'ajoute ni la reservation sans numero ni son billet une deuxieme fois");
 });
 
 // Bookings added by the hub before 9 December 2026: mail-state.json lists them under their old key (it held the time),

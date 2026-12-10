@@ -146,11 +146,19 @@ object Reminders {
         prefs.edit().putStringSet(KEY_NOTIFIED, notified).apply()
 
         // « Plus tard (1 h) »: the snoozed ones whose hour has come are shown again, as they were.
+        // One whose item was deleted or moved to another day meanwhile is dropped.
         val (due, waiting) = ReminderPing.splitDue(prefs.getStringSet(KEY_SNOOZED, emptySet())!!, now)
-        for (ping in due) post(context, ping.copy(dueAt = null))
+        for (ping in stillThere(due) { day -> Agenda.range(db, day, day).map { it.notificationKey.hashCode() }.toSet() }) post(context, ping.copy(dueAt = null))
         prefs.edit().putStringSet(KEY_SNOOZED, waiting.map { it.encode() }.toSet()).apply()
 
         armAlarm(context, ReminderPing.nextWake(nextReminderAt(items, now, leads), waiting))
+    }
+
+    /** The snoozed pings whose item is still in the agenda on their day ([keysOn]: the ids of a day's items, as
+     * [notifyItem] gives them); one deleted (in the bin) or moved to another day since is left out. */
+    internal suspend fun stillThere(due: List<ReminderPing>, keysOn: suspend (LocalDate) -> Set<Int>): List<ReminderPing> {
+        val byDay = mutableMapOf<LocalDate, Set<Int>>()
+        return due.filter { p -> p.id in byDay.getOrPut(p.date) { keysOn(p.date) } }
     }
 
     /** « Plus tard (1 h) » on a notification: it goes away and comes back in an hour. */

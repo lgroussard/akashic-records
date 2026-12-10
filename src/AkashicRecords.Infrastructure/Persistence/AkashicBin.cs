@@ -121,6 +121,10 @@ public sealed class AkashicBin
         if (table == "BookHighlight")
             Exec(c, tx, "UPDATE Observation SET DeletedAt = $at WHERE DeletedAt IS NULL AND Id = (SELECT ObservationId FROM BookHighlight WHERE Id = $id AND DeletedAt IS NULL)",
                 ("$at", at), ("$id", id));
+        // An event takes its tickets along (its departure reminder stops with it), as the hub does for a cancelled booking.
+        if (table == "CalendarEvent")
+            Exec(c, tx, "UPDATE Ticket SET DeletedAt = $at WHERE EventId = $id AND DeletedAt IS NULL AND EXISTS (SELECT 1 FROM CalendarEvent WHERE Id = $id AND DeletedAt IS NULL)",
+                ("$at", at), ("$id", id));
         Exec(c, tx, $"UPDATE \"{table}\" SET DeletedAt = $at WHERE Id = $id AND DeletedAt IS NULL", ("$at", at), ("$id", id));
         tx.Commit();
     }
@@ -141,6 +145,24 @@ public sealed class AkashicBin
                 entry = Scalar(p, null, "SELECT e.Id FROM JournalPhoto p, JournalEntry e WHERE p.Id = $id AND e.Id = p.EntryId AND e.DeletedAt IS NOT NULL", ("$id", id));
             if (entry is long entryId && Restore("JournalEntry", (int)entryId) is { } why) return why;
         }
+        // An observation comes back with its owner (a journal entry, a recipe, a photo...) when that is in the bin too
+        // (or it would stay out of sight, then go for good with it).
+        if (table == "Observation")
+        {
+            string? ownerKind = null;
+            long ownerId = 0;
+            using (var p = _factory.CreateOpenConnection())
+            using (var cmd = Command(p, null, "SELECT OwnerKind, OwnerId FROM Observation WHERE Id = $id", ("$id", id)))
+            using (var r = cmd.ExecuteReader())
+                if (r.Read() && !r.IsDBNull(0) && !r.IsDBNull(1)) (ownerKind, ownerId) = (r.GetString(0), r.GetInt64(1));
+            if (ownerKind is not null && Kinds.Any(k => k.Table == ownerKind))
+            {
+                bool binned;
+                using (var p = _factory.CreateOpenConnection())
+                    binned = Scalar(p, null, $"SELECT 1 FROM \"{ownerKind}\" WHERE Id = $o AND DeletedAt IS NOT NULL", ("$o", ownerId)) is not null;
+                if (binned && Restore(ownerKind, (int)ownerId) is { } why) return why;
+            }
+        }
         using var c = _factory.CreateOpenConnection();
         using var tx = c.BeginTransaction();
         if (table == "JournalEntry"
@@ -153,6 +175,9 @@ public sealed class AkashicBin
         // the bin (or the photo would stay out of sight).
         if (table == "PhotoAlbum")
             Exec(c, tx, "UPDATE Photo SET DeletedAt = NULL WHERE AlbumId = $id AND DeletedAt = (SELECT DeletedAt FROM PhotoAlbum WHERE Id = $id)", ("$id", id));
+        // An event: the tickets that went with it (same stamp) come back too.
+        if (table == "CalendarEvent")
+            Exec(c, tx, "UPDATE Ticket SET DeletedAt = NULL WHERE EventId = $id AND DeletedAt = (SELECT DeletedAt FROM CalendarEvent WHERE Id = $id)", ("$id", id));
         if (table == "Photo")
             Exec(c, tx, "UPDATE PhotoAlbum SET DeletedAt = NULL WHERE Id = (SELECT AlbumId FROM Photo WHERE Id = $id) AND DeletedAt IS NOT NULL", ("$id", id));
         // A book: the highlights that went with it come back. A highlight: its observation (same stamp), and its book

@@ -148,6 +148,12 @@ object AkashicBin {
                     "UPDATE Observation SET DeletedAt = ? WHERE DeletedAt IS NULL AND Id = (SELECT ObservationId FROM BookHighlight WHERE Id = ? AND DeletedAt IS NULL)",
                     arrayOf<Any?>(at, id),
                 )
+            // An event takes its tickets along (its departure reminder stops with it), as the hub does for a cancelled booking.
+            if (table == "CalendarEvent")
+                s.execSQL(
+                    "UPDATE Ticket SET DeletedAt = ? WHERE EventId = ? AND DeletedAt IS NULL AND EXISTS (SELECT 1 FROM CalendarEvent WHERE Id = ? AND DeletedAt IS NULL)",
+                    arrayOf<Any?>(at, id, id),
+                )
             s.execSQL("UPDATE `$table` SET DeletedAt = ? WHERE Id = ? AND DeletedAt IS NULL", arrayOf<Any?>(at, id))
             s.setTransactionSuccessful()
         } finally {
@@ -177,12 +183,25 @@ object AkashicBin {
                 .use { c -> if (c.moveToFirst()) c.getInt(0) else null }
             if (entry != null) restore(s, "JournalEntry", entry)?.let { return it }
         }
+        // An observation comes back with its owner (a journal entry, a recipe, a photo...) when that is in the bin too
+        // (or it would stay out of sight, then go for good with it).
+        if (table == "Observation") {
+            val owner = s.query("SELECT OwnerKind, OwnerId FROM Observation WHERE Id = ?", arrayOf<Any?>(id))
+                .use { c -> if (c.moveToFirst() && !c.isNull(0) && !c.isNull(1)) c.getString(0) to c.getInt(1) else null }
+            if (owner != null && owner.first in TABLES) {
+                val binned = s.query("SELECT 1 FROM `${owner.first}` WHERE Id = ? AND DeletedAt IS NOT NULL", arrayOf<Any?>(owner.second)).use { it.moveToFirst() }
+                if (binned) restore(s, owner.first, owner.second)?.let { return it }
+            }
+        }
         s.beginTransaction()
         try {
             // An album: the photos that went with it (same stamp) come back too. A photo: its album too when that is in
             // the bin (or the photo would stay out of sight).
             if (table == "PhotoAlbum")
                 s.execSQL("UPDATE Photo SET DeletedAt = NULL WHERE AlbumId = ? AND DeletedAt = (SELECT DeletedAt FROM PhotoAlbum WHERE Id = ?)", arrayOf<Any?>(id, id))
+            // An event: the tickets that went with it (same stamp) come back too.
+            if (table == "CalendarEvent")
+                s.execSQL("UPDATE Ticket SET DeletedAt = NULL WHERE EventId = ? AND DeletedAt = (SELECT DeletedAt FROM CalendarEvent WHERE Id = ?)", arrayOf<Any?>(id, id))
             if (table == "Photo")
                 s.execSQL("UPDATE PhotoAlbum SET DeletedAt = NULL WHERE Id = (SELECT AlbumId FROM Photo WHERE Id = ?) AND DeletedAt IS NOT NULL", arrayOf<Any?>(id))
             // A book: the highlights that went with it come back. A highlight: its observation (same stamp), and its book

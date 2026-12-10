@@ -131,8 +131,9 @@ object TicketStore {
             }
         }.sortedBy { it.second }
 
-    // An event's days: its first and its last (the same for a one-day event).
-    data class Span(val start: LocalDate, val last: LocalDate) {
+    // An event's days: its first and its last (the same for a one-day event), and the time it started at when known
+    // (kept with the days seen last time, so a ticket at the old departure time takes the new one).
+    data class Span(val start: LocalDate, val last: LocalDate, val hour: Int? = null, val minute: Int? = null) {
         operator fun contains(day: LocalDate) = day >= start && day <= last
         companion object {
             fun of(start: LocalDate, end: LocalDate?) = Span(start, end?.takeIf { it > start } ?: start)
@@ -143,7 +144,8 @@ object TicketStore {
     // the same number of days and stays inside the new ones (the trip shortened: its first day). One dated outside
     // them (the train the day before a festival) keeps its distance when the move was made here ([edited]); after a
     // move that came from elsewhere it is left alone, and so is a ticket already inside the new days (the server
-    // moves the tickets of a booking moved by mail itself). No known old days: nothing moves.
+    // moves the tickets of a booking moved by mail itself). No known old days: nothing moves (followEvents then
+    // takes the ticket's own day for them).
     fun followedDate(ticket: LocalDate, start: LocalDate, end: LocalDate?, old: Span?, edited: Boolean = false): LocalDate {
         if (old == null) return ticket
         val now = Span.of(start, end)
@@ -156,8 +158,17 @@ object TicketStore {
         }
     }
 
-    // Tickets follow their (one-off) event: its days and its name. [edited] = the old days of events just edited
-    // here; for the others (a move that came from the PC), the days the event had the last time this ran.
+    // A ticket's time once its event's start time changed from [old]'s to [hour]:[minute]: a ticket at the old time (the
+    // departure) takes the new one; any other keeps its own. Old time unknown: nothing changes. As the hub and the PC do.
+    fun followedTime(ticketHour: Int?, ticketMinute: Int?, old: Span?, hour: Int?, minute: Int?): Pair<Int?, Int?> {
+        val oldHour = old?.hour ?: return ticketHour to ticketMinute
+        val changed = oldHour != hour || (old.minute ?: 0) != (minute ?: 0)
+        return if (changed && ticketHour == oldHour && (ticketMinute ?: 0) == (old.minute ?: 0)) hour to minute else ticketHour to ticketMinute
+    }
+
+    // Tickets follow their (one-off) event: its days, its time and its name. [edited] = the old days of events just
+    // edited here; for the others (a move that came from the PC), the days the event had the last time this ran, or,
+    // never seen (its ticket came since), the ticket's own day: a ticket left outside its event's days joins it.
     // Yearly events are not trips.
     private val following = kotlinx.coroutines.sync.Mutex()
 
@@ -170,16 +181,19 @@ object TicketStore {
             val e = events[t.EventId ?: continue] ?: continue
             val start = Agenda.day(e.Date) ?: continue
             val date = Agenda.day(t.Date) ?: continue
-            val newDate = followedDate(date, start, Agenda.day(e.EndDate), edited[e.Id] ?: seen[e.Id], e.Id in edited)
-            if (newDate != date || t.EventTitle != e.Title) {
-                db.ticketDao().update(t.copy(Date = newDate.toString(), EventTitle = e.Title))
+            val old = edited[e.Id] ?: seen[e.Id] ?: Span(date, date)
+            val newDate = followedDate(date, start, Agenda.day(e.EndDate), old, e.Id in edited)
+            // The old time: the one seen last time (the edit here gives only the days).
+            val (hour, minute) = followedTime(t.Hour, t.Minute, edited[e.Id]?.takeIf { it.hour != null } ?: seen[e.Id], e.StartHour, e.StartMinute)
+            if (newDate != date || t.EventTitle != e.Title || hour != t.Hour || minute != t.Minute) {
+                db.ticketDao().update(t.copy(Date = newDate.toString(), EventTitle = e.Title, Hour = hour, Minute = minute))
                 any = true
             }
         }
-        // The days of the events with tickets, for the next time.
+        // The days (and start time) of the events with tickets, for the next time.
         val withTickets = tickets.mapNotNull { it.EventId }.toSet()
         saveSpans(context, events.values.filter { it.Id in withTickets }.mapNotNull { e ->
-            Agenda.day(e.Date)?.let { e.Id to Span.of(it, Agenda.day(e.EndDate)) }
+            Agenda.day(e.Date)?.let { e.Id to Span.of(it, Agenda.day(e.EndDate)).copy(hour = e.StartHour, minute = e.StartMinute) }
         }.toMap())
         if (any) changed(context)
     }
@@ -195,14 +209,19 @@ object TicketStore {
         spanPrefs(context).edit().putString("eventDays", encodeSpans(spans)).apply()
     }
 
-    internal fun encodeSpans(spans: Map<Int, Span>) = spans.entries.joinToString(";") { (id, s) -> "$id=${s.start}/${s.last}" }
+    internal fun encodeSpans(spans: Map<Int, Span>) = spans.entries.joinToString(";") { (id, s) ->
+        "$id=${s.start}/${s.last}" + (s.hour?.let { h -> "@$h:${s.minute ?: 0}" } ?: "")
+    }
 
     internal fun decodeSpans(raw: String?): Map<Int, Span> = raw.orEmpty().split(';').mapNotNull { part ->
         val id = part.substringBefore('=').toIntOrNull() ?: return@mapNotNull null
-        val days = part.substringAfter('=', "").split('/')
+        val value = part.substringAfter('=', "")
+        val days = value.substringBefore('@').split('/')
+        val time = value.substringAfter('@', "").split(':')
         val start = days.getOrNull(0)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@mapNotNull null
         val last = days.getOrNull(1)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: start
-        id to Span(start, last)
+        val hour = time.getOrNull(0)?.toIntOrNull()
+        id to Span(start, last, hour, if (hour != null) time.getOrNull(1)?.toIntOrNull() ?: 0 else null)
     }.toMap()
 
     // Today's tickets, or else the next day that has some: what the « Billets » shortcut opens on.

@@ -25,7 +25,7 @@ class AkashicBinTest {
         listOf(
             "JournalEntry (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', EntryDate TEXT NOT NULL, Text TEXT NOT NULL DEFAULT '', Tags TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
             "QuickNote (Id INTEGER PRIMARY KEY, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
-            "CalendarEvent (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Date TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
+            "CalendarEvent (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Kind INTEGER NOT NULL DEFAULT 0, Date TEXT NOT NULL DEFAULT '', CreatedAt TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
             "Birthday (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL DEFAULT '', Day INTEGER NOT NULL DEFAULT 1, Month INTEGER NOT NULL DEFAULT 1, DeletedAt TEXT)",
             "Recipe (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Category TEXT, CoverImagePath TEXT, DeletedAt TEXT)",
             "Recueil (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Summary TEXT, DeletedAt TEXT)",
@@ -47,7 +47,7 @@ class AkashicBinTest {
             "CanvasConnector (Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL, FromElementId INTEGER NOT NULL, ToElementId INTEGER NOT NULL)",
             "Book (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, Author TEXT NOT NULL, FilePath TEXT NOT NULL, CoverPath TEXT, AddedAt TEXT NOT NULL, Progress REAL NOT NULL, DeletedAt TEXT)",
             "BookHighlight (Id INTEGER PRIMARY KEY, BookId INTEGER NOT NULL, Chapter INTEGER NOT NULL, Text TEXT NOT NULL, Note TEXT NOT NULL, Locator TEXT NOT NULL, CreatedAt TEXT NOT NULL, ObservationId INTEGER, DeletedAt TEXT)",
-            "Ticket (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, FilePath TEXT NOT NULL, MimeType TEXT NOT NULL, Date TEXT NOT NULL, EventTitle TEXT NOT NULL, CreatedAt TEXT NOT NULL, DeletedAt TEXT)",
+            "Ticket (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, FilePath TEXT NOT NULL, MimeType TEXT NOT NULL, Date TEXT NOT NULL, EventId INTEGER, EventTitle TEXT NOT NULL, CreatedAt TEXT NOT NULL, DeletedAt TEXT)",
             "LearnWord (Id INTEGER PRIMARY KEY, Word TEXT NOT NULL, Definition TEXT NOT NULL, Example TEXT, Source TEXT, CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL, DeletedAt TEXT)",
             "LearnCard (Id INTEGER PRIMARY KEY, Game TEXT NOT NULL, ItemKey TEXT NOT NULL, Due TEXT, IntervalDays REAL NOT NULL, Ease REAL NOT NULL, Reps INTEGER NOT NULL, Lapses INTEGER NOT NULL, LastSeen TEXT, UpdatedAt TEXT NOT NULL)",
             "ArtworkEvaluation (Id INTEGER PRIMARY KEY, ArtworkId INTEGER NOT NULL)",
@@ -191,7 +191,7 @@ class AkashicBinTest {
         val file = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "tests/bin-purge.tsv") }.first { it.exists() }
         val lines = file.readLines(Charsets.UTF_8).filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t') }
         val base = lines.first { it[0] == "SETUP_BASE" }[1]
-        val wipe = listOf("CanvasConnector", "CanvasElement", "Reference", "Observation", "ArtisticProject", "JournalPhoto", "JournalEntry", "BookHighlight", "Book", "Ticket", "LearnCard", "LearnWord", "CalendarEventLink", "Artwork", "WishItem", "Inspiration")
+        val wipe = listOf("CanvasConnector", "CanvasElement", "Reference", "Observation", "ArtisticProject", "JournalPhoto", "JournalEntry", "BookHighlight", "Book", "Ticket", "LearnCard", "LearnWord", "CalendarEventLink", "CalendarEvent", "Artwork", "WishItem", "Inspiration")
         val cases = lines.filter { it[0] != "SETUP_BASE" }
         assertTrue(cases.size >= 15)
         for (p in cases) {

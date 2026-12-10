@@ -114,19 +114,39 @@ public sealed class MailWorker(HubOptions options, HubStore store, BlobStore blo
         else
             uids = await folder.SearchAsync(SearchQuery.Uids(new UniqueIdRange(new UniqueId(state.LastUid + 1), UniqueId.MaxValue)), ct);
 
-        var added = 0;
-        foreach (var uid in uids.OrderBy(u => u.Id))
-        {
-            if (uid.Id <= state.LastUid && state.UidValidity == folder.UidValidity && state.LastUid != 0) continue;
-            var message = await folder.GetMessageAsync(uid, ct);
-            added += await AddAsync(message, state, ct);
-            state.LastUid = Math.Max(state.LastUid, uid.Id);
-        }
+        var added = await ReadMailsAsync(state, uids.Select(u => u.Id), async id =>
+            await AddAsync(await folder.GetMessageAsync(new UniqueId(folder.UidValidity, id), ct), state, ct), WriteState);
         state.LastCheck = DateTime.Now.ToString("s");
         state.LastProblem = null;
         WriteState(state);
         await imap.DisconnectAsync(true, ct);
         if (added > 0) log.Info($"mail: {added} réservation(s) ajoutée(s) au calendrier");
+    }
+
+    /// <summary>
+    /// The new mails, in order, each one into the calendar (<paramref name="add"/>), the state written after each mail
+    /// and also when one fails (a dropped connection, the hub stopping, a power cut on the next one): what was added
+    /// stays remembered, so the next pass never adds it again (a booking with no number has nothing else to be found by).
+    /// Returns how many bookings were added.
+    /// </summary>
+    public static async Task<int> ReadMailsAsync(State state, IEnumerable<uint> uids, Func<uint, Task<int>> add, Action<State> save)
+    {
+        var added = 0;
+        var first = state.LastUid == 0; // a first look (or a rebuilt mailbox) reads the last 60 days, whatever their number
+        foreach (var uid in uids.OrderBy(u => u))
+        {
+            if (!first && uid <= state.LastUid) continue;
+            try
+            {
+                added += await add(uid);
+                state.LastUid = Math.Max(state.LastUid, uid);
+            }
+            finally
+            {
+                save(state);
+            }
+        }
+        return added;
     }
 
     /// <summary>The bookings of one mail into the calendar (and its PDF tickets). Returns how many were added.</summary>
