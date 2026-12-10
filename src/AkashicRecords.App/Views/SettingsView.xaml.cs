@@ -496,7 +496,15 @@ public partial class SettingsView : Window
         }
     }
 
-    public void ScrollToSyncForScreenshot() { if (SyncTakeRow.Visibility == Visibility.Visible) SyncTakeRow.BringIntoView(); else SyncUnpairButton.BringIntoView(); }
+    public void ScrollToSyncForScreenshot()
+    {
+        SyncExpander.IsExpanded = true;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (SyncTakeRow.Visibility == Visibility.Visible) SyncTakeRow.BringIntoView();
+            else SyncUnpairButton.BringIntoView();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
 
     /// <summary>From the header's sync line: the synchronisation block (in a slot, the profile's block) at the top.</summary>
     public void ShowSync()
@@ -504,6 +512,7 @@ public partial class SettingsView : Window
         var target = AppPaths.InSlot ? (FrameworkElement)SlotBlock : SyncBlock;
         Dispatcher.InvokeAsync(() =>
         {
+            SyncExpander.IsExpanded = true;
             if (FindScroller(StyleRoot) is { } scroller)
             {
                 var top = target.TransformToAncestor(scroller).Transform(new Point(0, 0)).Y;
@@ -524,9 +533,17 @@ public partial class SettingsView : Window
         return null;
     }
 
-    public void ScrollToStyleForScreenshot() => SyncBlock.BringIntoView();
+    public void ScrollToStyleForScreenshot()
+    {
+        SyncExpander.IsExpanded = true;
+        Dispatcher.InvokeAsync(() => SyncBlock.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
 
-    public void ScrollToBinForScreenshot() => AkashicBinButton.BringIntoView();
+    public void ScrollToBinForScreenshot()
+    {
+        DataExpander.IsExpanded = true;
+        Dispatcher.InvokeAsync(() => AkashicBinButton.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
 
     private void SyncUnpairButton_OnClick(object sender, RoutedEventArgs e) => Sync.SyncService.Instance.Unpair();
 

@@ -1153,7 +1153,7 @@ public partial class MainWindow : Window
     {
         foreach (var (button, key) in new (FrameworkElement, string)[]
                  {
-                     (OrganisationNav, "Organisation"), (JournauxNav, "Journaux"), (ArtNav, "Journaux"), (CollectionsNav, "Collections"),
+                     (OrganisationNav, "Organisation"), (JournauxNav, "Journaux"), (ArtNav, "Art"), (CollectionsNav, "Collections"),
                      (ArchivesNav, "Archives"), (BudgetNav, "Budget"), (CalendarNav, "Calendrier"), (MusicButton, "Musique"),
                  })
         {
@@ -1161,7 +1161,7 @@ public partial class MainWindow : Window
         }
         // The split of Journaux: each of its two buttons shows while one of its own tabs is on.
         JournauxNav.Visibility = _config.IsEnabled("Journaux", "Personal") || _config.IsEnabled("Journaux", "Recipes") || _config.IsEnabled("Journaux", "Notes") ? Visibility.Visible : Visibility.Collapsed;
-        ArtNav.Visibility = Views.JournauxView.ArtTabs.Any(t => _config.IsEnabled("Journaux", t)) ? Visibility.Visible : Visibility.Collapsed;
+        ArtNav.Visibility = Views.JournauxView.ArtTabs.Any(t => _config.IsEnabled("Art", t)) ? Visibility.Visible : Visibility.Collapsed;
         // « Jeux »: only in a profile slot, whatever the module switches say (the PC has no other game).
         JeuxNav.Visibility = AppPaths.InSlot ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -1194,20 +1194,20 @@ public partial class MainWindow : Window
         SearchResultKind.Artwork or SearchResultKind.Observation when result.Category is int category
             => $"Collections.{(AkashicRecords.Domain.ArtworkCategory)category}",
         SearchResultKind.Artwork or SearchResultKind.Observation => "Collections",
-        SearchResultKind.ArtisticProject => "Journaux.Artistic",
+        SearchResultKind.ArtisticProject => "Art.Artistic",
         SearchResultKind.JournalEntry => "Journaux.Personal",
         SearchResultKind.Recipe => "Journaux.Recipes",
-        SearchResultKind.Poem => "Journaux.Poetry",
+        SearchResultKind.Poem => "Art.Poetry",
         SearchResultKind.Photo => "Archives.Photos",
         SearchResultKind.PersonalProject => "Organisation.Projets",
         SearchResultKind.Transition => "Organisation.Transitions",
         SearchResultKind.MusicTrack => "Musique",
         SearchResultKind.BudgetTransaction => "Budget.Transactions",
-        SearchResultKind.RefImage => "Journaux.References",
+        SearchResultKind.RefImage => "Art.References",
         SearchResultKind.QuickNote => "Journaux.Notes",
         SearchResultKind.WatchlistItem => "Collections.Watchlist",
         SearchResultKind.WishItem => "Collections." + (result.Category switch { 1 => "ToPlay", 2 => "ToBuy", _ => "ToRead" }),
-        SearchResultKind.Inspiration => "Journaux.Inspirations",
+        SearchResultKind.Inspiration => "Art.Inspirations",
         SearchResultKind.CalendarEvent or SearchResultKind.Birthday => "Calendrier",
         _ => result.Section,
     };

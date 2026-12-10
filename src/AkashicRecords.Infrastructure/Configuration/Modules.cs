@@ -22,15 +22,18 @@ public static class Modules
             new AppModule("Organisation.Projets", "Projets"),
             new AppModule("Organisation.Transitions", "Transitions"),
         }),
-        new AppModule("Journaux", "Journaux", new[]
+        new AppModule("Journaux", "Quotidien", new[]
         {
             new AppModule("Journaux.Personal", "Journal personnel"),
             new AppModule("Journaux.Recipes", "Journal de recettes"),
             new AppModule("Journaux.Notes", "Notes"),
-            new AppModule("Journaux.Poetry", "Recueil de poésie"),
-            new AppModule("Journaux.Artistic", "Archive artistique"),
-            new AppModule("Journaux.References", "Références"),
-            new AppModule("Journaux.Inspirations", "Inspirations"),
+        }),
+        new AppModule("Art", "Art", new[]
+        {
+            new AppModule("Art.Poetry", "Recueil de poésie"),
+            new AppModule("Art.Artistic", "Archive artistique"),
+            new AppModule("Art.References", "Références"),
+            new AppModule("Art.Inspirations", "Inspirations"),
         }),
         new AppModule("Collections", "Collections", new[]
         {
@@ -58,16 +61,28 @@ public static class Modules
         }),
         new AppModule("Calendrier", "Calendrier"),
         new AppModule("Musique", "Musique"),
-        // Kept identical to the phone's catalogue: the switch is shared by name, though the PC has no screen for it.
-        new AppModule("Jeux", "Jeux", new[]
-        {
-            new AppModule("Jeux.Crosswords", "Mots croisés"),
-            new AppModule("Jeux.Vers", "Vers manquant"),
-            new AppModule("Jeux.Mots", "Mots"),
-            new AppModule("Jeux.Cuisine", "Cuisine"),
-            new AppModule("Jeux.Observations", "Mes observations"),
-        }),
     };
+
+    /// <summary>Moves the desktop's pre-split art module switches to their current section keys.</summary>
+    public static void MigrateLegacyArtKeys(AppConfig config)
+    {
+        var oldKeys = new Dictionary<string, string>
+        {
+            ["Journaux.Poetry"] = "Art.Poetry",
+            ["Journaux.Artistic"] = "Art.Artistic",
+            ["Journaux.References"] = "Art.References",
+            ["Journaux.Inspirations"] = "Art.Inspirations",
+        };
+        foreach (var (oldKey, newKey) in oldKeys)
+        {
+            if (config.DisabledModules.Remove(oldKey) && !config.DisabledModules.Contains(newKey))
+                config.DisabledModules.Add(newKey);
+        }
+
+        // Before the split, disabling Journaux disabled its art tabs too.
+        if (config.DisabledModules.Contains("Journaux") && !config.DisabledModules.Contains("Art"))
+            config.DisabledModules.Add("Art");
+    }
 
     /// <summary>
     /// True when the module is on. A sub-tab is off when it, or its section, is switched off; a section with

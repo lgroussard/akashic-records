@@ -26,7 +26,7 @@ class LearnContentTest {
         file.readLines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach { line ->
             assertEquals("4 champs : $line", 4, line.split('\t').size)
         }
-        assertTrue("~150 entries, got ${terms.size}", terms.size in 140..170)
+        assertTrue("expanded offline lexicon, got ${terms.size}", terms.size >= 300)
         assertEquals("unique keys", terms.size, terms.map { it.key }.toSet().size)
         assertEquals("unique terms", terms.size, terms.map { Fold.of(it.term) }.toSet().size)
         terms.forEach { t ->
@@ -37,7 +37,9 @@ class LearnContentTest {
             // A definition never gives its own term away (definition → term questions).
             assertFalse("${t.key}: the definition contains the term", Fold.containsWord(t.definition, t.term))
         }
-        CookingTerms.CATEGORIES.forEach { c -> assertTrue("category $c has entries", terms.count { it.category == c } >= 10) }
+        listOf("technique", "ustensile", "plat libanais").forEach { c ->
+            assertTrue("curated category $c has entries", terms.count { it.category == c } >= 10)
+        }
     }
 
     @Test
@@ -53,6 +55,14 @@ class LearnContentTest {
         assertEquals(7, q1.linkId)
         val others = q1.choices - t.term
         assertTrue(others.all { o -> terms.first { it.term == o }.category == "technique" })
+    }
+
+    @Test
+    fun culinaryLexiconIncludesJapaneseCuisineTerms() {
+        val normalizedTerms = terms.map { Fold.of(it.term) }.toSet()
+        listOf("nori", "udon", "yuzu", "ramen").forEach { term ->
+            assertTrue("missing Japanese cooking term: $term", term in normalizedTerms)
+        }
     }
 
     @Test

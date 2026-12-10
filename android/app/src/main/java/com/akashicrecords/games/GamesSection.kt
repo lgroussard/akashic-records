@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,16 +17,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akashicrecords.HomeIcons
 import com.akashicrecords.Palette
 import com.akashicrecords.data.AkashicDatabase
+import com.akashicrecords.data.ConfigStore
 import com.akashicrecords.data.Modules
+import com.akashicrecords.games.learn.LearnGameInfo
+import com.akashicrecords.games.learn.LearnPicker
 
 // A game of the Jeux section. [key] = its tab key ("Jeux.<key>" in the modules, the tab of its home-screen icon).
 // [pinRes]: its home-screen icon (HomeIcons builds the icon from this entry: label, colour, glyph).
 data class Game(val key: String, val label: String, val description: String, val glyphRes: Int, val color: Long, val homeIconId: String, val pinRes: Int = 0)
+
+private const val DEVINETTES_KEY = "Devinettes"
+private val DEVINETTES_GAME_KEYS = LearnGameInfo.values().map { it.moduleKey }.toSet()
+private val DEVINETTES_GAME = Game(
+    DEVINETTES_KEY,
+    "Devinettes",
+    "Mots, cuisine, observations et vers manquant",
+    com.akashicrecords.R.drawable.g_white_search,
+    0xFFB0475A,
+    "",
+)
 
 // Profile slot only (never listed, switched or pinned elsewhere): the Ladder (ladder/LadderScreen.kt).
 private val SLOT_GAMES = listOf(
@@ -47,15 +63,30 @@ val GAMES = listOf(
 // [openGame]: the game to open at once (from its home-screen icon or widget); [openItem]: the grid to open in it.
 @Composable
 fun GamesSection(db: AkashicDatabase, disabled: Set<String>, openGame: String? = null, openItem: Int? = null) {
-    var open by remember(openGame) { mutableStateOf(openGame?.takeIf { key -> GAMES.any { it.key == key } }) }
+    var open by remember(openGame) {
+        mutableStateOf(openGame?.takeIf { key -> key == DEVINETTES_KEY || GAMES.any { it.key == key } })
+    }
+    var returnToDevinettes by remember(openGame) { mutableStateOf(false) }
+    fun exitGame() {
+        open = if (returnToDevinettes) DEVINETTES_KEY else null
+        returnToDevinettes = false
+    }
     when (open) {
-        "Crosswords" -> com.akashicrecords.crossword.CrosswordSection(db, onExit = { open = null }, initialOpen = openItem.takeIf { openGame == "Crosswords" })
-        "Vers" -> com.akashicrecords.games.vers.VersSection(db, onExit = { open = null })
-        "Mots" -> com.akashicrecords.games.learn.MotsSection(db, onExit = { open = null })
-        "Cuisine" -> com.akashicrecords.games.learn.CuisineSection(db, onExit = { open = null })
-        "Observations" -> com.akashicrecords.games.learn.ObservationsSection(db, onExit = { open = null })
-        "Ladder" -> if (com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.ladder.LadderSection(onExit = { open = null }) else GameList(disabled, onOpen = { open = it })
-        else -> GameList(disabled, onOpen = { open = it })
+        DEVINETTES_KEY -> DevinettesMenu(
+            disabled = disabled,
+            onExit = { open = null },
+            onOpen = { key -> returnToDevinettes = true; open = key },
+        )
+        "Crosswords" -> com.akashicrecords.crossword.CrosswordSection(db, onExit = ::exitGame, initialOpen = openItem.takeIf { openGame == "Crosswords" })
+        "Vers" -> com.akashicrecords.games.vers.VersSection(db, onExit = ::exitGame)
+        "Mots" -> com.akashicrecords.games.learn.MotsSection(db, onExit = ::exitGame)
+        "Cuisine" -> com.akashicrecords.games.learn.CuisineSection(db, onExit = ::exitGame)
+        "Observations" -> com.akashicrecords.games.learn.ObservationsSection(db, onExit = ::exitGame)
+        "Ladder" -> if (com.akashicrecords.slot.ProfileSlot.active) com.akashicrecords.ladder.LadderSection(onExit = ::exitGame) else GameList(disabled, onOpen = { open = it })
+        else -> GameList(disabled, onOpen = { key ->
+            returnToDevinettes = false
+            open = key
+        })
     }
 }
 
@@ -74,7 +105,9 @@ private fun gameColors(): GameColors {
 private fun GameList(disabled: Set<String>, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     val c = gameColors()
-    val games = GAMES.filter { Modules.isEnabled(disabled, "Jeux", it.key) } +
+    val available = GAMES.filter { Modules.isEnabled(disabled, "Jeux", it.key) }
+    val games = available.filterNot { it.key in DEVINETTES_GAME_KEYS } +
+        (if (available.any { it.key in DEVINETTES_GAME_KEYS }) listOf(DEVINETTES_GAME) else emptyList()) +
         (if (com.akashicrecords.slot.ProfileSlot.active) SLOT_GAMES else emptyList())
     Column(Modifier.fillMaxSize().background(c.page).padding(16.dp)) {
         if (games.isEmpty()) Text("Tous les jeux sont désactivés dans les réglages.", color = c.muted)
@@ -103,4 +136,92 @@ private fun GameList(disabled: Set<String>, onOpen: (String) -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun DevinettesMenu(disabled: Set<String>, onExit: () -> Unit, onOpen: (String) -> Unit) {
+        val c = gameColors()
+        var editGame by remember { mutableStateOf<LearnGameInfo?>(null) }
+        val games = GAMES.filter {
+            it.key in DEVINETTES_GAME_KEYS && Modules.isEnabled(disabled, "Jeux", it.key)
+        }
+        Column(Modifier.fillMaxSize().background(c.page).padding(16.dp)) {
+            TextButton(onClick = onExit) { Text("‹ Jeux", color = c.accent) }
+            Text("Devinettes", fontSize = 26.sp, color = c.ink)
+            Text("Choisis un jeu ou modifie ses réglages.", fontSize = 13.sp, color = c.muted)
+            Spacer(Modifier.height(12.dp))
+            games.forEach { game ->
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp))
+                        .background(c.card).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier.weight(1f).clickable { onOpen(game.key) }.padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(Color(game.color)), contentAlignment = Alignment.Center) {
+                            Image(painterResource(game.glyphRes), contentDescription = null, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(game.label, fontSize = 16.sp, color = c.ink)
+                            Text(game.description, fontSize = 11.sp, color = c.muted)
+                        }
+                    }
+                    val info = LearnGameInfo.values().first { it.moduleKey == game.key }
+                    TextButton(onClick = { editGame = info }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Réglages", fontSize = 12.sp, color = c.accent)
+                    }
+                }
+            }
+        }
+        editGame?.let { game ->
+            LearnGameQuickSettings(game = game, onDismiss = { editGame = null })
+        }
+}
+
+@Composable
+private fun LearnGameQuickSettings(game: LearnGameInfo, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val config = remember { ConfigStore(context) }
+    var amount by remember(game.game) { mutableStateOf(config.learnNewPerDay(game.game).toString()) }
+    var repeatCorrect by remember(game.game) { mutableStateOf(config.learnRepeatCorrect(game.game)) }
+    val amountValue = amount.toIntOrNull()?.takeIf { it in 0..LearnPicker.MAX_NEW_PER_DAY }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Réglages · ${game.label}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Nouveaux éléments par jour")
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { value ->
+                        if (value.length <= LearnPicker.MAX_NEW_PER_DAY.toString().length && value.all(Char::isDigit)) {
+                            amount = value
+                        }
+                    },
+                    label = { Text("De 0 à ${LearnPicker.MAX_NEW_PER_DAY}") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Revoir les réussis", modifier = Modifier.weight(1f))
+                    Switch(checked = repeatCorrect, onCheckedChange = { repeatCorrect = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = amountValue != null,
+                onClick = {
+                    amountValue?.let { config.saveLearnNewPerDay(game.game, it) }
+                    config.saveLearnRepeatCorrect(game.game, repeatCorrect)
+                    onDismiss()
+                },
+            ) { Text("Enregistrer") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
 }

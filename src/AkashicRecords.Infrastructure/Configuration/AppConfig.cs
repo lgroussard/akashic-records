@@ -27,8 +27,7 @@ public sealed class AppConfig
     public const string LightAppTheme = "Clair";
     public const string DarkAppTheme = "Sombre";
 
-    // Journaux sub-tab the user last had open (Personal/Recipes/Poetry/Artistic), so
-    // reopening Journaux returns them there instead of defaulting to the personal diary.
+    // Last sub-tab visited in either Journaux section. Kept for older settings files and deep links.
     public string? JournauxActiveTab { get; set; }
 
     // Journaux was split in two sections (2026-11): "Quotidien" (Personal, Recipes) and "Art" (Poetry, Artistic,

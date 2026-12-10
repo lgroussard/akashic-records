@@ -2,6 +2,7 @@ package com.akashicrecords.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.akashicrecords.games.learn.LearnPicker
 
 // Device-local settings, 1:1 keys with the desktop config.json (§ Configuration).
 // Secrets (TMDB/Pinterest) stay on-device — the hub never carries them (D1).
@@ -68,6 +69,15 @@ class ConfigStore(context: Context) {
         prefs.edit().putStringSet(DISABLED_MODULES, next).apply()
         return next
     }
+
+    // Learning-game preferences stay on this phone; the widget reads the same values as the full game screens.
+    fun learnNewPerDay(game: String): Int =
+        prefs.getInt("LearnNewPerDay.$game", LearnPicker.NEW_PER_DAY).coerceIn(0, LearnPicker.MAX_NEW_PER_DAY)
+    fun saveLearnNewPerDay(game: String, value: Int) =
+        prefs.edit().putInt("LearnNewPerDay.$game", value.coerceIn(0, LearnPicker.MAX_NEW_PER_DAY)).apply()
+    fun learnRepeatCorrect(game: String): Boolean = prefs.getBoolean("LearnRepeatCorrect.$game", false)
+    fun saveLearnRepeatCorrect(game: String, value: Boolean) =
+        prefs.edit().putBoolean("LearnRepeatCorrect.$game", value).apply()
 
     // Lecture (phone only): the book left open (reopened on return, like the other sections) and the reader look.
     fun lectureOpenBook(): Int? = if (prefs.contains(LECTURE_OPEN_BOOK)) prefs.getInt(LECTURE_OPEN_BOOK, 0) else null

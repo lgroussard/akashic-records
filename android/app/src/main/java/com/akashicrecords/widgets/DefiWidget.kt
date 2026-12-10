@@ -84,13 +84,19 @@ internal object DefiState {
     fun isStale(at: Long) = System.currentTimeMillis() - at > STALE_MS
 
     /** A new question, from one of [games] at random (the next one if it has nothing to ask). */
-    suspend fun fresh(context: Context, games: List<LearnGameInfo>, avoid: String?): DefiData? {
+    suspend fun fresh(context: Context, games: List<LearnGameInfo>, avoid: String?): DefiData {
         val db = AkashicDatabase.default(context)
         for (g in games.shuffled()) {
-            val q = runCatching { LearnData.nextQuestion(context, db, g.game, listOfNotNull(avoid), extra = true) }.getOrNull() ?: continue
+            val q = LearnData.nextQuestion(context, db, g.game, listOfNotNull(avoid)) ?: continue
             return DefiData(q = q).also { write(context, it, System.currentTimeMillis()) }
         }
-        return null
+        prefs(context).edit().remove("state").apply()
+        val message = if (games.any { LearnData.hasContent(context, db, it.game) }) {
+            "Terminé pour aujourd'hui."
+        } else {
+            "Ajoute des mots, des observations ou des poèmes pour jouer."
+        }
+        return DefiData(message = message)
     }
 }
 
@@ -100,9 +106,8 @@ class DefiWidget : AkashicWidget<DefiData>() {
         if (games.isEmpty()) return DefiData(message = "Les jeux d'apprentissage sont désactivés dans les réglages.")
         val saved = DefiState.read(context)
         val keep = saved != null && !DefiState.isStale(saved.second) && games.any { it.game == saved.first.q?.game }
-        if (keep) return saved!!.first
+        if (keep) return saved.first
         return DefiState.fresh(context, games, saved?.first?.q?.itemKey)
-            ?: DefiData(message = "Rien à demander pour l'instant : ajoute des mots, des observations ou des poèmes.")
     }
 
     @Composable

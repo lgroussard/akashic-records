@@ -148,21 +148,24 @@ object LearnData {
      * when there is anything at all). [recent]: keys asked just before (not asked again at once).
      */
     suspend fun nextQuestion(
-        context: Context, db: AkashicDatabase, game: String, recent: List<String> = emptyList(), extra: Boolean = false,
+        context: Context, db: AkashicDatabase, game: String, recent: List<String> = emptyList(),
         random: Random = Random.Default,
     ): LearnQuestion? {
         val cards = cards(db, game)
         val today = today()
+        val config = ConfigStore(context)
+        val newPerDay = config.learnNewPerDay(game)
+        val repeatCorrect = config.learnRepeatCorrect(game)
         return when (game) {
             LearnGame.MOTS -> {
                 val words = words(db)
-                val p = LearnPicker.next(words.map { it.key }, cards, today, recent, extra = extra, random = random) ?: return null
+                val p = LearnPicker.next(words.map { it.key }, cards, today, recent, newPerDay, repeatCorrect, random) ?: return null
                 val w = words.first { it.key == p.key }
                 LearnQuestions.word(w, words, LearnQuestions.wordKind(cards[w.key]?.Reps ?: 0, words.size), random)
             }
             LearnGame.CUISINE -> {
                 val terms = cooking(context)
-                val p = LearnPicker.next(terms.map { it.key }, cards, today, recent, extra = extra, random = random) ?: return null
+                val p = LearnPicker.next(terms.map { it.key }, cards, today, recent, newPerDay, repeatCorrect, random) ?: return null
                 val t = terms.first { it.key == p.key }
                 val recipes = recipes(db)
                 val r = CookingTerms.inRecipes(t, recipes) { it.text }.firstOrNull()
@@ -170,14 +173,14 @@ object LearnData {
             }
             LearnGame.OBSERVATIONS -> {
                 val (items, works) = observations(db)
-                val p = LearnPicker.next(items.map { it.key }, cards, today, recent, extra = extra, random = random) ?: return null
+                val p = LearnPicker.next(items.map { it.key }, cards, today, recent, newPerDay, repeatCorrect, random) ?: return null
                 LearnQuestions.observation(items.first { it.key == p.key }, works, random)
             }
             LearnGame.VERS -> {
                 val poems = poems(db).filter { it.key.isNotBlank() }
                 if (!VersRound.canPlay(poems)) return null
                 val eligible = VersRound.eligible(poems)
-                val p = LearnPicker.next(eligible.map { it.key }, cards, today, recent, extra = extra, random = random) ?: return null
+                val p = LearnPicker.next(eligible.map { it.key }, cards, today, recent, newPerDay, repeatCorrect, random) ?: return null
                 val poem = eligible.first { it.key == p.key }
                 val q = VersRound(random).question(poem, poems)
                 // The widget's form: the line before (or after) as a clue, the three lines to choose from.

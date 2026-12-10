@@ -59,6 +59,12 @@
             <Setter Property="Foreground" Value="{DynamicResource SetText}"/>
             <Setter Property="FontSize" Value="13"/>
         </Style>
+        <Style x:Key="SetAccordion" TargetType="{x:Type Expander}">
+            <Setter Property="Foreground" Value="{DynamicResource SetSection}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,6,0,4"/>
+        </Style>
     </Window.Resources>
     <Border x:Name="StyleRoot" Background="{DynamicResource SetPanelBg}" BorderBrush="{DynamicResource SetPanelLine}" BorderThickness="1"
             CornerRadius="8" Padding="0" Width="560" Height="560" Margin="0,0,24,0">
@@ -67,11 +73,16 @@
             <StackPanel Margin="24,20">
                 <TextBlock Text="RÉGLAGES" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource SetHeading}" Margin="0,0,0,4"/>
 
-                <TextBlock Text="Modules de cet ordinateur" Style="{StaticResource SetSectionTitle}"/>
+                <Expander x:Name="ModulesExpander" Header="Modules de cet ordinateur" IsExpanded="False" Style="{StaticResource SetAccordion}">
+                <StackPanel Margin="16,4,0,8">
                 <TextBlock Style="{StaticResource SetHelpText}"
                            Text="Décoche ce que tu n'utilises pas ici : la barre du haut, les onglets et la recherche s'adaptent. Rien n'est supprimé, et le téléphone garde ses propres réglages."/>
                 <StackPanel x:Name="ModulesPanel" Margin="0,0,0,16"/>
+                </StackPanel>
+                </Expander>
 
+                <Expander x:Name="AppearanceExpander" Header="Apparence et widgets" IsExpanded="False" Style="{StaticResource SetAccordion}">
+                <StackPanel Margin="16,4,0,8">
                 <TextBlock Text="Style de l'app" Style="{StaticResource SetSectionTitle}"/>
                 <TextBlock Style="{StaticResource SetHelpText}"
                            Text="Nouveau : toutes les sections redessinées. Classique : les écrans d'avant."/>
@@ -122,6 +133,11 @@
                 </StackPanel>
                 </StackPanel>
 
+                </StackPanel>
+                </Expander>
+
+                <Expander x:Name="SyncExpander" Header="Synchronisation et espace" IsExpanded="False" Style="{StaticResource SetAccordion}">
+                <StackPanel Margin="16,4,0,8">
                 <StackPanel x:Name="SyncBlock">
                 <TextBlock Text="Synchronisation" Style="{StaticResource SetSectionTitle}"/>
                 <TextBlock Style="{StaticResource SetHelpText}"
@@ -193,7 +209,11 @@
                             Style="{DynamicResource ChipButtonStyle}" Padding="16,6" Click="SlotStylesButton_OnClick"/>
                 </StackPanel>
 
+                </StackPanel>
+                </Expander>
 
+                <Expander x:Name="DataExpander" Header="Données et services" IsExpanded="False" Style="{StaticResource SetAccordion}">
+                <StackPanel Margin="16,4,0,8">
                 <!-- « Corbeille Akashic » (AkashicBinWindow): also here because a profile slot has no « Outils » menu. -->
                 <TextBlock Text="Corbeille Akashic" Style="{StaticResource SetSectionTitle}"/>
                 <TextBlock Style="{StaticResource SetHelpText}"
@@ -261,6 +281,8 @@
                           Checked="MusicSaveWidgetInput_OnChanged" Unchecked="MusicSaveWidgetInput_OnChanged"/>
                 <TextBlock Style="{StaticResource SetHelpText}" Margin="20,4,0,0"
                            Text="Apparaît tout seul quand un titre similaire hors bibliothèque joue, même lecteur masqué. Un clic l'ajoute à la file du téléchargeur."/>
+                </StackPanel>
+                </Expander>
             </StackPanel>
         </ScrollViewer>
         <!-- WindowStyle="None" means there is no OS title-bar close box; pin one top-right over the
