@@ -355,9 +355,10 @@ private fun WidgetSwitches(disabled: Set<String>) {
         fontSize = 12.sp,
         color = Palette.TextMuted,
     )
-    // A widget of a module switched off on this phone is off with it (ModuleLinks), and not listed.
-    WidgetCatalog.all.filter { ModuleLinks.isOn(disabled, it.module) }.forEach { e ->
-        var on by remember { mutableStateOf(WidgetCatalog.isEnabled(context, e)) }
+    // A widget of a module switched off on this phone shows « Module désactivé » (ModuleLinks), and is not listed.
+    // Keyed per widget: a module switch shifts the list, and a row must not keep the state of the one before it.
+    WidgetCatalog.all.filter { ModuleLinks.isOn(disabled, it.module) }.forEach { e -> key(e.receiver.name) {
+        var on by remember(disabled) { mutableStateOf(WidgetCatalog.isEnabled(context, e)) }
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(e.label, fontSize = 14.sp)
@@ -368,7 +369,7 @@ private fun WidgetSwitches(disabled: Set<String>) {
                 WidgetCatalog.setEnabled(context, e, it)
             })
         }
-    }
+    } }
     WidgetStyleChoice()
 }
 
