@@ -31,6 +31,33 @@ public static class BudgetAutoFile
             .ToList();
     }
 
+    /// <summary>
+    /// A rule typed in the rules panel: kept, then the rows it now files are moved there, including the ones a built-in
+    /// rule or bucket had filed (their category is still the one the rules gave them before this rule). A row filed by
+    /// hand (category not the automatic one), or one a more precise rule still sends elsewhere, never moves. Rows without
+    /// a category get one too. Returns how many rows changed category. Because the moved rows now hold the automatic
+    /// category, a later re-import of their statement keeps them there.
+    /// </summary>
+    public static int AddRule(string keyword, int categoryId, BudgetTransactionRepository transactions,
+        BudgetCategoryRepository categories, BudgetRuleRepository rules)
+    {
+        var (user0, system0, buckets0) = BudgetClassification.Rules(categories, rules);
+        var before = BudgetTransactionRepository.Classifier(user0, system0, buckets0);
+        rules.Add(new BudgetRule { Keyword = keyword.Trim(), CategoryId = categoryId });
+        var (user1, system1, buckets1) = BudgetClassification.Rules(categories, rules);
+        var after = BudgetTransactionRepository.Classifier(user1, system1, buckets1);
+        var moved = 0;
+        foreach (var t in transactions.GetAll())
+        {
+            if (t.CategoryId == categoryId) continue;
+            if (t.CategoryId is not null && t.CategoryId != before(t.Label, t.Amount)) continue; // filed by hand
+            if (after(t.Label, t.Amount) != categoryId) continue; // not this rule's row (or a more precise rule wins)
+            transactions.SetCategory(t.Id, categoryId);
+            moved++;
+        }
+        return moved;
+    }
+
     /// <summary>Keeps the rule (replacing a rule of the same keyword pointing elsewhere); moves <paramref name="others"/>
     /// when given. Returns how many rows were moved.</summary>
     public static int Remember(string keyword, int categoryId, IEnumerable<BudgetTransaction>? others,

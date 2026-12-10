@@ -49,6 +49,33 @@ public sealed record PaperDoc
     public bool IsPdf => Ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase);
 }
 
+/// <summary>What the hub says about a phrase's documents: there, not there, or it could not tell (unreachable, or this
+/// device no longer paired: 401, or the store removed: 410). Only <see cref="Absent"/> may lead to a new space.</summary>
+public enum HubPresence { Exists, Absent, Unreachable, Unlinked }
+
+public static class PapersHubText
+{
+    public const string Unreachable = "Serveur injoignable : réessaie dans un moment.";
+    public const string Unlinked = "Cet appareil n'est plus relié au serveur : relie-le de nouveau dans Réglages → Synchronisation.";
+
+    /// <summary>The line to show when the hub could not tell, null when it answered (exists or absent).</summary>
+    public static string? Problem(HubPresence p) => p switch
+    {
+        HubPresence.Unreachable => Unreachable,
+        HubPresence.Unlinked => Unlinked,
+        _ => null,
+    };
+
+    /// <summary>A sync that failed on the hub: « plus relié » for 401/410, else « injoignable » (changes go later).</summary>
+    public static string SyncFailed(Exception e) =>
+        e is HubException { Status: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Gone }
+            ? "Cet appareil n'est plus relié au serveur : les documents restent ici. Relie-le de nouveau dans Réglages → Synchronisation."
+            : "Serveur injoignable : les documents seront envoyés plus tard.";
+
+    internal static HubPresence Of(Exception e) =>
+        e is HubException { Status: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Gone } ? HubPresence.Unlinked : HubPresence.Unreachable;
+}
+
 /// <summary>
 /// The documents of one phrase on this device: the local sealed folder, and the hub's store when paired. Every change
 /// is written here first, then sent; <see cref="SyncAsync"/> merges both ways (the latest Updated wins per document).
@@ -80,6 +107,37 @@ public sealed class PapersStore
     /// <summary>The line under the question before a document goes to the bin (the phone shows the same one).</summary>
     public const string BinLine = "Direction la corbeille des documents, en bas de la liste : récupérable 30 jours, toujours chiffré.";
 
+    /// <summary>What a folder dropped in brings: its PDFs and pictures (the « Ajouter… » picker's kinds).</summary>
+    public static readonly string[] FolderKinds = [".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic", ".bmp", ".tif", ".tiff"];
+
+    /// <summary>At most this many files from one drop: each one asks for its title.</summary>
+    public const int MaxDropped = 50;
+
+    /// <summary>
+    /// What a drop from the Explorer adds: the files as given, and for a folder its PDFs and pictures, subfolders
+    /// included, by path. <c>Why</c> says why nothing is added (null when there is something to add).
+    /// </summary>
+    public static (List<string> Files, string? Why) Dropped(IEnumerable<string> paths)
+    {
+        var files = new List<string>();
+        var folders = 0;
+        foreach (var p in paths)
+        {
+            if (File.Exists(p)) { files.Add(p); continue; }
+            if (!Directory.Exists(p)) continue;
+            folders++;
+            var inside = Directory.EnumerateFiles(p, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true })
+                .Where(f => FolderKinds.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
+                .OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase);
+            files.AddRange(inside);
+        }
+        if (files.Count > MaxDropped)
+            return (new(), $"{files.Count} fichiers : c'est beaucoup d'un coup (chacun demande son titre). Dépose-en au plus {MaxDropped} à la fois.");
+        if (files.Count == 0)
+            return (files, folders > 0 ? "Aucun PDF ni image dans ce dossier : rien n'a été ajouté." : "Rien à ajouter : ce ne sont pas des fichiers.");
+        return (files, null);
+    }
+
     /// <summary>The documents in use (neither deleted nor in the bin), by category then title.</summary>
     public IReadOnlyList<PaperDoc> Docs => _all.Where(d => !d.Deleted && d.Binned is null).OrderBy(d => d.Category).ThenBy(d => d.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
 
@@ -93,12 +151,13 @@ public sealed class PapersStore
             ? Math.Max(0, (int)Math.Ceiling((at.ToUniversalTime().AddDays(KeepDays) - utcNow).TotalDays))
             : 0;
 
-    /// <summary>True when the hub already holds documents for this phrase (setting up a second device with the same phrase).</summary>
-    public async Task<bool> ExistsOnHubAsync(CancellationToken ct = default)
+    /// <summary>Whether the hub already holds documents for this phrase (setting up a second device with the same
+    /// phrase). Not paired at all: <see cref="HubPresence.Absent"/> (nothing to find, the documents stay here).</summary>
+    public async Task<HubPresence> ExistsOnHubAsync(CancellationToken ct = default)
     {
-        if (_hub() is not { } hub) return false;
-        try { return await hub.HeadAsync(IndexName, ct) is not null; }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or HubException) { return false; }
+        if (_hub() is not { } hub) return HubPresence.Absent;
+        try { return await hub.HeadAsync(IndexName, ct) is not null ? HubPresence.Exists : HubPresence.Absent; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or HubException) { return PapersHubText.Of(e); }
     }
 
     private string IndexName => _keys.Keyed("index");
@@ -157,8 +216,10 @@ public sealed class PapersStore
         try
         {
             var i = _all.FindIndex(d => d.Id == changed.Id);
-            if (i < 0) return;
-            _all[i] = changed with { Updated = Now() };
+            // The bin and the deletion are the current copy's (a sync may have brought them since the edit began): an
+            // edit never takes a document out of the bin, nor brings a deleted one back.
+            if (i < 0 || _all[i].Deleted) return;
+            _all[i] = changed with { Updated = Now(), Binned = _all[i].Binned, Deleted = false };
             WriteLocalIndex();
         }
         finally { _gate.Release(); }
@@ -259,7 +320,7 @@ public sealed class PapersStore
         {
             byte[]? remoteBytes;
             try { remoteBytes = await hub.GetAsync(IndexName, ct); }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or HubException) { return "Serveur injoignable : les documents seront envoyés plus tard."; }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or HubException) { return PapersHubText.SyncFailed(e); }
             var remote = remoteBytes is null ? new List<PaperDoc>() : OpenIndex(remoteBytes);
             if (remote is null) return "L'index du serveur ne s'ouvre pas avec cette phrase.";
 
@@ -289,7 +350,7 @@ public sealed class PapersStore
             if (remoteBytes is null || !SameDocs(remote, all)) await hub.PutAsync(IndexName, SealIndex(all), null, ct);
             return null;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or HubException) { return "Serveur injoignable : les documents seront envoyés plus tard."; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or HubException) { return PapersHubText.SyncFailed(e); }
         finally { _gate.Release(); }
     }
 

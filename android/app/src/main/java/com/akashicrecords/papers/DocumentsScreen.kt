@@ -44,7 +44,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.akashicrecords.Palette
 import com.akashicrecords.media.ZoomableBitmap
 import com.akashicrecords.media.rememberZoomState
+import com.akashicrecords.journaux.AppScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -113,7 +115,9 @@ private fun Locked(activity: Activity, onOpen: () -> Unit) {
         if (first && phrase != again) { error = "Les deux phrases ne sont pas pareilles."; return }
         busy = true
         scope.launch {
-            if (first && !skipCheck && !PapersSession.phraseKnownOnHub(activity, phrase)) { busy = false; confirmNew = true; return@launch }
+            val onHub = if (first && !skipCheck) PapersSession.phraseOnHub(activity, phrase) else HubPresence.EXISTS
+            PapersHubText.problem(onHub)?.let { busy = false; error = it; return@launch }
+            if (onHub == HubPresence.ABSENT) { busy = false; confirmNew = true; return@launch }
             val why = PapersSession.unlockWithPhrase(activity, phrase)
             busy = false
             if (why == null) onOpen() else error = why
@@ -271,7 +275,9 @@ private fun Opened(store: PapersStore, onLocked: () -> Unit) {
         EditDialog(addingTitle, "", null, "", onDismiss = { adding = null }) { title, cat, exp, note ->
             adding = null
             scope.launch {
-                val d = store.add(bytes, title, cat, ext, exp, note)
+                // On the app's scope: putting the app away (it locks, this screen goes) while the opening sync holds the
+                // store must not cancel the add and lose the paper.
+                val d = AppScope.async { store.add(bytes, title, cat, ext, exp, note) }.await()
                 docs = store.docs
                 openId = d.id
                 status = "Envoi…"

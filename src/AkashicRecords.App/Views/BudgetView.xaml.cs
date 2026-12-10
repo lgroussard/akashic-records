@@ -722,11 +722,15 @@ public partial class BudgetView : UserControl, ISearchNavigable, IRemembersViewS
         if (keyword.Length == 0) return;
         var catId = ChooseCategory("Catégorie pour « " + keyword + " »");
         if (catId is not { } id) return;
-        _ruleRepo.Add(new BudgetRule { Keyword = keyword, CategoryId = id });
-        BudgetClassification.ApplyUserRules(_txnRepo, _ruleRepo); // the whole back-catalog now; the most precise keyword wins
+        // The whole back-catalog now, including rows a built-in rule had filed; rows filed by hand stay.
+        var moved = BudgetAutoFile.AddRule(keyword, id, _txnRepo, _catRepo, _ruleRepo);
+        BudgetClassification.ApplyUserRules(_txnRepo, _ruleRepo); // the most precise keyword wins on the rest
         RuleKeywordInput.Text = string.Empty;
         RefreshTransactions();
         if (OverviewTab.IsChecked == true) RefreshOverview();
+        RuleStatus.Text = moved == 0 ? "Règle ajoutée : aucune opération déplacée."
+            : moved == 1 ? "Règle ajoutée : 1 opération déplacée." : $"Règle ajoutée : {moved} opérations déplacées.";
+        RuleStatus.Visibility = Visibility.Visible;
     }
 
     private void RefreshRules()

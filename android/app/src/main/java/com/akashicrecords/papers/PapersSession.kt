@@ -157,12 +157,12 @@ object PapersSession {
         javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(master, "HmacSHA256")) }
             .doFinal("akashic papers check".toByteArray(Charsets.UTF_8))
 
-    /** True when the hub already holds documents for this phrase (asked before keeping a first phrase). */
-    suspend fun phraseKnownOnHub(context: Context, phrase: String): Boolean {
+    /** Whether the hub already holds documents for this phrase (asked before keeping a first phrase); it may not be able to tell. */
+    suspend fun phraseOnHub(context: Context, phrase: String): HubPresence {
         val master = withContext(Dispatchers.Default) { PapersKey.derive(phrase) }
         val keys = CacheKeys(master)
         master.fill(0)
-        val client = hub(context, keys) ?: return false
+        val client = hub(context, keys) ?: return HubPresence.ABSENT
         val probe = File(folder(context), "probe")
         return try { PapersStore(probe, keys) { client }.existsOnHub() } finally { probe.deleteRecursively() }
     }

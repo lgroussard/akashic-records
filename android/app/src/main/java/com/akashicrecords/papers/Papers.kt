@@ -49,6 +49,32 @@ data class PaperDoc(
     }
 }
 
+/** What the hub says about a phrase's documents: there, not there, or it could not tell (unreachable, or this phone no
+ * longer paired: 401, or the store removed: 410). Only [ABSENT] may lead to a new space. Same as the PC's HubPresence. */
+enum class HubPresence { EXISTS, ABSENT, UNREACHABLE, UNLINKED }
+
+/** The lines the PC shows too (PapersHubText in Papers.cs). */
+object PapersHubText {
+    const val UNREACHABLE = "Serveur injoignable : réessaie dans un moment."
+    const val UNLINKED = "Cet appareil n'est plus relié au serveur : relie-le de nouveau dans Réglages → Synchronisation."
+
+    /** The line to show when the hub could not tell, null when it answered (exists or absent). */
+    fun problem(p: HubPresence): String? = when (p) {
+        HubPresence.UNREACHABLE -> UNREACHABLE
+        HubPresence.UNLINKED -> UNLINKED
+        else -> null
+    }
+
+    private fun unlinked(e: Throwable) = e is HubException && (e.status == 401 || e.status == 410)
+
+    /** A sync that failed on the hub: « plus relié » for 401/410, else « injoignable » (changes go later). */
+    fun syncFailed(e: Throwable): String =
+        if (unlinked(e)) "Cet appareil n'est plus relié au serveur : les documents restent ici. Relie-le de nouveau dans Réglages → Synchronisation."
+        else "Serveur injoignable : les documents seront envoyés plus tard."
+
+    fun of(e: Throwable): HubPresence = if (unlinked(e)) HubPresence.UNLINKED else HubPresence.UNREACHABLE
+}
+
 class PapersStore(private val folder: File, private val keys: CacheKeys, private val hub: () -> CacheClient?) {
     companion object {
         val CATEGORIES = listOf("Identité", "Santé", "Logement", "Travail", "Banque et impôts", "Véhicule", "Études", "Autre")
@@ -123,7 +149,9 @@ class PapersStore(private val folder: File, private val keys: CacheKeys, private
     suspend fun update(changed: PaperDoc) = withContext(Dispatchers.IO) {
         gate.withLock {
             val i = all.indexOfFirst { it.id == changed.id }
-            if (i >= 0) { all[i] = changed.copy(updated = now()); writeLocalIndex() }
+            // The bin and the deletion are the current copy's (a sync may have brought them since the edit began): an
+            // edit never takes a document out of the bin, nor brings a deleted one back. Same as the PC.
+            if (i >= 0 && !all[i].deleted) { all[i] = changed.copy(updated = now(), binned = all[i].binned, deleted = false); writeLocalIndex() }
         }
     }
 
@@ -178,7 +206,13 @@ class PapersStore(private val folder: File, private val keys: CacheKeys, private
         sealed?.let { runCatching { keys.open(String(it, Charsets.UTF_8), "papers\nfile\n${doc.file}") }.getOrNull() }
     }
 
-    suspend fun existsOnHub(): Boolean = withContext(Dispatchers.IO) { runCatching { hub()?.head(indexName) != null }.getOrDefault(false) }
+    /** Whether the hub already holds documents for this phrase. Not paired at all: ABSENT (the documents stay here). */
+    suspend fun existsOnHub(): HubPresence = withContext(Dispatchers.IO) {
+        val client = hub() ?: return@withContext HubPresence.ABSENT
+        try { if (client.head(indexName) != null) HubPresence.EXISTS else HubPresence.ABSENT }
+        catch (e: HubException) { PapersHubText.of(e) }
+        catch (e: Exception) { HubPresence.UNREACHABLE }
+    }
 
     /** Merges with the hub both ways. Null when done, else why not. */
     suspend fun sync(): String? = withContext(Dispatchers.IO) {
@@ -218,9 +252,9 @@ class PapersStore(private val folder: File, private val keys: CacheKeys, private
                 if (remoteBytes == null || !same) client.put(indexName, sealIndex(list), null)
                 null
             } catch (e: HubException) {
-                "Serveur injoignable : les documents seront envoyés plus tard."
+                PapersHubText.syncFailed(e)
             } catch (e: IOException) {
-                "Serveur injoignable : les documents seront envoyés plus tard."
+                PapersHubText.syncFailed(e)
             }
         }
     }

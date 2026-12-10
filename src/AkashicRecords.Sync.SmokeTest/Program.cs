@@ -1087,10 +1087,38 @@ await Scenario("Documents : scelles partout, partages entre appareils par la phr
 
         var otherKeys = CacheKeys.FromMaster(PapersKey.Derive("une autre phrase"));
         using var otherHub = new CacheClient(lab.Address.ToString(), await lab.TokenAsync("other-papers"), otherKeys, "other");
-        Check(!await new PapersStore(Path.Combine(root, "other"), otherKeys, () => otherHub).ExistsOnHubAsync(), "une autre phrase ne trouve pas d'espace sur le serveur");
+        Check(await new PapersStore(Path.Combine(root, "other"), otherKeys, () => otherHub).ExistsOnHubAsync() == HubPresence.Absent, "une autre phrase ne trouve pas d'espace sur le serveur");
         var other = new PapersStore(Path.Combine(root, "other"), otherKeys, () => otherHub);
         Check(other.Docs.Count == 0 && await other.SyncAsync() is null && other.Docs.Count == 0, "une autre phrase n'ouvre rien (un espace vide, a part)");
-    Check(await pc.ExistsOnHubAsync(), "la bonne phrase retrouve son espace sur le serveur");
+    Check(await pc.ExistsOnHubAsync() == HubPresence.Exists, "la bonne phrase retrouve son espace sur le serveur");
+        // A folder dropped from the Explorer: its PDFs and pictures, subfolders too; or the reason nothing comes.
+        var dropDir = Path.Combine(root, "depot");
+        Directory.CreateDirectory(Path.Combine(dropDir, "impots", "2026"));
+        File.WriteAllText(Path.Combine(dropDir, "bail.pdf"), "x");
+        File.WriteAllText(Path.Combine(dropDir, "impots", "2026", "avis.JPG"), "x");
+        File.WriteAllText(Path.Combine(dropDir, "desktop.ini"), "x");
+        var textOnly = Path.Combine(root, "notes");
+        Directory.CreateDirectory(textOnly);
+        File.WriteAllText(Path.Combine(textOnly, "a.txt"), "x");
+        var (fromFolder, noWhy) = PapersStore.Dropped([dropDir]);
+        var (none, why) = PapersStore.Dropped([textOnly]);
+        Check(noWhy is null && fromFolder.Count == 2 && fromFolder.Any(f => f.EndsWith("avis.JPG")) && fromFolder.Any(f => f.EndsWith("bail.pdf"))
+              && none.Count == 0 && why?.Contains("Aucun PDF") == true,
+            "un dossier déposé : ses PDF et images (sous-dossiers compris), sinon la raison");
+        // A hub that cannot tell is never « nothing there »: no new space offered, and the right cause given.
+        using (var unknownToken = new CacheClient(lab.Address.ToString(), "jeton-inconnu", keys, "revoked"))
+        {
+            var revoked = new PapersStore(Path.Combine(root, "revoked"), keys, () => unknownToken);
+            Check(await revoked.ExistsOnHubAsync() == HubPresence.Unlinked && (await revoked.SyncAsync())?.Contains("plus relié") == true,
+                "un appareil plus relié au serveur (401) : « plus relié », pas « aucun document »");
+        }
+        using (var downHub = new CacheClient("http://127.0.0.1:9/", "jeton", keys, "down"))
+        {
+            var down = new PapersStore(Path.Combine(root, "down"), keys, () => downHub);
+            Check(await down.ExistsOnHubAsync() == HubPresence.Unreachable && (await down.SyncAsync())?.Contains("injoignable") == true
+                  && PapersHubText.Problem(HubPresence.Unreachable) is not null && PapersHubText.Problem(HubPresence.Absent) is null,
+                "un serveur injoignable : « injoignable, réessaie », pas « aucun document »");
+        }
 
         // « Supprimer »: to the documents' bin, everywhere, still sealed; restored, it is back everywhere.
         await pc.DeleteAsync(doc.Id);
@@ -1098,6 +1126,12 @@ await Scenario("Documents : scelles partout, partages entre appareils par la phr
               && (await pcHub.ListAsync()).Count == 2, "corbeille des documents : supprimé partout, le fichier scellé reste");
         Check(PapersStore.DaysLeft(phone.Binned[0], DateTime.UtcNow) == 30 && PapersStore.DaysLeft(phone.Binned[0], DateTime.UtcNow.AddDays(31)) == 0,
             "corbeille des documents : 30 jours");
+        // An edit made from a copy taken before the bin arrived keeps it in the bin (it would win the merge elsewhere).
+        var stale = phone.Binned[0] with { Binned = null, Title = "Passeport (modifié)" };
+        await phone.UpdateAsync(stale);
+        Check(phone.Binned.Count == 1 && phone.Binned[0].Title == "Passeport (modifié)" && phone.Docs.Count == 0
+              && await phone.SyncAsync() is null && await pc.SyncAsync() is null && pc.Docs.Count == 0 && pc.Binned.Count == 1,
+            "une modification ne sort pas un document de la corbeille");
         await phone.RestoreAsync(doc.Id);
         Check(await phone.SyncAsync() is null && await pc.SyncAsync() is null && pc.Docs.Count == 1 && pc.Binned.Count == 0, "corbeille des documents : restauré partout");
         await pc.DeleteAsync(doc.Id);

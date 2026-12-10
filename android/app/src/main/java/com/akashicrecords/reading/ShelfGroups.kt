@@ -19,3 +19,10 @@ internal fun shelfGroups(books: List<Book>): ShelfGroups {
     val unread = books.filter { it.Progress <= 0 }
     return ShelfGroups(reading, unread, finished)
 }
+
+/**
+ * Overall progress of a page book (PDF, comic) open at [page] (0-based) of [count]: the last page is the end (1.0),
+ * so a book read to its last page reaches « Terminés ». The first page is 0.
+ */
+internal fun pageProgress(page: Int, count: Int): Double =
+    if (count <= 1) 1.0 else (page.toDouble() / (count - 1)).coerceIn(0.0, 1.0)
