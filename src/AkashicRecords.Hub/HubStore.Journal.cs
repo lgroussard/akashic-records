@@ -32,6 +32,20 @@ public sealed partial class HubStore
         return cmd.ExecuteScalar() as string;
     }
 
+    /// <summary>
+    /// The last `seq` the backup held when it was put back (`journal_base`, written with the new id), null when unknown
+    /// (never restored, or restored by an older restore.sh). A row at or below it is the backup's: older than what the
+    /// devices last synchronised, so a device starting over sends its own version on top instead of merging it in. A
+    /// row above it was written after the restore and is merged as usual (SyncEngine.ResetState).
+    /// </summary>
+    private static long? ReadJournalBase(SqliteConnection c, SqliteTransaction? tx)
+    {
+        using var cmd = c.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT value FROM hub_meta WHERE key = 'journal_base'";
+        return cmd.ExecuteScalar() is string s && long.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
+    }
+
     /// <summary>The id of this journal (see the class comment).</summary>
     public string JournalId()
     {
@@ -55,6 +69,18 @@ public sealed partial class HubStore
             """;
         cmd.Parameters.AddWithValue("$id", id);
         cmd.ExecuteNonQuery();
+        // Where the backup's journal ends (ReadJournalBase): what comes after it is new.
+        using var hasLog = c.CreateCommand();
+        hasLog.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sync_log'";
+        if ((long)hasLog.ExecuteScalar()! > 0)
+        {
+            using var b = c.CreateCommand();
+            b.CommandText = """
+                INSERT INTO hub_meta(key, value) SELECT 'journal_base', CAST(COALESCE(MAX(seq), 0) AS TEXT) FROM sync_log WHERE true
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+                """;
+            b.ExecuteNonQuery();
+        }
         return id;
     }
 }

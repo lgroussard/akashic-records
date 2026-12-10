@@ -229,14 +229,15 @@ if [ "$DRY" -eq 0 ] && command -v sqlite3 >/dev/null && [ -f "$DATA/hub.db" ]; t
 fi
 # A new journal id (HubStore.Journal.cs): the restored journal hands out again numbers the surviving devices have
 # already read past; seeing a new id, each of them starts over with this server on its own (everything sent again,
-# merged, nothing deleted) instead of carrying on with holes.
+# merged, nothing deleted) instead of carrying on with holes. With it, where the backup's journal ends (journal_base):
+# a row at or below it is older than what the devices hold, so they send theirs on top instead of merging it in.
 if [ "$DRY" -eq 1 ]; then
     say "  [essai] nouvel identifiant du journal (les appareils repartiront d'eux-memes)"
 elif [ -f "$DATA/hub.db" ]; then
     journal=$(cat /proc/sys/kernel/random/uuid 2>/dev/null | tr -d '-')
     [ -n "$journal" ] || journal=$(date +%s%N)
     if command -v sqlite3 >/dev/null &&
-        sqlite3 "$DATA/hub.db" "CREATE TABLE IF NOT EXISTS hub_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO hub_meta(key, value) VALUES ('journal_id', '$journal') ON CONFLICT(key) DO UPDATE SET value = excluded.value;" 2>/dev/null; then
+        sqlite3 "$DATA/hub.db" "CREATE TABLE IF NOT EXISTS hub_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO hub_meta(key, value) VALUES ('journal_id', '$journal') ON CONFLICT(key) DO UPDATE SET value = excluded.value; INSERT INTO hub_meta(key, value) SELECT 'journal_base', CAST(COALESCE(MAX(seq), 0) AS TEXT) FROM sync_log WHERE true ON CONFLICT(key) DO UPDATE SET value = excluded.value;" 2>/dev/null; then
         say "  nouvel identifiant du journal : $journal (les appareils repartiront d'eux-memes)"
     elif [ -x "$APP/AkashicRecords.Hub" ] && "$APP/AkashicRecords.Hub" new-journal "--Hub:DataDir=$DATA" >/dev/null 2>&1; then
         say "  nouvel identifiant du journal donne (les appareils repartiront d'eux-memes)"

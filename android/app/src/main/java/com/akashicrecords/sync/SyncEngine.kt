@@ -208,7 +208,8 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         ensureSchema()
         transaction {
             if (forgetDeletes) forgetPendingDeletes()
-            resetState()
+            // What the hub holds up to where this phone had read is not newer than this phone's rows: sent on top, as before.
+            resetState(cursor())
         }
     }
 
@@ -226,12 +227,54 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         }
     }
 
-    private fun resetState() {
-        // "not sent as it is": the next scan sends every live row again (its rev as the base; a hub that does
-        // not know the row answers with its own revision and the next round goes on top of it).
+    /**
+     * Starts over with the hub (see [resetForHub]). [floor]: the journal rows at or below it are older than this phone's
+     * rows (a restored backup's, or what this phone had already read): they only give their revision, and this phone's
+     * version goes on top of them ([staleAfterReset]); a row this phone deleted since is deleted there again. The rows
+     * above it were written after the restore by another device: every revision is forgotten (rev = 0) so they are
+     * merged against the last synchronised version, the newer edit winning ([SyncValues.mergeAfterReset]), instead of
+     * being skipped and overwritten by this phone's older copy. Same as the desktop's ResetState.
+     */
+    private fun resetState(floor: Long) {
+        // "not sent as it is": the next scan sends every live row again. synced_values stays: the ancestor of the merge.
         db.execSQL("UPDATE sync_map SET synced_hash = NULL WHERE deleted = 0 AND local_id IS NOT NULL")
+        db.execSQL("UPDATE sync_map SET rev = 0")
         db.execSQL("DELETE FROM sync_state WHERE key IN ('cursor', ?)", arrayOf<Any?>(CAUGHT_UP_KEY))
+        db.execSQL(
+            "INSERT INTO sync_state(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            arrayOf<Any?>(RESTORE_FLOOR_KEY, floor.toString()),
+        )
         db.execSQL("DELETE FROM sync_deferred")
+        // Rows refused under the old journal: the journal read again brings them back (and their revisions mean nothing now).
+        db.execSQL("DELETE FROM sync_failed")
+    }
+
+    private fun restoreFloor(): Long? =
+        db.query("SELECT value FROM sync_state WHERE key = ?", arrayOf<Any?>(RESTORE_FLOOR_KEY)).use { c -> if (c.moveToFirst()) c.getString(0).toLongOrNull() else null }
+
+    /**
+     * A journal row read again after a reset, at or below the floor (see [resetState]): older than this phone's version.
+     * Its revision is taken (this phone's version then goes on top of it), nothing else; a row deleted here and alive
+     * there gets its delete sent again. False when the row is to be applied as usual. Same as the desktop's.
+     */
+    private fun staleAfterReset(row: JSONObject, floor: Long?): Boolean {
+        val seq = row.optLong("seq", 0)
+        if (floor == null || seq <= 0 || seq > floor) return false
+        val type = row.getString("entity_type")
+        val syncId = row.getString("entity_id")
+        val rev = row.getLong("rev")
+        val map = mapBySyncId(type, syncId) ?: return false // never known here: applied as usual
+        if (rev <= map.rev) return true
+        if (map.deleted) {
+            val gone = row.optBoolean("deleted") || row.isNull("payload")
+            db.execSQL(
+                "UPDATE sync_map SET rev = ?, synced_hash = ? WHERE entity_type = ? AND sync_id = ?",
+                arrayOf<Any?>(rev, if (gone) null else RESEND_DELETE, type, syncId),
+            )
+        } else {
+            db.execSQL("UPDATE sync_map SET rev = ? WHERE entity_type = ? AND sync_id = ?", arrayOf<Any?>(rev, type, syncId))
+        }
+        return true
     }
 
     // ---- The hub's journal id (HubStore.Journal.cs, same as the desktop engine). A hub put back from a backup hands
@@ -240,13 +283,17 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
     // merged with what the hub holds. A hub that sends no id (older than this) keeps only the head_seq check.
 
     /** True when this phone started over (the hub's journal is not the one it last synchronised with). */
-    private fun followJournal(journalId: String?): Boolean {
+    private fun followJournal(page: JSONObject): Boolean {
+        val journalId = if (page.isNull("journal_id")) null else page.optString("journal_id")
         if (journalId.isNullOrEmpty()) return false
         return transaction {
             val known = db.query("SELECT value FROM sync_state WHERE key = ?", arrayOf<Any?>(JOURNAL_KEY))
                 .use { c -> if (c.moveToFirst()) c.getString(0) else null }
             val restart = known != null && known != journalId
-            if (restart) resetState()
+            // The backup's rows that this phone had read are older than its own (see resetState). Where the backup ends is
+            // told by the hub; an older hub does not say: its head now (rows another device sent meanwhile then count as old).
+            val base = if (page.has("journal_base") && !page.isNull("journal_base")) page.getLong("journal_base") else page.optLong("head_seq", 0)
+            if (restart) resetState(minOf(cursor(), base))
             if (known != journalId) {
                 db.execSQL(
                     "INSERT INTO sync_state(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -450,7 +497,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         while (true) {
             val cursor = cursor()
             val page = hub.pull(cursor, PULL_PAGE)
-            if (followJournal(if (page.isNull("journal_id")) null else page.optString("journal_id"))) {
+            if (followJournal(page)) {
                 report.hubRestored = true
                 setCaughtUp(infos) // read from the start of the journal: every type comes with it
                 continue
@@ -464,14 +511,17 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             }
             val rows = page.getJSONArray("rows")
             transaction {
+                val floor = restoreFloor()
                 for (i in 0 until rows.length()) {
                     val row = rows.getJSONObject(i)
                     val table = infos.firstOrNull { it.def.entityType == row.getString("entity_type") } ?: continue
                     report.pulled++
+                    if (staleAfterReset(row, floor)) continue
                     applyGuarded(table, row, report)
                 }
                 retryDeferred(infos, report)
                 setCursor(page.getLong("next_cursor"))
+                if (floor != null && page.getLong("next_cursor") >= floor) db.execSQL("DELETE FROM sync_state WHERE key = ?", arrayOf<Any?>(RESTORE_FLOOR_KEY))
             }
             if (!page.getBoolean("has_more")) break
         }
@@ -724,6 +774,22 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         return Resolved(values, orphan)
     }
 
+    /** An item kept by edit-beats-delete. Written down in `sync_conflict` (field '': SyncNotices.publish makes it a
+     * « revived » notice) in the same transaction as the row itself, so the notice is not lost when the run fails after
+     * this pull; also in the report, for the run's summary. Same as the desktop's. */
+    private fun revived(report: SyncReport, r: SyncRevived, localId: Long?) {
+        report.revived += r
+        db.execSQL(
+            "INSERT INTO sync_conflict(entity_type, sync_id, local_id, label, field, kept_value, lost_value, lost_device, created_at, kept_device) " +
+                "VALUES (?, ?, ?, ?, '', NULL, NULL, ?, ?, ?)",
+            arrayOf<Any?>(
+                r.entityType, r.syncId, localId, r.label, if (r.deletedHere) "cet appareil" else r.device,
+                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()),
+                if (r.deletedHere) r.device else null,
+            ),
+        )
+    }
+
     /** Brings one entity's state on the hub ([payload] null = deleted there) into this database. */
     private fun applyRemote(t: TableInfo, syncId: String, rev: Long, payload: SortedMap<String, Any?>?, device: String, report: SyncReport, theirsAt: Long? = null) {
         val type = t.def.entityType
@@ -802,7 +868,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             // pushes our row back on top of the delete.
             upsertMap(type, syncId, localId, rev, null, false)
             report.conflicts++
-            report.revived += SyncRevived(type, syncId, t.labelOf(local), false, device)
+            revived(report, SyncRevived(type, syncId, t.labelOf(local), false, device), localId)
             return
         }
         if (local == null) {
@@ -811,7 +877,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             upsertMap(type, syncId, id, rev, t.jsonOfRow(db, id), false)
             report.inserted++
             report.conflicts++
-            report.revived += SyncRevived(type, syncId, t.labelOf(payload), true, device)
+            revived(report, SyncRevived(type, syncId, t.labelOf(payload), true, device), id)
             return
         }
         if (SyncValues.matches(local, payload)) {
@@ -824,7 +890,10 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         val ancestor = map.syncedValues?.let { t.project(JSONObject(it)) }
         // Each side's edit time: the latest edit wins a field both changed (see SyncValues.merge).
         val oursAt = SyncValues.parseUtc(map.editedAt)
-        val merge = SyncValues.merge(local, payload, ancestor, t.def.allMatchColumns, t.def.fieldGroups, oursAt, theirsAt)
+        val merge = SyncValues.merge(local, payload, ancestor, t.def.allMatchColumns, t.def.fieldGroups, oursAt, theirsAt).let { m ->
+            // Not synchronised since a reset (resetState forgot the hash, kept the ancestor): see SyncValues.mergeAfterReset.
+            if (map.syncedHash == null && ancestor != null) SyncValues.mergeAfterReset(m, local, payload, ancestor, t.def.fieldGroups, oursAt, theirsAt) else m
+        }
         for (c in merge.setAside) {
             // Both wrote something different: the latest edit stays (ours on a tie), the other is set aside for the user.
             db.execSQL(
@@ -916,7 +985,8 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
     private fun scan(t: TableInfo): List<Pending> = transaction {
         val type = t.def.entityType
         val pending = mutableListOf<Pending>()
-        val byLocal = allMaps(type).filter { it.localId != null && !it.deleted }.associateBy { it.localId!! }
+        val maps = allMaps(type)
+        val byLocal = maps.filter { it.localId != null && !it.deleted }.associateBy { it.localId!! }
         val seen = HashSet<Long>()
 
         for ((id, values) in t.readAll(db)) {
@@ -968,6 +1038,9 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             }
         }
         deletes.forEach { ready += Pending(t, it.syncId, null, it.rev, null, null) }
+        // Deleted here after the backup a restored hub was put back from: deleted there again (staleAfterReset). Not
+        // counted by the brake: these deletions already went through it once.
+        maps.filter { it.deleted && it.syncedHash == RESEND_DELETE }.forEach { ready += Pending(t, it.syncId, null, it.rev, null, null) }
         ready
     }
 
@@ -1022,7 +1095,9 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
                             // pull); the next round sends the result on top of its revision.
                             val map = mapBySyncId(type, p.syncId)!!
                             val current = res.optJSONObject("current")
-                            if (current == null || current.getLong("rev") <= map.rev) {
+                            if (map.deleted && current == null) {
+                                upsertMap(type, p.syncId, null, 0, null, true) // a delete sent again, of something the hub never had
+                            } else if (current == null || current.getLong("rev") <= map.rev) {
                                 upsertMap(type, p.syncId, map.localId, rev, null, false) // unknown to this hub: send as it is
                             } else {
                                 val gone = current.optBoolean("deleted") || current.isNull("payload")
@@ -1302,5 +1377,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
         const val CAUGHT_UP_KEY = "caught_up"
         const val FILL_KEY = "fill:" // columns added by an update, waiting for their values from the hub (see fillNewColumns)
         const val JOURNAL_KEY = "journal_id" // the hub journal this phone last synchronised with (HubStore.Journal.cs)
+        const val RESTORE_FLOOR_KEY = "restore_floor" // see resetState
+        const val RESEND_DELETE = "resend-delete" // synced_hash of a row deleted here that a restored hub still holds (staleAfterReset)
     }
 }

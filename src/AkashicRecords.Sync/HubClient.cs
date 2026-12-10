@@ -11,7 +11,7 @@ public sealed record HubEntityState(long Rev, JsonElement? Payload, bool Deleted
 public sealed record HubMutationResult(string MutationId, string Status, long Rev, long? Seq, HubEntityState? Current);
 public sealed record HubPushResponse(List<HubMutationResult> Results, long HeadSeq);
 public sealed record HubLogRow(long Seq, string EntityType, string EntityId, long Rev, string DeviceId, JsonElement? Payload, bool Deleted);
-public sealed record HubPullResponse(List<HubLogRow> Rows, long NextCursor, bool HasMore, long HeadSeq, string? JournalId = null);
+public sealed record HubPullResponse(List<HubLogRow> Rows, long NextCursor, bool HasMore, long HeadSeq, string? JournalId = null, long? JournalBase = null);
 public sealed record HubSnapshotEntity(string EntityType, string EntityId, long Rev, JsonElement? Payload, bool Deleted, string LastDevice);
 public sealed record HubSnapshotPage(long HeadSeq, List<HubSnapshotEntity> Entities, bool HasMore, string? NextAfterType, string? NextAfterId);
 public sealed record HubPairResponse(string DeviceId, string Token);

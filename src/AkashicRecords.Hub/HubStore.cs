@@ -230,7 +230,7 @@ public sealed partial class HubStore
         var hasMore = rows.Count > limit;
         if (hasMore) rows.RemoveAt(rows.Count - 1);
         var next = rows.Count > 0 ? rows[^1].Seq : since;
-        return new PullResponse(rows, next, hasMore, HeadSeq(c, tx), ReadJournalId(c, tx));
+        return new PullResponse(rows, next, hasMore, HeadSeq(c, tx), ReadJournalId(c, tx), ReadJournalBase(c, tx));
     }
 
     /// <summary>
