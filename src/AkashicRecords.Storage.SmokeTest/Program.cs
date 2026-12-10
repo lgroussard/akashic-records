@@ -1032,6 +1032,9 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
             "envies : « Lu ✓ » sur un manga le range dans Anime/manga avec sa couverture, la ligne part (pas la corbeille)");
         var gameWork = wishes.MoveToCollections(game, Tier.B);
         Check(gameWork is int g && artworks.GetById(g)?.Category == ArtworkCategory.VideoGame, "envies : « Joué ✓ » range le jeu dans Jeux vidéo");
+        var gameWorks = artworks.GetByCategory(ArtworkCategory.VideoGame).Count(a => a.Title == "Outer Wilds");
+        Check(wishes.MoveToCollections(game, Tier.A) is null && artworks.GetByCategory(ArtworkCategory.VideoGame).Count(a => a.Title == "Outer Wilds") == gameWorks,
+            "envies : « Joué ✓ » sur une envie déjà rangée (autre appareil) n'ajoute pas une seconde œuvre");
         Check(wishes.MoveToCollections(buy, Tier.B) is null && wishes.GetById(buy.Id) is not null, "envies : « Acheté ✓ » ne range rien dans Collections");
         wishes.MoveToList(buy.Id, WishLists.Read);
         Check(wishes.GetByList(WishLists.Read).Any(x => x.Id == buy.Id && x.Kind == WishLists.Manga), "envies : acheté, le manga passe dans « À lire »");
@@ -1046,7 +1049,10 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
         var series = new WatchlistItem { Title = "Sparks of Tomorrow", Category = WatchlistCategory.Series, AddedAt = DateTime.Now };
         series.Id = watch.Add(series);
         var seenId = watch.MoveToCollections(series, Tier.S);
-        Check(artworks.GetById(seenId)?.Category == ArtworkCategory.TvSeries, "à voir : « Vu ✓ » sur une série la range dans Séries");
+        Check(seenId is int sid && artworks.GetById(sid)?.Category == ArtworkCategory.TvSeries, "à voir : « Vu ✓ » sur une série la range dans Séries");
+        var seriesWorks = artworks.GetByCategory(ArtworkCategory.TvSeries).Count(a => a.Title == "Sparks of Tomorrow");
+        Check(watch.MoveToCollections(series, Tier.A) is null && artworks.GetByCategory(ArtworkCategory.TvSeries).Count(a => a.Title == "Sparks of Tomorrow") == seriesWorks,
+            "à voir : « Vu ✓ » sur une ligne déjà rangée (autre appareil) n'ajoute pas une seconde œuvre");
         var anime = new WatchlistItem { Title = "Rampart of Ice", Category = WatchlistCategory.Anime, AddedAt = DateTime.Now };
         anime.Id = watch.Add(anime);
         Check(watch.GetByCategory(WatchlistCategory.Anime).Any(x => x.Title == "Rampart of Ice") && watch.GetByCategory(WatchlistCategory.Film).All(x => x.Title != "Rampart of Ice"),

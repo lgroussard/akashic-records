@@ -62,12 +62,19 @@ public sealed class WishItemRepository
     /// <summary>« Lu ✓ » / « Joué ✓ »: the wish leaves its list for the ranked list <see cref="WishLists.DoneCategory"/>
     /// names, at <paramref name="tier"/>, with its picture (the same file: the work owns it now, which is why the row is
     /// removed outright and not put in the bin, whose purge would delete the picture). One transaction. Returns the new
-    /// work's id, or null when the list files nothing (À acheter). Same as « Vu ✓ » and the phone.</summary>
+    /// work's id, or null when the list files nothing (À acheter) or the wish is no longer there (already filed or removed
+    /// on another device: never a second work). Same as « Vu ✓ » and the phone.</summary>
     public int? MoveToCollections(WishItem item, Tier tier)
     {
         if (WishLists.DoneCategory(item.List, item.Kind) is not { } category) return null;
         using var c = _factory.CreateOpenConnection();
         using var tx = c.BeginTransaction();
+        // The row first: gone already, nothing is filed.
+        using var delete = c.CreateCommand();
+        delete.Transaction = tx;
+        delete.CommandText = "DELETE FROM WishItem WHERE Id = $id AND DeletedAt IS NULL";
+        delete.Parameters.AddWithValue("$id", item.Id);
+        if (delete.ExecuteNonQuery() == 0) return null;
         using var insert = c.CreateCommand();
         insert.Transaction = tx;
         insert.CommandText = """
@@ -81,11 +88,6 @@ public sealed class WishItemRepository
         insert.Parameters.AddWithValue("$createdAt", DateTime.Now.ToString("O"));
         insert.Parameters.AddWithValue("$cover", (object?)item.CoverImagePath ?? DBNull.Value);
         var id = Convert.ToInt32((long)insert.ExecuteScalar()!);
-        using var delete = c.CreateCommand();
-        delete.Transaction = tx;
-        delete.CommandText = "DELETE FROM WishItem WHERE Id = $id";
-        delete.Parameters.AddWithValue("$id", item.Id);
-        delete.ExecuteNonQuery();
         tx.Commit();
         return id;
     }
