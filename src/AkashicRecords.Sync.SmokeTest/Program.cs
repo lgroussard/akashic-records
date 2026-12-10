@@ -213,6 +213,7 @@ await Scenario("5. Garde-fous", async lab =>
     var names = Enumerable.Range(1, 10).Select(i => $"Recette {i}").ToArray();
     var (pc, phone) = await lab.SeededPair(names);
 
+    phone.Engine.MinDeletesForBrake = 5; // the scenario uses 10 rows; the real minimum (50) is for small stores
     // The phone's table is emptied under the engine (what a botched import would look like).
     foreach (var n in names) phone.DeleteByTitle(n);
     var stopped = false;

@@ -116,7 +116,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
      * (and more than [minDeletesForBrake]) stops instead. A database swapped under the engine looks exactly
      * like "the user deleted everything". */
     var maxDeleteShare = 0.90
-    var minDeletesForBrake = 5
+    var minDeletesForBrake = 50 // a small store (a new profile) emptying most of its rows is ordinary use
 
     /** The user said the deletions the brake stopped are wanted (« C'était voulu ») : this run sends them. Set for one run. */
     var allowMassDelete = false
