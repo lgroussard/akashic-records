@@ -212,6 +212,26 @@ const val NOT_ON_SERVER = "Morceau ni sur ce téléphone ni sur le serveur"
 /** Said when a track of the queue cannot be played (file removed, stream expired): the next one follows. */
 const val UNPLAYABLE = "Morceau illisible (fichier introuvable) : morceau suivant"
 
+/** Said when the queue comes back after a long pause and a song that was streamed can no longer be found. */
+const val STREAM_EXPIRED = "Un morceau écouté en ligne n'est plus disponible : retiré de la file"
+
+/**
+ * yt-dlp's stream addresses (Downloader.streamUrl, googlevideo) carry their end of validity, "expire=<unix seconds>",
+ * and stop answering a few hours after. iTunes clips have none: they do not expire.
+ */
+object StreamExpiry {
+    private val EXPIRE = Regex("[?&]expire=(\\d+)")
+
+    fun isStream(url: String) = (url.startsWith("http://") || url.startsWith("https://")) && EXPIRE.containsMatchIn(url)
+
+    /** True when [url] is such a stream and less than a minute of it is left. */
+    fun expired(url: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!isStream(url)) return false
+        val until = EXPIRE.find(url)?.groupValues?.get(1)?.toLongOrNull() ?: return false
+        return until * 1000 < nowMs + 60_000
+    }
+}
+
 @Volatile private var lastNotOnPhone = 0L
 
 fun notOnPhone(context: Context, text: String = NOT_ON_PHONE) {

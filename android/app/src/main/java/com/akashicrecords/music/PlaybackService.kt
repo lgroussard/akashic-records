@@ -155,17 +155,32 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 val item = player.currentMediaItem ?: return
                 android.util.Log.w("Music", "track could not be played", error)
+                // A searched song played while it streams: its address only lasts a few hours (a long pause). Looked
+                // up again once, and played on from where it stopped.
+                val uri = item.localConfiguration?.uri?.toString()
+                val title = item.mediaMetadata.extras?.getString(PlayerItems.EXTRA_TITLE)
+                if (uri != null && title != null && StreamExpiry.isStream(uri) && reresolved.add(uri)) {
+                    val index = player.currentMediaItemIndex
+                    val position = player.currentPosition.coerceAtLeast(0)
+                    val artist = item.mediaMetadata.extras?.getString(PlayerItems.EXTRA_ARTIST) ?: ""
+                    scope.launch {
+                        val fresh = Downloader.streamUrl(this@PlaybackService, title, artist)
+                        if (index >= player.mediaItemCount || player.getMediaItemAt(index).mediaId != item.mediaId) return@launch
+                        if (fresh == null) { skipUnplayable(player, UNPLAYABLE); return@launch }
+                        reresolved.add(fresh) // a fresh address that fails too is skipped, not looked up again
+                        player.replaceMediaItem(index, item.buildUpon().setUri(Uri.parse(fresh)).build())
+                        player.seekTo(index, position)
+                        player.prepare()
+                        player.play()
+                    }
+                    return
+                }
                 val text = if (HubStream.isStream(item.localConfiguration?.uri)) {
                     // The server answered without the file (it does not hold it): not an offline matter.
                     val missing = generateSequence<Throwable>(error) { it.cause }.any { it is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException }
                     if (missing) NOT_ON_SERVER else NOT_ON_PHONE
                 } else UNPLAYABLE
-                notOnPhone(this@PlaybackService, text)
-                if (player.hasNextMediaItem()) {
-                    player.seekToNextMediaItem()
-                    player.prepare()
-                    player.play()
-                }
+                skipUnplayable(player, text)
             }
 
             // Only when the queue itself changed, not when a track merely reports its duration.
@@ -179,6 +194,18 @@ class PlaybackService : MediaSessionService() {
                 if (st.running) refreshLayout()
                 publishNowPlaying()
             }
+        }
+    }
+
+    // Stream addresses already looked up again after an error (once each, so a dead one cannot loop).
+    private val reresolved = HashSet<String>()
+
+    private fun skipUnplayable(player: Player, text: String) {
+        notOnPhone(this, text)
+        if (player.hasNextMediaItem()) {
+            player.seekToNextMediaItem()
+            player.prepare()
+            player.play()
         }
     }
 
@@ -357,13 +384,21 @@ internal object SavedQueue {
         var position = prefs(context).getLong(POSITION, 0)
         var start = 0
         val items = ArrayList<MediaItem>()
+        var dropped = false
         for (i in 0 until saved.length()) {
             val o = saved.getJSONObject(i)
-            val uri = Uri.parse(o.optString("uri"))
+            var uri = Uri.parse(o.optString("uri"))
+            // A searched song played while it streamed: its address has expired since (a long pause, the process
+            // killed). Looked up again from its saved title/artist, else left out, and said.
+            if (StreamExpiry.expired(uri.toString())) {
+                val fresh = o.optString("xTitle").takeIf { it.isNotBlank() }
+                    ?.let { Downloader.streamUrl(context, it, o.optString("xArtist")) }
+                if (fresh != null) uri = Uri.parse(fresh) else dropped = true
+            }
             val there = when (uri.scheme) {
                 "content" -> uri in onPhone // a library track
                 "file" -> uri.path?.let { File(it).exists() } == true // a suggestion fetched whole
-                "http", "https" -> true // a 30 s clip, streamed
+                "http", "https" -> !StreamExpiry.expired(uri.toString()) // a 30 s clip, or a song streamed
                 "akashic" -> true // a catalogue track played from the hub
                 else -> false
             }
@@ -386,6 +421,7 @@ internal object SavedQueue {
             }
             items += MediaItem.Builder().setMediaId(o.optString("id")).setUri(uri).setMediaMetadata(md.build()).build()
         }
+        if (dropped) notOnPhone(context, STREAM_EXPIRED)
         if (items.isEmpty()) return null
         if (start >= items.size) {
             start = items.size - 1
