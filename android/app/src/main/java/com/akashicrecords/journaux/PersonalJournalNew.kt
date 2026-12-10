@@ -68,8 +68,9 @@ internal fun PersonalJournalNew(db: AkashicDatabase, startDate: LocalDate? = nul
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
-    var date by remember(startDate) { mutableStateOf(startDate ?: LocalDate.now()) }
-    var month by remember(startDate) { mutableStateOf(YearMonth.from(startDate ?: LocalDate.now())) }
+    // Kept across a rotation (LocalDate / YearMonth are Serializable): the day shown stays, not back to today.
+    var date by androidx.compose.runtime.saveable.rememberSaveable(startDate) { mutableStateOf(startDate ?: LocalDate.now()) }
+    var month by androidx.compose.runtime.saveable.rememberSaveable(startDate) { mutableStateOf(YearMonth.from(startDate ?: LocalDate.now())) }
     var showCalendar by remember { mutableStateOf(false) }
     var intake by remember { mutableStateOf(false) }
     var intakeDone by remember { mutableStateOf(0) }

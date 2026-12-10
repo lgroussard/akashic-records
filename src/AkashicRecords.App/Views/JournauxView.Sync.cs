@@ -22,25 +22,27 @@ namespace AkashicRecords.App.Views;
 // Sync while the screen is open: what is typed is saved before a sync, and the open tab is reloaded after it.
 public partial class JournauxView
 {
-    // A sync just wrote recipes coming from another device (see SyncService). Reload the list and the
-    // open page from the database. While a recipe field has the keyboard, nothing is touched: what is
-    // being typed must not be replaced under the cursor, and leaving the field saves and reloads anyway.
+    // A sync just wrote rows coming from another device (see SyncService). The open diary page or recipe is read
+    // again from the database, its fields included, even while one of them has the keyboard: it was saved just before
+    // the sync (OnBeforeSync), so the reload shows the merged result. Except when something was typed in the focused
+    // field while the sync ran (it runs in the background): then only the other fields take the merged values and the
+    // one being typed in keeps its text (RefreshEntryFieldsAfterSync / RefreshRecipeFieldsAfterSync, as Poetry does).
     public void OnSyncedDataChanged()
     {
-        // The page was saved just before the sync (OnBeforeSync), so the database holds everything typed:
-        // reloading shows the merged result and loses nothing. The caret stays where it was.
         var focused = Keyboard.FocusedElement as TextBox;
         var caret = focused?.CaretIndex ?? 0;
         try
         {
             if (_activeTab == "Personal")
             {
-                NavigateToDate(_currentPageDate);
+                if (TypedDuringSync(EntryFields())) RefreshEntryFieldsAfterSync();
+                else NavigateToDate(_currentPageDate);
                 RefreshCalendarChips();
             }
             else if (_activeTab == "Recipes")
             {
-                ReloadRecipesAfterSync();
+                if (TypedDuringSync(RecipeFields())) RefreshRecipeFieldsAfterSync();
+                else ReloadRecipesAfterSync();
             }
             else if (_activeTab == "Poetry" && PoemFieldFocused())
             {
@@ -68,9 +70,20 @@ public partial class JournauxView
     public void OnBeforeSync()
     {
         _poemSyncSnapshot.Clear();
+        _formSyncSnapshot.Clear();
+        _syncFocused = null;
+        _syncFocusedText = null;
         _boardBeforeSync = _activeTab == "Artistic" && _currentProject is { } project ? BoardStamp(project.Id) : null;
-        if (_activeTab == "Personal") FlushEntryEdits();
-        else if (_activeTab == "Recipes" && _selectedRecipe is not null) SaveRecipeFields();
+        if (_activeTab == "Personal")
+        {
+            FlushEntryEdits();
+            TakeFormSnapshot(EntryFields());
+        }
+        else if (_activeTab == "Recipes" && _selectedRecipe is not null)
+        {
+            SaveRecipeFields();
+            TakeFormSnapshot(RecipeFields());
+        }
         else if (_activeTab == "Poetry" && _selectedPoem is not null && PoemFieldFocused())
         {
             // Saved only while a poem field has the keyboard: otherwise the page already holds what is saved.
@@ -82,6 +95,70 @@ public partial class JournauxView
 
     private readonly SyncedFormSnapshot _poemSyncSnapshot = new();
     private string? _poemSavedText;
+
+    // The diary page's or the recipe's fields as saved at OnBeforeSync, and the one that had the keyboard then.
+    private readonly SyncedFormSnapshot _formSyncSnapshot = new();
+    private TextBox? _syncFocused;
+    private string? _syncFocusedText;
+
+    private TextBox[] EntryFields() => [EntryTitleInput, EntryTextInput, EntryTagsInput];
+
+    private TextBox[] RecipeFields() =>
+    [
+        RecipeTitleInput, RecipeCategoryInput, RecipeIngredientsInput, RecipeInstructionsInput,
+        RecipeNotesInput, RecipeTagsInput, RecipeServingsInput,
+    ];
+
+    private void TakeFormSnapshot(TextBox[] fields)
+    {
+        _formSyncSnapshot.Take(fields);
+        _syncFocused = fields.FirstOrDefault(f => f.IsKeyboardFocusWithin);
+        _syncFocusedText = _syncFocused?.Text;
+    }
+
+    /// <summary>One of [fields] has the keyboard and holds text typed since OnBeforeSync (another field than the one
+    /// focused then, or the same one with other text): a reload would replace it under the cursor.</summary>
+    private bool TypedDuringSync(TextBox[] fields)
+    {
+        var box = fields.FirstOrDefault(f => f.IsKeyboardFocusWithin);
+        if (box is null) return false;
+        return !ReferenceEquals(box, _syncFocused) || box.Text != _syncFocusedText;
+    }
+
+    // The diary page while its focused field was typed in during the sync: the other fields take the merged values,
+    // and the page's entry is the fresh one, so leaving the field saves on top of it (not of the old copy).
+    private void RefreshEntryFieldsAfterSync()
+    {
+        if (_selectedEntry is null || _journalEntryRepository.GetById(_selectedEntry.Id) is not { } fresh) return;
+        _formSyncSnapshot.Put(EntryTitleInput, fresh.Title);
+        _formSyncSnapshot.Put(EntryTextInput, fresh.Text);
+        _formSyncSnapshot.Put(EntryTagsInput, fresh.Tags);
+        _selectedEntry = fresh;
+        RenderEntryTags();
+        _formSyncSnapshot.Clear();
+    }
+
+    // Same for the open recipe (its cover too). Gone or in the bin: the usual reload.
+    private void RefreshRecipeFieldsAfterSync()
+    {
+        if (_selectedRecipe is null) return;
+        if (_recipeRepository.GetById(_selectedRecipe.Id) is not { } fresh)
+        {
+            ReloadRecipesAfterSync();
+            return;
+        }
+        _formSyncSnapshot.Put(RecipeTitleInput, fresh.Title);
+        _formSyncSnapshot.Put(RecipeCategoryInput, fresh.Category);
+        _formSyncSnapshot.Put(RecipeIngredientsInput, fresh.Ingredients);
+        _formSyncSnapshot.Put(RecipeInstructionsInput, fresh.Instructions);
+        _formSyncSnapshot.Put(RecipeNotesInput, fresh.Notes);
+        _formSyncSnapshot.Put(RecipeTagsInput, fresh.Tags);
+        _formSyncSnapshot.Put(RecipeServingsInput, fresh.Servings > 0 ? fresh.Servings.ToString() : string.Empty);
+        _selectedRecipe = fresh;
+        RecipePageTitleText.Text = fresh.Title;
+        RefreshRecipeCoverImage();
+        _formSyncSnapshot.Clear();
+    }
 
     private bool PoemFieldFocused() =>
         PoemTitleInput.IsKeyboardFocusWithin || PoemTagsInput.IsKeyboardFocusWithin || PoemTextInput.IsKeyboardFocusWithin;

@@ -86,8 +86,9 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
         dropRecipeIfUntouched(db, f)
         reload()
     }
-    // A sync wrote recipes coming from another device: the list follows (and the open page, see RecipeLoader).
-    val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
+    // A sync wrote recipes coming from another device: the list follows once nothing is being typed (and the open
+    // page, see RecipePage's RefreshAfterSync).
+    val synced = rememberSyncedWhenIdle()
     LaunchedEffect(synced) { if (synced > 0) reload() }
 
     val categories = recipeCategories(recipes)
@@ -119,7 +120,7 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
         if (index < 0) {
             // Not in the loaded list yet (e.g. a deep link before the first load): plain page, no swipe.
             key(open) {
-                RecipeLoader(db, open, onDeleted = { openId = null; scope.launch { reload() } }, onSaved = { scope.launch { reload() } })
+                RecipeLoader(db, open, onDeleted = { if (openId == open) { openId = null; scope.launch { reload() } } }, onSaved = { scope.launch { reload() } })
             }
             return
         }
@@ -132,7 +133,8 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
             key = { pages[it].Id },
             modifier = Modifier.fillMaxSize(),
         ) { p ->
-            RecipeLoader(db, pages[p].Id, onDeleted = { openId = null; scope.launch { reload() } }, onSaved = { scope.launch { reload() } })
+            val pid = pages[p].Id
+            RecipeLoader(db, pid, onDeleted = { if (openId == pid) { openId = null; scope.launch { reload() } } }, onSaved = { scope.launch { reload() } })
         }
         return
     }
@@ -236,11 +238,14 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
 @Composable
 private fun RecipeLoader(db: AkashicDatabase, id: Int, onDeleted: () -> Unit, onSaved: () -> Unit) {
     var recipe by remember { mutableStateOf<Recipe?>(null) }
-    // Read again after a sync that received something: what was typed here was saved just before it ran
-    // (PendingEdits), so the row holds the merged result and the page restarts from it.
-    val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
-    LaunchedEffect(id, synced) { awaitPendingWrites(); recipe = withContext(Dispatchers.IO) { db.recipeDao().getById(id) } }
-    recipe?.let { key(it) { RecipePage(db, it, onDeleted, onSaved) } }
+    // After a sync the open page refreshes itself in place (RefreshAfterSync: once the keyboard is closed, what is
+    // pending saved first), never rebuilt over unsaved typing.
+    LaunchedEffect(id) {
+        awaitPendingWrites()
+        // Gone (left untouched and dropped, or in the bin): the page closes instead of showing nothing to type into.
+        recipe = withContext(Dispatchers.IO) { db.recipeDao().getById(id) } ?: run { onDeleted(); null }
+    }
+    recipe?.let { RecipePage(db, it, onDeleted, onSaved) }
 }
 
 @Composable
@@ -250,17 +255,19 @@ private fun RecipePage(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> Uni
     var r by remember { mutableStateOf(recipe) }
     var confirm by remember { mutableStateOf(false) }
 
-    AutoSave(r) { v -> withContext(Dispatchers.IO) { db.recipeDao().update(v) } }
+    // Only the fields changed here, onto the row as it is now; the row gone or in the bin: the page closes.
+    var generation by remember { mutableStateOf(0) }
+    val gone by rememberUpdatedState(onDeleted)
+    AutoSaveFrom(r, generation) { base, v -> if (!saveRecipeEdits(db, base, v)) withContext(Dispatchers.Main) { gone() } }
+    RefreshAfterSync(r, read = { db.recipeDao().getById(r.Id) }, onFresh = { r = it; generation++ }, onGone = onDeleted)
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
-            val old = r.CoverImagePath
             val rel = withContext(Dispatchers.IO) { MediaFiles.import(context, uri, "recipes") }
+            val before = r
             r = r.copy(CoverImagePath = rel)
-            withContext(Dispatchers.IO) {
-                db.recipeDao().update(r)
-                MediaFiles.delete(context, old) // only after the DB points at the new file
-            }
+            // The old picture's file is kept: the Akashic bin holds rows, not loose files (as on the PC).
+            saveRecipeEdits(db, before, r)
             onSaved()
         }
     }

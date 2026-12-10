@@ -51,7 +51,9 @@ fun InspirationsJournal(db: AkashicDatabase, openId: Int? = null) {
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<Inspiration?>(null) } // Id 0 = a new one
     var pendingOpen by remember { mutableStateOf(openId) }
-    LaunchedEffect(version) {
+    // A sync brought something in: the cards again, once nothing is being typed (an open editor keeps its fields).
+    val synced = rememberSyncedWhenIdle()
+    LaunchedEffect(version, synced) {
         all = withContext(Dispatchers.IO) { db.inspirationDao().getAll() }
         loaded = true
         pendingOpen?.let { id -> all.firstOrNull { it.Id == id }?.let { editing = it }; pendingOpen = null }
@@ -68,12 +70,12 @@ fun InspirationsJournal(db: AkashicDatabase, openId: Int? = null) {
     fun newCard() = Inspiration(Kind = kind ?: Inspirations.IDEA, CreatedAt = "", UpdatedAt = "")
 
     editing?.let { card ->
-        InspirationEditor(card, onDismiss = { editing = null }, onSave = { saved ->
+        InspirationEditor(card, onDismiss = { editing = null }, onSave = { base, saved ->
             editing = null
             scope.launch {
                 withContext(Dispatchers.IO) {
                     val now = nowIso()
-                    if (saved.Id == 0) db.inspirationDao().add(saved.copy(CreatedAt = now, UpdatedAt = now)) else db.inspirationDao().update(saved.copy(UpdatedAt = now))
+                    if (saved.Id == 0) db.inspirationDao().add(saved.copy(CreatedAt = now, UpdatedAt = now)) else saveInspirationEdits(db, base, saved, now) // only what was changed, never DeletedAt
                 }
                 version++
             }
@@ -170,7 +172,7 @@ private fun CardText(card: Inspiration, quote: Boolean, ink: Color, soft: Color,
 
 /** The card's editor, full screen (bars at top and bottom, the fields between): kind, title, text, author, tags. */
 @Composable
-private fun InspirationEditor(card: Inspiration, onDismiss: () -> Unit, onSave: (Inspiration) -> Unit, onDelete: () -> Unit) {
+private fun InspirationEditor(card: Inspiration, onDismiss: () -> Unit, onSave: (base: Inspiration, edited: Inspiration) -> Unit, onDelete: () -> Unit) {
     var kind by remember { mutableStateOf(card.Kind) }
     var title by remember { mutableStateOf(card.Title) }
     var body by remember { mutableStateOf(card.Body) }
@@ -178,7 +180,9 @@ private fun InspirationEditor(card: Inspiration, onDismiss: () -> Unit, onSave: 
     var tags by remember { mutableStateOf(card.Tags) }
     var confirmDelete by remember { mutableStateOf(false) }
     val canSave = title.isNotBlank() || body.isNotBlank()
-    fun save() = onSave(card.copy(Kind = kind, Title = title.trim(), Body = body, Author = author.trim().ifEmpty { null }, Tags = Inspirations.tagList(tags).joinToString(", ")))
+    fun shaped(k: String, t: String, b: String, a: String, tg: String) = card.copy(Kind = k, Title = t.trim(), Body = b, Author = a.trim().ifEmpty { null }, Tags = Inspirations.tagList(tg).joinToString(", "))
+    // The card as opened, shaped the same way: only what was really changed here is written (RowEdits).
+    fun save() = onSave(shaped(card.Kind, card.Title, card.Body, card.Author.orEmpty(), card.Tags), shaped(kind, title, body, author, tags))
     if (confirmDelete) com.akashicrecords.corbeille.ConfirmToBin(
         "« ${card.Title.ifBlank { Inspirations.label(card.Kind) }} »", onConfirm = { confirmDelete = false; onDelete() }, onDismiss = { confirmDelete = false },
     )

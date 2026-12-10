@@ -76,31 +76,75 @@ internal fun frenchDate(d: LocalDate): String = d.format(FR_DATE).replaceFirstCh
 // Auto-save like the desktop's save-on-blur: [save] runs 600 ms after the last change, and
 // once more when the composable leaves (so the last keystrokes are never lost).
 @Composable
-internal fun <T> AutoSave(value: T, save: suspend (T) -> Unit) {
+internal fun <T> AutoSave(value: T, save: suspend (T) -> Unit) = AutoSaveFrom(value) { _, v -> save(v) }
+
+private class SaveMark<T>(var saved: T, var generation: Any?)
+
+/** [AutoSave] that also hands [save] what was last saved (or loaded), so it can write only the fields that changed
+ * (see RowEdits). A new [generation] (the page refreshed from the database) makes the current value the saved one. */
+@Composable
+internal fun <T> AutoSaveFrom(value: T, generation: Any? = null, save: suspend (base: T, edited: T) -> Unit) {
     val latest by rememberUpdatedState(value)
-    var saved by remember { mutableStateOf(value) }
+    val mark = remember { SaveMark(value, generation) }
+    if (mark.generation != generation) { mark.generation = generation; mark.saved = value }
     LaunchedEffect(value) {
-        if (value == saved) return@LaunchedEffect
+        if (value == mark.saved) return@LaunchedEffect
         // Being written: a sync starting now leaves this row out rather than send it half typed.
         com.akashicrecords.sync.SyncHold.touch(value)
         delay(600)
-        save(value)
-        saved = value
+        val base = mark.saved
+        save(base, value)
+        mark.saved = value
     }
     val latestSave by rememberUpdatedState(save)
     DisposableEffect(Unit) {
         val flush: suspend () -> Unit = {
             val pending = latest
-            if (pending != saved) {
-                latestSave(pending)
-                saved = pending
+            if (pending != mark.saved) {
+                val base = mark.saved
+                latestSave(base, pending)
+                mark.saved = pending
             }
         }
         PendingEdits.register(flush)
         onDispose {
             PendingEdits.unregister(flush)
             val pending = latest
-            if (pending != saved) lastFlush = AppScope.launch { save(pending) }
+            val base = mark.saved
+            if (pending != base) lastFlush = AppScope.launch { save(base, pending) }
+        }
+    }
+}
+
+/** SyncService.dataVersion, held back while the keyboard is open: a page reads its row again once nothing is being
+ * typed (as MainActivity does for the sections it redraws). */
+@Composable
+internal fun rememberSyncedWhenIdle(): Int {
+    val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
+    val typing = com.akashicrecords.rememberKeyboardOpen()
+    var shown by remember { mutableStateOf(synced) }
+    LaunchedEffect(synced, typing) { if (!typing) shown = synced }
+    return shown
+}
+
+/** An open page after a sync brought something in (once the keyboard is closed): what is pending is saved first, then
+ * the row is read again ([read], off the main thread); [onFresh] gets it when it differs from what the page [shown],
+ * [onGone] is called when it was removed or put in the bin elsewhere. */
+@Composable
+internal fun <T> RefreshAfterSync(shown: T, read: suspend () -> T?, onFresh: (T) -> Unit, onGone: () -> Unit) {
+    val idle = rememberSyncedWhenIdle()
+    val openedAt = remember { idle }
+    val latestShown by rememberUpdatedState(shown)
+    val latestRead by rememberUpdatedState(read)
+    val latestFresh by rememberUpdatedState(onFresh)
+    val latestGone by rememberUpdatedState(onGone)
+    LaunchedEffect(idle) {
+        if (idle == openedAt) return@LaunchedEffect
+        PendingEdits.flushAll()
+        val fresh = kotlinx.coroutines.withContext(Dispatchers.IO) { latestRead() }
+        when {
+            fresh == null -> latestGone()
+            fresh != latestShown -> latestFresh(fresh)
         }
     }
 }

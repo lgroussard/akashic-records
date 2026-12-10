@@ -68,7 +68,9 @@ internal fun withWrittenDay(createdAt: String, day: java.time.LocalDate): String
 internal suspend fun saveWrittenDay(db: com.akashicrecords.data.AkashicDatabase, poem: Poem, oldCreatedAt: String) =
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         db.withTransaction {
-            db.poemDao().update(poem)
+            // Only the day, onto the row as it is now (what a sync brought in stays; never DeletedAt).
+            val current = db.poemDao().getById(poem.Id) ?: return@withTransaction
+            db.poemDao().update(current.copy(CreatedAt = poem.CreatedAt))
             db.moveLearnCard(com.akashicrecords.games.learn.LearnGame.VERS, oldCreatedAt, poem.CreatedAt, nowIso())
         }
     }
