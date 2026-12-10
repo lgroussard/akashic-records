@@ -104,12 +104,29 @@ abstract class AkashicWidget<D> : GlanceAppWidget() {
                 value = withContext(Dispatchers.IO) { load(context, shift) }
             }
             // Read on every render (a style or theme change bumps TICK, see Widgets.restyleAll), not kept from the first one.
-            if (classicLook(context)) {
+            // Its module switched off on this phone (ModuleLinks): a short "off" card instead, the widget stays placed.
+            if (WidgetCatalog.moduleOff(context, this@AkashicWidget.javaClass)) {
+                ModuleOffCard(context, classicLook(context))
+            } else if (classicLook(context)) {
                 CompositionLocalProvider(LocalTheme provides WidgetTheme.FIXED_DARK) { InMaterial(Material.CLASSIC) { Classic(context, data) } }
             } else {
                 CompositionLocalProvider(LocalTheme provides widgetTheme(context)) { Content(context, data) }
             }
         }
+    }
+}
+
+/** A widget whose module is switched off on this phone: says so, in either look. */
+@Composable
+private fun ModuleOffCard(context: Context, classic: Boolean) {
+    val body: @Composable ColumnScope.() -> Unit = {
+        Text("Module désactivé", style = TextStyle(color = W.text, fontSize = 14.sp, fontWeight = FontWeight.Bold))
+        Text("Réactivez-le dans Réglages → Modules.", style = TextStyle(color = W.muted, fontSize = 12.sp))
+    }
+    if (classic) {
+        CompositionLocalProvider(LocalTheme provides WidgetTheme.FIXED_DARK) { ClassicCard(content = body) }
+    } else {
+        CompositionLocalProvider(LocalTheme provides widgetTheme(context)) { WidgetCard(Material.DARK, content = body) }
     }
 }
 
