@@ -9,7 +9,10 @@ data class CookingTerm(val key: String, val term: String, val definition: String
 
 object CookingTerms {
     const val FILE = "learn/cuisine.tsv"
-    val CATEGORIES = listOf("technique", "ustensile", "ingrédient", "plat libanais", "cuisine végétale")
+    val CATEGORIES = listOf(
+        "technique", "ustensile", "ingrédient", "plat", "boisson", "cuisine du monde", "gastronomie",
+        "plat libanais", "cuisine végétale",
+    )
 
     /** The rows of the file: comments (#) and blank lines skipped; a row needs its four fields. */
     fun parse(lines: Sequence<String>): List<CookingTerm> = lines

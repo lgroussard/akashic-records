@@ -42,13 +42,20 @@ public sealed class ConfigService
 
     public AppConfig Load()
     {
-        if (TryRead(_filePath, out var unreadable) is { } config) return config;
+        var config = TryRead(_filePath, out var unreadable);
+        if (config is not null)
+        {
+            Modules.MigrateLegacyArtKeys(config);
+            return config;
+        }
         if (!unreadable) return new AppConfig(); // first run: no file yet
 
         // Kept for a look, and so that the next save does not turn it into the .bak.
         try { File.Copy(_filePath, _unreadablePath, overwrite: true); } catch (IOException) { }
 
-        return TryRead(_backupPath, out _) ?? new AppConfig();
+        var backup = TryRead(_backupPath, out _) ?? new AppConfig();
+        Modules.MigrateLegacyArtKeys(backup);
+        return backup;
     }
 
     public void Save(AppConfig config)

@@ -122,7 +122,7 @@ public partial class JournauxView : UserControl, ISearchNavigable, IRemembersVie
         // This section's last tab; before the split there was only JournauxActiveTab.
         var saved = art ? config.ArtActiveTab : config.QuotidienActiveTab;
         if (saved is null && IsArtTab(config.JournauxActiveTab) == art) saved = config.JournauxActiveTab;
-        config.JournauxActiveTab = ModuleTabs.Apply(config, "Journaux", saved, art ? "Poetry" : "Personal", mine);
+        config.JournauxActiveTab = ModuleTabs.Apply(config, art ? "Art" : "Journaux", saved, art ? "Poetry" : "Personal", mine);
         if (IsArtTab(config.JournauxActiveTab) != art) config.JournauxActiveTab = art ? "Poetry" : "Personal";
         foreach (var t in others) t.Visibility = Visibility.Collapsed;
         _activeTab = config.JournauxActiveTab;

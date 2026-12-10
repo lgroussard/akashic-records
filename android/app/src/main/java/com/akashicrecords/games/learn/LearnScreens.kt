@@ -42,13 +42,13 @@ private sealed interface Step {
  * The play loop every learning game shares: one question at a time, the answer recorded on its LearnCard, then
  * « Suivant ». Choice questions: tap a choice (✓ / ✗ shown, the answer revealed). Recall questions: « Voir », then
  * « Je savais » / « Pas encore ». [interlude]: a step to put in now and then (« Mots »: the dictionary cards), given
- * the steps taken so far and whether the day's work is over and the user chose to go on.
+ * the steps taken so far.
  */
 @Composable
 private fun QuestionFlow(
     db: AkashicDatabase, game: String, look: LearnLook,
     emptyText: String,
-    interlude: (suspend (steps: Int, extra: Boolean) -> Step?)? = null,
+    interlude: (suspend (steps: Int) -> Step?)? = null,
     onKeepWord: ((String, String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -59,11 +59,10 @@ private fun QuestionFlow(
     var asked by remember { mutableIntStateOf(0) }
     var score by remember { mutableIntStateOf(0) }
     var steps by remember { mutableIntStateOf(0) }
-    var extra by remember { mutableStateOf(false) }
 
     suspend fun load() {
-        interlude?.invoke(steps, extra)?.let { step = it; return }
-        val q = LearnData.nextQuestion(context, db, game, recent, extra)
+        interlude?.invoke(steps)?.let { step = it; return }
+        val q = LearnData.nextQuestion(context, db, game, recent)
         step = if (q != null) Step.Ask(q) else Step.Done(LearnData.hasContent(context, db, game))
     }
     fun next() { scope.launch { step = Step.Loading; load() } }
@@ -84,9 +83,8 @@ private fun QuestionFlow(
             is Step.Done -> {
                 if (!s.any) Text(emptyText, style = look.bodyStyle(look.muted))
                 else {
-                    Text(if (asked > 0) "C'est tout pour aujourd'hui. Ce que tu as manqué reviendra bientôt." else "Rien à revoir aujourd'hui.",
+                    Text(if (asked > 0) "Terminé pour aujourd'hui. Les réponses manquées reviendront bientôt." else "Rien à revoir aujourd'hui.",
                         style = look.bodyStyle())
-                    LearnButton("Continuer quand même", look, primary = false) { extra = true; next() }
                 }
             }
             is Step.Dictionary -> {
@@ -208,10 +206,15 @@ internal fun MotsPlay(db: AkashicDatabase, look: LearnLook, onKeep: (String, Str
     QuestionFlow(
         db, LearnGame.MOTS, look,
         emptyText = "Ajoute des mots (« Mes mots » ou « Importer ») pour jouer.",
-        interlude = { steps, extra ->
+        interlude = { steps ->
             val words = LearnData.words(db)
-            val left = LearnPicker.leftToday(words.map { it.key }, LearnData.cards(db, LearnGame.MOTS), LearnData.today())
-            if (!LearnPicker.dictionaryTurn(words.size, left, steps, extra, LearnData.LOW_WORDS)) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val config = com.akashicrecords.data.ConfigStore(context)
+            val left = LearnPicker.leftToday(
+                words.map { it.key }, LearnData.cards(db, LearnGame.MOTS), LearnData.today(),
+                newPerDay = config.learnNewPerDay(LearnGame.MOTS),
+                repeatCorrect = config.learnRepeatCorrect(LearnGame.MOTS),
+            )
+            if (!LearnPicker.dictionaryTurn(words.size, left, steps, LearnData.LOW_WORDS)) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 LearnData.dictionaryCard(context, words)?.let { (w, d) -> Step.Dictionary(w, d) }
             }
         },

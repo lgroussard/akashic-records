@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -126,103 +128,101 @@ fun SettingsDialog(
         title = { Text("Réglages") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                // Four groups: how it looks, what is on this phone, the home screen, the data (bin, sync, transfers).
-                SettingsGroup("Affichage", first = true)
-                BarChoice(bar, disabledModules, onBarChanged)
-                Spacer(Modifier.height(10.dp))
-                AppStyleChoice()
-                Spacer(Modifier.height(10.dp))
-                AppThemeChoice()
-                if (com.akashicrecords.style.isNewLook() && !ProfileSlot.active) {
+                SettingsAccordion("Affichage", first = true) {
+                    BarChoice(bar, disabledModules, onBarChanged)
                     Spacer(Modifier.height(10.dp))
-                    com.akashicrecords.look.LookSettingsBlock(db, disabledModules, onEditLook)
-                }
-                SettingsGroup("Modules")
-                ModuleSwitches(disabledModules) { key, on ->
-                    onModulesChanged(config.setModuleEnabled(key, on))
-                    if (key == ModuleToggleDebounce.MODULE && toggleDebounce.flip()) {
-                        if (ProfileSlot.active) context.findActivity()?.let { ProfileSlotSession.restart(it, null) }
-                        else keyEntry = true
+                    AppStyleChoice()
+                    Spacer(Modifier.height(10.dp))
+                    AppThemeChoice()
+                    if (com.akashicrecords.style.isNewLook() && !ProfileSlot.active) {
+                        Spacer(Modifier.height(10.dp))
+                        com.akashicrecords.look.LookSettingsBlock(db, disabledModules, onEditLook)
                     }
                 }
-                if (keyEntry) ProfileSlotEntry { keyEntry = false }
+                SettingsAccordion("Modules") {
+                    ModuleSwitches(disabledModules) { key, on ->
+                        onModulesChanged(config.setModuleEnabled(key, on))
+                        if (key == ModuleToggleDebounce.MODULE && toggleDebounce.flip()) {
+                            if (ProfileSlot.active) context.findActivity()?.let { ProfileSlotSession.restart(it, null) }
+                            else keyEntry = true
+                        }
+                    }
+                    if (keyEntry) ProfileSlotEntry { keyEntry = false }
+                }
                 // A profile slot keeps to itself: no launcher icons, widgets, pairing, import or export from there.
                 if (!ProfileSlot.active) {
-                    SettingsGroup("Écran d'accueil")
-                    HomeIconButtons(disabledModules)
-                    Spacer(Modifier.height(12.dp))
-                    WidgetSwitches(disabledModules)
+                    SettingsAccordion("Écran d'accueil") {
+                        HomeIconButtons(disabledModules)
+                        Spacer(Modifier.height(12.dp))
+                        WidgetSwitches(disabledModules)
+                    }
                 }
-                SettingsGroup("Données")
-                // The Akashic bin (deleted entries, notes, photos...): in a profile slot too, it then shows the slot's own bin.
-                Text("Corbeille Akashic", fontSize = 15.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Ce que tu as supprimé dans l'app (pages, notes, photos, œuvres…) : 30 jours pour le restaurer." +
-                        if (ProfileSlot.active) "" else " Les fichiers supprimés hors d'Akashic sont dans la corbeille du téléphone (Plus → Appareils).",
-                    fontSize = 12.sp, color = Palette.TextMuted,
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = onOpenBin) { Text("Ouvrir la corbeille Akashic") }
-                // In a profile slot, in place of the pairing: what it holds, deletions, cache, « Détruire ».
-                if (ProfileSlot.active) {
-                    HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
-                    Text("Espace", fontSize = 15.sp)
+                SettingsAccordion("Données") {
+                    Text("Corbeille Akashic", fontSize = 15.sp)
                     Spacer(Modifier.height(4.dp))
-                    Text("Ce qui est gardé, sur le serveur et sur ce téléphone ; suppressions, cache.", fontSize = 12.sp, color = Palette.TextMuted)
+                    Text(
+                        "Ce que tu as supprimé dans l'app (pages, notes, photos, œuvres…) : 30 jours pour le restaurer." +
+                            if (ProfileSlot.active) "" else " Les fichiers supprimés hors d'Akashic sont dans la corbeille du téléphone (Plus → Appareils).",
+                        fontSize = 12.sp, color = Palette.TextMuted,
+                    )
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = { showSpace = true }) { Text("Espace…") }
-                    Spacer(Modifier.height(10.dp))
-                    com.akashicrecords.sync.SlotSyncBlock()
-                    HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
-                    Text("Styles", fontSize = 15.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text("Les styles du profil pour Qwen (appelés par leur nom dans la demande) ; ils se gèrent sur le PC.", fontSize = 12.sp, color = Palette.TextMuted)
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = { showStyles = true }) { Text("Styles…") }
-                }
-                if (!ProfileSlot.active) {
-                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
-                com.akashicrecords.sync.SyncSettingsBlock()
-                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
-                // From before sync: copying all data by file. Out of the way (one of them replaces everything here), still
-                // there for a rescue.
-                TextButton(onClick = { showOldTransfers = !showOldTransfers }) {
-                    Text(if (showOldTransfers) "▾ Anciens transferts de données" else "▸ Anciens transferts de données (avant la synchro)", fontSize = 13.sp)
-                }
-                if (showOldTransfers) {
-                Text("Importer les données du PC", fontSize = 15.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Choisis le fichier akashic.db du PC (dossier data\\ à côté de l'exe), ou un .zip du dossier " +
-                        "de l'app contenant data\\ et media\\ pour récupérer aussi les photos. Ferme l'app sur le PC " +
-                        "avant de copier le fichier. Le dossier music\\ est ignoré.",
-                    fontSize = 12.sp,
-                    color = Palette.TextMuted,
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = { pick.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Choisir un fichier…") }
-                if (hasBackup) {
-                    TextButton(onClick = { undoing = true }, enabled = !busy) { Text("Revenir avant le dernier import") }
-                }
-                HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
-                Text("Exporter les données du téléphone", fontSize = 15.sp)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Un .zip de tout ce qui est sur ce téléphone (base, photos), à déposer sur Drive pour le fusionner " +
-                        "avec les données du PC. Rien n'est modifié ici.",
-                    fontSize = 12.sp,
-                    color = Palette.TextMuted,
-                )
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = {
-                        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm", java.util.Locale.US).format(java.util.Date())
-                        export.launch("akashic-telephone-$stamp.zip")
-                    },
-                    enabled = !busy,
-                ) { Text("Exporter…") }
-                }
+                    Button(onClick = onOpenBin) { Text("Ouvrir la corbeille Akashic") }
+                    if (ProfileSlot.active) {
+                        HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                        Text("Espace", fontSize = 15.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Ce qui est gardé, sur le serveur et sur ce téléphone ; suppressions, cache.", fontSize = 12.sp, color = Palette.TextMuted)
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = { showSpace = true }) { Text("Espace…") }
+                        Spacer(Modifier.height(10.dp))
+                        com.akashicrecords.sync.SlotSyncBlock()
+                        HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                        Text("Styles", fontSize = 15.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Les styles du profil pour Qwen (appelés par leur nom dans la demande) ; ils se gèrent sur le PC.", fontSize = 12.sp, color = Palette.TextMuted)
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = { showStyles = true }) { Text("Styles…") }
+                    } else {
+                        HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                        com.akashicrecords.sync.SyncSettingsBlock()
+                        HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                        TextButton(onClick = { showOldTransfers = !showOldTransfers }) {
+                            Text(if (showOldTransfers) "▾ Anciens transferts de données" else "▸ Anciens transferts de données (avant la synchro)", fontSize = 13.sp)
+                        }
+                        if (showOldTransfers) {
+                            Text("Importer les données du PC", fontSize = 15.sp)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Choisis le fichier akashic.db du PC (dossier data\\ à côté de l'exe), ou un .zip du dossier " +
+                                    "de l'app contenant data\\ et media\\ pour récupérer aussi les photos. Ferme l'app sur le PC " +
+                                    "avant de copier le fichier. Le dossier music\\ est ignoré.",
+                                fontSize = 12.sp,
+                                color = Palette.TextMuted,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Button(onClick = { pick.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Choisir un fichier…") }
+                            if (hasBackup) {
+                                TextButton(onClick = { undoing = true }, enabled = !busy) { Text("Revenir avant le dernier import") }
+                            }
+                            HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(vertical = 12.dp))
+                            Text("Exporter les données du téléphone", fontSize = 15.sp)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Un .zip de tout ce qui est sur ce téléphone (base, photos), à déposer sur Drive pour le fusionner " +
+                                    "avec les données du PC. Rien n'est modifié ici.",
+                                fontSize = 12.sp,
+                                color = Palette.TextMuted,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    val stamp = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm", java.util.Locale.US).format(java.util.Date())
+                                    export.launch("akashic-telephone-$stamp.zip")
+                                },
+                                enabled = !busy,
+                            ) { Text("Exporter…") }
+                        }
+                    }
                 }
                 status?.let {
                     Spacer(Modifier.height(8.dp))
@@ -497,10 +497,26 @@ private fun HomeIconButtons(disabled: Set<String>) {
     message?.let { Text(it, fontSize = 12.sp, color = Palette.TextMuted) }
 }
 
-// A group title of the settings (« Affichage », « Modules », « Écran d'accueil », « Données »), a rule above it.
 @Composable
-private fun SettingsGroup(title: String, first: Boolean = false) {
-    if (!first) HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(top = 16.dp, bottom = 10.dp))
-    Text(title.uppercase(), fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Palette.Accent,
-        letterSpacing = 1.sp, modifier = Modifier.padding(bottom = 8.dp))
+private fun SettingsAccordion(title: String, first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    var expanded by remember(title) { mutableStateOf(false) }
+    Column {
+        if (!first) HorizontalDivider(color = Palette.BorderStrong, modifier = Modifier.padding(top = 8.dp))
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }.padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (expanded) "▾" else "▸", color = Palette.Accent, modifier = Modifier.padding(end = 8.dp))
+            Text(
+                title.uppercase(),
+                fontSize = 12.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                color = Palette.Accent,
+                letterSpacing = 1.sp,
+            )
+        }
+        if (expanded) {
+            Column(Modifier.fillMaxWidth().padding(start = 16.dp, bottom = 10.dp), content = content)
+        }
+    }
 }

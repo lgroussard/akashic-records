@@ -23,8 +23,7 @@ object LearnGame {
  * - right: 1 day, then 3 days, then the last interval × Ease; Ease rises a little (up to [MAX_EASE]);
  * - wrong: back to the start, asked again today (it comes back later in the same session), Ease drops (down to
  *   [MIN_EASE]), one more lapse;
- * - right on a card that was not due yet (extra practice): nothing moves but LastSeen, so playing more never pushes
- *   a card far away by luck.
+ * - right on a card that was not due yet: nothing moves but LastSeen, so a replay never pushes a card far away.
  */
 object LearnScheduler {
     const val MIN_EASE = 1.3
@@ -86,25 +85,27 @@ object LearnScheduler {
 }
 
 /**
- * Which item to ask next. Due cards first (the most overdue first, a little shuffled), then new items (at most
- * [newPerDay] a day, at random), else nothing: the day's work is done ([extra] then picks the already-seen card due
- * soonest, for someone who wants to keep playing, and the widget; never a new item past the day's limit).
+ * Which item to ask next. Unmastered due cards first, then new items (at most [newPerDay] a day); mastered cards
+ * return only when [repeatCorrect] is enabled and their scheduled review is due.
  */
 object LearnPicker {
     const val NEW_PER_DAY = 8
+    const val MAX_NEW_PER_DAY = 999
 
-    data class Pick(val key: String, val isNew: Boolean, val ahead: Boolean = false)
+    data class Pick(val key: String, val isNew: Boolean)
 
     fun next(
         keys: List<String>, cards: Map<String, LearnCard>, today: LocalDate,
-        recent: Collection<String> = emptyList(), newPerDay: Int = NEW_PER_DAY, extra: Boolean = false,
+        recent: Collection<String> = emptyList(), newPerDay: Int = NEW_PER_DAY, repeatCorrect: Boolean = false,
         random: Random = Random.Default,
     ): Pick? {
         if (keys.isEmpty()) return null
         val avoid = recent.toSet()
         // Never the same item twice in a row, unless it is the only one left.
         fun free(list: List<String>) = list.filter { it !in avoid }.ifEmpty { if (keys.size == 1) list else emptyList() }
-        val due = free(keys.filter { LearnScheduler.isDue(cards[it], today) })
+        val due = free(keys.filter {
+            LearnScheduler.isDue(cards[it], today) && (repeatCorrect || (cards[it]?.Reps ?: 0) == 0)
+        })
         if (due.isNotEmpty()) {
             // The oldest due dates first; among the 3 oldest, one at random (so a long backlog doesn't come in order).
             val sorted = due.shuffled(random).sortedBy { cards[it]?.Due }
@@ -114,27 +115,25 @@ object LearnPicker {
         if (fresh.isNotEmpty() && LearnScheduler.introducedToday(cards.values, today) < newPerDay) {
             return Pick(fresh.random(random), isNew = true)
         }
-        if (!extra) return null
-        // Extra practice: only items already seen (new ones come in only within the day's limit, above).
-        val seen = keys.filter { !LearnScheduler.isNew(cards[it]) }
-        if (seen.isEmpty()) return null
-        val ahead = seen.filter { it !in avoid }.ifEmpty { seen }
-        val soonest = ahead.shuffled(random).sortedBy { cards[it]?.Due }
-        return Pick(soonest.take(3).random(random), isNew = false, ahead = true)
+        return null
     }
 
     /**
      * « Mots »: is the next step a dictionary card? Only when few of your own words are left for today ([left] under
-     * [low]), every fourth step ([steps] taken so far). Once the day's words are done ([left] 0), none: the game says
-     * « C'est tout pour aujourd'hui » first, and they come back only after « Continuer quand même » ([extra]).
+     * [low]), every fourth step ([steps] taken so far). Once the day's words are done ([left] 0), the game ends.
      * No words of your own at all ([words] 0): the dictionary is all there is, every step.
      */
-    fun dictionaryTurn(words: Int, left: Int, steps: Int, extra: Boolean, low: Int): Boolean =
-        words == 0 || (left < low && steps % 4 == 3 && (left > 0 || extra))
+    fun dictionaryTurn(words: Int, left: Int, steps: Int, low: Int): Boolean =
+        words == 0 || (left < low && steps % 4 == 3 && left > 0)
 
-    /** What is left for today: due cards and the new items still allowed. */
-    fun leftToday(keys: List<String>, cards: Map<String, LearnCard>, today: LocalDate, newPerDay: Int = NEW_PER_DAY): Int {
-        val due = keys.count { LearnScheduler.isDue(cards[it], today) }
+    /** What is left for today: eligible due cards and the new items still allowed. */
+    fun leftToday(
+        keys: List<String>, cards: Map<String, LearnCard>, today: LocalDate,
+        newPerDay: Int = NEW_PER_DAY, repeatCorrect: Boolean = false,
+    ): Int {
+        val due = keys.count {
+            LearnScheduler.isDue(cards[it], today) && (repeatCorrect || (cards[it]?.Reps ?: 0) == 0)
+        }
         val room = (newPerDay - LearnScheduler.introducedToday(cards.values, today)).coerceAtLeast(0)
         return due + minOf(room, keys.count { LearnScheduler.isNew(cards[it]) })
     }
