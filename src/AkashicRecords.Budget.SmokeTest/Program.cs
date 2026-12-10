@@ -261,6 +261,26 @@ Section("5. Import dans la base : relevé prouvé = vérité de sa période, cho
           && BudgetTotals.InCategory(allRows, fun, "2026-10").Count == 0
           && BudgetTotals.InCategory(allRows, null, null).Count == allRows.Count(t => t.CategoryId is null),
         $"une enveloppe cliquée : ses {funNov.Count} opérations du mois ; « Non classé seulement »");
+
+    // « ＋ Régler » (BudgetAutoFile.AddRule): a rule typed in the panel also moves the rows a built-in rule had filed;
+    // a row filed by hand, or one a more precise rule keeps, stays; the statement's re-import then keeps the move.
+    var restaurants = CatId("Restaurants")!.Value;
+    Check(Row("CB UBER EATS 1611").CategoryId == restaurants, "avant la règle : UBER EATS rangé par la règle intégrée");
+    txRepo.Add(new BudgetTransaction { Date = D("2026-11-17"), Label = "CB UBER EATS 1711", Amount = -14m, Source = "manuel", ImportedAt = now });
+    txRepo.SetCategory(Row("CB UBER EATS 1711").Id, food); // by hand
+    ruleRepo.Add(new BudgetRule { Keyword = "UBER EATS PASS", CategoryId = food });
+    txRepo.Add(new BudgetTransaction { Date = D("2026-11-18"), Label = "CB UBER EATS PASS 1811", Amount = -5m, Source = "manuel", ImportedAt = now });
+    BudgetClassification.ApplyUserRules(txRepo, ruleRepo);
+    txRepo.Add(new BudgetTransaction { Date = D("2026-11-19"), Label = "CB UBER EATS 1911", Amount = -11m, Source = "manuel", ImportedAt = now }); // no category yet
+    var movedByRule = BudgetAutoFile.AddRule("uber eats", fun, txRepo, catRepo, ruleRepo);
+    Check(movedByRule == 2 && Row("CB UBER EATS 1611").CategoryId == fun && Row("CB UBER EATS 1911").CategoryId == fun,
+        $"« Régler » : la ligne rangée par la règle intégrée et celle sans catégorie déplacées ({movedByRule} déplacée(s))");
+    Check(Row("CB UBER EATS 1711").CategoryId == food && Row("CB UBER EATS PASS 1811").CategoryId == food,
+        "« Régler » : la ligne rangée à la main et celle d'une règle plus précise ne bougent pas");
+    var afterRule = StatementImport.Run(Statement(novRows, good), "RLV_novembre.pdf", now, txRepo, catRepo, ruleRepo);
+    Check(afterRule.Updated == 0 && afterRule.Deleted == 0 && Row("CB UBER EATS 1611").CategoryId == fun,
+        $"« Régler » puis réimport du relevé : la ligne reste dans la catégorie de la règle ({afterRule.Text})");
+    Check(BudgetAutoFile.AddRule("uber eats", fun, txRepo, catRepo, ruleRepo) == 0, "« Régler » une seconde fois : rien à déplacer");
 }
 
 // ------------------------------------------------------------------ Shop names for « toujours ranger ici ? »

@@ -332,6 +332,8 @@
                         <Button Grid.Column="1" Content="＋ Régler" Style="{DynamicResource SecondaryButtonStyle}"
                                 Padding="12,4" Click="AddRuleButton_OnClick"/>
                     </Grid>
+                    <TextBlock x:Name="RuleStatus" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{DynamicResource TextFaintBrush}"
+                               FontSize="{DynamicResource Ui.Fs11}" Margin="0,0,0,8" Visibility="Collapsed"/>
                     <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
                         <StackPanel>
                             <StackPanel x:Name="RuleListPanel"/>
