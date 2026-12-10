@@ -57,6 +57,10 @@ internal static class ProfileSlotSession
     /// (SlotSpace.CheckStoreAsync): the main window says so once, inside the slot.</summary>
     public static bool StartedAfresh { get; private set; }
 
+    /// <summary>With <see cref="StartedAfresh"/>: there was no copy here before (a new entry), so the passphrase is one
+    /// whose profile was destroyed earlier; the server will not take it again.</summary>
+    public static bool PassphraseUsedBefore { get; private set; }
+
     /// <summary>
     /// In a slot, once the previous process is gone and before any data is opened: a store removed on the hub (the other
     /// device's « Détruire ») takes this copy with it. A few seconds at most; the hub unreachable, nothing happens.
@@ -69,7 +73,9 @@ internal static class ProfileSlotSession
         try
         {
             using var client = new AkashicRecords.Sync.CacheClient(settings.HubUrl, settings.Token, slot.CacheKeys, Environment.MachineName);
+            var hadCopy = AppPaths.SlotExists(slot);
             StartedAfresh = Task.Run(() => SlotSpace.CheckStoreAsync(client)).GetAwaiter().GetResult();
+            PassphraseUsedBefore = StartedAfresh && !hadCopy;
         }
         catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException or UnauthorizedAccessException)
         {

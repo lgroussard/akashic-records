@@ -32,6 +32,8 @@ object SlotSync {
     private const val INTERVAL_MS = 30_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
+    /** Held while the results of a pass are filed (SlotJobs.collect, the Ladder pass): one filing at a time. */
+    private val after = Mutex()
     private var loop: Job? = null
     private var soon: Job? = null
     @Volatile private var hub: CacheClient? = null
@@ -51,7 +53,21 @@ object SlotSync {
         private set
 
     /** The slot's sync as its settings and the bar's line show it: last success (in this process), error, offline. */
-    data class State(val lastSuccessAt: Long? = null, val error: String? = null, val offline: Boolean = false, val running: Boolean = false)
+    data class State(
+        val lastSuccessAt: Long? = null, val error: String? = null, val offline: Boolean = false, val running: Boolean = false,
+        /** The delete brake stopped the last pass: this many deletions wait for « C'était voulu » (0 = none). */
+        val brakeDeletes: Int = 0,
+    )
+
+    /** « C'était voulu : envoyer ces suppressions »: the next pass sends the deletions the brake stopped (once). */
+    @Volatile private var allowDeletes = false
+
+    /** « C'était voulu : envoyer ces suppressions » in the profile's sync block (see [State.brakeDeletes]): the next
+     *  pass sends them, once, as in normal mode. */
+    fun sendDeletesAnyway(context: Context) {
+        allowDeletes = true
+        requestSoon(context)
+    }
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
@@ -106,16 +122,23 @@ object SlotSync {
         soon = scope.launch { delay(3_000); runOnce(app) }
     }
 
-    /** Stops every pass, waiting for the one running (before « Détruire » deletes the slot's files). */
+    /** Stops every pass, waiting for the one running and for the filing after it (before « Détruire » deletes the
+     *  slot's files: a result filed meanwhile would leave a copy behind). */
     suspend fun halt() {
         halted = true
         mutex.lock()
+        after.lock()
+        com.akashicrecords.ladder.LadderJobs.awaitIdle() // a pass the game screen started
     }
+
+    /** True from [halt] (or the store found gone) on: nothing of the slot is filed any more. */
+    val isHalted: Boolean get() = halted
 
     /** After [halt], when nothing was deleted after all (hub unreachable): passes go on. */
     fun resume() {
         if (!halted) return
         halted = false
+        after.unlock()
         mutex.unlock()
     }
 
@@ -125,20 +148,23 @@ object SlotSync {
         var gone = false
         mutex.withLock {
             val app = context.applicationContext
+            // « C'était voulu »: this pass sends the deletions the brake stopped, once.
+            val deletesWanted = allowDeletes
             try {
                 withContext(Dispatchers.Main) { com.akashicrecords.journaux.PendingEdits.flushAll() }
                 val files = SlotObjects.runPass()
                 files.error?.let { throw HubException(it, if (files.gone) 410 else null) }
                 val db = AkashicDatabase.get(app).openHelper.writableDatabase
-                val rows = SyncEngine(db, client, AkashicCatalog.tables).run()
+                val rows = SyncEngine(db, client, AkashicCatalog.tables).also { it.allowMassDelete = deletesWanted }.run()
                 // Notices of the slot stay in the slot's own database and store (this phone is named by its label there).
                 if (runCatching { com.akashicrecords.sync.SyncNotices.publish(db, ownLabel(), rows.revived) }.getOrDefault(0) > 0)
-                    SyncEngine(db, client, AkashicCatalog.tables).run()
+                    SyncEngine(db, client, AkashicCatalog.tables).also { it.allowMassDelete = deletesWanted }.run()
                 if (rows.received > 0) {
                     SlotObjects.runPass() // files added elsewhere come before the rows that use them
                     SyncService.notifyDataChanged()
                 }
                 lastError = null
+                if (deletesWanted) allowDeletes = false
                 _state.value = State(System.currentTimeMillis())
             } catch (e: HubException) {
                 lastError = e.message
@@ -146,7 +172,8 @@ object SlotSync {
                 gone = CacheClient.isGone(e)
             } catch (e: SyncSafetyException) {
                 lastError = e.message
-                _state.value = _state.value.copy(error = e.message, offline = false)
+                allowDeletes = false
+                _state.value = _state.value.copy(error = e.message, offline = false, brakeDeletes = e.brakeDeletes)
             } catch (e: Exception) {
                 // Plain words on screen; the details go to logcat.
                 android.util.Log.e("SlotSync", "slot pass failed", e)
@@ -159,9 +186,16 @@ object SlotSync {
             _storeGone.value = true
             return
         }
-        // Results the PC left in the box (AI edits, ×4): filed in the slot.
-        if (!halted) SlotJobs.collect(context.applicationContext)
-        // And what the PC made for the Ladder (its game screen sends the next pieces).
-        if (!halted) com.akashicrecords.ladder.LadderJobs.pass(context.applicationContext, queue = false)
+        // One filing at a time (two passes close together would file the same result twice), and never during
+        // « Détruire » ([halt] waits for it).
+        if (halted || !after.tryLock()) return
+        try {
+            // Results the PC left in the box (AI edits, ×4): filed in the slot.
+            if (!halted) SlotJobs.collect(context.applicationContext)
+            // And what the PC made for the Ladder (its game screen sends the next pieces).
+            if (!halted) com.akashicrecords.ladder.LadderJobs.pass(context.applicationContext, queue = false)
+        } finally {
+            after.unlock()
+        }
     }
 }

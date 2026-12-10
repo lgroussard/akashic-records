@@ -1572,7 +1572,27 @@ try
           && MediaStorage.ReadAllBytes(spacePhotoRel).AsSpan().SequenceEqual(pictureBytes), "space: cache cleared, leftover copy removed, file still on the hub");
 
     var spaceNames = new[] { SlotObjects.NameOf(leftoverFull)!, SlotObjects.NameOf(MediaStorage.ResolveFullPath(spaceJournalRel))! };
+    // Earlier versions of the photo: one no row names (goes with it), one kept apart as a photo of its own (stays).
+    var spaceOldEdit = spacePhotoRel + ".edit-0000abcd.jpg";
+    var spaceKeptEdit = spacePhotoRel + ".edit-0000beef.jpg";
+    MediaStorage.WriteBytes(spaceOldEdit, pictureBytes);
+    MediaStorage.WriteBytes(spaceKeptEdit, pictureBytes);
+    using (var c = new SqliteConnectionFactory().CreateOpenConnection())
+    {
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO Photo(ImagePath, Title, ImportedAt) VALUES ($p, 'Gardée à part', '2026-11-01T10:00:00')";
+        cmd.Parameters.AddWithValue("$p", spaceKeptEdit);
+        cmd.ExecuteNonQuery();
+    }
+    Check(SlotSpace.UnusedVersions(["media\\archive\\a.jpg.edit-11111111.jpg"],
+              (_, _) => ["media\\archive\\a.jpg", "media\\archive\\a.jpg.edit-22222222.from-11111111.jpg", "media\\archive\\a.jpg.edit-33333333.jpg", "media\\archive\\a-x4.jpg"],
+              new HashSet<string> { "media/archive/a.jpg.edit-33333333.jpg" })
+          .SequenceEqual(["media\\archive\\a.jpg.edit-11111111.jpg", "media\\archive\\a.jpg", "media\\archive\\a.jpg.edit-22222222.from-11111111.jpg"]),
+        "space: versions of a root taken, those a row names and other pictures left");
     Check(SlotSpace.DeleteItems([photoItem!, entryItem!]) == 2, "space: two items deleted");
+    Check(!DataFiles.Exists(MediaStorage.ResolveFullPath(spaceOldEdit)) && MediaStorage.ListStored(spaceOldEdit[..(spaceOldEdit.LastIndexOfAny(['/', '\\']) + 1)], Path.GetFileName(spaceOldEdit)).Count == 0
+          && DataFiles.Exists(MediaStorage.ResolveFullPath(spaceKeptEdit)),
+        "space: an earlier version no row names goes with the photo; one kept apart stays");
     using (var c = new SqliteConnectionFactory().CreateOpenConnection())
         Check(Scalar(c, $"SELECT COUNT(*) FROM Photo WHERE Id = {spacePhotoId}") is 0L && Scalar(c, $"SELECT COUNT(*) FROM JournalEntry WHERE Id = {spaceEntryId}") is 0L
               && Scalar(c, $"SELECT COUNT(*) FROM JournalPhoto WHERE EntryId = {spaceEntryId}") is 0L

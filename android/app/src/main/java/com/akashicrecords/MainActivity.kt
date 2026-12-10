@@ -89,13 +89,18 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(ProfileSlotSession.EXTRA_RESTART)
             lifecycleScope.launch {
                 ProfileSlotSession.receive(applicationContext)?.let { ProfileSlot.enter(applicationContext, it) }
-                // Before the slot's data is open: a store removed from the hub by the other device takes this copy along.
+                // Before the slot's data is open: a store removed from the hub takes this copy along. No copy here
+                // before (a new entry): the passphrase is one whose profile was destroyed earlier.
+                var hadCopy = false
                 val afresh = ProfileSlot.active && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    hadCopy = ProfileSlot.key()?.let { ProfileSlot.exists(applicationContext, it) } == true
                     runCatching { com.akashicrecords.slot.SlotSpace.checkStore(applicationContext) }.getOrDefault(false)
                 }
                 start(null)
                 if (afresh) android.widget.Toast.makeText(
-                    this@MainActivity, "Ce profil a été effacé depuis un autre appareil : il repart vide ici, sur ce téléphone seulement.",
+                    this@MainActivity,
+                    if (hadCopy) "Ce profil a été détruit sur le serveur : il repart vide ici, sur ce téléphone seulement, sans synchro."
+                    else "Cette phrase a déjà servi à un profil détruit : le serveur ne la reprend plus. Ce profil reste sur ce téléphone seulement, sans synchro ; pour un profil synchronisé, choisis une autre phrase.",
                     android.widget.Toast.LENGTH_LONG,
                 ).show()
             }

@@ -285,7 +285,9 @@ public partial class MainWindow : Window
             Sync.SyncService.Instance.SlotStoreGone += () => Dispatcher.InvokeAsync(() => RestartInto(AppPaths.Slot));
             if (ProfileSlotSession.StartedAfresh)
                 Dispatcher.InvokeAsync(() => MessageBox.Show(this,
-                    "Ce profil a été effacé depuis un autre appareil : il repart vide ici, sur cet ordinateur seulement.",
+                    ProfileSlotSession.PassphraseUsedBefore
+                        ? "Cette phrase a déjà servi à un profil détruit : le serveur ne la reprend plus. Ce profil reste sur cet ordinateur seulement, sans synchro ; pour un profil synchronisé, choisis une autre phrase."
+                        : "Ce profil a été détruit sur le serveur : il repart vide ici, sur cet ordinateur seulement, sans synchro.",
                     "Profil", MessageBoxButton.OK, MessageBoxImage.Information), DispatcherPriority.ApplicationIdle);
         }
         if (!App.Headless)
