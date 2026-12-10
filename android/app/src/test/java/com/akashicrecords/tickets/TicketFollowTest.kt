@@ -56,4 +56,30 @@ class TicketFollowTest {
         assertEquals(emptyMap<Int, TicketStore.Span>(), TicketStore.decodeSpans(null))
         assertEquals(emptyMap<Int, TicketStore.Span>(), TicketStore.decodeSpans("x=bad;"))
     }
+
+    @Test
+    fun neverSeenEventUsesTheTicketsOwnDay() {
+        // The event moved on the PC before the phone ever saw it with its ticket: the ticket's own day stands for the
+        // old days, so it joins the event's new days (it was left behind) and one already inside them stays.
+        assertEquals(d(6, 2), TicketStore.followedDate(d(5, 10), d(6, 2), d(6, 4), span(d(5, 10), d(5, 10))))
+        assertEquals(d(6, 3), TicketStore.followedDate(d(6, 3), d(6, 2), d(6, 4), span(d(6, 3), d(6, 3))))
+    }
+
+    @Test
+    fun aTicketAtTheOldDepartureTimeTakesTheNewOne() {
+        val old = TicketStore.Span(d(5, 10), d(5, 10), 7, 15)
+        assertEquals(9 to 30, TicketStore.followedTime(7, 15, old, 9, 30))
+        // Another time (the return train) keeps its own; no time change, or the old time unknown: nothing moves.
+        assertEquals(18 to 0, TicketStore.followedTime(18, 0, old, 9, 30))
+        assertEquals(7 to 15, TicketStore.followedTime(7, 15, old, 7, 15))
+        assertEquals(7 to 15, TicketStore.followedTime(7, 15, span(d(5, 10), d(5, 10)), 9, 30))
+        assertEquals(null to null, TicketStore.followedTime(null, null, old, 9, 30))
+    }
+
+    @Test
+    fun spansKeepTheStartTime() {
+        val spans = mapOf(3 to TicketStore.Span(d(5, 10), d(5, 12), 7, 5), 4 to span(d(6, 1), d(6, 1)))
+        assertEquals(spans, TicketStore.decodeSpans(TicketStore.encodeSpans(spans)))
+        assertEquals(mapOf(3 to span(d(5, 10), d(5, 12))), TicketStore.decodeSpans("3=2026-05-10/2026-05-12")) // saved before
+    }
 }

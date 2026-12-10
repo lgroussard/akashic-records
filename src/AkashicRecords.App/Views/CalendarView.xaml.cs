@@ -1089,8 +1089,12 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         }
         else
         {
+            var before = _eventRepo.GetById(_editingId);
             _eventRepo.Update(_editingId, title, kind, date.Date, end, hour, minute,
                 EventRecurringToggle.IsChecked == true, EventLocationInput.Text.Trim(), EventNotesInput.Text.Trim());
+            // Its tickets follow it (days, name, departure time), as when it is moved on the phone. Yearly events are not trips.
+            if (before is not null && EventRecurringToggle.IsChecked != true)
+                _ticketRepo.FollowEvent(_editingId, before.Date, before.EndDate, before.StartHour, before.StartMinute, title, date.Date, end, hour, minute);
             ReplaceLinks(CalendarLinkOwnerType.Event, _editingId);
         }
 
