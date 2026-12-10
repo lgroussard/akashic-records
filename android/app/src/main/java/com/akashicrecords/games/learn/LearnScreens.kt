@@ -72,7 +72,8 @@ private fun QuestionFlow(
         steps++
         if (right) score++
         recent = (recent + q.itemKey).takeLast(3)
-        scope.launch { LearnData.answer(db, q.game, q.itemKey, right) }
+        // On the app scope: leaving the game right after an answer must not cancel its write.
+        com.akashicrecords.journaux.AppScope.launch { LearnData.answer(db, q.game, q.itemKey, right) }
     }
     LaunchedEffect(game) { load() }
 

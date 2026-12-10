@@ -96,6 +96,7 @@ internal fun WordDialog(db: AkashicDatabase, draft: WordDraft, onDone: () -> Uni
     var definition by remember { mutableStateOf(draft.definition) }
     var example by remember { mutableStateOf(draft.example) }
     var source by remember { mutableStateOf(draft.source) }
+    var saving by remember { mutableStateOf(false) } // one save per dialog: a double tap must not add the word twice
     AlertDialog(
         onDismissRequest = onDone,
         title = { Text(if (draft.word == null) "Ajouter à mes mots" else "Modifier le mot") },
@@ -108,7 +109,9 @@ internal fun WordDialog(db: AkashicDatabase, draft: WordDraft, onDone: () -> Uni
             }
         },
         confirmButton = {
-            TextButton(enabled = word.isNotBlank() && definition.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp), onClick = {
+            TextButton(enabled = !saving && word.isNotBlank() && definition.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp), onClick = {
+                if (saving) return@TextButton
+                saving = true
                 scope.launch {
                     val w = draft.word
                     if (w == null) LearnData.addWord(db, word, definition, example, source)
@@ -120,7 +123,7 @@ internal fun WordDialog(db: AkashicDatabase, draft: WordDraft, onDone: () -> Uni
         dismissButton = {
             Row {
                 draft.word?.let { w ->
-                    TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { scope.launch { db.deleteLearnWord(w.Id); onDone() } }) { Text("Supprimer") }
+                    TextButton(modifier = Modifier.heightIn(min = 48.dp), enabled = !saving, onClick = { saving = true; scope.launch { db.deleteLearnWord(w.Id); onDone() } }) { Text("Supprimer") }
                 }
                 TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = onDone) { Text("Annuler") }
             }
