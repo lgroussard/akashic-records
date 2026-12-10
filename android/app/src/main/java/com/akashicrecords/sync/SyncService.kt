@@ -136,6 +136,9 @@ object SyncService {
     /** This phone's name for the other devices (the one given at pairing until renamed). */
     fun deviceName(context: Context): String = prefs(context).getString("deviceName", null) ?: "Téléphone ${Build.MODEL}"
 
+    /** This phone's id on the hub ("" before the first pairing): the server screen never offers to remove it. */
+    fun ownDeviceId(context: Context): String = prefs(context).getString("deviceId", "").orEmpty()
+
     /** « Nom de cet appareil »: kept here and given to the hub. Returns a message when the hub could not be told. */
     suspend fun rename(context: Context, name: String): String? {
         val clean = name.trim()

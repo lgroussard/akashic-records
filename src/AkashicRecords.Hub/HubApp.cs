@@ -147,6 +147,19 @@ public static class HubApp
             return Results.Ok(new { name });
         });
 
+        // « Retirer » in the apps' server screen: an old pairing left behind (a phone reinstalled or given away). Its token
+        // stops working, as with the `revoke` command; its rows and settings stay. Never the calling device itself, never
+        // the hub: a device cannot cut itself off by mistake.
+        app.MapPost("/devices/{id}/revoke", (string id, HttpContext ctx) =>
+        {
+            var caller = (string)ctx.Items[DeviceItem]!;
+            if (id == caller) return Results.BadRequest(new { error = "a device cannot remove itself" });
+            if (id == HubStore.HubDevice) return Results.BadRequest(new { error = "the hub cannot be removed" });
+            if (!store.Revoke(id)) return Results.NotFound(new { error = "no such device" });
+            log.Info($"device '{id}' removed by '{caller}'");
+            return Results.Ok(new { revoked = id });
+        });
+
         // A device's own settings (GUIDE-REPRISE risk 10): saved after each change, taken back by a reinstalled device of
         // the same kind (« Reprendre les réglages de… »). Never merged between devices.
         app.MapPut("/devices/me/settings", (DeviceSettingsRequest? req, HttpContext ctx) =>

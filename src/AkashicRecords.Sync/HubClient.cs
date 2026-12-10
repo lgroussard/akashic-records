@@ -34,7 +34,8 @@ public sealed record HubBackupStatus(string State, string? At, string? LastOkAt,
     int? Days = null, bool Alert = false, string? CheckState = null, string? CheckAt = null, string? CheckMessage = null,
     string? HealthState = null, string? HealthAt = null, string? HealthMessage = null, string? HealthSummary = null);
 /// <summary>`Build`: when that device's app was built (null: an app older than that); `Older`: more than a day behind the newest.</summary>
-public sealed record HubServerDevice(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub, string? Build = null, bool Older = false);
+public sealed record HubServerDevice(string Name, string? LastSeenAt, string? LastChangeAt, long Changes, bool Revoked, bool Hub, string? Build = null, bool Older = false,
+    string? Id = null, bool Stale = false);
 public sealed record HubWork(int Queued, int Running, int Failed, int Done);
 public sealed record HubDiskFolder(string Name, long Size, long Files, bool Denied, bool Mount, bool HasChildren, string? Note = null);
 public sealed record HubDiskFile(string Name, long Size, string Kind = "other", string? Label = null, string? Hash = null, string? Note = null, bool Deleted = false);
@@ -247,6 +248,11 @@ public sealed class HubClient : IDisposable, IRowTransport
 
     public async Task<HubServerStatus> ServerAsync(CancellationToken ct = default) =>
         await Read<HubServerStatus>(await Send(() => _http.GetAsync("server", ct)), ct);
+
+    /// <summary>« Retirer » an old pairing (a phone reinstalled or given away): its token stops working. The hub refuses
+    /// the calling device itself.</summary>
+    public async Task RevokeDeviceAsync(string deviceId, CancellationToken ct = default) =>
+        await Ensure(await Send(() => _http.PostAsJsonAsync($"devices/{Uri.EscapeDataString(deviceId)}/revoke", new { }, Wire, ct)), ct);
 
     /// <summary>Only the last copy to the external disk (cheap, for the once-a-day check, see BackupAlert).
     /// A hub from before the route: null.</summary>
