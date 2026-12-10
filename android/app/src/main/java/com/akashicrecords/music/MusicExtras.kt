@@ -366,7 +366,7 @@ internal class RemoteActions(
     var fetching by mutableStateOf<String?>(null)
 
     suspend fun refreshQueued() {
-        queued = withContext(Dispatchers.IO) { db.downloadItemDao().getAll().map { it.Url }.toSet() }
+        queued = withContext(Dispatchers.IO) { db.downloadItemDao().getAll().filter { it.Status == Downloader.QUEUED }.map { it.Url }.toSet() }
     }
 
     private var fetchJob: kotlinx.coroutines.Job? = null

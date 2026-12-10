@@ -1054,7 +1054,7 @@ public partial class MusicPlayerWindow : Window
     // Download state of the playing suggestion; null for library tracks or nothing playing.
     public TrackSaveState? SaveableState =>
         _currentIndex >= 0 && _currentIndex < _queue.Count && _queue[_currentIndex] is { Remote: { } remote }
-            ? _downloadRepository.ExistsByUrl(DownloadUrlFor(remote)) ? TrackSaveState.Queued : TrackSaveState.None
+            ? _downloadRepository.IsQueued(DownloadUrlFor(remote)) ? TrackSaveState.Queued : TrackSaveState.None
             : null;
 
     // Shown only on a suggestion that is not in the library yet.
@@ -1090,7 +1090,7 @@ public partial class MusicPlayerWindow : Window
     // Suggestions go into the folder of the album being played; a search hit (album known) into its own album's.
     private void QueueDownload(string url, string title, string? album = null)
     {
-        if (_downloadRepository.ExistsByUrl(url)) return;
+        if (_downloadRepository.IsQueued(url)) return;
         _downloadRepository.Add(new DownloadItem
         {
             Url = url,

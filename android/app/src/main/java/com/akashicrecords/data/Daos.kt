@@ -481,8 +481,9 @@ interface DownloadItemDao {
     @Query("SELECT * FROM DownloadItem ORDER BY AddedAt")
     suspend fun getAll(): List<DownloadItem>
 
-    @Query("SELECT COUNT(*) FROM DownloadItem WHERE Url = :url")
-    suspend fun countByUrl(url: String): Int
+    // Still waiting (Status 0 = Downloader.QUEUED): a done or failed request does not block asking again.
+    @Query("SELECT COUNT(*) FROM DownloadItem WHERE Url = :url AND Status = 0")
+    suspend fun countQueuedByUrl(url: String): Int
 }
 
 @Dao

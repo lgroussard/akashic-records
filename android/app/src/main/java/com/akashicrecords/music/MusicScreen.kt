@@ -555,7 +555,7 @@ fun MiniPlayer(player: PlayerConnection, db: AkashicDatabase, onCollapse: () -> 
     val saveUrl = ui.suggestionTitle?.let { Downloader.searchQuery(it, ui.suggestionArtist ?: "") }
     var saved by remember(saveUrl) { mutableStateOf(false) }
     LaunchedEffect(saveUrl) {
-        saved = saveUrl != null && withContext(Dispatchers.IO) { db.downloadItemDao().countByUrl(saveUrl) > 0 }
+        saved = saveUrl != null && withContext(Dispatchers.IO) { db.downloadItemDao().countQueuedByUrl(saveUrl) > 0 }
     }
     var dragging by remember { mutableStateOf<Float?>(null) }
     fun save() {

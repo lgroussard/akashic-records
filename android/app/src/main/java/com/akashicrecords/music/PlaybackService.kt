@@ -197,7 +197,7 @@ class PlaybackService : MediaSessionService() {
         }
         val url = Downloader.searchQuery(s.first, s.second)
         scope.launch {
-            val queued = withContext(Dispatchers.IO) { AkashicDatabase.get(this@PlaybackService).downloadItemDao().countByUrl(url) > 0 }
+            val queued = withContext(Dispatchers.IO) { AkashicDatabase.get(this@PlaybackService).downloadItemDao().countQueuedByUrl(url) > 0 }
             if (currentSuggestion()?.first != s.first) return@launch // moved on meanwhile
             session?.setCustomLayout(listOf(downloadButton(queued)))
         }
@@ -231,7 +231,7 @@ class PlaybackService : MediaSessionService() {
         val playing = p.isPlaying
         scope.launch {
             val saved = suggestion != null && withContext(Dispatchers.IO) {
-                AkashicDatabase.get(this@PlaybackService).downloadItemDao().countByUrl(Downloader.searchQuery(suggestion.first, suggestion.second)) > 0
+                AkashicDatabase.get(this@PlaybackService).downloadItemDao().countQueuedByUrl(Downloader.searchQuery(suggestion.first, suggestion.second)) > 0
             }
             com.akashicrecords.widgets.NowPlaying.write(
                 this@PlaybackService,
