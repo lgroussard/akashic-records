@@ -132,16 +132,25 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
     var opening by remember { mutableStateOf<Int?>(null) } // « Voir » of a ×4 that arrived: opened once it is in the list
     var putAwayOpen by remember { mutableStateOf(false) } // « Albums rangés (N) » open
     val online = rememberOnline()
+    // Something arrived from another device, or « Annuler » brought an item back: the lists are read again in place
+    // (MainActivity no longer rebuilds the Archives), so the viewer, the editor, the selection and the album stay.
+    val synced by SyncService.dataVersion.collectAsState()
+    val restored = com.akashicrecords.corbeille.BinUndo.restored?.serial
 
-    LaunchedEffect(version) {
+    LaunchedEffect(version, synced, restored) {
         withContext(Dispatchers.IO) {
             photos = db.photoDao().getAll().sortedByDescending { it.TakenDate ?: it.ImportedAt }
             albums = db.photoAlbumDao().getAll()
+            // A photo moved out of a kept album (here or elsewhere) stops being kept for it; a renamed kept album stays kept.
+            if (!com.akashicrecords.slot.ProfileSlot.active) runCatching { HubPhotos.followKeptAlbums(db.openHelper.writableDatabase) }
             state = HubPhotos.load(db)
             here = photos.filter { HubPhotos.isHere(context, it) }.map { it.Id }.toSet()
         }
         // The open album went to the bin (here or on another device): back to every photo.
         if (filter >= 0 && albums.none { it.Id == filter }) filter = ALL
+        // A selected photo deleted elsewhere leaves the selection; the album held, when it went, its bar.
+        selected = selected.filterTo(HashSet()) { id -> photos.any { it.Id == id } }
+        albumActions = albumActions?.let { held -> albums.firstOrNull { it.Id == held.Id } }
     }
     // Offline, only the photos stored here; online, every photo (the hub's ones load as previews).
     // A profile slot keeps no file here (they live on the hub): every photo is listed, unreachable ones show empty.
@@ -293,7 +302,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
                     Text(if (kept) "Album gardé hors ligne" else "Album visible en ligne", fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.weight(1f))
                     if (com.akashicrecords.slot.ProfileSlot.active) TextButton(onClick = { generating = currentAlbum }) { Text("Générer une image…") }
                     TextButton(onClick = {
-                        scope.launch { withContext(Dispatchers.IO) { HubPhotos.setAlbumKept(context, db, currentAlbum.Name, !kept) }; version++ }
+                        scope.launch { withContext(Dispatchers.IO) { HubPhotos.setAlbumKept(context, db, currentAlbum, !kept) }; version++ }
                     }) { Text(if (kept) "Ne plus garder" else "⤓ Garder l'album") }
                 }
                 !online && photos.size > visible.size ->
@@ -419,6 +428,37 @@ internal fun Viewer(
     var everything by remember { mutableStateOf(photos) }
     var reload by remember { mutableStateOf(0) }
     LaunchedEffect(reload) { everything = withContext(Dispatchers.IO) { db.photoDao().getAll() } }
+    // Something arrived from another device: the photos are read again here, the viewer stays open (the line of a ×4
+    // that arrived shows under the photo); a photo deleted elsewhere is skipped (refreshViewerList).
+    var binnedHere by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) } // put in the bin here (🗑): id → its place in the list
+    val synced by SyncService.dataVersion.collectAsState()
+    var seenSync by remember { mutableStateOf(synced) }
+    LaunchedEffect(synced) {
+        if (synced == seenSync) return@LaunchedEffect
+        seenSync = synced
+        val all = withContext(Dispatchers.IO) { db.photoDao().getAll() }
+        everything = all
+        // (A photo just put in the bin here, its write maybe not done yet, stays out.)
+        val (next, at) = refreshViewerList(list, page, all.associateBy { it.Id } - binnedHere.keys)
+        list = next
+        page = at
+    }
+    // « Annuler » after 🗑: the photo comes back where it was, on screen (the viewer stays open).
+    val restored = com.akashicrecords.corbeille.BinUndo.restored
+    var seenRestore by remember { mutableStateOf(restored?.serial) }
+    LaunchedEffect(restored?.serial) {
+        val r = restored ?: return@LaunchedEffect
+        if (r.serial == seenRestore) return@LaunchedEffect
+        seenRestore = r.serial
+        val at = binnedHere[r.id]?.takeIf { r.table == "Photo" } ?: return@LaunchedEffect
+        binnedHere = binnedHere - r.id
+        val back = withContext(Dispatchers.IO) { db.photoDao().getById(r.id) } ?: return@LaunchedEffect
+        if (list.any { it.Id == back.Id }) return@LaunchedEffect
+        val i = at.coerceIn(0, list.size)
+        list = list.take(i) + back + list.drop(i)
+        page = i
+        reload++
+    }
     // A new path is a new file: the viewer and the gallery's image caches (keyed by path) show it at once.
     fun replacePath(id: Int, path: String) {
         list = list.map { if (it.Id == id) it.copy(ImagePath = path) else it }
@@ -552,6 +592,7 @@ internal fun Viewer(
             // Straight to the Corbeille Akashic, « Supprimé · Annuler » in the bottom bar (no question first).
             TextButton(onClick = {
                 val gone = current
+                binnedHere = binnedHere + (gone.Id to list.indexOfFirst { it.Id == gone.Id }.coerceAtLeast(0))
                 list = list.filter { it.Id != gone.Id }
                 page = page.coerceAtMost((list.size - 1).coerceAtLeast(0))
                 com.akashicrecords.corbeille.BinUndo.putSoon(db, "Photo", gone.Id) { reload++; onChanged() }
