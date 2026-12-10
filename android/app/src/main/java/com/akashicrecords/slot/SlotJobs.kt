@@ -190,7 +190,7 @@ object SlotJobs {
     ): Outcome = withContext(Dispatchers.IO) {
         fun fail(message: String) = Outcome(message)
         if (table !in setOf("Photo", "JournalPhoto", "RefImage", "CanvasElement")) return@withContext fail("Ce type d'image ne peut pas être traité.")
-        val client = SlotSync.client() ?: return@withContext fail("Ce téléphone n'est pas relié au serveur (Réglages → Synchronisation).")
+        val client = SlotSync.client() ?: return@withContext fail(SlotSync.noLinkText(context))
         var syncId = syncIdOf(context, table, localId)
         if (syncId == null) {
             SlotSync.runOnce(context) // just added here: the row goes first
@@ -240,7 +240,7 @@ object SlotJobs {
     ): Outcome = withContext(Dispatchers.IO) {
         fun fail(message: String) = Outcome(message)
         if (prompt.isBlank()) return@withContext fail("Écris ce que l'image doit montrer.")
-        val client = SlotSync.client() ?: return@withContext fail("Ce téléphone n'est pas relié au serveur (Réglages → Synchronisation).")
+        val client = SlotSync.client() ?: return@withContext fail(SlotSync.noLinkText(context))
         var syncId = syncIdOf(context, "PhotoAlbum", albumId.toLong())
         if (syncId == null) {
             SlotSync.runOnce(context) // just added here: the album goes first
