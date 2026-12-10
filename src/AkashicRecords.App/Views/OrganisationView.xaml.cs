@@ -507,9 +507,17 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         NextTasksEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // A double click ticks one task: the list is drawn again after the first click, the project's next task takes the
+    // place under the pointer, and the second click would tick it too. A click that soon after a tick is ignored.
+    private const long NextTaskTickGuardMs = 600;
+    private long _lastNextTaskTick;
+
     private void NextTaskCheck_OnClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not CheckBox { Tag: int id }) return;
+        if (sender is not CheckBox { Tag: int id } box) return;
+        var now = Environment.TickCount64;
+        if (now - _lastNextTaskTick < NextTaskTickGuardMs) { box.IsChecked = false; return; }
+        _lastNextTaskTick = now;
         _taskRepo.SetDone(id, true);
         RefreshProjects(); // the progress in the list, and this page (the project's next task takes the place)
     }
