@@ -91,7 +91,8 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
         dropRecipeIfUntouched(db, f)
         reload()
     }
-    val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
+    // A sync brought something in: the list again, once nothing is being typed (the open page refreshes itself).
+    val synced = rememberSyncedWhenIdle()
     LaunchedEffect(synced) { if (synced > 0) reload() }
 
     val categories = recipeCategories(recipes)
@@ -127,7 +128,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                     onNext = filtered.getOrNull(index + 1)?.takeIf { index >= 0 }?.let { n -> { openId = n.Id } },
                 )
                 val page: @Composable (Int) -> Unit = { id ->
-                    RecipeLoaderNew(db, id, onDeleted = closePage, onSaved = { scope.launch { reload() } }, onCook = { cooking = it })
+                    RecipeLoaderNew(db, id, onDeleted = { if (openId == id) closePage() }, onSaved = { scope.launch { reload() } }, onCook = { cooking = it })
                 }
                 if (index < 0) {
                     key(open) { page(open) }
@@ -313,13 +314,17 @@ private fun RecipeNavBar(onBack: () -> Unit, onPrev: (() -> Unit)?, onNext: (() 
     }
 }
 
-// Always reads the row fresh from the DB (as the classic page), and again after a sync that received something.
+// Always reads the row fresh from the DB (as the classic page). After a sync the open page refreshes itself in place
+// (RefreshAfterSync: once the keyboard is closed, what is pending saved first), never rebuilt over unsaved typing.
 @Composable
 private fun RecipeLoaderNew(db: AkashicDatabase, id: Int, onDeleted: () -> Unit, onSaved: () -> Unit, onCook: (CookingSession) -> Unit) {
     var recipe by remember { mutableStateOf<Recipe?>(null) }
-    val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
-    LaunchedEffect(id, synced) { awaitPendingWrites(); recipe = withContext(Dispatchers.IO) { db.recipeDao().getById(id) } }
-    recipe?.let { key(it) { RecipePageNew(db, it, onDeleted, onSaved, onCook) } }
+    LaunchedEffect(id) {
+        awaitPendingWrites()
+        // Gone (left untouched and dropped, or in the bin): the page closes instead of showing nothing to type into.
+        recipe = withContext(Dispatchers.IO) { db.recipeDao().getById(id) } ?: run { onDeleted(); null }
+    }
+    recipe?.let { RecipePageNew(db, it, onDeleted, onSaved, onCook) }
 }
 
 @Composable
@@ -337,17 +342,20 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
     var status by remember { mutableStateOf<String?>(null) }
     var loggedNow by remember { mutableStateOf(false) }
 
-    AutoSave(r) { v -> withContext(Dispatchers.IO) { db.recipeDao().update(v) } }
+    // Only the fields changed here, onto the row as it is now; the row gone or in the bin: the page closes.
+    var generation by remember { mutableStateOf(0) }
+    val gone by rememberUpdatedState(onDeleted)
+    AutoSaveFrom(r, generation) { base, v -> if (!saveRecipeEdits(db, base, v)) withContext(Dispatchers.Main) { gone() } }
+    RefreshAfterSync(r, read = { db.recipeDao().getById(r.Id) }, onFresh = { r = it; generation++ }, onGone = onDeleted)
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
-            val old = r.CoverImagePath
             val rel = withContext(Dispatchers.IO) { MediaFiles.import(context, uri, "recipes") }
+            val before = r
             r = r.copy(CoverImagePath = rel)
-            withContext(Dispatchers.IO) {
-                db.recipeDao().update(r)
-                MediaFiles.delete(context, old) // only after the DB points at the new file
-            }
+            // The old picture's file is kept: the Akashic bin holds rows, not loose files, so deleting it here could
+            // not be taken back (as on the PC, which never deletes a replaced cover).
+            saveRecipeEdits(db, before, r)
             onSaved()
         }
     }

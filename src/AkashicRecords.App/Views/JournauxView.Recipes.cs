@@ -493,11 +493,12 @@ public partial class JournauxView
 
     private void RemoveRecipeCoverButton_OnClick(object sender, RoutedEventArgs e)
     {
-        if (_selectedRecipe?.CoverImagePath is not { } path) return;
+        if (_selectedRecipe?.CoverImagePath is null) return;
 
+        // The picture's file is kept (as when a cover is replaced): the Akashic bin holds rows, not loose files, so
+        // deleting it here could not be taken back.
         _recipeRepository.UpdateCoverImage(_selectedRecipe.Id, null);
         _selectedRecipe.CoverImagePath = null;
-        MediaStorage.DeleteFile(path);
         RefreshRecipeCoverImage();
     }
 

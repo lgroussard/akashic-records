@@ -503,8 +503,8 @@ private fun DonePhase(db: AkashicDatabase, c: CookingSession, startedAt: Long, o
         withContext(Dispatchers.IO) {
             val r = db.recipeDao().getById(c.recipeId) ?: return@withContext
             db.recipeDao().update(r.copy(CoverImagePath = rel))
-            if (!r.CoverImagePath.isNullOrBlank() && r.CoverImagePath != rel)
-                MediaFiles.delete(context, r.CoverImagePath) // only after the DB points at the new file
+            // The old picture's file is kept: the Akashic bin holds rows, not loose files, so deleting it could not be
+            // taken back (as on the PC, which never deletes a replaced cover).
         }
         photo = "Photo de la recette changée ✓"
     }
@@ -520,7 +520,7 @@ private fun DonePhase(db: AkashicDatabase, c: CookingSession, startedAt: Long, o
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { askReplace = null; AppScope.launch { MediaFiles.delete(context, rel) } },
             title = { Text("Remplacer la couverture ?") },
-            text = { Text("La recette a déjà une photo. La nouvelle peut prendre sa place (l'ancienne est alors supprimée).") },
+            text = { Text("La recette a déjà une photo. La nouvelle peut prendre sa place.") },
             confirmButton = { androidx.compose.material3.TextButton(onClick = { askReplace = null; scope.launch { setCover(rel) } }) { Text("Remplacer") } },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = {
