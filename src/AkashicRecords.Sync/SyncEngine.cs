@@ -151,7 +151,7 @@ public sealed class SyncEngine
     /// rows on the hub (and more than `MinDeletesForBrake`) stops instead. A database swapped under
     /// the engine looks exactly like "the user deleted everything".</summary>
     public double MaxDeleteShare { get; set; } = 0.90;
-    public int MinDeletesForBrake { get; set; } = 5;
+    public int MinDeletesForBrake { get; set; } = 50; // a small store (a new profile) emptying most of its rows is ordinary use
 
     /// <summary>The user said the deletions the brake stopped are wanted (« C'était voulu ») : this run sends them. Set for one run.</summary>
     public bool AllowMassDelete { get; set; }
