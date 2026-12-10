@@ -257,8 +257,10 @@ public partial class MainWindow : Window
             if (SectionContent.Content is JournauxView journaux) journaux.OnBeforeSync();
             else if (SectionContent.Content is Views.ISyncedForm form) form.OnBeforeSync();
         };
-        Sync.SyncService.Instance.DataChanged += _ =>
+        Sync.SyncService.Instance.DataChanged += report =>
         {
+            // A photo removed for good on another device: its file here goes too, once no row names it (default data only).
+            if (report.Deleted > 0 && !AppPaths.InSlot) _ = Task.Run(() => UnusedMediaFiles.SweepArchive(new SqliteConnectionFactory()));
             // Not while edit mode is open (its draft would be rebuilt under the user's hands); read again when it closes.
             if (_lookEditor is null) Themes.LookTweaks.Reload();
             RefreshFilmWidgetIfPicksMoved(); // « À voir » changed by a sync or an « Annuler » (restore)
@@ -270,6 +272,12 @@ public partial class MainWindow : Window
             {
                 // A save-on-blur form with a field being typed in: its fields take the merged values in place.
                 form.OnSyncedDataChanged();
+            }
+            else if (SectionContent.Content is ArchivesView archives && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase)
+            {
+                // The Archives read their albums and grid again in place: a selection, the album shown and an open
+                // viewer stay (a rebuild lost a 30-photo selection at every sync of the phone).
+                archives.RefreshAfterSync();
             }
             else if (SectionContent.Content is not null && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase)
             {

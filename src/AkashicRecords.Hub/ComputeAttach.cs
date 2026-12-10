@@ -188,6 +188,8 @@ public sealed class ComputeAttach(HubStore store, BlobStore blobs, HubOptions op
 
         var row = JsonNode.Parse(original.GetRawText())!.AsObject();
         row[field] = newPath;
+        // The original went to the bin while the copy was being made: the copy (asked for) arrives in use, not in the bin.
+        if (row.ContainsKey("DeletedAt")) row["DeletedAt"] = null;
         var now = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss.fffffff");
         switch (kind)
         {

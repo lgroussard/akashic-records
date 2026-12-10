@@ -383,8 +383,21 @@ object AkashicBin {
         }
     }
 
+    /**
+     * The files of what was removed, once its rows are gone: each with its other versions (`<root>.edit-*`, the
+     * original of an edit), unless some row (one in the bin included) still uses that picture (UnusedMedia). In a
+     * profile slot only the files named (its stored versions are the slot's own business).
+     */
     private fun deleteFiles(context: Context, files: List<String>) {
-        files.filter { it.isNotBlank() }.distinct().forEach { runCatching { MediaFiles.delete(context, it) } }
+        if (files.none { it.isNotBlank() }) return
+        val db = AkashicDatabase.get(context)
+        val used = runCatching { UnusedMedia.usedRoots(sql(db), com.akashicrecords.media.ImageEdits.imageColumns) }.getOrNull() ?: return
+        val slot = com.akashicrecords.slot.ProfileSlot.active
+        val targets = UnusedMedia.purgeTargets(files, used) { dir ->
+            if (slot) emptyList()
+            else MediaFiles.resolve(context, dir)?.listFiles()?.filter { it.isFile }?.map { it.name } ?: emptyList()
+        }
+        targets.forEach { runCatching { MediaFiles.delete(context, it) } }
     }
 
     private fun clean(s: String): String {

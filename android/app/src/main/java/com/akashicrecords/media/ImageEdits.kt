@@ -420,7 +420,7 @@ object ImageEdits {
         "de ce téléphone, et « Revenir à l'original » ne sera plus possible."
 
     /** The columns that may point at a picture: a file one of them names is never deleted by [makeFinal]. */
-    private val imageColumns = (
+    internal val imageColumns = (
         listOf(
             "Photo" to "ImagePath", "JournalPhoto" to "ImagePath", "RefImage" to "ImagePath", "CanvasElement" to "ImagePath",
             "Recipe" to "CoverImagePath", "Artwork" to "CoverImagePath", "Poem" to "ImagePath",

@@ -1,4 +1,5 @@
 using System.Globalization;
+using AkashicRecords.Infrastructure.Configuration;
 using Microsoft.Data.Sqlite;
 
 namespace AkashicRecords.Infrastructure.Persistence;
@@ -393,8 +394,19 @@ public sealed class AkashicBin
             Run($"DELETE FROM \"{table}\" WHERE Id = $id");
             tx.Commit();
         }
-        // The files once the rows are gone (a file that cannot be deleted now only takes some room).
-        foreach (var path in files.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct())
+        // The files once the rows are gone, each with its other versions (<root>.edit-*, the original of an edit), unless
+        // some row (one in the bin included) still uses that picture (UnusedMediaFiles). In a profile slot only the files
+        // named. A file that cannot be deleted now only takes some room.
+        if (!files.Any(p => !string.IsNullOrWhiteSpace(p))) return;
+        HashSet<string> used;
+        using (var c = _factory.CreateOpenConnection()) used = UnusedMediaFiles.UsedRoots(c);
+        var targets = UnusedMediaFiles.PurgeTargets(files, used, dir =>
+        {
+            if (AppPaths.InSlot) return [];
+            var full = Path.GetDirectoryName(MediaStorage.ResolveFullPath(dir + "x"));
+            return full is not null && Directory.Exists(full) ? Directory.EnumerateFiles(full).Select(Path.GetFileName).OfType<string>() : [];
+        });
+        foreach (var path in targets)
             try { MediaStorage.DeleteFile(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 

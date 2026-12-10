@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -117,11 +118,24 @@ object BinUndo {
     var pending by mutableStateOf<Pending?>(null)
         private set
 
+    // One write at a time, in the order asked: two quick deletes in the viewer never finish the wrong way round (the
+    // strip then offering back the first photo instead of the last one).
+    private val writes = kotlinx.coroutines.sync.Mutex()
+
     /** Puts the item in the bin and offers « Annuler ». Call from a coroutine (the write runs on IO). */
-    suspend fun put(db: AkashicDatabase, table: String, id: Int) {
+    suspend fun put(db: AkashicDatabase, table: String, id: Int) = writes.withLock {
         AkashicBin.put(db, table, id)
         pending = Pending(table, id, ++serial)
     }
+
+    /**
+     * The last item « Annuler » brought back. A screen that reloads itself in place (the Archives: its viewer stays
+     * open) watches it instead of being rebuilt; MainActivity rebuilds the other sections.
+     */
+    var restored by mutableStateOf<Pending?>(null)
+        private set
+
+    internal fun markRestored(p: Pending) { restored = p }
 
     // Outlives the screen: a viewer that closes on its last item would cancel its own scope before the write started.
     private val lasting = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
@@ -170,6 +184,7 @@ fun BinUndoBar(db: AkashicDatabase, onRestored: () -> Unit) {
                 p.undo?.let { it(); return@launch }
                 val refused = AkashicBin.restore(db, p.table, p.id)
                 if (refused != null) android.widget.Toast.makeText(context, refused, android.widget.Toast.LENGTH_LONG).show()
+                else BinUndo.markRestored(p)
                 onRestored()
             }
         }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Annuler", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.accent) }

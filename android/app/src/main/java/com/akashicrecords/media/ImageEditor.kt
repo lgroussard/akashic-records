@@ -235,10 +235,14 @@ private fun ImageEditorBody(
         busy = true
         message = "Enregistrement…"
         scope.launch {
-            runCatching {
-                val saved = ImageEdits.save(context, f, currentPath, ImageEdits.Params(turns, crop.l, crop.t, crop.r, crop.b, c, s))
-                ImageEdits.apply(context, table, id, saved)
-                saved.path
+            // The new file and the row pointing at it go together, even if the screen closes meanwhile (no file left
+            // without its row, no edit lost).
+            withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching {
+                    val saved = ImageEdits.save(context, f, currentPath, ImageEdits.Params(turns, crop.l, crop.t, crop.r, crop.b, c, s))
+                    ImageEdits.apply(context, table, id, saved)
+                    saved.path
+                }
             }.onSuccess { onChanged(it); onClose() }
                 .onFailure { message = "Échec : ${it.message ?: it.javaClass.simpleName}"; busy = false }
         }
@@ -323,7 +327,7 @@ private fun ImageEditorBody(
                 busy = false
                 return@launch
             }
-            ImageEdits.apply(context, table, id, saved)
+            withContext(kotlinx.coroutines.NonCancellable) { ImageEdits.apply(context, table, id, saved) } // the new file never left without its row
             if (outcome.approximate) android.widget.Toast.makeText(context,
                 "L'image ne se superpose plus à l'original : seules les couleurs d'ensemble ont été reprises. Étape précédente pour revenir.",
                 android.widget.Toast.LENGTH_LONG).show()
