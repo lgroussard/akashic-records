@@ -35,4 +35,14 @@ class ReminderPingTest {
         assertEquals(now.plusMinutes(20), ReminderPing.nextWake(now.plusMinutes(20), waiting))
         assertNull(ReminderPing.nextWake(null, emptyList()))
     }
+
+    @Test
+    fun aSnoozedPingWhoseItemIsGoneIsDropped() {
+        // Item 1 still on its day; item 2 deleted (or moved to another day: its key, which holds the day, changed).
+        val due = listOf(ping(1, now.minusMinutes(1)), ping(2, now.minusMinutes(1)))
+        val asked = mutableListOf<LocalDate>()
+        val kept = kotlinx.coroutines.runBlocking { Reminders.stillThere(due) { day -> asked += day; setOf(1) } }
+        assertEquals(listOf(1), kept.map { it.id })
+        assertEquals(listOf(LocalDate.of(2026, 12, 9)), asked) // the day read once
+    }
 }
