@@ -59,8 +59,9 @@ private fun PersonalJournalClassic(db: AkashicDatabase, startDate: LocalDate? = 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var entries by remember { mutableStateOf<List<JournalEntry>>(emptyList()) }
-    var date by remember(startDate) { mutableStateOf(startDate ?: LocalDate.now()) }
-    var month by remember(startDate) { mutableStateOf(YearMonth.from(startDate ?: LocalDate.now())) }
+    // Kept across a rotation (LocalDate / YearMonth are Serializable): the day shown stays, not back to today.
+    var date by androidx.compose.runtime.saveable.rememberSaveable(startDate) { mutableStateOf(startDate ?: LocalDate.now()) }
+    var month by androidx.compose.runtime.saveable.rememberSaveable(startDate) { mutableStateOf(YearMonth.from(startDate ?: LocalDate.now())) }
     var showCalendar by remember { mutableStateOf(false) }
     var intake by remember { mutableStateOf(false) }
     var intakeDone by remember { mutableStateOf(0) }
@@ -327,7 +328,7 @@ internal class EntryEditor(
 
     // To the Akashic bin (schema v22): the row first, the file only when the bin lets it go (AkashicBin.purge).
     suspend fun deletePhoto(p: JournalPhoto) {
-        com.akashicrecords.data.AkashicBin.put(db, "JournalPhoto", p.Id)
+        com.akashicrecords.corbeille.BinUndo.put(db, "JournalPhoto", p.Id) // with « Annuler », as the other deletes
         photos = photos - p
     }
 
