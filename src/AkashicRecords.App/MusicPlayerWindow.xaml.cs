@@ -1142,9 +1142,18 @@ public partial class MusicPlayerWindow : Window
         if (string.IsNullOrWhiteSpace(track.Title)) return false;
         var t = Normalize(track.Title);
         var s = Normalize(similar.Title);
+        if (t.Length == 0 || s.Length == 0) return false;
+        // Two different artists named on both sides: never the same song ("Alone" by Alan Walker is not
+        // "Left Outside Alone" by Anastacia).
+        var ta = Normalize(track.Artist);
+        var sa = Normalize(similar.Artist ?? "");
+        if (ta.Length > 0 && sa.Length > 0 && !ta.Contains(sa) && !sa.Contains(ta)) return false;
+        if (t == s) return true;
         // Containment covers the scanner's "album-title" compound titles ("adelle-rolling-in-the-deep")
-        // against API titles ("Rolling in the Deep") once punctuation is folded away.
-        return t == s || t.Contains(s) || s.Contains(t);
+        // against API titles ("Rolling in the Deep") once punctuation is folded away, but only when the shorter
+        // title is most of the longer one.
+        var (shorter, longer) = t.Length <= s.Length ? (t, s) : (s, t);
+        return longer.Contains(shorter) && shorter.Length * 10 >= longer.Length * 6;
     }
 
     // Strips the yt-dlp " [youtubeId]" suffix and folds punctuation so filename-titles match API
