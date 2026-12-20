@@ -1280,7 +1280,7 @@ public partial class MusicPlayerWindow : Window
     {
         IEnumerable<MusicTrack> tracks = _selectedMoodIds.Count > 0
             ? _selectedMoodIds.SelectMany(_trackRepository.GetByMood).DistinctBy(t => t.Id)
-                .OrderBy(t => t.Title, FrenchOrder.Comparer).Where(MusicLibraryScanner.IsOnThisDevice)
+                .Where(MusicLibraryScanner.IsOnThisDevice)
             : AllTracks();
         if (!string.IsNullOrWhiteSpace(_librarySearch))
         {
@@ -1289,7 +1289,24 @@ public partial class MusicPlayerWindow : Window
                 t.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                 t.Artist.Contains(q, StringComparison.OrdinalIgnoreCase));
         }
-        return tracks.ToList();
+        return (_sortRecent
+            ? tracks.OrderByDescending(t => t.AddedAt).ThenByDescending(t => t.Id)
+            : tracks.OrderBy(t => t.Title, FrenchOrder.Comparer)).ToList();
+    }
+
+    // Library order (kept with the session): A → Z, or « Récents » = most recently added first, an album's tracks
+    // then in the order they arrived (a downloaded playlist plays in its own order).
+    private bool _sortRecent;
+
+    private void ShowSortState() => SortButton.Content = _sortRecent ? "Récents" : "A → Z";
+
+    private void SortButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        _sortRecent = !_sortRecent;
+        ShowSortState();
+        SaveSessionSoon();
+        _libraryShown = LibraryPage;
+        RefreshLibrary();
     }
 
     // Filters on a short pause in the typing (the list is in memory, so the pause only spares the redraws).
@@ -1326,11 +1343,14 @@ public partial class MusicPlayerWindow : Window
 
         if (_selectedMoodIds.Count == 0 && string.IsNullOrWhiteSpace(_librarySearch))
         {
-            foreach (var group in AllTracks()
-                         .GroupBy(t => t.Album)
-                         .OrderBy(g => string.IsNullOrEmpty(g.Key)).ThenBy(g => g.Key ?? string.Empty, FrenchOrder.Comparer))
+            var groups = AllTracks().GroupBy(t => t.Album);
+            foreach (var group in _sortRecent
+                         ? groups.OrderByDescending(g => g.Max(t => t.AddedAt))
+                         : groups.OrderBy(g => string.IsNullOrEmpty(g.Key)).ThenBy(g => g.Key ?? string.Empty, FrenchOrder.Comparer))
             {
-                var albumTracks = group.OrderBy(t => t.Title, FrenchOrder.Comparer).ToList();
+                var albumTracks = (_sortRecent
+                    ? group.OrderBy(t => t.AddedAt).ThenBy(t => t.Id)
+                    : group.OrderBy(t => t.Title, FrenchOrder.Comparer)).ToList();
                 var album = group.Key ?? string.Empty;
 
                 var header = new StackPanel { Orientation = Orientation.Horizontal };

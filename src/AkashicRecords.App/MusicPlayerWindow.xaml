@@ -341,10 +341,13 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="BIBLIOTHÈQUE" Style="{DynamicResource PlayerSectionHeaderStyle}"
                                         VerticalAlignment="Center"/>
-                            <Button Grid.Column="1" Content="⟳ Rescanner" Style="{DynamicResource PlayerSmallButton}"
+                            <Button Grid.Column="1" x:Name="SortButton" Content="A → Z" Style="{DynamicResource PlayerSmallButton}" Margin="0,0,6,0"
+                                    ToolTip="Ordre de la bibliothèque : alphabétique ou plus récents d'abord" Click="SortButton_OnClick"/>
+                            <Button Grid.Column="2" Content="⟳ Rescanner" Style="{DynamicResource PlayerSmallButton}"
                                     Click="RescanButton_OnClick"/>
                         </Grid>
                         <TextBox x:Name="LibrarySearchInput" views:TextHint.Text="Chercher dans la bibliothèque" Style="{DynamicResource PlayerInputStyle}" Margin="0,0,0,6"
