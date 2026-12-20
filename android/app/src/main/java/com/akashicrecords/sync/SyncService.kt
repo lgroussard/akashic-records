@@ -361,6 +361,8 @@ object SyncService {
                     }
                 }
                 val rows = engine.run()
+                // Tracks deleted everywhere from another device: this phone's copy goes too.
+                if (rows.removedMusic.isNotEmpty()) runCatching { com.akashicrecords.music.MusicRemoval.removeFiles(app, rows.removedMusic) }
                 // What the engine set aside or kept becomes a notice every device lists; sent at once (not while held).
                 val added = runCatching { SyncNotices.publish(db, own, rows.revived) }.getOrDefault(0)
                 if (added > 0 && !rows.pushHeld && !engine.pullOnly) SyncEngine(db, hub, TABLES).also { it.isHeld = SyncHold::held }.run()

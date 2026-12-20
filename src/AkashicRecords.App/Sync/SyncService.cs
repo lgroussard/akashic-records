@@ -312,6 +312,12 @@ public sealed class SyncService
                         return false;
                     };
                 var rows = await engine.RunAsync();
+                // Tracks deleted everywhere from another device: this computer's copy goes too (to the recycle bin).
+                if (rows.RemovedMusic.Count > 0)
+                {
+                    var removal = new AkashicRecords.Infrastructure.Persistence.MusicRemoval(new AkashicRecords.Infrastructure.Persistence.SqliteConnectionFactory());
+                    foreach (var path in rows.RemovedMusic) removal.RemoveFile(path);
+                }
                 await FilesApart(() => fileSync.FetchAsync(files), files, upload: false);
                 if (!rows.PushHeld && !engine.PullOnly)
                 {

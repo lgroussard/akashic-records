@@ -1477,9 +1477,24 @@ public partial class MusicPlayerWindow : Window
         coverButton.Click += (_, _) => PickCover(track);
         buttons.Children.Add(saveButton);
         buttons.Children.Add(coverButton);
+        // « Supprimer partout »: out of the catalogue of every device and off the server (MusicRemoval).
+        var deleteButton = new Button { Content = "Supprimer partout…", Style = SmallButton(), Margin = new Thickness(8, 0, 0, 0) };
+        deleteButton.Click += (_, _) => DeleteEverywhere(track);
+        buttons.Children.Add(deleteButton);
         panel.Children.Add(buttons);
 
         return panel;
+    }
+
+    private void DeleteEverywhere(MusicTrack track)
+    {
+        var name = string.IsNullOrWhiteSpace(track.Title) ? System.IO.Path.GetFileNameWithoutExtension(track.FilePath) : track.Title;
+        if (!Views.ConfirmDelete.Ask($"Supprimer « {name} » partout ? Il quitte la musique du PC (fichier dans la corbeille Windows), du téléphone et du serveur (effacé pour de bon au bout de 30 jours). Ambiances et observations partent avec.")) return;
+        // Playing it: closed first, so the file is no longer held open.
+        if (_currentIndex >= 0 && _currentIndex < _queue.Count && _queue[_currentIndex].Local?.Id == track.Id) _mediaPlayer.Close();
+        new MusicRemoval(new SqliteConnectionFactory()).DeleteEverywhere(track);
+        _ = AkashicRecords.App.Sync.SyncService.Instance.RunAsync();
+        RefreshLibrary();
     }
 
     private void PickCover(MusicTrack track)

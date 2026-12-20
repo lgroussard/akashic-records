@@ -80,6 +80,9 @@ public sealed record KindRef(string IdColumn, string KindColumn, IReadOnlyDictio
 public sealed class SyncReport
 {
     public int Pulled, Inserted, Updated, Deleted, Adopted, Pushed, PushedDeletes;
+    /// <summary>Tracks another device deleted (« Supprimer partout »): their FilePath, for the app to delete its own copy
+    /// of the file (else the PC's scan would list it again).</summary>
+    public List<string> RemovedMusic { get; } = [];
     /// <summary>Entities changed on both sides since the last sync (merged field by field).</summary>
     public int Conflicts;
     /// <summary>Fields where both sides wrote something different: this device's text was kept,
@@ -1012,7 +1015,12 @@ public sealed class SyncEngine
             // Only the hub moved: take its version.
             if (payload is null)
             {
-                if (local is not null) { DeleteLocal(db, tx, t, map.LocalId!.Value); report.Deleted++; }
+                if (local is not null)
+                {
+                    if (t.Def.Table == "MusicTrack" && local.TryGetValue("FilePath", out var fp) && fp is string path) report.RemovedMusic.Add(path);
+                    DeleteLocal(db, tx, t, map.LocalId!.Value);
+                    report.Deleted++;
+                }
                 MapEntry.Upsert(db, tx, type, syncId, null, rev, null, true);
             }
             else if (local is null)

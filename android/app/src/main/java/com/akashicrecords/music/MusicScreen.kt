@@ -447,6 +447,7 @@ private fun TrackRow(
                     onSaved()
                 }
             }) { Text("Enregistrer") }
+            DeleteEverywhereAction(track, db, onSaved) { ask -> TextButton(onClick = ask) { Text("Supprimer partout…", color = Palette.TextMuted) } }
             if (moods.isEmpty()) {
                 Text("Aucune ambiance définie.", fontSize = 11.sp, color = Palette.TextFaint)
             } else {
