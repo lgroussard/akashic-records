@@ -45,7 +45,9 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
     var lastLists: MusicLists? = null
 
     suspend fun scanAndSync(folder: String): List<MusicTrack> {
-        val files = queryFolder(folder)
+        // Tracks deleted everywhere whose file could not go yet (MusicRemoval): tried again, never listed again.
+        val removed = MusicRemoval.pending(context)
+        val files = queryFolder(folder).filter { MusicRemoval.key(it.relativePath) !in removed }
         val dao = db.musicTrackDao()
         val existing = dao.getAll().associateBy { normalize(it.FilePath) }
         val now = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)

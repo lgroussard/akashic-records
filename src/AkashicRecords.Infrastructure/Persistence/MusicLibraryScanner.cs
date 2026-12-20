@@ -25,7 +25,9 @@ public sealed class MusicLibraryScanner
         try
         {
             Directory.CreateDirectory(MusicFolder);
-            files = AudioFiles().ToList();
+            // Tracks deleted everywhere whose file could not go yet (MusicRemoval): tried again, never listed again.
+            var removed = new MusicRemoval(new SqliteConnectionFactory()).Pending();
+            files = AudioFiles().Where(f => !removed.Contains(Path.Combine("music", UnderMusic(f)).Replace('\\', '/'))).ToList();
 
             // Known tracks read once, then looked up in memory: one query per file (a fresh connection each time)
             // made every player opening cost seconds of CPU on a library of a few thousand files.

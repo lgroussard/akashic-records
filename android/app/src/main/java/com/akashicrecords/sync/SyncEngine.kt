@@ -66,6 +66,8 @@ class SyncReport {
     var adopted = 0
     var pushed = 0
     var pushedDeletes = 0
+    /** Tracks another device deleted (« Supprimer partout »): their FilePath, for the app to delete its own copy. */
+    val removedMusic = mutableListOf<String>()
     /** Rows left out of this run because they are being edited (see [SyncEngine.isHeld]). */
     var held = 0
     var conflicts = 0   // entities changed on both sides since the last sync (merged field by field)
@@ -841,6 +843,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             // Only the hub moved: take its version.
             if (payload == null) {
                 if (local != null) {
+                    if (t.def.table == "MusicTrack") (local["FilePath"] as? String)?.let { report.removedMusic.add(it) }
                     t.delete(db, localId!!)
                     report.deleted++
                 }

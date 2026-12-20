@@ -738,6 +738,8 @@ private fun TrackRowNew(
                 }
                 Spacer(Modifier.height(g * 1.25f))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    DeleteEverywhereAction(track, db, onSaved) { ask -> PillButton("Supprimer partout…", ask) }
+                    Spacer(Modifier.width(g))
                     PillButton("Enregistrer", {
                         scope.launch {
                             withContext(Dispatchers.IO) { db.musicTrackDao().updateMetadata(track.Id, title.trim(), artist.trim()) }
