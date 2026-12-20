@@ -67,6 +67,7 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
     var picking by remember { mutableStateOf<((Destination) -> Unit)?>(null) }
     var showDone by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<HubDownloads.Zone?>(null) }
+    var asking by remember { mutableStateOf<List<DownloadInput.Request>>(emptyList()) } // playlist links waiting for an answer
 
     // Kept fresh while the sheet is open: often while the hub works, rarely otherwise.
     com.akashicrecords.WhileOnScreen {
@@ -94,15 +95,23 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
         is Destination.NewZone -> HubDownloads.zoneFor(context, d.name, d.name)?.let { id -> HubDownloads.board.value?.zone(id) }
     }
 
+    fun send(requests: List<DownloadInput.Request>) {
+        if (requests.isEmpty()) return
+        scope.launch {
+            for (r in requests) HubDownloads.add(context, r.query, r.label, target?.id)
+            HubDownloads.followUntilDone(context)
+        }
+    }
+
     fun add() {
         // Several links pasted at once: one track each.
         val requests = DownloadInput.requests(input)
         if (requests.isEmpty()) return
         input = ""
-        scope.launch {
-            for (r in requests) HubDownloads.add(context, r.query, r.label, target?.id)
-            HubDownloads.followUntilDone(context)
-        }
+        // A link that also names a playlist or a mix: asked first (the hub would fetch every track of it).
+        val (ask, ready) = requests.partition { PlaylistLinks.kindOf(it.query) != PlaylistLinks.Kind.None && PlaylistLinks.hasVideo(it.query) }
+        asking = asking + ask
+        send(ready)
     }
 
     val b = board
@@ -192,6 +201,39 @@ internal fun HubDownloadsPanel(onLibraryChanged: () -> Unit) {
 
     picking?.let { onPick ->
         DestinationDialog(b, onDismiss = { picking = null }) { d -> picking = null; onPick(d) }
+    }
+    asking.firstOrNull()?.let { r ->
+        // A mix is a list YouTube made up by itself: there the safe answer (the video) is the main button.
+        val mix = PlaylistLinks.kindOf(r.query) == PlaylistLinks.Kind.Mix
+        fun answer(whole: Boolean?) {
+            asking = asking.drop(1)
+            when (whole) {
+                true -> send(listOf(DownloadInput.Request(r.query, (if (mix) "Mix : " else "Playlist : ") + r.query)))
+                false -> PlaylistLinks.videoOnly(r.query).let { send(listOf(DownloadInput.Request(it, it))) }
+                null -> Unit
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { answer(null) },
+            title = { Text(if (mix) "Mix YouTube" else "Playlist") },
+            text = {
+                Text(
+                    if (mix) "Ce lien vient d'un mix YouTube : une liste faite automatiquement par YouTube, pas une playlist choisie. Tout le mix (souvent 25 à 50 titres) ou seulement cette vidéo ?"
+                    else "Ce lien fait aussi partie d'une playlist. Toute la playlist (un titre par morceau sur le tableau) ou seulement cette vidéo ?"
+                )
+            },
+            confirmButton = {
+                if (mix) TextButton(onClick = { answer(false) }) { Text("Seulement cette vidéo") }
+                else TextButton(onClick = { answer(true) }) { Text("Toute la playlist") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { answer(null) }) { Text("Annuler") }
+                    if (mix) TextButton(onClick = { answer(true) }) { Text("Tout le mix") }
+                    else TextButton(onClick = { answer(false) }) { Text("Seulement cette vidéo") }
+                }
+            },
+        )
     }
     renaming?.let { z ->
         var name by remember(z.id) { mutableStateOf(z.name) }

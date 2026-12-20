@@ -41,6 +41,21 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     }
 }
 
+// ---- Playlist links (PlaylistLinks): the same cases as the phone's PlaylistLinksTest, from tests/playlist-links.tsv. ----
+{
+    var dir = new DirectoryInfo(AppContext.BaseDirectory);
+    while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "tests", "playlist-links.tsv"))) dir = dir.Parent;
+    Check(dir is not null, "playlists : tests/playlist-links.tsv trouvé");
+    if (dir is not null)
+        foreach (var p in File.ReadAllLines(Path.Combine(dir.FullName, "tests", "playlist-links.tsv")).Where(l => l.Length > 0 && !l.StartsWith('#')).Select(l => l.Split('\t')))
+        {
+            var kind = PlaylistLinks.KindOf(p[0]).ToString().ToLowerInvariant();
+            var video = PlaylistLinks.HasVideo(p[0]) ? "1" : "0";
+            var only = PlaylistLinks.VideoOnly(p[0]);
+            Check(kind == p[1] && video == p[2] && only == p[3], $"playlists : « {p[0]} » → {kind} / {video} / {only}");
+        }
+}
+
 // ---- Global search rules (SearchCore): the same answers as the phone's SearchCoreTest, from tests/search-core.tsv. ----
 {
     var dir = new DirectoryInfo(AppContext.BaseDirectory);

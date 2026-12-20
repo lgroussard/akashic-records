@@ -315,15 +315,28 @@ public partial class HubDownloadsWindow : Window
     {
         var lines = InputBox.Text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
         if (lines.Count == 0) return;
+        // A link that also names a playlist or a mix: the hub would fetch every track of it. Asked first, since a
+        // video opened from a YouTube mix carries the mix without anyone choosing it.
+        var requests = new List<(string Query, string Label)>();
+        foreach (var line in lines)
+        {
+            var link = line.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || line.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+            if (!link) { requests.Add(("ytsearch1:" + line.Replace("\"", ""), line)); continue; }
+            var kind = AkashicRecords.Domain.PlaylistLinks.KindOf(line);
+            if (kind == AkashicRecords.Domain.PlaylistLinks.Kind.None || !AkashicRecords.Domain.PlaylistLinks.HasVideo(line)) { requests.Add((line, line)); continue; }
+            switch (AskPlaylist(line, kind == AkashicRecords.Domain.PlaylistLinks.Kind.Mix))
+            {
+                case true: requests.Add((line, kind == AkashicRecords.Domain.PlaylistLinks.Kind.Mix ? "Mix : " + line : "Playlist : " + line)); break;
+                case false: var only = AkashicRecords.Domain.PlaylistLinks.VideoOnly(line); requests.Add((only, only)); break;
+                default: break; // cancelled: this link is left out
+            }
+        }
         InputBox.Text = "";
+        if (requests.Count == 0) return;
         var zone = _targetId;
         await Act(async h =>
         {
-            foreach (var line in lines)
-            {
-                var link = line.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || line.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-                await h.AddDownloadAsync(link ? line : "ytsearch1:" + line.Replace("\"", ""), line, zone);
-            }
+            foreach (var (query, label) in requests) await h.AddDownloadAsync(query, label, zone);
         });
         _timer.Interval = TimeSpan.FromSeconds(3);
     }
@@ -376,6 +389,32 @@ public partial class HubDownloadsWindow : Window
         ok.Click += (_, _) => dialog.DialogResult = true;
         dialog.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
         return dialog.ShowDialog() == true ? box.Text : null;
+    }
+
+    // true = the whole list, false = only the video, null = cancelled. A mix is a list YouTube made up by itself:
+    // there the safe answer (the video) is the default one.
+    private bool? AskPlaylist(string url, bool mix)
+    {
+        var text = mix
+            ? "Ce lien vient d'un mix YouTube : une liste faite automatiquement par YouTube, pas une playlist choisie. Télécharger tout le mix (souvent 25 à 50 titres) ou seulement cette vidéo ?"
+            : "Ce lien fait aussi partie d'une playlist. Télécharger toute la playlist (un titre par morceau sur le tableau) ou seulement cette vidéo ?";
+        bool? answer = null;
+        var panel = new StackPanel();
+        panel.Children.Add(new TextBlock { Text = text, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, FontSize = 13 });
+        panel.Children.Add(new TextBlock { Text = url, Foreground = FaintInk, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 6, 0, 0) }.SmallText());
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        var all = new Button { Content = mix ? "Tout le mix" : "Toute la playlist", Style = (Style)FindResource(mix ? "Flat" : "Primary"), IsDefault = !mix, MinWidth = 120, Margin = new Thickness(0, 0, 8, 0) };
+        var one = new Button { Content = "Seulement cette vidéo", Style = (Style)FindResource(mix ? "Primary" : "Flat"), IsDefault = mix, MinWidth = 150, Margin = new Thickness(0, 0, 8, 0) };
+        var cancel = new Button { Content = "Annuler", Style = (Style)FindResource("Flat"), IsCancel = true, MinWidth = 80 };
+        row.Children.Add(all);
+        row.Children.Add(one);
+        row.Children.Add(cancel);
+        panel.Children.Add(row);
+        var dialog = Dialog(mix ? "Mix YouTube" : "Playlist", panel, 460);
+        all.Click += (_, _) => { answer = true; dialog.DialogResult = true; };
+        one.Click += (_, _) => { answer = false; dialog.DialogResult = true; };
+        dialog.ShowDialog();
+        return answer;
     }
 
     // A folder already in the music, with a search box: the hub lists the albums of the catalogue.
