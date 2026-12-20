@@ -111,6 +111,9 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
     LaunchedEffect(syncedVersion) { if (granted && syncedVersion > 0) rescan() }
     // "Sur ce téléphone" chip: only what plays without network.
     var offlineOnly by remember { mutableStateOf(false) }
+    // « Récents » chip: most recently added first, an album's tracks in arrival order (kept on this phone).
+    val sortPrefs = remember { context.getSharedPreferences("akashic_music", android.content.Context.MODE_PRIVATE) }
+    var recentFirst by remember { mutableStateOf(sortPrefs.getBoolean("sort_recent", false)) }
     LaunchedEffect(selectedMood, tracks) {
         moodTrackIds = selectedMood?.let { id -> withContext(Dispatchers.IO) { db.trackMoodDao().trackIdsForMood(id).toSet() } } ?: emptySet()
     }
@@ -120,9 +123,9 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
     val online = rememberOnline()
     // Worked out in the background when one of its inputs changes, never while the screen is drawn; meanwhile the
     // lists of the previous visit are shown (MusicLibrary keeps them), so the section opens with nothing to compute.
-    val lists by produceState(library.lastLists ?: MusicLists.EMPTY, tracks, online, offlineOnly, selectedMood, moodTrackIds, search) {
+    val lists by produceState(library.lastLists ?: MusicLists.EMPTY, tracks, online, offlineOnly, selectedMood, moodTrackIds, search, recentFirst) {
         value = withContext(Dispatchers.Default) {
-            MusicLists.of(library, tracks, online, offlineOnly, selectedMood, moodTrackIds, search)
+            MusicLists.of(library, tracks, online, offlineOnly, selectedMood, moodTrackIds, search, recentFirst)
         }.also { library.lastLists = it }
     }
     val hasStreamed = lists.hasStreamed
@@ -199,6 +202,12 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            FilterChip(
+                selected = recentFirst,
+                onClick = { recentFirst = !recentFirst; sortPrefs.edit().putBoolean("sort_recent", recentFirst).apply() },
+                label = { Text("Récents", maxLines = 1) },
+            )
+            Spacer(Modifier.width(10.dp))
             if (hasStreamed) {
                 FilterChip(selected = offlineOnly, onClick = { offlineOnly = !offlineOnly }, label = { Text("Sur ce téléphone", maxLines = 1) })
                 Spacer(Modifier.width(10.dp))
@@ -630,7 +639,7 @@ class MusicLists(
 
         fun of(
             library: MusicLibrary, tracks: List<MusicTrack>, online: Boolean, offlineOnly: Boolean,
-            mood: Int?, moodTrackIds: Set<Int>, search: String,
+            mood: Int?, moodTrackIds: Set<Int>, search: String, recent: Boolean = false,
         ): MusicLists {
             // Everything that can be played: the files on this phone, and (with the hub answering) the rest.
             val everything = tracks.filter { library.isLocal(it) || (online && library.uriFor(it) != null) }
@@ -638,9 +647,14 @@ class MusicLists(
             val filtered = playable
                 .filter { mood == null || it.Id in moodTrackIds }
                 .filter { search.isBlank() || it.Title.contains(search, true) || it.Artist.contains(search, true) || it.Album.contains(search, true) }
-                .sortedByFrench { it.Title }
+                .let { l -> if (recent) l.sortedWith(compareByDescending<MusicTrack> { it.AddedAt }.thenByDescending { it.Id }) else l.sortedByFrench { it.Title } }
             // Albums, each with its tracks in order (the library's default view).
-            val albums = playable.groupBy { it.Album }
+            val albums = if (recent) {
+                // Newest album first; inside, the order the tracks arrived (a downloaded playlist plays in its order).
+                playable.groupBy { it.Album }.entries
+                    .sortedByDescending { (_, list) -> list.maxOf { it.AddedAt } }
+                    .associate { (album, list) -> album to list.sortedWith(compareBy<MusicTrack> { it.AddedAt }.thenBy { it.Id }) }
+            } else playable.groupBy { it.Album }
                 .toSortedMap(compareBy<String> { it.isEmpty() }.then(frenchOrder).then(naturalOrder()))
                 .mapValues { (_, list) -> list.sortedByFrench { it.Title } }
             return MusicLists(playable, everything.any { !library.isLocal(it) }, filtered, albums)

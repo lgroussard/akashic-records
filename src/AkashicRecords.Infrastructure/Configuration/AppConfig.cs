@@ -109,6 +109,8 @@ public sealed class AppConfig
     // Music player (PC), as last left: volume, « Aléatoire », the queue (library files) with its song and position.
     public double MusicVolume { get; set; } = 0.5;
     public bool MusicShuffle { get; set; }
+    // Library order: false = A → Z, true = most recently added first (albums: their tracks in arrival order).
+    public bool MusicSortRecent { get; set; }
     public List<string> MusicQueuePaths { get; set; } = new();
     public int MusicQueueIndex { get; set; } = -1;
     public double MusicQueuePosition { get; set; }

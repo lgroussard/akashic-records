@@ -41,6 +41,8 @@ public partial class MusicPlayerWindow
         _sessionConfig = config;
         _mediaPlayer.Volume = VolumeSlider.Value;
         _shuffle = config.MusicShuffle;
+        _sortRecent = config.MusicSortRecent;
+        ShowSortState();
         ShowShuffleState();
     }
 
@@ -67,6 +69,7 @@ public partial class MusicPlayerWindow
         _sessionSaveTimer?.Stop();
         _sessionConfig.MusicVolume = VolumeSlider.Value;
         _sessionConfig.MusicShuffle = _shuffle;
+        _sessionConfig.MusicSortRecent = _sortRecent;
         // The saved queue is only replaced once it has been read back (else an early save would empty it).
         if (!_sessionRestored)
         {
