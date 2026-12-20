@@ -214,6 +214,13 @@ public sealed class DownloadStore
         return cmd.ExecuteNonQuery() > 0;
     }
 
+    /// <summary>A new label for a job (a playlist, once its tracks are on the board).</summary>
+    public void Relabel(string id, string label)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE dl_job SET label = $l WHERE id = $id", ("$l", label.Length > 300 ? label[..300] : label), ("$id", id));
+    }
+
     /// <summary>Removes a track from the board (never one being downloaded). Its file, if any, stays in the music.</summary>
     public bool DeleteJob(string id)
     {

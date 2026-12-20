@@ -1,0 +1,11 @@
+# link	kind (none / playlist / mix)	has a video (1/0)	link without its list
+# Checked by src/AkashicRecords.Storage.SmokeTest (C#) and android .../music/PlaylistLinksTest.kt (Kotlin).
+https://www.youtube.com/watch?v=FyjnbSsZ2tc	none	1	https://www.youtube.com/watch?v=FyjnbSsZ2tc
+https://www.youtube.com/watch?v=FyjnbSsZ2tc&list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG&index=3	playlist	1	https://www.youtube.com/watch?v=FyjnbSsZ2tc
+https://www.youtube.com/watch?v=FyjnbSsZ2tc&list=RDFyjnbSsZ2tc&start_radio=1	mix	1	https://www.youtube.com/watch?v=FyjnbSsZ2tc
+https://www.youtube.com/watch?list=RDMM&v=FyjnbSsZ2tc&t=42s	mix	1	https://www.youtube.com/watch?v=FyjnbSsZ2tc&t=42s
+https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG	playlist	0	https://www.youtube.com/playlist
+https://youtu.be/FyjnbSsZ2tc?si=abc&list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG	playlist	1	https://youtu.be/FyjnbSsZ2tc?si=abc
+https://music.youtube.com/watch?v=FyjnbSsZ2tc&list=RDAMVMFyjnbSsZ2tc	mix	1	https://music.youtube.com/watch?v=FyjnbSsZ2tc
+https://www.youtube.com/shorts/FyjnbSsZ2tc	none	1	https://www.youtube.com/shorts/FyjnbSsZ2tc
+https://soundcloud.com/artist/sets/an-album	none	0	https://soundcloud.com/artist/sets/an-album

@@ -37,7 +37,10 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
             string? path = null, error = null;
             try
             {
-                path = await RunAsync(job, folder, stop);
+                // A link that names a list: one job per track, in the same zone (the apps ask first whether the list
+                // is wanted; « only this video » sends the link without its list).
+                if (HasList(job.Query)) await ExpandAsync(job, stop);
+                else path = await RunAsync(job, folder, stop);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)
             {
@@ -120,6 +123,46 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
             throw new TimeoutException("yt-dlp a mis trop de temps.");
         }
         return (p.ExitCode, await stdout, await stderr);
+    }
+
+    // ------------------------------------------------------------------ a playlist
+
+    /// <summary>True when a link names a list (« list=… »): every track of it is wanted.</summary>
+    public static bool HasList(string query) =>
+        query.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+        && System.Text.RegularExpressions.Regex.IsMatch(query, @"[?&]list=[^&#]+", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    // Reads the list (titles only, nothing downloaded) and puts each track on the board in the job's zone.
+    private async Task ExpandAsync(DownloadJob job, CancellationToken ct)
+    {
+        string tool;
+        try { tool = await ToolAsync(ct); ToolProblem = null; }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ToolProblem = ex.Message;
+            throw new InvalidOperationException($"yt-dlp indisponible : {ex.Message}");
+        }
+        var (code, output, err) = await RunToolAsync(tool, [
+            "--flat-playlist", "--yes-playlist", "--playlist-end", "500", "--no-warnings",
+            "--print", "%(id)s\t%(url)s\t%(title)s", "--", job.Query,
+        ], TimeSpan.FromMinutes(5), ct);
+        var added = 0;
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var p = line.Split('\t');
+            if (p.Length < 3 || p[2] is "[Private video]" or "[Deleted video]") continue;
+            var url = p[1].StartsWith("http", StringComparison.OrdinalIgnoreCase) ? p[1]
+                : p[0] is { Length: > 0 } id && id != "NA" ? "https://www.youtube.com/watch?v=" + id : null;
+            if (url is null || HasList(url) || !DownloadRoutes.ValidQuery(url)) continue;
+            board.AddJob(url, p[2] is { Length: > 0 } t && t != "NA" ? t : url, job.ZoneId, job.AddedBy, graceSeconds: 0);
+            added++;
+        }
+        if (added == 0)
+        {
+            var why = err.Split('\n', StringSplitOptions.RemoveEmptyEntries).LastOrDefault(l => l.Contains("ERROR"));
+            throw new InvalidOperationException(why?.Trim() ?? $"Playlist vide ou illisible (code {code}).");
+        }
+        board.Relabel(job.Id, $"Playlist : {added} titre{(added > 1 ? "s" : "")} mis au tableau");
     }
 
     // ------------------------------------------------------------------ one download
