@@ -189,14 +189,17 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
     val syncedVersion by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
     LaunchedEffect(syncedVersion) { if (granted && syncedVersion > 0) rescan() }
     var offlineOnly by remember { mutableStateOf(false) }
+    // « Récents »: most recently added first, an album's tracks in arrival order (same key as the classic look).
+    val sortPrefs = remember { context.getSharedPreferences("akashic_music", android.content.Context.MODE_PRIVATE) }
+    var recentFirst by remember { mutableStateOf(sortPrefs.getBoolean("sort_recent", false)) }
     LaunchedEffect(selectedMood, tracks) {
         moodTrackIds = selectedMood?.let { id -> withContext(Dispatchers.IO) { db.trackMoodDao().trackIdsForMood(id).toSet() } } ?: emptySet()
     }
 
     val online = rememberOnline()
-    val lists by produceState(library.lastLists ?: MusicLists.EMPTY, tracks, online, offlineOnly, selectedMood, moodTrackIds, search) {
+    val lists by produceState(library.lastLists ?: MusicLists.EMPTY, tracks, online, offlineOnly, selectedMood, moodTrackIds, search, recentFirst) {
         value = withContext(Dispatchers.Default) {
-            MusicLists.of(library, tracks, online, offlineOnly, selectedMood, moodTrackIds, search)
+            MusicLists.of(library, tracks, online, offlineOnly, selectedMood, moodTrackIds, search, recentFirst)
         }.also { library.lastLists = it }
     }
     val playable = lists.playable
@@ -270,6 +273,7 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
                         onMood = { selectedMood = if (selectedMood == it) null else it },
                         search = search, onSearch = { search = it },
                         offlineOnly = offlineOnly, onOfflineOnly = { offlineOnly = !offlineOnly },
+                        recentFirst = recentFirst, onRecentFirst = { recentFirst = !recentFirst; sortPrefs.edit().putBoolean("sort_recent", recentFirst).apply() },
                         folder = folder, scanning = scanning, chainMode = chainMode,
                         onEditFolder = { editingFolder = true }, onRescan = { rescan() }, onEditChain = { editingChain = true },
                         onCreateMood = { creatingMood = true },
@@ -443,6 +447,8 @@ private fun LibraryPage(
     onSearch: (String) -> Unit,
     offlineOnly: Boolean,
     onOfflineOnly: () -> Unit,
+    recentFirst: Boolean,
+    onRecentFirst: () -> Unit,
     folder: String,
     scanning: Boolean,
     chainMode: String,
@@ -466,6 +472,7 @@ private fun LibraryPage(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(g * 0.75f),
         ) {
+            MusicChip("Récents", on = recentFirst, onClick = onRecentFirst)
             if (lists.hasStreamed) MusicChip("📱 Sur ce téléphone", on = offlineOnly, onClick = onOfflineOnly)
             Text(
                 "AMBIANCES",
