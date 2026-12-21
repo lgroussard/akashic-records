@@ -200,17 +200,27 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
                 "--print", "after_move:%(filepath)s\t%(duration)s\t%(track)s\t%(artist)s\t%(channel)s",
                 "--", job.Query,
             ]);
-            var (code, output, err) = await RunToolAsync(tool, args, TimeSpan.FromMinutes(20), ct);
-
             // A failing post-step (e.g. the thumbnail) makes yt-dlp exit non-zero although the audio is there: the
-            // file decides.
-            var printed = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(l => l.Split('\t')).Where(p => p.Length >= 1 && File.Exists(p[0])).LastOrDefault();
-            var file = printed?[0] ?? Directory.EnumerateFiles(work).Where(f => !f.EndsWith(".part")).OrderByDescending(f => new FileInfo(f).Length).FirstOrDefault();
-            if (file is null)
+            // file decides, and only an audio file counts. YouTube sometimes refuses the audio of a few tracks in a long
+            // run while the thumbnail still comes: the thumbnail must never be kept as the song (2026-12-20: 22 covers
+            // of a 71-track playlist became "tracks"). One more try after a pause, else the job fails and says why.
+            string[]? printed = null;
+            string? file = null;
+            for (var attempt = 1; file is null; attempt++)
             {
-                var why = err.Split('\n', StringSplitOptions.RemoveEmptyEntries).LastOrDefault(l => l.Contains("ERROR")) ?? err.Split('\n', StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
-                throw new InvalidOperationException(why?.Trim() ?? $"yt-dlp a échoué (code {code}).");
+                var (code, output, err) = await RunToolAsync(tool, args, TimeSpan.FromMinutes(20), ct);
+                printed = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(l => l.Split('\t')).Where(p => p.Length >= 1 && File.Exists(p[0]) && IsAudio(p[0])).LastOrDefault();
+                file = printed?[0] ?? Directory.EnumerateFiles(work).Where(IsAudio).OrderByDescending(f => new FileInfo(f).Length).FirstOrDefault();
+                if (file is not null) break;
+                if (attempt >= 2)
+                {
+                    var lines = err.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+                    var why = lines.LastOrDefault(l => l.Contains("ERROR")) ?? lines.LastOrDefault();
+                    throw new InvalidOperationException(why?.Trim() ?? $"yt-dlp n'a pas rendu d'audio (code {code}).");
+                }
+                foreach (var f in Directory.EnumerateFiles(work)) try { File.Delete(f); } catch { }
+                await Task.Delay(TimeSpan.FromSeconds(20), ct);
             }
             double? duration = printed is { Length: >= 2 } && double.TryParse(printed[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
             string? Field(int i) => printed is { } p && p.Length > i && p[i] is { Length: > 0 } v && v != "NA" ? v : null;
@@ -221,6 +231,12 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
             try { Directory.Delete(work, recursive: true); } catch { }
         }
     }
+
+    private static readonly HashSet<string> AudioExtensions =
+        new(StringComparer.OrdinalIgnoreCase) { ".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav", ".aac" };
+
+    /// <summary>A finished audio file (never the thumbnail, a .part or the original video).</summary>
+    public static bool IsAudio(string path) => AudioExtensions.Contains(Path.GetExtension(path));
 
     /// <summary>Keeps the audio and lists it in the catalogue (MediaFile + MusicTrack), as a device's sync would.</summary>
     private async Task<string> AddToCatalogueAsync(string file, string folder, double? duration, string? song, string? artist,
