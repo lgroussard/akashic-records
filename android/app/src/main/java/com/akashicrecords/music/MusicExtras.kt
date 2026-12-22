@@ -99,6 +99,37 @@ internal fun SimilarPanel(
             Text("Autour de « $shown »", fontSize = 12.sp, color = MusicInk.textFaint, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             TextButton(onClick = { seed = s.copy() }, enabled = !loading) { Text("⟳") }
         }
+        // The artist on MusicBrainz: the close artists (ListenBrainz) need it. Said plainly, with a button to look it
+        // up again when it was not found or MusicBrainz did not answer.
+        val linkArtist = remember(s) { Recommendations.seed(s.first, s.second).second }
+        if (linkArtist.isNotBlank()) {
+            var link by remember(s) { mutableStateOf(Recommendations.artistLink(linkArtist)) }
+            var finding by remember(s) { mutableStateOf(false) }
+            LaunchedEffect(loading) { if (!loading) link = Recommendations.artistLink(linkArtist) }
+            val linkScope = rememberCoroutineScope()
+            Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                val text = when {
+                    finding -> "Recherche de « $linkArtist » sur MusicBrainz…"
+                    link.state == Recommendations.LinkState.FOUND ->
+                        "Artistes proches : « $linkArtist » reconnu sur MusicBrainz" +
+                            (link.name?.takeIf { !it.equals(linkArtist, ignoreCase = true) }?.let { " (comme « $it »)" } ?: "")
+                    link.state == Recommendations.LinkState.NOT_FOUND -> "« $linkArtist » introuvable sur MusicBrainz : pas d'artistes proches"
+                    link.state == Recommendations.LinkState.NO_ANSWER -> "MusicBrainz n'a pas répondu : pas d'artistes proches"
+                    else -> "Artistes proches : « $linkArtist » pas encore cherché sur MusicBrainz"
+                }
+                Text(text, fontSize = 12.sp, color = MusicInk.textFaint, modifier = Modifier.weight(1f))
+                if (!finding && link.state != Recommendations.LinkState.FOUND) {
+                    TextButton(onClick = {
+                        finding = true
+                        linkScope.launch {
+                            link = withContext(Dispatchers.IO) { Recommendations.findArtist(linkArtist, forced = true) }
+                            finding = false
+                            if (link.state == Recommendations.LinkState.FOUND) seed = s.copy() // the list again, with its close artists
+                        }
+                    }) { Text("Chercher") }
+                }
+            }
+        }
         when {
             loading -> Text("Recherche…", color = MusicInk.textMuted, modifier = Modifier.padding(12.dp))
             limitedFor > 0 -> Text("Trop de demandes à iTunes cette minute : nouvel essai dans $limitedFor s.", color = MusicInk.textMuted, modifier = Modifier.padding(12.dp))

@@ -55,8 +55,13 @@ object Recommendations {
             hits.firstOrNull()?.let { seed ->
                 itunesGenre = seed.genre
                 add(result, seen, seed.title, seed.artist, seed.page, seed.preview, seed.durationMs)
-                seed.collectionId?.let { cid ->
-                    for (t in itunesAlbum(cid, maxOf(1, limit - 3), userAsked)) add(result, seen, t.title, t.artist, t.page, t.preview, t.durationMs)
+                val album = seed.collectionId?.let { itunesAlbum(it, maxOf(1, limit / 2 - 1), userAsked) } ?: emptyList()
+                // Close artists (ListenBrainz), one song each, alternating with the album's: without them a run stayed
+                // on the starting artist (MusicBrainz, the other source of other artists, is often too busy). Same as the PC.
+                val others = similarArtistSongs(artist ?: seed.artist, limit - 1 - album.size, userAsked)
+                for (i in 0 until maxOf(album.size, others.size)) {
+                    album.getOrNull(i)?.let { add(result, seen, it.title, it.artist, it.page, it.preview, it.durationMs) }
+                    others.getOrNull(i)?.let { add(result, seen, it.title, it.artist, it.page, it.preview, it.durationMs) }
                 }
             }
 
@@ -129,6 +134,59 @@ object Recommendations {
             if (out.size >= cap) break
         }
         return out
+    }
+
+    // ListenBrainz similar artists (no key, from its listeners' sessions); the algorithm its own page uses by default.
+    private const val LISTENBRAINZ_SIMILAR =
+        "https://labs.api.listenbrainz.org/similar-artists/json?algorithm=session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30&artist_mbids="
+
+    // Artist name -> MusicBrainz id (null = none), for the session: MusicBrainz is asked once per artist. A busy
+    // answer is not kept, so the next song tries again.
+    private val artistMbids = HashMap<String, ArtistLink>()
+
+    /** Where an artist stands on MusicBrainz (shown under « Similaires », with a button to look it up again). */
+    enum class LinkState { NOT_TRIED, FOUND, NOT_FOUND, NO_ANSWER }
+    data class ArtistLink(val state: LinkState, val id: String? = null, val name: String? = null)
+
+    fun artistLink(artist: String): ArtistLink =
+        synchronized(artistMbids) { artistMbids[artist.trim().lowercase()] } ?: ArtistLink(LinkState.NOT_TRIED)
+
+    // forced: the « Chercher » button — asked again even if known, three rounds, and the best match taken even when
+    // MusicBrainz is unsure of it (its name is shown, so a wrong one can be seen). Then the lists built without it go.
+    fun findArtist(artist: String, forced: Boolean = false): ArtistLink {
+        val k = artist.trim().lowercase()
+        if (!forced) synchronized(artistMbids) { artistMbids[k]?.takeIf { it.state == LinkState.FOUND || it.state == LinkState.NOT_FOUND }?.let { return it } }
+        var json: String? = null
+        for (round in 0 until (if (forced) 3 else 1)) {
+            json = get("https://musicbrainz.org/ws/2/artist?query=${enc("artist:\"${mbEscape(artist.trim())}\"")}&limit=1&fmt=json")
+            if (json != null) break
+        }
+        val link = if (json == null) ArtistLink(LinkState.NO_ANSWER) else {
+            val first = JSONObject(json).optJSONArray("artists")?.optJSONObject(0)
+            if (first != null && first.optInt("score") >= (if (forced) 50 else 90)) ArtistLink(LinkState.FOUND, first.str("id"), first.str("name"))
+            else ArtistLink(LinkState.NOT_FOUND)
+        }
+        synchronized(artistMbids) { artistMbids[k] = link }
+        if (forced) synchronized(similarCache) { similarCache.keys.removeAll { it.contains(k) } }
+        return link
+    }
+
+    private fun artistMbid(artist: String): String? = findArtist(artist).id
+
+    // One song (iTunes' most popular with a clip) of each of the artists closest to [artist], closest first.
+    private fun similarArtistSongs(artist: String, cap: Int, userAsked: Boolean): List<Hit> {
+        if (artist.isBlank() || cap <= 0) return emptyList()
+        return try {
+            val mbid = artistMbid(artist.trim()) ?: return emptyList()
+            val arr = JSONArray(get(LISTENBRAINZ_SIMILAR + mbid) ?: return emptyList())
+            val names = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.str("name") }.take(cap)
+            names.mapNotNull { name ->
+                val key = MusicPicker.artistKey(name)
+                itunesSearch(name, 5, userAsked = userAsked).firstOrNull { it.preview != null && MusicPicker.artistKey(it.artist) == key }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun musicBrainzGenre(query: String): String? {

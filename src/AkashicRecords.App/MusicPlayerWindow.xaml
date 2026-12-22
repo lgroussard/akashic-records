@@ -359,6 +359,14 @@
                         <StackPanel x:Name="SimilarSection">
                         <TextBlock x:Name="SimilarHeader" Text="SIMILAIRES" Style="{DynamicResource PlayerSectionHeaderStyle}"
                                     Margin="0,10,0,4" Visibility="Collapsed"/>
+                        <!-- The artist on MusicBrainz (the close artists need it), with « Chercher » when not found. -->
+                        <Grid x:Name="ArtistLinkRow" Margin="0,0,0,6" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ArtistLinkText" Foreground="{DynamicResource PlayerArtistInk}" FontSize="11"
+                                       TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            <Button x:Name="ArtistLinkButton" Grid.Column="1" Content="Chercher" Style="{StaticResource PlayerSmallButton}"
+                                    Margin="6,0,0,0" Click="ArtistLinkButton_OnClick"/>
+                        </Grid>
                         <StackPanel x:Name="SimilarPanel"/>
                         </StackPanel>
 
