@@ -28,9 +28,6 @@ object Recommendations {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<SimilarTrack>>?) = size > 60
     }
 
-    /** The Last.fm key (ConfigStore.lastFmKey), set by the chain and the music screens; empty = no Last.fm. */
-    @Volatile var lastFmKey: String = ""
-
     // userAsked: the Similaires list opened by the user. Its iTunes requests count like a search (the larger share), not
     // like background ones — the automatic chaining of suggestions has often used those up already.
     fun similar(title: String, artist: String?, limit: Int = MAX_RESULTS, userAsked: Boolean = false): List<SimilarTrack> {
@@ -42,16 +39,6 @@ object Recommendations {
         val query = if (cleanArtist.isBlank()) clean else "$clean $cleanArtist"
         val cacheKey = "${query.lowercase()}|$limit"
         synchronized(similarCache) { similarCache[cacheKey] }?.let { return it }
-        // Last.fm first when a key is set (songs its listeners play together, a larger pool for MusicPicker);
-        // iTunes + MusicBrainz when it has nothing or cannot be reached. Same as the desktop.
-        val key = lastFmKey
-        if (key.isNotBlank()) {
-            val fm = LastFm.similar(key, clean, cleanArtist.ifBlank { null }, maxOf(limit, 30))
-            if (fm.size >= 3) {
-                synchronized(similarCache) { similarCache[cacheKey] = fm }
-                return fm
-            }
-        }
         // A list cut short by the iTunes limit is not kept, so the next try can complete it.
         val refusalsBefore = ItunesGate.refusalCount()
         return similarUncached(clean, query, cleanArtist.ifBlank { null }, limit, userAsked).also {

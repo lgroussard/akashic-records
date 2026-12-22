@@ -66,10 +66,8 @@ internal fun SimilarPanel(
 
     // Seconds until iTunes lets requests through again, when the list came back empty because of its limit.
     var limitedFor by remember { mutableStateOf(0L) }
-    val keyContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(seed) {
         val (t, a) = seed ?: return@LaunchedEffect
-        Recommendations.lastFmKey = com.akashicrecords.data.ConfigStore(keyContext).lastFmKey()
         loading = true
         limitedFor = 0
         // Empty because of the iTunes limit (not an unknown title): says so, waits, tries again — twice at most.

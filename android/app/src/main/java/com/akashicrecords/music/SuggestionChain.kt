@@ -254,7 +254,6 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
         val newest = player.getMediaItemAt(player.mediaItemCount - 1)
         val seedTitle = liked?.title ?: titleOf(newest)
         val seedArtist = liked?.artist ?: artistOf(newest)
-        Recommendations.lastFmKey = ConfigStore(context).lastFmKey()
         val tracks = withContext(Dispatchers.IO) {
             if (library.available.isEmpty()) library.scanAndSync(ConfigStore(context).musicFolder())
             db.musicTrackDao().getAll().filter { library.uriFor(it) != null }

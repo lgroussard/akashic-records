@@ -40,8 +40,8 @@ public sealed class MusicListenStats
 }
 
 /// <summary>
-/// Picks the next suggestion of the chain (« Enchaîner ») from a pool of candidates ranked by relevance (Last.fm
-/// similarity, else the iTunes/MusicBrainz order). Rules, same on the phone (music/MusicPicker.kt):
+/// Picks the next suggestion of the chain (« Enchaîner ») from a pool of candidates ranked by relevance
+/// (the iTunes/MusicBrainz order). Rules, same on the phone (music/MusicPicker.kt):
 ///   * never a song already heard in this run, nor one heard in the last 24 h;
 ///   * the artist the run started from comes back now and then: once at least <see cref="SeedArtistGap"/> other
 ///     songs went by since its last one (about one song in five), never twice in a row;

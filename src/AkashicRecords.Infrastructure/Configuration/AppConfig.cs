@@ -70,9 +70,6 @@ public sealed class AppConfig
     // never needed a key: Steam's public store search replaced RAWG (poor coverage).
     public string? TmdbApiKey { get; set; }
 
-    // Optional Last.fm API key (free): similar songs for the music suggestions and « Enchaîner ». Null = iTunes + MusicBrainz.
-    public string? LastFmApiKey { get; set; }
-
     // Optional Pinterest developer token (v5, free "trial" tier = 1000 req/day) used as the
     // artistic image bank: search results + the account's own boards. Null = Wikipedia fallback.
     public string? PinterestToken { get; set; }

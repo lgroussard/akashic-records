@@ -114,11 +114,6 @@ class ConfigStore(context: Context) {
     fun suggestionChain(): String = prefs.getString(SUGGESTION_CHAIN, null) ?: CHAIN_ALWAYS
     fun saveSuggestionChain(mode: String) = putString(SUGGESTION_CHAIN, mode)
 
-    // Last.fm API key (free): similar songs for the suggestions and the chain (music/LastFm). Empty = iTunes + MusicBrainz.
-    // Same setting name as the desktop's (AppConfig.LastFmApiKey), entered on each device.
-    fun lastFmKey(): String = prefs.getString(LAST_FM_KEY, null).orEmpty()
-    fun saveLastFmKey(key: String) = putString(LAST_FM_KEY, key.trim())
-
     // Phone only: « Autres idées » of « Cette semaine » (recipes), with the Monday it was pressed in; another week
     // starts again from the shared pick (journaux.WeekShift).
     fun weekDishesShift(): Pair<String?, Int> = prefs.getString(WEEK_DISHES_MONDAY, null) to prefs.getInt(WEEK_DISHES_SHIFT, 0)
@@ -127,7 +122,6 @@ class ConfigStore(context: Context) {
     companion object {
         const val MUSIC_FOLDER = "MobileMusicFolder"
         const val SUGGESTION_CHAIN = "MobileSuggestionChain"
-        const val LAST_FM_KEY = "LastFmApiKey"
         const val CHAIN_ALWAYS = "Always"
         const val CHAIN_WIFI = "Wifi"
         const val CHAIN_NEVER = "Never"

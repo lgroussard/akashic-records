@@ -362,15 +362,6 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
                             Text(label)
                         }
                     }
-                    // Last.fm (free key, last.fm/api/account/create): the suggestions then come from what its listeners
-                    // play together. Saved as typed; the same key as on the PC.
-                    var lastFm by remember { mutableStateOf(config.lastFmKey()) }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        lastFm, { lastFm = it; config.saveLastFmKey(it); Recommendations.lastFmKey = it.trim() },
-                        label = { Text("Clé Last.fm (facultatif)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text("Gratuite sur last.fm/api/account/create. Sans clé : iTunes et MusicBrainz.", fontSize = 12.sp, color = Palette.TextMuted)
                 }
             },
             confirmButton = { TextButton(onClick = { editingChain = false }) { Text("Fermer") } },

@@ -137,7 +137,6 @@ public partial class MusicPlayerWindow : Window
         ApplyPlayerLayout();
 
         _scanner = new MusicLibraryScanner(_trackRepository);
-        AkashicRecords.Infrastructure.Web.MusicRecommendationService.LastFmApiKey = config.LastFmApiKey;
         _ = Task.Run(() => new MusicListenStats(_listenRepository.Recent())).ContinueWith(t =>
         {
             if (t.IsCompletedSuccessfully) Dispatcher.Invoke(() =>
@@ -617,7 +616,7 @@ public partial class MusicPlayerWindow : Window
     }
 
     // The pooled suggestion MusicPicker chooses (artist rotation, listens, library): the local copy when owned, else
-    // the streamed one (a Last.fm suggestion has no 30 s clip: the full song is fetched from YouTube).
+    // the streamed one (a suggestion without a 30 s clip: the full song is fetched from YouTube).
     private QueueEntry? NextSuggestion()
     {
         var library = AllTracks();
