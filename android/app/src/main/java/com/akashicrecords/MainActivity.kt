@@ -83,6 +83,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // An error that closes the app is kept and shown at the next opening (no cable needed to read it).
+        CrashReport.install(applicationContext)
+        if (savedInstanceState == null) window.decorView.post { CrashReport.showIfAny(this) }
         // Started again by a switch of data root (slot.ProfileSlotSession): the key, if any, is fetched before any
         // data is touched; nothing is shown meanwhile.
         if (!ProfileSlot.active && savedInstanceState == null && intent.getBooleanExtra(ProfileSlotSession.EXTRA_RESTART, false)) {
