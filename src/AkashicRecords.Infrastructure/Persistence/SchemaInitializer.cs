@@ -228,6 +228,15 @@ public sealed class SchemaInitializer
                     SortOrder INTEGER NOT NULL DEFAULT 0
                 );
 
+                -- Every song heard (PC and phone, synced): drives the suggestions (MusicPicker). Skipped = left before 30 s.
+                CREATE TABLE IF NOT EXISTS MusicListen (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Artist TEXT NOT NULL,
+                    Title TEXT NOT NULL,
+                    PlayedAt TEXT NOT NULL,
+                    Skipped INTEGER NOT NULL DEFAULT 0
+                );
+
                 CREATE TABLE IF NOT EXISTS DownloadItem (
                     Id INTEGER PRIMARY KEY AUTOINCREMENT,
                     Url TEXT NOT NULL,

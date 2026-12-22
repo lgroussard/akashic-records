@@ -70,6 +70,9 @@ public sealed class MusicRecommendationService
     // instance (the player creates its own service).
     private static readonly Dictionary<string, IReadOnlyList<SimilarTrack>> SimilarCache = new();
 
+    /// <summary>The Last.fm API key (Réglages › Clés), set by the player from the config; empty = no Last.fm.</summary>
+    public static string? LastFmApiKey { get; set; }
+
     public async Task<IReadOnlyList<SimilarTrack>> GetSimilarAsync(
         string title, string? artist, int limit = MaxResults, CancellationToken ct = default)
     {
@@ -81,6 +84,21 @@ public sealed class MusicRecommendationService
         var key = $"{title.ToLowerInvariant()}|{artist?.ToLowerInvariant()}|{limit}";
         lock (SimilarCache)
             if (SimilarCache.TryGetValue(key, out var cached)) return cached;
+        // Last.fm first when a key is set (similar songs from what its listeners play together, a larger pool for the
+        // MusicPicker to choose from); iTunes + MusicBrainz when it has nothing or cannot be reached.
+        if (LastFmApiKey is { Length: > 0 } lastFm)
+        {
+            var similar = await LastFmSimilar.GetAsync(lastFm, title, artist, Math.Max(limit, 30), ct);
+            if (similar.Count >= 3)
+            {
+                lock (SimilarCache)
+                {
+                    if (SimilarCache.Count >= 60) SimilarCache.Remove(SimilarCache.Keys.First());
+                    SimilarCache[key] = similar;
+                }
+                return similar;
+            }
+        }
         // A list cut short by the iTunes limit is not kept, so the next try can complete it.
         var refusalsBefore = ItunesGate.RefusalCount;
         var list = await GetSimilarUncachedAsync(title, artist, limit, ct);

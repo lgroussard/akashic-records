@@ -121,6 +121,7 @@ public partial class SettingsView : Window
         // Pre-fill with whatever is already saved, so reopening settings doesn't wipe the fields.
         TmdbKeyInput.Text = _config.TmdbApiKey ?? string.Empty;
         PinterestKeyInput.Text = _config.PinterestToken ?? string.Empty;
+        LastFmKeyInput.Text = _config.LastFmApiKey ?? string.Empty;
         MusicSaveWidgetInput.IsChecked = _config.ShowMusicSaveWidget;
         _initialising = true;
         // Through RedesignTheme so a capture's forced style/theme shows checked (same as the config otherwise).
@@ -738,9 +739,14 @@ public partial class SettingsView : Window
     {
         var tmdb = TmdbKeyInput.Text.Trim();
         var pinterest = PinterestKeyInput.Text.Trim();
-        if (tmdb == (_config.TmdbApiKey ?? string.Empty) && pinterest == (_config.PinterestToken ?? string.Empty)) return;
+        var lastFm = LastFmKeyInput.Text.Trim();
+        if (tmdb == (_config.TmdbApiKey ?? string.Empty) && pinterest == (_config.PinterestToken ?? string.Empty)
+            && lastFm == (_config.LastFmApiKey ?? string.Empty)) return;
         _config.TmdbApiKey = tmdb;
         _config.PinterestToken = pinterest;
+        _config.LastFmApiKey = lastFm;
+        // An open player picks the new key up at once.
+        MusicRecommendationService.LastFmApiKey = lastFm;
         _configService.Save(_config);
         KeysSavedText.Visibility = Visibility.Visible;
         _keysSavedTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
@@ -798,6 +804,15 @@ public partial class SettingsView : Window
         {
             // Tests the keyless recommendation chain (iTunes + MusicBrainz), so a green state
             // proves the sources are reachable and return tracks. No API key needed.
+            // With a Last.fm key typed, that source is tested instead (it is the one the suggestions use then).
+            var lastFm = LastFmKeyInput.Text.Trim();
+            if (lastFm.Length > 0)
+            {
+                var lf = await AkashicRecords.Infrastructure.Web.LastFmSimilar.TestAsync(lastFm);
+                SpotifyStatusText.Text = lf == "ok" ? "Last.fm : OK — la clé fonctionne, les suggestions passent par Last.fm." : $"Last.fm : {lf}";
+                SpotifyStatusText.SetResourceReference(TextBlock.ForegroundProperty, lf == "ok" ? "SetOk" : "SetError");
+                return;
+            }
             var status = await new MusicRecommendationService().TestAsync();
             switch (status)
             {

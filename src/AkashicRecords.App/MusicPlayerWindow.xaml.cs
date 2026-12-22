@@ -46,7 +46,6 @@ public partial class MusicPlayerWindow : Window
     // Chain mode (Spotify-style): the suggestions of the current track feed the next song
     // once the queue is exhausted. Refreshed with each new track.
     private List<SimilarTrack> _similarList = new();
-    private int _chainIndex;
 
     // Album (music/<folder>) of the track this run started from: queued suggestions go to its zone.
     private string _runAlbum = string.Empty;
@@ -54,6 +53,53 @@ public partial class MusicPlayerWindow : Window
     // Normalized titles already heard this session, so the chain never revisits one
     // (MusicBrainz lists bounce A -> B -> A endlessly without this).
     private readonly List<(string Title, string Artist)> _played = new();
+
+    // Listens (MusicListen, synced with the phone): what the suggestions learn from (MusicPicker). The song on screen
+    // until it is left, then written as heard or skipped.
+    private readonly MusicListenRepository _listenRepository = new(new SqliteConnectionFactory());
+    private MusicListenStats _listenStats = new();
+    private QueueEntry? _listenEntry;
+    // The songs of this run as they were left (skipped or not), oldest first: a reseed starts from the last one heard.
+    private readonly List<(string Title, string Artist, bool Skipped)> _runListens = new();
+    // Artist of the song the run started from: it comes back now and then in the chain (MusicPicker).
+    private string _runSeedArtist = string.Empty;
+    // Which played song each pooled suggestion came from: when that song is skipped, its suggestions leave the pool.
+    private readonly Dictionary<SimilarTrack, string> _similarFrom = new();
+    // Listens made while the history still loads (null once loaded): added to it when it arrives.
+    private List<MusicListen>? _pendingListens = new();
+
+    private enum LeaveReason { Ended, Skip, Other }
+
+    // Writes the song being left as a listen: heard through (ended, or left after 30 s) or skipped (⏭ before 30 s).
+    // Left otherwise before 30 s (Prev, a click elsewhere in the queue) it is not counted either way. A suggestion still
+    // loading was never heard: nothing written.
+    private void RecordListen(LeaveReason why)
+    {
+        var entry = _listenEntry;
+        _listenEntry = null;
+        if (entry is null || string.IsNullOrWhiteSpace(entry.Title)) return;
+        if (why != LeaveReason.Ended && (_isResolving || _restoredNotOpened)) return;
+        var heard = _mediaPlayer.Position.TotalSeconds;
+        var total = _mediaPlayer.NaturalDuration.HasTimeSpan ? _mediaPlayer.NaturalDuration.TimeSpan.TotalSeconds : 0;
+        var skipped = why != LeaveReason.Ended && heard < MusicPicker.SkipSeconds && (total == 0 || total > MusicPicker.SkipSeconds + 10);
+        if (skipped && why == LeaveReason.Other) return;
+        var listen = new MusicListen(entry.Artist, entry.Title, DateTime.Now, skipped);
+        _listenStats.Add(listen);
+        _pendingListens?.Add(listen);
+        _runListens.Add((entry.Title, entry.Artist, skipped));
+        if (skipped) DropSuggestionsOf(entry.Title, entry.Artist);
+        _ = Task.Run(() => { try { _listenRepository.Add(listen); } catch { /* history is a bonus: never stops the music */ } });
+    }
+
+    // A skipped song's suggestions leave the pool (those not played yet): the chain follows what was liked.
+    private void DropSuggestionsOf(string title, string artist)
+    {
+        var seed = MusicPicker.TrackKey(artist, title);
+        var gone = _similarFrom.Where(p => p.Value == seed).Select(p => p.Key).ToList();
+        if (gone.Count == 0) return;
+        foreach (var s in gone) { _similarList.Remove(s); _similarFrom.Remove(s); }
+        RenderSimilar();
+    }
 
     // Title/artist of the current queue entry: seed of the similar lookup and of the reseed.
     private string _lastTitle = string.Empty;
@@ -91,6 +137,16 @@ public partial class MusicPlayerWindow : Window
         ApplyPlayerLayout();
 
         _scanner = new MusicLibraryScanner(_trackRepository);
+        AkashicRecords.Infrastructure.Web.MusicRecommendationService.LastFmApiKey = config.LastFmApiKey;
+        _ = Task.Run(() => new MusicListenStats(_listenRepository.Recent())).ContinueWith(t =>
+        {
+            if (t.IsCompletedSuccessfully) Dispatcher.Invoke(() =>
+            {
+                foreach (var l in _pendingListens) t.Result.Add(l);
+                _pendingListens = null;
+                _listenStats = t.Result;
+            });
+        });
         ClearStreamCache();
 
         InitSession(config); // volume and shuffle as last left (MusicPlayerWindow.Session.cs)
@@ -166,7 +222,9 @@ public partial class MusicPlayerWindow : Window
         _played.Clear();
         // New run: the accumulating suggestion pool restarts empty.
         _similarList = new();
-        _chainIndex = 0;
+        _similarFrom.Clear();
+        _runListens.Clear();
+        _runSeedArtist = tracks.Count > 0 ? tracks[Math.Clamp(startIndex, 0, tracks.Count - 1)].Artist : string.Empty;
         _runAlbum = tracks.Count > 0 ? tracks[Math.Clamp(startIndex, 0, tracks.Count - 1)].Album : string.Empty;
         _queue.Clear();
         _queue.AddRange(tracks.Select(t => new QueueEntry { Local = t }));
@@ -194,10 +252,12 @@ public partial class MusicPlayerWindow : Window
     private void PlayAt(int index)
     {
         if (index < 0 || index >= _queue.Count) return;
+        RecordListen(LeaveReason.Other);
         var token = ++_playToken;
         _currentIndex = index;
         _restoredNotOpened = false;
         var entry = _queue[index];
+        _listenEntry = entry;
         _played.Add((entry.Title, entry.Artist));
         _lastTitle = entry.Title;
         _lastArtist = entry.Artist;
@@ -425,11 +485,13 @@ public partial class MusicPlayerWindow : Window
     private async void NextButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_currentIndex < 0) return;
+        RecordListen(LeaveReason.Skip);
         if (!await AdvanceAsync()) StopPlayback();
     }
 
     private async void MediaPlayer_OnMediaEnded(object? sender, EventArgs e)
     {
+        RecordListen(LeaveReason.Ended);
         if (!await AdvanceAsync()) StopPlayback();
     }
 
@@ -486,39 +548,43 @@ public partial class MusicPlayerWindow : Window
         // A newer lookup started while this one was in flight; that one renders.
         if (gen != _similarGeneration) return;
 
-        // Already-owned titles (pocket + full library) are not proposed again.
-        var library = AllTracks();
+        // Library titles stay in the pool (the chain plays the local copy, MusicPicker favours them); the SIMILAIRES list
+        // hides them (RenderSimilar). What this run already queued or heard is left out.
         bool SameAsSeed(SimilarTrack s) => SameSong(seedTitle, seedArtist, s.Title, s.Artist);
-        bool Owned(SimilarTrack s) =>
+        bool Skip(SimilarTrack s) =>
             SameAsSeed(s) ||
             PlayedAlready(s) ||
-            _queue.Any(q => q.Local is { } l && MatchesSimilar(l, s)) ||
-            library.Any(t => MatchesSimilar(t, s));
+            _queue.Any(q => q.Local is { } l && MatchesSimilar(l, s));
 
         // Accumulating pool: fresh hits are appended rather than replacing the list, so a
         // thin answer (2 hits) never truncates a chain built on earlier, richer ones.
+        var from = MusicPicker.TrackKey(seedArtist, seedTitle);
         foreach (var s in similar)
         {
-            if (Owned(s)) continue;
+            if (Skip(s)) continue;
             if (_similarList.Any(t => SameKey(t, s))) continue;
             _similarList.Add(s);
+            _similarFrom[s] = from;
         }
 
         RenderSimilar();
     }
 
     // Redraws every pooled suggestion. The pool only grows within a run, so a full redraw
-    // stays cheap and keeps _chainIndex aligned with the rendered rows.
+    // stays cheap.
     private void RenderSimilar()
     {
         SimilarPanel.Children.Clear();
-        if (_similarList.Count == 0)
+        // Titles already in the library are not proposed here (they stay in the chain's pool).
+        var library = AllTracks();
+        var shown = _similarList.Where(s => !library.Any(t => MatchesSimilar(t, s))).ToList();
+        if (shown.Count == 0)
         {
             SimilarHeader.Visibility = Visibility.Collapsed;
             return;
         }
         SimilarHeader.Visibility = Visibility.Visible;
-        foreach (var s in _similarList)
+        foreach (var s in shown)
             SimilarPanel.Children.Add(BuildSimilarRow(s));
     }
 
@@ -550,30 +616,40 @@ public partial class MusicPlayerWindow : Window
         finally { _advancing = false; }
     }
 
-    // First pooled suggestion not heard yet: the local copy when owned, else the streamed one.
+    // The pooled suggestion MusicPicker chooses (artist rotation, listens, library): the local copy when owned, else
+    // the streamed one (a Last.fm suggestion has no 30 s clip: the full song is fetched from YouTube).
     private QueueEntry? NextSuggestion()
     {
-        while (_chainIndex < _similarList.Count)
-        {
-            var s = _similarList[_chainIndex++];
-            if (PlayedAlready(s)) continue;
-            var local = AllTracks().FirstOrDefault(t => MatchesSimilar(t, s));
-            if (local is not null) return new QueueEntry { Local = local };
-            if (!string.IsNullOrWhiteSpace(s.PreviewUrl)) return new QueueEntry { Remote = s };
-        }
-        return null;
+        var library = AllTracks();
+        var ctx = new MusicPicker.Context(
+            _runSeedArtist,
+            _played.Select(p => p.Artist).ToList(),
+            (artist, title) => _played.Any(p => SameSong(p.Title, p.Artist, title, artist)),
+            (artist, title) => library.Any(t => MatchesSimilar(t, new SimilarTrack(title, artist))),
+            _listenStats,
+            DateTime.Now);
+        var i = MusicPicker.Pick(_similarList.Select(s => (s.Artist, s.Title)).ToList(), ctx);
+        if (i < 0) return null;
+        var s = _similarList[i];
+        var local = library.FirstOrDefault(t => MatchesSimilar(t, s));
+        return local is not null ? new QueueEntry { Local = local } : new QueueEntry { Remote = s };
     }
 
-    // Suggestions exhausted: ask again from the track that last sounded.
+    // Suggestions exhausted: ask again from the last song of the run that was not skipped (the one that sounded last
+    // when none was heard through).
     private async Task<QueueEntry?> ReseedAsync()
     {
-        if (string.IsNullOrWhiteSpace(_lastTitle)) return null;
-        var fresh = await _recommendations.GetSimilarAsync(_lastTitle, _lastArtist, 10);
+        var liked = _runListens.LastOrDefault(l => !l.Skipped);
+        var (seedTitle, seedArtist) = string.IsNullOrWhiteSpace(liked.Title) ? (_lastTitle, _lastArtist) : (liked.Title, liked.Artist);
+        if (string.IsNullOrWhiteSpace(seedTitle)) return null;
+        var fresh = await _recommendations.GetSimilarAsync(seedTitle, seedArtist, 10);
+        var from = MusicPicker.TrackKey(seedArtist, seedTitle);
         foreach (var s in fresh)
         {
             if (PlayedAlready(s)) continue;
             if (_similarList.Any(t => SameKey(t, s))) continue;
             _similarList.Add(s);
+            _similarFrom[s] = from;
         }
         RenderSimilar();
         return NextSuggestion();
@@ -1819,6 +1895,7 @@ public partial class MusicPlayerWindow : Window
     // Called on app exit (see MainWindow.ExitApplication) to release the media/timer.
     public void ShutdownPlayer()
     {
+        RecordListen(LeaveReason.Other);
         _positionTimer.Stop();
         _mediaPlayer.MediaOpened -= MediaPlayer_OnMediaOpened;
         _mediaPlayer.MediaEnded -= MediaPlayer_OnMediaEnded;
