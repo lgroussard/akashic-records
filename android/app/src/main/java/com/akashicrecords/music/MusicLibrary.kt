@@ -68,10 +68,23 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
         // the first failure is kept for the screen to say.
         val relinked = runCatching { relinkMovedFiles(files, existing) }.onFailure { noteFailure("déplacements", it) }.getOrDefault(emptySet())
 
+        // A track moved to another album elsewhere (the PC) leaves this phone's copy in the old folder: that copy is the
+        // same song (same file name, a YouTube id in it), not a new one. It follows the track into its folder (or stays
+        // put when it cannot move), never a second row that the sync would spread everywhere (2026-12-22).
+        val present = files.mapTo(HashSet()) { normalize(it.relativePath) }
+        val byName = existing.values.groupBy { fileName(it.FilePath) }.filterValues { it.size == 1 }.mapValues { it.value.first() }
+        val moved = HashMap<String, Uri>()
+
         for (f in files) try {
             val key = normalize(f.relativePath)
             val row = existing[key]
             if (key in relinked) continue
+            val twin = if (row == null) byName[fileName(f.relativePath)] else null
+            if (twin != null) {
+                val twinKey = normalize(twin.FilePath)
+                if (twinKey !in present && moveInto(folder, f, twin.FilePath)) moved[twinKey] = f.uri
+                continue
+            }
             if (row == null) {
                 val (title, artist) = MusicTitles.tidy(f.title, f.artist, f.album, knownArtists)
                 dao.add(
@@ -91,12 +104,29 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // an Error too: a pattern that fails to load is an ExceptionInInitializerError
             noteFailure(f.relativePath, e)
         }
-        available = files.associate { normalize(it.relativePath) to it.uri }
+        available = files.associate { normalize(it.relativePath) to it.uri } + moved
         remote = loadRemote()
         return dao.getAll().also { lastTracks = it }
+    }
+
+    private fun fileName(path: String) = path.replace('\\', '/').substringAfterLast('/').lowercase()
+
+    // Moves this phone's file into the folder of the catalogue's path ("music\<album>\<file>"), under the scanned
+    // root. Android 10+ only (MediaStore's RELATIVE_PATH); false when it cannot (older Android, a file this app did
+    // not write).
+    private fun moveInto(folder: String, f: LocalFile, catalogPath: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val segments = catalogPath.replace('\\', '/').split('/').filter { it.isNotEmpty() }
+        if (segments.size < 2) return false
+        val dirs = segments.drop(1).dropLast(1) // without "music" and the file name
+        val target = (listOf(folder.trim().trim('/')) + dirs).joinToString("/") + "/"
+        return runCatching {
+            val values = android.content.ContentValues().apply { put(MediaStore.MediaColumns.RELATIVE_PATH, target) }
+            context.contentResolver.update(f.uri, values, null, null) > 0
+        }.onFailure { noteFailure(f.relativePath, it) }.getOrDefault(false)
     }
 
     // Desktop RelinkMovedFiles: a file moved to another folder of the phone shows up as a new file while its row points
