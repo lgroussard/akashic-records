@@ -282,8 +282,7 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
             val file = Downloader.fetchStream(context, next.title, next.artist)
             when {
                 file != null -> PlayerItems.suggestion(next, Uri.fromFile(file), runAlbum, full = true)
-                next.preview != null -> PlayerItems.suggestion(next, Uri.parse(next.preview), runAlbum, full = false)
-                // Nothing to play for it: left out, the next pick is tried.
+                // The full song not found: left out, the next pick is tried (no 30 s clip any more, too frustrating).
                 else -> { tried += next.title to next.artist; return true }
             }
         }

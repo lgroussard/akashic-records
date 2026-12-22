@@ -2,6 +2,7 @@ package com.akashicrecords.music
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -234,14 +235,19 @@ private fun QueueListNew(player: PlayerConnection) {
         Text("File d'attente vide.", style = s.bodyText(s.inkMuted), modifier = Modifier.padding(g * 2))
         return
     }
+    // The line whose « Ne plus proposer » menu is open (a long press on a suggestion), -1 when none.
+    var menuFor by remember { mutableStateOf(-1) }
     LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = g)) {
         itemsIndexed(ui.order) { place, i ->
             val label = ui.queue.getOrNull(i)?.second ?: ""
             val current = i == ui.currentIndex
             Row(
-                Modifier.fillMaxWidth().clickable { player.jumpTo(i) }.padding(start = g * 2, end = g / 2),
+                Modifier.fillMaxWidth()
+                    .combinedClickable(onClick = { player.jumpTo(i) }, onLongClick = { if (player.suggestionArtistAt(i) != null) menuFor = i })
+                    .padding(start = g * 2, end = g / 2),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                QueueBlockMenu(player, i, open = menuFor == i, onClose = { menuFor = -1 })
                 Text(
                     (if (current) "▶  " else "${place + 1}.  ") + label,
                     style = TextStyle(

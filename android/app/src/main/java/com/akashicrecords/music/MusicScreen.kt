@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -502,15 +503,20 @@ internal fun QueueList(player: PlayerConnection) {
         Text("File d'attente vide.", color = Palette.TextMuted, modifier = Modifier.padding(12.dp))
         return
     }
+    // The line whose « Ne plus proposer » menu is open (a long press on a suggestion), -1 when none.
+    var menuFor by remember { mutableStateOf(-1) }
     LazyColumn(Modifier.fillMaxWidth()) {
         // Listed in the order they will play (ui.order: the shuffled one in shuffle); i stays the
         // entry's index in the queue, which is what the player is addressed with.
         itemsIndexed(ui.order) { place, i ->
             val label = ui.queue.getOrNull(i)?.second ?: ""
             Row(
-                Modifier.fillMaxWidth().clickable { player.jumpTo(i) }.padding(horizontal = 12.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth()
+                    .combinedClickable(onClick = { player.jumpTo(i) }, onLongClick = { if (player.suggestionArtistAt(i) != null) menuFor = i })
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                QueueBlockMenu(player, i, open = menuFor == i, onClose = { menuFor = -1 })
                 Text(
                     (if (i == ui.currentIndex) "▶  " else "${place + 1}.  ") + label,
                     fontWeight = if (i == ui.currentIndex) FontWeight.Bold else FontWeight.Normal,
