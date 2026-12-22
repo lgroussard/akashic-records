@@ -62,7 +62,8 @@ public static class ScreenshotReading
         var lines = new List<string>();
         foreach (var raw in Clean(answer).Split('\n'))
         {
-            var line = raw.Trim().TrimStart('-', '•', '*', ' ');
+            // Two tabs in a row (the model leaves an empty field now and then) are one separator.
+            var line = System.Text.RegularExpressions.Regex.Replace(raw.Trim().TrimStart('-', '•', '*', ' '), "\t{2,}", "\t");
             if (line.Length == 0) continue;
             if (!line.Contains('\t'))
             {

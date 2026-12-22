@@ -1,6 +1,7 @@
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using AkashicRecords.Domain;
 using AkashicRecords.Infrastructure.Storage;
 using AkashicRecords.Sync;
 
@@ -104,8 +105,8 @@ public sealed class BlindCompute
             {
                 var (json, picture) = ComputeBox.Unpack(plain);
                 var kind = (string?)json["kind"] ?? "";
-                if (kind is "edit" or "restore" or "generate" or "ask" or "see" && !edits) continue; // waits for ComfyUI (or another computer)
-                if (kind is "generate" or "ask" or "see" && StyleTrainer.Busy) continue; // the graphics card trains a style: later
+                if (kind is "edit" or "restore" or "generate" or "ask" or "see" or "read" && !edits) continue; // waits for ComfyUI (or another computer)
+                if (kind is "generate" or "ask" or "see" or "read" && StyleTrainer.Busy) continue; // the graphics card trains a style: later
                 byte[] result;
                 try
                 {
@@ -185,6 +186,36 @@ public sealed class BlindCompute
                 if (string.IsNullOrWhiteSpace(question)) throw new InvalidOperationException("Question vide.");
                 var text = await ComfyUi.Instance.SeeAsync(picture, question, Math.Clamp((int?)json["max_length"] ?? 400, 16, 4096));
                 return (new JsonObject { ["error"] = null, ["text"] = text }, Array.Empty<byte>());
+            }
+            if (kind == "read")
+            {
+                // Screenshots of a recipe or of words (« Lire des captures » on the phone): the text, and a recipe's fields.
+                var what = (string?)json["what"] ?? "";
+                var sizes = json["sizes"] as JsonArray ?? throw new InvalidOperationException("Captures manquantes.");
+                var pictures = new List<byte[]>();
+                try
+                {
+                    var at = 0;
+                    foreach (var n in sizes)
+                    {
+                        var size = (int?)n ?? -1;
+                        if (size <= 0 || at + size > picture.Length) throw new InvalidOperationException("Captures illisibles.");
+                        pictures.Add(picture[at..(at + size)]);
+                        at += size;
+                    }
+                    var text = await ScreenshotReader.ReadAsync(what, pictures);
+                    var head = new JsonObject { ["error"] = null, ["text"] = text };
+                    if (what == ScreenshotReading.Recipe)
+                    {
+                        var r = RecipePaste.Parse(text);
+                        head["title"] = r.Title;
+                        head["ingredients"] = r.Ingredients;
+                        head["instructions"] = r.Instructions;
+                        head["notes"] = r.Notes;
+                    }
+                    return (head, Array.Empty<byte>());
+                }
+                finally { foreach (var p in pictures) CryptographicOperations.ZeroMemory(p); }
             }
             if (kind == "upscale")
             {

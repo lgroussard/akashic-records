@@ -103,6 +103,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     val filtered = recipes.filter { inCategory(it, category) }
     val week = rememberWeekPlan(db, recipes, logs)
     val closePage = { openId = null; scope.launch { reload() }; Unit }
+    val readShots = rememberRecipeShots(db, category) { id -> reload(); search = ""; openId = id }
 
     // The shopping list has its own personality (« Marché », ShoppingNew.kt), picked inside ShoppingList.
     if (shopping) {
@@ -154,6 +155,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                 inCategory = ::inCategory,
                 onOpen = { openId = it },
                 onShopping = { shopping = true },
+                onShots = readShots,
                 cooks = cooks,
                 week = week,
                 onNew = {
@@ -191,6 +193,7 @@ private fun RecipeList(
     inCategory: (Recipe, String?) -> Boolean,
     onOpen: (Int) -> Unit,
     onShopping: () -> Unit,
+    onShots: () -> Unit,
     cooks: Map<Int, CookStats.Summary>,
     week: WeekPlan?,
     onNew: () -> Unit,
@@ -222,8 +225,9 @@ private fun RecipeList(
             modifier = Modifier.padding(horizontal = s.base.gutter),
         )
         Spacer(Modifier.height(g * 1.5f))
-        Row(Modifier.padding(horizontal = s.base.gutter), horizontalArrangement = Arrangement.spacedBy(g)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = s.base.gutter), horizontalArrangement = Arrangement.spacedBy(g)) {
             PillButton("+ Nouvelle recette", onNew)
+            PillButton("Captures", onShots, primary = false) // « Lire des captures » (RecipeShots)
             PillButton("Liste de courses", onShopping, primary = false)
         }
         if (recipes.isNotEmpty()) {

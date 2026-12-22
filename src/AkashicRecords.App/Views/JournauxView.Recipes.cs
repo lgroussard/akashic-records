@@ -538,25 +538,75 @@ public partial class JournauxView
 
     // « Coller une recette »: the text of a recipe (from the clipboard, editable here) becomes a new recipe, its title,
     // ingredients, steps and notes sorted out by RecipePaste; the form then opens on it to check and complete.
-    private void PasteRecipeButton_OnClick(object sender, RoutedEventArgs e)
+    private void PasteRecipeButton_OnClick(object sender, RoutedEventArgs e) =>
+        PasteRecipe(Clipboard.ContainsText() ? Clipboard.GetText() : string.Empty, "Coller une recette",
+            "Le texte de la recette (la première ligne devient le titre ; « Ingrédients », « Préparation », « Notes » séparent les parties).");
+
+    // « Lire des captures »: screenshots of a recipe (up to 8, in order) read by Qwen3-VL on this PC (ScreenshotReader);
+    // the text it read opens in the « Coller une recette » box, to check before the recipe is made.
+    private async void ReadScreenshotsButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var picker = new OpenFileDialog
+        {
+            Title = "Captures de la recette (dans l'ordre)", Multiselect = true,
+            Filter = "Images|*.png;*.jpg;*.jpeg;*.webp;*.bmp|Tous les fichiers|*.*",
+        };
+        if (picker.ShowDialog(Window.GetWindow(this)) != true || picker.FileNames.Length == 0) return;
+        if (picker.FileNames.Length > ScreenshotReading.MaxPictures)
+        {
+            MessageBox.Show(Window.GetWindow(this), $"{ScreenshotReading.MaxPictures} captures au plus.", "Lire des captures");
+            return;
+        }
+        var files = picker.FileNames.OrderBy(f => f, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var button = (Button)sender;
+        var label = button.Content;
+        button.IsEnabled = false;
+        button.Content = "Lecture des captures…";
+        string text;
+        try
+        {
+            var pictures = new List<byte[]>();
+            foreach (var f in files) pictures.Add(await System.IO.File.ReadAllBytesAsync(f));
+            text = await Sync.ScreenshotReader.ReadAsync(ScreenshotReading.Recipe, pictures);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(Window.GetWindow(this), "Les captures n'ont pas pu être lues : " + ex.Message, "Lire des captures");
+            return;
+        }
+        finally
+        {
+            button.Content = label;
+            button.IsEnabled = true;
+        }
+        if (text.Trim().Length == 0)
+        {
+            MessageBox.Show(Window.GetWindow(this), "Aucune recette trouvée sur ces captures.", "Lire des captures");
+            return;
+        }
+        PasteRecipe(text, "Lire des captures",
+            "Ce que le modèle a lu sur les captures : vérifie et corrige avant de créer la recette (il peut se tromper sur une quantité).");
+    }
+
+    private void PasteRecipe(string initial, string title, string hintText)
     {
         var box = new TextBox
         {
-            Text = Clipboard.ContainsText() ? Clipboard.GetText() : string.Empty,
+            Text = initial,
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalContentAlignment = VerticalAlignment.Top, Height = 320, Margin = new Thickness(0, 6, 0, 0),
         };
         box.SetResourceReference(StyleProperty, "DarkTextBoxStyle");
         var dialog = new Window
         {
-            Title = "Coller une recette", Width = 560, SizeToContent = SizeToContent.Height,
+            Title = title, Width = 560, SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize,
             Owner = Window.GetWindow(this),
         };
         dialog.SetResourceReference(BackgroundProperty, "Surface1Brush");
         var hint = new TextBlock
         {
-            Text = "Le texte de la recette (la première ligne devient le titre ; « Ingrédients », « Préparation », « Notes » séparent les parties).",
+            Text = hintText,
             TextWrapping = TextWrapping.Wrap,
         };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");

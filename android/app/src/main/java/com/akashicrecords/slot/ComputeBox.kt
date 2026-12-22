@@ -75,6 +75,8 @@ object ComputeBox {
         val ask: Boolean = false,
         /** It answers "see" jobs (a text about the picture in data: the roguelike's weak points). */
         val see: Boolean = false,
+        /** It reads screenshots ("read" jobs: a recipe or words, « Lire des captures »). */
+        val read: Boolean = false,
     )
 
     fun readOffer(box: CacheClient): Offer? {
@@ -83,7 +85,7 @@ object ComputeBox {
             val o = JSONObject(String(bytes, Charsets.UTF_8))
             Offer(
                 Base64Text.decode(o.getString("key")), o.optString("device"), o.optBoolean("edits"), o.optString("at"),
-                o.optBoolean("styles"), o.optBoolean("generate"), o.optBoolean("ask"), o.optBoolean("see"),
+                o.optBoolean("styles"), o.optBoolean("generate"), o.optBoolean("ask"), o.optBoolean("see"), o.optBoolean("read"),
             )
         } catch (e: Exception) {
             null
