@@ -63,6 +63,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
     var releasing by remember { mutableStateOf<List<Photo>?>(null) }
     var intake by remember { mutableStateOf(false) }
     var generating by remember { mutableStateOf<PhotoAlbum?>(null) } // « Générer une image… » (profile slot)
+    var generatingLoose by remember { mutableStateOf(false) } // the same with no album (« Toutes », « Favoris »): into « Tout »
     // Long press in the grid: several photos selected, « Déplacer vers… » in the bar at the top.
     var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var moving by remember { mutableStateOf(false) }
@@ -130,6 +131,7 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
         return
     }
     generating?.let { album -> com.akashicrecords.slot.SlotGenerateScreen(album) { generating = null } }
+    if (generatingLoose) com.akashicrecords.slot.SlotGenerateScreen(null) { generatingLoose = false }
     // Back leaves the selection first; « Déplacer vers… » moves every selected photo at once.
     BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
     BackHandler(enabled = albumActions != null) { albumActions = null }
@@ -261,6 +263,8 @@ internal fun PhotosTabNew(db: AkashicDatabase) {
                             }
                         }
                         if (com.akashicrecords.slot.ProfileSlot.active) PillChip("Importer…", onClick = { intake = true })
+                        // Generating needs no album: with none open, the pictures come into « Tout ».
+                        if (com.akashicrecords.slot.ProfileSlot.active && currentAlbum == null) PillChip("Générer…", onClick = { generatingLoose = true })
                     }
                     // One line under the chips: keeping the open album, freeing the phone, or why some photos are hidden.
                     Row(

@@ -141,7 +141,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         InitializeComponent();
         _config = config;
         _styler = new Themes.SectionStyler(StyleRoot, Themes.RedesignTheme.Section.Photos, config, ("ArchTitleInk", "Rd.Ink"), ("ArchViewerPanel", "Rd.Surface"));
-        if (AppPaths.InSlot) IntakePhotosButton.Visibility = Visibility.Visible;
+        if (AppPaths.InSlot) IntakePhotosButton.Visibility = GeneratePhotosButton.Visibility = Visibility.Visible;
 
         _slideshowTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(SlideshowSeconds(config.ArchivesSlideshowSeconds)) };
         // The slideshow waits while a field of the viewer is being typed in.
@@ -224,6 +224,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         DocumentsRoot.Visibility = tab == "Documents" ? Visibility.Visible : Visibility.Collapsed;
         // The photo filters and import belong to the photos.
         PhotoFilters.Visibility = ImportPhotosButton.Visibility = tab == "Documents" ? Visibility.Collapsed : Visibility.Visible;
+        if (AppPaths.InSlot) GeneratePhotosButton.Visibility = PhotoFilters.Visibility;
         if (!toDocuments) ApplySectionStyle();
         UpdateSelectionBar();
 
@@ -641,6 +642,13 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         // "Tout" row (no album filter).
         var allRow = BuildAlbumRow("Tout", allPhotos.Count(p => p.AlbumId is not int a || !hiddenIds.Contains(a)), null);
         allRow.IsChecked = _albumFilterId is null && !_favoritesOnly;
+        if (AppPaths.InSlot)
+        {
+            // Generating needs no album: from « Tout », the pictures kept go there with no album (none may exist yet).
+            var generate = new MenuItem { Header = "Générer une image…" };
+            generate.Click += (_, _) => { if (Window.GetWindow(this) is { } owner) GenerateImageWindow.Open(owner, null, null); };
+            allRow.ContextMenu = new ContextMenu { Items = { generate } };
+        }
         AlbumList.Children.Add(allRow);
 
         foreach (var album in albums.Where(a => !a.IsHidden)) AlbumList.Children.Add(AlbumRowWithMenu(album, allPhotos));
@@ -832,6 +840,14 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
         ProfileDialogs.Quiet(dialog);
         if (dialog.ShowDialog() != true) return;
         await ImportFilesAsync(dialog.FileNames);
+    }
+
+    // « Générer… » (profile slot): for the open album, else with no album (the pictures kept go in « Tout »).
+    private void GeneratePhotosButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is not { } owner) return;
+        var album = _albumFilterId is int id && !_favoritesOnly ? _albumRepo.GetAll().FirstOrDefault(a => a.Id == id) : null;
+        GenerateImageWindow.Open(owner, album?.Id, album?.Name);
     }
 
     // In a profile slot only: photos of the default root brought here (SlotIntakeWindow).

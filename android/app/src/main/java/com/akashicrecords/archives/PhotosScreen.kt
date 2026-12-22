@@ -122,6 +122,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
     var releasing by remember { mutableStateOf<List<Photo>?>(null) }
     var intake by remember { mutableStateOf(false) }
     var generating by remember { mutableStateOf<PhotoAlbum?>(null) } // « Générer une image… » (profile slot)
+    var generatingLoose by remember { mutableStateOf(false) } // the same with no album (« Toutes », « Favoris »): into « Tout »
     // Long press in the grid: several photos selected, « Déplacer vers… » in the bar at the top.
     var selected by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var moving by remember { mutableStateOf(false) }
@@ -188,6 +189,7 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
         return
     }
     generating?.let { album -> com.akashicrecords.slot.SlotGenerateScreen(album) { generating = null } }
+    if (generatingLoose) com.akashicrecords.slot.SlotGenerateScreen(null) { generatingLoose = false }
     // Back leaves the selection first; « Déplacer vers… » moves every selected photo at once.
     BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
     BackHandler(enabled = albumActions != null) { albumActions = null }
@@ -290,6 +292,11 @@ private fun PhotosTabClassic(db: AkashicDatabase) {
             if (com.akashicrecords.slot.ProfileSlot.active) {
                 Spacer(Modifier.width(6.dp))
                 AssistChip(onClick = { intake = true }, label = { Text("Importer…") })
+                // Generating needs no album: with none open, the pictures come into « Tout ».
+                if (currentAlbum == null) {
+                    Spacer(Modifier.width(6.dp))
+                    AssistChip(onClick = { generatingLoose = true }, label = { Text("Générer…") })
+                }
             }
         }
         }
