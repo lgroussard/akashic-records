@@ -362,6 +362,7 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
                     }
                 }
                 ArtistFidelitySlider(config, s.bodyText(), s.inkMuted)
+                BlockedArtistsList(db, s.bodyText(), s.inkMuted)
             }
         }
 

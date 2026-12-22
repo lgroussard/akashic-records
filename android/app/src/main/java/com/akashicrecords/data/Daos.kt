@@ -423,6 +423,18 @@ interface MusicListenDao {
 }
 
 @Dao
+interface MusicArtistBlockDao {
+    @Insert
+    suspend fun add(e: MusicArtistBlock): Long
+
+    @Query("SELECT * FROM MusicArtistBlock ORDER BY Id")
+    suspend fun getAll(): List<MusicArtistBlock>
+
+    @Query("DELETE FROM MusicArtistBlock WHERE Artist = :artist COLLATE NOCASE")
+    suspend fun remove(artist: String)
+}
+
+@Dao
 interface MusicTrackDao {
     @Insert
     suspend fun add(e: MusicTrack): Long

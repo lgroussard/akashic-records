@@ -276,6 +276,14 @@ data class MusicListen(
     val Skipped: Int,
 )
 
+// Artists never suggested again (« Ne plus proposer cet artiste »), synced with the desktop: one list for every device.
+@Entity(tableName = "MusicArtistBlock")
+data class MusicArtistBlock(
+    @PrimaryKey(autoGenerate = true) val Id: Int = 0,
+    val Artist: String,
+    val BlockedAt: String,
+)
+
 @Entity(tableName = "MusicTrack")
 data class MusicTrack(
     @PrimaryKey(autoGenerate = true) val Id: Int = 0,

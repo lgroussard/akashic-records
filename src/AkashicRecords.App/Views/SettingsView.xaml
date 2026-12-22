@@ -291,6 +291,10 @@
                 </Grid>
                 <TextBlock Style="{StaticResource SetHelpText}" Margin="0,4,0,0"
                            Text="Quand « Enchaîner » suit un titre : à gauche, l'artiste de départ ne revient plus ; à droite, un titre sur deux est de lui."/>
+                <TextBlock Text="Artistes bloqués" Style="{StaticResource SetFieldLabel}" Margin="0,14,0,4"/>
+                <StackPanel x:Name="BlockedArtistsPanel"/>
+                <TextBlock Style="{StaticResource SetHelpText}" Margin="0,4,0,0"
+                           Text="Jamais proposés en suggestion (clic droit sur une suggestion : « Ne plus proposer… »). Leurs titres de ta bibliothèque restent. Même liste sur le téléphone."/>
                 </StackPanel>
                 </Expander>
             </StackPanel>

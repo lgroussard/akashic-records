@@ -153,6 +153,7 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
         player.addListener(listener)
         Recommendations.keepIdsIn(context)
         scope.launch(Dispatchers.IO) {
+            ArtistBlocks.load(db)
             val all = runCatching { db.musicListenDao().getAll() }.getOrDefault(emptyList())
             stats = ListenStats(all.mapNotNull { l -> listenTime(l.PlayedAt)?.let { Listen(l.Artist, l.Title, it, l.Skipped != 0) } })
         }
@@ -262,10 +263,12 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
 
         var next = takeFromPool(tracks)
         if (next == null) {
+            withContext(Dispatchers.IO) { ArtistBlocks.load(db) } // another device may have blocked one since
             val fresh = withContext(Dispatchers.IO) { Recommendations.similar(seedTitle, seedArtist) }
             val from = MusicPicker.trackKey(seedArtist, seedTitle)
             for (s in fresh) {
                 if (Recommendations.matches(seedTitle, seedArtist, s.title, s.artist)) continue
+                if (ArtistBlocks.isBlocked(s.artist)) continue
                 if (pool.none { Recommendations.matches(it.title, it.artist, s.title, s.artist) }) { pool += s; poolFrom[s] = from }
             }
             next = takeFromPool(tracks)
@@ -309,7 +312,8 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
         val ctx = MusicPicker.Context(
             seedArtist = runSeedArtist,
             runArtists = played.map { it.second },
-            heardInRun = { a, t -> heard(SimilarTrack(t, a, null, null)) },
+            // A blocked artist counts as heard: never picked, whatever the other rules give way to.
+            heardInRun = { a, t -> ArtistBlocks.isBlocked(a) || heard(SimilarTrack(t, a, null, null)) },
             inLibrary = { a, t -> library.any { Recommendations.matches(it.Title, it.Artist, t, a) } },
             stats = stats ?: ListenStats(),
             nowMs = System.currentTimeMillis(),

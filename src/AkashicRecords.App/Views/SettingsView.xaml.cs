@@ -124,6 +124,7 @@ public partial class SettingsView : Window
         MusicSaveWidgetInput.IsChecked = _config.ShowMusicSaveWidget;
         ArtistFidelityInput.Value = _config.MusicArtistFidelity ?? AkashicRecords.Domain.MusicPicker.DefaultFidelity;
         ArtistFidelityText.Text = FidelityLabel((int)ArtistFidelityInput.Value);
+        RenderBlockedArtists();
         _initialising = true;
         // Through RedesignTheme so a capture's forced style/theme shows checked (same as the config otherwise).
         if (!Themes.RedesignTheme.IsNew(_config)) AppStyleClassicInput.IsChecked = true;
@@ -729,6 +730,40 @@ public partial class SettingsView : Window
         _config.MusicArtistFidelity = v;
         _configService.Save(_config);
         MusicPlayerWindow.ArtistFidelity = v; // an open player follows at once
+    }
+
+    // The blocked artists (MusicArtistBlock, synced), each with « Débloquer ».
+    private void RenderBlockedArtists()
+    {
+        BlockedArtistsPanel.Children.Clear();
+        var repo = new AkashicRecords.Infrastructure.Persistence.MusicArtistBlockRepository(new AkashicRecords.Infrastructure.Persistence.SqliteConnectionFactory());
+        var artists = repo.All();
+        if (artists.Count == 0)
+        {
+            var none = new TextBlock { Text = "Aucun.", FontSize = 12 };
+            none.SetResourceReference(TextBlock.ForegroundProperty, "SetHelp");
+            BlockedArtistsPanel.Children.Add(none);
+            return;
+        }
+        foreach (var artist in artists)
+        {
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var name = new TextBlock { Text = artist, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+            name.SetResourceReference(TextBlock.ForegroundProperty, "SetText");
+            row.Children.Add(name);
+            var unblock = new Button { Content = "Débloquer", Padding = new Thickness(8, 2, 8, 2) };
+            unblock.Click += (_, _) =>
+            {
+                try { repo.Remove(artist); }
+                catch (Exception ex) { MessageBox.Show(this, "Impossible : " + ex.Message, "Musique"); }
+                RenderBlockedArtists();
+            };
+            Grid.SetColumn(unblock, 1);
+            row.Children.Add(unblock);
+            BlockedArtistsPanel.Children.Add(row);
+        }
     }
 
     // The setting in words: how many other songs go by before the starting artist comes back.
