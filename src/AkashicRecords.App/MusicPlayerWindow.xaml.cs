@@ -1357,6 +1357,14 @@ public partial class MusicPlayerWindow : Window
                 // Handled so playing doesn't also toggle the accordion open/closed.
                 playAlbum.Click += (_, ev) => { ev.Handled = true; if (albumTracks.Count > 0) PlayQueue(albumTracks, 0); };
                 header.Children.Add(playAlbum);
+                // The album's cover (its tracks share one); right-click the row to choose another.
+                if (AlbumCoverThumb(albumTracks.Select(t => t.CoverImagePath).FirstOrDefault(p => !string.IsNullOrEmpty(p))) is { } thumb)
+                    header.Children.Add(thumb);
+                else // same room kept, so names stay aligned
+                    header.Children.Add(new Border { Width = 28, Margin = new Thickness(0, 0, 8, 0) });
+                var coverMenu = new MenuItem { Header = "Choisir une pochette…" };
+                coverMenu.Click += (_, _) => PickAlbumCover(albumTracks);
+                header.ContextMenu = new ContextMenu { Items = { coverMenu } };
                 var name = LibraryText(album.Length == 0 ? "Sans album" : album, Ink(), 12);
                 name.VerticalAlignment = VerticalAlignment.Center;
                 header.Children.Add(name);
@@ -1516,6 +1524,74 @@ public partial class MusicPlayerWindow : Window
         RefreshLibrary();
     }
 
+    // Album covers as small squares, decoded small once (a library has a hundred albums), kept by path.
+    private readonly Dictionary<string, ImageSource?> _coverThumbs = new(StringComparer.OrdinalIgnoreCase);
+
+    private FrameworkElement? AlbumCoverThumb(string? relative)
+    {
+        if (string.IsNullOrEmpty(relative)) return null;
+        if (!_coverThumbs.TryGetValue(relative, out var source))
+        {
+            source = null;
+            try
+            {
+                var full = MediaStorage.ResolveFullPath(relative);
+                if (System.IO.File.Exists(full))
+                {
+                    var bitmap = new BitmapImage();
+                    bitmap.BeginInit();
+                    bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                    bitmap.DecodePixelHeight = 64;
+                    Views.MediaImage.SetSource(bitmap, full);
+                    bitmap.EndInit();
+                    bitmap.Freeze();
+                    source = bitmap;
+                }
+            }
+            catch { /* an unreadable picture: no cover shown */ }
+            _coverThumbs[relative] = source;
+        }
+        if (source is null) return null;
+        // A YouTube thumbnail is 16:9 with the art in its middle: filled and cropped to a square.
+        return new Border
+        {
+            Width = 28, Height = 28, CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center, ClipToBounds = true,
+            Background = new ImageBrush(source) { Stretch = Stretch.UniformToFill },
+        };
+    }
+
+    // « Choisir une pochette… » on an album: one picture for all its tracks. The old pictures go only when no other
+    // track still shows them.
+    private void PickAlbumCover(List<MusicTrack> albumTracks)
+    {
+        if (albumTracks.Count == 0) return;
+        var dialog = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.gif" };
+        ProfileDialogs.Quiet(dialog);
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var old = albumTracks.Select(t => t.CoverImagePath).Where(p => !string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var relative = _mediaStorage.ImportMusicCover(dialog.FileName);
+            foreach (var track in albumTracks)
+            {
+                _trackRepository.UpdateCover(track.Id, relative);
+                track.CoverImagePath = relative;
+            }
+            var stillUsed = AllTracks().Select(t => t.CoverImagePath).Where(p => p is not null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in old) if (!stillUsed.Contains(path!)) MediaStorage.DeleteFile(path!);
+            InvalidateLibrary();
+            RefreshLibrary();
+            if (_currentIndex >= 0 && _currentIndex < _queue.Count && _queue[_currentIndex].Local is { } playing && albumTracks.Any(t => t.Id == playing.Id))
+                UpdateNowPlaying(albumTracks.First(t => t.Id == playing.Id));
+        }
+        catch
+        {
+            MessageBox.Show("Impossible d'importer la pochette. L'ancienne pochette a \u00e9t\u00e9 conserv\u00e9e.",
+                "Musique", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void PickCover(MusicTrack track)
     {
         var dialog = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.bmp;*.gif" };
@@ -1530,7 +1606,9 @@ public partial class MusicPlayerWindow : Window
             var relative = _mediaStorage.ImportMusicCover(dialog.FileName);
             _trackRepository.UpdateCover(track.Id, relative);
             track.CoverImagePath = relative;
-            if (old is { }) MediaStorage.DeleteFile(old);
+            // An album's tracks share one picture: it goes only when no other track shows it.
+            if (old is { } && !AllTracks().Any(t => t.Id != track.Id && string.Equals(t.CoverImagePath, old, StringComparison.OrdinalIgnoreCase)))
+                MediaStorage.DeleteFile(old);
             if (_currentIndex >= 0 && _currentIndex < _queue.Count && _queue[_currentIndex].Local?.Id == track.Id) UpdateNowPlaying(track);
         }
         catch

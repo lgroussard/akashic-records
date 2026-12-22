@@ -337,7 +337,7 @@ private fun ColumnScope.OfflineListNew(
                         .clickable { onToggle(album) }.padding(g),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AlbumSquare(album, g * 6)
+                    AlbumSquare(album, g * 6, tracks.firstNotNullOfOrNull { it.track.CoverImagePath?.takeIf(String::isNotBlank) })
                     Spacer(Modifier.width(g * 1.5f))
                     MusicTwoLines(
                         album,
