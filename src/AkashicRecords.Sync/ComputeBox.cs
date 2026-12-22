@@ -35,6 +35,9 @@ namespace AkashicRecords.Sync;
 ///            result {"error": null | message,"text": the answer}; data empty
 ///            and "see": true from the computers that answer {"kind": "see","prompt","max_length"} about the picture in data
 ///            (the roguelike's weak points); result as for "ask"
+///            and "read": true from the computers that read screenshots ({"kind": "read","what": "recipe" | "words","sizes": [n, ...]},
+///            data = the pictures one after the other, n bytes each); result {"error","text"} (+ "title","ingredients",
+///            "instructions","notes" for a recipe); data empty
 /// </code>
 /// The computer writes the result, then deletes the job; a job it cannot open (locked for another computer) stays.
 /// </remarks>
@@ -216,6 +219,8 @@ public static class ComputeBox
         ["ask"] = true,
         // And "see" jobs: a text answer about a picture ({"kind":"see","prompt","max_length"}, data = the picture → {"error","text"}).
         ["see"] = true,
+        // And "read" jobs: screenshots of a recipe or of words read as text (« Lire des captures »).
+        ["read"] = true,
         ["at"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
     }.ToJsonString());
 }

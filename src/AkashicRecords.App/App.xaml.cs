@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using AkashicRecords.Domain;
 using AkashicRecords.Infrastructure.Configuration;
 
 namespace AkashicRecords.App;
@@ -103,6 +104,31 @@ public partial class App : Application
             var result = Task.Run(() => Sync.ComputeService.Instance.RunOnceAsync()).GetAwaiter().GetResult();
             File.WriteAllText(e.Args[computeIdx + 1], result);
             Shutdown(result.StartsWith("OK") ? 0 : 1);
+            return;
+        }
+
+        // Headless « Lire des captures »: `--read-screenshots <recipe|words> <reportPath> <picture>...` reads the pictures
+        // with Qwen3-VL (ScreenshotReader), writes the text (and, for a recipe, RecipePaste's fields) and exits.
+        var readIdx = Array.IndexOf(e.Args, "--read-screenshots");
+        if (readIdx >= 0 && readIdx + 3 <= e.Args.Length - 1)
+        {
+            var kind = e.Args[readIdx + 1];
+            var files = e.Args.Skip(readIdx + 3).ToList();
+            string report;
+            try
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var text = Task.Run(() => Sync.ScreenshotReader.ReadAsync(kind, files.Select(File.ReadAllBytes).ToList())).GetAwaiter().GetResult();
+                report = $"OK ({watch.Elapsed.TotalSeconds:0} s)\n{text}";
+                if (kind == ScreenshotReading.Recipe)
+                {
+                    var r = RecipePaste.Parse(text);
+                    report += $"\n\n--- titre\n{r.Title}\n--- ingrédients\n{r.Ingredients}\n--- étapes\n{r.Instructions}\n--- notes\n{r.Notes}";
+                }
+            }
+            catch (Exception ex) { report = "ERREUR: " + ex; }
+            File.WriteAllText(e.Args[readIdx + 2], report);
+            Shutdown(report.StartsWith("OK") ? 0 : 1);
             return;
         }
 

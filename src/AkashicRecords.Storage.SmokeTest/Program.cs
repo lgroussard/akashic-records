@@ -38,6 +38,15 @@ bool Contains(byte[] haystack, byte[] needle) => haystack.AsSpan().IndexOf(needl
     Check(MusicPicker.Pick(pool, Ctx("Thomas Fersen", ["Thomas Fersen", "A"]) with { Fidelity = 10 }) == 0, "suggestions : fidélité 10, un titre sur deux");
     Check(MusicPicker.ArtistKey("The Beatles") == MusicPicker.ArtistKey("beatles") && MusicPicker.ArtistKey("Gaël Faye feat. Ben Mazué") == "gael faye",
         "suggestions : « The », accents et invités ignorés pour comparer les artistes");
+
+    // « Lire des captures »: the model's answer cleaned, the words' lines given one tab per field.
+    Check(ScreenshotReading.Clean("```\nMoujadara\n**Ingrédients**\n```") == "Moujadara\nIngrédients", "captures : clôtures de code et gras retirés");
+    Check(ScreenshotReading.Clean("<think>bla</think>\nTitre") == "Titre", "captures : bloc de réflexion retiré");
+    Check(ScreenshotReading.WordLines("Sérendipité\t\tHasard heureux.\t\tEx.\n- Callipyge : Aux belles fesses.") == "Sérendipité\tHasard heureux.\tEx.\nCallipyge\tAux belles fesses.",
+        "captures : tabulations doublées réunies, « mot : définition » et puces lus");
+    var read = RecipePaste.Parse(ScreenshotReading.Clean("Moujadara\nPour 4 personnes\nIngrédients\n250 g de lentilles\nPréparation\n1. Cuire.\nNotes\nAstuce : tiède."));
+    Check(read.Title == "Moujadara" && read.Ingredients.Contains("250 g") && read.Instructions.Contains("Cuire") && read.Notes.Contains("tiède"),
+        "captures : la réponse « recette » se range dans les champs");
 }
 
 var baseDir = AppPaths.Base;

@@ -527,6 +527,10 @@
                         <Button DockPanel.Dock="Bottom" x:Name="PasteRecipeButton" Content="Coller une recette"
                                 Style="{DynamicResource SecondaryButtonStyle}" HorizontalAlignment="Stretch" Margin="0,8,0,0"
                                 Click="PasteRecipeButton_OnClick" ToolTip="Créer une recette à partir d'un texte copié (titre, ingrédients, étapes)"/>
+                        <!-- « Lire des captures »: screenshots of a recipe read by Qwen3-VL here (ReadScreenshotsButton_OnClick). -->
+                        <Button DockPanel.Dock="Bottom" x:Name="ReadScreenshotsButton" Content="Lire des captures"
+                                Style="{DynamicResource SecondaryButtonStyle}" HorizontalAlignment="Stretch" Margin="0,8,0,0"
+                                Click="ReadScreenshotsButton_OnClick" ToolTip="Créer une recette à partir de captures d'écran (8 au plus, dans l'ordre)"/>
                         <!-- "＋ Nouvelle recette" CTA pinned to the bottom -->
                         <Button DockPanel.Dock="Bottom" x:Name="NewRecipeButton" Content="＋ Nouvelle recette"
                                 Style="{DynamicResource NewRecipeButtonStyle}" HorizontalAlignment="Stretch"

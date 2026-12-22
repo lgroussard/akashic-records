@@ -147,6 +147,7 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     // List pages: "Toutes" then one per category — the chips and a swipe move between them.
     val pagesByCategory: List<String?> = listOf<String?>(null) + categories
 
+    val readShots = rememberRecipeShots(db, category) { id -> reload(); search = ""; openId = id }
     // The search, « + », 🛒 and the chips; sideways they stand at the left and the list takes the full height at the right.
     val header: @Composable () -> Unit = {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -174,6 +175,8 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
                     openId = id
                 }
             }) { Text("+") }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = readShots) { Text("📷") } // « Lire des captures » (RecipeShots)
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { shopping = true }) { Text("🛒") }
         }

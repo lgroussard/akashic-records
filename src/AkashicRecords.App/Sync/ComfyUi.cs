@@ -400,8 +400,15 @@ public sealed class ComfyUi
     /// A text answer from Qwen3-VL about a picture (`png`), greedy, nothing else (no face mask). Leaves nothing behind:
     /// random upload name deleted after, prompt taken out of the history.
     /// </summary>
-    public async Task<string> SeeAsync(byte[] png, string question, int maxLength)
+    public Task<string> SeeAsync(byte[] png, string question, int maxLength) => SeeAllAsync([png], question, maxLength);
+
+    /// <summary>
+    /// The same about several pictures read together, in order (« Lire des captures »: a recipe or words over several
+    /// screenshots; at most 50, the node's limit). Leaves nothing behind either.
+    /// </summary>
+    public async Task<string> SeeAllAsync(IReadOnlyList<byte[]> pictures, string question, int maxLength)
     {
+        if (pictures.Count is 0 or > 50) throw new ArgumentException("Entre 1 et 50 images.", nameof(pictures));
         await EnterAsync();
         var uploaded = new List<string>();
         var prompts = new List<string>();
@@ -410,16 +417,19 @@ public sealed class ComfyUi
             if (QwenFiles.FirstOrDefault(f => !File.Exists(Path.Combine(Dir!, f))) is { } absent)
                 throw new InvalidOperationException("Qwen Image 2.1 n'est pas dans ce ComfyUI (" + absent + ").");
             await EnsureRunningAsync(quiet: true);
-            uploaded.Add(await UploadAsync(png, Guid.NewGuid().ToString("N") + ".png"));
+            foreach (var png in pictures) uploaded.Add(await UploadAsync(png, Guid.NewGuid().ToString("N") + ".png"));
             var ask = Node("TextGenerateV2", new { clip = Out("2", 0), prompt = question, max_length = Math.Clamp(maxLength, 16, 4096), sampling_mode = "off" });
-            ((JsonObject)ask["inputs"]!)["images.image1"] = Out("1", 0);
             var g = new JsonObject
             {
-                ["1"] = Node("LoadImage", new { image = uploaded[0] }),
                 ["2"] = Node("CLIPLoader", new { clip_name = "qwen3vl_8b_int8_convrot.safetensors", type = "qwen_image", device = "default" }),
                 ["3"] = ask,
                 ["4"] = Node("PreviewAny", new { source = Out("3", 0) }),
             };
+            for (var i = 0; i < uploaded.Count; i++)
+            {
+                g[(100 + i).ToString()] = Node("LoadImage", new { image = uploaded[i] });
+                ((JsonObject)ask["inputs"]!)["images.image" + (i + 1)] = Out((100 + i).ToString(), 0);
+            }
             var id = await QueueAsync(g, null);
             prompts.Add(id);
             return await TextWhenDoneAsync(id, "4");
