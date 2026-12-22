@@ -127,9 +127,9 @@ public sealed class MusicRecommendationService
             // (MusicBrainz recordings often carry no genre at all; iTunes always answers.)
             // Fielded query when the artist is known: a loose one often landed on a namesake recording (another genre).
             var mbQuery = string.IsNullOrWhiteSpace(artist) ? clean : $"recording:\"{MbEscape(clean)}\" AND artist:\"{MbEscape(artist)}\"";
-            var genre = await MusicBrainzGenreAsync(mbQuery, ct)
-                ?? (mbQuery != query ? await MusicBrainzGenreAsync(query, ct) : null)
-                ?? itunesGenre;
+            var mbGenre = await MusicBrainzGenreAsync(mbQuery, ct)
+                ?? (mbQuery != query ? await MusicBrainzGenreAsync(query, ct) : null);
+            var genre = mbGenre ?? itunesGenre;
             if (!string.IsNullOrWhiteSpace(genre))
             {
                 // Same artist, other releases sharing the category...
@@ -139,8 +139,9 @@ public sealed class MusicRecommendationService
                         $"genre:\"{genre}\" AND artist:\"{artist!.Trim()}\"", limit - result.Count, ct))
                         await AddEnrichedAsync(result, seen, t.Item1, t.Item2, ct);
                 }
-                // ...then other artists of the category: same sound, different acts.
-                if (result.Count < limit)
+                // ...then other artists of the category: same sound, different acts. Not with the iTunes genre alone:
+                // it is as broad as "Pop", and any pop recording came up (Thomas Fersen -> chart hits).
+                if (mbGenre is not null && result.Count < limit)
                 {
                     foreach (var t in await MusicBrainzSearchAsync(
                         $"genre:\"{genre}\"", limit - result.Count + 2, ct))
@@ -151,14 +152,8 @@ public sealed class MusicRecommendationService
                 }
             }
 
-            // --- Category fill: remaining slots keyed on the genre name (iTunes). ---------
-            // Keeps lists near the limit instead of stopping at 2-4 when MusicBrainz is thin.
-            if (!string.IsNullOrWhiteSpace(genre) && result.Count < limit)
-            {
-                foreach (var t in await ItunesSearchAsync(genre!.Trim(), limit - result.Count, ct))
-                    Add(result, seen, t.Title, t.Artist, t.Page, t.Preview, t.DurationMillis);
-            }
-
+            // No more "fill with an iTunes search for the genre name": it searched the word as text ("Pop" -> NAYEON
+            // "POP!" and the charts), nothing alike. A shorter list is better than unrelated songs.
             return result;
         }
         catch (OperationCanceledException)
@@ -384,9 +379,45 @@ public sealed class MusicRecommendationService
         }
     }
 
+    private static readonly SemaphoreSlim MusicBrainzGate = new(1, 1);
+    private static DateTime _musicBrainzLast = DateTime.MinValue;
+
+    // Waits until 1.1 s went by since the previous MusicBrainz request (all callers share the slot).
+    private static async Task MusicBrainzPace(CancellationToken ct)
+    {
+        await MusicBrainzGate.WaitAsync(ct);
+        try
+        {
+            var wait = _musicBrainzLast.AddMilliseconds(1100) - DateTime.UtcNow;
+            if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+            _musicBrainzLast = DateTime.UtcNow;
+        }
+        finally { MusicBrainzGate.Release(); }
+    }
+
     // iTunes requests go through ItunesGate (gated = false when the caller already took its slot, see OnlineMusicSearch).
     internal static async Task<string?> GetStringAsync(string url, CancellationToken ct, bool gated = true)
     {
+        // MusicBrainz allows one request a second and answers 503 "busy" past it: paced, and retried twice.
+        if (url.StartsWith("https://musicbrainz.org/", StringComparison.Ordinal))
+        {
+            for (var attempt = 0; ; attempt++)
+            {
+                await MusicBrainzPace(ct);
+                try
+                {
+                    using var mb = await Http.GetAsync(url, ct);
+                    if ((int)mb.StatusCode == 503 && attempt < 2) continue;
+                    if (!mb.IsSuccessStatusCode) { Log($"HTTP {(int)mb.StatusCode} for {url}"); return null; }
+                    return await mb.Content.ReadAsStringAsync(ct);
+                }
+                catch (HttpRequestException ex)
+                {
+                    Log($"network: {ex.GetType().Name}: {ex.Message}");
+                    return null;
+                }
+            }
+        }
         var itunes = ItunesGate.IsItunes(url);
         if (itunes && gated && !ItunesGate.TryAcquire(search: false)) return null;
         try

@@ -125,6 +125,9 @@ public partial class MusicPlayerWindow : Window
     {
     }
 
+    // « Fidélité à l'artiste » (Réglages › Musique), read by NextSuggestion.
+    internal static int ArtistFidelity = MusicPicker.DefaultFidelity;
+
     public MusicPlayerWindow(AkashicRecords.Infrastructure.Configuration.AppConfig config)
     {
         InitializeComponent();
@@ -149,6 +152,7 @@ public partial class MusicPlayerWindow : Window
         ClearStreamCache();
 
         InitSession(config); // volume and shuffle as last left (MusicPlayerWindow.Session.cs)
+        ArtistFidelity = config.MusicArtistFidelity ?? MusicPicker.DefaultFidelity;
         _mediaPlayer.MediaOpened += MediaPlayer_OnMediaOpened;
         _mediaPlayer.MediaEnded += MediaPlayer_OnMediaEnded;
         _mediaPlayer.MediaFailed += MediaPlayer_OnMediaFailed;
@@ -626,7 +630,8 @@ public partial class MusicPlayerWindow : Window
             (artist, title) => _played.Any(p => SameSong(p.Title, p.Artist, title, artist)),
             (artist, title) => library.Any(t => MatchesSimilar(t, new SimilarTrack(title, artist))),
             _listenStats,
-            DateTime.Now);
+            DateTime.Now,
+            ArtistFidelity);
         var i = MusicPicker.Pick(_similarList.Select(s => (s.Artist, s.Title)).ToList(), ctx);
         if (i < 0) return null;
         var s = _similarList[i];

@@ -121,6 +121,8 @@ public sealed class AppConfig
 
     // Floating "add to library" button, shown while a suggestion not in the library plays.
     public bool ShowMusicSaveWidget { get; set; } = true;
+    // « Fidélité à l'artiste » (0-10): how often the chain's starting artist comes back (Domain MusicPicker). Null = 7.
+    public int? MusicArtistFidelity { get; set; }
     public double? MusicSaveWidgetLeft { get; set; }
     public double? MusicSaveWidgetTop { get; set; }
 

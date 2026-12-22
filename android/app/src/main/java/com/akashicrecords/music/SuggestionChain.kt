@@ -312,6 +312,7 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
             inLibrary = { a, t -> library.any { Recommendations.matches(it.Title, it.Artist, t, a) } },
             stats = stats ?: ListenStats(),
             nowMs = System.currentTimeMillis(),
+            fidelity = ConfigStore(context).artistFidelity(),
         )
         val i = MusicPicker.pick(pool.map { it.artist to it.title }, ctx)
         if (i < 0) return null

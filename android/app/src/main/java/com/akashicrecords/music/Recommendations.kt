@@ -62,22 +62,22 @@ object Recommendations {
 
             // Fielded query when the artist is known: a loose one often landed on a namesake recording (another genre).
             val mbQuery = if (artist.isNullOrBlank()) clean else "recording:\"${mbEscape(clean)}\" AND artist:\"${mbEscape(artist)}\""
-            val genre = musicBrainzGenre(mbQuery) ?: (if (mbQuery != query) musicBrainzGenre(query) else null) ?: itunesGenre
+            val mbGenre = musicBrainzGenre(mbQuery) ?: (if (mbQuery != query) musicBrainzGenre(query) else null)
+            val genre = mbGenre ?: itunesGenre
             if (!genre.isNullOrBlank()) {
                 if (!artist.isNullOrBlank() && result.size < limit) {
                     for ((t, a) in musicBrainzSearch("genre:\"$genre\" AND artist:\"${artist.trim()}\"", limit - result.size)) {
                         addEnriched(result, seen, t, a, userAsked)
                     }
                 }
-                if (result.size < limit) {
+                // Other artists of the genre: not with the iTunes genre alone, as broad as "Pop" (Thomas Fersen -> the charts).
+                if (mbGenre != null && result.size < limit) {
                     for ((t, a) in musicBrainzSearch("genre:\"$genre\"", limit - result.size + 2)) {
                         if (result.size >= limit) break
                         addEnriched(result, seen, t, a, userAsked)
                     }
                 }
-                if (result.size < limit) {
-                    for (t in itunesSearch(genre.trim(), limit - result.size, userAsked = userAsked)) add(result, seen, t.title, t.artist, t.page, t.preview, t.durationMs)
-                }
+                // No more iTunes search for the genre name: it searched the word as text ("Pop" -> NAYEON "POP!").
             }
         } catch (_: Exception) {
             // Best-effort: keep what we have.
@@ -166,9 +166,45 @@ object Recommendations {
         return (0 until genres.length()).firstNotNullOfOrNull { genres.optJSONObject(it)?.str("name") }
     }
 
+    private val mbLock = Object()
+    private var mbLast = 0L
+
+    // Waits until 1.1 s went by since the previous MusicBrainz request (callers share the slot).
+    private fun musicBrainzPace() = synchronized(mbLock) {
+        val wait = mbLast + 1100 - System.currentTimeMillis()
+        if (wait > 0) Thread.sleep(wait)
+        mbLast = System.currentTimeMillis()
+    }
+
+    private fun fetch(url: String): Pair<Int, String?>? = try {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 15_000
+        c.setRequestProperty("User-Agent", "AkashicRecords/1.0 (similar-tracks lookup)")
+        c.setRequestProperty("Accept", "application/json")
+        try {
+            val code = c.responseCode
+            code to (if (code in 200..299) c.inputStream.bufferedReader().use { it.readText() } else null)
+        } finally {
+            c.disconnect()
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     // MusicBrainz answers 403 without an explicit User-Agent.
     // iTunes requests go through ItunesGate (gated = false when the caller already took its slot, see OnlineSearch).
     internal fun get(url: String, gated: Boolean = true, search: Boolean = false): String? {
+        // MusicBrainz: one request a second, 503 "busy" past it. Paced, and retried twice.
+        if (url.startsWith("https://musicbrainz.org/")) {
+            for (attempt in 0..2) {
+                musicBrainzPace()
+                val (code, body) = fetch(url) ?: return null
+                if (code == 503 && attempt < 2) continue
+                return if (code in 200..299) body else null
+            }
+            return null
+        }
         val itunes = ItunesGate.isItunes(url)
         if (itunes && gated && !ItunesGate.tryAcquire(search = search)) return null
         return try {
