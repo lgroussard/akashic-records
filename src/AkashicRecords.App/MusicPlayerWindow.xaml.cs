@@ -1344,9 +1344,8 @@ public partial class MusicPlayerWindow : Window
         if (_selectedMoodIds.Count == 0 && string.IsNullOrWhiteSpace(_librarySearch))
         {
             var groups = AllTracks().GroupBy(t => t.Album);
-            foreach (var group in _sortRecent
-                         ? groups.OrderByDescending(g => g.Max(t => t.AddedAt))
-                         : groups.OrderBy(g => string.IsNullOrEmpty(g.Key)).ThenBy(g => g.Key ?? string.Empty, FrenchOrder.Comparer))
+            // The albums stay A → Z in both sorts: « Récents » orders the songs inside each album (as downloaded).
+            foreach (var group in groups.OrderBy(g => string.IsNullOrEmpty(g.Key)).ThenBy(g => g.Key ?? string.Empty, FrenchOrder.Comparer))
             {
                 var albumTracks = (_sortRecent
                     ? group.OrderBy(t => t.AddedAt).ThenBy(t => t.Id)
@@ -1668,8 +1667,35 @@ public partial class MusicPlayerWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
             item.Click += (_, _) => PlayAt(index);
-            QueuePanel.Children.Add(item);
+
+            // ▲ ▼ move the song one place up or down in what plays next.
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 3) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            item.Margin = new Thickness(0);
+            row.Children.Add(item);
+            var arrows = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var up = new Button { Content = "▲", Style = SmallButton(), ToolTip = "Monter", IsEnabled = i > 0 };
+            up.Click += (_, _) => MoveInQueue(index, index - 1);
+            var down = new Button { Content = "▼", Style = SmallButton(), ToolTip = "Descendre", IsEnabled = i < _queue.Count - 1, Margin = new Thickness(2, 0, 0, 0) };
+            down.Click += (_, _) => MoveInQueue(index, index + 1);
+            arrows.Children.Add(up);
+            arrows.Children.Add(down);
+            Grid.SetColumn(arrows, 1);
+            row.Children.Add(arrows);
+            QueuePanel.Children.Add(row);
         }
+    }
+
+    // Swaps two neighbouring songs of the queue; the song playing keeps playing wherever it lands.
+    private void MoveInQueue(int from, int to)
+    {
+        if (from < 0 || to < 0 || from >= _queue.Count || to >= _queue.Count) return;
+        (_queue[from], _queue[to]) = (_queue[to], _queue[from]);
+        if (_currentIndex == from) _currentIndex = to;
+        else if (_currentIndex == to) _currentIndex = from;
+        RefreshQueue();
+        SaveSessionSoon();
     }
 
     // --- Helpers -------------------------------------------------------------

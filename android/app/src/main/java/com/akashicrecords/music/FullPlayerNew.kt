@@ -252,6 +252,11 @@ private fun QueueListNew(player: PlayerConnection) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(vertical = g * 1.25f),
                 )
+                // ▲ ▼ move a song one place (shuffle off: the queue order is then the play order).
+                if (!ui.shuffle) {
+                    if (i > 0) TextAction("▲", { player.move(i, i - 1) }, color = s.inkFaint)
+                    if (i < ui.queue.size - 1) TextAction("▼", { player.move(i, i + 1) }, color = s.inkFaint)
+                }
                 if (!current) TextAction("✕", { player.removeAt(i) }, color = s.inkFaint)
             }
         }
