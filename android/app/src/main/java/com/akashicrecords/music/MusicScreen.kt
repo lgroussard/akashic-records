@@ -97,8 +97,17 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
 
     fun rescan() = scope.launch {
         scanning = true
-        tracks = withContext(Dispatchers.IO) { library.scanAndSync(folder) }
-        reloadMoods()
+        // A scan that fails says why on screen instead of closing the app (the first skipped file too).
+        try {
+            tracks = withContext(Dispatchers.IO) { library.scanAndSync(folder) }
+            reloadMoods()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("MusicScreen", "scan failed", e)
+            android.widget.Toast.makeText(context, "Scan interrompu : ${e.javaClass.simpleName} ${e.message ?: ""}".take(300), android.widget.Toast.LENGTH_LONG).show()
+        }
+        library.lastFailure?.let { android.widget.Toast.makeText(context, "Fichier ignoré — $it", android.widget.Toast.LENGTH_LONG).show() }
         scanning = false
     }
 
