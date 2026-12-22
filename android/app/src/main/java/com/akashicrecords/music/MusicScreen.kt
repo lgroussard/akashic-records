@@ -103,7 +103,7 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
             reloadMoods()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             android.util.Log.e("MusicScreen", "scan failed", e)
             android.widget.Toast.makeText(context, "Scan interrompu : ${e.javaClass.simpleName} ${e.message ?: ""}".take(300), android.widget.Toast.LENGTH_LONG).show()
         }
