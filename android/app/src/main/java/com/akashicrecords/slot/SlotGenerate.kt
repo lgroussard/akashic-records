@@ -44,11 +44,12 @@ import kotlinx.coroutines.withContext
 private val formats = listOf(Triple("Portrait", 896, 1152), Triple("Carré", 1024, 1024), Triple("Paysage", 1152, 896))
 
 /**
- * « Générer une image… » on an album, in a profile slot: a sentence, a format, a number of tries, sent to the PC
- * (SlotJobs.generate: through the box, or to the PC opened on the profile); the pictures come into [album].
+ * « Générer une image… » on an album or with none (« Tout »), in a profile slot: a sentence, a format, a number of tries, sent to the PC
+ * (SlotJobs.generate: through the box, or to the PC opened on the profile); the pictures come into [album], or with no album when null.
  */
 @Composable
-fun SlotGenerateScreen(album: PhotoAlbum, onClose: () -> Unit) {
+fun SlotGenerateScreen(album: PhotoAlbum?, onClose: () -> Unit) {
+    val into = if (album == null) "dans « Tout »" else "dans l'album"
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var prompt by remember { mutableStateOf("") }
@@ -68,14 +69,14 @@ fun SlotGenerateScreen(album: PhotoAlbum, onClose: () -> Unit) {
         busy = true
         message = null
         scope.launch {
-            val outcome = runCatching { SlotJobs.generate(context, album.Id, prompt, w, h, tries, called.map { it.Name }) }
+            val outcome = runCatching { SlotJobs.generate(context, album?.Id, prompt, w, h, tries, called.map { it.Name }) }
                 .getOrElse { SlotJobs.Outcome(it.message ?: "Échec de l'envoi.") }
             busy = false
             if (outcome.failure == null) {
                 sent = true
                 message = if (outcome.viaProfile)
-                    "Envoyé, en attente : le PC ne fait pas encore cette demande (ouvre une fois le profil sur le PC, ou mets Akashic à jour). Les images arriveront ensuite dans l'album."
-                else "Envoyé au PC : les images arriveront dans l'album dans quelques minutes, dès qu'Akashic y tourne."
+                    "Envoyé, en attente : le PC ne fait pas encore cette demande (ouvre une fois le profil sur le PC, ou mets Akashic à jour). Les images arriveront ensuite $into."
+                else "Envoyé au PC : les images arriveront $into dans quelques minutes, dès qu'Akashic y tourne."
             } else message = outcome.failure
         }
     }
@@ -91,7 +92,7 @@ fun SlotGenerateScreen(album: PhotoAlbum, onClose: () -> Unit) {
             }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
                 Text(
-                    "Album « ${album.Name} » · Qwen Image 2.1, à partir de la phrase seule. Le PC fait les images, elles arrivent dans l'album.",
+                    (if (album == null) "Sans album" else "Album « ${album.Name} »") + " · Qwen Image 2.1, à partir de la phrase seule. Le PC fait les images, elles arrivent $into.",
                     fontSize = 12.sp, color = Palette.TextMuted, modifier = Modifier.padding(vertical = 8.dp),
                 )
                 OutlinedTextField(

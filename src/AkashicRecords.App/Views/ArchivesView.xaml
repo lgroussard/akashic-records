@@ -68,6 +68,7 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- Segmented sub-tabs -->
@@ -90,6 +91,9 @@
                 <Button Grid.Column="2" x:Name="ImportPhotosButton" Content="＋ Importer" Click="ImportButton_OnClick"
                         Style="{DynamicResource PrimaryPillButtonStyle}"/>
                 <Button Grid.Column="3" x:Name="IntakePhotosButton" Content="Importer…" Click="IntakePhotosButton_OnClick"
+                        Style="{DynamicResource SecondaryPillButtonStyle}" Margin="8,0,0,0" Visibility="Collapsed"/>
+                <!-- Profile slot: pictures from a sentence, for the open album or with no album (« Tout »). -->
+                <Button Grid.Column="4" x:Name="GeneratePhotosButton" Content="Générer…" Click="GeneratePhotosButton_OnClick"
                         Style="{DynamicResource SecondaryPillButtonStyle}" Margin="8,0,0,0" Visibility="Collapsed"/>
                 <!-- Nouveau, Documents: whether the papers are open (they lock when the tab is left). -->
                 <TextBlock Grid.Column="1" Grid.ColumnSpan="3" x:Name="DocumentsLockHint" IsHitTestVisible="False" Style="{DynamicResource Arch.LockHint}"/>

@@ -129,8 +129,14 @@ public sealed class SlotCompute
                 if ((edit || job.Kind == "generate") && !ComfyUi.Instance.Available) continue; // another computer of the slot may have it
                 if (job.Kind == "generate")
                 {
-                    // A picture made from a sentence (the phone): its versions go into the album as new photos.
-                    if (AlbumIdOf(job.SyncId) is not { } album) continue; // the album has not come yet
+                    // A picture made from a sentence (the phone): its versions go into the album as new photos, or
+                    // with no album (« Tout ») when the phone asked from there (sync_id empty).
+                    int? album = null;
+                    if (!string.IsNullOrEmpty(job.SyncId))
+                    {
+                        album = AlbumIdOf(job.SyncId);
+                        if (album is null) continue; // the album has not come yet
+                    }
                     try
                     {
                         if (StyleTrainer.Busy) continue; // the graphics card trains a style: later

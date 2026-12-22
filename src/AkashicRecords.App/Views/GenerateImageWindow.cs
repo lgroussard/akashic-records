@@ -11,15 +11,16 @@ using AkashicRecords.Infrastructure.Persistence;
 namespace AkashicRecords.App.Views;
 
 /// <summary>
-/// « Générer une image… » (profile slot, on an album): a sentence, a format, a number of tries; Qwen Image 2.1 makes
-/// the pictures on this computer (the styles the sentence names are loaded, as in an edit). The versions stay in
-/// memory; « Garder » stores one in the album (encrypted, synced). Does not block the rest of Akashic.
+/// « Générer une image… » (profile slot, on an album or on « Tout »): a sentence, a format, a number of tries; Qwen
+/// Image 2.1 makes the pictures on this computer (the styles the sentence names are loaded, as in an edit). The
+/// versions stay in memory; « Garder » stores one in the album, or with no album from « Tout » (encrypted, synced).
+/// Does not block the rest of Akashic.
 /// </summary>
 public sealed class GenerateImageWindow : Window
 {
-    private static readonly Dictionary<int, GenerateImageWindow> OpenWindows = new();
+    private static readonly Dictionary<int, GenerateImageWindow> OpenWindows = new(); // by album id, 0 for no album
 
-    private readonly int _albumId;
+    private readonly int? _albumId;
     private readonly TextBox _prompt = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 70, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 0, 6) };
     private readonly WrapPanel _chips = new() { Margin = new Thickness(0, 0, 0, 8) };
     private readonly ComboBox _format = new() { Width = 150, Margin = new Thickness(8, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -30,22 +31,24 @@ public sealed class GenerateImageWindow : Window
     private readonly List<ImageStyle> _styles;
     private bool _busy;
 
-    public static void Open(Window owner, int albumId, string albumName)
+    /// <summary>For album <paramref name="albumId"/>, or with no album when null (the pictures kept go in « Tout »).</summary>
+    public static void Open(Window owner, int? albumId, string? albumName)
     {
         if (!AppPaths.InSlot) return;
-        if (OpenWindows.TryGetValue(albumId, out var open)) { open.Activate(); return; }
+        var key = albumId ?? 0;
+        if (OpenWindows.TryGetValue(key, out var open)) { open.Activate(); return; }
         if (ComfyUi.Instance.Missing() is { } missing)
         {
             MessageBox.Show(owner, "Impossible de générer sur ce PC : " + missing, "Générer une image");
             return;
         }
         var window = new GenerateImageWindow(albumId, albumName) { Owner = owner };
-        OpenWindows[albumId] = window;
-        window.Closed += (_, _) => OpenWindows.Remove(albumId);
+        OpenWindows[key] = window;
+        window.Closed += (_, _) => OpenWindows.Remove(key);
         window.Show();
     }
 
-    private GenerateImageWindow(int albumId, string albumName)
+    private GenerateImageWindow(int? albumId, string? albumName)
     {
         _albumId = albumId;
         Title = "Générer une image";
@@ -70,8 +73,9 @@ public sealed class GenerateImageWindow : Window
         top.Children.Add(new TextBlock { Text = "Générer une image", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
         top.Children.Add(new TextBlock
         {
-            Text = $"Pour l'album « {albumName} ». Fait sur ce PC avec Qwen Image 2.1 ; les noms de tes styles sont reconnus. " +
-                   "Les versions restent en mémoire : « Garder » met celle que tu veux dans l'album.",
+            Text = (albumId is null ? "Sans album : les images gardées vont dans « Tout »." : $"Pour l'album « {albumName} ».") +
+                   " Fait sur ce PC avec Qwen Image 2.1 ; les noms de tes styles sont reconnus. " +
+                   "Les versions restent en mémoire : « Garder » met celle que tu veux " + Destination + ".",
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = Brush("TextMutedBrush"), Margin = new Thickness(0, 0, 0, 12),
         });
         top.Children.Add(new TextBlock { Text = "Ce que l'image doit montrer (en anglais de préférence)", FontSize = 12, Foreground = Brush("TextMutedBrush"), Margin = new Thickness(0, 0, 0, 3) });
@@ -137,7 +141,7 @@ public sealed class GenerateImageWindow : Window
         {
             var versions = await Task.Run(() => ComfyUi.Instance.GenerateAsync(prompt, w, h, tries));
             foreach (var png in versions) _results.Children.Insert(0, Card(png, prompt));
-            _status.Text = "Fait. « Garder » met une version dans l'album.";
+            _status.Text = "Fait. « Garder » met une version " + Destination + ".";
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Http.HttpRequestException)
         {
@@ -168,7 +172,7 @@ public sealed class GenerateImageWindow : Window
                     ImagePath = relative, Title = "Générée", Description = prompt, AlbumId = _albumId, ImportedAt = DateTime.Now,
                 });
                 SyncService.Instance.NotifyLocalChange();
-                keep.Content = "✓ Dans l'album";
+                keep.Content = _albumId is null ? "✓ Gardée" : "✓ Dans l'album";
                 keep.IsEnabled = false;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _status.Text = "Impossible de garder l'image : " + ex.Message; }
@@ -216,6 +220,8 @@ public sealed class GenerateImageWindow : Window
         image.Freeze();
         return image;
     }
+
+    private string Destination => _albumId is null ? "dans « Tout »" : "dans l'album";
 
     private static Brush Brush(string key) => (Brush)Application.Current.FindResource(key);
     private static Style Pill(string key) => (Style)Application.Current.FindResource(key);

@@ -67,7 +67,7 @@ import java.security.SecureRandom
  * JSON  = {"id","kind","table","sync_id","path","prompt","mask_text","erase","engine","mask","hide","keep_colors","added_at","device","error",
  *          "box_name","box_key","styles"}   box_name: the job's name in the box; box_key: base64 of its one-time key;
  *          styles: the names of the slot's styles the prompt calls (absent or empty when none)
- *          kind "generate" (pictures from a sentence, [generate]): table "PhotoAlbum", sync_id the album's, path null,
+ *          kind "generate" (pictures from a sentence, [generate]): table "PhotoAlbum", sync_id the album's ("" for no album), path null,
  *          engine "qwen", plus "width","height","tries"; always a "jobs/" request for the PC opened on the profile
  * ```
  * Older "jobs/" requests are sent to the box the same way at the next pass, once the PC has announced its key.
@@ -247,21 +247,20 @@ object SlotJobs {
 
     /**
      * Asks the PC for pictures made from [prompt] alone (Qwen Image 2.1), [width]×[height], [tries] versions (1..4),
-     * added to album [albumId] as new photos. [styles]: the names of the slot's styles the prompt calls. Through the
-     * box when the PC takes it (the pictures are added here), else a "jobs/" request for the PC opened on the profile
-     * (SlotCompute.PollAsync, which adds them).
+     * added to album [albumId] as new photos, or with no album when it is null (sync_id "" then). [styles]: the names
+     * of the slot's styles the prompt calls. Through the box when the PC takes it (the pictures are added here), else a
+     * "jobs/" request for the PC opened on the profile (SlotCompute.PollAsync, which adds them).
      */
     suspend fun generate(
-        context: Context, albumId: Int, prompt: String, width: Int, height: Int, tries: Int, styles: List<String> = emptyList(),
+        context: Context, albumId: Int?, prompt: String, width: Int, height: Int, tries: Int, styles: List<String> = emptyList(),
     ): Outcome = withContext(Dispatchers.IO) {
         fun fail(message: String) = Outcome(message)
         if (prompt.isBlank()) return@withContext fail("Écris ce que l'image doit montrer.")
         val client = SlotSync.client() ?: return@withContext fail(SlotSync.noLinkText(context))
-        var syncId = syncIdOf(context, "PhotoAlbum", albumId.toLong())
-        if (syncId == null) {
+        val syncId: String = if (albumId == null) "" else syncIdOf(context, "PhotoAlbum", albumId.toLong()) ?: run {
             SlotSync.runOnce(context) // just added here: the album goes first
-            syncId = syncIdOf(context, "PhotoAlbum", albumId.toLong()) ?: return@withContext fail("Cet album n'a pas encore pu être envoyé : réessaie dans un moment.")
-        }
+            syncIdOf(context, "PhotoAlbum", albumId.toLong())
+        } ?: return@withContext fail("Cet album n'a pas encore pu être envoyé : réessaie dans un moment.")
         val id = ByteArray(16).also { random.nextBytes(it) }.let { ProfileSlotKey.hex(it, it.size) }
         val job = JSONObject()
             .put("id", id).put("kind", "generate").put("table", "PhotoAlbum").put("sync_id", syncId)
@@ -387,12 +386,13 @@ object SlotJobs {
     }
 
     /**
-     * Files the pictures of a "generate" done in the box: each one a new photo of the record's album (as the PC opened
-     * on the profile does, title « Générée », the sentence as description). [head] gives their sizes in [data].
+     * Files the pictures of a "generate" done in the box: each one a new photo of the record's album, or with no album
+     * when its sync_id is "" (as the PC opened on the profile does, title « Générée », the sentence as description).
+     * [head] gives their sizes in [data].
      */
     private suspend fun fileGenerated(context: Context, record: JSONObject, head: JSONObject, data: ByteArray) {
         val db = AkashicDatabase.get(context.applicationContext)
-        val album = try {
+        val album = if (record.optString("sync_id").isEmpty()) null else try {
             db.openHelper.readableDatabase
                 .query("SELECT local_id FROM sync_map WHERE entity_type = 'PhotoAlbum' AND sync_id = ? AND deleted = 0 LIMIT 1", arrayOf<Any>(record.getString("sync_id")))
                 .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getInt(0) else null }
