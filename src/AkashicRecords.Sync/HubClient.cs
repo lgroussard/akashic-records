@@ -41,6 +41,8 @@ public sealed record HubDiskFolder(string Name, long Size, long Files, bool Deni
 public sealed record HubDiskFile(string Name, long Size, string Kind = "other", string? Label = null, string? Hash = null, string? Note = null, bool Deleted = false);
 public sealed record HubDiskView(string State, string? At, long? Seconds, bool Refreshing, string Root, string Path, long Size, long Files,
     List<HubDiskFolder> Folders, List<HubDiskFile> Largest, long OtherFilesBytes, long SmallFoldersBytes, long SmallFolders, bool Catalogue = false);
+public sealed record Hub3DModel(string Id, string Path, long Size, string UpdatedAt);
+public sealed record Hub3DListing(bool Configured, List<Hub3DModel> Models);
 public sealed record HubCleanup(string RanAt, int GraceDays, int PendingFiles, long PendingBytes, string? NextAt, int DeletedFiles, int DeletedBlobs, long DeletedBytes, string? Brake);
 // The deleted files the hub still keeps (its DeletedFiles.cs), and taking pictures back into the Archives.
 public sealed record HubDeletedFile(string Hash, string Name, string? Path, string Kind, long Size, string Since, string GoesAt);
@@ -230,6 +232,10 @@ public sealed class HubClient : IDisposable, IRowTransport
     public async Task<HubDiskView> RefreshServerDiskAsync(CancellationToken ct = default) =>
         await Read<HubDiskView>(await Send(() => _http.PostAsJsonAsync("server/disk/refresh", new { }, Wire, ct)), ct);
 
+    /// <summary>The GLB files in the server's read-only 3D source folder.</summary>
+    public async Task<Hub3DListing> ThreeDModelsAsync(CancellationToken ct = default) =>
+        await Read<Hub3DListing>(await Send(() => _http.GetAsync("3d/models", ct)), ct);
+
     /// <summary>« Effacer maintenant »: the deleted files the hub already found unused go now (see the hub's BlobCleaner).</summary>
     public async Task<List<HubDeletedFile>> DeletedFilesAsync(CancellationToken ct = default) =>
         await Read<List<HubDeletedFile>>(await Send(() => _http.GetAsync("server/deleted", ct)), ct);
@@ -397,6 +403,61 @@ public sealed class HubClient : IDisposable, IRowTransport
     /// verified). False when the hub does not have it (yet).</summary>
     public Task<bool> DownloadFileAsync(string hash, string target, CancellationToken ct = default) =>
         DownloadAsync($"media/{hash}", hash, target, ct);
+
+    /// <summary>Downloads the selected 3D model as GLB. A listed .blend is converted by the hub on demand.</summary>
+    public async Task<bool> Download3DModelAsync(Hub3DModel model, string target, CancellationToken ct = default)
+    {
+        if (model.Id.Length != 64 || model.Id.Any(c => !Uri.IsHexDigit(c)))
+            throw new ArgumentException("Identifiant de modèle 3D invalide.", nameof(model));
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(FileTimeout);
+        using var resp = await Send(() => _long.GetAsync($"3d/models/{model.Id}/file", HttpCompletionOption.ResponseHeadersRead, limit.Token));
+        if (resp.StatusCode == HttpStatusCode.NotFound) return false;
+        if (!resp.IsSuccessStatusCode)
+        {
+            var text = await resp.Content.ReadAsStringAsync(limit.Token);
+            try
+            {
+                using var problem = JsonDocument.Parse(text);
+                if (problem.RootElement.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String)
+                    text = detail.GetString() ?? text;
+            }
+            catch (JsonException) { }
+            throw new HubException(string.IsNullOrWhiteSpace(text)
+                ? $"Telechargement du modele 3D refuse par le hub ({(int)resp.StatusCode})."
+                : text, resp.StatusCode);
+        }
+        var expectedSize = resp.Content.Headers.ContentLength;
+        if (expectedSize is long size) limit.CancelAfter(FileTime(size));
+
+        var fullTarget = Path.GetFullPath(target);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullTarget)!);
+        var temp = fullTarget + "." + Guid.NewGuid().ToString("N") + ".part";
+        try
+        {
+            long received = 0;
+            await using (var file = File.Create(temp))
+            await using (var body = await resp.Content.ReadAsStreamAsync(limit.Token))
+            {
+                var buffer = new byte[81920];
+                int count;
+                while ((count = await body.ReadAsync(buffer, limit.Token)) > 0)
+                {
+                    received += count;
+                    await file.WriteAsync(buffer.AsMemory(0, count), limit.Token);
+                }
+            }
+            if (received == 0 || (expectedSize is long expected && received != expected))
+                throw new HubException("Le modèle 3D a changé ou a été tronqué pendant son téléchargement.");
+            File.Move(temp, fullTarget, overwrite: true);
+            return true;
+        }
+        finally
+        {
+            try { File.Delete(temp); } catch (IOException) { }
+        }
+    }
 
     /// <summary>The hub's small JPEG preview of a picture (~30 KB); null when it is not a picture or unknown.</summary>
     public async Task<byte[]?> ThumbAsync(string hash, CancellationToken ct = default)

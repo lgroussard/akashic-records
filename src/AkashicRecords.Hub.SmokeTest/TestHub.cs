@@ -21,6 +21,8 @@ public sealed class TestHub : IAsyncDisposable
     /// <summary>Models the hub runs itself. None by default: the tests' fake programs must never be started.</summary>
     public string ComputeHubModels { get; set; } = "";
     public int MaxBlobMegabytes { get; set; } = 2;
+    public string BlenderPath { get; set; } = "blender";
+    public IThreeDModelConverter? ThreeDConverter { get; set; }
 
     public async Task StartAsync()
     {
@@ -31,9 +33,10 @@ public sealed class TestHub : IAsyncDisposable
             EntityTypes = EntityTypes.ToList(),
             MaxBlobMegabytes = MaxBlobMegabytes,
             ComputeHubModels = ComputeHubModels,
+            Blender = BlenderPath,
             Ffmpeg = Environment.GetEnvironmentVariable("AKASHIC_HUB_FFMPEG") ?? "",
         };
-        _app = HubApp.Build(new[] { "--Logging:LogLevel:Default=Warning" }, options);
+        _app = HubApp.Build(new[] { "--Logging:LogLevel:Default=Warning" }, options, ThreeDConverter);
         await _app.StartAsync();
         Address = new Uri(_app.Urls.First());
         _port = Address.Port;

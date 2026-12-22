@@ -76,6 +76,8 @@
                                   Style="{DynamicResource SubTabStyle}" Click="SubTab_OnClick"/>
                     <ToggleButton x:Name="DocumentsTab" Content="Documents" Tag="Documents"
                                   Style="{DynamicResource SubTabStyle}" Click="SubTab_OnClick"/>
+                    <ToggleButton x:Name="Models3DTab" Content="3D" Tag="3D"
+                                  Style="{DynamicResource SubTabStyle}" Click="SubTab_OnClick"/>
                 </StackPanel>
 
                 <!-- Filter tags -->
@@ -198,6 +200,9 @@
             <!-- Documents: official papers, sealed and locked (own control, see DocumentsView) -->
             <Grid x:Name="DocumentsRoot" Grid.Row="3" Visibility="Collapsed" Style="{DynamicResource ArchDocumentsStyle}">
                 <views:DocumentsView x:Name="DocumentsPane"/>
+            </Grid>
+            <Grid x:Name="Models3DRoot" Grid.Row="3" Visibility="Collapsed">
+                <views:Models3DView/>
             </Grid>
         </Grid>
 

@@ -2213,5 +2213,69 @@ await Scenario("Retirer un ancien appareil", async hub =>
     }
 }
 
+var convertedModel = new byte[] { 0x67, 0x6C, 0x54, 0x46, 2, 0, 0, 0, 11, 0, 0 };
+await Scenario("25. Modeles 3D : .blend converti a la demande, GLB direct et autres formats ignores", async hub =>
+{
+    var pc = await hub.Device("pc");
+    using var client = new AkashicRecords.Sync.HubClient(hub.Address.ToString(), pc.Token);
+
+    var absent = await client.ThreeDModelsAsync();
+    Check(!absent.Configured && absent.Models.Count == 0, "sans dossier source configure : aucune liste");
+    using (var anonymous = hub.Anonymous())
+        Check((await anonymous.GetAsync("/3d/models")).StatusCode == HttpStatusCode.Unauthorized, "liste 3D sans jeton : 401");
+
+    var source = ThreeDModels.SourceDirectory(hub.Get<HubOptions>());
+    var nested = Path.Combine(source, "personnel");
+    Directory.CreateDirectory(nested);
+    var glb = new byte[] { 0x67, 0x6C, 0x54, 0x46, 1, 2, 3 };
+    var blend = new byte[] { 9, 8, 7 };
+    await File.WriteAllBytesAsync(Path.Combine(nested, "maquette.glb"), glb);
+    await File.WriteAllBytesAsync(Path.Combine(nested, "maquette.blend"), blend);
+    await File.WriteAllBytesAsync(Path.Combine(nested, "autre.obj"), [6, 5, 4]);
+
+    var listing = await client.ThreeDModelsAsync();
+    Check(listing.Configured && listing.Models.Count == 2 &&
+          listing.Models.Any(m => m.Path == "personnel/maquette.blend") &&
+          listing.Models.Any(m => m.Path == "personnel/maquette.glb"),
+        "les BLEND et GLB sont listes avec un chemin relatif, pas les autres formats");
+    var blendModel = listing.Models.Single(m => m.Path == "personnel/maquette.blend");
+    var glbModel = listing.Models.Single(m => m.Path == "personnel/maquette.glb");
+    var converted = Path.Combine(hub.DataDir, "modele-converti.glb");
+    Check(await client.Download3DModelAsync(blendModel, converted) &&
+          (await File.ReadAllBytesAsync(converted)).SequenceEqual(convertedModel),
+        "le BLEND choisi est converti en GLB puis telecharge en flux");
+    Check((await File.ReadAllBytesAsync(Path.Combine(nested, "maquette.blend"))).SequenceEqual(blend),
+        "la source BLEND reste intacte");
+    var downloaded = Path.Combine(hub.DataDir, "modele-recu.glb");
+    Check(await client.Download3DModelAsync(glbModel, downloaded) &&
+          (await File.ReadAllBytesAsync(downloaded)).SequenceEqual(glb),
+        "un GLB deja present est telecharge sans conversion");
+    using var unknown = await pc.Http.GetAsync("/3d/models/" + new string('0', 64) + "/file");
+    Check(unknown.StatusCode == HttpStatusCode.NotFound, "un modele absent n'est pas servi");
+    using var invalid = await pc.Http.GetAsync("/3d/models/../file");
+    Check(invalid.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound, "un identifiant mal forme ne lit aucun autre fichier");
+}, hub => hub.ThreeDConverter = new FakeThreeDModelConverter(convertedModel));
+
+await Scenario("26. Modele BLEND : absence de Blender signalee au lieu d'une reponse trompeuse", async hub =>
+{
+    var pc = await hub.Device("pc");
+    using var client = new AkashicRecords.Sync.HubClient(hub.Address.ToString(), pc.Token);
+    var source = ThreeDModels.SourceDirectory(hub.Get<HubOptions>());
+    Directory.CreateDirectory(source);
+    await File.WriteAllBytesAsync(Path.Combine(source, "maquette.blend"), [1, 2, 3]);
+    var model = (await client.ThreeDModelsAsync()).Models.Single();
+
+    var explained = false;
+    try
+    {
+        await client.Download3DModelAsync(model, Path.Combine(hub.DataDir, "preview.glb"));
+    }
+    catch (AkashicRecords.Sync.HubException e)
+    {
+        explained = e.Status == HttpStatusCode.ServiceUnavailable && e.Message.Contains("Blender", StringComparison.Ordinal);
+    }
+    Check(explained, "le client explique que Blender doit etre installe sur le serveur");
+}, hub => hub.BlenderPath = "akashic-missing-blender-for-smoke-test");
+
 Console.WriteLine($"\n{passed} verifications reussies, {failures} en echec.");
 return failures == 0 ? 0 : 1;

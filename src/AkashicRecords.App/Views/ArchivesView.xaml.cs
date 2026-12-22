@@ -190,11 +190,7 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
 
     private void ApplySearchResult(SearchResult result)
     {
-        // Photos tab.
-        PhotosTab.IsChecked = true;
-        DocumentsTab.IsChecked = false;
-        PhotosRoot.Visibility = Visibility.Visible;
-        DocumentsRoot.Visibility = Visibility.Collapsed;
+        SubTab_OnClick(PhotosTab, new RoutedEventArgs());
 
         // Clear every filter so the target photo is guaranteed to be in the viewer's set.
         _favoritesOnly = false;
@@ -215,20 +211,25 @@ public partial class ArchivesView : UserControl, ISearchNavigable, IRemembersVie
 
         PhotosTab.IsChecked = clicked == PhotosTab;
         DocumentsTab.IsChecked = clicked == DocumentsTab;
+        Models3DTab.IsChecked = clicked == Models3DTab;
         // The tab's colours first (Nouveau): Documents builds its screen as soon as it is shown. Leaving Documents, they
         // come after it is hidden: it locks first, and is not rebuilt open on its way out.
         var toDocuments = tab == "Documents";
+        var toPhotos = tab == "Photos";
         if (toDocuments) ApplySectionStyle();
 
         PhotosRoot.Visibility = tab == "Photos" ? Visibility.Visible : Visibility.Collapsed;
         DocumentsRoot.Visibility = tab == "Documents" ? Visibility.Visible : Visibility.Collapsed;
+        Models3DRoot.Visibility = tab == "3D" ? Visibility.Visible : Visibility.Collapsed;
         // The photo filters and import belong to the photos.
-        PhotoFilters.Visibility = ImportPhotosButton.Visibility = tab == "Documents" ? Visibility.Collapsed : Visibility.Visible;
+        PhotoFilters.Visibility = ImportPhotosButton.Visibility = toPhotos ? Visibility.Visible : Visibility.Collapsed;
+        IntakePhotosButton.Visibility = toPhotos && AppPaths.InSlot ? Visibility.Visible : Visibility.Collapsed;
         if (!toDocuments) ApplySectionStyle();
-        UpdateSelectionBar();
+        if (toPhotos) UpdateSelectionBar();
+        else SelectionBar.Visibility = Visibility.Collapsed;
 
-        // Documents always reopen locked: Archives comes back on Photos rather than on a lock screen.
-        _config.ArchivesActiveTab = tab == "Documents" ? "Photos" : tab;
+        // Archives always reopens on Photos.
+        _config.ArchivesActiveTab = "Photos";
     }
 
     // Records the exact photo the user is viewing plus the active filters, so reopening

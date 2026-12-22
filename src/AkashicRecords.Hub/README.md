@@ -112,7 +112,7 @@ Par ordre de priorité croissante :
 
 1. `hub.json` — valeurs livrées (remplacé à chaque mise à jour) ;
 2. `hub.local.json` — réglages de cette machine, écrit par le script d'installation, jamais écrasé ;
-3. variables d'environnement `AKASHIC_HUB_PORT`, `AKASHIC_HUB_LISTEN`, `AKASHIC_HUB_DATA`, `AKASHIC_HUB_ENTITY_TYPES` (liste séparée par des virgules) ;
+3. variables d'environnement `AKASHIC_HUB_PORT`, `AKASHIC_HUB_LISTEN`, `AKASHIC_HUB_DATA`, `AKASHIC_HUB_ENTITY_TYPES` (liste séparée par des virgules), `AKASHIC_HUB_BLENDER` ;
 4. ligne de commande `--Hub:Port=…`, `--Hub:Listen=…`, `--Hub:DataDir=…`.
 
 | Clé (`Hub:`) | Défaut | Rôle |
@@ -126,6 +126,7 @@ Par ordre de priorité croissante :
 | `Downloads` | `true` | téléchargements de musique faits par le hub (tableau partagé `/downloads`) |
 | `YtDlp` | vide | yt-dlp à lancer ; vide = le hub garde sa propre copie dans `<DataDir>/bin`, récupérée sur GitHub au premier usage et mise à jour chaque jour (variable `AKASHIC_HUB_YTDLP`) |
 | `Ffmpeg` | vide | ffmpeg (fichier ou dossier) ; vide = celui du PATH (installé par `install.sh` sous Linux ; variable `AKASHIC_HUB_FFMPEG`) |
+| `Blender` | `blender` | exécutable Blender pour convertir un `.blend` sélectionné en GLB à la demande ; variable `AKASHIC_HUB_BLENDER` |
 | `DownloadArgs` | `-x --audio-format mp3 --embed-thumbnail --add-metadata` | arguments yt-dlp d'un téléchargement |
 
 Après un changement : redémarrer le service (`Restart-Service AkashicHub` / `sudo systemctl restart akashic-hub`).
@@ -164,6 +165,20 @@ Tout sauf `/health` et `/auth/pair` exige `Authorization: Bearer <token>` (sinon
 | `POST /downloads/jobs` | `{ query, label, zone_id? }` ; `query` = un lien http(s) ou une recherche `ytsearch1:…`. Le hub attend 10 s (le temps de changer de zone), télécharge, garde le fichier et ajoute `MediaFile` + `MusicTrack` au catalogue (appareil `hub`) |
 | `POST /downloads/jobs/{id}/zone`, `…/retry`, `DELETE /downloads/jobs/{id}`, `POST /downloads/clear-done` | ranger ailleurs, réessayer, retirer, vider les terminés |
 | `POST /downloads/zones` | `{ name?, folder }` → la zone de ce dossier (réutilisée si elle existe) ; `POST /downloads/zones/{id}` `{ name }` renomme, `DELETE` retire. Une zone dont tous les titres sont téléchargés quitte le tableau d.elle-même. |
+
+### Modèles 3D (optionnel)
+
+Les Archives du PC peuvent lister les `.blend` et `.glb` d'un dossier du mini-PC. Un `.blend` est converti en GLB uniquement quand il est choisi : le hub lance Blender sans interface et sans exécution automatique de scripts, garde l'original intact, sert le résultat puis supprime le fichier temporaire. Le PC garde en cache le modèle sélectionné. Les GLB déjà présents sont servis directement.
+
+Le service reste protégé par `ProtectHome=true` : un bind mount en lecture seule n'expose que le dossier choisi à son espace privé, et les ACL donnent à `akashic` le droit de lire les seuls `.blend` et `.glb`. Le script installe le paquet Blender avec apt s'il manque, puis configure le montage et redémarre le hub.
+
+Après la mise à jour du hub, lancer une fois sur le mini-PC :
+
+```sh
+sudo bash setup-3d-models.sh "/home/lgroussard/fichiers/Documents/Créations personelles/blender"
+```
+
+Le dossier apparait dans `/var/lib/akashic-hub/3d-models-source` à l'intérieur du service. Relancer le script après l'ajout de nouveaux fichiers Blender ou GLB pour mettre à jour leurs ACL. Dans Archives, seules les conversions choisies sont téléchargées ; la conversion et l'aperçu sont limités à 512 Mo et 3 minutes.
 
 ## 6. Tester
 

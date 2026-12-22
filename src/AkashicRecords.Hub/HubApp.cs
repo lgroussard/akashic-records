@@ -18,7 +18,7 @@ public static class HubApp
     public static string Version =>
         typeof(HubApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "?";
 
-    public static WebApplication Build(string[] args, HubOptions? options = null)
+    public static WebApplication Build(string[] args, HubOptions? options = null, IThreeDModelConverter? threeDModelConverter = null)
     {
         options = (options ?? HubOptions.Load(args)).Normalize();
 
@@ -292,6 +292,7 @@ public static class HubApp
 
         DownloadRoutes.Map(app, store, board, options);
         ServerStatus.Map(app, store, board, computeJobs, options, blobs);
+        ThreeDModels.Map(app, options, threeDModelConverter ?? new BlenderThreeDModelConverter(options.Blender));
         DeletedFiles.Map(app, store, computeJobs, blobs, options);
         ContentRemoval.Map(app, store, computeJobs, blobs, options);
         ComputeCache.Map(app, cache, options);

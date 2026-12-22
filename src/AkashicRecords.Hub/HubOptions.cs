@@ -28,6 +28,8 @@ public sealed partial class HubOptions
     public string YtDlp { get; set; } = "";
     /// <summary>ffmpeg (file or folder). Empty: looked up on the PATH.</summary>
     public string Ffmpeg { get; set; } = "";
+    /// <summary>Blender executable for on-demand .blend previews. Looked up on the PATH by default.</summary>
+    public string Blender { get; set; } = "blender";
     /// <summary>yt-dlp arguments for a download (same defaults as the desktop downloader).</summary>
     public string DownloadArgs { get; set; } = "-x --audio-format mp3 --embed-thumbnail --add-metadata";
 
@@ -91,6 +93,7 @@ public sealed partial class HubOptions
         if (bool.TryParse(section["Downloads"], out var downloads)) o.Downloads = downloads;
         o.YtDlp = section["YtDlp"] ?? o.YtDlp;
         o.Ffmpeg = section["Ffmpeg"] ?? o.Ffmpeg;
+        o.Blender = section["Blender"] ?? o.Blender;
         o.DownloadArgs = section["DownloadArgs"] ?? o.DownloadArgs;
         if (bool.TryParse(section["Compute"], out var compute)) o.Compute = compute;
         o.ComputeHubModels = section["ComputeHubModels"] ?? o.ComputeHubModels;
@@ -102,6 +105,7 @@ public sealed partial class HubOptions
         if (env("AKASHIC_HUB_PORT") is { Length: > 0 } p) o.Port = Int(p, o.Port, "AKASHIC_HUB_PORT");
         if (env("AKASHIC_HUB_YTDLP") is { Length: > 0 } y) o.YtDlp = y;
         if (env("AKASHIC_HUB_FFMPEG") is { Length: > 0 } f) o.Ffmpeg = f;
+        if (env("AKASHIC_HUB_BLENDER") is { Length: > 0 } b) o.Blender = b;
         if (env("AKASHIC_HUB_ENTITY_TYPES") is { Length: > 0 } t)
             o.EntityTypes = t.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
@@ -123,6 +127,7 @@ public sealed partial class HubOptions
         DataDir = Path.GetFullPath(DataDir, AppContext.BaseDirectory);
         if (YtDlp.Length > 0) YtDlp = Path.GetFullPath(YtDlp, AppContext.BaseDirectory);
         if (Ffmpeg.Length > 0 && (Ffmpeg.Contains('/') || Ffmpeg.Contains('\\'))) Ffmpeg = Path.GetFullPath(Ffmpeg, AppContext.BaseDirectory);
+        if (Blender.Length > 0 && (Blender.Contains('/') || Blender.Contains('\\'))) Blender = Path.GetFullPath(Blender, AppContext.BaseDirectory);
         return this;
     }
 

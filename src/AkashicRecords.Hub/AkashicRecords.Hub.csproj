@@ -42,6 +42,7 @@
     <None Include="deploy\**" />
     <!-- Test booking mails for `mail-test` (MailIntake.cs), published next to the hub. -->
     <None Include="test-mails\*.eml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="blender_export.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
