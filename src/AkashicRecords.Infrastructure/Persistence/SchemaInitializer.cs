@@ -237,6 +237,13 @@ public sealed class SchemaInitializer
                     Skipped INTEGER NOT NULL DEFAULT 0
                 );
 
+                -- Artists never suggested again (« Ne plus proposer cet artiste »), synced: PC and phone share the list.
+                CREATE TABLE IF NOT EXISTS MusicArtistBlock (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    Artist TEXT NOT NULL,
+                    BlockedAt TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS DownloadItem (
                     Id INTEGER PRIMARY KEY AUTOINCREMENT,
                     Url TEXT NOT NULL,

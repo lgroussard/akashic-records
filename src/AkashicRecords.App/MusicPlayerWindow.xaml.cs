@@ -57,6 +57,9 @@ public partial class MusicPlayerWindow : Window
     // Listens (MusicListen, synced with the phone): what the suggestions learn from (MusicPicker). The song on screen
     // until it is left, then written as heard or skipped.
     private readonly MusicListenRepository _listenRepository = new(new SqliteConnectionFactory());
+    // Artists never suggested again (synced with the phone), as MusicPicker.ArtistKey; reloaded at each lookup.
+    private readonly MusicArtistBlockRepository _blockRepository = new(new SqliteConnectionFactory());
+    private HashSet<string> _blockedArtists = new();
     private MusicListenStats _listenStats = new();
     private QueueEntry? _listenEntry;
     // The songs of this run as they were left (skipped or not), oldest first: a reseed starts from the last one heard.
@@ -546,6 +549,7 @@ public partial class MusicPlayerWindow : Window
         var seedArtist = _lastArtist;
         if (string.IsNullOrWhiteSpace(seedTitle)) return;
         var gen = ++_similarGeneration;
+        LoadBlockedArtists();
         var similar = await _recommendations.GetSimilarAsync(seedTitle, seedArtist);
         ShowArtistLink(MusicRecommendationService.SeedOf(seedTitle, seedArtist).Artist);
 
@@ -557,6 +561,7 @@ public partial class MusicPlayerWindow : Window
         bool SameAsSeed(SimilarTrack s) => SameSong(seedTitle, seedArtist, s.Title, s.Artist);
         bool Skip(SimilarTrack s) =>
             SameAsSeed(s) ||
+            IsBlocked(s.Artist) ||
             PlayedAlready(s) ||
             _queue.Any(q => q.Local is { } l && MatchesSimilar(l, s));
 
@@ -615,7 +620,7 @@ public partial class MusicPlayerWindow : Window
         SimilarPanel.Children.Clear();
         // Titles already in the library are not proposed here (they stay in the chain's pool).
         var library = AllTracks();
-        var shown = _similarList.Where(s => !library.Any(t => MatchesSimilar(t, s))).ToList();
+        var shown = _similarList.Where(s => !IsBlocked(s.Artist) && !library.Any(t => MatchesSimilar(t, s))).ToList();
         if (shown.Count == 0)
         {
             SimilarHeader.Visibility = Visibility.Collapsed;
@@ -623,7 +628,39 @@ public partial class MusicPlayerWindow : Window
         }
         SimilarHeader.Visibility = Visibility.Visible;
         foreach (var s in shown)
-            SimilarPanel.Children.Add(BuildSimilarRow(s));
+        {
+            var row = BuildSimilarRow(s);
+            row.ContextMenu = BlockArtistMenu(s.Artist);
+            SimilarPanel.Children.Add(row);
+        }
+    }
+
+    private void LoadBlockedArtists() =>
+        _blockedArtists = _blockRepository.All().Select(MusicPicker.ArtistKey).Where(k => k.Length > 0).ToHashSet();
+
+    private bool IsBlocked(string? artist) => _blockedArtists.Count > 0 && _blockedArtists.Contains(MusicPicker.ArtistKey(artist));
+
+    // Right-click on a suggestion (SIMILAIRES, or one waiting in the queue): « Ne plus proposer cet artiste ».
+    private ContextMenu? BlockArtistMenu(string? artist)
+    {
+        if (string.IsNullOrWhiteSpace(artist)) return null;
+        var block = new MenuItem { Header = $"Ne plus proposer « {artist.Trim()} »" };
+        block.Click += (_, _) => BlockArtist(artist.Trim());
+        return new ContextMenu { Items = { block } };
+    }
+
+    // Blocked: written (synced), its suggestions leave the pool and the songs of it waiting after the current one
+    // leave the queue. Its library songs stay. Undone in Réglages › Musique.
+    private void BlockArtist(string artist)
+    {
+        try { _blockRepository.Add(artist); }
+        catch (Exception ex) { MessageBox.Show(this, "Blocage impossible : " + ex.Message, "Musique"); return; }
+        LoadBlockedArtists();
+        _similarList.RemoveAll(s => IsBlocked(s.Artist));
+        for (var i = _queue.Count - 1; i > _currentIndex; i--)
+            if (_queue[i].Remote is not null && IsBlocked(_queue[i].Artist)) _queue.RemoveAt(i);
+        RenderSimilar();
+        RefreshQueue();
     }
 
     // Same song between two suggestions (see SameSong).
@@ -662,7 +699,8 @@ public partial class MusicPlayerWindow : Window
         var ctx = new MusicPicker.Context(
             _runSeedArtist,
             _played.Select(p => p.Artist).ToList(),
-            (artist, title) => _played.Any(p => SameSong(p.Title, p.Artist, title, artist)),
+            // A blocked artist counts as heard: never picked, whatever the other rules give way to.
+            (artist, title) => IsBlocked(artist) || _played.Any(p => SameSong(p.Title, p.Artist, title, artist)),
             (artist, title) => library.Any(t => MatchesSimilar(t, new SimilarTrack(title, artist))),
             _listenStats,
             DateTime.Now,
@@ -683,9 +721,11 @@ public partial class MusicPlayerWindow : Window
         if (string.IsNullOrWhiteSpace(seedTitle)) return null;
         var fresh = await _recommendations.GetSimilarAsync(seedTitle, seedArtist, 10);
         var from = MusicPicker.TrackKey(seedArtist, seedTitle);
+        LoadBlockedArtists();
         foreach (var s in fresh)
         {
             if (PlayedAlready(s)) continue;
+            if (IsBlocked(s.Artist)) continue;
             if (_similarList.Any(t => SameKey(t, s))) continue;
             _similarList.Add(s);
             _similarFrom[s] = from;
@@ -1860,6 +1900,7 @@ public partial class MusicPlayerWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
             item.Click += (_, _) => PlayAt(index);
+            if (entry.Remote is not null) item.ContextMenu = BlockArtistMenu(entry.Artist);
 
             // ▲ ▼ move the song one place up or down in what plays next.
             var row = new Grid { Margin = new Thickness(0, 0, 0, 3) };

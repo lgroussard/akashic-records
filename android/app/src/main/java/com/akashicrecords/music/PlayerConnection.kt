@@ -172,6 +172,13 @@ class PlayerConnection(context: Context) {
     fun seekTo(ms: Long) = controller?.seekTo(ms)
     fun jumpTo(index: Int) = controller?.let { it.seekTo(index, 0); it.play() }
     fun removeAt(index: Int) = controller?.removeMediaItem(index)
+    // The suggestions of a blocked artist waiting after the current song leave the queue (ArtistBlocks).
+    fun dropBlockedSuggestions() = controller?.let { c ->
+        for (i in c.mediaItemCount - 1 downTo c.currentMediaItemIndex + 1) {
+            val item = c.getMediaItemAt(i)
+            if (PlayerItems.isSuggestion(item) && ArtistBlocks.isBlocked(item.mediaMetadata.extras?.getString(PlayerItems.EXTRA_ARTIST) ?: item.mediaMetadata.artist?.toString()?.removeSuffix(" · extrait"))) c.removeMediaItem(i)
+        }
+    }
     // ▲ ▼ in « À suivre »: one place up or down (shuffle off, where the queue order is the play order).
     fun move(index: Int, to: Int) = controller?.let { if (to in 0 until it.mediaItemCount) it.moveMediaItem(index, to) }
     // Stops listening: playback ends and the queue is emptied, so the mini-player and the notification go away.

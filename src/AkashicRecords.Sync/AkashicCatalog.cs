@@ -86,6 +86,7 @@ public static class AkashicCatalog
         new("PlaylistTrack", "PlaylistTrack") { Refs = R(("PlaylistId", "Playlist"), ("TrackId", "MusicTrack")), RequiredRefs = ["PlaylistId", "TrackId"], MatchColumns = ["PlaylistId", "TrackId"] },
         // Every song heard (suggestions, MusicPicker); no link to MusicTrack: a streamed suggestion has no row.
         new("MusicListen", "MusicListen") { MatchColumns = ["PlayedAt", "Title"] },
+        new("MusicArtistBlock", "MusicArtistBlock") { MatchColumns = ["Artist"] },
 
         // ---- Calendrier
         new("Birthday", "Birthday") { MatchColumns = ["Name"] },
@@ -160,7 +161,7 @@ public static class AkashicCatalog
         ["CanvasElement"] = "Élément de toile", ["CanvasConnector"] = "Lien de toile", ["Reference"] = "Référence",
         ["PersonalProject"] = "Projet personnel", ["ProjectTask"] = "Tâche de projet", ["Transition"] = "Transition",
         ["TransitionStep"] = "Étape de transition", ["Mood"] = "Humeur", ["MusicTrack"] = "Morceau",
-        ["TrackMood"] = "Humeur d'un morceau", ["MusicListen"] = "Écoute", ["Playlist"] = "Playlist", ["PlaylistTrack"] = "Morceau de playlist",
+        ["TrackMood"] = "Humeur d'un morceau", ["MusicListen"] = "Écoute", ["MusicArtistBlock"] = "Artiste bloqué", ["Playlist"] = "Playlist", ["PlaylistTrack"] = "Morceau de playlist",
         ["Birthday"] = "Anniversaire", ["CalendarEvent"] = "Événement", ["CalendarEventLink"] = "Lien d'événement",
         ["Ticket"] = "Billet", ["BudgetCategory"] = "Catégorie de budget", ["BudgetPlan"] = "Budget prévu",
         ["BudgetPlanLine"] = "Ligne de budget", ["BudgetRule"] = "Règle de budget", ["BudgetTransaction"] = "Opération bancaire",

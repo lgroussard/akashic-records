@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -462,7 +463,10 @@ internal fun RemoteTrackRow(
     coverSize: Dp? = 44.dp,
     // Called once the chosen song plays (the search uses it to reset itself). ⤓ never calls it.
     onPicked: () -> Unit = {},
+    // Similaires only: a long press offers « Ne plus proposer cet artiste ».
+    onBlockArtist: ((String) -> Unit)? = null,
 ) {
+    var blockMenu by remember { mutableStateOf(false) }
     val local = remember(t, library) { library.firstOrNull { Recommendations.matches(it.Title, it.Artist, t.title, t.artist) } }
     val url = Downloader.searchQuery(t.title, t.artist)
     // The song tapped is being looked up (yt-dlp, several seconds): the row says so plainly until the sound starts.
@@ -484,9 +488,14 @@ internal fun RemoteTrackRow(
             Spacer(Modifier.width(10.dp))
         }
         val where = listOfNotNull(t.artist, t.album?.takeIf { showAlbum && it.isNotBlank() }).joinToString(" · ")
-        Column(Modifier.weight(1f).clickable {
-            if (local != null) { onPlayLocal(local); onPicked() } else actions.listen(t, album, onPicked)
-        }.padding(vertical = 6.dp)) {
+        val play = { if (local != null) { onPlayLocal(local); onPicked() } else actions.listen(t, album, onPicked) }
+        Column(Modifier.weight(1f).then(
+            if (onBlockArtist != null && t.artist.isNotBlank()) Modifier.combinedClickable(onClick = play, onLongClick = { blockMenu = true })
+            else Modifier.clickable(onClick = play),
+        ).padding(vertical = 6.dp)) {
+            if (onBlockArtist != null) DropdownMenu(expanded = blockMenu, onDismissRequest = { blockMenu = false }) {
+                DropdownMenuItem(text = { Text("Ne plus proposer « ${t.artist} »") }, onClick = { blockMenu = false; onBlockArtist(t.artist) })
+            }
             MusicTwoLines(
                 t.title,
                 if (loading) "Chargement du titre…" else where + if (local != null) " · dans la bibliothèque" else "",
@@ -518,9 +527,18 @@ internal fun RemoteTrackList(
 ) {
     val actions = rememberRemoteActions(db, player)
     LaunchedEffect(tracks) { actions.refreshQueued() }
+    val blockScope = rememberCoroutineScope()
+    // Blocked artists left out (ArtistBlocks.version changes with them, so the list redraws at once).
+    val blocksVersion = ArtistBlocks.version
+    val shown = remember(tracks, blocksVersion) { tracks.filter { !ArtistBlocks.isBlocked(it.artist) } }
     LazyColumn(modifier.fillMaxWidth()) {
-        items(tracks, key = { it.title + "|" + it.artist + "|" + it.album }) { t ->
-            RemoteTrackRow(t, actions, library, albumFor(t), onPlayLocal, coverSize = null)
+        items(shown, key = { it.title + "|" + it.artist + "|" + it.album }) { t ->
+            RemoteTrackRow(t, actions, library, albumFor(t), onPlayLocal, coverSize = null, onBlockArtist = { artist ->
+                blockScope.launch {
+                    withContext(Dispatchers.IO) { ArtistBlocks.block(db, artist) }
+                    player.dropBlockedSuggestions()
+                }
+            })
         }
     }
 }
@@ -690,5 +708,25 @@ internal fun ArtistFidelitySlider(config: com.akashicrecords.data.ConfigStore, l
             steps = 9,
         )
         Text("À gauche, l'artiste de départ ne revient plus ; à droite, un titre sur deux est de lui.", fontSize = 12.sp, color = muted)
+    }
+}
+
+// « Artistes bloqués » in the « Enchaîner » dialog of both looks: the artists never suggested (ArtistBlocks, synced
+// with the PC), each with « Débloquer ».
+@Composable
+internal fun BlockedArtistsList(db: AkashicDatabase, labelStyle: androidx.compose.ui.text.TextStyle, muted: Color) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ArtistBlocks.load(db) } }
+    @Suppress("UNUSED_VARIABLE") val v = ArtistBlocks.version // redrawn when the list changes
+    val names = ArtistBlocks.names
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Text("Artistes bloqués", style = labelStyle)
+        if (names.isEmpty()) Text("Aucun. Appui long sur une suggestion : « Ne plus proposer… ».", fontSize = 12.sp, color = muted)
+        names.forEach { artist ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(artist, style = labelStyle, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { ArtistBlocks.unblock(db, artist) } } }) { Text("Débloquer") }
+            }
+        }
     }
 }
