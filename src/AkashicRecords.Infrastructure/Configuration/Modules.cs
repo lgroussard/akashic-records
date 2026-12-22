@@ -61,6 +61,16 @@ public static class Modules
         }),
         new AppModule("Calendrier", "Calendrier"),
         new AppModule("Musique", "Musique"),
+        // Kept identical to the phone's catalogue: the switch is shared by name, though the PC has no screen for it.
+        // Keep it listed: SettingsView hangs a behaviour on the « Mots croisés » box.
+        new AppModule("Jeux", "Jeux", new[]
+        {
+            new AppModule("Jeux.Crosswords", "Mots croisés"),
+            new AppModule("Jeux.Vers", "Vers manquant"),
+            new AppModule("Jeux.Mots", "Mots"),
+            new AppModule("Jeux.Cuisine", "Cuisine"),
+            new AppModule("Jeux.Observations", "Mes observations"),
+        }),
     };
 
     /// <summary>Moves the desktop's pre-split art module switches to their current section keys.</summary>
