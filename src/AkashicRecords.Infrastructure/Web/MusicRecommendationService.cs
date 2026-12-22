@@ -250,9 +250,45 @@ public sealed class MusicRecommendationService
     private const string ListenBrainzSimilar =
         "https://labs.api.listenbrainz.org/similar-artists/json?algorithm=session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30&artist_mbids=";
 
-    // Artist name -> MusicBrainz id (null = none found), kept for the session: ListenBrainz needs the id, and
-    // MusicBrainz is asked once per artist. A busy answer is not kept, so the next song tries again.
+    // Artist name -> its MusicBrainz state: ListenBrainz needs the id. A found id is kept for good
+    // (data/musicbrainz-artists.tsv: name, id, MusicBrainz name), so MusicBrainz is asked once per artist, ever.
+    // A busy or failed answer is kept only for the session, so a later song tries again.
     private static readonly Dictionary<string, ArtistLink> ArtistMbids = new(StringComparer.OrdinalIgnoreCase);
+    private static bool _idsLoaded;
+
+    private static string IdsFile => Path.Combine(AkashicRecords.Infrastructure.Configuration.AppPaths.Base, "data", "musicbrainz-artists.tsv");
+
+    // Under lock (ArtistMbids).
+    private static void LoadIds()
+    {
+        if (_idsLoaded) return;
+        _idsLoaded = true;
+        try
+        {
+            if (!File.Exists(IdsFile)) return;
+            foreach (var line in File.ReadAllLines(IdsFile))
+            {
+                var p = line.Split('\t');
+                if (p.Length >= 2 && p[0].Length > 0 && p[1].Length > 0)
+                    ArtistMbids[p[0]] = new ArtistLink(LinkState.Found, p[1], p.Length > 2 && p[2].Length > 0 ? p[2] : null);
+            }
+        }
+        catch (IOException) { }
+    }
+
+    // Under lock (ArtistMbids).
+    private static void SaveIds()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(IdsFile)!);
+            File.WriteAllLines(IdsFile, ArtistMbids
+                .Where(e => e.Value.State == LinkState.Found && e.Value.Id is not null)
+                .Select(e => $"{e.Key}\t{e.Value.Id}\t{e.Value.Name}"));
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
 
     /// <summary>Where an artist stands on MusicBrainz (shown under « Similaires », with « Chercher » to look again).</summary>
     public enum LinkState { NotTried, Found, NotFound, NoAnswer }
@@ -261,7 +297,10 @@ public sealed class MusicRecommendationService
     public static ArtistLink GetArtistLink(string artist)
     {
         lock (ArtistMbids)
+        {
+            LoadIds();
             return ArtistMbids.TryGetValue(artist.Trim(), out var link) ? link : new ArtistLink(LinkState.NotTried);
+        }
     }
 
     /// <summary>The artist's MusicBrainz id. forced (« Chercher »): asked again even if known, three rounds, the best
@@ -272,7 +311,10 @@ public sealed class MusicRecommendationService
         artist = artist.Trim();
         if (!forced)
             lock (ArtistMbids)
+            {
+                LoadIds();
                 if (ArtistMbids.TryGetValue(artist, out var known) && known.State is LinkState.Found or LinkState.NotFound) return known;
+            }
         string? json = null;
         for (var round = 0; round < (forced ? 3 : 1) && json is null; round++)
             json = await GetStringAsync(
@@ -290,7 +332,14 @@ public sealed class MusicRecommendationService
             }
             catch (JsonException) { }
         }
-        lock (ArtistMbids) ArtistMbids[artist] = link;
+        lock (ArtistMbids)
+        {
+            LoadIds();
+            // A kept id is not lost to a busy answer from « Chercher » (a found one replaces it).
+            if (link.State == LinkState.Found || !(ArtistMbids.TryGetValue(artist, out var had) && had.State == LinkState.Found))
+                ArtistMbids[artist] = link;
+            if (link.State == LinkState.Found) SaveIds();
+        }
         if (forced)
             lock (SimilarCache)
                 foreach (var k in SimilarCache.Keys.Where(k => k.Contains(artist, StringComparison.OrdinalIgnoreCase)).ToList())

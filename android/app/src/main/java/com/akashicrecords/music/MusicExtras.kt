@@ -66,6 +66,7 @@ internal fun SimilarPanel(
 
     // Seconds until iTunes lets requests through again, when the list came back empty because of its limit.
     var limitedFor by remember { mutableStateOf(0L) }
+    Recommendations.keepIdsIn(androidx.compose.ui.platform.LocalContext.current)
     LaunchedEffect(seed) {
         val (t, a) = seed ?: return@LaunchedEffect
         loading = true

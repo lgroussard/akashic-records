@@ -140,22 +140,53 @@ object Recommendations {
     private const val LISTENBRAINZ_SIMILAR =
         "https://labs.api.listenbrainz.org/similar-artists/json?algorithm=session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30&artist_mbids="
 
-    // Artist name -> MusicBrainz id (null = none), for the session: MusicBrainz is asked once per artist. A busy
-    // answer is not kept, so the next song tries again.
+    // Artist name -> its MusicBrainz state (ListenBrainz needs the id). Found ids are kept for good (below); a busy
+    // or failed answer only for the session, so a later song tries again.
     private val artistMbids = HashMap<String, ArtistLink>()
+
+    // Found ids are kept for good (app files, musicbrainz-artists.tsv: name, id, MusicBrainz name), as on the PC:
+    // MusicBrainz is asked once per artist, ever. Set by [keepIdsIn] (the chain and the Similaires tab call it).
+    @Volatile private var idsFile: java.io.File? = null
+    private var idsLoaded = false
+
+    fun keepIdsIn(context: android.content.Context) {
+        if (idsFile == null) idsFile = java.io.File(context.applicationContext.filesDir, "musicbrainz-artists.tsv")
+    }
+
+    // Under synchronized(artistMbids).
+    private fun loadIds() {
+        val f = idsFile ?: return
+        if (idsLoaded) return
+        idsLoaded = true
+        runCatching {
+            if (f.exists()) f.readLines().forEach { line ->
+                val p = line.split('\t')
+                if (p.size >= 2 && p[0].isNotEmpty() && p[1].isNotEmpty()) artistMbids[p[0]] = ArtistLink(LinkState.FOUND, p[1], p.getOrNull(2)?.ifEmpty { null })
+            }
+        }
+    }
+
+    // Under synchronized(artistMbids).
+    private fun saveIds() {
+        val f = idsFile ?: return
+        runCatching {
+            f.writeText(artistMbids.filter { it.value.state == LinkState.FOUND && it.value.id != null }
+                .entries.joinToString("") { "${it.key}\t${it.value.id}\t${it.value.name.orEmpty()}\n" })
+        }
+    }
 
     /** Where an artist stands on MusicBrainz (shown under « Similaires », with a button to look it up again). */
     enum class LinkState { NOT_TRIED, FOUND, NOT_FOUND, NO_ANSWER }
     data class ArtistLink(val state: LinkState, val id: String? = null, val name: String? = null)
 
     fun artistLink(artist: String): ArtistLink =
-        synchronized(artistMbids) { artistMbids[artist.trim().lowercase()] } ?: ArtistLink(LinkState.NOT_TRIED)
+        synchronized(artistMbids) { loadIds(); artistMbids[artist.trim().lowercase()] } ?: ArtistLink(LinkState.NOT_TRIED)
 
     // forced: the « Chercher » button — asked again even if known, three rounds, and the best match taken even when
     // MusicBrainz is unsure of it (its name is shown, so a wrong one can be seen). Then the lists built without it go.
     fun findArtist(artist: String, forced: Boolean = false): ArtistLink {
         val k = artist.trim().lowercase()
-        if (!forced) synchronized(artistMbids) { artistMbids[k]?.takeIf { it.state == LinkState.FOUND || it.state == LinkState.NOT_FOUND }?.let { return it } }
+        if (!forced) synchronized(artistMbids) { loadIds(); artistMbids[k]?.takeIf { it.state == LinkState.FOUND || it.state == LinkState.NOT_FOUND }?.let { return it } }
         var json: String? = null
         for (round in 0 until (if (forced) 3 else 1)) {
             json = get("https://musicbrainz.org/ws/2/artist?query=${enc("artist:\"${mbEscape(artist.trim())}\"")}&limit=1&fmt=json")
@@ -166,7 +197,12 @@ object Recommendations {
             if (first != null && first.optInt("score") >= (if (forced) 50 else 90)) ArtistLink(LinkState.FOUND, first.str("id"), first.str("name"))
             else ArtistLink(LinkState.NOT_FOUND)
         }
-        synchronized(artistMbids) { artistMbids[k] = link }
+        synchronized(artistMbids) {
+            loadIds()
+            // A kept id is not lost to a busy answer from « Chercher » (a found one replaces it).
+            if (link.state == LinkState.FOUND || artistMbids[k]?.state != LinkState.FOUND) artistMbids[k] = link
+            if (link.state == LinkState.FOUND) saveIds()
+        }
         if (forced) synchronized(similarCache) { similarCache.keys.removeAll { it.contains(k) } }
         return link
     }
