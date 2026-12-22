@@ -437,10 +437,16 @@ internal fun MusicChip(label: String, on: Boolean = false, outlined: Boolean = f
 
 /** The square standing in for an album's cover: a gradient picked by its name. */
 @Composable
-internal fun AlbumSquare(album: String, size: Dp) {
+internal fun AlbumSquare(album: String, size: Dp, cover: String? = null) {
     val s = LocalSectionStyle.current
     val colors = MusicAlbumGradients[Math.floorMod(album.hashCode(), MusicAlbumGradients.size)]
-    Box(Modifier.size(size).clip(RoundedCornerShape(s.base.photoRadius)).background(Brush.linearGradient(colors)))
+    Box(Modifier.size(size).clip(RoundedCornerShape(s.base.photoRadius)).background(Brush.linearGradient(colors))) {
+        // The album's cover when it has one (its tracks share it), cropped to the square over the gradient.
+        // Only when the picture is on the phone: a missing one keeps the gradient, not an « image absente » tile.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val here = androidx.compose.runtime.remember(cover) { !cover.isNullOrBlank() && com.akashicrecords.media.MediaFiles.resolve(context, cover)?.let { com.akashicrecords.slot.DataFiles.exists(it) } == true }
+        if (here) com.akashicrecords.media.LocalImage(cover, Modifier.fillMaxSize(), maxSide = 160)
+    }
 }
 
 @Composable
@@ -559,7 +565,7 @@ private fun LibraryPage(
                                 .padding(horizontal = g, vertical = g),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            AlbumSquare(album, g * 6)
+                            AlbumSquare(album, g * 6, albumTracks.firstNotNullOfOrNull { it.CoverImagePath?.takeIf(String::isNotBlank) })
                             Spacer(Modifier.width(g * 1.5f))
                             Column(Modifier.weight(1f)) {
                                 Text(

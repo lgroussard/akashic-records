@@ -274,6 +274,8 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
                         ) {
                             SmallAction("▶") { play(albumTracks, 0) }
                             Spacer(Modifier.width(8.dp))
+                            AlbumSquare(album, 32.dp, albumTracks.firstNotNullOfOrNull { it.CoverImagePath?.takeIf(String::isNotBlank) })
+                            Spacer(Modifier.width(8.dp))
                             Text(album.ifEmpty { "Sans album" }, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Text("${albumTracks.size}  ${if (expandedAlbum == album) "▴" else "▾"}", color = Palette.TextFaint, fontSize = 12.sp)
                         }
