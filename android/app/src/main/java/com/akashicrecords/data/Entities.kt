@@ -266,6 +266,16 @@ data class Photo(
 )
 
 // ---- Music ----
+// Every song heard, PC and phone (synced): what the suggestions learn from (music/MusicPicker). Skipped = left before 30 s.
+@Entity(tableName = "MusicListen")
+data class MusicListen(
+    @PrimaryKey(autoGenerate = true) val Id: Int = 0,
+    val Artist: String,
+    val Title: String,
+    val PlayedAt: String,
+    val Skipped: Int,
+)
+
 @Entity(tableName = "MusicTrack")
 data class MusicTrack(
     @PrimaryKey(autoGenerate = true) val Id: Int = 0,

@@ -98,6 +98,17 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
     private var runAlbum = ""
     private val played = ArrayList<Pair<String, String>>()
     private val pool = ArrayList<SimilarTrack>()
+    // Which played song each pooled suggestion came from: when that song is skipped, its suggestions leave the pool.
+    private val poolFrom = HashMap<SimilarTrack, String>()
+    // Suggestions that could not be loaded this run (no file, no clip): not tried again.
+    private val tried = ArrayList<Pair<String, String>>()
+    // Artist of the song the run started from (MusicPicker brings it back now and then).
+    private var runSeedArtist = ""
+    private var lastPlayedId: String? = null
+    // Songs of this run as they were left, oldest first: a refill starts from the last one not skipped.
+    private val runListens = ArrayList<Listen>()
+    // Every listen (MusicListen, synced with the PC), loaded once; null until then.
+    @Volatile private var stats: ListenStats? = null
     private var job: Job? = null
     private var skipRequested = false
 
@@ -116,11 +127,34 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
             // Shuffle switched: what is left to play after the current track is no longer the same.
             if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) onQueueMoved()
         }
+
+        // A song left: heard through (ended, or left after 30 s) or skipped (⏭ before 30 s). Going back (⏮) or a jump
+        // elsewhere before 30 s counts neither way.
+        override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+            val item = old.mediaItem ?: return
+            if (old.mediaItemIndex == new.mediaItemIndex) return
+            val skipped = when (reason) {
+                Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> false
+                Player.DISCONTINUITY_REASON_SEEK -> {
+                    val short = old.positionMs < (MusicPicker.SKIP_SECONDS * 1000).toLong()
+                    val tl = player.currentTimeline
+                    val forward = !tl.isEmpty && tl.getNextWindowIndex(old.mediaItemIndex, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled) == new.mediaItemIndex
+                    if (short && !forward) return
+                    short
+                }
+                else -> return
+            }
+            recordListen(titleOf(item), artistOf(item), skipped)
+        }
         // Unplayable entries are skipped by PlaybackService's one error handler (two handlers skipped twice).
     }
 
     init {
         player.addListener(listener)
+        scope.launch(Dispatchers.IO) {
+            val all = runCatching { db.musicListenDao().getAll() }.getOrDefault(emptyList())
+            stats = ListenStats(all.mapNotNull { l -> listenTime(l.PlayedAt)?.let { Listen(l.Artist, l.Title, it, l.Skipped != 0) } })
+        }
         // Temp suggestion files of a previous session (app cache only), except the ones still in
         // the saved queue: playback may resume on them (PlaybackService.onPlaybackResumption).
         val kept = SavedQueue.files(context)
@@ -147,11 +181,17 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
             runAlbum = first.mediaMetadata.albumTitle?.toString() ?: ""
             played.clear()
             pool.clear()
+            poolFrom.clear()
+            tried.clear()
+            runListens.clear()
+            lastPlayedId = null
+            runSeedArtist = artistOf(player.currentMediaItem ?: first)
             skipRequested = false
             job?.cancel()
             job = null
         }
-        player.currentMediaItem?.let { played += titleOf(it) to artistOf(it) }
+        // Once per song (this runs on every player event).
+        player.currentMediaItem?.let { if (it.mediaId != lastPlayedId) { lastPlayedId = it.mediaId; played += titleOf(it) to artistOf(it) } }
         if (ahead() < AHEAD && job?.isActive != true && allowed()) {
             val key = runKey
             // Tops the queue up one track at a time until AHEAD tracks follow the current one.
@@ -172,6 +212,7 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
 
     // Heard already, or waiting in the queue (desktop Owned/PlayedAlready).
     private fun heard(s: SimilarTrack) =
+        tried.any { Recommendations.matches(it.first, it.second, s.title, s.artist) } ||
         played.any { Recommendations.matches(it.first, it.second, s.title, s.artist) } ||
             (0 until player.mediaItemCount).any {
                 val item = player.getMediaItemAt(it)
@@ -208,23 +249,25 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
     // Appends one suggestion; false when none could be found or loaded.
     private suspend fun appendNext(key: String?): Boolean {
         if (player.mediaItemCount == 0) return false
-        // Pool refills are seeded from the newest queued track, so the run keeps drifting forward.
-        val seed = player.getMediaItemAt(player.mediaItemCount - 1)
-        val seedTitle = titleOf(seed)
-        val seedArtist = artistOf(seed)
+        // Pool refills start from the last song of the run heard through, else the newest queued track.
+        val liked = runListens.lastOrNull { !it.skipped }
+        val newest = player.getMediaItemAt(player.mediaItemCount - 1)
+        val seedTitle = liked?.title ?: titleOf(newest)
+        val seedArtist = liked?.artist ?: artistOf(newest)
         val tracks = withContext(Dispatchers.IO) {
             if (library.available.isEmpty()) library.scanAndSync(ConfigStore(context).musicFolder())
             db.musicTrackDao().getAll().filter { library.uriFor(it) != null }
         }
 
-        var next = takeFromPool()
+        var next = takeFromPool(tracks)
         if (next == null) {
             val fresh = withContext(Dispatchers.IO) { Recommendations.similar(seedTitle, seedArtist) }
+            val from = MusicPicker.trackKey(seedArtist, seedTitle)
             for (s in fresh) {
                 if (Recommendations.matches(seedTitle, seedArtist, s.title, s.artist)) continue
-                if (pool.none { Recommendations.matches(it.title, it.artist, s.title, s.artist) }) pool += s
+                if (pool.none { Recommendations.matches(it.title, it.artist, s.title, s.artist) }) { pool += s; poolFrom[s] = from }
             }
-            next = takeFromPool()
+            next = takeFromPool(tracks)
         }
         next ?: return false
 
@@ -236,7 +279,8 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
             when {
                 file != null -> PlayerItems.suggestion(next, Uri.fromFile(file), runAlbum, full = true)
                 next.preview != null -> PlayerItems.suggestion(next, Uri.parse(next.preview), runAlbum, full = false)
-                else -> return false
+                // Nothing to play for it: left out, the next pick is tried.
+                else -> { tried += next.title to next.artist; return true }
             }
         }
         // The user may have started another queue meanwhile: drop the stale suggestion.
@@ -258,12 +302,46 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
         return true
     }
 
-    // First pooled suggestion not heard yet (desktop NextSuggestion).
-    private fun takeFromPool(): SimilarTrack? {
-        while (pool.isNotEmpty()) {
-            val s = pool.removeAt(0)
-            if (!heard(s)) return s
-        }
-        return null
+    // The pooled suggestion MusicPicker chooses (desktop NextSuggestion): artist rotation, listens, library.
+    private fun takeFromPool(library: List<MusicTrack>): SimilarTrack? {
+        if (pool.isEmpty()) return null
+        val ctx = MusicPicker.Context(
+            seedArtist = runSeedArtist,
+            runArtists = played.map { it.second },
+            heardInRun = { a, t -> heard(SimilarTrack(t, a, null, null)) },
+            inLibrary = { a, t -> library.any { Recommendations.matches(it.Title, it.Artist, t, a) } },
+            stats = stats ?: ListenStats(),
+            nowMs = System.currentTimeMillis(),
+        )
+        val i = MusicPicker.pick(pool.map { it.artist to it.title }, ctx)
+        if (i < 0) return null
+        return pool.removeAt(i).also { poolFrom.remove(it) }
     }
+
+    private fun recordListen(title: String, artist: String, skipped: Boolean) {
+        if (title.isBlank()) return
+        val now = System.currentTimeMillis()
+        val listen = Listen(artist, title, now, skipped)
+        stats?.add(listen)
+        runListens += listen
+        if (skipped) {
+            // A skipped song's suggestions leave the pool: the chain follows what was liked.
+            val seed = MusicPicker.trackKey(artist, title)
+            val gone = poolFrom.filterValues { it == seed }.keys.toList()
+            pool.removeAll(gone.toSet())
+            gone.forEach { poolFrom.remove(it) }
+        }
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                db.musicListenDao().add(com.akashicrecords.data.MusicListen(Artist = artist, Title = title, PlayedAt = listenStamp(now), Skipped = if (skipped) 1 else 0))
+            }
+        }
+    }
+
+    // PlayedAt as the desktop writes it ("2026-12-22T18:04:05.123+01:00"): the sync matches a listen on it + the title.
+    private fun listenStamp(ms: Long): String =
+        java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(ms), java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX"))
+
+    private fun listenTime(s: String): Long? = runCatching { java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli() }.getOrNull()
 }

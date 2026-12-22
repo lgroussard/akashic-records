@@ -414,6 +414,15 @@ interface PhotoDao {
 }
 
 @Dao
+interface MusicListenDao {
+    @Insert
+    suspend fun add(e: MusicListen): Long
+
+    @Query("SELECT * FROM MusicListen")
+    suspend fun getAll(): List<MusicListen>
+}
+
+@Dao
 interface MusicTrackDao {
     @Insert
     suspend fun add(e: MusicTrack): Long

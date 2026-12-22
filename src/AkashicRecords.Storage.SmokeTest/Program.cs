@@ -19,6 +19,25 @@ void Check(bool ok, string what)
 }
 bool Contains(byte[] haystack, byte[] needle) => haystack.AsSpan().IndexOf(needle) >= 0;
 
+// ---- Music suggestions: the chain's rules (MusicPicker). Same cases in android .../music/MusicPickerTest.kt. ----
+{
+    var now = new DateTime(2026, 12, 22, 18, 0, 0);
+    MusicPicker.Context Ctx(string seed, string[] run, MusicListenStats? stats = null) => new(
+        seed, run, (a, t) => false, (a, t) => false, stats ?? new MusicListenStats(), now);
+    (string, string)[] pool = [("Thomas Fersen", "Les cravates"), ("Renan Luce", "Les voisines"), ("Bénabar", "Le dîner"), ("Vianney", "Je m'en vais")];
+
+    Check(MusicPicker.Pick(pool, Ctx("Thomas Fersen", ["Thomas Fersen"])) == 1, "suggestions : l'artiste de départ ne revient pas juste après lui");
+    Check(MusicPicker.Pick(pool, Ctx("Thomas Fersen", ["Thomas Fersen", "A", "B", "C", "D"])) == 0, "suggestions : l'artiste de départ revient après 4 autres titres");
+    Check(MusicPicker.Pick(pool, Ctx("Thomas Fersen", ["Thomas Fersen", "Renan Luce", "A"])) == 2, "suggestions : un autre artiste attend 3 titres");
+    var skipped = new MusicListenStats([new MusicListen("Renan Luce", "Les voisines", now.AddDays(-3), true)]);
+    Check(MusicPicker.Pick(pool, Ctx("Thomas Fersen", ["Thomas Fersen"], skipped)) == 2, "suggestions : un titre passé est repoussé");
+    var recent = new MusicListenStats([new MusicListen("Renan Luce", "Les voisines", now.AddHours(-2), false)]);
+    Check(MusicPicker.Pick(pool, Ctx("Thomas Fersen", ["Thomas Fersen"], recent)) == 2, "suggestions : un titre entendu il y a moins de 24 h attend");
+    Check(MusicPicker.Pick([("Thomas Fersen", "Les cravates")], Ctx("Thomas Fersen", ["Thomas Fersen"])) == 0, "suggestions : faute d'autre choix, les règles d'artiste cèdent");
+    Check(MusicPicker.ArtistKey("The Beatles") == MusicPicker.ArtistKey("beatles") && MusicPicker.ArtistKey("Gaël Faye feat. Ben Mazué") == "gael faye",
+        "suggestions : « The », accents et invités ignorés pour comparer les artistes");
+}
+
 var baseDir = AppPaths.Base;
 var marker = "plaintext-marker-" + Guid.NewGuid().ToString("N");
 var markerBytes = Encoding.UTF8.GetBytes(marker);
