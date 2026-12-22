@@ -151,6 +151,7 @@ class SuggestionChain(private val context: Context, private val player: ExoPlaye
 
     init {
         player.addListener(listener)
+        Recommendations.keepIdsIn(context)
         scope.launch(Dispatchers.IO) {
             val all = runCatching { db.musicListenDao().getAll() }.getOrDefault(emptyList())
             stats = ListenStats(all.mapNotNull { l -> listenTime(l.PlayedAt)?.let { Listen(l.Artist, l.Title, it, l.Skipped != 0) } })
