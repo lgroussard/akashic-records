@@ -1360,6 +1360,8 @@ public partial class MusicPlayerWindow : Window
                 // The album's cover (its tracks share one); right-click the row to choose another.
                 if (AlbumCoverThumb(albumTracks.Select(t => t.CoverImagePath).FirstOrDefault(p => !string.IsNullOrEmpty(p))) is { } thumb)
                     header.Children.Add(thumb);
+                else // same room kept, so names stay aligned
+                    header.Children.Add(new Border { Width = 28, Margin = new Thickness(0, 0, 8, 0) });
                 var coverMenu = new MenuItem { Header = "Choisir une pochette…" };
                 coverMenu.Click += (_, _) => PickAlbumCover(albumTracks);
                 header.ContextMenu = new ContextMenu { Items = { coverMenu } };
