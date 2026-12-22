@@ -114,12 +114,17 @@ public sealed class MusicRecommendationService
                 var seed = hits[0];
                 itunesGenre = seed.Genre;
                 Add(result, seen, seed.Title, seed.Artist, seed.Page, seed.Preview, seed.DurationMillis);
-                if (seed.CollectionId is { } cid)
+                var album = seed.CollectionId is { } cid
+                    ? await ItunesLookupAlbumAsync(cid, Math.Max(1, limit / 2 - 1), ct)
+                    : [];
+                // Close artists (ListenBrainz: what its listeners play together), one song each, alternating with the
+                // album's: without them a run stayed on the starting artist (MusicBrainz, the other source of other
+                // artists, is often too busy to answer).
+                var others = await SimilarArtistSongsAsync(artist ?? seed.Artist, limit - 1 - album.Count, ct);
+                for (var i = 0; i < Math.Max(album.Count, others.Count); i++)
                 {
-                    // Leave room for the category blocks below.
-                    var albumCap = Math.Max(1, limit - 3);
-                    foreach (var t in await ItunesLookupAlbumAsync(cid, albumCap, ct))
-                        Add(result, seen, t.Item1, t.Item2, t.Item3, t.Item4, t.Item5);
+                    if (i < album.Count) Add(result, seen, album[i].Item1, album[i].Item2, album[i].Item3, album[i].Item4, album[i].Item5);
+                    if (i < others.Count) Add(result, seen, others[i].Title, others[i].Artist, others[i].Page, others[i].Preview, others[i].DurationMillis);
                 }
             }
 
@@ -238,6 +243,93 @@ public sealed class MusicRecommendationService
             if (list.Count >= limit) break;
         }
         return list;
+    }
+
+    // ListenBrainz similar artists (no key; built from its listeners' sessions). The labs endpoint wants the algorithm
+    // named; this one is the default of its own page.
+    private const string ListenBrainzSimilar =
+        "https://labs.api.listenbrainz.org/similar-artists/json?algorithm=session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30&artist_mbids=";
+
+    // Artist name -> MusicBrainz id (null = none found), kept for the session: ListenBrainz needs the id, and
+    // MusicBrainz is asked once per artist. A busy answer is not kept, so the next song tries again.
+    private static readonly Dictionary<string, ArtistLink> ArtistMbids = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Where an artist stands on MusicBrainz (shown under « Similaires », with « Chercher » to look again).</summary>
+    public enum LinkState { NotTried, Found, NotFound, NoAnswer }
+    public sealed record ArtistLink(LinkState State, string? Id = null, string? Name = null);
+
+    public static ArtistLink GetArtistLink(string artist)
+    {
+        lock (ArtistMbids)
+            return ArtistMbids.TryGetValue(artist.Trim(), out var link) ? link : new ArtistLink(LinkState.NotTried);
+    }
+
+    /// <summary>The artist's MusicBrainz id. forced (« Chercher »): asked again even if known, three rounds, the best
+    /// match taken even when MusicBrainz is unsure (its name is shown, so a wrong one can be seen), and the lists built
+    /// without it dropped. Same as the phone's Recommendations.findArtist.</summary>
+    public static async Task<ArtistLink> FindArtistAsync(string artist, bool forced = false, CancellationToken ct = default)
+    {
+        artist = artist.Trim();
+        if (!forced)
+            lock (ArtistMbids)
+                if (ArtistMbids.TryGetValue(artist, out var known) && known.State is LinkState.Found or LinkState.NotFound) return known;
+        string? json = null;
+        for (var round = 0; round < (forced ? 3 : 1) && json is null; round++)
+            json = await GetStringAsync(
+                "https://musicbrainz.org/ws/2/artist?query=" + Uri.EscapeDataString($"artist:\"{MbEscape(artist)}\"") + "&limit=1&fmt=json", ct);
+        var link = new ArtistLink(LinkState.NoAnswer);
+        if (json is not null)
+        {
+            link = new ArtistLink(LinkState.NotFound);
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("artists", out var artists) && artists.ValueKind == JsonValueKind.Array
+                    && artists.GetArrayLength() > 0 && Int(artists[0], "score") >= (forced ? 50 : 90))
+                    link = new ArtistLink(LinkState.Found, Str(artists[0], "id"), Str(artists[0], "name"));
+            }
+            catch (JsonException) { }
+        }
+        lock (ArtistMbids) ArtistMbids[artist] = link;
+        if (forced)
+            lock (SimilarCache)
+                foreach (var k in SimilarCache.Keys.Where(k => k.Contains(artist, StringComparison.OrdinalIgnoreCase)).ToList())
+                    SimilarCache.Remove(k);
+        return link;
+    }
+
+    private static async Task<string?> ArtistMbidAsync(string artist, CancellationToken ct) =>
+        (await FindArtistAsync(artist, false, ct)).Id;
+
+    // One song (iTunes' most popular with a clip) of each of the artists closest to `artist`, closest first.
+    private static async Task<List<(string Title, string Artist, string? Page, string? Preview, int? DurationMillis)>>
+        SimilarArtistSongsAsync(string artist, int cap, CancellationToken ct)
+    {
+        var songs = new List<(string Title, string Artist, string? Page, string? Preview, int? DurationMillis)>();
+        if (string.IsNullOrWhiteSpace(artist) || cap <= 0) return songs;
+        try
+        {
+            var mbid = await ArtistMbidAsync(artist.Trim(), ct);
+            if (mbid is null) return songs;
+            var json = await GetStringAsync(ListenBrainzSimilar + mbid, ct);
+            if (json is null) return songs;
+            var names = new List<string>();
+            using (var doc = JsonDocument.Parse(json))
+            {
+                if (doc.RootElement.ValueKind != JsonValueKind.Array) return songs;
+                foreach (var a in doc.RootElement.EnumerateArray())
+                    if (Str(a, "name") is { } name && names.Count < cap) names.Add(name);
+            }
+            foreach (var name in names)
+            {
+                var key = AkashicRecords.Domain.MusicPicker.ArtistKey(name);
+                var hit = (await ItunesSearchAsync(name, 5, ct))
+                    .FirstOrDefault(h => h.Preview is not null && AkashicRecords.Domain.MusicPicker.ArtistKey(h.Artist) == key);
+                if (hit.Title is not null) songs.Add((hit.Title, hit.Artist, hit.Page, hit.Preview, hit.DurationMillis));
+            }
+        }
+        catch (JsonException) { }
+        return songs;
     }
 
     // Seed recording -> its category name (MusicBrainz genre), from the release carrying it.

@@ -547,6 +547,7 @@ public partial class MusicPlayerWindow : Window
         if (string.IsNullOrWhiteSpace(seedTitle)) return;
         var gen = ++_similarGeneration;
         var similar = await _recommendations.GetSimilarAsync(seedTitle, seedArtist);
+        ShowArtistLink(MusicRecommendationService.SeedOf(seedTitle, seedArtist).Artist);
 
         // A newer lookup started while this one was in flight; that one renders.
         if (gen != _similarGeneration) return;
@@ -571,6 +572,40 @@ public partial class MusicPlayerWindow : Window
         }
 
         RenderSimilar();
+    }
+
+    // Artist of the « Similaires » list, as searched: its MusicBrainz state is shown above the list.
+    private string _linkArtist = string.Empty;
+
+    private void ShowArtistLink(string artist)
+    {
+        _linkArtist = artist.Trim();
+        if (_linkArtist.Length == 0) { ArtistLinkRow.Visibility = Visibility.Collapsed; return; }
+        var link = MusicRecommendationService.GetArtistLink(_linkArtist);
+        ArtistLinkText.Text = link.State switch
+        {
+            MusicRecommendationService.LinkState.Found => $"Artistes proches : « {_linkArtist} » reconnu sur MusicBrainz"
+                + (link.Name is { } n && !n.Equals(_linkArtist, StringComparison.OrdinalIgnoreCase) ? $" (comme « {n} »)" : ""),
+            MusicRecommendationService.LinkState.NotFound => $"« {_linkArtist} » introuvable sur MusicBrainz : pas d'artistes proches",
+            MusicRecommendationService.LinkState.NoAnswer => "MusicBrainz n'a pas répondu : pas d'artistes proches",
+            _ => $"Artistes proches : « {_linkArtist} » pas encore cherché sur MusicBrainz",
+        };
+        ArtistLinkButton.Visibility = link.State == MusicRecommendationService.LinkState.Found ? Visibility.Collapsed : Visibility.Visible;
+        ArtistLinkButton.IsEnabled = true;
+        ArtistLinkRow.Visibility = Visibility.Visible;
+    }
+
+    // « Chercher »: the artist looked up again (harder), then the list rebuilt with its close artists.
+    private async void ArtistLinkButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var artist = _linkArtist;
+        if (artist.Length == 0) return;
+        ArtistLinkButton.IsEnabled = false;
+        ArtistLinkText.Text = $"Recherche de « {artist} » sur MusicBrainz…";
+        var link = await MusicRecommendationService.FindArtistAsync(artist, forced: true);
+        if (artist != _linkArtist) return; // another song meanwhile
+        if (link.State == MusicRecommendationService.LinkState.Found) RefreshSimilarForCurrentTrack();
+        else ShowArtistLink(artist);
     }
 
     // Redraws every pooled suggestion. The pool only grows within a run, so a full redraw
