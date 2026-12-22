@@ -44,7 +44,18 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
     @Volatile
     var lastLists: MusicLists? = null
 
+    /** What went wrong at the last scan (the first file skipped and why), for the screen to say; null when all went in. */
+    @Volatile
+    var lastFailure: String? = null
+        private set
+
+    private fun noteFailure(what: String, e: Throwable) {
+        android.util.Log.w("MusicLibrary", "scan: $what", e)
+        if (lastFailure == null) lastFailure = "$what : ${e.javaClass.simpleName} ${e.message ?: ""}".take(300)
+    }
+
     suspend fun scanAndSync(folder: String): List<MusicTrack> {
+        lastFailure = null
         // Tracks deleted everywhere whose file could not go yet (MusicRemoval): tried again, never listed again.
         val removed = MusicRemoval.pending(context)
         val files = queryFolder(folder).filter { MusicRemoval.key(it.relativePath) !in removed }
@@ -53,9 +64,11 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
         val now = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         // A new file's name (the YouTube video's) is tidied into a title and an artist, as on the PC (MusicTitles).
         val knownArtists = existing.values.map { it.Artist }.filter { it.isNotEmpty() }.distinct()
-        val relinked = relinkMovedFiles(files, existing)
+        // A file the scan cannot take (an odd name, a refused write) is skipped, never the whole scan (as on the PC);
+        // the first failure is kept for the screen to say.
+        val relinked = runCatching { relinkMovedFiles(files, existing) }.onFailure { noteFailure("déplacements", it) }.getOrDefault(emptySet())
 
-        for (f in files) {
+        for (f in files) try {
             val key = normalize(f.relativePath)
             val row = existing[key]
             if (key in relinked) continue
@@ -76,6 +89,10 @@ class MusicLibrary(private val context: Context, private val db: AkashicDatabase
                 if (row.Album != f.album) dao.updateAlbum(row.Id, f.album)
                 if (row.DurationSeconds == null && f.durationMs > 0) dao.updateDuration(row.Id, f.durationMs / 1000.0)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            noteFailure(f.relativePath, e)
         }
         available = files.associate { normalize(it.relativePath) to it.uri }
         remote = loadRemote()
