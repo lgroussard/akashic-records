@@ -147,6 +147,8 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
             "--print", "%(id)s\t%(url)s\t%(title)s", "--", job.Query,
         ], TimeSpan.FromMinutes(5), ct);
         var added = 0;
+        // Each track queued one millisecond after the previous: the board and the library (« Récents ») keep the list's order.
+        var listedAt = DateTime.Now;
         foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var p = line.Split('\t');
@@ -154,7 +156,8 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
             var url = p[1].StartsWith("http", StringComparison.OrdinalIgnoreCase) ? p[1]
                 : p[0] is { Length: > 0 } id && id != "NA" ? "https://www.youtube.com/watch?v=" + id : null;
             if (url is null || HasList(url) || !DownloadRoutes.ValidQuery(url)) continue;
-            board.AddJob(url, p[2] is { Length: > 0 } t && t != "NA" ? t : url, job.ZoneId, job.AddedBy, graceSeconds: 0);
+            board.AddJob(url, p[2] is { Length: > 0 } t && t != "NA" ? t : url, job.ZoneId, job.AddedBy, graceSeconds: 0,
+                addedAt: listedAt.AddMilliseconds(added));
             added++;
         }
         if (added == 0)
@@ -224,7 +227,7 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
             }
             double? duration = printed is { Length: >= 2 } && double.TryParse(printed[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : null;
             string? Field(int i) => printed is { } p && p.Length > i && p[i] is { Length: > 0 } v && v != "NA" ? v : null;
-            return await AddToCatalogueAsync(file, folder, duration, Field(2), Field(3), Field(4), ct);
+            return await AddToCatalogueAsync(file, folder, duration, Field(2), Field(3), Field(4), job.AddedAt, ct);
         }
         finally
         {
@@ -238,9 +241,13 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
     /// <summary>A finished audio file (never the thumbnail, a .part or the original video).</summary>
     public static bool IsAudio(string path) => AudioExtensions.Contains(Path.GetExtension(path));
 
+    // A job's queue time (seconds, or milliseconds for a playlist's tracks); now when it cannot be read.
+    private static DateTime AddedAt(string queuedAt) =>
+        DateTime.TryParse(queuedAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at) ? at : DateTime.Now;
+
     /// <summary>Keeps the audio and lists it in the catalogue (MediaFile + MusicTrack), as a device's sync would.</summary>
     private async Task<string> AddToCatalogueAsync(string file, string folder, double? duration, string? song, string? artist,
-        string? channel, CancellationToken ct)
+        string? channel, string queuedAt, CancellationToken ct)
     {
         var name = Path.GetFileName(file);
         var rel = folder.Length > 0 ? $"{folder}/{name}" : name;
@@ -265,7 +272,7 @@ public sealed class DownloadWorker(HubOptions options, HubStore store, BlobStore
             ["Title"] = tidied.Title,
             ["Artist"] = tidied.Artist,
             ["Album"] = folder,                                     // the scanners' rule: album = the folder
-            ["AddedAt"] = DateTime.Now.ToString("O"),
+            ["AddedAt"] = AddedAt(queuedAt).ToString("O"), // when it was queued: a playlist keeps its order, a retry its place
             ["DurationSeconds"] = duration,
             ["CoverImagePath"] = null,
         });

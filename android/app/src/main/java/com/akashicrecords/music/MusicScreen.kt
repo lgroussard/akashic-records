@@ -506,6 +506,11 @@ internal fun QueueList(player: PlayerConnection) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // ▲ ▼ move a song one place (shuffle off: the queue order is then the play order).
+                if (!ui.shuffle) {
+                    if (i > 0) TextButton(onClick = { player.move(i, i - 1) }) { Text("▲") }
+                    if (i < ui.queue.size - 1) TextButton(onClick = { player.move(i, i + 1) }) { Text("▼") }
+                }
                 if (i != ui.currentIndex) TextButton(onClick = { player.removeAt(i) }) { Text("✕") }
             }
         }
@@ -649,14 +654,13 @@ class MusicLists(
                 .filter { search.isBlank() || it.Title.contains(search, true) || it.Artist.contains(search, true) || it.Album.contains(search, true) }
                 .let { l -> if (recent) l.sortedWith(compareByDescending<MusicTrack> { it.AddedAt }.thenByDescending { it.Id }) else l.sortedByFrench { it.Title } }
             // Albums, each with its tracks in order (the library's default view).
-            val albums = if (recent) {
-                // Newest album first; inside, the order the tracks arrived (a downloaded playlist plays in its order).
-                playable.groupBy { it.Album }.entries
-                    .sortedByDescending { (_, list) -> list.maxOf { it.AddedAt } }
-                    .associate { (album, list) -> album to list.sortedWith(compareBy<MusicTrack> { it.AddedAt }.thenBy { it.Id }) }
-            } else playable.groupBy { it.Album }
+            // The albums stay A → Z in both sorts; « Récents » orders the tracks inside each album as they arrived
+            // (a downloaded playlist plays in its order).
+            val albums = playable.groupBy { it.Album }
                 .toSortedMap(compareBy<String> { it.isEmpty() }.then(frenchOrder).then(naturalOrder()))
-                .mapValues { (_, list) -> list.sortedByFrench { it.Title } }
+                .mapValues { (_, list) ->
+                    if (recent) list.sortedWith(compareBy<MusicTrack> { it.AddedAt }.thenBy { it.Id }) else list.sortedByFrench { it.Title }
+                }
             return MusicLists(playable, everything.any { !library.isLocal(it) }, filtered, albums)
         }
     }

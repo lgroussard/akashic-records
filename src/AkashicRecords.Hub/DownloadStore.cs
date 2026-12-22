@@ -169,7 +169,7 @@ public sealed class DownloadStore
     }
 
     /// <summary>Queues a track. It waits a few seconds before starting, time enough to move it to another zone.</summary>
-    public DownloadJob AddJob(string query, string label, string? zoneId, string device, int graceSeconds = 10)
+    public DownloadJob AddJob(string query, string label, string? zoneId, string device, int graceSeconds = 10, DateTime? addedAt = null)
     {
         lock (_lock)
         {
@@ -184,7 +184,7 @@ public sealed class DownloadStore
                 Exec(c, "UPDATE dl_job SET status = 'queued', error = NULL, not_before = 0 WHERE id = $id", ("$id", failed.Id));
                 return failed with { Status = "queued", Error = null };
             }
-            var job = new DownloadJob(Guid.NewGuid().ToString(), query, label, zoneId, "queued", null, Now(), device, null, null, null);
+            var job = new DownloadJob(Guid.NewGuid().ToString(), query, label, zoneId, "queued", null, addedAt?.ToString("yyyy-MM-ddTHH:mm:ss.fff") ?? Now(), device, null, null, null);
             Exec(c, """
                 INSERT INTO dl_job(id, query, label, zone_id, status, added_at, added_by, not_before)
                 VALUES ($id, $q, $l, $z, 'queued', $at, $by, $nb)
