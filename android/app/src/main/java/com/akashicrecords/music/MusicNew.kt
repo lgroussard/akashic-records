@@ -361,6 +361,17 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
                         Text(label, style = s.bodyText())
                     }
                 }
+                // Last.fm (free key): the suggestions then come from what its listeners play together. Saved as typed.
+                var lastFm by remember { mutableStateOf(config.lastFmKey()) }
+                Spacer(Modifier.height(g))
+                com.akashicrecords.style.TokenTextField(
+                    lastFm, { lastFm = it; config.saveLastFmKey(it); Recommendations.lastFmKey = it.trim() },
+                    label = "Clé Last.fm (facultatif)", placeholder = "Gratuite sur last.fm/api/account/create", singleLine = true,
+                )
+                Text(
+                    "Sans clé : iTunes et MusicBrainz. La même clé que sur le PC.",
+                    style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted),
+                )
             }
         }
 
