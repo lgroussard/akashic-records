@@ -410,8 +410,8 @@ internal class RemoteActions(
     }
 
     // The full track from its beginning, as soon as possible: played while it streams (only yt-dlp's YouTube search
-    // stands before the sound), else downloaded first, else — nothing found — the 30 s iTunes clip alone. (The clip is
-    // not played meanwhile: it comes from the middle of the song, so the full track could not take over from it.)
+    // stands before the sound), else downloaded first, else — nothing found — a short message (no 30 s clip any more:
+    // a cut-off song was more frustrating than nothing).
     // A new tap drops the lookup still running for the previous song (a second tap on the same song, title and
     // artist, is ignored). [onStarted] runs once something plays.
     fun listen(t: SimilarTrack, album: String, onStarted: () -> Unit = {}) {
@@ -426,7 +426,8 @@ internal class RemoteActions(
             if (isActive) {
                 when {
                     uri != null -> { player.playSuggestion(t, uri, album, full = true); onStarted() }
-                    t.preview != null -> { player.playSuggestion(t, android.net.Uri.parse(t.preview), album, full = false); onStarted() }
+                    // No 30 s clip any more (too frustrating): said plainly instead.
+                    else -> android.widget.Toast.makeText(app, "« ${t.title} » introuvable en entier.", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
             if (Fetch.track === t) Fetch.track = null
@@ -728,5 +729,24 @@ internal fun BlockedArtistsList(db: AkashicDatabase, labelStyle: androidx.compos
                 TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { ArtistBlocks.unblock(db, artist) } } }) { Text("Débloquer") }
             }
         }
+    }
+}
+
+// Long press on an « À suivre » line that came from the suggestions (both looks): « Ne plus proposer « artiste » ».
+// Shown inside the row (the menu opens there); [onClose] when chosen or dismissed.
+@Composable
+internal fun QueueBlockMenu(player: PlayerConnection, index: Int, open: Boolean, onClose: () -> Unit) {
+    val artist = remember(open, index) { if (open) player.suggestionArtistAt(index) else null } ?: return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val db = remember { AkashicDatabase.get(ctx.applicationContext) }
+    val scope = rememberCoroutineScope()
+    DropdownMenu(expanded = open, onDismissRequest = onClose) {
+        DropdownMenuItem(text = { Text("Ne plus proposer « $artist »") }, onClick = {
+            onClose()
+            scope.launch {
+                withContext(Dispatchers.IO) { ArtistBlocks.block(db, artist) }
+                player.dropBlockedSuggestions()
+            }
+        })
     }
 }

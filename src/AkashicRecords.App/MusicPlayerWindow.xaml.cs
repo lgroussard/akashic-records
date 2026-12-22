@@ -393,7 +393,8 @@ public partial class MusicPlayerWindow : Window
     }
 
     // Suggestion not in the library: yt-dlp fetches the full track into a temp file, played locally
-    // (googlevideo links opened directly 403 intermittently). 30 s iTunes clip if the fetch fails.
+    // (googlevideo links opened directly 403 intermittently). No 30 s clip any more: when the full song cannot be
+    // found, the next one plays (a cut-off clip was more frustrating than a skip).
     // The fetch lives on the entry: back-and-forth reuses it instead of spawning yt-dlp again.
     private async Task PlayStreamAsync(QueueEntry entry, int token)
     {
@@ -403,14 +404,15 @@ public partial class MusicPlayerWindow : Window
             entry.Fetch ??= FetchAudioAsync(remote);
             var path = await entry.Fetch;
             if (token != _playToken) return;
-            entry.OnPreview = path is null;
-            entry.Source = path ?? remote.PreviewUrl;
+            entry.Source = path;
         }
         _isResolving = false;
         StatusText.Visibility = Visibility.Collapsed;
         if (entry.Source is null)
         {
-            StopPlayback();
+            StatusText.Text = $"« {entry.Title} » introuvable en entier : titre suivant.";
+            StatusText.Visibility = Visibility.Visible;
+            if (!await AdvanceAsync()) StopPlayback();
             return;
         }
         try { OpenAndPlay(new Uri(entry.Source)); }
@@ -501,22 +503,13 @@ public partial class MusicPlayerWindow : Window
         if (!await AdvanceAsync()) StopPlayback();
     }
 
-    // Unplayable file: a fetched suggestion falls back to its 30 s iTunes clip, anything else moves on.
+    // Unplayable file: moves on (no 30 s clip for a suggestion any more).
     private async void MediaPlayer_OnMediaFailed(object? sender, System.Windows.Media.ExceptionEventArgs e)
     {
         _isPlaying = false;
         _positionTimer.Stop();
         PlayPauseButton.Content = "▶";
         if (_currentIndex < 0 || _currentIndex >= _queue.Count) return;
-        var entry = _queue[_currentIndex];
-        if (entry.Remote is { PreviewUrl: { } preview } && !entry.OnPreview)
-        {
-            entry.OnPreview = true;
-            entry.Source = preview;
-            ResetPosition();
-            try { OpenAndPlay(new Uri(preview)); } catch { StopPlayback(); }
-            return;
-        }
         if (!await AdvanceAsync()) StopPlayback();
     }
 
@@ -1191,9 +1184,8 @@ public partial class MusicPlayerWindow : Window
         public MusicTrack? Local { get; init; }
         public SimilarTrack? Remote { get; init; }
         public Task<string?>? Fetch { get; set; }
-        // Local temp file once fetched, or the iTunes clip URL as fallback.
+        // Local temp file once fetched (no clip fallback any more).
         public string? Source { get; set; }
-        public bool OnPreview { get; set; }
         public string Title => Local?.Title ?? Remote?.Title ?? string.Empty;
         public string Artist => Local?.Artist ?? Remote?.Artist ?? string.Empty;
     }

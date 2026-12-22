@@ -172,6 +172,15 @@ class PlayerConnection(context: Context) {
     fun seekTo(ms: Long) = controller?.seekTo(ms)
     fun jumpTo(index: Int) = controller?.let { it.seekTo(index, 0); it.play() }
     fun removeAt(index: Int) = controller?.removeMediaItem(index)
+    // The artist of queue item [index] when it came from the suggestions (null for a library song): « À suivre » offers to
+    // block it on a long press.
+    fun suggestionArtistAt(index: Int): String? = controller?.let { c ->
+        if (index !in 0 until c.mediaItemCount) return@let null
+        val item = c.getMediaItemAt(index)
+        if (!PlayerItems.isSuggestion(item)) return@let null
+        (item.mediaMetadata.extras?.getString(PlayerItems.EXTRA_ARTIST) ?: item.mediaMetadata.artist?.toString()?.removeSuffix(" · extrait"))?.takeIf { it.isNotBlank() }
+    }
+
     // The suggestions of a blocked artist waiting after the current song leave the queue (ArtistBlocks).
     fun dropBlockedSuggestions() = controller?.let { c ->
         for (i in c.mediaItemCount - 1 downTo c.currentMediaItemIndex + 1) {
