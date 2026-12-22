@@ -113,6 +113,9 @@ class ConfigStore(context: Context) {
     // Each one is a whole track downloaded, hence the "unmetered network only" choice.
     fun suggestionChain(): String = prefs.getString(SUGGESTION_CHAIN, null) ?: CHAIN_ALWAYS
     fun saveSuggestionChain(mode: String) = putString(SUGGESTION_CHAIN, mode)
+    // « Fidélité à l'artiste » (0-10, music/MusicPicker): how often the chain's starting artist comes back.
+    fun artistFidelity(): Int = prefs.getInt(ARTIST_FIDELITY, com.akashicrecords.music.MusicPicker.DEFAULT_FIDELITY)
+    fun saveArtistFidelity(v: Int) = prefs.edit().putInt(ARTIST_FIDELITY, v).apply()
 
     // Phone only: « Autres idées » of « Cette semaine » (recipes), with the Monday it was pressed in; another week
     // starts again from the shared pick (journaux.WeekShift).
@@ -122,6 +125,7 @@ class ConfigStore(context: Context) {
     companion object {
         const val MUSIC_FOLDER = "MobileMusicFolder"
         const val SUGGESTION_CHAIN = "MobileSuggestionChain"
+        const val ARTIST_FIDELITY = "MobileArtistFidelity"
         const val CHAIN_ALWAYS = "Always"
         const val CHAIN_WIFI = "Wifi"
         const val CHAIN_NEVER = "Never"

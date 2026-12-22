@@ -43,8 +43,8 @@ public sealed class MusicListenStats
 /// Picks the next suggestion of the chain (« Enchaîner ») from a pool of candidates ranked by relevance
 /// (the iTunes/MusicBrainz order). Rules, same on the phone (music/MusicPicker.kt):
 ///   * never a song already heard in this run, nor one heard in the last 24 h;
-///   * the artist the run started from comes back now and then: once at least <see cref="SeedArtistGap"/> other
-///     songs went by since its last one (about one song in five), never twice in a row;
+///   * the artist the run started from comes back now and then: once enough other songs went by since its last
+///     one (<see cref="SeedArtistGap"/>, set by « Fidélité à l'artiste »), never twice in a row;
 ///   * any other artist waits <see cref="ArtistGap"/> songs before coming back;
 ///   * the listens weigh in: a song skipped more often than heard is pushed far down, an artist mostly skipped is
 ///     pushed down a little, a song heard through or in the library is brought up.
@@ -54,7 +54,10 @@ public static class MusicPicker
 {
     /// <summary>A song left before this many seconds counts as skipped.</summary>
     public const double SkipSeconds = 30;
-    public const int SeedArtistGap = 4;
+    /// <summary>« Fidélité à l'artiste » (Réglages, 0-10): how often the starting artist comes back. 0 = never (only when nothing
+    /// else is left), 10 = every other song; 7 (default) = after 4 other songs, about one song in five.</summary>
+    public const int DefaultFidelity = 7;
+    public static int SeedArtistGap(int fidelity) => fidelity <= 0 ? int.MaxValue : 11 - Math.Min(10, fidelity);
     public const int ArtistGap = 3;
     public static readonly TimeSpan RecentlyHeard = TimeSpan.FromHours(24);
 
@@ -65,7 +68,8 @@ public static class MusicPicker
         Func<string, string, bool> HeardInRun,
         Func<string, string, bool> InLibrary,
         MusicListenStats Stats,
-        DateTime Now);
+        DateTime Now,
+        int Fidelity = DefaultFidelity);
 
     /// <summary>Index in <paramref name="pool"/> of the song to play next, or -1 when none can.</summary>
     public static int Pick(IReadOnlyList<(string Artist, string Title)> pool, Context ctx)
@@ -94,7 +98,7 @@ public static class MusicPicker
             var isSeed = seed.Length > 0 && a == seed;
             if (artistRules && a.Length > 0)
             {
-                if (isSeed ? sinceSeed < SeedArtistGap : SongsSince(run, a) < ArtistGap) continue;
+                if (isSeed ? sinceSeed < SeedArtistGap(ctx.Fidelity) : SongsSince(run, a) < ArtistGap) continue;
             }
 
             // Relevance from the pool's order (first = closest).

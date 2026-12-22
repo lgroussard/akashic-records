@@ -34,14 +34,23 @@ class ListenStats(listens: Iterable<Listen> = emptyList()) {
  * Picks the next suggestion of the chain from a pool ranked by relevance. Same rules as the desktop
  * (src/AkashicRecords.Domain/MusicPicker.cs, read it for the reasoning):
  *   * never a song heard in this run, nor one heard in the last 24 h;
- *   * the run's starting artist comes back after [SEED_ARTIST_GAP] other songs, never twice in a row;
+ *   * the run's starting artist comes back after [seedArtistGap] other songs (« Fidélité à l'artiste »), never twice in a row;
  *   * any other artist waits [ARTIST_GAP] songs;
  *   * skipped songs far down, mostly-skipped artists a little down, songs heard through or in the library up.
  * When nothing passes, the artist rules give way first, then the 24 h one.
  */
 object MusicPicker {
     const val SKIP_SECONDS = 30.0
-    const val SEED_ARTIST_GAP = 4
+    /** « Fidélité à l'artiste » (0-10): 0 = never back, 10 = every other song, 7 (default) = after 4 others. */
+    const val DEFAULT_FIDELITY = 7
+    fun seedArtistGap(fidelity: Int): Int = if (fidelity <= 0) Int.MAX_VALUE else 11 - minOf(10, fidelity)
+
+    /** The setting in words, as on the desktop (SettingsView.FidelityLabel). */
+    fun fidelityLabel(fidelity: Int): String = when (val gap = seedArtistGap(fidelity)) {
+        Int.MAX_VALUE -> "Jamais"
+        1 -> "Un titre sur deux"
+        else -> "Un titre sur ${gap + 1}"
+    }
     const val ARTIST_GAP = 3
     const val RECENTLY_HEARD_MS = 24L * 3600 * 1000
 
@@ -53,6 +62,7 @@ object MusicPicker {
         val inLibrary: (artist: String, title: String) -> Boolean,
         val stats: ListenStats,
         val nowMs: Long,
+        val fidelity: Int = DEFAULT_FIDELITY,
     )
 
     /** Index in [pool] (artist to title) of the song to play next, or -1. */
@@ -77,7 +87,7 @@ object MusicPicker {
             val a = artistKey(artist)
             val isSeed = seed.isNotEmpty() && a == seed
             if (artistRules && a.isNotEmpty()) {
-                if (if (isSeed) sinceSeed < SEED_ARTIST_GAP else songsSince(run, a) < ARTIST_GAP) continue
+                if (if (isSeed) sinceSeed < seedArtistGap(ctx.fidelity) else songsSince(run, a) < ARTIST_GAP) continue
             }
             var score = 1.0 - i.toDouble() / maxOf(1, pool.size)
             if (track.skips > track.heard) score *= 0.15 else if (track.heard > 0) score *= 1.3

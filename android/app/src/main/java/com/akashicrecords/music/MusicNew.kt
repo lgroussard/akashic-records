@@ -361,6 +361,7 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
                         Text(label, style = s.bodyText())
                     }
                 }
+                ArtistFidelitySlider(config, s.bodyText(), s.inkMuted)
             }
         }
 

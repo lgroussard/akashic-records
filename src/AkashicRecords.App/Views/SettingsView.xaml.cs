@@ -122,6 +122,8 @@ public partial class SettingsView : Window
         TmdbKeyInput.Text = _config.TmdbApiKey ?? string.Empty;
         PinterestKeyInput.Text = _config.PinterestToken ?? string.Empty;
         MusicSaveWidgetInput.IsChecked = _config.ShowMusicSaveWidget;
+        ArtistFidelityInput.Value = _config.MusicArtistFidelity ?? AkashicRecords.Domain.MusicPicker.DefaultFidelity;
+        ArtistFidelityText.Text = FidelityLabel((int)ArtistFidelityInput.Value);
         _initialising = true;
         // Through RedesignTheme so a capture's forced style/theme shows checked (same as the config otherwise).
         if (!Themes.RedesignTheme.IsNew(_config)) AppStyleClassicInput.IsChecked = true;
@@ -716,6 +718,24 @@ public partial class SettingsView : Window
         _configService.Save(_config);
         ApplyAppStyle();
         AppStyleChanged?.Invoke();
+    }
+
+    private void ArtistFidelityInput_OnValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (ArtistFidelityText is null) return; // fires while the window is built
+        var v = (int)Math.Round(e.NewValue);
+        ArtistFidelityText.Text = FidelityLabel(v);
+        if (_config.MusicArtistFidelity == v) return;
+        _config.MusicArtistFidelity = v;
+        _configService.Save(_config);
+        MusicPlayerWindow.ArtistFidelity = v; // an open player follows at once
+    }
+
+    // The setting in words: how many other songs go by before the starting artist comes back.
+    internal static string FidelityLabel(int v)
+    {
+        var gap = AkashicRecords.Domain.MusicPicker.SeedArtistGap(v);
+        return gap == int.MaxValue ? "Jamais" : gap == 1 ? "Un titre sur deux" : $"Un titre sur {gap + 1}";
     }
 
     private void MusicSaveWidgetInput_OnChanged(object sender, RoutedEventArgs e)

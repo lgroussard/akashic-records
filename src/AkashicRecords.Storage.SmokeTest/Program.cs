@@ -34,6 +34,8 @@ bool Contains(byte[] haystack, byte[] needle) => haystack.AsSpan().IndexOf(needl
     var recent = new MusicListenStats([new MusicListen("Renan Luce", "Les voisines", now.AddHours(-2), false)]);
     Check(MusicPicker.Pick(pool, Ctx("Thomas Fersen", ["Thomas Fersen"], recent)) == 2, "suggestions : un titre entendu il y a moins de 24 h attend");
     Check(MusicPicker.Pick([("Thomas Fersen", "Les cravates")], Ctx("Thomas Fersen", ["Thomas Fersen"])) == 0, "suggestions : faute d'autre choix, les règles d'artiste cèdent");
+    Check(MusicPicker.Pick(pool, Ctx("Thomas Fersen", ["Thomas Fersen", "A", "B", "C", "D", "E", "F"]) with { Fidelity = 0 }) == 1, "suggestions : fidélité 0, l'artiste de départ ne revient plus");
+    Check(MusicPicker.Pick(pool, Ctx("Thomas Fersen", ["Thomas Fersen", "A"]) with { Fidelity = 10 }) == 0, "suggestions : fidélité 10, un titre sur deux");
     Check(MusicPicker.ArtistKey("The Beatles") == MusicPicker.ArtistKey("beatles") && MusicPicker.ArtistKey("Gaël Faye feat. Ben Mazué") == "gael faye",
         "suggestions : « The », accents et invités ignorés pour comparer les artistes");
 }

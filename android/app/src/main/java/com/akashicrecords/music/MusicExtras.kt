@@ -639,3 +639,24 @@ internal fun DownloadsPanel(db: AkashicDatabase, musicFolder: String, onLibraryC
         }
     }
 }
+
+// « Fidélité à l'artiste » in the « Enchaîner » dialog of both looks: how often the run's starting artist comes back
+// (0 = never, 10 = every other song). Saved when the thumb is let go; the chain reads it at each pick.
+@Composable
+internal fun ArtistFidelitySlider(config: com.akashicrecords.data.ConfigStore, labelStyle: androidx.compose.ui.text.TextStyle, muted: Color) {
+    var value by remember { mutableStateOf(config.artistFidelity().toFloat()) }
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Fidélité à l'artiste", style = labelStyle, modifier = Modifier.weight(1f))
+            Text(MusicPicker.fidelityLabel(value.toInt()), style = labelStyle.copy(color = muted))
+        }
+        Slider(
+            value = value,
+            onValueChange = { value = Math.round(it).toFloat() },
+            onValueChangeFinished = { config.saveArtistFidelity(value.toInt()) },
+            valueRange = 0f..10f,
+            steps = 9,
+        )
+        Text("À gauche, l'artiste de départ ne revient plus ; à droite, un titre sur deux est de lui.", fontSize = 12.sp, color = muted)
+    }
+}

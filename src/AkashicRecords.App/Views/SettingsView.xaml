@@ -281,6 +281,16 @@
                           Checked="MusicSaveWidgetInput_OnChanged" Unchecked="MusicSaveWidgetInput_OnChanged"/>
                 <TextBlock Style="{StaticResource SetHelpText}" Margin="20,4,0,0"
                            Text="Apparaît tout seul quand un titre similaire hors bibliothèque joue, même lecteur masqué. Un clic l'ajoute à la file du téléchargeur."/>
+                <TextBlock Text="Fidélité à l'artiste (suggestions)" Style="{StaticResource SetFieldLabel}" Margin="0,14,0,4"/>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="170"/></Grid.ColumnDefinitions>
+                    <Slider x:Name="ArtistFidelityInput" Minimum="0" Maximum="10" TickFrequency="1" IsSnapToTickEnabled="True"
+                            TickPlacement="BottomRight" VerticalAlignment="Center" ValueChanged="ArtistFidelityInput_OnValueChanged"/>
+                    <TextBlock x:Name="ArtistFidelityText" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource SetText}" FontSize="12"/>
+                </Grid>
+                <TextBlock Style="{StaticResource SetHelpText}" Margin="0,4,0,0"
+                           Text="Quand « Enchaîner » suit un titre : à gauche, l'artiste de départ ne revient plus ; à droite, un titre sur deux est de lui."/>
                 </StackPanel>
                 </Expander>
             </StackPanel>

@@ -33,6 +33,17 @@ class MusicPickerTest {
     @Test fun artistRulesGiveWayWhenNothingElse() =
         assertEquals(0, MusicPicker.pick(listOf("Thomas Fersen" to "Les cravates"), ctx("Thomas Fersen", listOf("Thomas Fersen"))))
 
+    @Test fun fidelityZeroNeverBringsTheArtistBack() {
+        val c = MusicPicker.Context("Thomas Fersen", listOf("Thomas Fersen", "A", "B", "C", "D", "E", "F"), { _, _ -> false }, { _, _ -> false }, ListenStats(), now, fidelity = 0)
+        assertEquals(1, MusicPicker.pick(pool, c))
+    }
+
+    @Test fun fidelityTenEveryOtherSong() {
+        val c = MusicPicker.Context("Thomas Fersen", listOf("Thomas Fersen", "A"), { _, _ -> false }, { _, _ -> false }, ListenStats(), now, fidelity = 10)
+        assertEquals(0, MusicPicker.pick(pool, c))
+        assertEquals("Un titre sur 5", MusicPicker.fidelityLabel(7))
+    }
+
     @Test fun artistNamesCompareLoosely() {
         assertEquals(MusicPicker.artistKey("beatles"), MusicPicker.artistKey("The Beatles"))
         assertEquals("gael faye", MusicPicker.artistKey("Gaël Faye feat. Ben Mazué"))

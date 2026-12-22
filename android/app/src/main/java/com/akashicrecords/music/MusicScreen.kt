@@ -362,6 +362,7 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
                             Text(label)
                         }
                     }
+                    ArtistFidelitySlider(config, androidx.compose.ui.text.TextStyle(fontSize = 14.sp), Palette.TextMuted)
                 }
             },
             confirmButton = { TextButton(onClick = { editingChain = false }) { Text("Fermer") } },
