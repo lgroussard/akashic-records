@@ -105,7 +105,7 @@ public partial class JournauxView
         {
             recipe.CookedSummary = CookLogRepository.Summary(cooked.GetValueOrDefault(recipe.Id));
             var versions = RecipeVersions.Of(allRecipes, recipe).Count;
-            if (versions > 1) recipe.CookedSummary += $"  ·  {versions} versions";
+            if (versions > 1) recipe.CookedSummary += $"\n{versions} versions"; // a line of its own: beside the date it was cut
         }
         RecipeTitleList.ItemsSource = filtered;
 
