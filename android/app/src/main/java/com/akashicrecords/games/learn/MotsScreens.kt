@@ -25,6 +25,8 @@ import com.akashicrecords.data.LearnWord
 import com.akashicrecords.data.deleteLearnWord
 import com.akashicrecords.style.CrosswordStyles
 import com.akashicrecords.style.isNewLook
+import com.akashicrecords.sync.ScreenshotJobs
+import com.akashicrecords.sync.ScreenshotReadingsBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -160,22 +162,11 @@ private fun WordImport(db: AkashicDatabase, look: LearnLook, shared: String?, on
             preview = withDictionary(context, WordParser.parse(text, separator))
         }
     }
-    // « Captures »: screenshots of words read on the PC (ScreenshotJobs), the text it read put here and previewed.
-    var reading by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    var readStatus by remember { mutableStateOf<String?>(null) }
-    val pickShots = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(com.akashicrecords.sync.ScreenshotJobs.MAX_PICTURES)) { uris: List<Uri> ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        reading = scope.launch {
-            try {
-                val r = com.akashicrecords.sync.ScreenshotJobs.read(context, com.akashicrecords.sync.ScreenshotJobs.WORDS, uris) { readStatus = it }
-                readStatus = if (r.text.isBlank()) "Aucun mot trouvé sur ces captures." else null
-                if (r.text.isNotBlank()) { text = r.text; saved = null; separator = null; parse() }
-            } catch (e: com.akashicrecords.sync.ScreenshotJobs.Failure) {
-                readStatus = e.message
-            } finally {
-                reading = null
-            }
-        }
+    // « Captures »: screenshots of words read on the PC (ScreenshotJobs); « Voir » on its line puts the text read here,
+    // previewed. It leaves the line once its words are added (or with « OK »).
+    var fromShots by remember { mutableStateOf<String?>(null) }
+    val pickShots = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ScreenshotJobs.MAX_PICTURES)) { uris: List<Uri> ->
+        ScreenshotJobs.start(context, ScreenshotJobs.WORDS, uris)
     }
 
     Text("Colle tes mots (une note Samsung Notes, une liste…) ou ouvre un fichier .txt. Formats compris : « mot : définition », « mot - définition », « mot = définition », tabulation, ou le mot seul sur une ligne et sa définition dessous. Une ligne vide sépare les mots.",
@@ -185,14 +176,15 @@ private fun WordImport(db: AkashicDatabase, look: LearnLook, shared: String?, on
     OutlinedTextField(source, { source = it }, label = { Text("Source") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LearnButton("Fichier .txt", look, primary = false, modifier = Modifier.weight(1f)) { pickFile.launch("text/*") }
-        LearnButton(if (reading != null) "Annuler" else "Captures", look, primary = false, modifier = Modifier.weight(1f)) {
-            val running = reading
-            if (running != null) { running.cancel(); readStatus = null }
-            else pickShots.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        LearnButton("Captures", look, primary = false, modifier = Modifier.weight(1f)) {
+            pickShots.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
         LearnButton("Aperçu", look, primary = true, modifier = Modifier.weight(1f)) { separator = null; parse() }
     }
-    readStatus?.let { Text(it, style = look.bodyStyle(look.muted).copy(fontSize = 14.sp)) }
+    ScreenshotReadingsBar(ScreenshotJobs.WORDS, context, look.card, look.bodyStyle().color, look.accent, Modifier.clip(look.cardShape)) {
+        text = it.text; saved = null; separator = null; fromShots = it.id
+        parse()
+    }
     val p = preview ?: return
     val entries = WordParser.mergeDuplicates(p.entries)
     if (p.section) Text("Seule la partie « Mots: » du texte a été lue.", style = look.bodyStyle(look.muted).copy(fontSize = 14.sp))
@@ -251,6 +243,8 @@ private fun WordImport(db: AkashicDatabase, look: LearnLook, shared: String?, on
                 }
                 saved = "$count mot${if (count > 1) "s" else ""} ajouté${if (count > 1) "s" else ""}."
                 text = ""; preview = null
+                fromShots?.let { ScreenshotJobs.remove(context, it) }
+                fromShots = null
                 onSaved()
             } finally {
                 saving = false

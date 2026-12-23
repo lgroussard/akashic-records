@@ -34,6 +34,8 @@ import com.akashicrecords.data.AkashicDatabase
 import com.akashicrecords.data.Recipe
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
+import com.akashicrecords.sync.ScreenshotJobs
+import com.akashicrecords.sync.ScreenshotReadingsBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -147,7 +149,8 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
     // List pages: "Toutes" then one per category — the chips and a swipe move between them.
     val pagesByCategory: List<String?> = listOf<String?>(null) + categories
 
-    val readShots = rememberRecipeShots(db, category) { id -> reload(); search = ""; openId = id }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val readShots = rememberRecipeShots(category) { reload() }
     // The search, « + », 🛒 and the chips; sideways they stand at the left and the list takes the full height at the right.
     val header: @Composable () -> Unit = {
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -179,6 +182,10 @@ private fun RecipesJournalClassic(db: AkashicDatabase, initialOpen: Int?) {
             OutlinedButton(onClick = readShots) { Text("📷") } // « Lire des captures » (RecipeShots)
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { shopping = true }) { Text("🛒") }
+        }
+        ScreenshotReadingsBar(ScreenshotJobs.RECIPE, context, Palette.Surface2, Palette.Text, Palette.Accent, Modifier.padding(top = 6.dp)) {
+            ScreenshotJobs.remove(context, it.id)
+            openId = it.recipeId
         }
         if (recipes.isNotEmpty()) {
             val chipRow = rememberChipRowState()

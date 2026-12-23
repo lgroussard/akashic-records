@@ -42,6 +42,8 @@ import com.akashicrecords.data.Recipe
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.MediaFiles
 import com.akashicrecords.style.*
+import com.akashicrecords.sync.ScreenshotJobs
+import com.akashicrecords.sync.ScreenshotReadingsBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -103,7 +105,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     val filtered = recipes.filter { inCategory(it, category) }
     val week = rememberWeekPlan(db, recipes, logs)
     val closePage = { openId = null; scope.launch { reload() }; Unit }
-    val readShots = rememberRecipeShots(db, category) { id -> reload(); search = ""; openId = id }
+    val readShots = rememberRecipeShots(category) { reload() }
 
     // The shopping list has its own personality (« Marché », ShoppingNew.kt), picked inside ShoppingList.
     if (shopping) {
@@ -198,6 +200,7 @@ private fun RecipeList(
     week: WeekPlan?,
     onNew: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val s = LocalSectionStyle.current
     val g = s.base.grid
     // List pages: "Toutes" then one per category — the chips and a swipe move between them.
@@ -229,6 +232,10 @@ private fun RecipeList(
             PillButton("+ Nouvelle recette", onNew)
             PillButton("Captures", onShots, primary = false) // « Lire des captures » (RecipeShots)
             PillButton("Liste de courses", onShopping, primary = false)
+        }
+        ScreenshotReadingsBar(ScreenshotJobs.RECIPE, context, s.bar, s.ink, s.accentInk, Modifier.padding(top = g * 1.5f)) {
+            ScreenshotJobs.remove(context, it.id)
+            it.recipeId?.let(onOpen)
         }
         if (recipes.isNotEmpty()) {
             Spacer(Modifier.height(g * 1.5f))
