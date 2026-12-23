@@ -191,7 +191,8 @@ public sealed class BlindCompute
             }
             if (kind == "read")
             {
-                // Screenshots of a recipe or of words (« Lire des captures » on the phone): the text, and a recipe's fields.
+                // Screenshots of a recipe or of words (« Lire des captures » on the phone): the text, and a recipe's fields;
+                // the data is the photograph of the dish, if one shows it.
                 var what = (string?)json["what"] ?? "";
                 var sizes = json["sizes"] as JsonArray ?? throw new InvalidOperationException("Captures manquantes.");
                 var pictures = new List<byte[]>();
@@ -205,7 +206,7 @@ public sealed class BlindCompute
                         pictures.Add(picture[at..(at + size)]);
                         at += size;
                     }
-                    var text = await ScreenshotReader.ReadAsync(what, pictures);
+                    var (text, photo) = await ScreenshotReader.ReadAsync(what, pictures);
                     var head = new JsonObject { ["error"] = null, ["text"] = text };
                     if (what == ScreenshotReading.Recipe)
                     {
@@ -215,7 +216,7 @@ public sealed class BlindCompute
                         head["instructions"] = r.Instructions;
                         head["notes"] = r.Notes;
                     }
-                    return (head, Array.Empty<byte>());
+                    return (head, photo ?? Array.Empty<byte>());
                 }
                 finally { foreach (var p in pictures) CryptographicOperations.ZeroMemory(p); }
             }

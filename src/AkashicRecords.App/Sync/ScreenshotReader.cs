@@ -10,8 +10,11 @@ namespace AkashicRecords.App.Sync;
 /// </summary>
 public static class ScreenshotReader
 {
+    /// <summary>What was read, and for a recipe the photograph of the dish cut out of its screenshot (JPEG), if one shows it.</summary>
+    public sealed record Reading(string Text, byte[]? Photo);
+
     /// <summary>The model's text for `kind` (ScreenshotReading.Recipe / Words) from encoded pictures (PNG, JPEG…).</summary>
-    public static async Task<string> ReadAsync(string kind, IReadOnlyList<byte[]> pictures)
+    public static async Task<Reading> ReadAsync(string kind, IReadOnlyList<byte[]> pictures)
     {
         if (!ScreenshotReading.IsKind(kind)) throw new InvalidOperationException("Lecture inconnue.");
         if (pictures.Count == 0) throw new InvalidOperationException("Aucune capture.");
@@ -19,7 +22,24 @@ public static class ScreenshotReader
             throw new InvalidOperationException($"{ScreenshotReading.MaxPictures} captures au plus.");
         var pngs = await Task.Run(() => pictures.Select(Prepare).ToList());
         var answer = await ComfyUi.Instance.SeeAllAsync(pngs, ScreenshotReading.Question(kind), ScreenshotReading.AnswerLength);
-        return kind == ScreenshotReading.Words ? ScreenshotReading.WordLines(answer) : ScreenshotReading.Clean(answer);
+        if (kind == ScreenshotReading.Words) return new Reading(ScreenshotReading.WordLines(answer), null);
+        var (text, box) = ScreenshotReading.TakePhoto(ScreenshotReading.Clean(answer), pictures.Count);
+        return new Reading(text, box is null ? null : await Task.Run(() => Cut(pictures[box.Picture], box)));
+    }
+
+    // The box cut out of the screenshot as it was given (not the reduced one); null when it is too small for a cover.
+    private static byte[]? Cut(byte[] encoded, ScreenshotReading.PhotoBox box)
+    {
+        using var source = SKBitmap.Decode(encoded);
+        if (source is null) return null;
+        var area = new SKRectI((int)(box.Left * source.Width), (int)(box.Top * source.Height),
+            (int)(box.Right * source.Width), (int)(box.Bottom * source.Height));
+        if (area.Width < 160 || area.Height < 120) return null;
+        using var part = new SKBitmap();
+        if (!source.ExtractSubset(part, area)) return null;
+        using var image = SKImage.FromBitmap(part);
+        using var data = image.Encode(SKEncodedImageFormat.Jpeg, 92);
+        return data?.ToArray();
     }
 
     /// <summary>A picture as PNG, no more than ScreenshotReading.MaxPixels.</summary>

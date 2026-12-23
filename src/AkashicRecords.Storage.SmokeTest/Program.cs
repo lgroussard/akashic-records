@@ -47,6 +47,11 @@ bool Contains(byte[] haystack, byte[] needle) => haystack.AsSpan().IndexOf(needl
     var read = RecipePaste.Parse(ScreenshotReading.Clean("Moujadara\nPour 4 personnes\nIngrédients\n250 g de lentilles\nPréparation\n1. Cuire.\nNotes\nAstuce : tiède."));
     Check(read.Title == "Moujadara" && read.Ingredients.Contains("250 g") && read.Instructions.Contains("Cuire") && read.Notes.Contains("tiède"),
         "captures : la réponse « recette » se range dans les champs");
+    var cut = ScreenshotReading.TakePhoto("Titre\nNotes\nPhoto: 2 [185, 210, 1000, 470]", 2);
+    Check(cut.Text == "Titre\nNotes" && cut.Photo is { Picture: 1, Right: 1 } b && Math.Abs(b.Left - 0.2) < 1e-9 && Math.Abs(b.Bottom - 0.455) < 1e-9,
+        "captures : la photo du plat est repérée, sa ligne retirée du texte");
+    Check(new[] { "Photo: none", "Photo: 3 [0, 0, 1000, 500]", "Photo: 1 [500, 500, 100, 900]", "Photo: 1 [0, 0, 40, 40]" }.All(l => ScreenshotReading.TakePhoto("Titre\n" + l, 2) is { Text: "Titre", Photo: null }),
+        "captures : pas de photo, ou cadre absurde : recette sans couverture");
 }
 
 var baseDir = AppPaths.Base;

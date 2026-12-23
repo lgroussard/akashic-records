@@ -563,11 +563,12 @@ public partial class JournauxView
         button.IsEnabled = false;
         button.Content = "Lecture des captures…";
         string text;
+        byte[]? photo;
         try
         {
             var pictures = new List<byte[]>();
             foreach (var f in files) pictures.Add(await System.IO.File.ReadAllBytesAsync(f));
-            text = await Sync.ScreenshotReader.ReadAsync(ScreenshotReading.Recipe, pictures);
+            (text, photo) = await Sync.ScreenshotReader.ReadAsync(ScreenshotReading.Recipe, pictures);
         }
         catch (Exception ex)
         {
@@ -585,10 +586,26 @@ public partial class JournauxView
             return;
         }
         PasteRecipe(text, "Lire des captures",
-            "Ce que le modèle a lu sur les captures : vérifie et corrige avant de créer la recette (il peut se tromper sur une quantité).");
+            "Ce que le modèle a lu sur les captures : vérifie et corrige avant de créer la recette (il peut se tromper sur une quantité).", photo);
     }
 
-    private void PasteRecipe(string initial, string title, string hintText)
+    private static System.Windows.Media.Imaging.BitmapSource? CoverPreview(byte[] photo)
+    {
+        try
+        {
+            using var stream = new System.IO.MemoryStream(photo);
+            var image = new System.Windows.Media.Imaging.BitmapImage();
+            image.BeginInit();
+            image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or System.IO.IOException) { return null; }
+    }
+
+    private void PasteRecipe(string initial, string title, string hintText, byte[]? photo = null)
     {
         var box = new TextBox
         {
@@ -621,6 +638,17 @@ public partial class JournauxView
         var stack = new StackPanel { Margin = new Thickness(16) };
         stack.Children.Add(hint);
         stack.Children.Add(box);
+        // The photograph of the dish found on the screenshots: the cover, unless unticked.
+        CheckBox? useCover = null;
+        if (photo is not null && CoverPreview(photo) is { } preview)
+        {
+            useCover = new CheckBox { Content = "Mettre cette photo en couverture", IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            useCover.SetResourceReference(ForegroundProperty, "TextBrush");
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+            row.Children.Add(new Image { Source = preview, MaxHeight = 110, MaxWidth = 200 });
+            row.Children.Add(useCover);
+            stack.Children.Add(row);
+        }
         stack.Children.Add(buttons);
         dialog.Content = stack;
         box.Loaded += (_, _) => { box.Focus(); box.CaretIndex = box.Text.Length; };
@@ -634,6 +662,7 @@ public partial class JournauxView
         var recipe = new Recipe
         {
             Title = pasted.Title, Ingredients = pasted.Ingredients, Instructions = pasted.Instructions, Notes = pasted.Notes,
+            CoverImagePath = useCover?.IsChecked == true ? _mediaStorage.ImportRecipePhotoFromBytes(photo!, ".jpg") : null,
             CreatedAt = DateTime.Now,
         };
         recipe.Id = _recipeRepository.Add(recipe);

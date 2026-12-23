@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
 namespace AkashicRecords.Domain;
 
 /// <summary>
@@ -32,7 +35,10 @@ public static class ScreenshotReading
         "a line « Pour N personnes » if the number of servings is shown\n" +
         "a line « Ingrédients », then one ingredient per line with its quantity\n" +
         "a line « Préparation », then one step per line\n" +
-        "a line « Notes », then the times, tips and remarks if there are any.";
+        "a line « Notes », then the times, tips and remarks if there are any\n" +
+        "last line, always: « Photo: N [x1, y1, x2, y2] », where N is the number of the picture (1 for the first) that shows " +
+        "a photograph of the finished dish and the box is that photograph alone, tightly, without any text or button around it, " +
+        "in coordinates from 0 to 1000 relative to that picture; « Photo: none » if there is no photograph of the dish.";
 
     private const string WordsQuestion =
         "These screenshots show words with their definitions (a word of the day, a vocabulary list or note). " +
@@ -52,6 +58,40 @@ public static class ScreenshotReading
             .Select(l => l.Replace("**", string.Empty).TrimEnd());
         return string.Join("\n", lines).Trim();
     }
+
+    /// <summary>Where the photograph of the dish is: the picture's index (from 0) and its box, as fractions of it.</summary>
+    public sealed record PhotoBox(int Picture, double Left, double Top, double Right, double Bottom);
+
+    // The box is right within about 2 % of the picture: cut a little inside it rather than keep a strip of the page.
+    private const double PhotoInset = 0.015;
+
+    /// <summary>
+    /// The recipe's answer without its « Photo: » line, and the photograph it points to: null when there is none, or when
+    /// the box makes no sense (unknown picture, upside down, too small to be the dish).
+    /// </summary>
+    public static (string Text, PhotoBox? Photo) TakePhoto(string text, int pictureCount)
+    {
+        PhotoBox? photo = null;
+        var lines = new List<string>();
+        foreach (var line in text.Split('\n'))
+        {
+            var m = PhotoLine.Match(line);
+            if (!m.Success) { lines.Add(line); continue; }
+            if (photo is not null || !m.Groups["n"].Success) continue;
+            double At(string g) => Math.Clamp(double.Parse(m.Groups[g].Value, CultureInfo.InvariantCulture) / 1000, 0, 1);
+            var (left, top, right, bottom) = (At("x1"), At("y1"), At("x2"), At("y2"));
+            if (!int.TryParse(m.Groups["n"].Value, out var n) || n < 1 || n > pictureCount) continue;
+            if (right - left < 0.15 || bottom - top < 0.06) continue;
+            // An edge of the screen is the photograph's own edge.
+            photo = new PhotoBox(n - 1, left <= 0.005 ? 0 : left + PhotoInset, top <= 0.005 ? 0 : top + PhotoInset,
+                right >= 0.995 ? 1 : right - PhotoInset, bottom >= 0.995 ? 1 : bottom - PhotoInset);
+        }
+        return (string.Join("\n", lines).Trim(), photo);
+    }
+
+    private static readonly Regex PhotoLine = new(
+        @"^\W*photo\s*:\s*(?:none|aucune|(?:picture\s*)?(?<n>\d{1,2})\s*:?\s*\[\s*(?<x1>\d+(?:\.\d+)?)\s*,\s*(?<y1>\d+(?:\.\d+)?)\s*,\s*(?<x2>\d+(?:\.\d+)?)\s*,\s*(?<y2>\d+(?:\.\d+)?)\s*\])\W*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The words' answer as tab-separated lines: a line written « mot : définition » or « mot — définition » instead

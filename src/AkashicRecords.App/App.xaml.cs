@@ -108,7 +108,8 @@ public partial class App : Application
         }
 
         // Headless « Lire des captures »: `--read-screenshots <recipe|words> <reportPath> <picture>...` reads the pictures
-        // with Qwen3-VL (ScreenshotReader), writes the text (and, for a recipe, RecipePaste's fields) and exits.
+        // with Qwen3-VL (ScreenshotReader), writes the text (and, for a recipe, RecipePaste's fields; the dish's photograph
+        // in <reportPath>.jpg) and exits.
         var readIdx = Array.IndexOf(e.Args, "--read-screenshots");
         if (readIdx >= 0 && readIdx + 3 <= e.Args.Length - 1)
         {
@@ -118,8 +119,9 @@ public partial class App : Application
             try
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                var text = Task.Run(() => Sync.ScreenshotReader.ReadAsync(kind, files.Select(File.ReadAllBytes).ToList())).GetAwaiter().GetResult();
+                var (text, photo) = Task.Run(() => Sync.ScreenshotReader.ReadAsync(kind, files.Select(File.ReadAllBytes).ToList())).GetAwaiter().GetResult();
                 report = $"OK ({watch.Elapsed.TotalSeconds:0} s)\n{text}";
+                if (photo is not null) File.WriteAllBytes(e.Args[readIdx + 2] + ".jpg", photo);
                 if (kind == ScreenshotReading.Recipe)
                 {
                     var r = RecipePaste.Parse(text);
