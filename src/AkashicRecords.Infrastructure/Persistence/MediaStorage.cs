@@ -30,9 +30,14 @@ public sealed class MediaStorage
     }
 
     // Photo archive bytes prepared in memory (folder import): stored like ImportArchivePhoto, nothing else on disk.
-    public string ImportArchiveFromBytes(byte[] data, string extension)
+    public string ImportArchiveFromBytes(byte[] data, string extension) => ImportBytes(data, extension, "archive");
+
+    // A recipe's cover cut out of a screenshot.
+    public string ImportRecipePhotoFromBytes(byte[] data, string extension) => ImportBytes(data, extension, "recipes");
+
+    private static string ImportBytes(byte[] data, string extension, string subfolder)
     {
-        var relative = Path.Combine("media", "archive", $"{Guid.NewGuid():N}{extension}");
+        var relative = Path.Combine("media", subfolder, $"{Guid.NewGuid():N}{extension}");
         if (AppPaths.InSlot)
         {
             WriteBytes(relative, data);

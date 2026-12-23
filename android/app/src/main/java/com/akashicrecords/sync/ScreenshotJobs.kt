@@ -30,6 +30,7 @@ import com.akashicrecords.data.Recipe
 import com.akashicrecords.journaux.NEW_RECIPE_TITLE
 import com.akashicrecords.journaux.nowIso
 import com.akashicrecords.ladder.LadderJobs
+import com.akashicrecords.media.MediaFiles
 import com.akashicrecords.slot.Base64Text
 import com.akashicrecords.slot.CacheClient
 import com.akashicrecords.slot.ComputeBox
@@ -229,7 +230,8 @@ object ScreenshotJobs {
             return
         }
         val done = try {
-            finish(app, item, open(item, sealed))
+            val (head, photo) = open(item, sealed)
+            finish(app, item, head, photo)
         } catch (e: Failure) {
             item.copy(state = State.FAILED, text = e.message.orEmpty(), key = "")
         }
@@ -244,15 +246,16 @@ object ScreenshotJobs {
         withContext(Dispatchers.IO) { runCatching { box.delete(resultName) } }
     }
 
-    private fun open(item: Item, sealed: ByteArray): JSONObject {
+    // The answer and, for a recipe, the photograph of the dish the PC cut out of the screenshots (JPEG; empty: none).
+    private fun open(item: Item, sealed: ByteArray): Pair<JSONObject, ByteArray> {
         val key = Base64Text.decode(item.key)
         val plain = try { ComputeBox.openResult(key, item.id, sealed) } finally { key.fill(0) } ?: throw Failure("Réponse du PC illisible.")
-        val head = try { ComputeBox.unpack(plain).first } catch (e: GeneralSecurityException) { throw Failure("Réponse du PC illisible.") } finally { plain.fill(0) }
+        val (head, photo) = try { ComputeBox.unpack(plain) } catch (e: GeneralSecurityException) { throw Failure("Réponse du PC illisible.") } finally { plain.fill(0) }
         if (!head.isNull("error")) throw Failure("Le PC n'a pas pu lire les captures : " + head.optString("error"))
-        return head
+        return head to photo
     }
 
-    private suspend fun finish(app: Context, item: Item, head: JSONObject): Item {
+    private suspend fun finish(app: Context, item: Item, head: JSONObject, photo: ByteArray): Item {
         if (item.what != RECIPE) {
             val text = head.optString("text")
             if (text.isBlank()) throw Failure("Aucun mot trouvé sur ces captures.")
@@ -263,10 +266,14 @@ object ScreenshotJobs {
         if (ingredients.isBlank() && instructions.isBlank()) throw Failure("Aucune recette trouvée sur ces captures.")
         val title = head.optString("title").ifBlank { NEW_RECIPE_TITLE }
         val id = withContext(Dispatchers.IO) {
+            // The recipe comes without its cover rather than not at all when the picture cannot be written.
+            val cover = if (photo.isEmpty()) null else runCatching {
+                ("media\\recipes\\" + java.util.UUID.randomUUID().toString().replace("-", "") + ".jpg").also { rel -> MediaFiles.store(app, rel) { it.write(photo) } }
+            }.getOrNull()
             AkashicDatabase.get(app).recipeDao().add(
                 Recipe(
                     Title = title, Category = item.category, Ingredients = ingredients, Instructions = instructions,
-                    Notes = head.optString("notes"), Tags = "", CoverImagePath = null, CreatedAt = nowIso(),
+                    Notes = head.optString("notes"), Tags = "", CoverImagePath = cover, CreatedAt = nowIso(),
                 ),
             ).toInt()
         }
