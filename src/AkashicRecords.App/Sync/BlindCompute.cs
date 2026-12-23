@@ -119,7 +119,9 @@ public sealed class BlindCompute
                     result = ComputeBox.Pack(new JsonObject { ["error"] = ex.Message }, ReadOnlySpan<byte>.Empty);
                 }
                 finally { CryptographicOperations.ZeroMemory(picture); }
-                await box.PutAsync(ComputeBox.ResultName(o.Name), ComputeBox.SealResult(jobKey, o.Name, result), ComputeBox.ResultLabel);
+                // Screenshots withdrawn on the phone while they were read: nobody would fetch (and delete) the result.
+                if (kind != "read" || await box.HeadAsync(o.Name) is not null)
+                    await box.PutAsync(ComputeBox.ResultName(o.Name), ComputeBox.SealResult(jobKey, o.Name, result), ComputeBox.ResultLabel);
                 CryptographicOperations.ZeroMemory(result);
                 await box.DeleteAsync(o.Name);
             }

@@ -129,6 +129,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         Reminders.schedule(applicationContext)
+        // Screenshots left with the PC last time: followed again (this data root's own requests).
+        com.akashicrecords.sync.ScreenshotJobs.resume(applicationContext)
         // Sync with the hub, when this phone is paired (settings): steady background pace from here on.
         // (Never from a profile slot: SyncService treats this process as not paired.)
         if (!ProfileSlot.active) {
