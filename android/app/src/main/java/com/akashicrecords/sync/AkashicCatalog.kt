@@ -37,7 +37,7 @@ object AkashicCatalog {
     val tables: List<SyncTable> = listOf(
         // ---- Journaux
         t("JournalEntry", matchColumn = "EntryDate", matchPrefix = 10), // one entry per day
-        t("Recipe", created),
+        t("Recipe", created, refs = mapOf("VersionOfId" to "Recipe")), // the first version of the same dish
         t("Recueil", created),
         // Text and RichContent are the same poem (plain and formatted): merged as one. MobileRichContent is reserved
         // (per-word formatting on the phone), created on both sides and unused for now.

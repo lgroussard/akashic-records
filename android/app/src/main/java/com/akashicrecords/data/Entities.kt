@@ -99,6 +99,10 @@ data class Recipe(
     @ColumnInfo(defaultValue = "0") val Servings: Int = 0,
     // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
     val DeletedAt: String? = null,
+    // Another version of the same dish (schema v26, journaux/RecipeVersions): the id of the first one, null on that one;
+    // and what this version is called (« Vegan »), empty when not said.
+    val VersionOfId: Int? = null,
+    @ColumnInfo(defaultValue = "") val VersionName: String = "",
 )
 
 @Entity(tableName = "Recueil")

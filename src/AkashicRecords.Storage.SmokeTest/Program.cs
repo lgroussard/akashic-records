@@ -924,6 +924,27 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
     Check(Here(@"media\archive\shared.jpg") && Here(@"media\archive\shared.jpg.edit-00000001.jpg"),
         "bin: the versions of a picture another photo still uses stay");
 
+    // Recipe versions: one line per dish, and the others stay together when the first one goes for good.
+    {
+        var repo = new RecipeRepository(factory);
+        int Version(string name, int? of, int day) => repo.Add(new Recipe { Title = "Versions", VersionName = name, VersionOfId = of, CreatedAt = new DateTime(2026, 12, day) });
+        var vegan = Version("Vegan", null, 1);
+        var classic = Version("", vegan, 2);
+        var light = Version("Légère", vegan, 3);
+        List<Recipe> Dish() => repo.GetAll().Where(r => r.Title == "Versions").ToList();
+        Check(RecipeVersions.OnePerDish(Dish()).Single().Id == vegan && RecipeVersions.OnePerDish(Dish(), classic).Single().Id == classic,
+            "versions: one line per dish, the open version standing for it");
+        Check(string.Join("|", RecipeVersions.Of(Dish(), repo.GetById(light)!).Select((r, i) => RecipeVersions.Label(r.VersionName, i))) == "Vegan|Version 2|Légère",
+            "versions: in order, with their names");
+        bin.Put("Recipe", vegan);
+        Check(RecipeVersions.OnePerDish(Dish()).Single().Id == classic, "versions: the first one in the bin, the next stands for the dish");
+        bin.Purge("Recipe", vegan);
+        Check(RecipeVersions.OnePerDish(Dish()).Single().Id == classic && repo.GetById(classic)!.VersionOfId is null && repo.GetById(light)!.VersionOfId == classic,
+            "versions: the first one gone for good, the others are still one dish");
+        repo.Delete(light);
+        repo.Delete(classic);
+    }
+
     // Removed for good on another device (a pulled delete): this computer's file goes too, only when the sync listed
     // it, no row names it nor a version of it, and it is over an hour old.
     using (var c = factory.CreateOpenConnection())

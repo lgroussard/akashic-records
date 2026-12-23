@@ -102,8 +102,12 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
     fun inCategory(r: Recipe, c: String?) =
         (c == null || sameCategory(r.Category, c)) &&
             recipeMatches(r, search) && (!untested || cooks[r.Id] == null)
-    val filtered = recipes.filter { inCategory(it, category) }
-    val week = rememberWeekPlan(db, recipes, logs)
+    // One line per dish; the open version stands for it (Préc. / Suiv. go from dish to dish).
+    val filtered = RecipeVersions.onePerDish(recipes.filter { inCategory(it, category) }, openId)
+    val dishes = remember(recipes) { RecipeVersions.onePerDish(recipes) }
+    val week = rememberWeekPlan(db, dishes, logs)
+    var newVersion by rememberSaveable { mutableStateOf<Int?>(null) } // just made: opens on its fields
+    val openVersion = { id: Int, isNew: Boolean -> scope.launch { reload(); if (isNew) newVersion = id; openId = id }; Unit }
     val closePage = { openId = null; scope.launch { reload() }; Unit }
     val readShots = rememberRecipeShots(category) { reload() }
 
@@ -131,7 +135,7 @@ internal fun RecipesJournalNew(db: AkashicDatabase, initialOpen: Int?) {
                     onNext = filtered.getOrNull(index + 1)?.takeIf { index >= 0 }?.let { n -> { openId = n.Id } },
                 )
                 val page: @Composable (Int) -> Unit = { id ->
-                    RecipeLoaderNew(db, id, onDeleted = { if (openId == id) closePage() }, onSaved = { scope.launch { reload() } }, onCook = { cooking = it })
+                    RecipeLoaderNew(db, id, onDeleted = { if (openId == id) closePage() }, onSaved = { scope.launch { reload() } }, onCook = { cooking = it }, onOpenVersion = openVersion, startEditing = id == newVersion)
                 }
                 if (index < 0) {
                     key(open) { page(open) }
@@ -215,7 +219,7 @@ private fun RecipeList(
         ) {
             SectionTitle("Recettes", Modifier.weight(1f))
             Text(
-                if (recipes.size == 1) "1 recette" else "${recipes.size} recettes",
+                RecipeVersions.onePerDish(recipes).size.let { if (it == 1) "1 recette" else "$it recettes" },
                 style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted),
                 modifier = Modifier.padding(bottom = g),
             )
@@ -250,6 +254,7 @@ private fun RecipeList(
             }
         }
     }
+    val versions = remember(recipes) { recipes.groupingBy { RecipeVersions.groupOf(it) }.eachCount() }
     val list: @Composable (Modifier) -> Unit = { m ->
         SwipePages(
             count = pagesByCategory.size,
@@ -257,7 +262,7 @@ private fun RecipeList(
             onPageChange = { onCategory(pagesByCategory[it]) },
             modifier = m,
         ) { page ->
-            val shown = recipes.filter { inCategory(it, pagesByCategory[page]) }
+            val shown = RecipeVersions.onePerDish(recipes.filter { inCategory(it, pagesByCategory[page]) })
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = s.base.gutter - g, vertical = g)) {
                 // « Cette semaine » heads the whole list (« Toutes », nothing searched).
                 if (week != null && page == 0 && search.isBlank()) item(key = "week") { WeekSectionNew(week, cooks, onOpen) }
@@ -268,7 +273,7 @@ private fun RecipeList(
                         modifier = Modifier.padding(g),
                     )
                 }
-                items(shown, key = { it.Id }) { r -> RecipeRow(r, cooks[r.Id]) { onOpen(r.Id) } }
+                items(shown, key = { it.Id }) { r -> RecipeRow(r, cooks[r.Id], versions[RecipeVersions.groupOf(r)] ?: 1) { onOpen(r.Id) } }
             }
         }
     }
@@ -287,7 +292,7 @@ private fun RecipeList(
 }
 
 @Composable
-private fun RecipeRow(r: Recipe, cooked: CookStats.Summary?, onClick: () -> Unit) {
+private fun RecipeRow(r: Recipe, cooked: CookStats.Summary?, versions: Int, onClick: () -> Unit) {
     val s = LocalSectionStyle.current
     val g = s.base.grid
     Row(
@@ -303,6 +308,7 @@ private fun RecipeRow(r: Recipe, cooked: CookStats.Summary?, onClick: () -> Unit
             val meta = listOfNotNull(
                 r.Category.trim().takeIf { it.isNotEmpty() },
                 servingsOf(r)?.let { "$it pers." },
+                if (versions > 1) "$versions versions" else null,
             ).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted))
             Text(CookStats.cardLine(cooked), style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, color = s.inkMuted), maxLines = 1)
@@ -328,19 +334,25 @@ private fun RecipeNavBar(onBack: () -> Unit, onPrev: (() -> Unit)?, onNext: (() 
 // Always reads the row fresh from the DB (as the classic page). After a sync the open page refreshes itself in place
 // (RefreshAfterSync: once the keyboard is closed, what is pending saved first), never rebuilt over unsaved typing.
 @Composable
-private fun RecipeLoaderNew(db: AkashicDatabase, id: Int, onDeleted: () -> Unit, onSaved: () -> Unit, onCook: (CookingSession) -> Unit) {
+private fun RecipeLoaderNew(
+    db: AkashicDatabase, id: Int, onDeleted: () -> Unit, onSaved: () -> Unit, onCook: (CookingSession) -> Unit,
+    onOpenVersion: (Int, Boolean) -> Unit, startEditing: Boolean,
+) {
     var recipe by remember { mutableStateOf<Recipe?>(null) }
     LaunchedEffect(id) {
         awaitPendingWrites()
         // Gone (left untouched and dropped, or in the bin): the page closes instead of showing nothing to type into.
         recipe = withContext(Dispatchers.IO) { db.recipeDao().getById(id) } ?: run { onDeleted(); null }
     }
-    recipe?.let { RecipePageNew(db, it, onDeleted, onSaved, onCook) }
+    recipe?.let { RecipePageNew(db, it, onDeleted, onSaved, onCook, onOpenVersion, startEditing) }
 }
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> Unit, onSaved: () -> Unit, onCook: (CookingSession) -> Unit) {
+private fun RecipePageNew(
+    db: AkashicDatabase, recipe: Recipe, onDeleted: () -> Unit, onSaved: () -> Unit, onCook: (CookingSession) -> Unit,
+    onOpenVersion: (Int, Boolean) -> Unit, startEditing: Boolean,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val s = LocalSectionStyle.current
@@ -348,7 +360,7 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
     var r by remember { mutableStateOf(recipe) }
     var confirm by remember { mutableStateOf(false) }
     // A recipe with nothing in it yet (just created) opens on its fields.
-    var editing by rememberSaveable { mutableStateOf(recipe.Ingredients.isBlank() && recipe.Instructions.isBlank()) }
+    var editing by rememberSaveable { mutableStateOf(startEditing || recipe.Ingredients.isBlank() && recipe.Instructions.isBlank()) }
     var viewing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var loggedNow by remember { mutableStateOf(false) }
@@ -358,6 +370,7 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
     val gone by rememberUpdatedState(onDeleted)
     AutoSaveFrom(r, generation) { base, v -> if (!saveRecipeEdits(db, base, v)) withContext(Dispatchers.Main) { gone() } }
     RefreshAfterSync(r, read = { db.recipeDao().getById(r.Id) }, onFresh = { r = it; generation++ }, onGone = onDeleted)
+    val versions = rememberVersions(db, r, generation)
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
@@ -401,6 +414,12 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
             val kicker = listOfNotNull(r.Category.trim().takeIf { it.isNotEmpty() }, base?.let { "$it pers." }).joinToString(" · ")
             if (kicker.isNotEmpty()) Kicker(kicker)
             SectionTitle(r.Title.ifBlank { "Sans titre" }, Modifier.padding(top = g / 2), maxLines = 4) // the whole title, on as many lines as it needs
+            // The versions of this dish (« Vegan », « Classique »): a touch switches.
+            if (versions.size > 1) Row(Modifier.padding(top = g * 1.5f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(g * 0.75f)) {
+                versions.forEachIndexed { i, v ->
+                    PillChip(RecipeVersions.label(if (v.Id == r.Id) r.VersionName else v.VersionName, i), selected = v.Id == r.Id, onClick = { if (v.Id != r.Id) onOpenVersion(v.Id, false) })
+                }
+            }
             Spacer(Modifier.height(g * 2))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(g), verticalArrangement = Arrangement.spacedBy(g)) {
                 if (steps.isNotEmpty() && !editing) PillButton("Passer en cuisine", { cook(0, prep = true) })
@@ -429,14 +448,17 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
                 }
             }
             // No photo yet: the large tile above is the one « Ajouter une photo ». With one: changed from here.
-            if (r.CoverImagePath != null) Row(Modifier.padding(top = g / 2), verticalAlignment = Alignment.CenterVertically) {
-                TextAction("Changer la photo", pickPhoto, Modifier.offset(x = -g), size = s.base.smallSize)
+            Row(Modifier.padding(top = g / 2).offset(x = -g), verticalAlignment = Alignment.CenterVertically) {
+                if (r.CoverImagePath != null) TextAction("Changer la photo", pickPhoto, size = s.base.smallSize)
+                // A copy of this recipe as another version of the dish, opened on its fields.
+                TextAction("+ Version", { scope.launch { onOpenVersion(RecipeVersions.create(db, r), true) } }, size = s.base.smallSize)
             }
 
             if (editing) {
                 Spacer(Modifier.height(g))
                 val gap = Modifier.padding(vertical = g)
                 TokenTextField(r.Title, { r = r.copy(Title = it) }, gap, label = "Titre", singleLine = true)
+                if (versions.size > 1) TokenTextField(r.VersionName, { r = r.copy(VersionName = it) }, gap, label = "Version (vegan, classique…)", singleLine = true)
                 TokenTextField(r.Category, { r = r.copy(Category = it) }, gap, label = "Catégorie", singleLine = true)
                 // Empty = not said; the shopping list then falls back on a "Pour 4 personnes" line in the ingredients.
                 TokenTextField(
@@ -512,7 +534,7 @@ private fun RecipePageNew(db: AkashicDatabase, recipe: Recipe, onDeleted: () -> 
     }
 
     if (confirm) {
-        com.akashicrecords.corbeille.ConfirmToBin("« ${r.Title} »", onConfirm = {
+        com.akashicrecords.corbeille.ConfirmToBin("« ${RecipeVersions.fullTitle(r)} »", onConfirm = {
             AppScope.launch {
                 com.akashicrecords.corbeille.BinUndo.put(db, "Recipe", r.Id)
                 withContext(Dispatchers.Main) { onDeleted() }

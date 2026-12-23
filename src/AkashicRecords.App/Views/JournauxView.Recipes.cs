@@ -36,7 +36,8 @@ public partial class JournauxView
         var cooked = _recipeUntestedOnly ? new CookLogRepository(new SqliteConnectionFactory()).ByRecipe() : null;
 
         // The search, as the phone's: title, tags, ingredients, the steps and the personal notes.
-        return recipes.Where(recipe =>
+        // One line per dish, whichever of its versions matches; the open version stands for it.
+        return RecipeVersions.OnePerDish(recipes.Where(recipe =>
             (_selectedRecipeCategoryFilter is null || string.Equals(recipe.Category.Trim(), _selectedRecipeCategoryFilter, StringComparison.OrdinalIgnoreCase)) &&
             // The recipe just logged here stays in « À tester » while it is open, showing « Notée ✓ » (it leaves at the next refresh).
             (cooked is null || !cooked.ContainsKey(recipe.Id) || recipe.Id == _recipeLoggedId) &&
@@ -45,7 +46,8 @@ public partial class JournauxView
              TextFold.Contains(recipe.Tags, search) ||
              TextFold.Contains(recipe.Ingredients, search) ||
              TextFold.Contains(recipe.Instructions, search) ||
-             TextFold.Contains(recipe.Notes, search))).ToList();
+             TextFold.Contains(recipe.VersionName, search) ||
+             TextFold.Contains(recipe.Notes, search))).ToList(), _selectedRecipe?.Id);
     }
 
     private void RefreshRecipesList()
@@ -99,7 +101,12 @@ public partial class JournauxView
 
         var filtered = GetFilteredRecipes();
         var cooked = new CookLogRepository(new SqliteConnectionFactory()).ByRecipe();
-        foreach (var recipe in filtered) recipe.CookedSummary = CookLogRepository.Summary(cooked.GetValueOrDefault(recipe.Id));
+        foreach (var recipe in filtered)
+        {
+            recipe.CookedSummary = CookLogRepository.Summary(cooked.GetValueOrDefault(recipe.Id));
+            var versions = RecipeVersions.Of(allRecipes, recipe).Count;
+            if (versions > 1) recipe.CookedSummary += $"  ·  {versions} versions";
+        }
         RecipeTitleList.ItemsSource = filtered;
 
         if (_selectedRecipe is not null && filtered.Any(recipe => recipe.Id == _selectedRecipe.Id))
@@ -193,13 +200,15 @@ public partial class JournauxView
         RecipeTagsInput.Text = recipe?.Tags ?? string.Empty;
         RecipeCategoryInput.Text = recipe?.Category ?? string.Empty;
         RecipeServingsInput.Text = recipe is { Servings: > 0 } ? recipe.Servings.ToString() : string.Empty;
+        RecipeVersionNameInput.Text = recipe?.VersionName ?? string.Empty;
+        RenderRecipeVersions(recipe);
         RefreshRecipeCoverImage();
 
         var isEnabled = recipe is not null;
         foreach (var input in new Control[]
                  {
                      RecipeTitleInput, RecipeCategoryInput, RecipeIngredientsInput,
-                     RecipeInstructionsInput, RecipeNotesInput, RecipeTagsInput, RecipeServingsInput, DeleteRecipeButton
+                     RecipeInstructionsInput, RecipeNotesInput, RecipeTagsInput, RecipeServingsInput, RecipeVersionNameInput, DeleteRecipeButton
                  })
         {
             input.IsEnabled = isEnabled;
@@ -208,6 +217,64 @@ public partial class JournauxView
         RenderRecipeReadPage(recipe);
         UpdateRecipeCookedButtons();
         UpdateRecipeMode();
+    }
+
+    // --- Versions of a dish (RecipeVersions): « Vegan », « Classique »… ---
+
+    // On the cookbook page and on the form: a button per version when there are several, then « + Version ».
+    private void RenderRecipeVersions(Recipe? recipe)
+    {
+        var versions = recipe is null ? new List<Recipe>() : RecipeVersions.Of(_recipeRepository.GetAll(), recipe);
+        RecipeVersionNamePanel.Visibility = versions.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var panel in new[] { RecipeVersionsPanel, RecipeFormVersionsPanel })
+        {
+            panel.Children.Clear();
+            if (recipe is null) continue;
+            for (var i = 0; versions.Count > 1 && i < versions.Count; i++)
+            {
+                var version = versions[i];
+                var chip = new Button { Content = RecipeVersions.Label(version.VersionName, i) };
+                chip.SetResourceReference(StyleProperty, version.Id == recipe.Id ? "RecipeFilterChipSelectedStyle" : "RecipeFilterChipStyle");
+                chip.Click += (_, _) => OpenRecipeVersion(version.Id);
+                panel.Children.Add(chip);
+            }
+            var add = new Button { Content = "+ Version", ToolTip = "Une autre version de ce plat (vegan, sans gluten…) : part d'une copie de celle-ci" };
+            add.SetResourceReference(StyleProperty, "RecipeFilterChipStyle");
+            add.Click += (_, _) => AddRecipeVersion();
+            panel.Children.Add(add);
+        }
+    }
+
+    private void OpenRecipeVersion(int id)
+    {
+        if (id == _selectedRecipe?.Id || _recipeRepository.GetById(id) is not { } version) return;
+        _recipeLoggedId = null; // « Je l'ai faite » counts for one version
+        _selectedRecipe = version; // before the list is built again: it then stands for its dish there
+        if (GetFilteredRecipes().All(r => r.Id != id))
+        {
+            _recipeUntestedOnly = false;
+            _selectedRecipeCategoryFilter = null;
+            RecipeSearchInput.Text = string.Empty;
+        }
+        RefreshRecipesList();
+    }
+
+    // A copy of the open recipe as another version of its dish, opened on its form to be named and changed.
+    private void AddRecipeVersion()
+    {
+        if (_selectedRecipe is null) return;
+        SaveRecipeFields();
+        var from = _selectedRecipe;
+        var id = _recipeRepository.Add(new Recipe
+        {
+            Title = from.Title, Category = from.Category, Ingredients = from.Ingredients, Instructions = from.Instructions,
+            Notes = from.Notes, Tags = from.Tags, CoverImagePath = from.CoverImagePath, Servings = from.Servings,
+            CreatedAt = DateTime.Now, VersionOfId = RecipeVersions.GroupOf(from),
+        });
+        OpenRecipeVersion(id);
+        _recipeEditing = true;
+        UpdateRecipeMode();
+        RecipeVersionNameInput.Focus();
     }
 
     // --- Recettes, Nouveau style: the cookbook page in front of the form ---
@@ -408,7 +475,7 @@ public partial class JournauxView
         // A title another recipe already carries: asked once, when the title is left. « Non » puts the old title back.
         var title = RecipeTitleInput.Text.Trim();
         if (ReferenceEquals(sender, RecipeTitleInput) && !ConfirmDuplicate.SameName(title, _selectedRecipe.Title)
-            && !ConfirmDuplicate.Allows(_recipeRepository.GetAll().Where(r => r.Id != _selectedRecipe.Id).Select(r => r.Title), title,
+            && !ConfirmDuplicate.Allows(_recipeRepository.GetAll().Where(r => RecipeVersions.GroupOf(r) != RecipeVersions.GroupOf(_selectedRecipe)).Select(r => r.Title), title,
                 $"Une recette « {title} » existe déjà. La garder sous ce titre quand même ?"))
         {
             RecipeTitleInput.Text = _selectedRecipe.Title;
@@ -443,6 +510,13 @@ public partial class JournauxView
             _recipeRepository.UpdateServings(_selectedRecipe.Id, servings);
         }
         RecipeServingsInput.Text = servings > 0 ? servings.ToString() : string.Empty;
+
+        var version = RecipeVersionNameInput.Text.Trim();
+        if (version != _selectedRecipe.VersionName)
+        {
+            _selectedRecipe.VersionName = version;
+            _recipeRepository.UpdateVersionName(_selectedRecipe.Id, version);
+        }
     }
 
     // The cover large, to zoom into.
@@ -505,7 +579,7 @@ public partial class JournauxView
     private void DeleteRecipeButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_selectedRecipe is null) return;
-        if (!ConfirmDelete.ToBin($"Supprimer la recette « {_selectedRecipe.Title} » ?", "Recipe", _selectedRecipe.Id)) return;
+        if (!ConfirmDelete.ToBin($"Supprimer la recette « {_selectedRecipe.FullTitle} » ?", "Recipe", _selectedRecipe.Id)) return;
 
         _selectedRecipe = null;
         RefreshRecipesList();

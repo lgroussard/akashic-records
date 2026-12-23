@@ -75,7 +75,7 @@ fun SyncSettingsBlock() {
         val kind = AkashicCatalog.frenchName(c.entityType)
         val field = when (c.field) {
             "Text" -> "texte"; "Title" -> "titre"; "Notes" -> "notes"; "Ingredients" -> "ingrédients"
-            "Instructions" -> "étapes"; "Tags" -> "étiquettes"; "Category" -> "catégorie"; "Servings" -> "portions"
+            "Instructions" -> "étapes"; "Tags" -> "étiquettes"; "Category" -> "catégorie"; "Servings" -> "portions"; "VersionName" -> "nom de la version"
             "Name" -> "nom"; "Description" -> "description"; "Content" -> "contenu"
             else -> c.field
         }

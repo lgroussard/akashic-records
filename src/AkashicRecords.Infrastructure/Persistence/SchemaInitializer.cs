@@ -599,6 +599,9 @@ public sealed class SchemaInitializer
         AddColumnIfMissing(connection, "LadderShot", "Zones", "TEXT NOT NULL DEFAULT ''");
         AddColumnIfMissing(connection, "Recipe", "Category", "TEXT NOT NULL DEFAULT ''");
         AddColumnIfMissing(connection, "Recipe", "Servings", "INTEGER NOT NULL DEFAULT 0");
+        // Room v26 (phone): versions of one dish (RecipeVersions).
+        AddColumnIfMissing(connection, "Recipe", "VersionOfId", "INTEGER REFERENCES Recipe(Id) ON DELETE SET NULL");
+        AddColumnIfMissing(connection, "Recipe", "VersionName", "TEXT NOT NULL DEFAULT ''");
         // Room v9 (phone): the time a ticket's transport leaves.
         AddColumnIfMissing(connection, "Ticket", "Hour", "INTEGER");
         AddColumnIfMissing(connection, "Ticket", "Minute", "INTEGER");

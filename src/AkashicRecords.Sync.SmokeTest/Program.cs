@@ -845,6 +845,32 @@ await Scenario("20. Versions de photos : une version gardee a part, deplacee d'a
         "aucune ligne refusee nulle part");
 });
 
+await Scenario("20b. Versions d'une recette : le lien et le nom voyagent, l'originale supprimee", async lab =>
+{
+    var tables = Lab.Tables.Where(t => t.EntityType is "JournalEntry").Concat(AkashicCatalog.Tables.Where(t => t.EntityType is "Recipe")).ToList();
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    var old = await lab.Device("ancien"); // an app from before the columns
+    pc.Sql("ALTER TABLE Recipe ADD COLUMN VersionOfId INTEGER REFERENCES Recipe(Id) ON DELETE SET NULL; ALTER TABLE Recipe ADD COLUMN VersionName TEXT NOT NULL DEFAULT '';");
+    phone.Sql("ALTER TABLE Recipe ADD COLUMN VersionOfId INTEGER; ALTER TABLE Recipe ADD COLUMN VersionName TEXT NOT NULL DEFAULT '';");
+    foreach (var d in new[] { pc, phone, old }) d.UseCatalogue(tables);
+    phone.Sql("INSERT INTO Recipe (Title, Ingredients, Instructions, Notes, Tags, CreatedAt) VALUES ('A part', '', '', '', '', '2026-12-01T08:00:00')"); // other row ids than the PC's
+    pc.Sql("INSERT INTO Recipe (Title, Ingredients, Instructions, Notes, Tags, CreatedAt, VersionName) VALUES ('Passion', 'soja', '', '', '', '2026-12-01T09:00:00', 'Vegan')");
+    pc.Sql("INSERT INTO Recipe (Title, Ingredients, Instructions, Notes, Tags, CreatedAt, VersionName, VersionOfId) VALUES ('Passion', 'creme', '', '', '', '2026-12-01T09:00:01', 'Classique', 1)");
+    foreach (var d in new[] { pc, phone, old, pc, phone }) await d.Sync();
+    const string classic = "Ingredients = 'creme'";
+    Check(phone.Long($"SELECT COUNT(*) FROM Recipe v JOIN Recipe o ON o.Id = v.VersionOfId WHERE v.VersionName = 'Classique' AND o.VersionName = 'Vegan' AND o.Id <> 1") == 1,
+        "la version arrive liee a son originale, sous les numeros du telephone");
+    old.Sql($"UPDATE Recipe SET Notes = 'note' WHERE {classic}");
+    foreach (var d in new[] { old, pc, phone }) await d.Sync();
+    Check(pc.Long($"SELECT COUNT(*) FROM Recipe WHERE {classic} AND Notes = 'note' AND VersionOfId = 1 AND VersionName = 'Classique'") == 1,
+        "modifiee sur une ancienne appli : le lien et le nom restent");
+    pc.Sql("DELETE FROM Recipe WHERE Id = 1");
+    foreach (var d in new[] { pc, phone, old }) await d.Sync();
+    Check(phone.Long($"SELECT COUNT(*) FROM Recipe WHERE {classic} AND VersionOfId IS NULL") == 1 && phone.Long("SELECT COUNT(*) FROM Recipe WHERE VersionName = 'Vegan'") == 0,
+        "originale supprimee : l'autre version reste, seule");
+});
+
 await Scenario("21. Corbeille Akashic : supprimer, restaurer, vider, et une modification pendant ce temps", async lab =>
 {
     // Room v13 / SchemaInitializer: `DeletedAt` on the items that go to the bin; JournalPhoto (no column of its own)

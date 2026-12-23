@@ -17,6 +17,12 @@ public sealed class Recipe
     // shopping list scales the ingredients from it.
     public int Servings { get; set; }
     public DateTime CreatedAt { get; set; }
+    // Another version of the same dish (RecipeVersions): the id of the first one, null on that one; and what this version is
+    // called (« Vegan »), empty when not said.
+    public int? VersionOfId { get; set; }
+    public string VersionName { get; set; } = string.Empty;
+    /// <summary>The title with the version's name, where versions stand side by side (search, a deletion).</summary>
+    public string FullTitle => VersionName.Trim().Length == 0 ? Title : $"{Title} ({VersionName.Trim()})";
 
     // Not stored: « Cuisinée 3× · 14 nov. » / « Jamais testée » from CookLog, set by the list that shows it.
     public string CookedSummary { get; set; } = string.Empty;

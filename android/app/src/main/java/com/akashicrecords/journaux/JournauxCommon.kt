@@ -185,7 +185,7 @@ internal fun PageNav(onBack: () -> Unit, onPrev: (() -> Unit)?, onNext: (() -> U
 
 // The recipe search, as on the PC: title, tags, ingredients, the steps and the personal notes (accents and case aside).
 internal fun recipeMatches(r: com.akashicrecords.data.Recipe, search: String): Boolean =
-    search.isBlank() || listOf(r.Title, r.Tags, r.Ingredients, r.Instructions, r.Notes).any { it.containsFolded(search) }
+    search.isBlank() || listOf(r.Title, r.VersionName, r.Tags, r.Ingredients, r.Instructions, r.Notes).any { it.containsFolded(search) }
 
 // « Je l'ai faite »: one CookLog row now (no time counted), the same row « C'est prêt ! » writes; returns the recipe's log.
 internal suspend fun logCookedNow(db: com.akashicrecords.data.AkashicDatabase, recipeId: Int): List<com.akashicrecords.data.CookLog> =

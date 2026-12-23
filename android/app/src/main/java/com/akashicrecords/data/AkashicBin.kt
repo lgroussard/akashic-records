@@ -342,7 +342,13 @@ object AkashicBin {
                 }
                 "CalendarEvent" -> run("DELETE FROM CalendarEventLink WHERE OwnerType = 'Event' AND OwnerId = ?")
                 "Birthday" -> run("DELETE FROM CalendarEventLink WHERE OwnerType = 'Birthday' AND OwnerId = ?")
-                "Recipe" -> { filesOf("SELECT CoverImagePath FROM Recipe WHERE Id = ?"); observations("Recipe"); linksTo("Recipe") }
+                "Recipe" -> {
+                    filesOf("SELECT CoverImagePath FROM Recipe WHERE Id = ?")
+                    // Its other versions stay together: the first of them takes its place.
+                    run("UPDATE Recipe SET VersionOfId = (SELECT MIN(Id) FROM Recipe WHERE VersionOfId = ?1) WHERE VersionOfId = ?1")
+                    run("UPDATE Recipe SET VersionOfId = NULL WHERE VersionOfId = Id AND Id <> ?")
+                    observations("Recipe"); linksTo("Recipe")
+                }
                 // Its poems stay, without a collection.
                 "Recueil" -> { run("UPDATE Poem SET RecueilId = NULL WHERE RecueilId = ?"); linksTo("Recueil") }
                 "Poem" -> { filesOf("SELECT ImagePath FROM Poem WHERE Id = ?"); observations("Poem"); linksTo("Poem") }

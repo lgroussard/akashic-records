@@ -336,7 +336,7 @@ private fun RecipePicker(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (List
                 ) {
                     Checkbox(checked = chosen, onCheckedChange = { toggle() })
                     Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                        Text(r.Title, fontWeight = FontWeight.Bold)
+                        Text(RecipeVersions.fullTitle(r), fontWeight = FontWeight.Bold)
                         Text(
                             when {
                                 servings == null -> "Portions non indiquées : quantités de la recette, sans ajustement"

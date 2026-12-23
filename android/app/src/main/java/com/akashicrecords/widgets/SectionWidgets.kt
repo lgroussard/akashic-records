@@ -166,7 +166,7 @@ data class RecipeData(val recipe: Recipe?, val photo: Bitmap?, val chips: String
 /** The dish the widget shows: the app's « Cette semaine » pair (its « Autres idées » too), [shift] steps of ↻ further. */
 private suspend fun weekDish(context: Context, shift: Int): Recipe? {
     val db = AkashicDatabase.default(context)
-    val recipes = db.recipeDao().getAll()
+    val recipes = com.akashicrecords.journaux.RecipeVersions.onePerDish(db.recipeDao().getAll())
     if (recipes.isEmpty()) return null
     val monday = WeekDishes.weekStart()
     val last = CookStats.lastBefore(runCatching { db.cookLogDao().getAll() }.getOrDefault(emptyList()), monday)

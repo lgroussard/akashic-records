@@ -326,6 +326,9 @@ public sealed class AkashicBin
                     break;
                 case "Recipe":
                     FilesOf("SELECT CoverImagePath FROM Recipe WHERE Id = $id");
+                    // Its other versions stay together: the first of them takes its place.
+                    Run("UPDATE Recipe SET VersionOfId = (SELECT MIN(Id) FROM Recipe WHERE VersionOfId = $id) WHERE VersionOfId = $id");
+                    Run("UPDATE Recipe SET VersionOfId = NULL WHERE VersionOfId = Id AND Id <> $id");
                     Observations("Recipe");
                     LinksTo("Recipe");
                     break;
