@@ -52,6 +52,7 @@ internal val RECIPE_FIELDS: List<RowField<Recipe>> = listOf(
     RowField({ it.CoverImagePath }) { t, f -> t.copy(CoverImagePath = f.CoverImagePath) },
     RowField({ it.CreatedAt }) { t, f -> t.copy(CreatedAt = f.CreatedAt) },
     RowField({ it.Servings }) { t, f -> t.copy(Servings = f.Servings) },
+    RowField({ it.VersionName }) { t, f -> t.copy(VersionName = f.VersionName) },
 )
 
 internal val INSPIRATION_FIELDS: List<RowField<Inspiration>> = listOf(

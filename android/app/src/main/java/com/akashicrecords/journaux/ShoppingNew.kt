@@ -372,7 +372,7 @@ internal fun RecipePickerNew(recipes: List<Recipe>, onBack: () -> Unit, onAdd: (
                             Tick(chosen)
                             Spacer(Modifier.width(g * 1.75f))
                             Column(Modifier.weight(1f)) {
-                                Text(r.Title, style = s.displayText(18.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(RecipeVersions.fullTitle(r), style = s.displayText(18.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     when {
                                         servings == null -> "Portions non indiquées : quantités de la recette, sans ajustement"

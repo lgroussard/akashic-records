@@ -265,7 +265,7 @@ object SyncNotices {
 
     fun fieldName(field: String) = when (field) {
         "Text" -> "texte"; "Title" -> "titre"; "Notes" -> "notes"; "Ingredients" -> "ingrédients"
-        "Instructions" -> "étapes"; "Tags" -> "étiquettes"; "Category" -> "catégorie"; "Servings" -> "portions"
+        "Instructions" -> "étapes"; "Tags" -> "étiquettes"; "Category" -> "catégorie"; "Servings" -> "portions"; "VersionName" -> "nom de la version"
         "Name" -> "nom"; "Description" -> "description"; "Content" -> "contenu"; "Summary" -> "résumé"
         "Comment" -> "commentaire"; "Rating" -> "note"; "Status" -> "état"; "Date" -> "date"; "Amount" -> "montant"
         else -> field

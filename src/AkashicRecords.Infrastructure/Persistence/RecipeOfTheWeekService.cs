@@ -31,6 +31,6 @@ public sealed class RecipeOfTheWeekService
         DateOnly? Last(Recipe r) => cooked.TryGetValue(r.Id, out var dates)
             ? dates.Select(DateOnly.FromDateTime).Where(d => d < monday).Cast<DateOnly?>().FirstOrDefault()
             : null;
-        return WeekDishes.Pick(_recipeRepository.GetAll(), r => r.Title, r => r.Ingredients, r => r.Category, Last, monday, shift);
+        return WeekDishes.Pick(RecipeVersions.OnePerDish(_recipeRepository.GetAll()), r => r.Title, r => r.Ingredients, r => r.Category, Last, monday, shift);
     }
 }

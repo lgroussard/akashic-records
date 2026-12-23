@@ -152,8 +152,8 @@ public sealed class GlobalSearchService
 
         foreach (var recipe in _recipeRepository.GetAll())
         {
-            Add(Rank(q, recipe.Title, recipe.Ingredients, recipe.Instructions, recipe.Notes, recipe.Tags, recipe.Category), () => new SearchResult(
-                SearchResultKind.Recipe, "Journaux", recipe.Title,
+            Add(Rank(q, recipe.FullTitle, recipe.Ingredients, recipe.Instructions, recipe.Notes, recipe.Tags, recipe.Category), () => new SearchResult(
+                SearchResultKind.Recipe, "Journaux", recipe.FullTitle,
                 Snippet(q, recipe.Title, recipe.Ingredients, recipe.Instructions, recipe.Notes, recipe.Tags, recipe.Category),
                 recipe.Id, null, null));
         }

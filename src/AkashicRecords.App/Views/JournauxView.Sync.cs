@@ -106,7 +106,7 @@ public partial class JournauxView
     private TextBox[] RecipeFields() =>
     [
         RecipeTitleInput, RecipeCategoryInput, RecipeIngredientsInput, RecipeInstructionsInput,
-        RecipeNotesInput, RecipeTagsInput, RecipeServingsInput,
+        RecipeNotesInput, RecipeTagsInput, RecipeServingsInput, RecipeVersionNameInput,
     ];
 
     private void TakeFormSnapshot(TextBox[] fields)
@@ -154,7 +154,9 @@ public partial class JournauxView
         _formSyncSnapshot.Put(RecipeNotesInput, fresh.Notes);
         _formSyncSnapshot.Put(RecipeTagsInput, fresh.Tags);
         _formSyncSnapshot.Put(RecipeServingsInput, fresh.Servings > 0 ? fresh.Servings.ToString() : string.Empty);
+        _formSyncSnapshot.Put(RecipeVersionNameInput, fresh.VersionName);
         _selectedRecipe = fresh;
+        RenderRecipeVersions(fresh);
         RecipePageTitleText.Text = fresh.Title;
         RefreshRecipeCoverImage();
         _formSyncSnapshot.Clear();
@@ -193,6 +195,13 @@ public partial class JournauxView
         var openId = _selectedRecipe?.Id;
         _selectedRecipe = null; // so the refresh below reopens the page with the fresh content
         RefreshRecipesList();
+        // Another version than the one the list shows for its dish.
+        if (openId is int id && RecipeTitleList.Items.OfType<Recipe>().All(r => r.Id != id)
+            && _recipeRepository.GetById(id) is { VersionOfId: not null })
+        {
+            OpenRecipeVersion(id);
+            return;
+        }
         if (openId is not null && RecipeTitleList.Items.OfType<Recipe>().FirstOrDefault(r => r.Id == openId) is { } same)
         {
             RecipeTitleList.SelectedItem = same;

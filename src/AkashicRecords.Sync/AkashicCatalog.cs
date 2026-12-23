@@ -32,7 +32,8 @@ public static class AkashicCatalog
     [
         // ---- Journaux
         new("JournalEntry", "JournalEntry") { MatchColumn = "EntryDate", MatchPrefix = 10 }, // one entry per day
-        new("Recipe", "Recipe") { MatchColumns = ["CreatedAt"] },
+        // VersionOfId: the first version of the same dish. Optional, as Photo's below.
+        new("Recipe", "Recipe") { Refs = R(("VersionOfId", "Recipe")), MatchColumns = ["CreatedAt"] },
         new("Recueil", "Recueil") { MatchColumns = ["CreatedAt"] },
         // Text and RichContent are the same poem (plain and formatted): merged as one. MobileRichContent is reserved
         // (per-word formatting on the phone), created on both sides and unused for now.

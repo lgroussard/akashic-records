@@ -570,6 +570,7 @@
 
                         <!-- Cover photo + choose/remove button -->
                         <StackPanel Grid.Row="1" Margin="0,0,0,16">
+                            <WrapPanel x:Name="RecipeFormVersionsPanel" Margin="0,0,0,10"/>
                             <Image x:Name="RecipeCoverImage" Height="120" Margin="0,0,0,8"
                                    Stretch="Uniform" HorizontalAlignment="Left" Visibility="Collapsed"
                                    Cursor="Hand" ToolTip="Ouvrir en grand" MouseLeftButtonUp="RecipeCoverImage_OnMouseLeftButtonUp"/>
@@ -604,7 +605,8 @@
                                          Padding="8,6"/>
                             </StackPanel>
                             <!-- Portions the recipe gives as written: the phone's shopping list scales from it. -->
-                            <StackPanel Grid.Column="2" Margin="37,0,0,0" HorizontalAlignment="Left" Width="90">
+                            <WrapPanel Grid.Column="2" Margin="37,0,0,0">
+                            <StackPanel Width="90" Margin="0,0,20,0">
                                 <TextBlock Text="Portions" Style="{DynamicResource FieldLabelStyle}"/>
                                 <TextBox x:Name="RecipeServingsInput" LostFocus="RecipeField_OnLostFocus"
                                          Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}"
@@ -613,6 +615,16 @@
                                          Padding="8,6"
                                          ToolTip="Nombre de portions que donne la recette (une personne, un repas)"/>
                             </StackPanel>
+                            <!-- Only on a dish with several versions. -->
+                            <StackPanel x:Name="RecipeVersionNamePanel" Width="150" Visibility="Collapsed">
+                                <TextBlock Text="Version" Style="{DynamicResource FieldLabelStyle}"/>
+                                <TextBox x:Name="RecipeVersionNameInput" LostFocus="RecipeField_OnLostFocus"
+                                         Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}"
+                                         Background="{DynamicResource Surface2Brush}"
+                                         BorderThickness="1" BorderBrush="{DynamicResource AppBorderBrush}"
+                                         Padding="8,6" ToolTip="Le nom de cette version : Vegan, Classique…"/>
+                            </StackPanel>
+                            </WrapPanel>
                         </Grid>
 
                         <!-- Ingrédients: tall field, stretches to fill the card (mockup proportion) -->
@@ -696,13 +708,20 @@
 
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <Grid Margin="40,26,40,26">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="300"/>
                                 <ColumnDefinition Width="40"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
-                            <StackPanel Grid.Column="0">
+                            <!-- The versions of this dish (« Vegan », « Classique »), then « + Version » (RenderRecipeVersions). -->
+                            <WrapPanel x:Name="RecipeVersionsPanel" Grid.ColumnSpan="3" Margin="0,0,0,16"/>
+
+                            <StackPanel Grid.Row="1" Grid.Column="0">
                                 <DockPanel Margin="0,0,0,10" MinHeight="34">
                                     <!-- − 4 pers. + (as the phone): the quantities below follow, on screen only — the recipe
                                          keeps its text. Starts on the recipe's portions (or its « Pour 6 … » line). -->
@@ -770,7 +789,7 @@
                                 <WrapPanel x:Name="RecipeReadTagsPanel" Margin="0,18,0,0"/>
                             </StackPanel>
 
-                            <StackPanel Grid.Column="2">
+                            <StackPanel Grid.Row="1" Grid.Column="2">
                                 <DockPanel Margin="0,0,0,16" MinHeight="34">
                                     <Button x:Name="RecipeEditButton" DockPanel.Dock="Right" Content="Modifier la recette"
                                             Style="{DynamicResource Rd.PrimaryButton}" Click="RecipeEditButton_OnClick"

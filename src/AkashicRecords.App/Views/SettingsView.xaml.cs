@@ -388,7 +388,7 @@ public partial class SettingsView : Window
             var field = c.Field switch
             {
                 "Text" => "texte", "Title" => "titre", "Notes" => "notes", "Ingredients" => "ingrédients",
-                "Instructions" => "étapes", "Tags" => "étiquettes", "Category" => "catégorie", "Servings" => "portions",
+                "Instructions" => "étapes", "Tags" => "étiquettes", "Category" => "catégorie", "Servings" => "portions", "VersionName" => "nom de la version",
                 "Name" => "nom", "Description" => "description", "Content" => "contenu",
                 _ => c.Field,
             };
