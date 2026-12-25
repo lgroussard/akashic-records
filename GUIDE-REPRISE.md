@@ -679,6 +679,7 @@ Tailscale.
 
 | Pour | Commande |
 |---|---|
+| **Tout le quotidien** (PC, APK, serveur, tests, état) | double-clic dans le dossier `taches\` (voir `taches\LISEZ-MOI.md`) |
 | Construire l'appli PC | `& "C:\Program Files\dotnet\dotnet.exe" build AkashicRecords.sln` |
 | Construire l'appli téléphone | `.\build-mobile.ps1` (`-DryRun` : voir sans rien faire ; `-WithData` : aussi l'ancien paquet des données) |
 | Construire le serveur | `.\build-hub.ps1` |

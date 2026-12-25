@@ -34,6 +34,10 @@ The full ruleset in `.github/rules/tool-behavior.md` is mandatory and binding. I
   plus one undated copy of `music\` (`.github/data-backup/music`, brought up to date on each run, nothing removed from it).
 - Restorable after a wiped `bin`.
 
+## 4. Everyday tasks (`taches/`)
+
+- Build, deliver, back up and test through the scripts of `taches/` only. Rules and list: `AGENTS.md`, `taches/LISEZ-MOI.md`.
+
 ## Enforcement
 
 These rules are mandatory. Violating them is a failure.
