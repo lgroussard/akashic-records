@@ -4,6 +4,8 @@ Personal desktop "digital memory" app for Windows (C#/.NET 10, WPF). Full vision
 
 **Setting everything up again (new PC, new phone, the server kept), accounts and keys, what can break and how to fix it: [GUIDE-REPRISE.md](GUIDE-REPRISE.md).**
 
+**Everyday tasks (rebuild the PC app, the phone app, the server, run the tests): double-click a file of [taches/](taches/LISEZ-MOI.md).**
+
 ## Requirements
 - Windows
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)

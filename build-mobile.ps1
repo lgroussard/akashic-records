@@ -187,7 +187,11 @@ if (-not $SkipApk) {
         # Release, not debug: a debuggable build runs Compose several times slower (cold start measured
         # at 0.9 s against 0.3 s, section switches twice as slow). It is signed with the same key as the
         # debug builds installed before (see app/build.gradle.kts), so it updates the app in place.
+        # Gradle writes notes on stderr ("Picked up JAVA_TOOL_OPTIONS"): with 'Stop', PowerShell 5.1 took them for a
+        # failure as soon as the output was redirected. Only the exit code counts.
+        $ErrorActionPreference = 'Continue'
         & .\gradlew.bat assembleRelease --console=plain
+        $ErrorActionPreference = 'Stop'
         if ($LASTEXITCODE -ne 0) { throw "Echec du build Gradle (code $LASTEXITCODE)." }
     }
     finally {

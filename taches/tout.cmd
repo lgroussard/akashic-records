@@ -1,0 +1,7 @@
+@echo off
+rem Double-clic, ou depuis un terminal : taches\tout.cmd   (explications : taches\LISEZ-MOI.md)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\tout.ps1" %*
+set CODE=%ERRORLEVEL%
+echo.
+pause
+exit /b %CODE%

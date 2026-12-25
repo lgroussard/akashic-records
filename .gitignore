@@ -7,6 +7,10 @@ obj/
 *.suo
 .vs/
 
+# Output of taches/tests.cmd, and of APK builds run in the background
+taches/.journaux/
+android/.gradle-build-mobile*.log
+
 # Anvil / agent state
 .anvil/
 
