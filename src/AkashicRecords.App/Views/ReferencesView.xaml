@@ -8,7 +8,7 @@
          Cleveland Museum of Art), or are dropped / pasted (Ctrl+V) here: a file, an image, or a link to a page. -->
     <Grid>
         <!-- Nouveau (References.xaml): wider page margins, a round search field with a « Chercher » pill. -->
-        <Grid Style="{DynamicResource RefPageStyle}">
+        <Grid x:Name="BoardsPage" Style="{DynamicResource RefPageStyle}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -46,6 +46,9 @@
                 </StackPanel>
             </ScrollViewer>
         </Grid>
+
+        <!-- « Séance de croquis », in place of the boards while open -->
+        <views:SketchPanel x:Name="Sketch" Visibility="Collapsed"/>
 
         <!-- Large view of an image (saved one or search hit) -->
         <Grid x:Name="Viewer" Visibility="Collapsed" Background="{DynamicResource OverlayBrush}" MouseLeftButtonDown="Viewer_OnBackgroundClick">

@@ -589,6 +589,30 @@ public sealed class SchemaInitializer
             lists.ExecuteNonQuery();
         }
 
+        // Room v28 (phone): « Séance de croquis » (Références): a session, and each picture it showed. The session goes to
+        // the Akashic bin; both synced (AkashicCatalog).
+        using (var sketches = connection.CreateCommand())
+        {
+            sketches.CommandText = """
+                CREATE TABLE IF NOT EXISTS SketchSession (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    Seconds INTEGER NOT NULL,
+                    Boards TEXT NOT NULL,
+                    SheetPath TEXT,
+                    DeletedAt TEXT
+                );
+                CREATE TABLE IF NOT EXISTS SketchShot (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    SessionId INTEGER NOT NULL,
+                    ImageId INTEGER NOT NULL,
+                    Position INTEGER NOT NULL,
+                    SeenAt TEXT NOT NULL
+                );
+                """;
+            sketches.ExecuteNonQuery();
+        }
+
         AddColumnIfMissing(connection, "Artwork", "CoverImagePath", "TEXT");
         AddColumnIfMissing(connection, "Artwork", "WatchPriority", "INTEGER NOT NULL DEFAULT 0");
         AddColumnIfMissing(connection, "MusicTrack", "Album", "TEXT NOT NULL DEFAULT ''");

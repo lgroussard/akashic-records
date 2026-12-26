@@ -85,7 +85,7 @@ object SlotIntake {
         "Recipe" to "CoverImagePath", "Artwork" to "CoverImagePath", "WatchlistItem" to "CoverImagePath",
         "Poem" to "ImagePath", "JournalPhoto" to "ImagePath", "Photo" to "ImagePath", "CanvasElement" to "ImagePath",
         "RefImage" to "ImagePath", "Book" to "FilePath", "Book" to "CoverPath", "Ticket" to "FilePath",
-        "MusicTrack" to "FilePath", "MusicTrack" to "CoverImagePath",
+        "MusicTrack" to "FilePath", "MusicTrack" to "CoverImagePath", "SketchSession" to "SheetPath",
     )
 
     private fun normalDbFile(context: Context): File = context.applicationContext.getDatabasePath("akashic.db")

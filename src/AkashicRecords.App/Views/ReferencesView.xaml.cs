@@ -75,7 +75,25 @@ public partial class ReferencesView : UserControl
         _boardFilter.SetResourceReference(StyleProperty, "DarkTextBoxStyle");
         TextHint.SetText(_boardFilter, "Filtrer ce tableau");
         _boardFilter.TextChanged += (_, _) => { if (_query is null) ShowSaved(); };
+        Sketch.Closed += () => ShowSketch(false);
+        Sketch.ImageOpened += OpenImage;
         Loaded += (_, _) => Refresh();
+    }
+
+    /// <summary>One of the « Séance de croquis » pages, for a headless capture (see App --screenshot).</summary>
+    public void ShowSketchForScreenshot(string page) => Loaded += (_, _) =>
+    {
+        ShowSketch(true);
+        Sketch.ShowForScreenshot(page);
+    };
+
+    // « Séance de croquis » (SketchPanel) takes the place of the boards while open.
+    private void ShowSketch(bool on)
+    {
+        Sketch.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        BoardsPage.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        if (on) Sketch.Open(_filter);
+        else { Refresh(); Focus(); }
     }
 
     // ---- Boards ----
@@ -87,6 +105,7 @@ public partial class ReferencesView : UserControl
         if (_filter >= 0 && _boards.All(b => b.Id != _filter)) _filter = All;
         BuildBoardsBar();
         if (_query is null) ShowSaved();
+        if (Sketch.Visibility == Visibility.Visible) Sketch.Refresh();
     }
 
     private void BuildBoardsBar()
@@ -124,6 +143,7 @@ public partial class ReferencesView : UserControl
         else
         {
             AddAction("+ Tableau", () => { _naming = 0; BuildBoardsBar(); });
+            if (_images.Count > 0) AddAction("Séance de croquis", () => ShowSketch(true));
             if (_filter >= 0)
             {
                 AddAction("Renommer", () => { _naming = _filter; BuildBoardsBar(); });
@@ -628,6 +648,11 @@ public partial class ReferencesView : UserControl
             e.Handled = true;
             return;
         }
+        if (Sketch.Visibility == Visibility.Visible)
+        {
+            if (e.Key == Key.Escape) { Sketch.Back(); e.Handled = true; }
+            return; // Ctrl+V would file a picture in a board out of sight
+        }
         if (e.Key != Key.V || Keyboard.Modifiers != ModifierKeys.Control || e.OriginalSource is TextBox) return;
         e.Handled = true;
         await ImportAsync(Clipboard.GetDataObject());
@@ -729,7 +754,7 @@ public partial class ReferencesView : UserControl
     private static Task<BitmapSource?> LoadLocalAsync(string relativePath) =>
         Task.Run(() => DecodeFile(MediaStorage.ResolveFullPath(relativePath), 480));
 
-    private static BitmapSource? DecodeFile(string path, int width)
+    internal static BitmapSource? DecodeFile(string path, int width)
     {
         try
         {

@@ -65,6 +65,8 @@ object AkashicBin {
         // Since v23 (created with the column): Collections' « Envies » and Art › Inspirations (data/Wishes.kt).
         Kind("WishItem", "Envie", "Title", "CASE List WHEN 'Lire' THEN 'À lire' WHEN 'Jouer' THEN 'À jouer' ELSE 'À acheter' END"),
         Kind("Inspiration", "Inspiration", "CASE WHEN trim(Title) <> '' THEN Title ELSE substr(Body, 1, 80) END", "substr(Body, 1, 120)"),
+        // Since v28 (created with the column): a sketch session of Références (its pictures stay in their boards).
+        Kind("SketchSession", "Séance de croquis", "'Séance du ' || substr(CreatedAt, 9, 2) || '/' || substr(CreatedAt, 6, 2) || '/' || substr(CreatedAt, 1, 4)", "Boards"),
     )
 
     /** The tables carrying `DeletedAt` (the desktop's SchemaInitializer adds the same). */
@@ -378,7 +380,7 @@ object AkashicBin {
                 }
                 // Photos still in use (moved in after, or restored on their own) stay, without an album.
                 "PhotoAlbum" -> run("UPDATE Photo SET AlbumId = NULL WHERE AlbumId = ?")
-                "RefImage" -> { filesOf("SELECT ImagePath FROM RefImage WHERE Id = ?"); observations("RefImage"); linksTo("RefImage") }
+                "RefImage" -> { filesOf("SELECT ImagePath FROM RefImage WHERE Id = ?"); run("DELETE FROM SketchShot WHERE ImageId = ?"); observations("RefImage"); linksTo("RefImage") }
                 // A stage: the tasks that went to the bin with it go too; those restored since stay, in the first stage.
                 "ProjectTask" -> {
                     run("DELETE FROM ProjectTask WHERE StageId = ?1 AND DeletedAt = (SELECT DeletedAt FROM ProjectTask WHERE Id = ?1)")
@@ -407,6 +409,7 @@ object AkashicBin {
                     run("DELETE FROM BookHighlight WHERE BookId = ?")
                 }
                 "Ticket" -> filesOf("SELECT FilePath FROM Ticket WHERE Id = ?")
+                "SketchSession" -> { filesOf("SELECT SheetPath FROM SketchSession WHERE Id = ?"); run("DELETE FROM SketchShot WHERE SessionId = ?") }
                 "WishItem" -> filesOf("SELECT CoverImagePath FROM WishItem WHERE Id = ?")
                 // Its review state in the « mots » game (keyed by the word's CreatedAt, the same on every device).
                 "LearnWord" -> run("DELETE FROM LearnCard WHERE Game = 'mots' AND ItemKey = (SELECT CreatedAt FROM LearnWord WHERE Id = ?)")
