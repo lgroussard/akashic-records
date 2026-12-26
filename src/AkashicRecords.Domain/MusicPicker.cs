@@ -139,7 +139,7 @@ public static class MusicPicker
 
     public static string TrackKey(string? artist, string? title) => ArtistKey(artist) + "|" + Fold(title);
 
-    private static string Fold(string? s)
+    internal static string Fold(string? s)
     {
         if (string.IsNullOrWhiteSpace(s)) return string.Empty;
         var d = s.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD);

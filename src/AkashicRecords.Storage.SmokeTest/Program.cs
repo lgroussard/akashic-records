@@ -829,6 +829,58 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
     using (var c = factory.CreateOpenConnection()) Exec(c, "DELETE FROM TransitionStep WHERE TransitionId = 424242 OR Text = $v;", "ancienne étape");
 }
 
+// ---- « Blind test »: the points, the draw, the titles offered (same cases as the phone, BlindTestTest) ----
+{
+    BlindSong[] songs =
+    [
+        new(1, "Marée basse", "Léna Orval"), new(2, "Marcher la nuit", "Les Persiennes"), new(3, "Le marchand de brume", "Atelier Nord"),
+        new(4, "Cauchemar", "Tom Velin"), new(5, "Rue des Lampions", "Lena Orval feat. Tom Velin"), new(6, "Vent d'ouest", "Marc Aubin"),
+    ];
+    BlindRound Round(bool artistCounts, params BlindSong?[] answers)
+    {
+        var r = new BlindRound(songs[0], artistCounts);
+        foreach (var a in answers) r.Answer(a);
+        return r;
+    }
+    var again = new BlindSong(99, "marée BASSE", "Léna Orval");
+    Check(Enumerable.Range(0, 5).All(step => Round(true, [.. Enumerable.Repeat<BlindSong?>(null, step), again]) is { Done: true } r
+          && r.Points == BlindTest.Points[step] && r.ResultText == $"Trouvé en {BlindTest.Steps[step]} s : {BlindTest.Points[step]} points"), "blind test : 10, 8, 6, 4, 2 points, un autre fichier du même morceau compte");
+    Check(Round(true, null, songs[4]) is { Done: false, Points: 0, Step: 2, ArtistFound: true }, "blind test : bon artiste (invité et accents à part), on cherche encore");
+    Check(Round(true, null, songs[4], null, null, songs[4]) is { Done: true, Points: 4, ResultText: "Bon artiste : 4 points" }, "blind test : l'artiste seul garde la moitié de son moment");
+    Check(Round(true, songs[4], null, null, null, songs[0]) is { Points: 5, ShortText: "bon artiste" }, "blind test : trouvé tard, le mieux des deux");
+    Check(Round(true, songs[1], null, null, null, null, songs[0]) is { Done: true, FoundAt: null, Points: 0, ResultText: "Pas trouvé" }, "blind test : cinq essais, puis c'est fini");
+    Check(Round(false, songs[4]) is { ArtistFound: false }, "blind test : un seul artiste, le nommer ne vaut rien");
+    var nobody = new BlindRound(new BlindSong(7, "a", ""), true);
+    nobody.Answer(new BlindSong(8, "b", ""));
+    Check(!nobody.ArtistFound, "blind test : deux morceaux sans artiste n'ont pas le même");
+
+    var many = Enumerable.Range(1, 40).Select(i => new BlindSong(i, $"t{i}", "a")).ToList();
+    var drawn = BlindTest.Draw(many, new Random(1), s => s.Id <= 6);
+    Check(drawn.Take(6).Select(s => s.Id).Order().SequenceEqual(Enumerable.Range(1, 6)) && drawn.Select(s => s.Id).Order().SequenceEqual(Enumerable.Range(1, 40)), "blind test : les préférés d'abord, chacun une fois");
+    Check(Enumerable.Range(0, 20).Select(i => BlindTest.Draw(many, new Random(i))[0].Id).Distinct().Count() > 5, "blind test : au hasard");
+    Check(BlindTest.Pool([new(1, "x", "y"), new(2, "X", "ÿ"), new(3, " ", "y"), new(4, "long", "y", 20), new(5, "court", "y", 19)]).Select(s => s.Id).SequenceEqual([1, 4]), "blind test : ni doublon, ni sans titre, ni trop court");
+    Check(BlindTest.StartAt(200, false) == 0 && BlindTest.StartAt(200, true) == 100 && BlindTest.StartAt(20, true) == 5 && BlindTest.StartAt(10, true) == 0, "blind test : le début de l'extrait");
+
+    var game = new BlindTestGame(Enumerable.Range(1, 12).Select(i => new BlindSong(i, $"t{i}", $"a{i}")).ToList(), true);
+    game.Next();
+    Check(game.Rounds.Count == 10 && game.Index == 0, "blind test : pas de morceau suivant sans réponse");
+    game.Replace();
+    Check(game.Current!.Song.Id == 11, "blind test : un morceau illisible est remplacé");
+    game.Replace(); game.Replace();
+    Check(game.Rounds.Count == 9 && game.MaxScore == 90, "blind test : sans remplaçant, un morceau de moins");
+    while (game.Current is { } r) { r.Answer(r.Song); game.Replace(); game.Next(); }
+    Check(game.Over && game.Score == 90 && game.Played.Count() == 9, "blind test : une partie jusqu'au bout");
+
+    string Ids(string typed, int max = 9) => string.Join(",", BlindTest.Suggest(songs, typed, max).Select(s => s.Id));
+    Check(Ids("mar") == "2,1,3,4,6" && Ids("MAREE") == "1" && Ids("mar", 2) == "2,1" && Ids("  ") == "" && Ids("zzz") == "", "blind test : les titres proposés, dans l'ordre");
+    Check(BlindTest.Suggest([.. songs, new(20, "Marcher la nuit", "Les Persiennes")], "marcher", 9).Count == 1 && BlindTest.Suggest(songs, "mar", 1, s => s.Id == 2)[0].Id == 1, "blind test : chaque morceau une fois, sauf ceux déjà essayés");
+    BlindSong[] byArtist = [.. Enumerable.Range(1, 4).Select(i => new BlindSong(i, $"t{i}", i == 1 ? "Léna Orval feat. X" : "Léna Orval")), .. Enumerable.Range(5, 5).Select(i => new BlindSong(i, $"t{i}", "Tom Velin")), new(20, "z", "Seul"), new(21, "z", "")];
+    Check(BlindTest.Artists(byArtist, "", 9).SequenceEqual([("Tom Velin", 5), ("Léna Orval", 4)]) && BlindTest.Artists(byArtist, "LENA", 9).Single().Name == "Léna Orval", "blind test : les artistes qui ont assez de morceaux");
+    Check(BlindTest.PoolText(6) == "6 morceaux : la partie en aura 6." && BlindTest.PoolText(38) == "38 morceaux : la partie en tire 10 au hasard.", "blind test : la phrase de l'écran de départ");
+    BlindTestResult[] results = [new(DateTime.Now, "", false, 10, 40), new(DateTime.Now, "", false, 10, 62), new(DateTime.Now, "", true, 10, 80), new(DateTime.Now, "", false, 9, 90)];
+    Check(BlindTest.Record(results, "", false, 10) == 62 && BlindTest.Record(results, "", true, 10) == 80 && BlindTest.Record(results, "mood:Nuit", false, 10) is null, "blind test : un record par choix, par mode et par nombre de morceaux");
+}
+
 // ---- « Séance de croquis »: which pictures come (SketchDraw), the time of each (SketchTimer) ----
 {
     var seen = new Dictionary<int, DateTime>
@@ -1305,6 +1357,16 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
         cards.Delete(quote.Id);
         Check(cards.GetById(quote.Id) is null && bin.List().Any(e => e.Table == "Inspiration" && e.Title == "Le danger"), "inspirations : supprimée, elle va dans la corbeille");
         bin.Purge("Inspiration", quote.Id);
+    }
+
+    // « Blind test »: the finished games come back as written.
+    {
+        var games = new BlindTestRepository(factory);
+        games.Add(new BlindTestResult(new DateTime(2026, 12, 26, 10, 0, 0), BlindTest.MoodSource("Nuit"), false, 10, 62));
+        games.Add(new BlindTestResult(new DateTime(2026, 12, 26, 11, 0, 0), BlindTest.ArtistSource("Léna Orval"), true, 7, 30));
+        Check(games.GetAll().SequenceEqual([new(new DateTime(2026, 12, 26, 11, 0, 0), "artist:lena orval", true, 7, 30), new(new DateTime(2026, 12, 26, 10, 0, 0), "mood:Nuit", false, 10, 62)]),
+            "blind test : les parties gardées, la dernière d'abord");
+        using (var c = factory.CreateOpenConnection()) Run(c, "DELETE FROM BlindTestGame;");
     }
 
     // « Séance de croquis » (SketchSession, SketchShot): kept with its pictures and its sheet, seen dates, bin.

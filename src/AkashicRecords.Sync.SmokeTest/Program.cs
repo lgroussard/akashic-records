@@ -1678,6 +1678,25 @@ await Scenario("28. Envies et inspirations : ajout, modification, corbeille et r
     Check(quiet.All(x => x.NothingToDo) && pc.Long("SELECT COUNT(*) FROM sync_failed") + phone.Long("SELECT COUNT(*) FROM sync_failed") == 0, "plus rien a echanger, aucune ligne refusee");
 });
 
+// 28c. « Blind test » (Room v29): the record is the best game of both devices.
+await Scenario("28c. Blind test : les parties des deux appareils se rejoignent", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    foreach (var d in new[] { pc, phone })
+    {
+        d.Sql("CREATE TABLE BlindTestGame (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, PlayedAt TEXT NOT NULL, Source TEXT NOT NULL, Hard INTEGER NOT NULL, Songs INTEGER NOT NULL, Score INTEGER NOT NULL);");
+        d.UseCatalogue(AkashicCatalog.Tables.Where(t => t.EntityType == "BlindTestGame").ToList());
+    }
+    pc.Sql("INSERT INTO BlindTestGame (PlayedAt, Source, Hard, Songs, Score) VALUES ('2026-12-26T10:00:00', 'mood:Nuit', 0, 10, 62)");
+    phone.Sql("INSERT INTO BlindTestGame (PlayedAt, Source, Hard, Songs, Score) VALUES ('2026-12-26T11:00:00', 'mood:Nuit', 0, 10, 66)");
+    await pc.Sync(); await phone.Sync(); await pc.Sync();
+    const string both = "SELECT COUNT(*) || '/' || MAX(Score) FROM BlindTestGame WHERE Source = 'mood:Nuit' AND Hard = 0 AND Songs = 10";
+    Check(pc.Text(both) == "2/66" && phone.Text(both) == "2/66", "deux parties et le meme record des deux cotes");
+    var quiet = new[] { await pc.Sync(), await phone.Sync() };
+    Check(quiet.All(x => x.NothingToDo) && pc.Long("SELECT COUNT(*) FROM sync_failed") + phone.Long("SELECT COUNT(*) FROM sync_failed") == 0, "plus rien a echanger, aucune ligne refusee");
+});
+
 // 28b. « Séance de croquis » (Room v28): a session and the pictures it showed, whose row numbers differ on each device.
 await Scenario("28b. Seances de croquis : la seance, ses images et sa feuille passent d'un appareil a l'autre", async lab =>
 {

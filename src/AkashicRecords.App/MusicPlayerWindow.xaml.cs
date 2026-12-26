@@ -1979,6 +1979,7 @@ public partial class MusicPlayerWindow : Window
     // Lets MainWindow truly close (and dispose) the player on real app exit.
     public void ForceClose()
     {
+        _blindTest?.Close();
         SaveSessionNow(); // the queue and where the song was, for next time
         _isExiting = true;
         Close();

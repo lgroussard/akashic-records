@@ -93,6 +93,7 @@ object AkashicCatalog {
         t("PlaylistTrack", listOf("PlaylistId", "TrackId"), refs = mapOf("PlaylistId" to "Playlist", "TrackId" to "MusicTrack"), required = listOf("PlaylistId", "TrackId")),
         // Every song heard (suggestions, music/MusicPicker); no link to MusicTrack: a streamed suggestion has no row.
         t("MusicListen", listOf("PlayedAt", "Title")),
+        t("BlindTestGame", listOf("PlayedAt")),
         t("MusicArtistBlock", listOf("Artist")),
 
         // ---- Calendrier
@@ -162,7 +163,7 @@ object AkashicCatalog {
         "CanvasElement" to "Élément de toile", "CanvasConnector" to "Lien de toile", "Reference" to "Référence",
         "PersonalProject" to "Projet personnel", "ProjectTask" to "Tâche de projet", "Transition" to "Transition",
         "TransitionStep" to "Étape de transition", "Mood" to "Humeur", "MusicTrack" to "Morceau",
-        "TrackMood" to "Humeur d'un morceau", "MusicListen" to "Écoute", "MusicArtistBlock" to "Artiste bloqué", "Playlist" to "Playlist", "PlaylistTrack" to "Morceau de playlist",
+        "TrackMood" to "Humeur d'un morceau", "MusicListen" to "Écoute", "BlindTestGame" to "Partie de blind test", "MusicArtistBlock" to "Artiste bloqué", "Playlist" to "Playlist", "PlaylistTrack" to "Morceau de playlist",
         "Birthday" to "Anniversaire", "CalendarEvent" to "Événement", "CalendarEventLink" to "Lien d'événement",
         "Ticket" to "Billet", "BudgetCategory" to "Catégorie de budget", "BudgetPlan" to "Budget prévu",
         "BudgetPlanLine" to "Ligne de budget", "BudgetRule" to "Règle de budget", "BudgetTransaction" to "Opération bancaire",
