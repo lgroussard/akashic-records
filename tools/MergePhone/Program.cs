@@ -36,7 +36,7 @@ var parents = new Dictionary<string, string>
     ["CanvasElement.ProjectId"] = "ArtisticProject", ["CanvasElement.ObservationId"] = "Observation",
     ["CanvasConnector.ProjectId"] = "ArtisticProject", ["CanvasConnector.FromElementId"] = "CanvasElement",
     ["CanvasConnector.ToElementId"] = "CanvasElement", ["JournalPhoto.EntryId"] = "JournalEntry",
-    ["Poem.RecueilId"] = "Recueil", ["ProjectTask.ProjectId"] = "PersonalProject",
+    ["Poem.RecueilId"] = "Recueil", ["ProjectTask.ProjectId"] = "PersonalProject", ["ProjectTask.StageId"] = "ProjectTask",
     ["TransitionStep.TransitionId"] = "Transition", ["Photo.AlbumId"] = "PhotoAlbum",
     ["BudgetTransaction.CategoryId"] = "BudgetCategory", ["BudgetRule.CategoryId"] = "BudgetCategory",
     ["BudgetPlanLine.PlanId"] = "BudgetPlan", ["BudgetPlanLine.CategoryId"] = "BudgetCategory",

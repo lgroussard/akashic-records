@@ -72,7 +72,8 @@ class SyncedRowsTest {
         val shown = ProjectTask(Id = 5, ProjectId = 1, Text = "Taboulé", IsDone = false, SortOrder = 0)
         val current = shown.copy(Text = "Taboulé (renommé sur le PC)")
         val first = taskToWrite(current, !shown.IsDone)
-        assertEquals(current.copy(IsDone = true), first)
+        assertEquals(current.copy(IsDone = true, DoneAt = first?.DoneAt), first)
+        org.junit.Assert.assertNotNull(first?.DoneAt)
         // The second tap saw the same line (not yet reloaded): it asks « done » again, nothing more is written.
         assertNull(taskToWrite(first!!, !shown.IsDone))
         val step = TransitionStep(Id = 2, TransitionId = 1, Text = "Pas", IsDone = false, SortOrder = 0)

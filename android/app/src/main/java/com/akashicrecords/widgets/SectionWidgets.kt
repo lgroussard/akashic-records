@@ -368,17 +368,18 @@ class WatchlistWidgetReceiver : GlanceAppWidgetReceiver() {
 
 // ---- Organisation: the transitions pinned to the desktop, then active projects (progress) ----
 
-data class OrgProject(val title: String, val done: Int, val total: Int)
+data class OrgProject(val title: String, val next: String?, val share: Float, val count: String)
 data class OrgData(val reminders: List<String>, val projects: List<OrgProject>)
 
-// The reminders pinned to the desktop in italics, then each active project with its progress bar.
+// The reminders pinned to the desktop in italics, then each active project with its next task and its progress bar.
 class OrganisationWidget : AkashicWidget<OrgData>() {
     override suspend fun load(context: Context, shift: Int): OrgData = runCatching {
         val db = AkashicDatabase.default(context)
         val reminders = db.transitionDao().getAll().filter { it.ShowOnDesktop && it.ReminderText.isNotBlank() }.map { it.ReminderText }
         val projects = db.personalProjectDao().getAll().filter { it.Status == 0 }.map { p ->
-            val tasks = db.projectTaskDao().forProject(p.Id)
-            OrgProject(p.Title, tasks.count { it.IsDone }, tasks.size)
+            val lines = db.projectTaskDao().forProject(p.Id)
+            val tasks = com.akashicrecords.organisation.ProjectStages.tasks(lines)
+            OrgProject(p.Title, com.akashicrecords.organisation.ProjectStages.next(lines)?.Text, com.akashicrecords.organisation.projectShare(lines), if (tasks.isEmpty()) "" else "${tasks.count { it.IsDone }}/${tasks.size}")
         }
         OrgData(reminders, projects)
     }.getOrDefault(OrgData(emptyList(), emptyList()))
@@ -399,11 +400,12 @@ class OrganisationWidget : AkashicWidget<OrgData>() {
                 Spacer(GlanceModifier.height(4.dp))
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(p.title, style = TextStyle(color = W.text, fontSize = 13.sp), maxLines = 1, modifier = GlanceModifier.defaultWeight())
-                    if (p.total > 0) Text("${p.done}/${p.total}", style = TextStyle(color = W.faint, fontSize = 12.sp))
+                    if (p.count.isNotEmpty()) Text(p.count, style = TextStyle(color = W.faint, fontSize = 12.sp))
                 }
+                p.next?.let { Text(it, style = TextStyle(color = W.muted, fontSize = 12.sp), maxLines = 1) }
                 Spacer(GlanceModifier.height(4.dp))
                 LinearProgressIndicator(
-                    progress = if (p.total == 0) 0f else p.done.toFloat() / p.total,
+                    progress = p.share,
                     modifier = GlanceModifier.fillMaxWidth().height(5.dp).cornerRadius(3.dp), color = W.accent, backgroundColor = W.tile,
                 )
             }
@@ -413,7 +415,7 @@ class OrganisationWidget : AkashicWidget<OrgData>() {
     // « Classique »: the dark card, one line per reminder (•) then per project (with its tasks done / total).
     @Composable
     override fun Classic(context: Context, data: OrgData) {
-        val lines = data.reminders.map { "• $it" } + data.projects.map { p -> if (p.total == 0) p.title else "${p.title}  ${p.done}/${p.total}" }
+        val lines = data.reminders.map { "• $it" } + data.projects.map { p -> listOfNotNull(p.title, p.next).joinToString(" : ") }
         ClassicCard(GlanceModifier.clickable(actionStartActivity(W.open(context, "Organisation")))) {
             HeaderRow("Organisation", null, classic = true)
             Spacer(GlanceModifier.height(4.dp))

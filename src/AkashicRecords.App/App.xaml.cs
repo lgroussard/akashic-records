@@ -366,6 +366,13 @@ public partial class App : Application
                     });
                     widgetWindow = reminders;
                     break;
+                case "Palier":
+                case "PalierSuivant":
+                    var palier = new PalierCard(config);
+                    if (subTab == "Palier") palier.ShowQuestion("Vegan", "Au travail");
+                    else palier.ShowOffer("Vegan", "Au travail", "On passe à « Au restaurant » ?", "Oui", "Pas encore");
+                    widgetWindow = palier;
+                    break;
                 default: // Toast
                     var toast = new CalendarToast(config);
                     toast.SetItems("Aujourd'hui", new CalendarToast.ToastLine[]

@@ -73,7 +73,7 @@
             </Border>
         </DataTemplate>
 
-        <!-- Organisation: transition list item (title + progress text + bar + bell) -->
+        <!-- Organisation: transition list item (title + where it stands) -->
         <DataTemplate x:Key="TransitionItemTemplate">
             <Border Background="{StaticResource Surface2Brush}"
                     BorderBrush="{StaticResource AppBorderBrush}" BorderThickness="1"
@@ -100,13 +100,8 @@
                                    TextWrapping="Wrap" Margin="0,0,10,0"/>
                     </DockPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,5,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding ProgressText}" Foreground="{StaticResource TextMutedBrush}" FontSize="{DynamicResource Ui.Fs11_5}"/>
+                        <TextBlock Text="{Binding ProgressText}" Foreground="{StaticResource TextMutedBrush}" FontSize="12" TextWrapping="Wrap"/>
                     </StackPanel>
-                    <Border Margin="0,7,0,0">
-                        <ProgressBar Value="{Binding ProgressPercent}" Maximum="100" Height="6"
-                                   Background="{StaticResource Surface3Brush}" Foreground="{StaticResource AccentGradientBrush}"
-                                   BorderThickness="0" FontWeight="Bold"/>
-                    </Border>
                 </StackPanel>
             </Border>
         </DataTemplate>
@@ -144,104 +139,94 @@
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontSize" Value="14"/>
         </Style>
-        <Style x:Key="OrgStepOuterStyle" TargetType="Border"/>
-        <!-- The « fait le … » date beside a done step (Nouveau: Themes\Redesign\Organisation.xaml). -->
-        <Style x:Key="OrgStepDateStyle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
+        <!-- Small caps of the stages and levels. The Org.* brushes are set by ApplyStyleDictionary, in both looks. -->
+        <Style x:Key="OrgCapsStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{DynamicResource Org.Mono}"/>
             <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource Org.Muted}"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Margin" Value="4,0,8,0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding DoneAt}" Value="{x:Null}">
-                    <Setter Property="Visibility" Value="Collapsed"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsDone}" Value="False">
-                    <Setter Property="Visibility" Value="Collapsed"/>
-                </DataTrigger>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="TextDecorations" Value="Underline"/>
-                </Trigger>
-            </Style.Triggers>
         </Style>
-        <views:StepDateLabelConverter x:Key="StepDateLabel"/>
-        <Style x:Key="OrgStepInnerStyle" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource Surface2Brush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource AppBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="Padding" Value="0"/>
-        </Style>
-        <Style x:Key="OrgStepCheckStyle" TargetType="CheckBox">
-            <Setter Property="Width" Value="28"/>
-            <Setter Property="Height" Value="28"/>
-            <Setter Property="MinWidth" Value="28"/>
-            <Setter Property="MinHeight" Value="28"/>
-            <Setter Property="Margin" Value="0,0,12,0"/>
+        <!-- Organisation: project task row (checkbox + label + « la prochaine » or the day it was done + remove) -->
+        <DataTemplate x:Key="ProjectTaskTemplate">
+            <Border x:Name="Row" Style="{DynamicResource OrgTaskRowStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <CheckBox Tag="{Binding Id}" IsChecked="{Binding IsDone}"
+                              Style="{DynamicResource OrgTaskCheckStyle}" Click="TaskCheck_OnClick"/>
+                    <TextBox x:Name="Line" Grid.Column="1" Tag="{Binding Id}" Text="{Binding Text}" Style="{DynamicResource OrgRowTextStyle}"
+                             ToolTip="Alt+↑ / Alt+↓ : déplacer la tâche" PreviewKeyDown="TaskText_OnPreviewKeyDown"
+                             LostFocus="TaskText_OnLostFocus"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Note}" Style="{StaticResource OrgCapsStyle}" Margin="8,0"/>
+                    <Button Grid.Column="3" Content="×" Tag="{Binding Id}" ToolTip="Retirer la tâche"
+                            Click="DeleteTaskButton_OnClick" Style="{DynamicResource OrgRowDeleteStyle}"/>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsNext}" Value="True">
+                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource Org.Tint}"/>
+                    <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Org.TintLine}"/>
+                    <Setter TargetName="Line" Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- A rounded text button (« ＋ Étape », « Souvent », « C'est naturel… »); Tag="on" = the present answer. -->
+        <Style x:Key="OrgPillStyle" TargetType="Button">
+            <Setter Property="FontFamily" Value="{DynamicResource Org.Sans}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Org.TintInk}"/>
             <Setter Property="FontSize" Value="13"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="Background" Value="{StaticResource Surface3Brush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <Grid>
-                            <Border Background="{TemplateBinding Background}"
-                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
-                                    CornerRadius="999" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,1"/>
-                        </Grid>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{DynamicResource Org.Surface}" BorderBrush="{DynamicResource Org.TintLine}"
+                                BorderThickness="1" CornerRadius="17" Padding="13,7">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource Org.Fill}"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="on">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Org.Fill}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Org.OnFill}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsDone}" Value="True">
-                    <Setter Property="Background" Value="{StaticResource AccentGradientBrush}"/>
-                    <Setter Property="Foreground" Value="White"/>
-                </DataTrigger>
-            </Style.Triggers>
         </Style>
-
-        <!-- Organisation: project task row (checkbox + label + remove) -->
-        <DataTemplate x:Key="ProjectTaskTemplate">
-            <Border Style="{DynamicResource OrgTaskRowStyle}">
-                <DockPanel>
-                    <CheckBox DockPanel.Dock="Left" Tag="{Binding Id}" IsChecked="{Binding IsDone}"
-                              Style="{DynamicResource OrgTaskCheckStyle}" Click="TaskCheck_OnClick"/>
-                    <TextBox Tag="{Binding Id}" Text="{Binding Text}" Style="{DynamicResource OrgRowTextStyle}"
-                             ToolTip="Alt+↑ / Alt+↓ : déplacer la tâche" PreviewKeyDown="TaskText_OnPreviewKeyDown"
-                             LostFocus="TaskText_OnLostFocus"/>
-                    <Button DockPanel.Dock="Right" Content="×" Tag="{Binding Id}" ToolTip="Retirer la tâche"
-                            Click="DeleteTaskButton_OnClick" Style="{DynamicResource OrgRowDeleteStyle}"/>
-                </DockPanel>
-            </Border>
-        </DataTemplate>
-
-        <!-- Organisation: transition step row (numbered circle + label + remove) -->
-        <DataTemplate x:Key="TransitionStepTemplate">
-            <Border Style="{DynamicResource OrgStepOuterStyle}">
-                <DockPanel>
-                    <CheckBox DockPanel.Dock="Left" Tag="{Binding Id}" IsChecked="{Binding IsDone}"
-                              VerticalAlignment="Center" Cursor="Hand" Click="StepCheck_OnClick"
-                              Style="{DynamicResource OrgStepCheckStyle}"/>
-                    <Border Style="{DynamicResource OrgStepInnerStyle}">
-                        <DockPanel>
-                            <TextBox Tag="{Binding Id}" Text="{Binding Text}" Style="{DynamicResource OrgRowTextStyle}"
-                                     ToolTip="{Binding Converter={StaticResource StepDateLabel}, ConverterParameter=tip}"
-                                     PreviewKeyDown="StepText_OnPreviewKeyDown" LostFocus="StepText_OnLostFocus"/>
-                            <!-- « fait le 9 déc. 2026 »: recorded when the step is ticked; a click picks another day -->
-                            <TextBlock Tag="{Binding Id}" Text="{Binding Converter={StaticResource StepDateLabel}, ConverterParameter=done}"
-                                       ToolTip="{Binding Converter={StaticResource StepDateLabel}, ConverterParameter=tip}"
-                                       Style="{DynamicResource OrgStepDateStyle}" MouseLeftButtonUp="StepDate_OnClick"/>
-                            <Button DockPanel.Dock="Right" Content="×" Tag="{Binding Id}" ToolTip="Retirer l'étape"
-                                    Click="DeleteStepButton_OnClick" Style="{DynamicResource OrgRowDeleteStyle}"/>
-                        </DockPanel>
-                    </Border>
-                </DockPanel>
-            </Border>
-        </DataTemplate>
+        <!-- A quiet text button (the fold of the details, « Supprimer l'étape »). -->
+        <Style x:Key="OrgQuietStyle" TargetType="Button">
+            <Setter Property="FontFamily" Value="{DynamicResource Org.Sans}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Org.Muted}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent" Padding="6,5">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Org.Ink}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
         <!-- Organisation: page title input (transparent, bold, 20px) -->
         <Style x:Key="PageTitleInputStyle" TargetType="TextBox">
@@ -268,22 +253,6 @@
             <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
         </Style>
-        <Style x:Key="OrgToLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource OrgSectionHeaderStyle}"/>
-
-        <!-- Organisation: transition state box (DEPUIS / VERS) -->
-        <DataTemplate x:Key="TransitionStateTemplate">
-            <Border Background="{StaticResource Surface3Brush}"
-                    BorderBrush="{StaticResource AppBorderBrush}" BorderThickness="1"
-                    CornerRadius="10" Padding="12">
-                <StackPanel>
-                    <TextBlock Text="{Binding Label}" Style="{StaticResource OrgSectionHeaderStyle}"/>
-                    <TextBox Text="{Binding Value}" TextWrapping="Wrap" AcceptsReturn="True"
-                             Background="Transparent" Foreground="{StaticResource TextBrush}" BorderThickness="0"
-                             Padding="0" Height="44" VerticalAlignment="Center"
-                             LostFocus="TransitionField_OnLostFocus"/>
-                </StackPanel>
-            </Border>
-        </DataTemplate>
 
         <!-- Organisation: desktop reminder card (accent-soft) -->
         <DataTemplate x:Key="ReminderTemplate">
@@ -332,38 +301,6 @@
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Margin" Value="6,0,0,0"/>
         </Style>
-        <Style x:Key="OrgProgressStyle" TargetType="ProgressBar">
-            <Setter Property="Background" Value="{StaticResource Surface3Brush}"/>
-            <Setter Property="Foreground" Value="{StaticResource AccentGradientBrush}"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-        </Style>
-        <Style x:Key="OrgFromToCardStyle" TargetType="Border"/>
-        <Style x:Key="OrgFromBoxStyle" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource Surface3Brush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource AppBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="12"/>
-        </Style>
-        <Style x:Key="OrgToBoxStyle" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="12"/>
-        </Style>
-        <Style x:Key="OrgStateInputStyle" TargetType="TextBox">
-            <Setter Property="TextWrapping" Value="Wrap"/>
-            <Setter Property="AcceptsReturn" Value="True"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Height" Value="44"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-        </Style>
-        <Style x:Key="OrgToStateInputStyle" TargetType="TextBox" BasedOn="{StaticResource OrgStateInputStyle}"/>
         <Style x:Key="OrgReminderCardStyle" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
@@ -407,9 +344,6 @@
         </Style>
         <Style x:Key="OrgEmptyStateStyle" TargetType="Border"/>
         <Style x:Key="OrgDeadlineLabelStyle" TargetType="TextBlock">
-            <Setter Property="Visibility" Value="Collapsed"/>
-        </Style>
-        <Style x:Key="OrgCurrentStepStyle" TargetType="TextBlock">
             <Setter Property="Visibility" Value="Collapsed"/>
         </Style>
         <!-- Quiet text buttons of the project list (« Prochaines tâches », the fold of finished projects).
@@ -582,18 +516,49 @@
                                 </Grid>
                             </DockPanel>
 
-                            <!-- Description, labelled like the mockup (an unnamed box read as dead space). Uppercased to match the mockup's field label. -->
-                            <TextBlock Text="DESCRIPTION" Style="{DynamicResource FieldLabelStyle}"/>
-                            <TextBox x:Name="ProjectDescriptionInput" Style="{DynamicResource DarkTextBoxStyle}"
-                                     TextWrapping="Wrap" AcceptsReturn="True" MinHeight="64"
-                                     LostFocus="ProjectField_OnLostFocus" Margin="0,4,0,14"/>
+                            <!-- The whole project: one card per stage, with its progress (code: BuildStageCards). A project that
+                                 is not cut into stages shows only its tasks, as before. -->
+                            <UniformGrid x:Name="StageCards" TextElement.FontFamily="{DynamicResource Org.Sans}" Columns="4" Margin="-6,10,-6,10" Visibility="Collapsed"/>
 
-                            <!-- Statut + Echeance side by side, each with its label above, as the mockup pairs them.
-                                 The deadline picker carries its own "Selectionner une date" placeholder, so the old
-                                 centered "Echeance a definir" watermark is dropped (the two stacked into one
-                                 overprinted jumble), and the label is the only text telling the empty state. -->
-                            <StackPanel Margin="0,0,0,16">
-                                <StackPanel Orientation="Horizontal">
+                            <!-- The stage on show: its name, edited in place. -->
+                            <DockPanel x:Name="StageHead" Margin="0,4,0,8" Visibility="Collapsed">
+                                <Button DockPanel.Dock="Right" Content="Supprimer l'étape" Style="{StaticResource OrgQuietStyle}" Click="DeleteStageButton_OnClick"
+                                        ToolTip="L'étape et ses tâches vont dans la corbeille Akashic"/>
+                                <Button x:Name="StageLaterButton" DockPanel.Dock="Right" Content="→" Style="{StaticResource OrgQuietStyle}" Click="StageLaterButton_OnClick" ToolTip="Mettre cette étape plus tard"/>
+                                <Button x:Name="StageSoonerButton" DockPanel.Dock="Right" Content="←" Style="{StaticResource OrgQuietStyle}" Click="StageSoonerButton_OnClick" ToolTip="Mettre cette étape plus tôt"/>
+                                <TextBlock x:Name="StageNumber" Style="{StaticResource OrgCapsStyle}" Margin="0,0,10,0"/>
+                                <TextBox x:Name="StageTitleInput" views:TextHint.Text="Nom de l'étape" Style="{DynamicResource OrgRowTextStyle}" FontSize="16" FontWeight="SemiBold"
+                                         LostFocus="StageTitleInput_OnLostFocus" KeyDown="StageTitleInput_OnKeyDown"/>
+                            </DockPanel>
+
+                            <TextBlock x:Name="TasksHeader" Text="TÂCHES" Style="{DynamicResource OrgSectionHeaderStyle}" Margin="0,14,0,8"/>
+                            <ItemsControl x:Name="TaskList" ItemTemplate="{StaticResource ProjectTaskTemplate}"/>
+                            <TextBlock x:Name="UncutHint" Visibility="Collapsed" Foreground="{DynamicResource Org.Muted}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,6"
+                                       Text="Pas encore découpé. Ajoute la première petite tâche quand tu y arrives, pas avant."/>
+                            <WrapPanel Margin="0,8,0,8">
+                                <TextBox x:Name="NewTaskInput" views:TextHint.Text="Nouvelle tâche" Width="260" Margin="0,0,8,6" Style="{DynamicResource OrgAddInputStyle}"
+                                         KeyDown="NewTaskInput_OnKeyDown"/>
+                                <Button Content="＋ Tâche" Click="AddTaskButton_OnClick" Style="{StaticResource OrgPillStyle}" Margin="0,0,8,6"/>
+                                <Button x:Name="AddStageButton" Content="＋ Étape" Click="AddStageButton_OnClick" Style="{StaticResource OrgPillStyle}" Margin="0,0,8,6"/>
+                            </WrapPanel>
+
+                            <!-- Everything is ticked: the project can be closed from here. -->
+                            <Border x:Name="FinishRow" Visibility="Collapsed" Background="{DynamicResource Org.Tint}" BorderBrush="{DynamicResource Org.TintLine}"
+                                    BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,4,0,10">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Marquer terminé" Style="{StaticResource OrgPillStyle}" Margin="0" Click="FinishProjectButton_OnClick"/>
+                                    <TextBlock Text="Tout est fait." Foreground="{DynamicResource Org.TintInk}" FontSize="14" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </Border>
+
+                            <!-- Description, status, deadline: folded, the fold says what it holds. -->
+                            <Button x:Name="ProjectDetailsFold" Style="{StaticResource OrgQuietStyle}" Margin="-6,8,0,4" Click="ProjectDetailsFold_OnClick"/>
+                            <StackPanel x:Name="ProjectDetails" Visibility="Collapsed">
+                                <TextBlock Text="DESCRIPTION" Style="{DynamicResource FieldLabelStyle}"/>
+                                <TextBox x:Name="ProjectDescriptionInput" Style="{DynamicResource DarkTextBoxStyle}"
+                                         TextWrapping="Wrap" AcceptsReturn="True" MinHeight="64"
+                                         LostFocus="ProjectField_OnLostFocus" Margin="0,4,0,14"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
                                     <StackPanel Margin="0,0,24,0">
                                         <TextBlock Text="Statut" Style="{DynamicResource FieldLabelStyle}"/>
                                         <ComboBox x:Name="ProjectStatusInput" Width="140" Margin="0,4,0,0"
@@ -614,23 +579,6 @@
                                         </StackPanel>
                                     </StackPanel>
                                 </StackPanel>
-                            </StackPanel>
-
-                            <!-- Tasks -->
-                            <TextBlock Text="TÂCHES" Style="{DynamicResource OrgSectionHeaderStyle}"/>
-                            <ItemsControl x:Name="TaskList">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ProjectTaskTemplate}"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <!-- One add affordance, not two: the dashed empty box (AddTaskRow) mirrored the real
-                                 input below it and only added a dead, non-editable row. -->
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,8">
-                                <TextBox x:Name="NewTaskInput" views:TextHint.Text="Nouvelle tâche" Width="220" Margin="0,0,8,0" Style="{DynamicResource OrgAddInputStyle}"
-                                         TextChanged="NewTaskInput_TextChanged" KeyDown="NewTaskInput_OnKeyDown"/>
-                                <Button Content="＋ Ajouter une tâche" Click="AddTaskButton_OnClick" Style="{DynamicResource OrgAddButtonStyle}"/>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
@@ -708,9 +656,7 @@
                         <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinVerticalScrollBarStyle}"/>
                     </Grid.Resources>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <!-- Nouveau: the blocks from the steps on are moved into TransitionColumns (two columns, as the
-                             mockup) by ArrangeTransitionDetail; Classique keeps them stacked in this order. -->
-                        <StackPanel x:Name="TransitionDetailStack">
+                        <StackPanel >
                             <!-- Title with the delete action as a quiet red link top-right (the foot's full-width
                                  delete button is gone), mirroring the project header. -->
                             <DockPanel Margin="0,0,0,14">
@@ -720,121 +666,64 @@
                                          LostFocus="TransitionField_OnLostFocus"/>
                             </DockPanel>
 
-                            <!-- Description, named so the box is not read as empty dead space. Uppercased to match the mockup's field label. -->
-                            <TextBlock Text="DESCRIPTION" Style="{DynamicResource FieldLabelStyle}"/>
-                            <TextBox x:Name="TransitionDescriptionInput" Style="{DynamicResource DarkTextBoxStyle}"
-                                     TextWrapping="Wrap" AcceptsReturn="True" MinHeight="56"
-                                     LostFocus="TransitionField_OnLostFocus" Margin="0,4,0,14"/>
-
-                            <!-- From -> To. Nouveau: one card, the steps drawn as stops on the road between the two. -->
-                            <Border Style="{DynamicResource OrgFromToCardStyle}">
-                                <Grid x:Name="FromToGrid" Margin="0,0,0,18">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition x:Name="FromColumn" Width="*"/>
-                                        <ColumnDefinition x:Name="RoadColumn" Width="Auto"/>
-                                        <ColumnDefinition x:Name="ToColumn" Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Border Grid.Column="0" Style="{DynamicResource OrgFromBoxStyle}">
-                                        <StackPanel>
-                                            <TextBlock Text="DEPUIS" Style="{DynamicResource OrgSectionHeaderStyle}"/>
-                                            <TextBox x:Name="TransitionCurrentStateInput" Style="{DynamicResource OrgStateInputStyle}"
-                                                     LostFocus="TransitionField_OnLostFocus"/>
-                                        </StackPanel>
-                                    </Border>
-                                    <TextBlock Grid.Column="1" Text="→" Foreground="{StaticResource AccentBrush}" Style="{DynamicResource ClassiqueOnly}"
-                                               FontSize="22" FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="12,0"/>
-                                    <Grid Grid.Column="1" Style="{DynamicResource NouveauOnly}" Margin="16,0" VerticalAlignment="Center">
-                                        <Grid Height="3" VerticalAlignment="Top" Margin="0,19,0,0">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition x:Name="RoadDoneColumn" Width="0*"/>
-                                                <ColumnDefinition x:Name="RoadLeftColumn" Width="1*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0" Background="{DynamicResource Rd.Accent}"/>
-                                            <Border Grid.Column="1" Background="{DynamicResource Rd.Org.Track}"/>
-                                        </Grid>
-                                        <ItemsControl x:Name="StepStops" ItemTemplate="{DynamicResource OrgStepStopTemplate}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <UniformGrid Rows="1"/>
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                        </ItemsControl>
-                                    </Grid>
-                                    <Border Grid.Column="2" Style="{DynamicResource OrgToBoxStyle}">
-                                        <StackPanel>
-                                            <TextBlock Text="VERS" Style="{DynamicResource OrgToLabelStyle}"/>
-                                            <TextBox x:Name="TransitionDesiredStateInput" Style="{DynamicResource OrgToStateInputStyle}"
-                                                     LostFocus="TransitionField_OnLostFocus"/>
-                                        </StackPanel>
-                                    </Border>
-                                </Grid>
-                            </Border>
-
-                            <!-- Notes, named; uppercased to match the mockup's field label. -->
-                            <TextBlock x:Name="TransitionNotesLabel" Text="NOTES" Style="{DynamicResource FieldLabelStyle}"/>
-                            <TextBox x:Name="TransitionNotesInput" Style="{DynamicResource DarkTextBoxStyle}"
-                                     TextWrapping="Wrap" AcceptsReturn="True" MinHeight="56"
-                                     LostFocus="TransitionField_OnLostFocus" Margin="0,4,0,14"/>
-
-                            <!-- Resources, named; uppercased to match the mockup's field label. -->
-                            <TextBlock x:Name="TransitionResourcesLabel" Text="RESSOURCES" Style="{DynamicResource FieldLabelStyle}"/>
-                            <TextBox x:Name="TransitionResourcesInput" Style="{DynamicResource OrgResourcesInputStyle}"
-                                     TextWrapping="Wrap" AcceptsReturn="True" MinHeight="56"
-                                     LostFocus="TransitionField_OnLostFocus" Margin="0,4,0,14"/>
-
-                            <!-- Progress (Nouveau: the road above shows it; the current step heads the list) -->
-                            <StackPanel x:Name="TransitionStepsHead" Margin="0,0,0,16">
-                                <TextBlock Text="ÉTAPES PROGRESSIVES" Style="{DynamicResource ClassiqueOnly}" Foreground="{StaticResource TextMutedBrush}"
-                                           FontSize="{DynamicResource Ui.Fs11}" FontWeight="Bold" Margin="0,0,0,10"/>
-                                <TextBlock x:Name="CurrentStepHeader" Style="{DynamicResource OrgCurrentStepStyle}"/>
-                                <Border Style="{DynamicResource ClassiqueOnly}">
-                                    <ProgressBar x:Name="TransitionProgressBar" Maximum="100" Height="8" Style="{DynamicResource OrgProgressStyle}"/>
-                                </Border>
-                                <TextBlock x:Name="TransitionProgressText" Foreground="{StaticResource TextMutedBrush}" FontSize="12"
-                                           Margin="0,6,0,0" Style="{DynamicResource ClassiqueOnly}"/>
-                                <!-- « Historique : 3 déc. … · 10 déc. … »: the done steps by the day they were done. -->
-                                <TextBlock x:Name="StepHistoryText" Foreground="{StaticResource TextMutedBrush}" FontSize="12"
-                                           TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"/>
-                            </StackPanel>
-
-                            <!-- Steps -->
-                            <ItemsControl x:Name="StepList">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TransitionStepTemplate}"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <StackPanel x:Name="AddStepRow" Orientation="Horizontal" Margin="0,0,0,16">
-                                <TextBox x:Name="NewStepInput" views:TextHint.Text="Nouvelle étape" Width="220" Margin="0,0,8,0" Style="{DynamicResource OrgAddInputStyle}" KeyDown="NewStepInput_OnKeyDown"/>
-                                <Button Content="＋ Ajouter une étape" Click="AddStepButton_OnClick" Style="{DynamicResource OrgAddButtonStyle}"/>
-                            </StackPanel>
-
-                            <!-- Desktop reminder. The emoji run rendered as tofu in this font, so the header is
-                                 plain caps text; the free-text field is labelled instead of a bare transparent box. -->
-                            <Border x:Name="ReminderCard" Style="{DynamicResource OrgReminderCardStyle}">
-                                <StackPanel>
-                                    <TextBlock Text="RAPPEL SUR LE BUREAU" Style="{DynamicResource OrgReminderTitleStyle}"/>
-                                    <CheckBox x:Name="ShowOnDesktopInput" Content="Afficher un rappel sur le bureau"
-                                              Style="{DynamicResource OrgReminderCheckStyle}" Click="ShowOnDesktopInput_OnClick"/>
-                                    <TextBlock Text="Texte du rappel" Style="{DynamicResource FieldLabelStyle}"/>
-                                    <Border Style="{DynamicResource OrgReminderFieldStyle}">
-                                        <TextBox x:Name="ReminderTextInput" Style="{DynamicResource OrgReminderInputStyle}"
-                                                 LostFocus="TransitionField_OnLostFocus"/>
-                                    </Border>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- Nouveau only: steps on the left, resources / notes / reminder on the right. -->
-                            <Grid x:Name="TransitionColumns" Visibility="Collapsed">
+                            <!-- The levels: held ones with since when, the current one on a tinted card, those ahead (code:
+                                 BuildPaliers). No percentage, no streak. -->
+                            <Grid Margin="0,4,0,0">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1.4*"/>
-                                    <ColumnDefinition Width="22"/>
-                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition MaxWidth="680"/>
                                 </Grid.ColumnDefinitions>
-                                <StackPanel x:Name="TransitionLeftColumn" Grid.Column="0"/>
-                                <StackPanel x:Name="TransitionRightColumn" Grid.Column="2"/>
+                                <StackPanel x:Name="PalierList" TextElement.FontFamily="{DynamicResource Org.Sans}"/>
                             </Grid>
+                            <StackPanel Orientation="Horizontal" Margin="36,12,0,14">
+                                <TextBox x:Name="NewStepInput" views:TextHint.Text="Nouveau palier" Width="260" Margin="0,0,8,0" Style="{DynamicResource OrgAddInputStyle}" KeyDown="NewStepInput_OnKeyDown"/>
+                                <Button Content="＋ Palier" Click="AddStepButton_OnClick" Style="{StaticResource OrgPillStyle}"/>
+                            </StackPanel>
+
+                            <!-- The rest, folded; the fold says what it holds. -->
+                            <Button x:Name="TransitionDetailsFold" Style="{StaticResource OrgQuietStyle}" Margin="-6,8,0,4" Click="TransitionDetailsFold_OnClick"/>
+                            <StackPanel x:Name="TransitionDetails" Visibility="Collapsed">
+                                <TextBlock Text="DESCRIPTION" Style="{DynamicResource FieldLabelStyle}"/>
+                                <TextBox x:Name="TransitionDescriptionInput" Style="{DynamicResource DarkTextBoxStyle}"
+                                         TextWrapping="Wrap" AcceptsReturn="True" MinHeight="56"
+                                         LostFocus="TransitionField_OnLostFocus" Margin="0,4,0,14"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="16"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="DEPUIS" Style="{DynamicResource FieldLabelStyle}"/>
+                                        <TextBox x:Name="TransitionCurrentStateInput" Style="{DynamicResource DarkTextBoxStyle}" TextWrapping="Wrap" AcceptsReturn="True"
+                                                 LostFocus="TransitionField_OnLostFocus" Margin="0,4,0,14"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="VERS" Style="{DynamicResource FieldLabelStyle}"/>
+                                        <TextBox x:Name="TransitionDesiredStateInput" Style="{DynamicResource DarkTextBoxStyle}" TextWrapping="Wrap" AcceptsReturn="True"
+                                                 LostFocus="TransitionField_OnLostFocus" Margin="0,4,0,14"/>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="NOTES" Style="{DynamicResource FieldLabelStyle}"/>
+                                <TextBox x:Name="TransitionNotesInput" Style="{DynamicResource DarkTextBoxStyle}"
+                                         TextWrapping="Wrap" AcceptsReturn="True" MinHeight="56"
+                                         LostFocus="TransitionField_OnLostFocus" Margin="0,4,0,14"/>
+                                <TextBlock Text="RESSOURCES" Style="{DynamicResource FieldLabelStyle}"/>
+                                <TextBox x:Name="TransitionResourcesInput" Style="{DynamicResource OrgResourcesInputStyle}"
+                                         TextWrapping="Wrap" AcceptsReturn="True" MinHeight="56"
+                                         LostFocus="TransitionField_OnLostFocus" Margin="0,4,0,14"/>
+                                <Border Style="{DynamicResource OrgReminderCardStyle}">
+                                    <StackPanel>
+                                        <TextBlock Text="RAPPEL SUR LE BUREAU" Style="{DynamicResource OrgReminderTitleStyle}"/>
+                                        <CheckBox x:Name="ShowOnDesktopInput" Content="Afficher un rappel sur le bureau"
+                                                  Style="{DynamicResource OrgReminderCheckStyle}" Click="ShowOnDesktopInput_OnClick"/>
+                                        <TextBlock Text="Texte du rappel" Style="{DynamicResource FieldLabelStyle}"/>
+                                        <Border Style="{DynamicResource OrgReminderFieldStyle}">
+                                            <TextBox x:Name="ReminderTextInput" Style="{DynamicResource OrgReminderInputStyle}"
+                                                     LostFocus="TransitionField_OnLostFocus"/>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

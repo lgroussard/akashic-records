@@ -642,6 +642,19 @@ public sealed class SchemaInitializer
         AddColumnIfMissing(connection, "TransitionStep", "CreatedAt", "TEXT");
         AddColumnIfMissing(connection, "TransitionStep", "DoneAt", "TEXT");
 
+        // Organisation (phone Room v27): a project cut into stages, a transition's levels and their question (Domain/Paliers).
+        AddColumnIfMissing(connection, "ProjectTask", "IsStage", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "ProjectTask", "StageId", "INTEGER REFERENCES ProjectTask(Id) ON DELETE SET NULL");
+        AddColumnIfMissing(connection, "ProjectTask", "DoneAt", "TEXT");
+        AddColumnIfMissing(connection, "TransitionStep", "IsFact", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "TransitionStep", "Effort", "INTEGER");
+        AddColumnIfMissing(connection, "TransitionStep", "EffortAt", "TEXT");
+        AddColumnIfMissing(connection, "TransitionStep", "EffortSince", "TEXT");
+        AddColumnIfMissing(connection, "TransitionStep", "EffortCount", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "TransitionStep", "AskedAt", "TEXT");
+        AddColumnIfMissing(connection, "TransitionStep", "AskOpen", "INTEGER NOT NULL DEFAULT 0");
+        AddColumnIfMissing(connection, "TransitionStep", "AskMisses", "INTEGER NOT NULL DEFAULT 0");
+
         // Budget amounts written by a French Windows carry a comma ("-45,90"): rewritten with a point, the
         // one form MoneyText writes. Harmless to run again (no row matches once done).
         foreach (var (table, column) in new[]

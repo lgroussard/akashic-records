@@ -89,6 +89,8 @@ public sealed class AkashicBin
         // A highlight's observation, a book's highlights: shown, restored and removed with them (same stamp).
         "Observation" => " AND NOT EXISTS (SELECT 1 FROM BookHighlight h WHERE h.ObservationId = Observation.Id AND h.DeletedAt = Observation.DeletedAt)",
         "BookHighlight" => " AND NOT EXISTS (SELECT 1 FROM Book b WHERE b.Id = BookHighlight.BookId AND b.DeletedAt = BookHighlight.DeletedAt)",
+        // A stage's tasks: with their stage.
+        "ProjectTask" => " AND NOT EXISTS (SELECT 1 FROM ProjectTask s WHERE s.Id = ProjectTask.StageId AND s.DeletedAt = ProjectTask.DeletedAt)",
         _ => "",
     };
 
@@ -124,6 +126,10 @@ public sealed class AkashicBin
         // An event takes its tickets along (its departure reminder stops with it), as the hub does for a cancelled booking.
         if (table == "CalendarEvent")
             Exec(c, tx, "UPDATE Ticket SET DeletedAt = $at WHERE EventId = $id AND DeletedAt IS NULL AND EXISTS (SELECT 1 FROM CalendarEvent WHERE Id = $id AND DeletedAt IS NULL)",
+                ("$at", at), ("$id", id));
+        // A stage of a project takes its tasks along.
+        if (table == "ProjectTask")
+            Exec(c, tx, "UPDATE ProjectTask SET DeletedAt = $at WHERE StageId = $id AND DeletedAt IS NULL AND EXISTS (SELECT 1 FROM ProjectTask s WHERE s.Id = $id AND s.DeletedAt IS NULL)",
                 ("$at", at), ("$id", id));
         Exec(c, tx, $"UPDATE \"{table}\" SET DeletedAt = $at WHERE Id = $id AND DeletedAt IS NULL", ("$at", at), ("$id", id));
         tx.Commit();
@@ -190,6 +196,12 @@ public sealed class AkashicBin
                 UPDATE BookHighlight SET DeletedAt = NULL WHERE BookId = (SELECT BookId FROM BookHighlight WHERE Id = $id)
                     AND DeletedAt = (SELECT b.DeletedAt FROM Book b, BookHighlight h WHERE h.Id = $id AND b.Id = h.BookId);
                 UPDATE Book SET DeletedAt = NULL WHERE Id = (SELECT BookId FROM BookHighlight WHERE Id = $id) AND DeletedAt IS NOT NULL;
+                """, ("$id", id));
+        // A stage: the tasks that went with it come back. A task: its stage too.
+        if (table == "ProjectTask")
+            Exec(c, tx, """
+                UPDATE ProjectTask SET DeletedAt = NULL WHERE StageId = $id AND DeletedAt = (SELECT DeletedAt FROM ProjectTask WHERE Id = $id);
+                UPDATE ProjectTask SET DeletedAt = NULL WHERE Id = (SELECT StageId FROM ProjectTask WHERE Id = $id);
                 """, ("$id", id));
         Exec(c, tx, $"UPDATE \"{table}\" SET DeletedAt = NULL WHERE Id = $id", ("$id", id));
         if (table == "ProjectTask")
@@ -368,6 +380,11 @@ public sealed class AkashicBin
                     FilesOf("SELECT ImagePath FROM RefImage WHERE Id = $id");
                     Observations("RefImage");
                     LinksTo("RefImage");
+                    break;
+                case "ProjectTask":
+                    // A stage: the tasks that went to the bin with it go too; those restored since stay, in the first stage.
+                    Run("DELETE FROM ProjectTask WHERE StageId = $id AND DeletedAt = (SELECT DeletedAt FROM ProjectTask WHERE Id = $id)");
+                    Run("UPDATE ProjectTask SET StageId = NULL WHERE StageId = $id");
                     break;
                 case "PersonalProject":
                     Run("DELETE FROM ProjectTask WHERE ProjectId = $id");

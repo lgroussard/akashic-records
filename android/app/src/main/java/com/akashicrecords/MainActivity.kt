@@ -630,6 +630,9 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             key(dataVersion) { CompositionLocalProvider(com.akashicrecords.LocalShownSync provides shownSync) {
                 Column(Modifier.fillMaxSize().padding(top = 4.dp)) {
+                    // Organisation's question of the week, above the page (never while reading or playing, never in a slot).
+                    if (section != "Lecture" && section != "Jeux" && !ProfileSlot.active && Modules.isEnabled(disabled, "Organisation", "Transitions"))
+                        com.akashicrecords.organisation.PalierCardRow(db) { config.saveOrganisationTab("Transitions"); section = "Organisation" }
                     when (section) {
                         "Organisation" -> OrganisationSection(db, config)
                         "Journaux" -> JournauxSection(db, config, openItem = journalItem, openDate = journalDate, onOpenItem = { kind, id, category -> openItem(kind, id, category) })
