@@ -118,6 +118,8 @@ Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: thos
   (`CriteriaState`) and adds it to the picture's sentence: left to the AI, the end came too early, then was forgotten.
 - **Places**: the AI first lists 15 different places, one per floor, so they do not repeat (not in a story run).
 
+- **Look** (2026-12-26): realistic photographs by default; another style only when the player's sentence names one.
+
 ## 7. Gallery
 
 - A picture not reached yet stays locked (dark tile, no peeking).

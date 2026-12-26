@@ -196,7 +196,7 @@ object LadderPrompts {
             richnessPlan() + PLACES_PLAN + criteriaPlan(criteria) +
             "If the subject is a person, they are an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small or a child.\n" +
             "Never reuse the place, the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
-            "Also give \"scene\": one English sentence naming the art medium shared by every picture (for example oil painting, gouache or anime film still): never a paper, a background, a light, a level of detail nor a mood.\n" +
+            "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n" +
             stagesFormat(criteria.size, true)
     }
 
@@ -266,7 +266,7 @@ object LadderPrompts {
             richnessPlan() + criteriaPlan(criteria) +
             "If the subject is a person, they are an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small or a child.\n" +
             "Never reuse the place, the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
-            "Also give \"scene\": one English sentence naming the art medium shared by every picture (for example oil painting, gouache or anime film still): never a paper, a background, a light, a level of detail nor a mood.\n" +
+            "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n" +
             stagesFormat(criteria.size, false)
     }
 
