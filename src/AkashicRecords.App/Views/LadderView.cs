@@ -668,13 +668,13 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     {
         _people.Clear();
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
-        box.Children.Add(Text("Les personnes, les mêmes " + (_auction ? "sur toutes les images" : _conquest ? "sur tous les tableaux" : _chess ? "à tous les niveaux" : "à tous les étages") + " (facultatif)", 13, weight: FontWeights.SemiBold));
-        var note = Text("Sans personne ajoutée, rien n'est imposé : ta phrase ou un style décide seul.", 12.5, "TextMutedBrush");
+        box.Children.Add(Text("Qui est dans l'image, pareil " + (_auction ? "sur toutes les images" : _conquest ? "sur tous les tableaux" : _chess ? "à tous les niveaux" : "à tous les étages") + " (facultatif)", 13, weight: FontWeights.SemiBold));
+        var note = Text("Décris ici qui est dans l'image : ta phrase garde la scène. Sans rien ici, ta phrase ou un style décide seul.", 12.5, "TextMutedBrush");
         note.Margin = new Thickness(0, 2, 0, 8);
         box.Children.Add(note);
         _peopleBox = new StackPanel();
         box.Children.Add(_peopleBox);
-        _addPerson = Action("+ Ajouter une personne", "SecondaryButtonStyle", () => AddPerson(""));
+        _addPerson = Action("+ Décrire la personne", "SecondaryButtonStyle", () => AddPerson(""));
         _addPerson.Margin = new Thickness(0);
         _addPerson.HorizontalAlignment = HorizontalAlignment.Left;
         box.Children.Add(_addPerson);
@@ -706,7 +706,8 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
 
     private void NumberPeople()
     {
-        for (var i = 0; i < _people.Count; i++) _people[i].Title.Text = "Personne " + (i + 1);
+        for (var i = 0; i < _people.Count; i++) _people[i].Title.Text = _people.Count == 1 ? "La personne" : "Personne " + (i + 1);
+        _addPerson!.Content = _people.Count == 0 ? "+ Décrire la personne" : "+ Ajouter une autre personne";
         _addPerson!.Visibility = _people.Count >= LadderCriteria.MaxPeople ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -716,13 +717,13 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     {
         private readonly string[] _traits;
         private readonly WrapPanel _kinds = new(), _choices = new() { Margin = new Thickness(14, 0, 0, 0) };
-        private readonly TextBox _own;
+        private readonly TextBox _own, _character;
         private int _open = -1; // the kind whose choices are shown, -1 = none
 
         public StackPanel Panel { get; } = new() { Margin = new Thickness(0, 0, 0, 4) };
         public TextBlock Title { get; } = LadderView.Text("", 13, weight: FontWeights.SemiBold);
         public Button Remove { get; } = Action("✕", "SecondaryButtonStyle", () => { });
-        public string Text => LadderCriteria.PersonOf(_traits, _own.Text);
+        public string Text => LadderCriteria.PersonOf(_traits, _own.Text, _character.Text);
 
         public PersonBlock(string person)
         {
@@ -734,6 +735,12 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             head.Children.Add(Title);
             head.Children.Add(Remove);
             Panel.Children.Add(head);
+            Panel.Children.Add(LadderView.Text("Personnage ou personne connue", 12.5, "TextMutedBrush"));
+            _character = Field(multiline: false);
+            _character.Text = LadderCriteria.CharacterOf(person);
+            TextHint.SetText(_character, "Tracer d'Overwatch");
+            _character.ToolTip = "Son nom, et l'œuvre d'où il vient. Le nom d'un de tes styles marche aussi.";
+            Panel.Children.Add(_character);
             Panel.Children.Add(_kinds);
             Panel.Children.Add(_choices);
             _own = Field(multiline: false);

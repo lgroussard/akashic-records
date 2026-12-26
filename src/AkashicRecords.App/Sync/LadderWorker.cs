@@ -180,10 +180,12 @@ public sealed partial class LadderWorker
     // else, the usual stages.
     private async Task WriteStagesAsync(LadderRepository repo, LadderGame game, int twist, int round)
     {
+        var subject = game.Subject;
+        if (LadderCriteria.People(subject).Count == 0) subject = LadderPrompts.WithNamed(subject, await ComfyUi.Instance.AskAsync(LadderPrompts.NamesQuestion(subject), LadderPrompts.NamesLength));
         var story = await TimedAsync("histoire", () => AskAsync(LadderPrompts.StoryQuestion(game.Subject), a => LadderPrompts.ParseStory(a, round), LadderPrompts.RunAnswerLength))
                     ?? throw new InvalidOperationException("l'histoire reçue était illisible, nouvel essai dans une minute.");
-        var question = story.Steps.Count >= 2 ? LadderPrompts.StoryStagesQuestion(game.Subject, story) : LadderPrompts.RunStagesQuestion(game.Subject, twist);
-        var parsed = await TimedAsync("étapes", () => AskAsync(question, a => LadderPrompts.ParseRunStages(a, twist, round, game.Subject), LadderPrompts.RunAnswerLength))
+        var question = story.Steps.Count >= 2 ? LadderPrompts.StoryStagesQuestion(subject, story) : LadderPrompts.RunStagesQuestion(subject, twist);
+        var parsed = await TimedAsync("étapes", () => AskAsync(question, a => LadderPrompts.ParseRunStages(a, twist, round, subject), LadderPrompts.RunAnswerLength))
                      ?? throw new InvalidOperationException("les étages reçus étaient illisibles, nouvel essai dans une minute.");
         repo.AddRunStages(game.Id, round, parsed);
     }

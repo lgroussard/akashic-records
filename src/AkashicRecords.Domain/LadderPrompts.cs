@@ -126,7 +126,11 @@ public static class LadderPrompts
         + string.Concat(criteria.Select((c, i) => (i + 1) + ". from \"" + Clean(c.From) + "\" to \"" + Clean(c.To) + "\"\n"))
         + "Give them first, in \"evolution\": one object per line above, in the same order, each with six short English phrases (at most 15 words) for an image generator: "
         + "\"start\" exactly the start; \"faint\" a first faint sign of the end; \"halfway\"; \"closer\" closer to the end; \"almost\" almost the end, held back a little; \"end\" exactly the end, at its fullest. "
-        + "Each phrase shows this one thing only, never the place, the light nor other objects, is complete on its own, never compares with another one, and is clearly different from the one before.\n"
+        + "Each phrase says it as it is seen on the subject itself in the picture (a garment is worn, an expression is on the face), shows this one thing only, never the place, the light nor other objects, is complete on its own, never compares with another one, and is clearly different from the one before.\n"
+        // Said apart, two criteria about the same thing (a face, a garment) contradicted each other in the picture.
+        + (criteria.Count < 2 ? "" : "These things happen at the same time and ADD UP: none replaces, hides, cancels nor softens another, even when they touch the same thing (the same face, the same garment). "
+            + "So give \"together\" next: the same six moments, each one English sentence of at most 50 words that shows ALL " + criteria.Count + " things at once at that moment, every one of them clearly visible, "
+            + "as one picture that can exist. When two of them seem to exclude each other, say how both are seen at once; never drop one.\n")
         + "They are added to the pictures afterwards: a floor's \"name\" and \"picture\" never mention any of these things, not even in other words.\n";
 
     /// <summary>Which state (0 = the start … 5 = the end) a criterion shows at floor `stage`: the end at floor 15 only.</summary>
@@ -153,7 +157,7 @@ public static class LadderPrompts
         + "each floor's picture happens in its own place.\n";
 
     private static string StagesFormat(List<(string From, string To)> criteria, bool places, int people) =>
-        "Answer with JSON only, no other text: {\"scene\":\"...\"," + (criteria.Count == 0 ? "" : "\"evolution\":[" + string.Join(",", criteria.Select(c => "{\"about\":\"" + Clean(c.From) + " → " + Clean(c.To) + "\"," + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"...\"")) + "}")) + "],") + (places ? "\"places\":[\"...\",\"...\"]," : "")
+        "Answer with JSON only, no other text: {\"scene\":\"...\"," + (criteria.Count == 0 ? "" : "\"evolution\":[" + string.Join(",", criteria.Select(c => "{\"about\":\"" + Clean(c.From) + " → " + Clean(c.To) + "\"," + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"")) + "}")) + "]," + (criteria.Count < 2 ? "" : "\"together\":{" + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"")) + "},")) + (places ? "\"places\":[\"...\",\"...\"]," : "")
         + "\"stages\":[{\"name\":\"nom en français\",\"picture\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"}]}";
 
     /// <summary>`text` = the game's Subject, with its criteria (<see cref="LadderCriteria"/>).</summary>
@@ -322,10 +326,18 @@ public static class LadderPrompts
         var scene = Short(Text(root, "scene"), 300);
         if (!root.TryGetProperty("stages", out var list) || list.ValueKind != JsonValueKind.Array) return null;
         // The player's description of the subject, first in every picture (their own words when the translation is missing).
-        var same = Same(LadderCriteria.People(text));
+        var people = LadderCriteria.People(text);
+        var same = Same(people);
+        var known = people.Count == 1 ? English(LadderCriteria.CharacterOf(people[0])) : "";
         var criteria = LadderCriteria.Split(text).Criteria.Count;
-        var evolution = Evolution(root);
+        var evolution = Evolution(root).Take(criteria).ToList();
         if (evolution.Count < criteria) return null;
+        // Several criteria: the sentences that show them all at once, never one after the other.
+        if (criteria > 1)
+        {
+            if (!root.TryGetProperty("together", out var all) || States(all, 400) is not { } together) return null;
+            evolution = [together];
+        }
         var stages = new List<(string, string, string)>();
         foreach (var e in list.EnumerateArray())
         {
@@ -333,26 +345,70 @@ public static class LadderPrompts
             var name = Text(e, "name");
             var picture = Text(e, "picture");
             if (name.Length == 0 || picture.Length == 0) continue;
-            picture = (same.Length > 0 ? same + ". " : "") + Short(picture, 500);
+            picture = Short(picture, 500);
             // The criteria's states at this floor, said by the code: never ahead, never forgotten.
-            foreach (var states in evolution.Take(criteria)) picture = picture.TrimEnd('.') + ". " + states[CriteriaState(stages.Count + 1)];
+            foreach (var states in evolution) picture = picture.TrimEnd('.') + ". " + states[CriteriaState(stages.Count + 1)];
+            // Left as « this person », a known character was drawn as anybody: said by name instead.
+            if (known.Length > 0) picture = picture.Replace(They(1), known, StringComparison.OrdinalIgnoreCase);
+            if (same.Length > 0) picture = same + SceneMark + picture;
             stages.Add((Short(name, 60), picture, RunEnemies(twist, run, stages.Count + 1)));
             if (stages.Count == LadderMath.Stages) break;
         }
         if (stages.Count < LadderMath.Stages) return null;
-        if (scene.Length > 0) for (var i = 0; i < stages.Count; i++) stages[i] = (stages[i].Item1, stages[i].Item2.TrimEnd('.') + ". " + scene, stages[i].Item3);
+        if (scene.Length > 0) for (var i = 0; i < stages.Count; i++) stages[i] = (stages[i].Item1, stages[i].Item2.TrimEnd('.') + LookMark + scene, stages[i].Item3);
         return stages;
     }
 
     private const string Several = "Exactly "; // how the pictures of several people start
+    private const string One = "One grown adult, "; // and of one
+    private const string SceneMark = ". Scene: "; // between the people and what happens
+    private const string LookMark = ". Look: "; // before the look shared by every picture
+
+    public const int NamesLength = 200;
+
+    /// <summary>Asked first when the player describes nobody: who their sentence calls by name (with the others beside them). A
+    /// question of its own, with examples: asked inside another one, the AI found nobody.</summary>
+    public static string NamesQuestion(string text) =>
+        "Trouve les noms propres de personnages ou de personnes dans cette phrase : « " + Clean(LadderCriteria.Split(text).Subject) + " ».\n"
+        + "Exemples : « Lara Croft qui explore » → {\"names\":[\"Lara Croft from Tomb Raider\"]} ; « une sorcière dans la forêt » → {\"names\":[]} ; "
+        + "« geralt et ciri au marché » → {\"names\":[\"Geralt from The Witcher\",\"Ciri from The Witcher\"]} ; « un château de sable » → {\"names\":[]} ; "
+        + "« Zelda et un chevalier blond » → {\"names\":[\"Zelda from The Legend of Zelda\",\"un chevalier blond\"]} ; « une fée et un chevalier » → {\"names\":[]}\n"
+        + "Réponds seulement avec le JSON.";
+
+    /// <summary>The game's Subject for the stages question and its answer: when the player describes nobody but the sentence
+    /// names someone (« Tracer d'Overwatch »), they are added as its people, from the answer to <see cref="NamesQuestion"/>. Left to the
+    /// AI that writes the floors, the name was lost (« an adult figure ») and every picture drew someone else.</summary>
+    public static string WithNamed(string text, string answer)
+    {
+        if (LadderCriteria.People(text).Count > 0 || Json(answer) is not { } root) return text;
+        var (subject, criteria) = LadderCriteria.Split(text);
+        return Who(root, subject) is { Count: > 0 } who ? LadderCriteria.Join(subject, criteria, [.. who]) : text;
+    }
+
+    // A name that is not in the sentence is left out.
+    private static List<string> Who(JsonElement root, string subject)
+    {
+        if (!root.TryGetProperty("names", out var who) || who.ValueKind != JsonValueKind.Array) return [];
+        return who.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => Short(Clean(e.GetString() ?? ""), 120))
+            .Where(n => n.Split([' ', ',', '(', ')', '\'', '’'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(w => w.Length > 2) is { } first && subject.Contains(first, StringComparison.OrdinalIgnoreCase))
+            .Select(n => n.Contains(" from ", StringComparison.Ordinal) ? LadderCriteria.PersonOf([], "", n) : n).Take(LadderCriteria.MaxPeople).ToList();
+    }
+
+    // « Tracer d'Overwatch » → « Tracer from Overwatch »: in French, a plain scene could turn the character into somebody else.
+    private static string English(string character) =>
+        System.Text.RegularExpressions.Regex.Match(character, @"^(.+?) (?:de la |de l['’]|du |des |de |d['’])(.+)$") is { Success: true } m ? m.Groups[1].Value + " from " + m.Groups[2].Value : character;
+
+    // A known character is said by name, as the player wrote it too (« Jeanne d'Arc »), then the player's other words about them.
+    private static string Said(string person) => LadderCriteria.CharacterOf(person) is { Length: > 0 } name
+        ? English(name) + (English(name) == name ? "" : " (" + name + ")") + ", an adult, instantly recognizable, with the true gender, face and hair of this character" + (person.IndexOf(',') is var at and > 0 ? person[at..] : "") : person;
 
     // The people as said in every picture, in the player's words (the image generator reads French); several each keep their
     // side, so that their looks do not mix.
     private static string Same(List<string> people)
     {
         if (people.Count == 0) return "";
-        var all = people.Select(p => Short(Clean(p), 400).TrimEnd('.')).ToList();
-        return all.Count == 1 ? "One grown adult, " + all[0] : Several + (all.Count == 2 ? "two" : "three") + " grown adults of about the same height, all clearly seen, their looks never mixed. On the left, " + all[0]
+        var all = people.Select(p => Short(Clean(Said(p)), 400).TrimEnd('.')).ToList();
+        return all.Count == 1 ? (LadderCriteria.CharacterOf(people[0]).Length > 0 ? all[0] : One + all[0]) : Several + (all.Count == 2 ? "two" : "three") + " grown adults of about the same height, all clearly seen, their looks never mixed. On the left, " + all[0]
             + (all.Count == 3 ? ". In the middle, " + all[1] : "") + ". On the right, " + all[^1];
     }
 
@@ -362,12 +418,16 @@ public static class LadderPrompts
         var kept = new List<List<string>>();
         if (!root.TryGetProperty("evolution", out var all) || all.ValueKind != JsonValueKind.Array) return kept;
         foreach (var one in all.EnumerateArray())
-        {
-            if (one.ValueKind != JsonValueKind.Object) continue;
-            var states = CriteriaStates.Select(k => Short(Clean(Text(one, k)), 200)).ToList();
-            if (states.All(s => s.Length > 0)) kept.Add(states);
-        }
+            if (States(one, 200) is { } states) kept.Add(states);
         return kept;
+    }
+
+    // The six states of one object of the answer, or null when one is missing.
+    private static List<string>? States(JsonElement one, int length)
+    {
+        if (one.ValueKind != JsonValueKind.Object) return null;
+        var states = CriteriaStates.Select(k => Short(Clean(Text(one, k)), length)).ToList();
+        return states.All(s => s.Length > 0) ? states : null;
     }
 
     /// <summary>The enemies (name, look) of a stage row's Enemies JSON (two; placeholders when unreadable).</summary>
@@ -406,7 +466,8 @@ public static class LadderPrompts
     /// <summary>The prompt of a stage picture: generated fresh each time (no edit of the stage before, which kept the same
     /// pose and could come back unchanged), with the run's framing for this stage.</summary>
     public static string RunPicturePrompt(string picture, int run, int stage) =>
-        picture.TrimEnd('.') + ". " + (picture.StartsWith(Several, StringComparison.Ordinal) ? ForSeveral(FramingOf(run, stage)) : FramingOf(run, stage)) + ", " + Ranks[RankOf(stage)].Words + ", no text, no letters.";
+        picture.TrimEnd('.') + ". " + (picture.StartsWith(Several, StringComparison.Ordinal) ? ForSeveral(FramingOf(run, stage))
+            : picture.Contains(SceneMark, StringComparison.Ordinal) && FramingOf(run, stage) == Framings[7] ? "medium view from the side, the face visible" : FramingOf(run, stage)) + ", " + Ranks[RankOf(stage)].Words + ", no text, no letters.";
 
     // The framings that would hide one of several people, or a face.
     private static string ForSeveral(string framing) =>

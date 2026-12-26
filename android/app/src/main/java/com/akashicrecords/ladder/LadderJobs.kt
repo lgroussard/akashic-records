@@ -316,7 +316,9 @@ object LadderJobs {
         if (board == 0 || lot == 0) return null
         val stages = LadderStore.stages(context, game.Id, round)
         if (stages.size < LadderMath.STAGES)
-            return record("story").put("prompt", LadderPrompts.storyQuestion(game.Subject)).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
+            // Nobody described: the names in the sentence are asked first (as the PC's WriteStagesAsync).
+            return if (LadderCriteria.people(game.Subject).isEmpty()) record("story").put("names", true).put("prompt", LadderPrompts.namesQuestion(game.Subject)).put("max_length", LadderPrompts.NAMES_LENGTH)
+            else record("story").put("prompt", LadderPrompts.storyQuestion(game.Subject)).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
 
         // The profile's styles named in the subject go with every stage picture (not the enemies), those named in the tool theme with
         // every icon (as on the PC, LadderWorker.Named): their names are added to the sentence when the AI's text dropped them.
@@ -459,6 +461,8 @@ object LadderJobs {
         val round = record.optInt("round")
         when (record.optString("what")) {
             "story" -> {
+                if (record.optBoolean("names")) return copy().put("names", false).put("subject", LadderPrompts.withNamed(game.Subject, head.optString("text")))
+                    .put("prompt", LadderPrompts.storyQuestion(game.Subject)).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
                 // The story's steps (as on the PC): the stages are then asked with them spread over the 15 floors.
                 val story = LadderPrompts.parseStory(head.optString("text"), round)
                 if (story == null) {
@@ -467,11 +471,12 @@ object LadderJobs {
                     return null
                 }
                 val twist = twistOf(game)
-                val question = if (story.steps.size >= 2) LadderPrompts.storyStagesQuestion(game.Subject, story) else LadderPrompts.runStagesQuestion(game.Subject, twist)
+                val subject = record.optString("subject").ifEmpty { game.Subject }
+                val question = if (story.steps.size >= 2) LadderPrompts.storyStagesQuestion(subject, story) else LadderPrompts.runStagesQuestion(subject, twist)
                 return copy().put("what", "stages").put("try", 0).put("prompt", question).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
             }
             "stages" -> {
-                val parsed = LadderPrompts.parseRunStages(head.optString("text"), twistOf(game), round, game.Subject)
+                val parsed = LadderPrompts.parseRunStages(head.optString("text"), twistOf(game), round, record.optString("subject").ifEmpty { game.Subject })
                 if (parsed == null) {
                     if (first) return retry()
                     fail("les étages reçus étaient illisibles, nouvel essai dans une minute.")
