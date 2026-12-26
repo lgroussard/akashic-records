@@ -8,9 +8,9 @@ object AuctionTexts {
 
     /** What everyone says of them (their weaknesses, for the player to use). */
     val RUMOURS = listOf(
-        "Craque pour tout ce qui sent la noblesse. Dit toujours le contraire de ce qu'elle pense. Si tu montes sur elle, son orgueil la fait monter aussi.",
-        "Perd la tête dès qu'un titre sent la poudre. N'y connaît rien et veut tout. Souffle-lui un lot : il revient vexé, et cher.",
-        "Craque pour ce qui se mange. Le meilleur œil de la salle, mais il bluffe. Les grosses enchères lui donnent des sueurs.",
+        "Craque pour tout ce qui sort d'un château. Dit toujours le contraire de ce qu'elle pense. Si tu montes sur elle, son orgueil la fait monter aussi.",
+        "Perd la tête dès qu'un lot sort d'une caserne. N'y connaît rien et veut tout. Souffle-lui un lot : il revient vexé, et cher.",
+        "Craque pour ce qui a connu une cuisine. Le meilleur œil de la salle, mais il bluffe. Les grosses enchères lui donnent des sueurs.",
     )
 
     /** Six titles each: noble (the baroness), military (the colonel), good to eat (the miser), nobody's. */
@@ -20,6 +20,9 @@ object AuctionTexts {
         "La tarte qui savait tout", "Éloge de la soupe tiède", "Trois poires et un secret", "Le dernier radis", "La brioche au clair de lune", "Festin pour une seule personne",
         "Sans titre, mais avec regrets", "Le brouillard, vu de trop près", "Étude pour une autre étude", "Mardi, vers cinq heures", "Ceci n'est pas fini", "Composition avec un trou",
     )
+
+    /** Where a lot was found, by theme: the sign of the collector who cannot resist it ([TITLES] are only used when the AI's titles are missing). */
+    val ORIGINS = listOf("Trouvé dans un château", "Trouvé dans une caserne", "Trouvé dans une cuisine", "Trouvé dans un grenier")
 
     /** Before the bidding: collector × 2, then + 1 when they talk as if they wanted the lot. */
     val WORDS = listOf(

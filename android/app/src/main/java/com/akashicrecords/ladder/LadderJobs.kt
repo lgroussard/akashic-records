@@ -48,7 +48,7 @@ import java.security.SecureRandom
  * syncs once, a job whose piece has arrived meanwhile is withdrawn, and a result that comes too late is dropped.
  * ```
  * record  name  = keyed("ladder\n" + id), label "ladder/" + id, bytes = UTF-8 of seal(UTF-8 JSON, aad = "ladder\n" + name)
- *         JSON  = {"id","game","game_at","what": "story"|"stages"|"tools"|"enemy"|"picture"|"zones"|"icon","round","stage",
+ *         JSON  = {"id","game","game_at","what": "story"|"stages"|"titles"|"tools"|"enemy"|"picture"|"zones"|"icon","round","stage",
  *                  "tier","tool_id","tool","name","shot_id","from","hint","step","first","max_length","prompt",
  *                  "try","added_at","box_name","box_key"}
  * ```
@@ -271,7 +271,7 @@ object LadderJobs {
         val round = record.optInt("round")
         val stage = record.optInt("stage")
         return when (what) {
-            "story", "stages" -> LadderStore.stages(context, game.Id, round).size >= LadderMath.STAGES
+            "story", "stages", "titles" -> LadderStore.stages(context, game.Id, round).size >= LadderMath.STAGES
             "tools" -> LadderStore.tools(context, game.Id).any { it.Tier == record.optInt("tier") }
             "picture", "enemy" -> LadderStore.shots(context, game.Id, round).any { it.Stage == stage }
             "zones" -> LadderStore.shots(context, game.Id, round).firstOrNull { it.Stage == stage && it.Id == record.optInt("shot_id") }?.Zones?.isNotEmpty() ?: true
@@ -282,7 +282,7 @@ object LadderJobs {
 
     // As the PC's LadderWorker says it.
     private fun describe(record: JSONObject): String = when (record.optString("what")) {
-        "story", "stages" -> if (record.has("lot")) "Écriture du catalogue de la vente" else if (record.has("level")) "Écriture des images de la série" else if (record.has("board")) "Écriture des tableaux de la conquête" else "Écriture des 15 étages de la run"
+        "story", "stages", "titles" -> if (record.has("lot")) "Écriture du catalogue de la vente" else if (record.has("level")) "Écriture des images de la série" else if (record.has("board")) "Écriture des tableaux de la conquête" else "Écriture des 15 étages de la run"
         "tools" -> if (record.optInt("tier") == 0) "Écriture des premiers alliés" else "Écriture d'une nouvelle série d'alliés"
         "picture" -> if (record.has("lot")) "Image du lot ${record.optInt("lot")}" else if (record.has("level")) "Image du niveau ${record.optInt("level")}" else if (record.has("board")) "Image du tableau ${record.optInt("board")}" else "Image de l'étage ${record.optInt("stage")}"
         "enemy" -> "Ennemi « ${record.optString("name")} »"
@@ -414,7 +414,7 @@ object LadderJobs {
         }
         var data = ByteArray(0)
         val request: JSONObject = when (what) {
-            "story", "stages", "tools" -> {
+            "story", "stages", "titles", "tools" -> {
                 if (!offer.ask) { say("", update); return null }
                 JSONObject().put("kind", "ask").put("prompt", record.getString("prompt")).put("max_length", record.optInt("max_length", LadderPrompts.ANSWER_LENGTH))
             }
@@ -482,7 +482,19 @@ object LadderJobs {
                     fail("les étages reçus étaient illisibles, nouvel essai dans une minute.")
                     return null
                 }
+                // A sale: its lots' titles are asked before the stages are written (as the PC's WriteStagesAsync).
+                val sale = AuctionSale.fromJson(game.State)
+                if (sale != null) return copy().put("what", "titles").put("try", 0).put("stages", head.optString("text"))
+                    .put("prompt", LadderPrompts.lotTitlesQuestion((1..AuctionSale.LOTS).map { parsed[sale.stage(it) - 1].picture })).put("max_length", LadderPrompts.LOT_TITLES_LENGTH)
                 LadderStore.addRunStages(context, game.Id, round, parsed)
+            }
+            "titles" -> {
+                val sale = AuctionSale.fromJson(game.State) ?: return null
+                val parsed = LadderPrompts.parseRunStages(record.optString("stages"), sale.twist, round, record.optString("subject").ifEmpty { game.Subject }) ?: return null
+                val titles = LadderPrompts.parseLotTitles(head.optString("text"), AuctionSale.LOTS)
+                if (titles == null && first) return retry()
+                // Unreadable twice: the auctioneer's own titles stay.
+                LadderStore.addRunStages(context, game.Id, round, if (titles == null) parsed else LadderPrompts.withLotTitles(parsed, (1..AuctionSale.LOTS).map { sale.stage(it) }, titles))
             }
             "tools" -> {
                 val parsed = LadderPrompts.parseTools(head.optString("text"))

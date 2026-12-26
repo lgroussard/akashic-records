@@ -187,6 +187,13 @@ public sealed partial class LadderWorker
         var question = story.Steps.Count >= 2 ? LadderPrompts.StoryStagesQuestion(subject, story) : LadderPrompts.RunStagesQuestion(subject, twist);
         var parsed = await TimedAsync("étapes", () => AskAsync(question, a => LadderPrompts.ParseRunStages(a, twist, round, subject), LadderPrompts.RunAnswerLength))
                      ?? throw new InvalidOperationException("les étages reçus étaient illisibles, nouvel essai dans une minute.");
+        // A sale: its lots' titles hint at their pictures (the auctioneer's own titles stay when the answer cannot be read).
+        if (AuctionSale.FromJson(game.State) is { } sale)
+        {
+            var lots = sale.Stages();
+            if (await TimedAsync("titres", () => AskAsync(LadderPrompts.LotTitlesQuestion(lots.Select(s => parsed[s - 1].Picture).ToList()), a => LadderPrompts.ParseLotTitles(a, lots.Length), LadderPrompts.LotTitlesLength)) is { } titles)
+                parsed = LadderPrompts.WithLotTitles(parsed, lots, titles);
+        }
         repo.AddRunStages(game.Id, round, parsed);
     }
 

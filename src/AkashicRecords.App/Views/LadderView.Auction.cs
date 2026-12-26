@@ -15,7 +15,7 @@ namespace AkashicRecords.App.Views;
 public sealed partial class LadderView
 {
     private const string AuctionIntro =
-        "Six images voilées sont vendues une par une : deux de rang D, une C, une B, une A et une S, dans le désordre (le S n'est jamais dans les trois premiers lots). Tu ne connais que leur titre, inventé par le commissaire-priseur. " +
+        "Six images voilées sont vendues une par une : deux de rang D, une C, une B, une A et une S, dans le désordre (le S n'est jamais dans les trois premiers lots). Tu ne connais que leur titre, qui donne un indice sur l'image, et l'endroit d'où elles viennent. " +
         "En face, trois collectionneurs insupportables, avec leurs manies et une bourse pour toute la vente : fais-les monter sur une croûte, ils n'auront plus rien quand le S arrivera. " +
         "Tu mises tes pièces, gagnées dans les autres jeux ou en revendant tes images.";
 
@@ -37,6 +37,8 @@ public sealed partial class LadderView
     private LadderShot? AuShot(int lot) => _auShots.FirstOrDefault(s => s.Stage == _au!.Stage(lot));
     private string AuName(int lot) => _auStages.FirstOrDefault(s => s.Position == _au!.Stage(lot))?.Name ?? "";
 
+    private string AuTitle(int lot) => _au!.Title(lot, LadderPrompts.LotTitle(_auStages.FirstOrDefault(s => s.Position == _au.Stage(lot))?.Enemies ?? ""));
+
     private void ReloadAuction()
     {
         var game = _repo.Current(AuctionSale.Kind);
@@ -54,7 +56,7 @@ public sealed partial class LadderView
         _auStages = game is null ? new() : _repo.Stages(game.Id, 0);
     }
 
-    private string AuKey() => _au is null || _auGame is null ? "setup" : $"{_auGame.Id}|{_au.Moves}|{_auSetup}|{_auShop}|{!_au.IsOver && AuShot(_au.Lot) is not null}";
+    private string AuKey() => _au is null || _auGame is null ? "setup" : $"{_auGame.Id}|{_au.Moves}|{_auSetup}|{_auShop}|{!_au.IsOver && AuShot(_au.Lot) is not null}|{_auStages.Count}";
 
     private void RefreshAuction()
     {
@@ -271,7 +273,8 @@ public sealed partial class LadderView
 
         var top = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
         top.Children.Add(Text($"Lot {sale.Lot} sur {AuctionSale.Lots}", 13, "TextMutedBrush"));
-        top.Children.Add(Text($"« {sale.Title(sale.Lot)} »", 22, weight: FontWeights.SemiBold));
+        top.Children.Add(Text(_auStages.Count == 0 ? "Le titre s'écrit…" : $"« {AuTitle(sale.Lot)} »", 22, weight: FontWeights.SemiBold));
+        top.Children.Add(Text(sale.Origin(sale.Lot), 14, "TextMutedBrush"));
         top.Children.Add(AuRanks(sale, _auPlaying && sale.Phase == AuctionSale.Sold ? sale.Results.Count - 1 : sale.Results.Count));
 
         var left = new DockPanel { LastChildFill = true };
@@ -431,7 +434,7 @@ public sealed partial class LadderView
             DockPanel.SetDock(chip, Dock.Left);
             row.Children.Add(chip);
             var line = new StackPanel();
-            line.Children.Add(Text(sale.Title(lot), 14, weight: buyer == AuctionSale.Me ? FontWeights.SemiBold : FontWeights.Normal));
+            line.Children.Add(Text(AuTitle(lot), 14, weight: buyer == AuctionSale.Me ? FontWeights.SemiBold : FontWeights.Normal));
             line.Children.Add(Text(buyer == AuctionSale.Nobody ? "invendu" : $"{AuWho(buyer)}, {price} pièces", 12.5, "TextMutedBrush"));
             row.Children.Add(line);
             words.Children.Add(row);

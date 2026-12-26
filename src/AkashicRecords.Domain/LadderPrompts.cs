@@ -364,6 +364,43 @@ public static class LadderPrompts
     private const string SceneMark = ". Scene: "; // between the people and what happens
     private const string LookMark = ". Look: "; // before the look shared by every picture
 
+    public const int LotTitlesLength = 400;
+
+    /// <summary>« La vente aux enchères »: a title for each lot, in the order of the sale, that hints at what its picture shows
+    /// (`pictures`: the stages' sentences). The ranks are not told to the AI.</summary>
+    public static string LotTitlesQuestion(IReadOnlyList<string> pictures) =>
+        "Six tableaux voilés sont vendus aux enchères. Pour chacun, le commissaire-priseur, pince-sans-rire, invente un titre en français de 3 à 8 mots qui donne UN indice sur l'image, sans tout dire.\n"
+        + "L'indice est une seule chose précise qu'on voit vraiment dans l'image (une action, un lieu, un objet, un vêtement, une expression), tournée avec humour : on sourit en la reconnaissant une fois le voile levé.\n"
+        + "Jamais le nom d'un personnage, jamais un mot anglais, jamais dire si l'image est simple, riche, grandiose ou précieuse. Le titre est un vrai titre de tableau, il ne commence pas par « Il » ni « Elle ».\n"
+        + "Exemples : « a knight eats soup alone in a tent » → « La soupe avant la gloire » ; « a woman reads on a roof, a cat asleep on her hat » → « Le chat a choisi le chapeau » ; « a red car stuck in snow » → « Rouge, et bien embêtée » ; « two pirates argue over a map on a beach » → « C'était à gauche, je te dis »\n"
+        + "Les images :\n"
+        + string.Join("\n", pictures.Select((p, i) => (i + 1) + ". " + SceneOf(p)))
+        + "\nLes six titres sont tous différents, chacun sur sa propre image. Réponds seulement avec le JSON, dans le même ordre : {\"titles\":[\"…\",\"…\",\"…\",\"…\",\"…\",\"…\"]}";
+
+    /// <summary>The titles of an answer to <see cref="LotTitlesQuestion"/>, null unless there is one for each lot.</summary>
+    public static List<string>? ParseLotTitles(string answer, int lots)
+    {
+        if (Json(answer) is not { } root || !root.TryGetProperty("titles", out var list) || list.ValueKind != JsonValueKind.Array) return null;
+        var titles = list.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? Short(Clean(e.GetString() ?? "").Trim('«', '»', ' ', '\u00A0', '.', '['), 80) : "").ToList();
+        return titles.Count == lots && titles.All(t => t.Length > 0) ? titles : null;
+    }
+
+    /// <summary>The stages of a sale with its lots' titles, kept in Enemies (a sale has no enemies).</summary>
+    public static List<(string Name, string Picture, string Enemies)> WithLotTitles(List<(string Name, string Picture, string Enemies)> stages, IReadOnlyList<int> lots, IReadOnlyList<string> titles) =>
+        stages.Select((s, i) => lots.ToList().IndexOf(i + 1) is var lot and >= 0 ? (s.Name, s.Picture, titles[lot]) : s).ToList();
+
+    /// <summary>The title kept in a stage's Enemies; "" when it holds enemies (a sale written before the titles).</summary>
+    public static string LotTitle(string enemies) => enemies.StartsWith('[') ? "" : enemies;
+
+    // What happens in a picture's sentence: without who is in it (the same in every lot) nor the look they all share.
+    private static string SceneOf(string picture)
+    {
+        var at = picture.IndexOf(SceneMark, StringComparison.Ordinal);
+        if (at >= 0) picture = picture[(at + SceneMark.Length)..];
+        var look = picture.LastIndexOf(LookMark, StringComparison.Ordinal);
+        return Clean(look > 0 ? picture[..look] : picture);
+    }
+
     public const int NamesLength = 200;
 
     /// <summary>Asked first when the player describes nobody: who their sentence calls by name (with the others beside them). A

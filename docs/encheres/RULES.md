@@ -7,8 +7,10 @@ the collectors, their words and drawings were written for this app, nothing is t
 
 - **Six lots**, veiled: two pictures of rank D, one C, one B, one A, one S, in an order drawn from the seed. The S is never
   in the first three. The ranks still to be sold are always shown.
-- The player knows only a **title**, invented by the auctioneer. It says nothing of the rank, but its theme (noble,
-  military, good to eat, nothing) is a collector's weakness. Every theme comes at least once.
+- The player knows a **title**, written by the AI after the sentence its picture is made from: a hint at one thing seen in it,
+  never the rank (the AI is not told it). Without an answer, or in a sale begun before, a fixed title is used.
+- They also know **where the lot was found** (château, caserne, cuisine, grenier): a collector's weakness, or nobody's. Every
+  place comes at least once.
 - **The rank is told when the hammer falls.** A lot won is unveiled and joins the collection. A lot lost stays under its cloth.
 - The first bid is 10. A raise adds 10 below 100, 20 below 200, 30 above. « Frapper fort » adds three raises at once.
 - The player speaks after the collectors: **raise**, **hit hard**, **wait** (a round without them; if nobody raises the lot
@@ -22,9 +24,9 @@ an ugly picture is missing when the S comes.
 
 | | Eye | Weakness | Talk | Reaction |
 |---|---|---|---|---|
-| La Baronne de Pincebec | right 45 %, else one rank off | noble titles | always the contrary of what she thinks | outbid while she leads, her limit grows by 15 (40 when hit hard) |
-| Le Colonel Tambourin | none | military titles | wants everything | raises by three steps when he can; loses his head for the lot after one the player took |
-| Maître Grippesou | right 70 % | titles about food | honest, but hides one good lot in four | hit hard, his limit falls by 15 % |
+| La Baronne de Pincebec | right 45 %, else one rank off | found in a château | always the contrary of what she thinks | outbid while she leads, her limit grows by 15 (40 when hit hard) |
+| Le Colonel Tambourin | none | found in a caserne | wants everything | raises by three steps when he can; loses his head for the lot after one the player took |
+| Maître Grippesou | right 70 % | found in a cuisine | honest, but hides one good lot in four | hit hard, his limit falls by 15 % |
 
 - **Limit** for a lot: what the guessed rank is worth (30, 60, 110, 190, 320), more or less 15 to 25 %, at most half the
   purse in the first half, three quarters in lots 4 and 5, everything for the last.

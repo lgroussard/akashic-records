@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akashicrecords.data.LadderGame
 import com.akashicrecords.data.LadderShot
+import com.akashicrecords.data.LadderStage
 import com.akashicrecords.media.LocalImage
 import com.akashicrecords.media.ZoomableLocalImage
 import com.akashicrecords.media.rememberPageZoomState
@@ -73,12 +74,13 @@ import java.security.SecureRandom
 
 internal const val AUCTION_INTRO =
     "Six images voilées sont vendues une par une : deux de rang D, une C, une B, une A et une S, dans le désordre (le S n'est jamais dans les trois premiers lots). " +
-        "Tu ne connais que leur titre, inventé par le commissaire-priseur. En face, trois collectionneurs insupportables, avec leurs manies et une bourse pour toute la vente : " +
+        "Tu ne connais que leur titre, qui donne un indice sur l'image, et l'endroit d'où elles viennent. En face, trois collectionneurs insupportables, avec leurs manies et une bourse pour toute la vente : " +
         "fais-les monter sur une croûte, ils n'auront plus rien quand le S arrivera. Tu mises tes pièces, gagnées dans les autres jeux ou en revendant tes images."
 
-private class AuctionData(val game: LadderGame?, val stored: AuctionSale?, val shots: List<LadderShot>, val names: Map<Int, String>, val coins: Int) {
+private class AuctionData(val game: LadderGame?, val stored: AuctionSale?, val shots: List<LadderShot>, val stages: Map<Int, LadderStage>, val coins: Int) {
     fun shot(sale: AuctionSale, lot: Int) = shots.firstOrNull { it.Stage == sale.stage(lot) }
-    fun name(sale: AuctionSale, lot: Int) = names[sale.stage(lot)] ?: ""
+    fun name(sale: AuctionSale, lot: Int) = stages[sale.stage(lot)]?.Name ?: ""
+    fun title(sale: AuctionSale, lot: Int) = sale.title(lot, LadderPrompts.lotTitle(stages[sale.stage(lot)]?.Enemies ?: ""))
 }
 
 private suspend fun loadAuction(context: Context): AuctionData = withContext(Dispatchers.IO) {
@@ -87,7 +89,7 @@ private suspend fun loadAuction(context: Context): AuctionData = withContext(Dis
     val gone = LadderStore.games(context).flatMap { GameState.gone(it.State) }.toHashSet()
     val shots = game?.let { g -> LadderStore.shots(context, g.Id, 0).filter { it.ImagePath !in gone } } ?: emptyList()
     AuctionData(
-        game, AuctionSale.fromJson(game?.State), shots, game?.let { g -> LadderStore.stages(context, g.Id, 0).associate { it.Position to it.Name } } ?: emptyMap(), LadderStore.coins(context),
+        game, AuctionSale.fromJson(game?.State), shots, game?.let { g -> LadderStore.stages(context, g.Id, 0).associateBy { it.Position } } ?: emptyMap(), LadderStore.coins(context),
     )
 }
 
@@ -253,7 +255,8 @@ private fun AuctionBidding(data: AuctionData, sale: AuctionSale, play: Playback?
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = s.base.grid * 2)) {
             Text("Lot ${sale.lot} sur ${AuctionSale.LOTS}", style = small(s, s.inkMuted))
-            Text("« ${sale.title(sale.lot)} »", style = s.displayText(20.sp))
+            Text(if (data.stages.isEmpty()) "Le titre s'écrit…" else "« ${data.title(sale, sale.lot)} »", style = s.displayText(20.sp))
+            Text(sale.origin(sale.lot), style = small(s, s.inkMuted, 14.sp))
             RanksLeft(sale, if (play != null && sale.phase == AuctionSale.SOLD) sale.results.size - 1 else sale.results.size, Modifier.padding(vertical = 6.dp))
             Veil("Lot ${sale.lot}", "", Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp)))
             Text("Touche quelqu'un pour connaître ses manies.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
@@ -413,7 +416,7 @@ private fun AuctionOver(data: AuctionData, sale: AuctionSale, onAgain: () -> Uni
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RankChip(sale.rankIndex(i + 1))
                 Column(Modifier.weight(1f)) {
-                    Text(sale.title(i + 1), style = small(s, s.ink, 14.sp).copy(fontWeight = if (buyer == AuctionSale.ME) FontWeight.SemiBold else FontWeight.Normal))
+                    Text(data.title(sale, i + 1), style = small(s, s.ink, 14.sp).copy(fontWeight = if (buyer == AuctionSale.ME) FontWeight.SemiBold else FontWeight.Normal))
                     Text(
                         if (buyer == AuctionSale.NOBODY) "invendu" else "${if (buyer == AuctionSale.ME) "Toi" else AuctionTexts.NAMES[buyer]}, $price pièces",
                         style = small(s, s.inkMuted),

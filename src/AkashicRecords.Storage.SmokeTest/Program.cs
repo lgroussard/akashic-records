@@ -524,6 +524,14 @@ ChessChecks.Run(Check);
     Check(all.All(s => string.Concat(Enumerable.Range(1, 6).Select(s.Rank).Order()) == "ABCDDS" && s.Stages()[..3].All(x => x != 15) && s.Titles().Distinct().Count() == 6
                        && Enumerable.Range(1, 6).Select(s.Theme).Distinct().Count() == 4),
         "auction: two D and one of each rank, no S in the first half, six different titles, every theme");
+    var lotStages = Enumerable.Range(1, 15).Select(i => ("N" + i, "One grown adult, x. Scene: Thing " + i + ". Look: a photo", "[]")).ToList();
+    var lots = all[0].Stages();
+    var asked = LadderPrompts.LotTitlesQuestion(lots.Select(x => lotStages[x - 1].Item2).ToList());
+    var titled = LadderPrompts.WithLotTitles(lotStages, lots, LadderPrompts.ParseLotTitles("{\"titles\":[\"« T1 »\",\"T2.\",\"T3\",\"T4\",\"T5\",\"T6\"]}", 6)!);
+    Check(asked.Contains("1. Thing " + lots[0] + "\n2. Thing " + lots[1] + "\n") && !asked.Contains("grown") && !asked.Contains("a photo") && LadderPrompts.ParseLotTitles("{\"titles\":[\"a\",\"\"]}", 2) is null
+          && Enumerable.Range(1, 6).All(l => all[0].Title(l, LadderPrompts.LotTitle(titled[lots[l - 1] - 1].Enemies)) == "T" + l)
+          && all[0].Title(1, LadderPrompts.LotTitle("[]")) == all[0].Title(1) && titled.Count(x => x.Enemies == "[]") == 9,
+        "auction: each lot's title is asked after its own picture and found again; the fixed title without one");
     var overspent = 0;
     var broke = 0;
     foreach (var s in all)
