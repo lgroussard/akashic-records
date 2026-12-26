@@ -40,7 +40,7 @@ public sealed class SlotIntake
         ("Recipe", "CoverImagePath"), ("Artwork", "CoverImagePath"), ("WatchlistItem", "CoverImagePath"), ("WishItem", "CoverImagePath"),
         ("Poem", "ImagePath"), ("JournalPhoto", "ImagePath"), ("Photo", "ImagePath"), ("CanvasElement", "ImagePath"),
         ("RefImage", "ImagePath"), ("Book", "FilePath"), ("Book", "CoverPath"), ("Ticket", "FilePath"),
-        ("MusicTrack", "FilePath"), ("MusicTrack", "CoverImagePath"),
+        ("MusicTrack", "FilePath"), ("MusicTrack", "CoverImagePath"), ("SketchSession", "SheetPath"),
     ];
 
     private const string EditMarker = ".edit-";

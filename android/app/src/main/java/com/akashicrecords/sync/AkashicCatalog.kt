@@ -29,7 +29,7 @@ object AkashicCatalog {
         // Same as the PC and the hub. A track's audio (music/...) is never sent from this list: publish() skips music
         // paths and sends only the phone's own music folder, under its own rules; its cover goes like any picture.
         "MusicTrack" to "FilePath", "MusicTrack" to "CoverImagePath",
-        "LadderTool" to "IconPath", "LadderShot" to "ImagePath",
+        "LadderTool" to "IconPath", "LadderShot" to "ImagePath", "SketchSession" to "SheetPath",
     )
 
     private val created = listOf("CreatedAt")
@@ -63,6 +63,9 @@ object AkashicCatalog {
         t("Book", listOf("AddedAt"), refs = mapOf("ArtworkId" to "Artwork")),
         t("RefBoard", created),
         t("RefImage", listOf("ImagePath"), refs = mapOf("BoardId" to "RefBoard")),
+        // « Séance de croquis »: a session, and each picture it showed.
+        t("SketchSession", created),
+        t("SketchShot", listOf("SessionId", "Position"), refs = mapOf("SessionId" to "SketchSession", "ImageId" to "RefImage"), required = listOf("SessionId", "ImageId")),
 
         // ---- Observations: owned by an artwork, a poem, a journal entry... (OwnerKind names the table)
         t("Observation", created, refs = mapOf("ArtworkId" to "Artwork"), kindRefs = listOf(KindRef("OwnerId", "OwnerKind"))),
@@ -168,6 +171,7 @@ object AkashicCatalog {
         "LadderPreset" to "Partie enregistrée",
         "SyncNotice" to "Avis de synchro",
         "LearnWord" to "Mot", "LearnCard" to "Carte de révision", "WishItem" to "Envie", "Inspiration" to "Inspiration",
+        "SketchSession" to "Séance de croquis", "SketchShot" to "Image de séance",
     )
 
     /** The French name of [entityType]'s items (the type itself if unknown). */

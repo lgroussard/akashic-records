@@ -17,7 +17,7 @@ using Microsoft.Data.Sqlite;
 
 // Rows that describe files living on one device only (the phone's own music folder, its books, its reference
 // images): the export does not carry those files, so the rows stay where they are. Counted in the report.
-string[] deviceLocal = ["MusicTrack", "DownloadItem", "DownloadFolder", "Book", "BookHighlight", "RefBoard", "RefImage"];
+string[] deviceLocal = ["MusicTrack", "DownloadItem", "DownloadFolder", "Book", "BookHighlight", "RefBoard", "RefImage", "SketchSession", "SketchShot"];
 // Tables only the phone writes, whose files (if any) are under media/: the PC copy follows the phone's.
 string[] phoneOwned = ["Ticket", "CrosswordGame", "ShoppingItem"];
 string[] ignored = ["sqlite_sequence", "SchemaFlag", "room_master_table", "android_metadata"];

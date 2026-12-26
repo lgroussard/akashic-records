@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
 // each board), new / rename / delete a board, the masonry of images, each opening the viewer (zoom, board, source,
 // Agrandir ×4, Modifier, Supprimer). The viewer and the dialogs keep their own look.
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun ReferencesJournalNew(db: AkashicDatabase) {
     val context = LocalContext.current
@@ -69,6 +69,7 @@ internal fun ReferencesJournalNew(db: AkashicDatabase) {
     var deleting by remember { mutableStateOf<RefBoard?>(null) }
     var selected by remember { mutableStateOf<Set<Int>>(emptySet()) } // long press: several images, « Partager »
     var refQuery by rememberSaveable { mutableStateOf("") } // the filter box of the open board
+    var sketching by rememberSaveable { mutableStateOf(false) } // « Séance de croquis » (SketchScreens.kt)
 
     LaunchedEffect(version, ReferenceStore.changes) {
         withContext(Dispatchers.IO) {
@@ -142,10 +143,12 @@ internal fun ReferencesJournalNew(db: AkashicDatabase) {
                 boards.forEach { b -> PillChip("${b.Title} · ${images.count { it.BoardId == b.Id }}", selected = filter == b.Id, modifier = Modifier.keepInView(chipRow, filter == b.Id), onClick = { filter = b.Id }) }
                 TextAction("+ Tableau", onClick = { naming = RefBoard(Title = "", CreatedAt = nowIso()) }, size = s.base.chipText)
             }
-            boards.firstOrNull { it.Id == filter }?.let { b ->
-                Row(Modifier.padding(horizontal = g, vertical = g * 0.25f)) {
-                    TextAction("Renommer", onClick = { naming = b }, size = s.base.smallSize, color = s.inkSoft)
-                    TextAction("Supprimer le tableau", onClick = { deleting = b }, size = s.base.smallSize, color = s.inkMuted)
+            val board = boards.firstOrNull { it.Id == filter }
+            FlowRow(Modifier.padding(horizontal = g, vertical = g * 0.25f)) {
+                if (images.isNotEmpty()) TextAction("Séance de croquis", onClick = { sketching = true }, size = s.base.chipText)
+                if (board != null) {
+                    TextAction("Renommer", onClick = { naming = board }, size = s.base.smallSize, color = s.inkSoft)
+                    TextAction("Supprimer le tableau", onClick = { deleting = board }, size = s.base.smallSize, color = s.inkMuted)
                 }
             }
             // The board's filter box (title, author, source, note), once there is something to narrow.
@@ -196,6 +199,8 @@ internal fun ReferencesJournalNew(db: AkashicDatabase) {
             }
         }
     }
+
+    if (sketching && loaded) SketchScreen(db, boards, images, filter, onClose = { sketching = false })
 
     // The viewer and the board dialogs open over the page, outside its block: in the section's style as well.
     ProvideSectionStyle(ReferencesStyles) {

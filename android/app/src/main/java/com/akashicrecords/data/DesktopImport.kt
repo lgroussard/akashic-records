@@ -23,7 +23,7 @@ object DesktopImport {
 
     // Tables the phone owns (the PC has them too, empty): never overwritten by an import. Their links into
     // Artwork/Observation, which the import does refill, are repaired right after (ReadingLinks.relinkAfterImport).
-    private val PHONE_ONLY = setOf("Book", "BookHighlight", "RefBoard", "RefImage", "CrosswordGame", "Ticket", "ShoppingItem")
+    private val PHONE_ONLY = setOf("Book", "BookHighlight", "RefBoard", "RefImage", "SketchSession", "SketchShot", "CrosswordGame", "Ticket", "ShoppingItem")
 
     // The sync bookkeeping (sync_map, sync_state, sync_file, sync_keep, sync_conflict...) and the file index belong to
     // each device: the PC's copy would make this phone believe it holds what the PC holds. Never imported.

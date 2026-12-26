@@ -619,6 +619,7 @@ public static class ImageEditing
         ("Photo", "ImagePath"), ("JournalPhoto", "ImagePath"), ("RefImage", "ImagePath"), ("CanvasElement", "ImagePath"),
         ("Recipe", "CoverImagePath"), ("Artwork", "CoverImagePath"), ("Poem", "ImagePath"),
         ("MusicTrack", "CoverImagePath"), ("WatchlistItem", "CoverImagePath"), ("Book", "CoverPath"), ("WishItem", "CoverImagePath"),
+        ("SketchSession", "SheetPath"),
     ];
 
     private static HashSet<string> ReferencedPaths()

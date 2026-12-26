@@ -66,6 +66,8 @@ public sealed class AkashicBin
         // Since Room v23: Collections' « Envies » lists (À lire, À jouer, À acheter) and Art › Inspirations.
         new("WishItem", "Envie", "Title", "CASE List WHEN 'Lire' THEN 'À lire' WHEN 'Jouer' THEN 'À jouer' ELSE 'À acheter' END"),
         new("Inspiration", "Inspiration", "CASE WHEN trim(Title) <> '' THEN Title ELSE substr(Body, 1, 80) END", "substr(Body, 1, 120)"),
+        // Since Room v28: a sketch session of Références (its pictures stay in their boards).
+        new("SketchSession", "Séance de croquis", "'Séance du ' || substr(CreatedAt, 9, 2) || '/' || substr(CreatedAt, 6, 2) || '/' || substr(CreatedAt, 1, 4)", "Boards"),
     ];
 
     public static IEnumerable<string> Tables => Kinds.Select(k => k.Table);
@@ -366,6 +368,10 @@ public sealed class AkashicBin
                 case "WishItem":
                     FilesOf("SELECT CoverImagePath FROM WishItem WHERE Id = $id");
                     break;
+                case "SketchSession":
+                    FilesOf("SELECT SheetPath FROM SketchSession WHERE Id = $id AND SheetPath IS NOT NULL");
+                    Run("DELETE FROM SketchShot WHERE SessionId = $id");
+                    break;
                 case "Photo":
                     FilesOf("SELECT ImagePath FROM Photo WHERE Id = $id");
                     Run("UPDATE Photo SET VersionOfId = NULL WHERE VersionOfId = $id");
@@ -378,6 +384,7 @@ public sealed class AkashicBin
                     break;
                 case "RefImage":
                     FilesOf("SELECT ImagePath FROM RefImage WHERE Id = $id");
+                    Run("DELETE FROM SketchShot WHERE ImageId = $id");
                     Observations("RefImage");
                     LinksTo("RefImage");
                     break;

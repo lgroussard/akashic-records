@@ -15,6 +15,6 @@ internal static class FileColumnList
         ("Poem", "ImagePath"), ("JournalPhoto", "ImagePath"), ("Photo", "ImagePath"), ("CanvasElement", "ImagePath"),
         ("RefImage", "ImagePath"), ("Book", "FilePath"), ("Book", "CoverPath"), ("Ticket", "FilePath"),
         ("MusicTrack", "FilePath"), ("MusicTrack", "CoverImagePath"),
-        ("LadderTool", "IconPath"), ("LadderShot", "ImagePath"),
+        ("LadderTool", "IconPath"), ("LadderShot", "ImagePath"), ("SketchSession", "SheetPath"),
     ];
 }
