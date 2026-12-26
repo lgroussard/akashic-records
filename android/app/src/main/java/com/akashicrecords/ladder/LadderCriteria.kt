@@ -63,14 +63,28 @@ object LadderCriteria {
     private fun grown(person: String): String =
         person.split(',').map { it.trim() }.filter { it.isNotEmpty() && !MINOR.containsMatchIn(it) }.joinToString(", ")
 
-    /** The person as one text: the traits turned on ("" = off, in [PERSON_KINDS]' order), then the player's own words. */
-    fun personOf(traits: List<String>, own: String): String = (traits + oneLine(own)).filter { it.isNotEmpty() }.joinToString(", ")
+    /** A known character or person, said to be one by the player (« Tracer d'Overwatch »): first in the person's text. */
+    private const val CHARACTER_MARK = "personnage : "
 
-    /** Back from [personOf]: the trait turned on in each kind ("" = none) and the rest, the player's own words. */
+    /** The person as one text: the known character they are ("" = none), the traits turned on ("" = off, in [PERSON_KINDS]'
+     *  order), then the player's own words. */
+    fun personOf(traits: List<String>, own: String, character: String = ""): String {
+        val name = oneLine(character).split(',', ' ').filter { it.isNotEmpty() }.joinToString(" ")
+        return (listOf(if (name.isEmpty()) "" else CHARACTER_MARK + name) + traits + oneLine(own)).filter { it.isNotEmpty() }.joinToString(", ")
+    }
+
+    /** The known character a person's text names, "" when it is only a description. */
+    fun characterOf(person: String): String {
+        val first = person.substringBefore(',').trim()
+        return if (first.startsWith(CHARACTER_MARK)) first.substring(CHARACTER_MARK.length).trim() else ""
+    }
+
+    /** Back from [personOf]: the trait turned on in each kind ("" = none) and the rest, the player's own words (the
+     *  character apart: [characterOf]). */
     fun personParts(person: String): Pair<List<String>, String> {
         val traits = MutableList(PERSON_KINDS.size) { "" }
         val own = mutableListOf<String>()
-        for (part in person.split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
+        for (part in person.split(',').map { it.trim() }.filter { it.isNotEmpty() }.drop(if (characterOf(person).isEmpty()) 0 else 1)) {
             val kind = PERSON_KINDS.indexOfFirst { part in it.second }
             if (kind >= 0 && traits[kind].isEmpty()) traits[kind] = part else own.add(part)
         }

@@ -173,14 +173,20 @@ class RogueTest {
         val whoAnswer = "{\"names\":[\"Tracer from Overwatch\",\"Nobody\"]}"
         val namesAsked = LadderPrompts.namesQuestion("tracer \"au\" repos")
         val solo = LadderPrompts.parseRunStages("$named}", 0, 0, LadderPrompts.withNamed("tracer au repos", whoAnswer))!!
-        fun all(s: String, pic: String) = LadderPrompts.keptPeople(s, pic).let { it + "|" + LadderPrompts.portraitPrompt(it, pic) + "|" + LadderPrompts.fromPortrait(it, "x") }
-        assertEquals(pc["O"], LadderPrompts.jsonString(namesAsked + (1..15).joinToString("|") { LadderPrompts.runPicturePrompt(solo[it - 1].picture, 3, it) } + all("tracer au repos", solo[3].picture) + all(who, duo[0].picture)))
+        val played = LadderCriteria.personOf(listOf("une femme"), "gants noirs", "Tracer, d'Overwatch")
+        val playedIn = LadderCriteria.join("x", emptyList(), listOf(played))
+        assertEquals("Tracer d'Overwatch", LadderCriteria.characterOf(LadderCriteria.people(playedIn)[0]))
+        assertEquals("gants noirs", LadderCriteria.personParts(played).second)
+        assertEquals("", LadderCriteria.characterOf("une femme, x"))
+        val scenes = "$named}".replace("Thing 1.\"", "This person waits, this person’s hat.\"")
+        assertEquals("Tracer from Overwatch (Tracer d'Overwatch), an adult, instantly recognizable, with the true gender, face and hair of this character, une femme, gants noirs. Scene: Tracer from Overwatch waits, Tracer from Overwatch’s hat. Look: a photo.",
+            LadderPrompts.parseRunStages(scenes, 0, 0, playedIn)!![0].picture)
+        assertEquals(pc["O"], LadderPrompts.jsonString(namesAsked + played + (1..15).joinToString("|") { LadderPrompts.runPicturePrompt(solo[it - 1].picture, 3, it) }))
         fun states(w: String) = "{\"start\":\"${w}1\",\"faint\":\"${w}2\",\"halfway\":\"${w}3\",\"closer\":\"${w}4\",\"almost\":\"${w}5\",\"end\":\"${w}6\"}"
         val two = LadderPrompts.withNamed(LadderCriteria.join("tracer", listOf("a" to "b", "c" to "d")), whoAnswer)
         val oneByOne = "$named,\"evolution\":[${states("s")},${states("s")}]"
         assertEquals(null, LadderPrompts.parseRunStages("$oneByOne}", 0, 0, two))
-        assertEquals("One grown adult, Tracer from Overwatch. Scene: Thing 15. both6. Look: a photo.", LadderPrompts.parseRunStages("$oneByOne,\"together\":${states("both")}}", 0, 0, two)!![14].picture)
-        assertEquals("", LadderPrompts.keptPeople("une sorcière", "A witch. Look: photo"))
+        assertEquals("Tracer from Overwatch, an adult, instantly recognizable, with the true gender, face and hair of this character. Scene: Thing 15. both6. Look: a photo.", LadderPrompts.parseRunStages("$oneByOne,\"together\":${states("both")}}", 0, 0, two)!![14].picture)
         assertEquals(pc["J2"],LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion("les yeux")) + LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion(" ")))
     }
 

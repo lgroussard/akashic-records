@@ -328,6 +328,7 @@ public static class LadderPrompts
         // The player's description of the subject, first in every picture (their own words when the translation is missing).
         var people = LadderCriteria.People(text);
         var same = Same(people);
+        var known = people.Count == 1 ? English(LadderCriteria.CharacterOf(people[0])) : "";
         var criteria = LadderCriteria.Split(text).Criteria.Count;
         var evolution = Evolution(root).Take(criteria).ToList();
         if (evolution.Count < criteria) return null;
@@ -344,9 +345,12 @@ public static class LadderPrompts
             var name = Text(e, "name");
             var picture = Text(e, "picture");
             if (name.Length == 0 || picture.Length == 0) continue;
-            picture = (same.Length > 0 ? same + SceneMark : "") + Short(picture, 500);
+            picture = Short(picture, 500);
             // The criteria's states at this floor, said by the code: never ahead, never forgotten.
             foreach (var states in evolution) picture = picture.TrimEnd('.') + ". " + states[CriteriaState(stages.Count + 1)];
+            // Left as « this person », a known character was drawn as anybody: said by name instead.
+            if (known.Length > 0) picture = picture.Replace(They(1), known, StringComparison.OrdinalIgnoreCase);
+            if (same.Length > 0) picture = same + SceneMark + picture;
             stages.Add((Short(name, 60), picture, RunEnemies(twist, run, stages.Count + 1)));
             if (stages.Count == LadderMath.Stages) break;
         }
@@ -387,45 +391,24 @@ public static class LadderPrompts
         if (!root.TryGetProperty("names", out var who) || who.ValueKind != JsonValueKind.Array) return [];
         return who.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => Short(Clean(e.GetString() ?? ""), 120))
             .Where(n => n.Split([' ', ',', '(', ')', '\'', '’'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(w => w.Length > 2) is { } first && subject.Contains(first, StringComparison.OrdinalIgnoreCase))
-            .Take(LadderCriteria.MaxPeople).ToList();
+            .Select(n => n.Contains(" from ", StringComparison.Ordinal) ? LadderCriteria.PersonOf([], "", n) : n).Take(LadderCriteria.MaxPeople).ToList();
     }
 
-    // ---- The same face in every picture of a game: a plain portrait is made once (LadderShot.Stage = PortraitStage, never
-    // shown), then each picture is made from it and its own sentence. Without it, a new face was drawn each time.
+    // « Tracer d'Overwatch » → « Tracer from Overwatch »: in French, a plain scene could turn the character into somebody else.
+    private static string English(string character) =>
+        System.Text.RegularExpressions.Regex.Match(character, @"^(.+?) (?:de la |de l['’]|du |des |de |d['’])(.+)$") is { Success: true } m ? m.Groups[1].Value + " from " + m.Groups[2].Value : character;
 
-    public const int PortraitStage = 0;
-
-    /// <summary>Who must keep the same face in a game's pictures (`text` = its Subject, `picture` = one of its sentences),
-    /// as said to the image generator; "" when nobody is described nor named.</summary>
-    public static string KeptPeople(string text, string picture)
-    {
-        var same = Same(LadderCriteria.People(text));
-        if (same.Length > 0) return same;
-        var at = picture.IndexOf(SceneMark, StringComparison.Ordinal);
-        return at > 0 && (picture.StartsWith(One, StringComparison.Ordinal) || picture.StartsWith(Several, StringComparison.Ordinal)) ? picture[..at] : "";
-    }
-
-    /// <summary>The portrait's prompt: the faces alone, so that no pose, garment nor place goes from it into the pictures.</summary>
-    public static string PortraitPrompt(string people, string picture)
-    {
-        var at = picture.LastIndexOf(LookMark, StringComparison.Ordinal);
-        return people + ". " + (people.StartsWith(Several, StringComparison.Ordinal) ? "Tight identity portrait of them side by side, heads and necks only" : "Tight identity portrait, head and neck only")
-            + ", facing the viewer, faces fully visible and sharp, calm neutral expression, plain light grey background, soft even light, nothing in the hands"
-            + (at > 0 ? ", " + picture[(at + LookMark.Length)..].TrimEnd('.') : "") + ", no text, no letters.";
-    }
-
-    /// <summary>A stage picture's prompt (RunPicturePrompt) when it is made from the portrait.</summary>
-    public static string FromPortrait(string people, string prompt) =>
-        (people.StartsWith(Several, StringComparison.Ordinal) ? "The same people as in the picture, each keeping exactly their own face and features" : "The same person as in the picture, with exactly the same face and features")
-        + ", now in a completely new image: new framing, new pose, new place, new light. Only the identity comes from the picture; the expression, the clothes, the hairstyle and the body are the ones written here. " + prompt;
+    // A known character is said by name, as the player wrote it too (« Jeanne d'Arc »), then the player's other words about them.
+    private static string Said(string person) => LadderCriteria.CharacterOf(person) is { Length: > 0 } name
+        ? English(name) + (English(name) == name ? "" : " (" + name + ")") + ", an adult, instantly recognizable, with the true gender, face and hair of this character" + (person.IndexOf(',') is var at and > 0 ? person[at..] : "") : person;
 
     // The people as said in every picture, in the player's words (the image generator reads French); several each keep their
     // side, so that their looks do not mix.
     private static string Same(List<string> people)
     {
         if (people.Count == 0) return "";
-        var all = people.Select(p => Short(Clean(p), 400).TrimEnd('.')).ToList();
-        return all.Count == 1 ? One + all[0] : Several + (all.Count == 2 ? "two" : "three") + " grown adults of about the same height, all clearly seen, their looks never mixed. On the left, " + all[0]
+        var all = people.Select(p => Short(Clean(Said(p)), 400).TrimEnd('.')).ToList();
+        return all.Count == 1 ? (LadderCriteria.CharacterOf(people[0]).Length > 0 ? all[0] : One + all[0]) : Several + (all.Count == 2 ? "two" : "three") + " grown adults of about the same height, all clearly seen, their looks never mixed. On the left, " + all[0]
             + (all.Count == 3 ? ". In the middle, " + all[1] : "") + ". On the right, " + all[^1];
     }
 
@@ -484,7 +467,7 @@ public static class LadderPrompts
     /// pose and could come back unchanged), with the run's framing for this stage.</summary>
     public static string RunPicturePrompt(string picture, int run, int stage) =>
         picture.TrimEnd('.') + ". " + (picture.StartsWith(Several, StringComparison.Ordinal) ? ForSeveral(FramingOf(run, stage))
-            : picture.StartsWith(One, StringComparison.Ordinal) && FramingOf(run, stage) == Framings[7] ? "medium view from the side, the face visible" : FramingOf(run, stage)) + ", " + Ranks[RankOf(stage)].Words + ", no text, no letters.";
+            : picture.Contains(SceneMark, StringComparison.Ordinal) && FramingOf(run, stage) == Framings[7] ? "medium view from the side, the face visible" : FramingOf(run, stage)) + ", " + Ranks[RankOf(stage)].Words + ", no text, no letters.";
 
     // The framings that would hide one of several people, or a face.
     private static string ForSeveral(string framing) =>

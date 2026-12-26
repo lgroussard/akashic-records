@@ -153,15 +153,16 @@ public sealed partial class LadderWorker
             }
             Say($"Image {one} en préparation…");
             var watch = Stopwatch.StartNew();
-            var made = await DrawAsync(repo, game, 0, stages.First(s => s.Position == stage).Picture, twist, stage);
+            var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(stages.First(s => s.Position == stage).Picture, twist, stage), LadderCriteria.Named(game.Subject)),
+                LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
             LastTook["image"] = watch.Elapsed;
             try
             {
-                var jpeg = await Task.Run(() => SlotCompute.Jpeg(made));
+                var jpeg = await Task.Run(() => SlotCompute.Jpeg(made[0]));
                 repo.AddShot(game.Id, 0, stage, LadderRepository.StorePicture(jpeg));
                 CryptographicOperations.ZeroMemory(jpeg);
             }
-            finally { CryptographicOperations.ZeroMemory(made); }
+            finally { CryptographicOperations.ZeroMemory(made[0]); }
             return Done();
         }
         catch (Exception ex) { return Failed(ex); }
@@ -282,40 +283,6 @@ public sealed partial class LadderWorker
         return missing.Count == 0 ? prompt : prompt.TrimEnd().TrimEnd('.') + ". " + string.Join(", ", missing) + ".";
     }
 
-    // A stage picture (PNG) of any of the games. When its people must keep their faces (LadderPrompts.KeptPeople), it is made
-    // from the game's portrait, itself made here the first time.
-    private async Task<byte[]> DrawAsync(LadderRepository repo, LadderGame game, int round, string picture, int twist, int stage)
-    {
-        const int side = LadderPrompts.PictureSide;
-        string Styled(string p) => Named(p, LadderCriteria.Named(game.Subject));
-        var prompt = LadderPrompts.RunPicturePrompt(picture, twist, stage);
-        var people = LadderPrompts.KeptPeople(game.Subject, picture);
-        if (people.Length == 0) return (await ComfyUi.Instance.GenerateAsync(Styled(prompt), side, side, 1, null))[0];
-
-        byte[]? portrait = null;
-        try
-        {
-            if (repo.Shots(game.Id).FirstOrDefault(s => s.Stage == LadderPrompts.PortraitStage) is { } stored)
-            {
-                // Missing or out of reach (the phone's, not here yet): this picture is made without it, not the whole game stopped.
-                try { portrait = await Task.Run(() => MediaStorage.ReadAllBytes(MediaStorage.ResolveFullPath(stored.ImagePath))); }
-                catch (System.IO.IOException) { return (await ComfyUi.Instance.GenerateAsync(Styled(prompt), side, side, 1, null))[0]; }
-            }
-            else
-            {
-                var made = await ComfyUi.Instance.GenerateAsync(Styled(LadderPrompts.PortraitPrompt(people, picture)), side, side, 1, null);
-                portrait = made[0];
-                var jpeg = await Task.Run(() => SlotCompute.Jpeg(portrait));
-                repo.AddShot(game.Id, round, LadderPrompts.PortraitStage, LadderRepository.StorePicture(jpeg));
-                CryptographicOperations.ZeroMemory(jpeg);
-            }
-            var drawn = await ComfyUi.Instance.RunAsync(
-                new ComfyUi.EditInput("edit", portrait, Styled(LadderPrompts.FromPortrait(people, prompt)), null, null, false, 1, "qwen", null, KeepColors: true), null);
-            return drawn[0];
-        }
-        finally { if (portrait is not null) CryptographicOperations.ZeroMemory(portrait); }
-    }
-
     // A stage picture: generated from its own sentence, every stage (an edit of the one before kept the same pose).
     // Its weak points are found at once, from the picture in memory.
     private async Task<bool> PictureAsync(LadderRepository repo, LadderGame game, RogueRun run, int stage, List<LadderStage> stages, List<LadderShot> shots)
@@ -326,7 +293,9 @@ public sealed partial class LadderWorker
         var watch = Stopwatch.StartNew();
         // Each stage is generated fresh with its own framing: an edit of the stage before kept the same pose and could
         // come back almost unchanged (the same reward twice).
-        png = await DrawAsync(repo, game, run.RunIndex, target.Picture, run.RunIndex, stage);
+        var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(target.Picture, run.RunIndex, stage), LadderCriteria.Named(game.Subject)),
+            LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
+        png = made[0];
         LastTook["image"] = watch.Elapsed;
         return await StoreAsync(repo, game, run, stage, png, LadderPrompts.PictureSide);
     }

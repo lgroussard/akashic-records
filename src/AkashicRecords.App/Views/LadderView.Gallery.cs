@@ -215,16 +215,15 @@ public sealed partial class LadderView
 
     private void AskDeleteRun(GalleryRun run)
     {
-        var shots = run.AllShots.Where(s => s.Stage != LadderPrompts.PortraitStage).ToList(); // the portrait goes with the last one
-        var deletable = shots.Where(s => Kept(run.Game, s) is null).ToList();
-        var kept = shots.Count - deletable.Count;
+        var deletable = run.AllShots.Where(s => Kept(run.Game, s) is null).ToList();
+        var kept = run.AllShots.Count - deletable.Count;
         if (deletable.Count == 0)
         {
             Confirm("Ces images doivent rester", "La partie en cours en a encore besoin.", "OK");
             return;
         }
         var stagePictures = deletable.Count(s => !LadderPrompts.IsEnemyStage(s.Stage));
-        var text = $"{stagePictures} image{(stagePictures > 1 ? "s" : "")}{(deletable.Any(s => LadderPrompts.IsEnemyStage(s.Stage)) ? " et les images de ses ennemis" : "")} " +
+        var text = $"{stagePictures} image{(stagePictures > 1 ? "s" : "")}{(deletable.Count > stagePictures ? " et les images de ses ennemis" : "")} " +
                    "sont effacées pour de bon. Ce ne pourra pas être annulé.";
         if (kept > 0)
             text += "\n\nLa partie est en cours : les images dont elle a encore besoin restent.";

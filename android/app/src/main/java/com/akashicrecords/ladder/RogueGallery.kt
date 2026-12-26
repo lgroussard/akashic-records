@@ -222,8 +222,8 @@ internal fun RogueGallery() {
             onDismissRequest = { deleteRun = null },
             containerColor = s.card,
             title = { Text("Supprimer cette partie ?", style = s.displayText(20.sp)) },
-            text = { Text("Ses ${run.all.count { it.Stage > LadderPrompts.PORTRAIT_STAGE }} images seront effacées pour de bon.", style = s.bodyText(s.inkSoft)) },
-            confirmButton = { TextAction("Supprimer", onClick = { deleteRun = null; delete(run.all.filter { it.Stage != LadderPrompts.PORTRAIT_STAGE }) }) },
+            text = { Text("Ses ${run.all.size} images seront effacées pour de bon.", style = s.bodyText(s.inkSoft)) },
+            confirmButton = { TextAction("Supprimer", onClick = { deleteRun = null; delete(run.all) }) },
             dismissButton = { TextAction("Annuler", onClick = { deleteRun = null }, color = s.inkMuted) },
         )
     }

@@ -210,22 +210,13 @@ object LadderStore {
     /** Deletes pictures (the gallery): their rows and their files, for good (the PC's DeleteShots). */
     suspend fun deleteShots(context: Context, shots: List<LadderShot>) {
         guard()
-        deleteRows(context, shots)
-        // A game's portrait goes with its last picture.
-        for (game in shots.map { it.GameId }.distinct()) {
-            val left = shots(context, game)
-            if (left.isNotEmpty() && left.all { it.Stage == LadderPrompts.PORTRAIT_STAGE }) deleteRows(context, left)
-        }
-        SlotSync.requestSoon(context)
-    }
-
-    private suspend fun deleteRows(context: Context, shots: List<LadderShot>) {
         // Every row of the same place goes (a second copy hidden behind the shown one would show up in its stead).
         val all = shots.flatMap { s -> dao(context).shotsOf(s.GameId, s.Round).filter { it.Stage == s.Stage } }.distinctBy { it.Id }
         for (s in all) {
             dao(context).deleteShot(s.Id)
             if (s.ImagePath.isNotEmpty()) MediaFiles.delete(context, s.ImagePath)
         }
+        SlotSync.requestSoon(context)
     }
 
     /** Writes the game's stages (positions 1..n) unless it already has them. */

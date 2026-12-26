@@ -527,16 +527,8 @@ public sealed class LadderRepository
         cmd.ExecuteNonQuery();
     }
 
-    /// <summary>Deletes pictures (the gallery): their rows and their files, for good.
-    /// A game's portrait (LadderPrompts.PortraitStage) goes with its last picture.</summary>
-    public void DeleteShots(IReadOnlyCollection<LadderShot> shots)
-    {
-        DeleteRows(shots);
-        foreach (var game in shots.Select(s => s.GameId).Distinct().ToList())
-            if (Shots(game) is { Count: > 0 } left && left.All(s => s.Stage == LadderPrompts.PortraitStage)) DeleteRows(left);
-    }
-
-    private void DeleteRows(IEnumerable<LadderShot> shots)
+    /// <summary>Deletes pictures (the gallery): their rows and their files, for good.</summary>
+    public void DeleteShots(IEnumerable<LadderShot> shots)
     {
         Guard();
         using var c = _factory.CreateOpenConnection();

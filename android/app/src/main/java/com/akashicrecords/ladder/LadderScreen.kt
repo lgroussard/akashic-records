@@ -305,19 +305,19 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
             placeholder = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours", minLines = 2,
             modifier = Modifier.padding(bottom = 14.dp),
         )
-        Text("Les personnes, les mêmes " + (if (auction) "sur toutes les images" else if (chess) "à tous les niveaux" else if (conquest) "sur tous les tableaux" else "à tous les étages") + " (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 2.dp))
+        Text("Qui est dans l'image, pareil " + (if (auction) "sur toutes les images" else if (chess) "à tous les niveaux" else if (conquest) "sur tous les tableaux" else "à tous les étages") + " (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 2.dp))
         Text(
-            "Sans personne ajoutée, rien n'est imposé : ta phrase ou un style décide seul.",
+            "Décris ici qui est dans l'image : ta phrase garde la scène. Sans rien ici, ta phrase ou un style décide seul.",
             style = muted, modifier = Modifier.padding(bottom = 4.dp),
         )
         people.forEachIndexed { i, one ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Personne ${i + 1}", style = small(s, s.inkSoft), modifier = Modifier.weight(1f))
+                Text(if (people.size == 1) "La personne" else "Personne ${i + 1}", style = small(s, s.inkSoft), modifier = Modifier.weight(1f))
                 TextAction("✕", onClick = { people = people.filterIndexed { at, _ -> at != i } }, color = s.inkMuted)
             }
             PersonFields(one) { changed -> people = people.toMutableList().also { it[i] = changed } }
         }
-        if (people.size < LadderCriteria.MAX_PEOPLE) TextAction("+ Ajouter une personne", onClick = { people = people + "" })
+        if (people.size < LadderCriteria.MAX_PEOPLE) TextAction(if (people.isEmpty()) "+ Décrire la personne" else "+ Ajouter une autre personne", onClick = { people = people + "" })
         Spacer(Modifier.padding(bottom = 14.dp))
         Text("Ce qui évolue en plus, " + (if (auction) "du rang D au rang S" else if (chess) "du niveau 1 au niveau 5" else if (conquest) "du premier au dernier tableau" else "de l'étage 1 à l'étage 15") + " (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 4.dp))
         criteria.forEachIndexed { i, c ->
@@ -420,12 +420,18 @@ private fun PersonFields(person: String, onChange: (String) -> Unit) {
     // The words are kept as typed (a comma or a space at the end would go in the round trip through the text).
     var traits by remember { mutableStateOf(LadderCriteria.personParts(person).first) }
     var own by remember { mutableStateOf(LadderCriteria.personParts(person).second) }
+    var character by remember { mutableStateOf(LadderCriteria.characterOf(person)) }
     LaunchedEffect(person) {
-        if (person != LadderCriteria.personOf(traits, own)) { // filled from a saved game
+        if (person != LadderCriteria.personOf(traits, own, character)) { // filled from a saved game
             val parts = LadderCriteria.personParts(person)
-            traits = parts.first; own = parts.second; open = -1
+            traits = parts.first; own = parts.second; character = LadderCriteria.characterOf(person); open = -1
         }
     }
+    Text("Personnage ou personne connue", style = small(s, s.inkMuted))
+    TokenTextField(
+        character, { character = it; onChange(LadderCriteria.personOf(traits, own, character)) }, placeholder = "Tracer d'Overwatch",
+        singleLine = true, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+    )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         LadderCriteria.PERSON_KINDS.forEachIndexed { i, (name, _) ->
             PillChip(traits[i].ifEmpty { name } + (if (open == i) " ▴" else " ▾"), selected = traits[i].isNotEmpty(), onClick = { open = if (open == i) -1 else i })
@@ -436,12 +442,12 @@ private fun PersonFields(person: String, onChange: (String) -> Unit) {
             PillChip(choice, selected = traits[open] == choice, onClick = {
                 traits = traits.toMutableList().also { it[open] = if (it[open] == choice) "" else choice }
                 open = -1
-                onChange(LadderCriteria.personOf(traits, own))
+                onChange(LadderCriteria.personOf(traits, own, character))
             })
         }
     }
     TokenTextField(
-        own, { own = it; onChange(LadderCriteria.personOf(traits, own)) }, placeholder = "grain de beauté sur la joue, chapeau pointu noir",
+        own, { own = it; onChange(LadderCriteria.personOf(traits, own, character)) }, placeholder = "grain de beauté sur la joue, chapeau pointu noir",
         singleLine = true, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
     )
 }

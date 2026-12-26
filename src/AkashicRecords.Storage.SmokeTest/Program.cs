@@ -843,20 +843,28 @@ ChessChecks.Run(Check);
         "ladder: what evolves is said in every floor's picture, its end at floor 15 only; an answer without it is refused");
     var twoSubject = LadderCriteria.Join("Tracer d'Overwatch, toujours plus forte", [("a", "b"), ("c", "d")]);
     var twoNamed = LadderPrompts.WithNamed(twoSubject, "{\"names\":[\"Tracer from Overwatch\",\"Nobody\"]}");
-    Check(LadderCriteria.People(twoNamed).SequenceEqual(["Tracer from Overwatch"]) && LadderCriteria.Split(twoNamed).Criteria.Count == 2 && LadderPrompts.WithNamed(duo, "{\"names\":[\"deux\"]}") == duo && LadderPrompts.WithNamed("une sorcière", "{\"names\":[]}") == "une sorcière",
+    Check(LadderCriteria.People(twoNamed).SequenceEqual(["personnage : Tracer from Overwatch"]) && LadderCriteria.Split(twoNamed).Criteria.Count == 2 && LadderPrompts.WithNamed(duo, "{\"names\":[\"deux\"]}") == duo && LadderPrompts.WithNamed("une sorcière", "{\"names\":[]}") == "une sorcière",
         "ladder: a character named in the sentence becomes its person; a described one stays, an invented one is left out");
     var oneState = "{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6\"}";
     var twoAnswer = "{\"scene\":\"photo\",\"evolution\":[" + oneState + "," + oneState + "],@" + stagesOnly;
     var together = LadderPrompts.ParseRunStages(twoAnswer.Replace("@", "\"together\":" + oneState.Replace(":\"s", ":\"both") + ","), 0, 0, twoNamed);
     var twoAsked = LadderPrompts.RunStagesQuestion(twoSubject, 0);
     Check(twoAsked.Contains("ADD UP") && twoAsked.Contains("\"together\":{\"start\"") && !LadderPrompts.RunStagesQuestion(who, 0).Contains("\"together\"") && LadderPrompts.ParseRunStages(twoAnswer.Replace("@", ""), 0, 0, twoSubject) is null
-          && together![0].Picture == "One grown adult, Tracer from Overwatch. Scene: Thing 1. both1. Look: photo" && together[14].Picture.Contains("both6") && !together[14].Picture.Contains(". s6"),
+          && together![0].Picture == "Tracer from Overwatch, an adult, instantly recognizable, with the true gender, face and hair of this character. Scene: Thing 1. both1. Look: photo" && together[14].Picture.Contains("both6") && !together[14].Picture.Contains(". s6"),
         "ladder: several criteria are said in one sentence that adds them up, never one after the other; an answer without it is refused");
-    var kept = LadderPrompts.KeptPeople(twoSubject, together[7].Picture);
-    var portrait = LadderPrompts.PortraitPrompt(kept, together[7].Picture);
-    Check(kept == "One grown adult, Tracer from Overwatch" && portrait.StartsWith(kept) && portrait.Contains("photo") && !portrait.Contains("Thing") && !portrait.Contains("both")
-          && LadderPrompts.KeptPeople("une sorcière", "A witch. Look: photo") == "" && LadderPrompts.KeptPeople(duo, "x").StartsWith("Exactly two") && LadderPrompts.FromPortrait(kept, "p").EndsWith(" p"),
-        "ladder: a character named or described keeps one portrait, of the face alone; nobody named, none");
+    var played = LadderCriteria.PersonOf(["une femme"], "gants noirs", "Tracer, d'Overwatch");
+    var playedIn = LadderCriteria.Join("x", [], played);
+    var stagesOfPerson = "{" + stagesOnly.Replace("Thing 1.", "This person waits, this person’s hat.");
+    var tracer = LadderPrompts.ParseRunStages(stagesOfPerson, 0, 0, playedIn)![0].Picture;
+    Check(LadderCriteria.CharacterOf(LadderCriteria.People(playedIn)[0]) == "Tracer d'Overwatch" && LadderCriteria.PersonParts(played) is { Own: "gants noirs", Traits: ["une femme", ..] } && LadderCriteria.CharacterOf("une femme, x") == ""
+          && tracer == "Tracer from Overwatch (Tracer d'Overwatch), an adult, instantly recognizable, with the true gender, face and hair of this character, une femme, gants noirs. Scene: Tracer from Overwatch waits, Tracer from Overwatch’s hat."
+          && LadderPrompts.ParseRunStages(stagesOfPerson, 0, 0, LadderCriteria.Join("x", [], "une femme"))![0].Picture.Contains("This person waits")
+          && Enumerable.Range(1, 15).All(s => !LadderPrompts.RunPicturePrompt(tracer, 3, s).Contains("from behind")),
+        "ladder: a known character is said by name in the whole picture, « this person » never left; a described one is not");
+    var lora = new ImageStyle { Name = "Mon Style" };
+    Check(StyleMatch.Called(LadderCriteria.Named(LadderCriteria.Join("x", [], LadderCriteria.PersonOf([], "", "mon style"))), [lora]).Count == 1
+          && StyleMatch.Called(LadderPrompts.RunPicturePrompt(LadderPrompts.ParseRunStages(stagesOfPerson, 0, 0, LadderCriteria.Join("x", [], LadderCriteria.PersonOf([], "", "mon style")))![0].Picture, 0, 1), [lora]).Count == 1,
+        "ladder: a style named as the character is used");
     Check(Enumerable.Range(1, 15).Select(LadderPrompts.RankOf).SequenceEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4])
           && Enumerable.Range(0, 50).All(r => Enumerable.Range(2, 14).All(s => LadderPrompts.FramingOf(r, s) != LadderPrompts.FramingOf(r, s - 1))
                                               && Enumerable.Range(10, 6).All(s => !LadderPrompts.FramingOf(r, s).Contains("close-up"))),
@@ -1626,15 +1634,6 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
     ladder.AddShot(third, 0, 5, LadderRepository.StorePicture(shotBytes)); // made, not won
     var mine = ladder.Collection();
     Check(mine is [{ Rank: "D", Shot.Stage: 1 }] && mine[0].Game.Id == third, "slot ladder: the collection holds the pictures won only");
-    var posed = ladder.StartOfKind("x", "{\"kind\":\"pose\",\"won\":[2,3]}");
-    ladder.AddShot(posed, 0, 2, LadderRepository.StorePicture(shotBytes));
-    ladder.AddShot(posed, 0, LadderPrompts.PortraitStage, LadderRepository.StorePicture(shotBytes));
-    ladder.AddShot(posed, 0, 3, LadderRepository.StorePicture(shotBytes));
-    ladder.DeleteShots(ladder.Shots(posed).Where(s => s.Stage == 2).ToList());
-    var withPortrait = ladder.Shots(posed).Count;
-    var hidden = ladder.Collection().All(p => p.Shot.Stage > 0);
-    ladder.DeleteShots(ladder.Shots(posed).Where(s => s.Stage == 3).ToList());
-    Check(withPortrait == 2 && hidden && ladder.Shots(posed).Count == 0, "slot ladder: a game's portrait is never in the collection and goes with its last picture");
     var thief = ladder.StartOfKind("x", "{\"kind\":\"essai\",\"coins\":-50,\"gone\":[" + System.Text.Json.JsonSerializer.Serialize(mine[0].Shot.ImagePath) + "]}");
     Check(ladder.Coins() == 120 && ladder.Collection().Count == 0 && ladder.Current("essai")?.Id == thief && ladder.CurrentConquest()?.Id == third && ladder.Current()?.Id == second,
         "slot ladder: a game of another kind spends coins and takes a picture out, each kind keeps its current game");

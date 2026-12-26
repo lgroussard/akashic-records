@@ -74,16 +74,28 @@ public static class LadderCriteria
     private static string Grown(string person) =>
         string.Join(", ", person.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(p, @"(?<![0-9])(0?[0-9]|1[0-7])\s*ans(?![a-z])")));
 
-    /// <summary>The person as one text: the traits turned on ("" = off, in PersonKinds' order), then the player's own words.</summary>
-    public static string PersonOf(IEnumerable<string> traits, string own) =>
-        string.Join(", ", traits.Append(OneLine(own)).Where(t => t.Length > 0));
+    // A known character or person, said to be one by the player (« Tracer d'Overwatch »): first in the person's text.
+    private const string CharacterMark = "personnage : ";
 
-    /// <summary>Back from <see cref="PersonOf"/>: the trait turned on in each kind ("" = none) and the rest, the player's own words.</summary>
+    /// <summary>The person as one text: the known character they are ("" = none), the traits turned on ("" = off, in
+    /// PersonKinds' order), then the player's own words.</summary>
+    public static string PersonOf(IEnumerable<string> traits, string own, string character = "")
+    {
+        var name = string.Join(' ', OneLine(character).Split([',', ' '], StringSplitOptions.RemoveEmptyEntries));
+        return string.Join(", ", traits.Prepend(name.Length > 0 ? CharacterMark + name : "").Append(OneLine(own)).Where(t => t.Length > 0));
+    }
+
+    /// <summary>The known character a person's text names, "" when it is only a description.</summary>
+    public static string CharacterOf(string person) =>
+        person.Split(',')[0].Trim() is var first && first.StartsWith(CharacterMark, StringComparison.Ordinal) ? first[CharacterMark.Length..].Trim() : "";
+
+    /// <summary>Back from <see cref="PersonOf"/>: the trait turned on in each kind ("" = none) and the rest, the
+    /// player's own words (the character apart: <see cref="CharacterOf"/>).</summary>
     public static (string[] Traits, string Own) PersonParts(string person)
     {
         var traits = PersonKinds.Select(_ => "").ToArray();
         var own = new List<string>();
-        foreach (var part in person.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0))
+        foreach (var part in person.Split(',').Select(p => p.Trim()).Where(p => p.Length > 0).Skip(CharacterOf(person).Length > 0 ? 1 : 0))
         {
             var kind = Array.FindIndex(PersonKinds, k => k.Choices.Contains(part));
             if (kind >= 0 && traits[kind].Length == 0) traits[kind] = part; else own.Add(part);

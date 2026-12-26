@@ -284,7 +284,7 @@ object LadderJobs {
     private fun describe(record: JSONObject): String = when (record.optString("what")) {
         "story", "stages" -> if (record.has("lot")) "Écriture du catalogue de la vente" else if (record.has("level")) "Écriture des images de la série" else if (record.has("board")) "Écriture des tableaux de la conquête" else "Écriture des 15 étages de la run"
         "tools" -> if (record.optInt("tier") == 0) "Écriture des premiers alliés" else "Écriture d'une nouvelle série d'alliés"
-        "picture" -> if (record.optInt("stage") == LadderPrompts.PORTRAIT_STAGE) "Portrait de référence" else if (record.has("lot")) "Image du lot ${record.optInt("lot")}" else if (record.has("level")) "Image du niveau ${record.optInt("level")}" else if (record.has("board")) "Image du tableau ${record.optInt("board")}" else "Image de l'étage ${record.optInt("stage")}"
+        "picture" -> if (record.has("lot")) "Image du lot ${record.optInt("lot")}" else if (record.has("level")) "Image du niveau ${record.optInt("level")}" else if (record.has("board")) "Image du tableau ${record.optInt("board")}" else "Image de l'étage ${record.optInt("stage")}"
         "enemy" -> "Ennemi « ${record.optString("name")} »"
         "zones" -> "Recherche des points faibles"
         "icon" -> "Icône « ${record.optString("tool")} »"
@@ -328,28 +328,17 @@ object LadderJobs {
                 .filter { com.akashicrecords.data.matchingStyles(prompt, listOf(it)).isEmpty() }.map { it.Name.trim() }
             return if (missing.isEmpty()) prompt else prompt.trimEnd().trimEnd('.') + ". " + missing.joinToString(", ") + "."
         }
-        // A stage picture. When its people must keep their faces, it is made from the game's portrait, asked first (as the PC's
-        // DrawAsync); a portrait out of reach here: the picture is made without it.
-        suspend fun drawn(stage: Int, picture: String, twist: Int): JSONObject {
-            val source = LadderCriteria.named(game.Subject)
-            val prompt = LadderPrompts.runPicturePrompt(picture, twist, stage)
-            val plain = record("picture").put("stage", stage).put("prompt", named(prompt, source))
-            val people = LadderPrompts.keptPeople(game.Subject, picture)
-            if (people.isEmpty()) return plain
-            val portrait = LadderStore.shots(context, game.Id).firstOrNull { it.Stage == LadderPrompts.PORTRAIT_STAGE }
-                ?: return plain.put("stage", LadderPrompts.PORTRAIT_STAGE).put("prompt", named(LadderPrompts.portraitPrompt(people, picture), source))
-            if (MediaFiles.resolve(context, portrait.ImagePath) == null) return plain
-            return plain.put("from", portrait.ImagePath).put("prompt", named(LadderPrompts.fromPortrait(people, prompt), source))
-        }
         if (board != null) {
             val stage = ConquestRun.stage(board)
             val target = stages.firstOrNull { it.Position == stage } ?: return null
-            return drawn(stage, target.Picture, twistOf(game)).put(if (chess != null) "level" else "board", board)
+            return record("picture").put(if (chess != null) "level" else "board", board).put("stage", stage)
+                .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, twistOf(game), stage), LadderCriteria.named(game.Subject)))
         }
         if (auction != null && lot != null) {
             val stage = auction.stage(lot)
             val target = stages.firstOrNull { it.Position == stage } ?: return null
-            return drawn(stage, target.Picture, auction.twist).put("lot", lot)
+            return record("picture").put("lot", lot).put("stage", stage)
+                .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, auction.twist, stage), LadderCriteria.named(game.Subject)))
         }
         if (run == null) return null
 
@@ -373,7 +362,8 @@ object LadderJobs {
             RoguePlan.STAGE -> {
                 val target = stages.firstOrNull { it.Position == w.floor } ?: return null
                 // Each stage is generated fresh with its own framing (an edit of the one before kept the same pose).
-                drawn(w.floor, target.Picture, round)
+                record("picture").put("stage", w.floor)
+                    .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, round, w.floor), LadderCriteria.named(game.Subject)))
             }
             RoguePlan.ZONES -> {
                 val shot = shots.firstOrNull { it.Stage == w.stage } ?: return null

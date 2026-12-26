@@ -34,9 +34,9 @@ public partial class App
         {
             ProfileSlotSession.Enter(key);
             new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
-            var text = LadderCriteria.Join("Une sorcière et son rival, de plus en plus puissants", [("pas de sourire", "souriante")],
-                "une femme, 45 ans, cheveux roux, cheveux longs et ondulés, chapeau pointu noir", "un homme, 55 ans, barbe grise");
-            new LadderRepository(new SqliteConnectionFactory()).SavePreset("La sorcière", text, "Magie : de la bougie au dragon", "");
+            var text = LadderCriteria.Join("De plus en plus puissante, sous les lanternes", [("une veste simple", "une armure dorée"), ("vêtements secs", "vêtements trempés par la pluie")],
+                LadderCriteria.PersonOf(["", "35 ans"], "gants noirs", "Tracer d'Overwatch"));
+            new LadderRepository(new SqliteConnectionFactory()).SavePreset("Tracer", text, "Magie : de la bougie au dragon", "");
             var view = new Views.LadderView(new ConfigService().Load());
             var desk = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x4A, 0x5C)) };
             desk.Children.Add(view);
