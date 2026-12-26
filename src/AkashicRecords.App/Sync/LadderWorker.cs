@@ -191,7 +191,7 @@ public sealed partial class LadderWorker
         if (AuctionSale.FromJson(game.State) is { } sale)
         {
             var lots = sale.Stages();
-            if (await TimedAsync("titres", () => AskAsync(LadderPrompts.LotTitlesQuestion(lots.Select(s => parsed[s - 1].Picture).ToList()), a => LadderPrompts.ParseLotTitles(a, lots.Length), LadderPrompts.LotTitlesLength)) is { } titles)
+            if (await TimedAsync("titres", () => AskAsync(LadderPrompts.LotTitlesQuestion(subject, lots.Select(s => parsed[s - 1].Picture).ToList()), a => LadderPrompts.ParseLotTitles(a, lots.Length), LadderPrompts.LotTitlesLength)) is { } titles)
                 parsed = LadderPrompts.WithLotTitles(parsed, lots, titles);
         }
         repo.AddRunStages(game.Id, round, parsed);

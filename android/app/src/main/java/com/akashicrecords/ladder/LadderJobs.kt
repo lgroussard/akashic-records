@@ -485,7 +485,7 @@ object LadderJobs {
                 // A sale: its lots' titles are asked before the stages are written (as the PC's WriteStagesAsync).
                 val sale = AuctionSale.fromJson(game.State)
                 if (sale != null) return copy().put("what", "titles").put("try", 0).put("stages", head.optString("text"))
-                    .put("prompt", LadderPrompts.lotTitlesQuestion((1..AuctionSale.LOTS).map { parsed[sale.stage(it) - 1].picture })).put("max_length", LadderPrompts.LOT_TITLES_LENGTH)
+                    .put("prompt", LadderPrompts.lotTitlesQuestion(record.optString("subject").ifEmpty { game.Subject }, (1..AuctionSale.LOTS).map { parsed[sale.stage(it) - 1].picture })).put("max_length", LadderPrompts.LOT_TITLES_LENGTH)
                 LadderStore.addRunStages(context, game.Id, round, parsed)
             }
             "titles" -> {
