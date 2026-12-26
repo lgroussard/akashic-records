@@ -1,0 +1,108 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using AkashicRecords.Domain;
+using AkashicRecords.Infrastructure.Configuration;
+using AkashicRecords.Infrastructure.Persistence;
+using AkashicRecords.Infrastructure.Storage;
+
+namespace AkashicRecords.App;
+
+public partial class App
+{
+    /// <summary>`--screenshot Chess <png>`: the chess's screens (setup, levels, a game under way, won, lost, gallery) in a throw-away
+    /// profile slot, with the picture named by CONQUEST_PICTURE everywhere: nothing is left to make, no AI is called.</summary>
+    private async void CaptureChess(string outputPath)
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var key = ProfileSlotKey.Derive("check " + Guid.NewGuid().ToString("N"));
+        Window? window = null;
+        var exit = 1;
+        try
+        {
+            ProfileSlotSession.Enter(key);
+            new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
+            var view = new Views.LadderView(new ConfigService().Load());
+            var desk = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x4A, 0x5C)) };
+            desk.Children.Add(view);
+            window = new Window
+            {
+                Width = 1200, Height = 860, WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Content = desk, Title = "check",
+            };
+            Sync.LadderWorker.Instance.Off = true; // one screen lacks its picture: nothing is made for it
+            window.Show();
+            async Task Capture(string name)
+            {
+                await Task.Delay(700);
+                CaptureElement(desk, Path.ChangeExtension(outputPath, null) + "-" + name + ".png");
+            }
+            view.ShowChessForCheck();
+            await Capture("depart");
+
+            var repo = new LadderRepository(new SqliteConnectionFactory());
+            var picture = File.ReadAllBytes(Environment.GetEnvironmentVariable("CONQUEST_PICTURE") ?? throw new InvalidOperationException("CONQUEST_PICTURE manque."));
+            int Fill(int id)
+            {
+                repo.AddRunStages(id, 0, Enumerable.Range(1, LadderMath.Stages).Select(i => ("Au chaudron", "x", "")).ToList());
+                for (var l = 1; l <= ChessRun.Levels; l++) repo.AddShot(id, 0, ChessRun.Stage(l), LadderRepository.StorePicture(picture));
+                return id;
+            }
+            // Pictures to take hostage, won in a conquest.
+            var conquest = ConquestRun.New(11);
+            for (var b = 1; b <= ConquestRun.Boards; b++) { conquest.WinBoard(80, 20); conquest.GoOn(); }
+            Fill(repo.StartConquest("Une sorcière, de plus en plus puissante", conquest));
+
+            var run = ChessRun.New(21);
+            var id = Fill(repo.StartOfKind("Une sorcière, de plus en plus puissante", run.ToJson()));
+            void PlayOut(int level, int mine, int moves = 1000)
+            {
+                if (run.Phase == ChessRun.Over) run.Leave();
+                run.Start(level);
+                while (run.Playing && (run.Moves.Count < moves || !run.PlayerToMove))
+                {
+                    if (run.PlayerToMove) run.PlayerMove(new ChessEngine(run.Board).Best(mine, run.MoveSeed));
+                    else run.ComputerMove(new ChessEngine(run.Board).Best(level, run.MoveSeed), repo.Collection());
+                }
+                ChessLedger.Save(repo, id, run);
+            }
+            await Task.Run(() => PlayOut(3, 1));
+            view.ShowChessForCheck();
+            await Capture("perdu");
+            await Task.Run(() => PlayOut(1, 3));
+            run.Leave();
+            ChessLedger.Save(repo, id, run);
+            view.ShowChessForCheck();
+            await Capture("niveaux");
+            await Task.Run(() => PlayOut(4, 3, 24));
+            var picked = run.Playing ? run.Board.LegalMoves().GroupBy(ChessBoard.From).OrderByDescending(g => g.Count()).First().Key : -1;
+            view.ShowChessForCheck(picked);
+            await Capture("partie");
+            if (run.Playing) run.GiveUp();
+            await Task.Run(() => PlayOut(3, 5));
+            view.ShowChessForCheck();
+            await Capture("gagne");
+            // A series whose picture is not made yet: the game goes on without it.
+            var bare = ChessRun.New(8);
+            bare.Start(2);
+            foreach (var m in new[] { "e2e4", "d7d5", "e4d5" })
+                if (bare.PlayerToMove) bare.PlayerMove(bare.Board.Parse(m)); else bare.ComputerMove(bare.Board.Parse(m), []);
+            await Task.Run(() => PlayOut(5, 1, 12));
+            view.ShowGalleryForCheck();
+            await Capture("galerie");
+            repo.StartOfKind("Un phare", bare.ToJson());
+            view.ShowChessForCheck();
+            await Capture("sans-image");
+            exit = 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex); }
+        finally
+        {
+            window?.Close();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            SlotSpace.WipeLocal(key.SlotId);
+            Shutdown(exit);
+        }
+    }
+}

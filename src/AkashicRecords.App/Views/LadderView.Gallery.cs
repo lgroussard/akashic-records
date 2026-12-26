@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using AkashicRecords.Domain;
+using AkashicRecords.Infrastructure.Persistence;
 
 namespace AkashicRecords.App.Views;
 
@@ -13,14 +14,15 @@ namespace AkashicRecords.App.Views;
 public sealed partial class LadderView
 {
     private ScrollViewer? _galleryScroll;
+    private HashSet<string> _held = new(); // the pictures the chess keep hostage: neither seen nor deleted
 
-    private sealed record GalleryRun(LadderGame Game, int Round, string Title, List<(int Stage, LadderShot? Shot, bool Open)> Tiles, List<LadderShot> AllShots, List<LadderStage> Stages, bool Conquest = false)
+    private sealed record GalleryRun(LadderGame Game, int Round, string Title, List<(int Stage, LadderShot? Shot, bool Open)> Tiles, List<LadderShot> AllShots, List<LadderStage> Stages, bool Conquest = false, string Word = "Tableau")
     {
         /// <summary>« Étage 5 », or a conquest's « Tableau 2, rang C ».</summary>
         public string Label(int stage)
         {
             var board = Conquest ? Enumerable.Range(1, ConquestRun.Boards).FirstOrDefault(b => ConquestRun.Stage(b) == stage) : 0;
-            return board == 0 ? $"Étage {stage}" : $"Tableau {board}, rang {ConquestRun.Rank(board)}";
+            return board == 0 ? $"Étage {stage}" : $"{Word} {board}, rang {ConquestRun.Rank(board)}";
         }
     }
 
@@ -28,6 +30,8 @@ public sealed partial class LadderView
     {
         var panel = new StackPanel();
         var runs = GalleryRuns();
+        ChessLedger.NotePictures(_repo);
+        _held = ChessLedger.Hostages(_repo).Select(h => h.Shot.ImagePath).ToHashSet(StringComparer.Ordinal);
         if (runs.Count == 0) panel.Children.Add(Text("Les images apparaîtront ici au fil des runs.", 14, "TextMutedBrush"));
         var intro = Text("Les images des étages atteints et des tableaux gagnés. Les autres restent sombres. Clic droit sur une image pour la supprimer.", 12.5, "TextMutedBrush");
         intro.Margin = new Thickness(0, 4, 0, 12);
@@ -48,11 +52,11 @@ public sealed partial class LadderView
             head.Children.Add(heading);
             panel.Children.Add(head);
             var wrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
-            var open = run.Tiles.Where(t => t.Open && t.Shot is not null).Select(t => t.Shot!).ToList();
+            var open = run.Tiles.Where(t => t.Open && t.Shot is not null && !_held.Contains(t.Shot.ImagePath)).Select(t => t.Shot!).ToList();
             foreach (var (stage, shot, isOpen) in run.Tiles)
             {
                 var name = run.Stages.FirstOrDefault(s => s.Position == stage)?.Name ?? "";
-                wrap.Children.Add(isOpen && shot is not null ? OpenTile(run, shot, name, open) : LockedTile(run.Label(stage), shot is null && isOpen ? "image supprimée" : run.Conquest ? "pas gagné" : "pas encore atteint"));
+                wrap.Children.Add(shot is not null && _held.Contains(shot.ImagePath) ? LockedTile(run.Label(stage), "en otage aux échecs") : isOpen && shot is not null ? OpenTile(run, shot, name, open) : LockedTile(run.Label(stage), shot is null && isOpen ? "image supprimée" : run.Conquest ? "pas gagné" : "pas encore atteint"));
             }
             panel.Children.Add(wrap);
         }
@@ -84,6 +88,15 @@ public sealed partial class LadderView
                     .Select(b => (ConquestRun.Stage(b), shots.FirstOrDefault(s => s.Stage == ConquestRun.Stage(b)), conquest.HasWon(b))).ToList();
                 list.Add(new GalleryRun(game, 0, $"Conquête{(conquest.IsOver ? "" : " (en cours)")} · {LadderCriteria.Split(game.Subject).Subject} · {conquest.Wins.Count}/{ConquestRun.Boards} tableaux",
                     boards, shots, stages, Conquest: true));
+                continue;
+            }
+            if (ChessRun.FromJson(game.State) is { } chess)
+            {
+                if (shots.Count == 0 && !game.IsCurrent) continue;
+                var levels = Enumerable.Range(1, ChessRun.Levels)
+                    .Select(l => (ChessRun.Stage(l), shots.FirstOrDefault(s => s.Stage == ChessRun.Stage(l)), chess.HasWon(l))).ToList();
+                list.Add(new GalleryRun(game, 0, $"Échecs{(game.IsCurrent ? " (en cours)" : "")} · {LadderCriteria.Split(game.Subject).Subject} · {chess.Won.Count}/{ChessRun.Levels} niveaux",
+                    levels, shots, stages, Conquest: true, Word: "Niveau"));
                 continue;
             }
             var run = RogueRun.FromJson(game.State);
@@ -164,8 +177,12 @@ public sealed partial class LadderView
 
     /// <summary>Why a picture must stay (the run under way fights on its floor, or shows the floor below's picture as
     /// the one it opened last: the boss), or null when it may go.</summary>
-    private static string? Kept(LadderGame game, LadderShot shot)
+    private string? Kept(LadderGame game, LadderShot shot)
     {
+        if (_held.Contains(shot.ImagePath)) return "Cette image est en otage aux échecs : récupère-la d'abord.";
+        if (ChessRun.FromJson(game.State) is { } chess)
+            return game.IsCurrent && Enumerable.Range(1, ChessRun.Levels).Any(l => ChessRun.Stage(l) == shot.Stage && !chess.HasWon(l))
+                ? "La série en cours a encore besoin de cette image : elle pourra être supprimée une fois gagnée." : null;
         if (ConquestRun.FromJson(game.State) is { } conquest)
             return !conquest.IsOver && shot.Stage >= ConquestRun.Stage(conquest.Board)
                 ? "La conquête en cours a encore besoin de cette image : elle pourra être supprimée plus tard." : null;

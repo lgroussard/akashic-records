@@ -57,9 +57,9 @@ import kotlinx.coroutines.withContext
 // a confirmation. An older game (before the roguelike) shows all its pictures, by « manche ».
 
 /** A tile: a stage and its picture, or locked (null). */
-private class GalleryTile(val stage: Int, val shot: LadderShot?, val name: String, val board: Int = 0) {
-    /** « Étage 5 », or a conquest's « Tableau 2, rang C ». */
-    val label get() = if (board == 0) "Étage $stage" else "Tableau $board, rang ${ConquestRun.rank(board)}"
+private class GalleryTile(val stage: Int, val shot: LadderShot?, val name: String, val board: Int = 0, val word: String = "Tableau", val held: Boolean = false) {
+    /** « Étage 5 », a conquest's « Tableau 2, rang C », or a chess level. */
+    val label get() = if (board == 0) "Étage $stage" else "$word $board, rang ${ConquestRun.rank(board)}"
 }
 
 // keptFrom: the first floor the run under way still needs (its floor, and the floor below whose picture the boss
@@ -70,6 +70,8 @@ private class GalleryRun(val key: String, val title: String, val tiles: List<Gal
 
 private suspend fun loadGallery(context: android.content.Context): List<GalleryRun> = withContext(Dispatchers.IO) {
     val out = ArrayList<GalleryRun>()
+    ChessLedger.notePictures(context)
+    val held = ChessLedger.hostages(context).map { it.second.ImagePath }.toHashSet()
     for (game in LadderStore.games(context)) {
         val shots = LadderStore.shots(context, game.Id)
         val stages = LadderStore.stages(context, game.Id)
@@ -83,6 +85,17 @@ private suspend fun loadGallery(context: android.content.Context): List<GalleryR
             }
             if (tiles.isNotEmpty()) out.add(GalleryRun("${game.Id}/0", "Conquête" + (if (conquest.isOver) "" else " (en cours)") + " · " + LadderCriteria.split(game.Subject).first, tiles, shots, conquest.isOver,
                 if (conquest.isOver) Int.MAX_VALUE else ConquestRun.stage(conquest.board)))
+            continue
+        }
+        val chess = ChessRun.fromJson(game.State)
+        if (chess != null) {
+            if (shots.isEmpty() && !game.IsCurrent) continue
+            val tiles = (1..ChessRun.LEVELS).mapNotNull { l ->
+                val stage = ChessRun.stage(l)
+                if (!chess.hasWon(l)) GalleryTile(stage, null, "", l, "Niveau")
+                else shots.firstOrNull { it.Stage == stage }?.let { shot -> GalleryTile(stage, shot, stages.firstOrNull { it.Position == stage }?.Name ?: "", l, "Niveau") }
+            }
+            if (tiles.isNotEmpty()) out.add(GalleryRun("${game.Id}/0", "Échecs" + (if (game.IsCurrent) " (en cours)" else "") + " · " + LadderCriteria.split(game.Subject).first, tiles, shots, !game.IsCurrent))
             continue
         }
         val run = RogueRun.fromJson(game.State)
@@ -108,7 +121,11 @@ private suspend fun loadGallery(context: android.content.Context): List<GalleryR
                 if (current) maxOf(1, run.floor - 1) else Int.MAX_VALUE))
         }
     }
-    out
+    // The pictures the chess keep hostage: neither seen nor deleted.
+    out.map { r ->
+        if (r.all.none { it.ImagePath in held }) r
+        else GalleryRun(r.key, r.title, r.tiles.map { if (it.shot != null && it.shot.ImagePath in held) GalleryTile(it.stage, null, "", it.board, it.word, held = true) else it }, r.all, false, r.keptFrom)
+    }
 }
 
 @Composable
@@ -148,7 +165,7 @@ internal fun RogueGallery() {
                             else Box(
                                 Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(s.base.photoRadius)).background(RogueColors.locked),
                                 contentAlignment = Alignment.Center,
-                            ) { Text(if (tile.board > 0) "${tile.label}\npas gagné" else "Étage ${tile.stage}\nverrouillé", style = small(s, s.inkMuted, 12.sp), textAlign = TextAlign.Center) }
+                            ) { Text(if (tile.held) "${tile.label}\nen otage aux échecs" else if (tile.board > 0) "${tile.label}\npas gagné" else "Étage ${tile.stage}\nverrouillé", style = small(s, s.inkMuted, 12.sp), textAlign = TextAlign.Center) }
                             Text(
                                 if (shot == null) " " else if (tile.board > 0) "${ConquestRun.rank(tile.board)} · ${tile.name}" else "${tile.stage}. ${tile.name}",
                                 style = small(s, s.inkMuted, 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),

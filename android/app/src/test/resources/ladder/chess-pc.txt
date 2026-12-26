@@ -1,0 +1,43 @@
+best|rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|1|b1c3|0|23
+best|rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|2|g1f3|541|-2
+best|rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|3|d2d4|4934|26
+best|rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|4|e2e4|6247|10
+best|rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1|5|e2e4|6247|10
+best|r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1|1|e2a6|0|416
+best|r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1|2|e2a6|34993|143
+best|r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1|3|e2a6|112787|72
+best|r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1|4|e2a6|150581|71
+best|r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1|5|e2a6|150581|71
+best|8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1|1|b4f4|2|116
+best|8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1|2|b4f4|487|106
+best|8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1|3|b4f4|3135|124
+best|8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1|4|b4f4|9827|94
+best|8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1|5|b4f4|9827|94
+best|r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1|1|d2d4|0|245
+best|r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1|2|c4c5|2143|-316
+best|r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1|3|d2d4|9425|-374
+best|r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1|4|d2d4|22854|-374
+best|r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1|5|d2d4|22854|-374
+best|rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8|1|d7c8q|0|1170
+best|rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8|2|d7c8q|2722|521
+best|rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8|3|d7c8r|17192|521
+best|rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8|4|d7c8q|62653|509
+best|rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8|5|d7c8q|62653|509
+best|r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10|1|g5f6|1|303
+best|r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10|2|c3d5|20689|48
+best|r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10|3|c3d5|108699|48
+best|r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10|4|c3d5|173328|36
+best|r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10|5|c3d5|173328|36
+best|8/8/8/4k3/8/8/4K3/7R w - - 0 1|1|h1h5|1|604
+best|8/8/8/4k3/8/8/4K3/7R w - - 0 1|2|h1b1|341|598
+best|8/8/8/4k3/8/8/4K3/7R w - - 0 1|3|h1h5|2457|610
+best|8/8/8/4k3/8/8/4K3/7R w - - 0 1|4|h1d1|5897|614
+best|8/8/8/4k3/8/8/4K3/7R w - - 0 1|5|h1d1|5897|614
+best|7k/8/5K2/6Q1/8/8/8/8 w - - 12 60|1|g5g7|5|29999
+best|7k/8/5K2/6Q1/8/8/8/8 w - - 12 60|2|g5g7|188|29999
+best|7k/8/5K2/6Q1/8/8/8/8 w - - 12 60|3|g5g7|1400|29999
+best|7k/8/5K2/6Q1/8/8/8/8 w - - 12 60|4|g5g7|4967|29999
+best|7k/8/5K2/6Q1/8/8/8/8 w - - 12 60|5|g5g7|4967|29999
+run|1|3|1111111111111111111111111111111111111111111111111|{"kind":"chess","v":1,"seed":12345,"twist":9,"step":24,"phase":"over","level":1,"game":1,"result":"win","reason":"mate","bank":67,"bonus":40,"freed":0,"stolen":0,"moves":"b1c3 b8c6 e2e4 g7g5 d2d4 c6d4 d1d4 c7c5 d4h8 d7d5 h8g8 d5e4 c3e4 c5c4 f1c4 d8d5 c4d5 e7e5 g8f7 e8d8 c1g5 f8e7 f7e7","levels":[1],"waiting":[1],"held":[],"coins":67,"won":[1],"gone":[]}
+run|3|1|1111111101111101000001100000100000010100001000000|{"kind":"chess","v":1,"seed":12345,"twist":9,"step":81,"phase":"over","level":3,"game":2,"result":"loss","reason":"mate","bank":127,"bonus":0,"freed":0,"stolen":3,"moves":"g1h3 h7h5 d2d4 b8c6 e2e4 c6d4 d1d4 g8f6 b1c3 f6e4 c3e4 d7d6 c1g5 c8h3 g2h3 c7c6 f1e2 h8h6 g5h6 g7h6 d4b4 f7f5 e2h5 e8d7 e4c5 d6c5 a1d1 d7c7 b4f4 e7e5 d1d8 e5f4 d8a8 a7a6 a8f8 a6a5 f8f7 c7c8 f7f5 f4f3 f5c5 c8d8 c5a5 d8c8 h5f3 c6c5 a5c5 c8b8 c5b5 h6h5 b5b7 b8c8 h1g1 h5h4 g1g8","levels":[1],"waiting":[1],"held":[3,3,3],"coins":127,"won":[1],"gone":["media\\ladder\\01.jpg","media\\ladder\\05.jpg","media\\ladder\\09.jpg"]}
+run|2|4|1111111111111111111111111111111111111111111111111|{"kind":"chess","v":1,"seed":12345,"twist":9,"step":132,"phase":"over","level":2,"game":3,"result":"win","reason":"mate","bank":237,"bonus":80,"freed":1,"stolen":1,"moves":"d2d4 b7b5 c1f4 g8f6 b1c3 f6h5 f4d2 b5b4 c3d5 a7a5 e2e4 h5f6 d5f6 g7f6 a2a3 c8b7 a3b4 a5b4 a1a8 b7a8 d4d5 e7e5 g1f3 a8b7 f1e2 c7c6 d2e3 c6d5 e4d5 e5e4 f3h4 b7a6 d1d4 d8e7 e2a6 b8a6 e3f4 h8g8 h4f5 e7d8 d4e4 f8e7 f5d6 e8f8 e4h7 g8g7 h7h8 g7g8 f4h6","levels":[1,2],"waiting":[1,2],"held":[3,3,3],"coins":237,"won":[1,5],"gone":["media\\ladder\\01.jpg","media\\ladder\\05.jpg","media\\ladder\\09.jpg"]}
