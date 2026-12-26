@@ -13,13 +13,18 @@ public sealed class ChessRun
     public const string Kind = "chess";
     public const string Mark = GameState.Start + Kind + "\"";
     /// <summary>Phases: a level is to be picked; a game is under way; it is over (its result is shown).</summary>
-    public const string Menu = "menu", Play = "play", Over = "over";
+    public const string Menu = "menu", Play = "play", Over = "over", Rob = "rob";
+    /// <summary>What a mate gives as a chance (out of 100) to win the S picture, by level. Each miss adds as much to the next.</summary>
+    private static readonly int[] Chances = { 5, 10, 20, 40, 100 };
+    private const int MaxBaits = 3;
     public const string Win = "win", Loss = "loss", Draw = "draw";
     /// <summary>Why a game ended.</summary>
     public const string ByMate = "mate", ByStalemate = "stalemate", ByRepetition = "repetition", ByFifty = "fifty", ByMaterial = "material", ByGivingUp = "quit";
 
     /// <summary>A picture held by a level (its ImagePath).</summary>
     public sealed record Hostage(int Level, string Path);
+    /// <summary>A trap that worked: the level's house is open, its bait inside.</summary>
+    public sealed record OpenDoor(int Level, string Bait);
 
     public ulong Seed { get; private set; }
     /// <summary>The look picked for this series' pictures (LadderPrompts.Twists).</summary>
@@ -40,6 +45,16 @@ public sealed class ChessRun
     public int Freed { get; private set; }
     /// <summary>The hostages taken during this game.</summary>
     public int Stolen { get; private set; }
+    /// <summary>The S picture's chance: added by the misses so far, and by the wall of the base for the game under way.</summary>
+    public int Pity { get; private set; }
+    public int Charm { get; private set; }
+    /// <summary>The last game's mate won the S picture by luck.</summary>
+    public bool Lucky { get; private set; }
+    /// <summary>The doors open to a break-in, oldest first.</summary>
+    public List<OpenDoor> Doors { get; } = new();
+    /// <summary>The break-in under way or just over, and the player's own pictures in the house (the loots of value 0, in order).</summary>
+    public Heist? House { get; private set; }
+    public List<string> Baits { get; } = new();
     public List<int> Won { get; } = new();
     /// <summary>Levels won whose picture was not there yet: it is still to be made (a picture deleted since is not).</summary>
     public List<int> Waiting { get; } = new();
@@ -71,17 +86,23 @@ public sealed class ChessRun
     /// <summary>What the pieces taken in this game bring.</summary>
     public int GameCoins => Caught.Sum(Value) * Level;
     public int Coins => Bank + (Playing ? GameCoins : 0);
+    /// <summary>The chance (out of 100) that a mate at this level wins the S picture; 0 once it is won.</summary>
+    public int SChance(int level, int charm) => HasWon(Levels) ? 0 : Math.Min(100, Chances[level - 1] + (level == Levels ? 0 : Pity + charm));
+    /// <summary>The coins asked for a hostage's return.</summary>
+    public static int RansomPrice(string rank) => rank switch { "D" => 20, "C" => 50, "B" => 100, "A" => 180, _ => 320 };
     /// <summary>What the computer draws its luck from, for the move to come.</summary>
     public ulong MoveSeed => Seed * 31 + (ulong)Game * 1_000_003 + (ulong)Moves.Count;
 
-    public void Start(int level)
+    public void Start(int level, int charm = 0)
     {
-        if (Playing || level < 1 || level > Levels) return;
+        if (Playing || Phase == Rob || level < 1 || level > Levels) return;
         Level = level;
         Game++;
         Phase = Play;
         Result = Reason = "";
         Bonus = Freed = Stolen = 0;
+        Charm = charm;
+        Lucky = false;
         Moves.Clear();
         Caught.Clear();
         Lost.Clear();
@@ -107,7 +128,7 @@ public sealed class ChessRun
     }
 
     /// <summary>The computer's move. When it takes a piece, it may take a picture of the collection too: the one returned.</summary>
-    public CollectedPicture? ComputerMove(int move, IReadOnlyList<CollectedPicture> collection)
+    public CollectedPicture? ComputerMove(int move, IReadOnlyList<CollectedPicture> collection, IReadOnlyCollection<string>? traps = null)
     {
         if (!ComputerToMove || !Board.LegalMoves().Contains(move)) return null;
         var luck = MoveSeed ^ 0x5EED;
@@ -120,7 +141,10 @@ public sealed class ChessRun
         var rank = HostageRank(piece);
         var there = collection.Where(c => c.Rank == rank && Hostages.All(h => h.Path != c.Shot.ImagePath)).OrderBy(c => c.Shot.ImagePath, StringComparer.Ordinal).ToList();
         if (there.Count == 0) return null;
-        var taken = there[(int)(ChessBoard.Mix(ref luck) % (ulong)there.Count)];
+        // A trapped picture is always the one it takes: its house opens.
+        var bait = traps is null ? null : there.FirstOrDefault(c => traps.Contains(c.Shot.ImagePath));
+        var taken = bait ?? there[(int)(ChessBoard.Mix(ref luck) % (ulong)there.Count)];
+        if (bait is not null) Doors.Add(new OpenDoor(Level, bait.Shot.ImagePath));
         // A move that mates ends the game: the picture is taken all the same.
         Hostages.Add(new Hostage(Level, taken.Shot.ImagePath));
         Stolen++;
@@ -153,8 +177,85 @@ public sealed class ChessRun
         Bank += GameCoins + Bonus;
         Phase = Over;
         if (result != Win) return;
-        if (!HasWon(Level)) { Won.Add(Level); Waiting.Add(Level); }
+        if (Level < Levels && !HasWon(Levels))
+        {
+            var luck = MoveSeed ^ 0x57A2;
+            Lucky = (int)(ChessBoard.Mix(ref luck) % 100) < SChance(Level, Charm);
+            Pity = Lucky ? 0 : Math.Min(100, Pity + Chances[Level - 1]);
+            if (Lucky) Gain(Levels);
+        }
+        Gain(Level);
         Freed = Hostages.RemoveAll(h => h.Level <= Level);
+    }
+
+    private void Gain(int level)
+    {
+        if (HasWon(level)) return;
+        Won.Add(level);
+        Waiting.Add(level);
+    }
+
+    /// <summary>These pictures go back to the collection (found in another game, carried out of a house). Returns how many were here.</summary>
+    public int Free(IReadOnlyCollection<string> paths)
+    {
+        var n = Hostages.RemoveAll(h => paths.Contains(h.Path));
+        if (n > 0) Step++;
+        return n;
+    }
+
+    /// <summary>A hostage of this series back against coins; false when it is not here.</summary>
+    public bool Ransom(string path, int coins)
+    {
+        if (Free([path]) == 0) return false;
+        Bank -= coins;
+        return true;
+    }
+
+    // ------------------------------------------------------------------ the break-in (Heist)
+
+    /// <summary>Into the house of the oldest open door, with every picture held, whatever the series: the bait if it still is, two
+    /// others at most; then the pictures of this series not won yet, up to one rank above the level, and the vault's.</summary>
+    public void Enter(IReadOnlyCollection<string> hostages)
+    {
+        if (Phase is not (Menu or Over) || Doors.Count == 0) return;
+        var door = Doors[0];
+        Doors.RemoveAt(0);
+        Baits.Clear();
+        Baits.AddRange(hostages.Distinct().OrderBy(p => p == door.Bait ? 0 : 1).ThenBy(p => p, StringComparer.Ordinal).Take(MaxBaits));
+        var loot = Baits.Select(_ => 0).Concat(Enumerable.Range(1, Levels).Where(l => !HasWon(l) && (l <= door.Level + 1 || l == Levels))).ToList();
+        House = new Heist(door.Level, (Seed * 13 + (ulong)Step) & 0x1FFFFFFFFFFFFF, loot);
+        Freed = 0;
+        Phase = Rob;
+        Step++;
+    }
+
+    public bool RobMove(int move)
+    {
+        if (Phase != Rob || House is null || !House.Move(move)) return false;
+        Step++;
+        return true;
+    }
+
+    /// <summary>Out with what was taken: the levels' pictures are won. Returns the player's own pictures carried out (to be freed in
+    /// every series), or null when that is not possible now.</summary>
+    public List<string>? RobLeave()
+    {
+        if (Phase != Rob || House is null || !House.Leave()) return null;
+        foreach (var i in House.Taken) if (House.Loot[i] > 0) Gain(House.Loot[i]);
+        var mine = House.Taken.Where(i => House.Loot[i] == 0).Select(i => Baits[i]).ToList();
+        Free(mine);
+        Step++;
+        return mine;
+    }
+
+    /// <summary>The break-in is over and its end seen.</summary>
+    public void RobClose()
+    {
+        if (Phase != Rob || House is not { Over: true }) return;
+        House = null;
+        Baits.Clear();
+        Phase = Menu;
+        Step++;
     }
 
     /// <summary>In another series: the hostages of the levels up to this one go back, after a win. Returns how many.</summary>
@@ -239,6 +340,11 @@ public sealed class ChessRun
                + ",\"bonus\":" + N(Bonus) + ",\"freed\":" + N(Freed) + ",\"stolen\":" + N(Stolen) + ",\"moves\":" + S(string.Join(" ", Moves.Select(ChessBoard.Text)))
                + ",\"levels\":[" + string.Join(",", Won.Select(l => N(l))) + "],\"waiting\":[" + string.Join(",", Waiting.Select(l => N(l)))
                + "],\"held\":[" + string.Join(",", Hostages.Select(h => N(h.Level)))
+               + "],\"pity\":" + N(Pity) + ",\"charm\":" + N(Charm) + ",\"lucky\":" + N(Lucky ? 1 : 0)
+               + ",\"doors\":[" + string.Join(",", Doors.Select(d => N(d.Level))) + "],\"doorBaits\":[" + string.Join(",", Doors.Select(d => S(d.Bait)))
+               + "],\"house\":[" + (House is null ? "" : N(House.Level) + "," + N((long)House.Seed) + "," + N(House.Out ? 1 : 0))
+               + "],\"loot\":[" + string.Join(",", (House?.Loot ?? []).Select(l => N(l))) + "],\"steps\":" + S(string.Concat(House?.Moves ?? []))
+               + ",\"baits\":[" + string.Join(",", Baits.Select(S))
                + "],\"coins\":" + N(Coins) + ",\"won\":[" + string.Join(",", Won.Select(l => N(Stage(l)))) // what every game says (GameState)
                + "],\"gone\":[" + string.Join(",", Hostages.Select(h => S(h.Path))) + "]}";
     }
@@ -264,6 +370,21 @@ public sealed class ChessRun
             var held = r.GetProperty("held");
             var gone = r.GetProperty("gone");
             for (var i = 0; i < gone.GetArrayLength(); i++) run.Hostages.Add(new Hostage(held[i].GetInt32(), gone[i].GetString() ?? ""));
+            // Older saves know nothing of what follows.
+            if (r.TryGetProperty("pity", out var pity))
+            {
+                (run.Pity, run.Charm, run.Lucky) = (pity.GetInt32(), I("charm"), I("lucky") != 0);
+                var (doors, baits, house) = (r.GetProperty("doors"), r.GetProperty("doorBaits"), r.GetProperty("house"));
+                for (var i = 0; i < doors.GetArrayLength(); i++) run.Doors.Add(new OpenDoor(doors[i].GetInt32(), baits[i].GetString() ?? ""));
+                foreach (var b in r.GetProperty("baits").EnumerateArray()) run.Baits.Add(b.GetString() ?? "");
+                if (house.GetArrayLength() == 3)
+                {
+                    run.House = new Heist(house[0].GetInt32(), (ulong)house[1].GetInt64(), r.GetProperty("loot").EnumerateArray().Select(l => l.GetInt32()).ToList());
+                    foreach (var step in T("steps")) run.House.Move(step - '0');
+                    if (house[2].GetInt32() != 0) run.House.Leave();
+                }
+            }
+            if (run.Phase == Rob && run.House is null) run.Phase = Menu;
             foreach (var name in T("moves").Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 var move = run.Board.Parse(name);

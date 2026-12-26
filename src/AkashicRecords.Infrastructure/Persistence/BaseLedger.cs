@@ -1,0 +1,62 @@
+using AkashicRecords.Domain;
+
+namespace AkashicRecords.Infrastructure.Persistence;
+
+/// <summary>What the base (<see cref="HomeBase"/>) does with the Ladder tables: read again and written at once each time, never kept
+/// in memory. The phone's BaseLedger.kt is the same.</summary>
+public static class BaseLedger
+{
+    /// <summary>The base and its row (the oldest one when two devices each made theirs), or null before the first count.</summary>
+    public static (int Id, HomeBase Base)? Find(LadderRepository repo) => All(repo).Select(b => ((int, HomeBase)?)b).FirstOrDefault();
+
+    private static List<(int Id, HomeBase Base)> All(LadderRepository repo) =>
+        repo.Games().Where(g => GameState.Kind(g.State) == HomeBase.Kind).OrderBy(g => g.CreatedAt).ThenBy(g => g.Id)
+            .Select(g => (g.Id, Base: HomeBase.FromJson(g.State))).Where(b => b.Base is not null).Select(b => (b.Id, b.Base!)).ToList();
+
+    /// <summary>The pictures the chess hold, with their ranks.</summary>
+    public static List<HomeBase.Missing> Hostages(LadderRepository repo) =>
+        ChessLedger.Hostages(repo).Select(h => new HomeBase.Missing(h.Shot.ImagePath, LadderPrompts.Ranks[LadderPrompts.RankOf(h.Shot.Stage)].Letter, false)).ToList();
+
+    /// <summary>Every lost picture: stolen from the base, then held by the chess.</summary>
+    public static List<HomeBase.Missing> Missing(LadderRepository repo) => (Find(repo)?.Base.Stolen ?? []).Concat(Hostages(repo)).ToList();
+
+    /// <summary>Counts what was played since the last time (<see cref="HomeBase.Settle"/>), the base being made if there is none.
+    /// True when something was written.</summary>
+    public static bool Settle(LadderRepository repo)
+    {
+        var now = HomeBase.Tally.Of(repo.Games().Select(g => g.State));
+        var all = All(repo);
+        if (all.Count == 0)
+        {
+            repo.StartOfKind("", HomeBase.New((ulong)Random.Shared.NextInt64(), now).ToJson());
+            return true;
+        }
+        var (id, mine) = all[0];
+        var merged = false;
+        foreach (var (otherId, other) in all.Skip(1).Where(b => !b.Base.IsEmpty))
+        {
+            mine.Absorb(other);
+            repo.SaveOfKind(otherId, other.ToJson());
+            merged = true;
+        }
+        var freed = new List<string>();
+        if (!mine.Settle(now, Hostages(repo), repo.Collection(), freed) && !merged) return false;
+        repo.SaveOfKind(id, mine.ToJson());
+        ChessLedger.FreePaths(repo, freed);
+        return true;
+    }
+
+    /// <summary>A change asked by the player, given the coins there are now; false when it was refused.</summary>
+    public static bool Change(LadderRepository repo, Func<HomeBase, int, bool> change)
+    {
+        if (Find(repo) is not { } there || !change(there.Base, repo.Coins())) return false;
+        repo.SaveOfKind(there.Id, there.Base.ToJson());
+        return true;
+    }
+
+    /// <summary>What the wall gives of one kind (HomeBase.Luck…).</summary>
+    public static int Bonus(LadderRepository repo, int kind) => Find(repo)?.Base.Bonus(kind, repo.Collection()) ?? 0;
+
+    /// <summary>The trapped pictures still in the collection or not: the chess only look among those there.</summary>
+    public static IReadOnlyCollection<string> Traps(LadderRepository repo) => Find(repo)?.Base.Traps ?? [];
+}

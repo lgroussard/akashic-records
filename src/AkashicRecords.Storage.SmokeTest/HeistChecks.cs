@@ -1,0 +1,151 @@
+using AkashicRecords.Domain;
+
+/// <summary>The break-in and the base: their rules, and heist-pc.txt, replayed by the phone (HeistTest.kt).</summary>
+internal static class HeistChecks
+{
+    private static readonly int[] Loot = { 0, 0, 1, 2, 3, 5 };
+
+    // A walk that keeps off the watched squares when it can.
+    private static void Walk(Heist h, ulong seed, int turns)
+    {
+        for (var i = 0; i < turns && !h.Over; i++)
+        {
+            var danger = h.Danger();
+            var first = (int)(ChessBoard.Mix(ref seed) % 5);
+            var move = Enumerable.Range(0, 5).Select(k => (first + k) % 5).Where(m => h.To(h.At, m) is >= 0 and var to && !danger[to]).DefaultIfEmpty(Heist.Wait).First();
+            h.Move(move);
+        }
+    }
+
+    private static List<string> Reference()
+    {
+        var lines = new List<string>();
+        for (var level = 1; level <= 5; level++)
+            for (ulong seed = 1; seed <= 6; seed++)
+            {
+                var h = new Heist(level, seed * 7919, Loot);
+                Walk(h, seed, 60);
+                lines.Add($"{level}|{seed * 7919}|{h.Awake}|{string.Join(",", h.Places)}|{string.Join(" ", h.Guards.Select(g => g.Piece + ":" + string.Join(",", g.Route)))}|{string.Concat(h.Moves)}|{h.At}|{(h.Caught ? 1 : 0)}|{string.Join(",", h.Taken)}|{string.Concat(h.Danger().Select(d => d ? '1' : '0'))}");
+            }
+        // The base: the same games counted by both devices.
+        var b = Base();
+        lines.Add(b.ToJson());
+        return lines;
+    }
+
+    public static List<CollectedPicture> Pictures(int n) =>
+        Enumerable.Range(0, n).Select(i => new CollectedPicture(new LadderGame(), new LadderShot { ImagePath = $"media\\ladder\\{i:00}.jpg" }, "DCBAS"[i % 5].ToString())).ToList();
+
+    private static HomeBase Base()
+    {
+        var pictures = Pictures(20);
+        var b = HomeBase.New(77, new HomeBase.Tally(3, [1, 0, 0, 0, 0], []));
+        b.Open();
+        foreach (var i in new[] { 0, 4, 7, 9 }) b.Put(pictures[i].Shot.ImagePath, true, false, pictures);
+        b.Put(pictures[14].Shot.ImagePath, false, true, pictures);
+        b.BuyTrap(pictures[1].Shot.ImagePath, "C", 5000);
+        b.BuyWalls(5000);
+        for (var games = 4; games < 40; games++)
+        {
+            var here = pictures.Where(p => b.Stolen.All(m => m.Path != p.Shot.ImagePath)).ToList();
+            b.Settle(new HomeBase.Tally(games, [1 + games / 9, 0, 0, games / 14, 0], []), [], here, []);
+        }
+        return b;
+    }
+
+    public static void Run(Action<bool, string> check)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var houses = Enumerable.Range(1, 5).SelectMany(l => Enumerable.Range(1, 40).Select(s => new Heist(l, (ulong)s * 104729, Loot))).ToList();
+        var guards = string.Join(" ", houses.GroupBy(h => h.Level).Select(g => $"{g.Average(h => h.Awake):0.0}"));
+        Console.WriteLine($"heist: 200 houses in {watch.ElapsedMilliseconds} ms, guards at the start by level: {guards}");
+        check(houses.All(h => h.Awake >= 1 && h.Places.Distinct().Count() == Loot.Length && h.Guards.Count == h.Awake + Loot.Length + 1), "heist: every house has its guards and its pictures");
+        check(houses.All(h => !h.Watched(3, h.Guards.Count)[h.Door] && Enumerable.Range(0, 8).All(t => h.Guards.All(g => g.At(t) == g.At(t + Heist.Period)))), "heist: the door is safe, the rounds come back");
+        var one = houses[0];
+        check(!one.Move(Heist.Down) && one.Move(Heist.Wait) && one.Turn == 1 && one.Leave() && !one.Move(Heist.Up), "heist: walls, waiting, out by the door");
+
+        // A bait taken, the house entered, everything replayed when read back.
+        var run = ChessRun.New(4);
+        run.Start(2);
+        var pictures = Pictures(20);
+        var traps = new[] { pictures[16].Shot.ImagePath }; // a C
+        foreach (var m in "b1c3 e7e6 c3b5 a7a6 g1f3 a6b5".Split(' '))
+            if (run.PlayerToMove) run.PlayerMove(run.Board.Parse(m)); else run.ComputerMove(run.Board.Parse(m), pictures, traps);
+        check(run.Doors is [{ Level: 2 }] && run.Hostages is [{ } h0] && h0.Path == traps[0], "heist: the trapped picture is the one taken, a door opens");
+        run.Enter([traps[0]]);
+        check(run.Phase == ChessRun.Play && run.Doors.Count == 1, "heist: not in the middle of a game");
+        run.GiveUp();
+        run.Enter([traps[0]]);
+        check(run is { Phase: ChessRun.Rob, House: not null } && run.Doors.Count == 0 && run.House.Loot.SequenceEqual([0, 1, 2, 3, 5]), "heist: the bait, the levels up to one above, the vault");
+        run.RobMove(Heist.Wait);
+        run.RobMove(Heist.Wait);
+        var again = ChessRun.FromJson(run.ToJson())!;
+        check(again.ToJson() == run.ToJson() && again.House!.Turn == 2, "heist: read back under way");
+        var mine = run.RobLeave();
+        check(mine is { Count: 0 } && run.House!.Out && ChessRun.FromJson(run.ToJson())!.ToJson() == run.ToJson(), "heist: out with nothing");
+        run.RobClose();
+        check(run is { Phase: ChessRun.Menu, House: null, Hostages.Count: 1 } && run.Ransom(traps[0], 50) && run.Bank == -50 && run.Hostages.Count == 0, "chess: a hostage ransomed");
+
+        // Someone who goes straight for a picture and back, off the watched squares, always gets out with it.
+        check(houses.All(Rob), "heist: any picture can be reached and carried out");
+        // Luck adds up.
+        var luck = ChessRun.New(9);
+        check(luck.SChance(1, 0) == 5 && luck.SChance(4, 6) == 46 && luck.SChance(5, 0) == 100, "chess: the S picture's chance by level, with the wall's");
+
+        // The base.
+        var b = HomeBase.New(5, new HomeBase.Tally(0, new int[5], []));
+        check(!b.Announced && b.Settle(new HomeBase.Tally(5, new int[5], []), [], pictures, []) && b.Attacks == 0, "base: no attack before it is opened");
+        b.Open();
+        b.Settle(new HomeBase.Tally(7, new int[5], []), [], pictures, []);
+        check(b is { Announced: true, Attacks: 0 } && !b.BuyGuards(10) && b.BuyGuards(100) && b.Purse == -40, "base: the attack announced one game ahead, guards paid");
+        for (var i = 0; i < 4; i++) b.Put(pictures[i].Shot.ImagePath, false, true, pictures);
+        check(b.Safe.Count == 3, "base: three places in the safe");
+        for (var g = 8; g < 200; g++) b.Settle(new HomeBase.Tally(g, new int[5], []), [], pictures.Where(p => b.Stolen.All(m => m.Path != p.Shot.ImagePath)).ToList(), []);
+        check(b.Stolen.Count is 15 or 16 && b.Stolen.All(m => !b.Safe.Contains(m.Path)) && GameState.Gone(b.ToJson()).Count == b.Stolen.Count, "base: thieves never open the safe, and leave when nothing is worth it");
+        var freed = new List<string>();
+        var (best, all) = (b.Stolen.Count(m => m.Rank == "S"), b.Stolen.Count);
+        b.Settle(new HomeBase.Tally(200, [0, 0, 0, 0, 1], []), [new("x", "D", false)], pictures, freed);
+        check(b.Stolen.Count(m => m.Rank == "S") == best - 1 && b.Stolen.Count == all - 1 && freed.Count == 0, "base: a board of rank S beaten brings back the best one lost");
+        check(HomeBase.FromJson(b.ToJson())!.ToJson() == b.ToJson(), "base: read back");
+        var sale = Enumerable.Range(1, 20).Select(i => AuctionSale.New((ulong)i, [("p", "A")])).First(s => s.LentLot > 0);
+        check(sale.Rank(sale.LentLot) == "A" && AuctionSale.FromJson(sale.ToJson())!.ToJson() == sale.ToJson() && GameState.Kind(sale.ToJson()) == AuctionSale.Kind, "auction: a lost picture among the lots, at its rank");
+        Compare(check);
+    }
+
+    // Every state there is (square, turn, picture taken): is there a way in to that picture, then out, for each of them?
+    private static bool Rob(Heist h)
+    {
+        var seen = new HashSet<(int At, int Turn, int Taken)>();
+        var todo = new Queue<(int At, int Turn, int Taken)>();
+        var carried = new HashSet<int>();
+        todo.Enqueue((h.Door, 0, -1));
+        while (todo.Count > 0)
+        {
+            var (at, turn, taken) = todo.Dequeue();
+            if (taken >= 0 && at == h.Door) carried.Add(taken);
+            var next = (turn + 1) % Heist.Period;
+            var danger = h.Watched(next, h.GuardsUp(taken < 0 ? 0 : h.Loot[taken] == Heist.Vault ? 2 : 1));
+            for (var m = 0; m < 5; m++)
+            {
+                var to = h.To(at, m);
+                if (to < 0 || danger[to]) continue;
+                var here = Array.IndexOf(h.Places, to);
+                if (here >= 0 && taken >= 0 && here != taken) continue;
+                var state = (to, next, here >= 0 ? here : taken);
+                if (seen.Add(state)) todo.Enqueue(state);
+            }
+        }
+        return carried.Count == h.Loot.Length;
+    }
+
+    private static void Compare(Action<bool, string> check)
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !Directory.Exists(Path.Combine(folder.FullName, "android", "app"))) folder = folder.Parent;
+        if (folder is null) return;
+        var file = Path.Combine(folder.FullName, "android", "app", "src", "test", "resources", "ladder", "heist-pc.txt");
+        var lines = Reference();
+        if (Environment.GetEnvironmentVariable("ECRIRE_CHESS_PC") == "1") File.WriteAllText(file, string.Join("\n", lines) + "\n");
+        check(File.Exists(file) && File.ReadAllLines(file).SequenceEqual(lines), "heist: heist-pc.txt (replayed by the phone) is what these rules give");
+    }
+}
