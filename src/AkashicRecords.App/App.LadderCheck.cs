@@ -22,6 +22,45 @@ public partial class App
     private const string CheckSubject = "Une petite graine qui pousse jusqu'à devenir un arbre géant et ancien";
     private const string CheckTheme = "Jardinage : du petit arrosoir au grand jardinier";
 
+    /// <summary>`--screenshot LadderSetup <png>`: the setup screen filled with a neutral sample, in a throw-away profile
+    /// slot of this exe's folder; no run is started and no AI is called.</summary>
+    private async void CaptureLadderSetup(string outputPath)
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var key = ProfileSlotKey.Derive("check " + Guid.NewGuid().ToString("N"));
+        Window? window = null;
+        var exit = 1;
+        try
+        {
+            ProfileSlotSession.Enter(key);
+            new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
+            var text = LadderCriteria.Join("Une sorcière de plus en plus puissante", [("pas de sourire", "souriante")]);
+            new LadderRepository(new SqliteConnectionFactory()).SavePreset("La sorcière", text, "Magie : de la bougie au dragon", "");
+            var view = new Views.LadderView(new ConfigService().Load());
+            var desk = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x4A, 0x5C)) };
+            desk.Children.Add(view);
+            window = new Window
+            {
+                Width = 1200, Height = 1000, WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Content = desk, Title = "check",
+            };
+            window.Show();
+            await Task.Delay(1200);
+            view.FillForCheck(text, "Magie : de la bougie au dragon");
+            await Task.Delay(400);
+            CaptureElement(desk, outputPath);
+            exit = 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex); }
+        finally
+        {
+            window?.Close();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            SlotSpace.WipeLocal(key.SlotId);
+            Shutdown(exit);
+        }
+    }
+
     private async void RunLadderCheck(string outDir, double speed)
     {
         var report = new StringBuilder();

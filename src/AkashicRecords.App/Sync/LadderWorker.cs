@@ -112,7 +112,7 @@ public sealed class LadderWorker
                 var story = await TimedAsync("histoire", () => AskAsync(LadderPrompts.StoryQuestion(game.Subject), a => LadderPrompts.ParseStory(a, run.RunIndex), LadderPrompts.RunAnswerLength))
                             ?? throw new InvalidOperationException("l'histoire reçue était illisible, nouvel essai dans une minute.");
                 var question = story.Steps.Count >= 2 ? LadderPrompts.StoryStagesQuestion(game.Subject, story) : LadderPrompts.RunStagesQuestion(game.Subject, run.Twist);
-                var parsed = await TimedAsync("étapes", () => AskAsync(question, a => LadderPrompts.ParseRunStages(a, run.Twist, run.RunIndex), LadderPrompts.RunAnswerLength))
+                var parsed = await TimedAsync("étapes", () => AskAsync(question, a => LadderPrompts.ParseRunStages(a, run.Twist, run.RunIndex, LadderCriteria.Split(game.Subject).Criteria.Count), LadderPrompts.RunAnswerLength))
                              ?? throw new InvalidOperationException("les étages reçus étaient illisibles, nouvel essai dans une minute.");
                 repo.AddRunStages(game.Id, round, parsed);
                 return Done();
@@ -208,7 +208,7 @@ public sealed class LadderWorker
         var watch = Stopwatch.StartNew();
         // Each stage is generated fresh with its own framing: an edit of the stage before kept the same pose and could
         // come back almost unchanged (the same reward twice).
-        var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(target.Picture, run.RunIndex, stage), game.Subject),
+        var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(target.Picture, run.RunIndex, stage), LadderCriteria.Split(game.Subject).Subject),
             LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
         png = made[0];
         LastTook["image"] = watch.Elapsed;
