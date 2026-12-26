@@ -107,7 +107,7 @@ class ConquestRun private constructor(val seed: Long, val twist: Int) {
 
 /** One board being played: the player draws a line through the hidden part; closed on taken ground, it wins every hidden
  *  part without a blob; a blob touching the line costs a life. Fixed steps and its own random numbers. */
-class ConquestBoard(board: Int, seed: Long) {
+class ConquestBoard(board: Int, seed: Long, slow: Int = 0) { // slow: how much slower the blobs go (%), the wall of the base
     enum class Event { NOTHING, PIECE, HIT, WON }
 
     class Blob(var x: Double, var y: Double, val radius: Double) {
@@ -143,7 +143,7 @@ class ConquestBoard(board: Int, seed: Long) {
             cells[i] = TAKEN; cells[(SIDE - 1) * SIDE + i] = TAKEN; cells[i * SIDE] = TAKEN; cells[i * SIDE + SIDE - 1] = TAKEN
         }
         val (count, pace) = LEVELS[board.coerceIn(1, LEVELS.size) - 1]
-        speed = pace
+        speed = pace * (100 - slow.coerceIn(0, 60)) / 100
         for (i in 0 until count) {
             val bx = 14 + next01() * 34
             val by = 12 + next01() * 28

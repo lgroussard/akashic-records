@@ -30,6 +30,7 @@ public sealed partial class LadderView
     private ZoomableImage? _chPicture;
     private TextBlock? _chPurse, _chTurn, _chSays, _chCoins, _chTiles;
     private ChessPiecesRow? _chCaught, _chLost;
+    private int _chCharm; // what the wall of the base adds to the S picture's chance
     private bool _chStill; // the headless capture: the computer does not play
 
     private LadderShot? ChShot(int level) => _chShots.FirstOrDefault(s => s.Stage == ChessRun.Stage(level));
@@ -61,7 +62,7 @@ public sealed partial class LadderView
         LadderWorker.Instance.Kick();
     }
 
-    private string ChKey() => _chGame is null || _ch is null || _chSetup ? "setup" : $"{_ch.Phase}|{_chGame.Id}|{_ch.Game}";
+    private string ChKey() => _chGame is null || _ch is null || _chSetup ? "setup" : $"{_ch.Phase}|{_chGame.Id}|{_ch.Game}|{_ch.House?.Turn}";
 
     private void RefreshChess()
     {
@@ -78,13 +79,16 @@ public sealed partial class LadderView
         ReloadChess();
         _chKey = ChKey();
         _chShown = _chShots.Count;
+        _chCharm = BaseLedger.Bonus(_repo, HomeBase.Luck);
         var coins = _chPurse = Text($"Pièces : {_repo.Coins()}", 15, weight: FontWeights.SemiBold);
         coins.VerticalAlignment = VerticalAlignment.Center;
         coins.Margin = new Thickness(0, 0, 8, 0);
         _gameActions.Children.Add(coins);
         if (_chGame is null || _ch is null || _chSetup) return BuildSetup();
+        if (_ch is { Phase: ChessRun.Rob, House: not null }) return BuildHouse();
         if (_ch.Phase == ChessRun.Menu)
         {
+            _gameActions.Children.Add(Action("Piéger une image", "SecondaryButtonStyle", () => { _chess = false; _base = true; ShowTab(false); }));
             _gameActions.Children.Add(Action("Nouvelle série", "SecondaryButtonStyle", () => { _chSetup = true; ShowTab(false); }));
             return BuildChMenu();
         }
@@ -115,6 +119,7 @@ public sealed partial class LadderView
         var intro = Text($"Chaque pièce prise découvre un bout de l'image et rapporte de la monnaie. Le mat gagne l'image entière. Tu joues les {(run.Game % 2 == 0 ? "blancs" : "noirs")} à la prochaine partie.", 13, "TextMutedBrush");
         intro.Margin = new Thickness(0, 6, 0, 14);
         panel.Children.Add(intro);
+        if (run.Doors.Count > 0) panel.Children.Add(ChDoor(run));
         for (var level = 1; level <= ChessRun.Levels; level++) panel.Children.Add(ChLevelCard(run, level, hostages.Count(h => h.Level == level), hostages.Any(h => h.Shot.Id == ChShot(level)?.Id)));
         panel.Children.Add(ChHostages(hostages));
         if (run.Won.Count == ChessRun.Levels)
@@ -145,9 +150,15 @@ public sealed partial class LadderView
         words.Children.Add(Text($"{ChLevels[level - 1].Name}, rang {ChessRun.Rank(level)}", 15.5, weight: FontWeights.SemiBold));
         words.Children.Add(Text(ChLevels[level - 1].About, 13, "TextMutedBrush"));
         words.Children.Add(Text($"Prises comptées ×{level} · mat : +{ChessRun.MateBonus(level)}", 13));
+        if (level < ChessRun.Levels && !run.HasWon(ChessRun.Levels))
+        {
+            var luck = Text($"Mat : {run.SChance(level, _chCharm)} % de chances d'avoir aussi l'image S", 13, weight: FontWeights.SemiBold);
+            luck.ToolTip = "Chaque mat qui ne la donne pas ajoute sa chance au suivant. Certaines images accrochées dans ta base en ajoutent encore.";
+            words.Children.Add(luck);
+        }
         var chips = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
         if (won) chips.Children.Add(Chip(away ? "Image gagnée, en otage" : "Image gagnée", Rgb(0xDCEAD8), Rgb(0x2C5A2A)));
-        if (held > 0) chips.Children.Add(Chip($"Garde {Many(held, "otage", "otages")}", Rgb(0xF9E0DC), Rgb(0x93261A), "Bats ce niveau, ou un plus fort, pour les récupérer."));
+        if (held > 0) chips.Children.Add(Chip($"Garde {Many(held, "otage", "otages")}", Rgb(0xF9E0DC), Rgb(0x93261A), "Bats ce niveau, ou un plus fort, pour les récupérer, ou paie leur rançon plus bas."));
         if (chips.Children.Count > 0) words.Children.Add(chips);
         Grid.SetColumn(words, 1);
         row.Children.Add(words);
@@ -165,27 +176,45 @@ public sealed partial class LadderView
         var box = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
         box.Children.Add(Text(hostages.Count == 0 ? "Aucun otage" : Many(hostages.Count, "image en otage", "images en otage"), 15, weight: FontWeights.SemiBold));
         var note = Text("Quand l'ordi te prend une pièce, il peut garder une image de ta collection : pion D, cavalier ou fou C, tour B, dame A. " +
-                        "Trois au plus par partie. Bats le niveau qui les garde, ou un plus fort, et elles reviennent.", 13, "TextMutedBrush");
+                        "Trois au plus par partie. Elles reviennent si tu bats le niveau qui les garde, ou un plus fort, si tu paies leur rançon, " +
+                        "ou en gagnant ailleurs : un tableau de conquête ou un boss d'étage en ramène une de son rang au plus.", 13, "TextMutedBrush");
         note.Margin = new Thickness(0, 4, 0, 8);
         box.Children.Add(note);
         var wrap = new WrapPanel();
         foreach (var (level, shot) in hostages)
         {
-            var one = new StackPanel { Width = 96, Margin = new Thickness(0, 0, 10, 10) };
+            var one = new StackPanel { Width = 110, Margin = new Thickness(0, 0, 10, 10) };
             var picture = Picture(shot.ImagePath, 200);
-            one.Children.Add(new Border { Width = 96, Height = 96, CornerRadius = new CornerRadius(8), Background = picture is null ? Brushes.Gray : new ImageBrush(picture) { Stretch = Stretch.UniformToFill, Opacity = 0.75 } });
-            one.Children.Add(Text($"Niveau {level}", 12.5, "TextMutedBrush"));
+            one.Children.Add(new Border { Width = 110, Height = 110, CornerRadius = new CornerRadius(8), Background = picture is null ? Brushes.Gray : new ImageBrush(picture) { Stretch = Stretch.UniformToFill, Opacity = 0.75 } });
+            var rank = LadderPrompts.Ranks[LadderPrompts.RankOf(shot.Stage)].Letter;
+            one.Children.Add(Text($"Niveau {level}, rang {rank}", 12.5, "TextMutedBrush"));
+            var price = ChessRun.RansomPrice(rank);
+            var pay = Action($"Payer {price}", "SecondaryButtonStyle", () => PayRansom(shot.ImagePath, rank));
+            pay.Margin = new Thickness(0, 4, 0, 0);
+            pay.Padding = new Thickness(6, 3, 6, 3);
+            pay.IsEnabled = _repo.Coins() >= price;
+            pay.ToolTip = pay.IsEnabled ? "Rançon : l'image revient tout de suite dans ta collection." : "Tu n'as pas assez de pièces.";
+            ToolTipService.SetShowOnDisabled(pay, true);
+            one.Children.Add(pay);
             wrap.Children.Add(one);
         }
         box.Children.Add(wrap);
         return box;
     }
 
+    private void PayRansom(string path, string rank)
+    {
+        if (!Confirm("Payer la rançon ?", $"L'image de rang {rank} revient dans ta collection contre {ChessRun.RansomPrice(rank)} pièces.", "Payer")) return;
+        ChessLedger.Ransom(_repo, path, rank);
+        SyncService.Instance.RunSoon();
+        ShowTab(false); // the series on screen takes the stored copy, which is further
+    }
+
     private void PlayLevel(int level)
     {
         if (_ch is null) return;
         if (_ch.Phase == ChessRun.Over) _ch.Leave();
-        _ch.Start(level);
+        _ch.Start(level, _chCharm);
         _chNews = "";
         SaveChess();
         ShowTab(false);
@@ -214,7 +243,11 @@ public sealed partial class LadderView
             card.Margin = new Thickness(0, 0, 0, 12);
             side.Children.Add(card);
         }
-        if (!run.Playing) Add(ChResult(run));
+        if (!run.Playing)
+        {
+            if (run.Doors.Count > 0) side.Children.Add(ChDoor(run));
+            Add(ChResult(run));
+        }
         else
         {
             _chTurn = Text("", 17, weight: FontWeights.SemiBold);
@@ -348,13 +381,16 @@ public sealed partial class LadderView
         var pause = Task.Delay(ThinkAtLeast);
         try
         {
-            var (move, collection) = await Task.Run(() => (engine.Best(level, seed), _repo.Collection()));
+            var (move, collection, traps) = await Task.Run(() => (engine.Best(level, seed), _repo.Collection(), BaseLedger.Traps(_repo)));
             await pause;
             if (engine.Cancelled || _chThinking != engine || _ch != run || run.Step != step) return;
             _chThinking = null;
             var before = run.Lost.Count;
-            var taken = run.ComputerMove(move, collection);
-            _chNews = run.Lost.Count == before ? "" : $"L'ordi prend {PieceName(run.Lost[^1], true)}" + (taken is null ? "." : $" et garde en otage une image de rang {taken.Rank}. Bats-le pour la récupérer.");
+            var doors = run.Doors.Count;
+            var taken = run.ComputerMove(move, collection, traps);
+            var trapped = run.Doors.Count > doors;
+            if (trapped) BaseLedger.Change(_repo, (b, _) => b.TrapUsed(taken!.Shot.ImagePath));
+            _chNews = run.Lost.Count == before ? "" : $"L'ordi prend {PieceName(run.Lost[^1], true)}" + (taken is null ? "." : trapped ? " et emporte l'image piégée ! Sa porte est ouverte : entre chez lui après la partie." : $" et garde en otage une image de rang {taken.Rank}. Bats-le pour la récupérer.");
             AfterMove();
         }
         catch (Exception ex)
@@ -375,6 +411,7 @@ public sealed partial class LadderView
     {
         StopThinking();
         _chBoard = null;
+        _chHouse = null;
         _chPicture = null;
         _chTurn = _chSays = _chCoins = _chTiles = null;
     }
@@ -392,6 +429,8 @@ public sealed partial class LadderView
                 ChessRun.ByFifty => "Cinquante coups sans prise ni pion avancé.", ChessRun.ByMaterial => "Plus assez de pièces pour mater.", _ => "",
             } is { Length: > 0 } why) lines.Add(why);
         if (run.Result == ChessRun.Win) lines.Add($"Image de rang {ChessRun.Rank(run.Level)} gagnée, mat : +{run.Bonus} pièces.");
+        if (run.Lucky) lines.Add("Coup de chance : l'image de rang S de la série est à toi aussi !");
+        else if (run.Result == ChessRun.Win && !run.HasWon(ChessRun.Levels)) lines.Add($"Pas d'image S cette fois : {run.SChance(run.Level, _chCharm)} % au prochain mat de ce niveau.");
         if (run.Freed > 0) lines.Add($"{Many(run.Freed, "otage libéré : l'image est revenue", "otages libérés : les images sont revenues")} dans ta collection.");
         if (run.Result != ChessRun.Win && run.Stolen > 0) lines.Add($"L'ordi garde {Many(run.Stolen, "image", "images")} de cette partie. Bats le niveau {run.Level}, ou un plus fort, pour {(run.Stolen == 1 ? "la" : "les")} récupérer.");
         var said = Text(string.Join("\n", lines), 13.5);
@@ -415,7 +454,7 @@ public sealed partial class LadderView
     {
         _chStill = true;
         _chess = true;
-        _conquest = false;
+        _conquest = _base = false;
         _ch = null;
         ReloadChess();
         _chNews = news;

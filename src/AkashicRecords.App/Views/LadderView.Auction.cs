@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using AkashicRecords.App.Sync;
 using AkashicRecords.Domain;
+using AkashicRecords.Infrastructure.Persistence;
 
 namespace AkashicRecords.App.Views;
 
@@ -37,7 +38,7 @@ public sealed partial class LadderView
     private LadderShot? AuShot(int lot) => _auShots.FirstOrDefault(s => s.Stage == _au!.Stage(lot));
     private string AuName(int lot) => _auStages.FirstOrDefault(s => s.Position == _au!.Stage(lot))?.Name ?? "";
 
-    private string AuTitle(int lot) => _au!.Title(lot, LadderPrompts.LotTitle(_auStages.FirstOrDefault(s => s.Position == _au.Stage(lot))?.Enemies ?? ""));
+    private string AuTitle(int lot) => lot == _au!.LentLot ? "Une de tes images perdues" : _au!.Title(lot, LadderPrompts.LotTitle(_auStages.FirstOrDefault(s => s.Position == _au.Stage(lot))?.Enemies ?? ""));
 
     private void ReloadAuction()
     {
@@ -54,6 +55,8 @@ public sealed partial class LadderView
         var gone = _repo.Games().SelectMany(g => GameState.Gone(g.State)).ToHashSet(StringComparer.Ordinal);
         _auShots = game is null ? new() : _repo.Shots(game.Id, 0).Where(s => !gone.Contains(s.ImagePath)).ToList();
         _auStages = game is null ? new() : _repo.Stages(game.Id, 0);
+        // The lost picture among the lots is another game's: its file, at this lot's place.
+        if (_au is { LentLot: > 0 }) _auShots.Add(new LadderShot { GameId = game!.Id, Stage = _au.Stage(_au.LentLot), ImagePath = _au.Lent });
     }
 
     private string AuKey() => _au is null || _auGame is null ? "setup" : $"{_auGame.Id}|{_au.Moves}|{_auSetup}|{_auShop}|{!_au.IsOver && AuShot(_au.Lot) is not null}|{_auStages.Count}";
@@ -134,7 +137,7 @@ public sealed partial class LadderView
             _au.Stop();
             _repo.SaveAuction(_auGame.Id, _au);
         }
-        var id = _repo.StartOfKind(subject, AuctionSale.New((ulong)Random.Shared.NextInt64()).ToJson());
+        var id = _repo.StartOfKind(subject, AuctionSale.New((ulong)Random.Shared.NextInt64(), BaseLedger.Missing(_repo).Select(m => (m.Path, m.Rank)).ToList()).ToJson());
         _auSetup = _auShop = false;
         _au = null;
         _auGame = _repo.Game(id);
@@ -547,7 +550,7 @@ public sealed partial class LadderView
     /// <summary>Shows the auction tab (or its shop), the stored sale read again.</summary>
     internal void ShowAuctionForCheck(bool shop = false, LadderShot? selling = null)
     {
-        (_auction, _conquest, _auShop, _auSelling, _au) = (true, false, shop, selling, null);
+        (_auction, _conquest, _base, _auShop, _auSelling, _au) = (true, false, false, shop, selling, null);
         ShowTab(false);
     }
 

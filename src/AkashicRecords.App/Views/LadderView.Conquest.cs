@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using AkashicRecords.App.Sync;
 using AkashicRecords.Domain;
+using AkashicRecords.Infrastructure.Persistence;
 
 namespace AkashicRecords.App.Views;
 
@@ -145,7 +146,7 @@ public sealed partial class LadderView
     private UIElement BuildCqBoard()
     {
         var run = _cq!;
-        _board = new ConquestBoardView(new ConquestBoard(run.Board, run.Seed + (ulong)run.Lives * 104729), Picture(CqShot(run.Board)!.ImagePath));
+        _board = new ConquestBoardView(new ConquestBoard(run.Board, run.Seed + (ulong)run.Lives * 104729, BaseLedger.Bonus(_repo, HomeBase.Slow)), Picture(CqShot(run.Board)!.ImagePath));
         _board.Happened += OnCqEvent;
         _board.PauseChanged += () => { if (_cqPause is not null) _cqPause.Content = _board is { Paused: true } ? "Reprendre" : "Pause"; };
 

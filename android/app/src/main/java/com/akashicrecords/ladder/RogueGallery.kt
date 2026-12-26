@@ -72,6 +72,7 @@ private suspend fun loadGallery(context: android.content.Context): List<GalleryR
     val out = ArrayList<GalleryRun>()
     ChessLedger.notePictures(context)
     val held = ChessLedger.hostages(context).map { it.second.ImagePath }.toHashSet()
+    val stolen = (BaseLedger.find(context)?.stolen ?: emptyList()).map { it.path }.toHashSet()
     val gone = LadderStore.games(context).flatMap { GameState.gone(it.State) }.toHashSet() // out of the collection, the file stays
     for (game in LadderStore.games(context)) {
         val shots = LadderStore.shots(context, game.Id)
@@ -129,13 +130,14 @@ private suspend fun loadGallery(context: android.content.Context): List<GalleryR
     }
     // The pictures the chess keep hostage: neither seen nor deleted. A picture sold leaves its place dark.
     out.map { r ->
-        if (r.tiles.none { it.shot != null && it.shot.ImagePath in gone } && r.all.none { it.ImagePath in held }) r
+        if (r.tiles.none { it.shot != null && it.shot.ImagePath in gone } && r.all.none { it.ImagePath in held || it.ImagePath in stolen }) r
         else GalleryRun(r.key, r.title, r.tiles.map { t ->
             if (t.shot == null) t
             else if (t.shot.ImagePath in held) GalleryTile(t.stage, null, "", t.board, t.word, held = true, lot = t.lot)
+            else if (t.shot.ImagePath in stolen) GalleryTile(t.stage, null, "", t.board, t.word, lot = t.lot, why = "volée, à retrouver")
             else if (t.shot.ImagePath in gone) GalleryTile(t.stage, null, "", t.board, t.word, lot = t.lot, why = "sortie de ta collection")
             else t
-        }, r.all, r.deletable && r.all.none { it.ImagePath in held }, r.keptFrom)
+        }, r.all, r.deletable && r.all.none { it.ImagePath in held || it.ImagePath in stolen }, r.keptFrom)
     }
 }
 
@@ -152,7 +154,7 @@ private fun auctionRun(game: com.akashicrecords.data.LadderGame, sale: AuctionSa
                 AuctionSale.BARONESS -> "chez la Baronne"
                 AuctionSale.COLONEL -> "chez le Colonel"
                 AuctionSale.MISER -> "chez Grippesou"
-                AuctionSale.ME -> "image supprimée"
+                AuctionSale.ME -> if (l == sale.lentLot) "rendue à ta collection" else "image supprimée"
                 else -> "invendu"
             }
         }

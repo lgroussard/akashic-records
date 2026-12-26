@@ -110,7 +110,8 @@ public sealed partial class LadderView
         var key = $"{run.RunIndex}|{run.Floor}|{run.Room}|{run.Phase}";
         if (_fight is not null && !_fight.Finished && key == _fightKey) return;
         if (run.Floor != _fightFloor) { _combat = new RogueCombat(); _fightFloor = run.Floor; }
-        _fight = new RogueFight(run, _combat, keepStacks: !farm && run.Room > 0);
+        _fight = new RogueFight(run, _combat, keepStacks: !farm && run.Room > 0) { Strength = BaseLedger.Bonus(_repo, HomeBase.Strength) };
+        _fight.Refresh();
         _fightKey = key;
         _zone = null;
         _farmPicture = -1;

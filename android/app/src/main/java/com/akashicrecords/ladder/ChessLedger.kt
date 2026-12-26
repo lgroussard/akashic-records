@@ -25,6 +25,28 @@ object ChessLedger {
         return held.mapNotNull { h -> shots[h.path]?.let { h.level to it } }.sortedBy { it.first }
     }
 
+    /** These pictures go back to the collection, whichever series held them. */
+    suspend fun freePaths(context: Context, paths: Collection<String>) {
+        if (paths.isEmpty()) return
+        for (game in LadderStore.games(context)) {
+            val run = ChessRun.fromJson(game.State) ?: continue
+            if (run.free(paths) > 0) LadderStore.saveOfKind(context, game.Id, run.toJson())
+        }
+    }
+
+    /** A hostage back against coins; false when it is no longer held or the coins are missing. */
+    suspend fun ransom(context: Context, path: String, rank: String): Boolean {
+        val price = ChessRun.ransomPrice(rank)
+        if (LadderStore.coins(context) < price) return false
+        for (game in LadderStore.games(context)) {
+            val run = ChessRun.fromJson(game.State) ?: continue
+            if (!run.ransom(path, price)) continue
+            LadderStore.saveOfKind(context, game.Id, run.toJson())
+            return true
+        }
+        return false
+    }
+
     /** After a win at this level: the hostages of the other series, held up to it, go back. Returns how many. */
     suspend fun freeElsewhere(context: Context, gameId: Int, level: Int): Int {
         var freed = 0

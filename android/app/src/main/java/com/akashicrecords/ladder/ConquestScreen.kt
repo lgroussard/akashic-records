@@ -85,7 +85,7 @@ import kotlin.math.sin
 // finger steers from the zone under the picture, never over it. The pictures are made by the PC (LadderJobs), one board
 // ahead of the play. A board under way is not kept: coming back starts it again with the lives left.
 
-private class ConquestData(val game: LadderGame?, val stored: ConquestRun?, val shots: List<LadderShot>, val written: Boolean, val coins: Int) {
+private class ConquestData(val game: LadderGame?, val stored: ConquestRun?, val shots: List<LadderShot>, val written: Boolean, val coins: Int, val slow: Int) {
     fun shot(board: Int) = shots.firstOrNull { it.Stage == ConquestRun.stage(board) }
 }
 
@@ -94,6 +94,7 @@ private suspend fun loadConquest(context: Context): ConquestData = withContext(D
     ConquestData(
         game, ConquestRun.fromJson(game?.State), game?.let { LadderStore.shots(context, it.Id, 0) } ?: emptyList(),
         game != null && LadderStore.stages(context, game.Id, 0).size >= LadderMath.STAGES, LadderStore.coins(context),
+        BaseLedger.bonus(context, HomeBase.SLOW),
     )
 }
 
@@ -297,7 +298,7 @@ private class Playing {
 private fun ConquestPlay(data: ConquestData, run: ConquestRun, picturePath: String, onChanged: () -> Unit, onNew: () -> Unit) {
     val s = LocalSectionStyle.current
     val context = LocalContext.current
-    val board = remember(data.game?.Id, run.board, run.seed) { ConquestBoard(run.board, run.seed + run.lives * 104729L) }
+    val board = remember(data.game?.Id, run.board, run.seed) { ConquestBoard(run.board, run.seed + run.lives * 104729L, data.slow) }
     val play = remember(board) { Playing().apply { px = board.x.toFloat(); py = board.y.toFloat() } }
     var frame by remember { mutableIntStateOf(0) } // read by the drawing only
     var percent by remember(board) { mutableIntStateOf(board.percent) }

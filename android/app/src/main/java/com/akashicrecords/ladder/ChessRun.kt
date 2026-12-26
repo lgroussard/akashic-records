@@ -12,6 +12,9 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
     /** A picture held by a level (its ImagePath). */
     data class Hostage(val level: Int, val path: String)
 
+    /** A trap that worked: the level's house is open, its bait inside. */
+    data class OpenDoor(val level: Int, val bait: String)
+
     /** Grows at each change: the further copy of two devices is the one kept. */
     var step = 0; private set
     var phase = MENU; private set
@@ -33,6 +36,20 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
 
     /** The hostages taken during this game. */
     var stolen = 0; private set
+
+    /** The S picture's chance: added by the misses so far, and by the wall of the base for the game under way. */
+    var pity = 0; private set
+    var charm = 0; private set
+
+    /** The last game's mate won the S picture by luck. */
+    var lucky = false; private set
+
+    /** The doors open to a break-in, oldest first. */
+    val doors = ArrayList<OpenDoor>()
+
+    /** The break-in under way or just over, and the player's own pictures in the house (the loots of value 0, in order). */
+    var house: Heist? = null; private set
+    val baits = ArrayList<String>()
     val won = ArrayList<Int>()
 
     /** Levels won whose picture was not there yet: it is still to be made (a picture deleted since is not). */
@@ -60,13 +77,18 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
     /** What the computer draws its luck from, for the move to come. */
     val moveSeed get() = seed * 31 + game * 1_000_003L + moves.size
 
-    fun start(level: Int) {
-        if (playing || level !in 1..LEVELS) return
+    /** The chance (out of 100) that a mate at this level wins the S picture; 0 once it is won. */
+    fun sChance(level: Int, charm: Int) = if (hasWon(LEVELS)) 0 else minOf(100, CHANCES[level - 1] + if (level == LEVELS) 0 else pity + charm)
+
+    fun start(level: Int, charm: Int = 0) {
+        if (playing || phase == ROB || level !in 1..LEVELS) return
         this.level = level
         game++
         phase = PLAY
         result = ""; reason = ""
         bonus = 0; freed = 0; stolen = 0
+        this.charm = charm
+        lucky = false
         moves.clear(); caught.clear(); lost.clear()
         board = ChessBoard()
         step++
@@ -88,7 +110,7 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
     }
 
     /** The computer's move. When it takes a piece, it may take a picture of the collection too: the one returned. */
-    fun computerMove(move: Int, collection: List<CollectedPicture>): CollectedPicture? {
+    fun computerMove(move: Int, collection: List<CollectedPicture>, traps: Collection<String> = emptyList()): CollectedPicture? {
         if (!computerToMove || move !in board.legalMoves()) return null
         val luck = ChessBoard.Luck(moveSeed xor 0x5EED)
         val before = lost.size
@@ -100,7 +122,10 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
         val rank = hostageRank(piece)
         val there = collection.filter { c -> c.rank == rank && hostages.none { it.path == c.shot.ImagePath } }.sortedBy { it.shot.ImagePath }
         if (there.isEmpty()) return null
-        val taken = there[luck.below(there.size)]
+        // A trapped picture is always the one it takes: its house opens.
+        val bait = there.firstOrNull { it.shot.ImagePath in traps }
+        val taken = bait ?: there[luck.below(there.size)]
+        if (bait != null) doors.add(OpenDoor(level, bait.shot.ImagePath))
         // A move that mates ends the game: the picture is taken all the same.
         hostages.add(Hostage(level, taken.shot.ImagePath))
         stolen++
@@ -135,10 +160,80 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
         bank += gameCoins + bonus
         phase = OVER
         if (result != WIN) return
-        if (!hasWon(level)) { won.add(level); waiting.add(level) }
+        if (level < LEVELS && !hasWon(LEVELS)) {
+            lucky = ChessBoard.Luck(moveSeed xor 0x57A2).below(100) < sChance(level, charm)
+            pity = if (lucky) 0 else minOf(100, pity + CHANCES[level - 1])
+            if (lucky) gain(LEVELS)
+        }
+        gain(level)
         val held = hostages.size
         hostages.removeAll { it.level <= level }
         freed = held - hostages.size
+    }
+
+    private fun gain(level: Int) {
+        if (hasWon(level)) return
+        won.add(level)
+        waiting.add(level)
+    }
+
+    /** These pictures go back to the collection (found in another game, carried out of a house). Returns how many were here. */
+    fun free(paths: Collection<String>): Int {
+        val held = hostages.size
+        hostages.removeAll { it.path in paths }
+        val n = held - hostages.size
+        if (n > 0) step++
+        return n
+    }
+
+    /** A hostage of this series back against coins; false when it is not here. */
+    fun ransom(path: String, coins: Int): Boolean {
+        if (free(listOf(path)) == 0) return false
+        bank -= coins
+        return true
+    }
+
+    // ------------------------------------------------------------------ the break-in (Heist)
+
+    /** Into the house of the oldest open door, with every picture held, whatever the series: the bait if it still is, two others
+     *  at most; then the pictures of this series not won yet, up to one rank above the level, and the vault's. */
+    fun enter(held: Collection<String>) {
+        if ((phase != MENU && phase != OVER) || doors.isEmpty()) return
+        val door = doors.removeAt(0)
+        baits.clear()
+        baits.addAll(held.distinct().sortedWith(compareBy({ if (it == door.bait) 0 else 1 }, { it })).take(MAX_BAITS))
+        val loot = baits.map { 0 } + (1..LEVELS).filter { !hasWon(it) && (it <= door.level + 1 || it == LEVELS) }
+        house = Heist(door.level, (seed * 13 + step) and 0x1FFFFFFFFFFFFFL, loot)
+        freed = 0
+        phase = ROB
+        step++
+    }
+
+    fun robMove(move: Int): Boolean {
+        if (phase != ROB || house?.move(move) != true) return false
+        step++
+        return true
+    }
+
+    /** Out with what was taken: the levels' pictures are won. Returns the player's own pictures carried out (to be freed in every
+     *  series), or null when that is not possible now. */
+    fun robLeave(): List<String>? {
+        val h = house
+        if (phase != ROB || h == null || !h.leave()) return null
+        for (i in h.taken) if (h.loot[i] > 0) gain(h.loot[i])
+        val mine = h.taken.filter { h.loot[it] == 0 }.map { baits[it] }
+        free(mine)
+        step++
+        return mine
+    }
+
+    /** The break-in is over and its end seen. */
+    fun robClose() {
+        if (phase != ROB || house?.over != true) return
+        house = null
+        baits.clear()
+        phase = MENU
+        step++
     }
 
     /** In another series: the hostages of the levels up to this one go back, after a win. Returns how many. */
@@ -208,6 +303,9 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
             ",\"moves\":" + s(moves.joinToString(" ") { ChessBoard.text(it) }) +
             ",\"levels\":[" + won.joinToString(",") + "],\"waiting\":[" + waiting.joinToString(",") +
             "],\"held\":[" + hostages.joinToString(",") { it.level.toString() } +
+            "],\"pity\":$pity,\"charm\":$charm,\"lucky\":${if (lucky) 1 else 0},\"doors\":[" + doors.joinToString(",") { it.level.toString() } +
+            "],\"doorBaits\":[" + doors.joinToString(",") { s(it.bait) } + "],\"house\":[" + (house?.let { "${it.level},${it.seed},${if (it.out) 1 else 0}" } ?: "") +
+            "],\"loot\":[" + (house?.loot?.joinToString(",") ?: "") + "],\"steps\":" + s(house?.moves?.joinToString("") ?: "") + ",\"baits\":[" + baits.joinToString(",") { s(it) } +
             "],\"coins\":$coins,\"won\":[" + won.joinToString(",") { stage(it).toString() } + // what every game says (GameState)
             "],\"gone\":[" + hostages.joinToString(",") { s(it.path) } + "]}"
     }
@@ -224,6 +322,14 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
         const val MENU = "menu"
         const val PLAY = "play"
         const val OVER = "over"
+        const val ROB = "rob"
+        private const val MAX_BAITS = 3
+
+        /** What a mate gives as a chance (out of 100) to win the S picture, by level. Each miss adds as much to the next. */
+        private val CHANCES = intArrayOf(5, 10, 20, 40, 100)
+
+        /** The coins asked for a hostage's return. */
+        fun ransomPrice(rank: String) = when (rank) { "D" -> 20; "C" -> 50; "B" -> 100; "A" -> 180; else -> 320 }
         const val WIN = "win"
         const val LOSS = "loss"
         const val DRAW = "draw"
@@ -263,6 +369,22 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
                 r.getJSONArray("waiting").let { a -> for (i in 0 until a.length()) run.waiting.add(a.getInt(i)) }
                 val held = r.getJSONArray("held")
                 r.getJSONArray("gone").let { a -> for (i in 0 until a.length()) run.hostages.add(Hostage(held.getInt(i), a.getString(i))) }
+                // Older saves know nothing of what follows.
+                if (r.has("pity")) {
+                    run.pity = r.getInt("pity"); run.charm = r.getInt("charm"); run.lucky = r.getInt("lucky") != 0
+                    val baits = r.getJSONArray("doorBaits")
+                    r.getJSONArray("doors").let { a -> for (i in 0 until a.length()) run.doors.add(OpenDoor(a.getInt(i), baits.getString(i))) }
+                    r.getJSONArray("baits").let { a -> for (i in 0 until a.length()) run.baits.add(a.getString(i)) }
+                    val house = r.getJSONArray("house")
+                    if (house.length() == 3) {
+                        val loot = r.getJSONArray("loot")
+                        val h = Heist(house.getInt(0), house.getLong(1), (0 until loot.length()).map { loot.getInt(it) })
+                        for (c in r.getString("steps")) h.move(c - '0')
+                        if (house.getInt(2) != 0) h.leave()
+                        run.house = h
+                    }
+                }
+                if (run.phase == ROB && run.house == null) run.phase = MENU
                 for (name in r.getString("moves").split(' ')) {
                     if (name.isEmpty()) continue
                     val move = run.board.parse(name)

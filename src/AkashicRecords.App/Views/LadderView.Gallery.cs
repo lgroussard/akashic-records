@@ -16,6 +16,8 @@ public sealed partial class LadderView
     private ScrollViewer? _galleryScroll;
     private HashSet<string> _held = new(); // the pictures the chess keep hostage: neither seen nor deleted
 
+    private HashSet<string> _stolen = new(); // the pictures thieves took from the base
+
     private sealed record GalleryRun(LadderGame Game, int Round, string Title, List<(int Stage, LadderShot? Shot, bool Open)> Tiles, List<LadderShot> AllShots, List<LadderStage> Stages, bool Conquest = false, string Word = "Tableau", AuctionSale? Auction = null)
     {
         /// <summary>« Étage 5 », or a conquest's « Tableau 2, rang C ».</summary>
@@ -33,6 +35,7 @@ public sealed partial class LadderView
         var runs = GalleryRuns();
         ChessLedger.NotePictures(_repo);
         _held = ChessLedger.Hostages(_repo).Select(h => h.Shot.ImagePath).ToHashSet(StringComparer.Ordinal);
+        _stolen = (BaseLedger.Find(_repo)?.Base.Stolen ?? []).Select(m => m.Path).ToHashSet(StringComparer.Ordinal);
         var sold = _repo.Games().SelectMany(g => GameState.Gone(g.State)).ToHashSet(StringComparer.Ordinal); // out of the collection, the file stays
         if (runs.Count == 0) panel.Children.Add(Text("Les images apparaîtront ici au fil des runs.", 14, "TextMutedBrush"));
         var intro = Text("Les images des étages atteints, des tableaux et des lots gagnés. Les autres restent sombres. Clic droit sur une image pour la supprimer.", 12.5, "TextMutedBrush");
@@ -58,7 +61,7 @@ public sealed partial class LadderView
             foreach (var (stage, shot, isOpen) in run.Tiles)
             {
                 var name = run.Stages.FirstOrDefault(s => s.Position == stage)?.Name ?? "";
-                wrap.Children.Add(shot is not null && _held.Contains(shot.ImagePath) ? LockedTile(run.Label(stage), "en otage aux échecs") : isOpen && shot is not null && !sold.Contains(shot.ImagePath) ? OpenTile(run, shot, name, open) : LockedTile(run.Label(stage), shot is null && isOpen ? "image supprimée" : run.Auction is { } sale ? AuctionWhy(sale, stage) : run.Conquest ? "pas gagné" : "pas encore atteint", sold.Contains(shot?.ImagePath ?? "")));
+                wrap.Children.Add(shot is not null && _held.Contains(shot.ImagePath) ? LockedTile(run.Label(stage), "en otage aux échecs") : shot is not null && _stolen.Contains(shot.ImagePath) ? LockedTile(run.Label(stage), "volée, à retrouver") : isOpen && shot is not null && !sold.Contains(shot.ImagePath) ? OpenTile(run, shot, name, open) : LockedTile(run.Label(stage), shot is null && isOpen ? run.Auction is { LentLot: > 0 } lent && lent.Stage(lent.LentLot) == stage ? "rendue à ta collection" : "image supprimée" : run.Auction is { } sale ? AuctionWhy(sale, stage) : run.Conquest ? "pas gagné" : "pas encore atteint", sold.Contains(shot?.ImagePath ?? "")));
             }
             panel.Children.Add(wrap);
         }
@@ -188,6 +191,7 @@ public sealed partial class LadderView
     private string? Kept(LadderGame game, LadderShot shot)
     {
         if (_held.Contains(shot.ImagePath)) return "Cette image est en otage aux échecs : récupère-la d'abord.";
+        if (_stolen.Contains(shot.ImagePath)) return "Cette image a été volée : retrouve-la d'abord.";
         if (ChessRun.FromJson(game.State) is { } chess)
             return game.IsCurrent && Enumerable.Range(1, ChessRun.Levels).Any(l => ChessRun.Stage(l) == shot.Stage && !chess.HasWon(l))
                 ? "La série en cours a encore besoin de cette image : elle pourra être supprimée une fois gagnée." : null;
