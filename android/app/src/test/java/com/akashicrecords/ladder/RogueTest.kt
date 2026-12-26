@@ -156,10 +156,15 @@ class RogueTest {
             .joinToString("") { LadderPrompts.jsonString(it) })
         assertEquals(pc["M"], LadderPrompts.jsonString((0 until 12).flatMap { r -> (1..15).map { s -> LadderPrompts.runPicturePrompt("x.", r, s) } }.joinToString("|")))
         assertEquals("une \"sorcière\"" to listOf("pas de sourire" to "souriante", "robe - usée" to "robe dorée"), LadderCriteria.split(full))
-        val evolvedAnswer = "{\"stages\":[" + (1..15).joinToString(",") { "{\"name\":\"N$it\",\"picture\":\"Thing $it.\"}" } + "],\"evolution\":[{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6.\"}]}"
-        val evolved = LadderPrompts.parseRunStages(evolvedAnswer, 0, 0, 1)!!
-        assertEquals(listOf("s1", "s1", "s1", "s2", "s2", "s2", "s3", "s3", "s3", "s4", "s4", "s4", "s5", "s5", "s6.").mapIndexed { i, w -> "Thing ${i + 1}. $w" }, evolved.map { it.picture })
-        assertEquals(null, LadderPrompts.parseRunStages(evolvedAnswer, 0, 0, 2))
+        val who = LadderCriteria.join("une sorcière", listOf("a" to "b"), LadderCriteria.personOf(listOf("35 ans", "", "longue tresse"), "cicatrice,\nsourcils \"épais\""))
+        assertEquals("35 ans, longue tresse, cicatrice, sourcils \"épais\"", LadderCriteria.person(who))
+        assertEquals(listOf("35 ans", "", "longue tresse", "", "", "", "", "") to "cicatrice, sourcils \"épais\"", LadderCriteria.personParts(LadderCriteria.person(who)))
+        assertEquals(pc["N"], listOf(who, LadderCriteria.PERSON_KINDS.joinToString("|") { it.first + ":" + it.second.joinToString(",") }, LadderPrompts.runStagesQuestion(who, 5), LadderPrompts.storyStagesQuestion(who, story))
+            .joinToString("") { LadderPrompts.jsonString(it) })
+        val evolvedAnswer = "{\"same\":\"Same one.\",\"stages\":[" + (1..15).joinToString(",") { "{\"name\":\"N$it\",\"picture\":\"Thing $it.\"}" } + "],\"evolution\":[{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6.\"}]}"
+        val evolved = LadderPrompts.parseRunStages(evolvedAnswer, 0, 0, LadderCriteria.join("x", listOf("a" to "b"), "35 ans"))!!
+        assertEquals(listOf("s1", "s1", "s1", "s2", "s2", "s2", "s3", "s3", "s3", "s4", "s4", "s4", "s5", "s5", "s6.").mapIndexed { i, w -> "Same one. Thing ${i + 1}. $w" }, evolved.map { it.picture })
+        assertEquals(null, LadderPrompts.parseRunStages(evolvedAnswer, 0, 0, LadderCriteria.join("x", listOf("a" to "b", "c" to "d"))))
         assertEquals(pc["J2"],LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion("les yeux")) + LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion(" ")))
     }
 

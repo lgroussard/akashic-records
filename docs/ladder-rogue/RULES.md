@@ -120,6 +120,10 @@ Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: thos
 
 - **Look** (2026-12-26): realistic photographs by default; another style only when the player's sentence names one.
 
+- **« La personne »** (2026-12-26, optional): what the subject looks like at every floor: ready-made traits, each off at first
+  (`LadderCriteria.PersonKinds`), and free words. Kept in the Subject; translated once (`same`), then put by the code first in
+  every picture. A criterion wins over it. Left empty, nothing is said about a face or a body: a style may decide alone.
+
 ## 7. Gallery
 
 - A picture not reached yet stays locked (dark tile, no peeking).

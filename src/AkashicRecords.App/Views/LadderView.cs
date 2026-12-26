@@ -535,6 +535,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         var subject = Field(multiline: true);
         subject.ToolTip = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours";
         panel.Children.Add(subject);
+        panel.Children.Add(BuildPerson());
         panel.Children.Add(BuildCriteria());
         panel.Children.Add(Text("Thème des alliés", 13, weight: FontWeights.SemiBold));
         var theme = Field(multiline: true);
@@ -559,7 +560,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         {
             if (subject.Text.Trim().Length < 3 || theme.Text.Trim().Length < 3) { error.Text = "Écris le sujet des images et le thème des alliés."; return; }
             if (HalfCriterion) { error.Text = HalfCriterionText; return; }
-            StartRun(LadderCriteria.Join(subject.Text, Criteria()), theme.Text, hint.Text);
+            StartRun(LadderCriteria.Join(subject.Text, Criteria(), PersonText()), theme.Text, hint.Text);
         });
         start.Margin = new Thickness(0);
         buttons.Children.Add(start);
@@ -567,7 +568,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         {
             if (subject.Text.Trim().Length < 3 || theme.Text.Trim().Length < 3) { error.Text = "Écris le sujet des images et le thème des alliés avant d'enregistrer."; return; }
             if (HalfCriterion) { error.Text = HalfCriterionText; return; }
-            var full = LadderCriteria.Join(subject.Text, Criteria());
+            var full = LadderCriteria.Join(subject.Text, Criteria(), PersonText());
             var name = ThemedDialog.AskText(this, _styler.Applied, "Enregistrer la partie", "Nom (le même nom remplace l'ancienne)",
                 _presetName.Length > 0 ? _presetName : PresetName(subject.Text));
             if (string.IsNullOrWhiteSpace(name)) return;
@@ -590,6 +591,65 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         panel.Children.Insert(presetsAt, BuildPresets(subject, theme, hint));
         SetupFields = (subject, theme, hint);
         return new ScrollViewer { Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    // ---- « La personne » : ready-made traits, each off at first, and the player's own words
+
+    private string[] _traits = [];
+    private int _openKind = -1; // the kind whose choices are shown, -1 = none
+    private WrapPanel? _kindRow, _choiceRow;
+    private TextBox? _person;
+
+    private string PersonText() => LadderCriteria.PersonOf(_traits, _person!.Text);
+
+    private UIElement BuildPerson()
+    {
+        _traits = LadderCriteria.PersonKinds.Select(_ => "").ToArray();
+        _openKind = -1;
+        var box = new StackPanel { Margin = new Thickness(0, 0, 0, 4) };
+        box.Children.Add(Text("La personne, la même à tous les étages (facultatif)", 13, weight: FontWeights.SemiBold));
+        var note = Text("Clique sur ce que tu veux fixer, et ajoute tes mots. Vide, rien n'est imposé : un style peut décider seul.", 12.5, "TextMutedBrush");
+        note.Margin = new Thickness(0, 2, 0, 8);
+        box.Children.Add(note);
+        _kindRow = new WrapPanel();
+        _choiceRow = new WrapPanel { Margin = new Thickness(14, 0, 0, 0) };
+        box.Children.Add(_kindRow);
+        box.Children.Add(_choiceRow);
+        _person = Field(multiline: false);
+        TextHint.SetText(_person, "grain de beauté sur la joue, chapeau pointu noir");
+        box.Children.Add(_person);
+        DrawTraits();
+        return box;
+    }
+
+    // One pill per kind (filled when a trait is on), and under them the choices of the open one: a second click turns it off.
+    private void DrawTraits()
+    {
+        _kindRow!.Children.Clear();
+        _choiceRow!.Children.Clear();
+        Button Pill(string label, bool on, Action click)
+        {
+            var pill = Action(label, on ? "PrimaryButtonStyle" : "SecondaryButtonStyle", click);
+            pill.Margin = new Thickness(0, 0, 8, 8);
+            return pill;
+        }
+        for (var i = 0; i < LadderCriteria.PersonKinds.Length; i++)
+        {
+            var kind = i;
+            var (name, _) = LadderCriteria.PersonKinds[i];
+            var on = _traits[i].Length > 0;
+            var pill = Pill((on ? _traits[i] : name) + (_openKind == i ? " ▴" : " ▾"), on, () => { _openKind = _openKind == kind ? -1 : kind; DrawTraits(); });
+            pill.ToolTip = name;
+            _kindRow.Children.Add(pill);
+        }
+        if (_openKind < 0) return;
+        foreach (var choice in LadderCriteria.PersonKinds[_openKind].Choices)
+            _choiceRow.Children.Add(Pill(choice, _traits[_openKind] == choice, () =>
+            {
+                _traits[_openKind] = _traits[_openKind] == choice ? "" : choice;
+                _openKind = -1;
+                DrawTraits();
+            }));
     }
 
     // ---- « Ce qui évolue » : the player's criteria, one row each (from → to)
@@ -662,6 +722,11 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     {
         var (sentence, criteria) = LadderCriteria.Split(text);
         subject.Text = sentence;
+        var (traits, own) = LadderCriteria.PersonParts(LadderCriteria.Person(text));
+        _traits = traits;
+        _person!.Text = own;
+        _openKind = -1;
+        DrawTraits();
         _criteria.Clear();
         _criteriaRows!.Children.Clear();
         foreach (var (from, to) in criteria) AddCriterion(from, to);
@@ -717,7 +782,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
                 if (!Confirm("Supprimer « " + p.Name + " » ?", "Seuls ces réglages s'en vont : les images des parties jouées restent dans la galerie.", "Supprimer")) return;
                 _repo.DeletePreset(p.Id);
                 if (_presetName == p.Name) _presetName = "";
-                _setupKeep = (LadderCriteria.Join(subject.Text, Criteria()), theme.Text, hint.Text);
+                _setupKeep = (LadderCriteria.Join(subject.Text, Criteria(), PersonText()), theme.Text, hint.Text);
                 ShowTab(false);
             });
             remove.ToolTip = "Supprimer ces réglages";
@@ -738,6 +803,8 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         if (SetupFields is not { } f) return;
         FillSubject(f.Subject, subject);
         f.Theme.Text = theme;
+        _openKind = 3;
+        DrawTraits();
         AddCriterion("", "");
     }
 

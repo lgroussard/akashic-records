@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +43,7 @@ import com.akashicrecords.slot.ProfileSlot
 import com.akashicrecords.style.LocalSectionStyle
 import com.akashicrecords.style.PhotosStyles
 import com.akashicrecords.style.PillButton
+import com.akashicrecords.style.PillChip
 import com.akashicrecords.style.ProvideSectionStyle
 import com.akashicrecords.style.TextAction
 import com.akashicrecords.style.TokenTextField
@@ -219,6 +221,10 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
     val stored = remember { LadderCriteria.split(existing?.Subject ?: "") }
     var subject by remember { mutableStateOf(stored.first) }
     var criteria by remember { mutableStateOf(stored.second.ifEmpty { listOf("" to "") }) } // « Ce qui évolue » : (from, to), one per row
+    val storedPerson = remember { LadderCriteria.personParts(LadderCriteria.person(existing?.Subject ?: "")) }
+    var traits by remember { mutableStateOf(storedPerson.first) } // « La personne » : one trait per kind, "" = off
+    var person by remember { mutableStateOf(storedPerson.second) } // and the player's own words
+    fun full() = LadderCriteria.join(subject, criteria, LadderCriteria.personOf(traits, person))
     val half = criteria.any { it.first.isBlank() != it.second.isBlank() }
     val halfText = "Une ligne de « Ce qui évolue » n'a que la moitié : écris le départ et l'arrivée, ou enlève-la."
     var theme by remember { mutableStateOf(existing?.ToolTheme ?: "") }
@@ -256,6 +262,8 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
                     Column(
                         Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable {
                             val (sentence, rows) = LadderCriteria.split(p.Subject)
+                            val (on, own) = LadderCriteria.personParts(LadderCriteria.person(p.Subject))
+                            traits = on; person = own
                             subject = sentence; criteria = rows.ifEmpty { listOf("" to "") }; theme = p.ToolTheme; hint = p.Hint; presetName = p.Name; error = ""
                         }.padding(vertical = 4.dp, horizontal = 2.dp),
                     ) {
@@ -276,6 +284,7 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
             placeholder = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours", minLines = 2,
             modifier = Modifier.padding(bottom = 14.dp),
         )
+        PersonFields(traits, { traits = it }, person, { person = it })
         Text("Ce qui évolue en plus, de l'étage 1 à l'étage 15 (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 4.dp))
         criteria.forEachIndexed { i, c ->
             fun change(row: Pair<String, String>) { criteria = criteria.toMutableList().also { it[i] = row }; error = "" }
@@ -310,7 +319,7 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
                 else if (half) error = halfText
                 else {
                     starting = true
-                    onStart(LadderCriteria.join(subject, criteria), theme, hint)
+                    onStart(full(), theme, hint)
                 }
             })
             if (canCancel) PillButton("Annuler", primary = false, onClick = onCancel)
@@ -336,7 +345,7 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
                         naming = null
                         presetName = n
                         rogueSaveScope.launch {
-                            LadderStore.savePreset(context, n, LadderCriteria.join(subject, criteria), theme, hint)
+                            LadderStore.savePreset(context, n, full(), theme, hint)
                             withContext(Dispatchers.Main) { presetsSeen++ }
                         }
                     }
@@ -364,6 +373,34 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
             dismissButton = { TextAction("Annuler", onClick = { removing = null }, color = s.inkMuted) },
         )
     }
+}
+
+/** « La personne » (as on the PC): one chip per kind of trait, its choices under them while it is open (a second tap turns
+ *  one off), and the player's own words. Everything is off at first. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun PersonFields(traits: List<String>, onTraits: (List<String>) -> Unit, own: String, onOwn: (String) -> Unit) {
+    val s = LocalSectionStyle.current
+    var open by remember { mutableStateOf(-1) }
+    Text("La personne, la même à tous les étages (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 2.dp))
+    Text(
+        "Touche ce que tu veux fixer, et ajoute tes mots. Vide, rien n'est imposé : un style peut décider seul.",
+        style = small(s, s.inkMuted), modifier = Modifier.padding(bottom = 4.dp),
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LadderCriteria.PERSON_KINDS.forEachIndexed { i, (name, _) ->
+            PillChip(traits[i].ifEmpty { name } + (if (open == i) " ▴" else " ▾"), selected = traits[i].isNotEmpty(), onClick = { open = if (open == i) -1 else i })
+        }
+    }
+    if (open >= 0) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(start = 12.dp)) {
+        for (choice in LadderCriteria.PERSON_KINDS[open].second) {
+            PillChip(choice, selected = traits[open] == choice, onClick = {
+                onTraits(traits.toMutableList().also { it[open] = if (it[open] == choice) "" else choice })
+                open = -1
+            })
+        }
+    }
+    TokenTextField(own, onOwn, placeholder = "grain de beauté sur la joue, chapeau pointu noir", singleLine = true, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
 }
 
 /** A name for new settings: the subject's first words (as the PC's PresetName). */

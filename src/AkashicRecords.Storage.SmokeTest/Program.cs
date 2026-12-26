@@ -741,14 +741,22 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
           && LadderCriteria.Join(split.Subject, split.Criteria) == full && LadderCriteria.Line(full) == "une sorcière · pas de sourire → souriante · nuit - noire → aube"
           && LadderCriteria.Split("un gâteau, du biscuit → à la pièce montée") is { Subject: "un gâteau, du biscuit → à la pièce montée", Criteria.Count: 0 },
         "ladder: the criteria are kept in the subject and read back; a row without both ends is left out; a plain sentence stays whole");
+    var person = LadderCriteria.PersonOf(["35 ans", "", "longue tresse", "", "", "", "", ""], "cicatrice,\nsourcils épais");
+    var who = LadderCriteria.Join("une sorcière", [("a", "b")], person);
+    var parts = LadderCriteria.PersonParts(LadderCriteria.Person(who));
+    Check(LadderCriteria.Person(who) == "35 ans, longue tresse, cicatrice, sourcils épais" && parts.Traits[0] == "35 ans" && parts.Traits[2] == "longue tresse" && parts.Traits.Count(t => t.Length > 0) == 2
+          && parts.Own == "cicatrice, sourcils épais" && LadderCriteria.Split(who) is { Subject: "une sorcière", Criteria.Count: 1 } && LadderCriteria.Person(full) == ""
+          && LadderPrompts.RunStagesQuestion(who, 0).Contains("longue tresse") && !LadderPrompts.RunStagesQuestion(full, 0).Contains("\"same\"")
+          && LadderCriteria.PersonKinds.SelectMany(k => k.Choices).Distinct().Count() == LadderCriteria.PersonKinds.Sum(k => k.Choices.Length),
+        "ladder: the person is kept in the subject and read back; left empty, nothing is asked nor said about it");
     var asked = LadderPrompts.RunStagesQuestion(full, 0);
     Check(asked.Contains("from \"pas de sourire\" to \"souriante\"") && asked.Contains("six short English phrases") && asked.Contains("\"evolution\":[{\"start\"")
           && !LadderPrompts.StoryQuestion(full).Contains("souriante") && !LadderPrompts.RunStagesQuestion("une sorcière", 0).Contains("evolution"),
         "ladder: the stages question asks for each criterion's states apart from the floors, and says nothing of it without any");
-    var evolvedAnswer = "{\"stages\":[" + string.Join(",", Enumerable.Range(1, 15).Select(i => $"{{\"name\":\"N{i}\",\"picture\":\"Thing {i}.\"}}")) + "],\"evolution\":[{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6.\"}]}";
-    var evolved = LadderPrompts.ParseRunStages(evolvedAnswer, 0, 0, 1);
-    Check(evolved is { Count: 15 } && evolved.Select(s => s.Picture).SequenceEqual(Enumerable.Range(1, 15).Select(i => $"Thing {i}. " + new[] { "s1", "s2", "s3", "s4", "s5", "s6." }[LadderPrompts.CriteriaState(i)]))
-          && evolved[13].Picture.EndsWith("s5") && LadderPrompts.ParseRunStages(evolvedAnswer, 0, 0, 2) is null,
+    var evolvedAnswer = "{\"same\":\"Same one.\",\"stages\":[" + string.Join(",", Enumerable.Range(1, 15).Select(i => $"{{\"name\":\"N{i}\",\"picture\":\"Thing {i}.\"}}")) + "],\"evolution\":[{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6.\"}]}";
+    var evolved = LadderPrompts.ParseRunStages(evolvedAnswer, 0, 0, LadderCriteria.Join("x", [("a", "b")], "35 ans"));
+    Check(evolved is { Count: 15 } && evolved.Select(s => s.Picture).SequenceEqual(Enumerable.Range(1, 15).Select(i => $"Same one. Thing {i}. " + new[] { "s1", "s2", "s3", "s4", "s5", "s6." }[LadderPrompts.CriteriaState(i)]))
+          && evolved[13].Picture.EndsWith("s5") && LadderPrompts.ParseRunStages(evolvedAnswer, 0, 0, LadderCriteria.Join("x", [("a", "b"), ("c", "d")])) is null,
         "ladder: what evolves is said in every floor's picture, its end at floor 15 only; an answer without it is refused");
     Check(Enumerable.Range(1, 15).Select(LadderPrompts.RankOf).SequenceEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4])
           && Enumerable.Range(0, 50).All(r => Enumerable.Range(2, 14).All(s => LadderPrompts.FramingOf(r, s) != LadderPrompts.FramingOf(r, s - 1))
