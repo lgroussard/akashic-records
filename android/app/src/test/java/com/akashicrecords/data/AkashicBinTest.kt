@@ -36,7 +36,7 @@ class AkashicBinTest {
             "PhotoAlbum (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL DEFAULT '', DeletedAt TEXT, HiddenAt TEXT)",
             "RefImage (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', ImagePath TEXT NOT NULL DEFAULT '', Author TEXT, DeletedAt TEXT)",
             "PersonalProject (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Description TEXT, DeletedAt TEXT)",
-            "ProjectTask (Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
+            "ProjectTask (Id INTEGER PRIMARY KEY, ProjectId INTEGER NOT NULL, StageId INTEGER, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
             "`Transition` (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL DEFAULT '', Description TEXT, DeletedAt TEXT)",
             "TransitionStep (Id INTEGER PRIMARY KEY, TransitionId INTEGER NOT NULL, Text TEXT NOT NULL DEFAULT '', DeletedAt TEXT)",
             "JournalPhoto (Id INTEGER PRIMARY KEY, EntryId INTEGER NOT NULL, ImagePath TEXT NOT NULL, DeletedAt TEXT)",

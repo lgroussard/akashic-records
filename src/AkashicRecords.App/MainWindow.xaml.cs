@@ -265,6 +265,7 @@ public partial class MainWindow : Window
             // Not while edit mode is open (its draft would be rebuilt under the user's hands); read again when it closes.
             if (_lookEditor is null) Themes.LookTweaks.Reload();
             RefreshFilmWidgetIfPicksMoved(); // « À voir » changed by a sync or an « Annuler » (restore)
+            OnPaliersChanged(); // answered on the phone: the card goes here too
             if (SectionContent.Content is JournauxView journaux)
             {
                 journaux.OnSyncedDataChanged();
@@ -318,6 +319,7 @@ public partial class MainWindow : Window
         _filmWidget?.ApplyWidgetStyle();
         _recipeWidget?.ApplyWidgetStyle();
         _reminderWidget?.ApplyWidgetStyle();
+        _palierCard?.ApplyWidgetStyle();
         _saveWidget?.ApplyWidgetStyle();
         _calendarToast?.ApplyWidgetStyle();
     }
@@ -374,6 +376,7 @@ public partial class MainWindow : Window
         var reminders = LoadReminderItems();
         _trayIcon?.SetRemindersChecked(_config.ShowDesktopReminders && reminders.Count > 0);
         if (_config.ShowDesktopReminders && reminders.Count > 0) ShowReminderWidget(reminders);
+        ShowPalierCardIfDue();
     }
 
     // Resolves today's two picks (film + animated film): TonightPick's rule, the same as the phone, so nothing
@@ -417,6 +420,7 @@ public partial class MainWindow : Window
         // A Monday midnight starts a new week of recipes; any other night keeps the same picks.
         ComputeWeekRecipes();
         if (_recipeWidget?.IsVisible == true) ShowRecipeWidget();
+        ShowPalierCardIfDue();
         ScheduleMidnightRefresh();
     }
 
@@ -1711,6 +1715,7 @@ public partial class MainWindow : Window
         _saveWidget?.ForceClose();
         _filmWidget?.ForceClose();
         _reminderWidget?.ForceClose();
+        _palierCard?.ForceClose();
         _recipeWidget?.ForceClose();
         _downloaderWindow?.ForceClose();
         _hubDownloads?.ForceClose();

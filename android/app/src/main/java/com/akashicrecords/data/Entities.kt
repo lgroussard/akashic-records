@@ -206,6 +206,11 @@ data class ProjectTask(
     val SortOrder: Int,
     // « Corbeille Akashic » (schema v13): when it was deleted, null while in use. Every list leaves such rows out (data/AkashicBin).
     val DeletedAt: String? = null,
+    // Schema v27: a stage of the project (« étape »), a line of the same list that holds others (organisation/ProjectStages.kt);
+    // the stage a task belongs to (null = none, or the first one); the day it was ticked.
+    @androidx.room.ColumnInfo(defaultValue = "0") val IsStage: Boolean = false,
+    val StageId: Int? = null,
+    val DoneAt: String? = null,
 )
 
 @Entity(tableName = "Transition")
@@ -237,6 +242,17 @@ data class TransitionStep(
     // older devices); DoneAt is also null while the step is not done.
     val CreatedAt: String? = null,
     val DoneAt: String? = null,
+    // Schema v27 (organisation/Paliers.kt): a fact ticked once it happened, otherwise a habit; the last answer to « Tu dois
+    // encore y penser ? », its day, since when it is the same and how many times in a row; the card: the day it was last
+    // shown, whether it waits for an answer, how many went unanswered.
+    @androidx.room.ColumnInfo(defaultValue = "0") val IsFact: Boolean = false,
+    val Effort: Int? = null,
+    val EffortAt: String? = null,
+    val EffortSince: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "0") val EffortCount: Int = 0,
+    val AskedAt: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "0") val AskOpen: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val AskMisses: Int = 0,
 )
 
 // ---- Archives (photos) ----

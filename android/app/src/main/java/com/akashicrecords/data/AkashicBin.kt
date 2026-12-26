@@ -95,6 +95,8 @@ object AkashicBin {
         "Photo" -> " AND NOT EXISTS (SELECT 1 FROM PhotoAlbum a WHERE a.Id = Photo.AlbumId AND a.DeletedAt = Photo.DeletedAt)"
         "Observation" -> " AND NOT EXISTS (SELECT 1 FROM BookHighlight h WHERE h.ObservationId = Observation.Id AND h.DeletedAt = Observation.DeletedAt)"
         "BookHighlight" -> " AND NOT EXISTS (SELECT 1 FROM Book b WHERE b.Id = BookHighlight.BookId AND b.DeletedAt = BookHighlight.DeletedAt)"
+        // A stage's tasks: with their stage.
+        "ProjectTask" -> " AND NOT EXISTS (SELECT 1 FROM ProjectTask s WHERE s.Id = ProjectTask.StageId AND s.DeletedAt = ProjectTask.DeletedAt)"
         else -> ""
     }
 
@@ -152,6 +154,12 @@ object AkashicBin {
             if (table == "CalendarEvent")
                 s.execSQL(
                     "UPDATE Ticket SET DeletedAt = ? WHERE EventId = ? AND DeletedAt IS NULL AND EXISTS (SELECT 1 FROM CalendarEvent WHERE Id = ? AND DeletedAt IS NULL)",
+                    arrayOf<Any?>(at, id, id),
+                )
+            // A stage of a project takes its tasks along.
+            if (table == "ProjectTask")
+                s.execSQL(
+                    "UPDATE ProjectTask SET DeletedAt = ? WHERE StageId = ? AND DeletedAt IS NULL AND EXISTS (SELECT 1 FROM ProjectTask s WHERE s.Id = ? AND s.DeletedAt IS NULL)",
                     arrayOf<Any?>(at, id, id),
                 )
             s.execSQL("UPDATE `$table` SET DeletedAt = ? WHERE Id = ? AND DeletedAt IS NULL", arrayOf<Any?>(at, id))
@@ -219,6 +227,11 @@ object AkashicBin {
                     arrayOf<Any?>(id, id),
                 )
                 s.execSQL("UPDATE Book SET DeletedAt = NULL WHERE Id = (SELECT BookId FROM BookHighlight WHERE Id = ?) AND DeletedAt IS NOT NULL", arrayOf<Any?>(id))
+            }
+            // A stage: the tasks that went with it come back. A task: its stage too.
+            if (table == "ProjectTask") {
+                s.execSQL("UPDATE ProjectTask SET DeletedAt = NULL WHERE StageId = ? AND DeletedAt = (SELECT DeletedAt FROM ProjectTask WHERE Id = ?)", arrayOf<Any?>(id, id))
+                s.execSQL("UPDATE ProjectTask SET DeletedAt = NULL WHERE Id = (SELECT StageId FROM ProjectTask WHERE Id = ?)", arrayOf<Any?>(id))
             }
             s.execSQL("UPDATE `$table` SET DeletedAt = NULL WHERE Id = ?", arrayOf<Any?>(id))
             if (table == "ProjectTask")
@@ -366,6 +379,11 @@ object AkashicBin {
                 // Photos still in use (moved in after, or restored on their own) stay, without an album.
                 "PhotoAlbum" -> run("UPDATE Photo SET AlbumId = NULL WHERE AlbumId = ?")
                 "RefImage" -> { filesOf("SELECT ImagePath FROM RefImage WHERE Id = ?"); observations("RefImage"); linksTo("RefImage") }
+                // A stage: the tasks that went to the bin with it go too; those restored since stay, in the first stage.
+                "ProjectTask" -> {
+                    run("DELETE FROM ProjectTask WHERE StageId = ?1 AND DeletedAt = (SELECT DeletedAt FROM ProjectTask WHERE Id = ?1)")
+                    run("UPDATE ProjectTask SET StageId = NULL WHERE StageId = ?")
+                }
                 "PersonalProject" -> { run("DELETE FROM ProjectTask WHERE ProjectId = ?"); linksTo("PersonalProject") }
                 "Transition" -> { run("DELETE FROM TransitionStep WHERE TransitionId = ?"); linksTo("Transition") }
                 // What pointed at it goes (its project links, its boxes on the canvases with their arrows, a calendar

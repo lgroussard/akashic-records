@@ -18,22 +18,26 @@ public sealed class ProjectTaskRepository
         using var command = connection.CreateCommand();
         command.CommandText =
             """
-            INSERT INTO ProjectTask (ProjectId, Text, IsDone, SortOrder)
-            VALUES ($projectId, $text, $isDone, $sortOrder);
+            INSERT INTO ProjectTask (ProjectId, Text, IsDone, SortOrder, IsStage, StageId, DoneAt)
+            VALUES ($projectId, $text, $isDone, $sortOrder, $isStage, $stageId, $doneAt);
             SELECT last_insert_rowid();
             """;
         command.Parameters.AddWithValue("$projectId", task.ProjectId);
         command.Parameters.AddWithValue("$text", task.Text);
         command.Parameters.AddWithValue("$isDone", task.IsDone ? 1 : 0);
         command.Parameters.AddWithValue("$sortOrder", task.SortOrder);
+        command.Parameters.AddWithValue("$isStage", task.IsStage ? 1 : 0);
+        command.Parameters.AddWithValue("$stageId", (object?)task.StageId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$doneAt", (object?)TransitionStepRepository.IsoOrNull(task.IsDone ? task.DoneAt : null) ?? DBNull.Value);
         return Convert.ToInt32((long)command.ExecuteScalar()!);
     }
 
+    /// <summary>Every line of the project, its stages included (ProjectStages tells them apart).</summary>
     public IReadOnlyList<ProjectTask> GetByProject(int projectId)
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Id, ProjectId, Text, IsDone, SortOrder FROM ProjectTask WHERE ProjectId = $projectId AND DeletedAt IS NULL ORDER BY SortOrder;";
+        command.CommandText = "SELECT Id, ProjectId, Text, IsDone, SortOrder, IsStage, StageId, DoneAt FROM ProjectTask WHERE ProjectId = $projectId AND DeletedAt IS NULL ORDER BY SortOrder;";
         command.Parameters.AddWithValue("$projectId", projectId);
 
         var results = new List<ProjectTask>();
@@ -49,7 +53,8 @@ public sealed class ProjectTaskRepository
     {
         using var connection = _connectionFactory.CreateOpenConnection();
         using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE ProjectTask SET IsDone = $isDone WHERE Id = $id;";
+        command.CommandText = "UPDATE ProjectTask SET IsDone = $isDone, DoneAt = $doneAt WHERE Id = $id;";
+        command.Parameters.AddWithValue("$doneAt", (object?)TransitionStepRepository.IsoOrNull(isDone ? DateTime.Now : null) ?? DBNull.Value);
         command.Parameters.AddWithValue("$isDone", isDone ? 1 : 0);
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
@@ -61,6 +66,17 @@ public sealed class ProjectTaskRepository
         using var command = connection.CreateCommand();
         command.CommandText = "UPDATE ProjectTask SET Text = $text WHERE Id = $id;";
         command.Parameters.AddWithValue("$text", text);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>The stage a task belongs to (null: none).</summary>
+    public void SetStage(int id, int? stageId)
+    {
+        using var connection = _connectionFactory.CreateOpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE ProjectTask SET StageId = $stageId WHERE Id = $id;";
+        command.Parameters.AddWithValue("$stageId", (object?)stageId ?? DBNull.Value);
         command.Parameters.AddWithValue("$id", id);
         command.ExecuteNonQuery();
     }
@@ -97,6 +113,9 @@ public sealed class ProjectTaskRepository
         ProjectId = reader.GetInt32(1),
         Text = reader.GetString(2),
         IsDone = reader.GetInt32(3) != 0,
-        SortOrder = reader.GetInt32(4)
+        SortOrder = reader.GetInt32(4),
+        IsStage = reader.GetInt32(5) != 0,
+        StageId = reader.IsDBNull(6) ? null : reader.GetInt32(6),
+        DoneAt = TransitionStepRepository.ReadDate(reader, 7)
     };
 }

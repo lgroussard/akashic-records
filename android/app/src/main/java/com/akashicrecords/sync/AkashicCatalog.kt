@@ -78,7 +78,7 @@ object AkashicCatalog {
         ),
         t("Reference", listOf("ObservationId", "ProjectId"), refs = mapOf("ObservationId" to "Observation", "ProjectId" to "ArtisticProject"), required = listOf("ObservationId", "ProjectId")),
         t("PersonalProject", created),
-        t("ProjectTask", listOf("ProjectId", "Text"), refs = mapOf("ProjectId" to "PersonalProject"), required = listOf("ProjectId"), joinLinked = false),
+        t("ProjectTask", listOf("ProjectId", "Text"), refs = mapOf("ProjectId" to "PersonalProject", "StageId" to "ProjectTask"), required = listOf("ProjectId"), joinLinked = false),
         t("Transition", created),
         t("TransitionStep", listOf("TransitionId", "Text"), refs = mapOf("TransitionId" to "Transition"), required = listOf("TransitionId"), joinLinked = false),
         t("Mood", listOf("Name")),

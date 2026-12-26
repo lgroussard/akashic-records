@@ -25,7 +25,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
             // A task or step line saves only its own text (an emptied one is not saved blank: leaving it removes it).
             if (string.IsNullOrWhiteSpace(box.Text)) { }
             else if (TaskList.IsAncestorOf(box)) _taskRepo.UpdateText(id, box.Text);
-            else if (StepList.IsAncestorOf(box)) _stepRepo.UpdateText(id, box.Text);
+            else if (PalierList.IsAncestorOf(box)) _stepRepo.UpdateText(id, box.Text);
         }
         else if (_selectedProject is not null && ProjectDetailPanel.IsAncestorOf(box))
         {
@@ -94,19 +94,14 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         _syncSnapshot.Clear();
     }
 
-    /// <summary>A step drawn as a stop on the road Depuis → Vers (Nouveau): 2 done, 1 the current one, 0 ahead.</summary>
-    private sealed record StepStop(string Text, int State);
-
     // Display-only wrappers so list items carry their db Id plus pre-computed progress/status text.
     private sealed record ProjectListItem(int Id, string Title, string StatusLabel, string SubText, double ProgressPercent,
-        string DeadlineText, bool IsOverdue)
+        string DeadlineText, bool IsOverdue, string StageText)
     {
+        public Visibility StageVisibility => StageText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         public Visibility DeadlineVisibility => DeadlineText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
-    private sealed record TransitionListItem(int Id, string Title, int ProgressPercent, string ProgressText, bool ShowOnDesktop)
-    {
-        public Visibility ReminderVisibility => ShowOnDesktop ? Visibility.Visible : Visibility.Collapsed;
-    }
+    private sealed record TransitionListItem(int Id, string Title, string ProgressText);
 
     // Explicit ComboBox index <-> enum mapping so the Status dropdown never depends on enum declaration order.
     private static readonly ProjectStatus[] StatusOrder = { ProjectStatus.Active, ProjectStatus.Done, ProjectStatus.Archived };
@@ -146,7 +141,6 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         InitializeComponent();
         _config = config;
         _styler = new Themes.SectionStyler(StyleRoot, Themes.RedesignTheme.Section.Organisation, config);
-        _classicTransitionBlocks = TransitionDetailStack.Children.Cast<UIElement>().ToList();
         ApplyStyleDictionary();
         // RestoreActiveItem already refreshes the active sub-tab; the inactive one is refreshed
         // lazily on first switch (SubTab_OnClick) so it never auto-selects and clobbers the config.
@@ -169,7 +163,6 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     // (RedesignTheme, through SectionStyler) is merged into StyleRoot and its keys win; in Classique StyleRoot holds nothing and the classic
     // values of UserControl.Resources / the app apply, as before.
 
-    private readonly List<UIElement> _classicTransitionBlocks;
     private readonly Themes.SectionStyler _styler;
 
     /// <summary>Organisation paints its own translucent page in Nouveau (MainWindow drops its backdrop).</summary>
@@ -180,6 +173,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     {
         ApplyStyleDictionary();
         if (_selectedTransition is not null) RefreshSteps();
+        if (_selectedProject is not null) RefreshTasks();
         UpdateProjectDeadlineLabel();
     }
 
@@ -188,44 +182,13 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         var isNew = _styler.IsNew;
         _styler.Apply();
 
-        // Shapes the styles cannot reach: column widths, and the transition's lower half in two columns.
+        SetOrgBrushes(isNew);
+
+        // Shapes the styles cannot reach: the column widths.
         ProjectListColumn.Width = TransitionListColumn.Width = new GridLength(isNew ? 260 : 320);
         // Nouveau: the open item stretches up to a comfortable reading width, from the list.
         ProjetsRoot.ColumnDefinitions[1].MaxWidth = TransitionsRoot.ColumnDefinitions[1].MaxWidth = isNew ? 1240 : double.PositiveInfinity;
         ProjectTitleColumn.Width = isNew ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
-        FromColumn.Width = ToColumn.Width = isNew ? new GridLength(170) : new GridLength(1, GridUnitType.Star);
-        RoadColumn.Width = isNew ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-        FromToGrid.Margin = isNew ? new Thickness(0) : new Thickness(0, 0, 0, 18);
-        ArrangeTransitionDetail(isNew);
-    }
-
-    // Nouveau: steps on the left; resources, notes and the desktop reminder on the right (the mockup's two columns).
-    // Classique: every block back in TransitionDetailStack, in its original order.
-    private void ArrangeTransitionDetail(bool isNew)
-    {
-        UIElement[] left = { TransitionStepsHead, StepList, AddStepRow };
-        UIElement[] right = { TransitionResourcesLabel, TransitionResourcesInput, TransitionNotesLabel, TransitionNotesInput, ReminderCard };
-        var inColumns = TransitionColumns.Visibility == Visibility.Visible;
-        if (isNew == inColumns) return;
-
-        foreach (var block in left.Concat(right)) Detach(block);
-        if (isNew)
-        {
-            foreach (var block in left) TransitionLeftColumn.Children.Add(block);
-            foreach (var block in right) TransitionRightColumn.Children.Add(block);
-            TransitionColumns.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            TransitionColumns.Visibility = Visibility.Collapsed;
-            TransitionDetailStack.Children.Clear();
-            foreach (var block in _classicTransitionBlocks) TransitionDetailStack.Children.Add(block);
-        }
-
-        static void Detach(UIElement element)
-        {
-            if (VisualTreeHelper.GetParent(element) is Panel parent) parent.Children.Remove(element);
-        }
     }
 
     // The sub-tabs heading the list in Nouveau act as the classic segmented ones.
@@ -415,17 +378,22 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
 
         var items = all.Where(p => _showFinished || p.Status == ProjectStatus.Active).Select(project =>
         {
-            var tasks = _taskRepo.GetByProject(project.Id);
+            var lines = _taskRepo.GetByProject(project.Id);
+            var tasks = ProjectStages.Tasks(lines);
+            var stages = ProjectStages.Of(lines);
+            var stageText = ProjectStages.Where(stages);
             var done = tasks.Count(t => t.IsDone);
-            var progress = tasks.Count == 0 ? "Aucune tâche" : $"{done}/{tasks.Count} tâches";
-            var percent = tasks.Count == 0 ? 0 : 100.0 * done / tasks.Count;
+            var progress = stageText.Length > 0 ? stageText : tasks.Count == 0 ? "Aucune tâche" : $"{done}/{tasks.Count} tâches";
+            // Cut into stages: each counts the same, one not cut into tasks yet as nothing done.
+            var percent = stages.Count > 0 ? 100.0 * stages.Average(s => s.IsUncut ? 0 : (double)s.Done / s.Tasks.Count)
+                : tasks.Count == 0 ? 0 : 100.0 * done / tasks.Count;
             // As the phone: the deadline as a long French date, in the warning colour once passed on an active project.
             var deadlineText = project.Deadline is { } deadline
                 ? "Échéance : " + deadline.ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"))
                 : string.Empty;
             var overdue = project.Deadline is { } due && due.Date < DateTime.Today && project.Status == ProjectStatus.Active;
             var subText = deadlineText.Length > 0 ? $"{deadlineText} · {progress}" : progress;
-            return new ProjectListItem(project.Id, project.Title, StatusLabelOf(project.Status), subText, percent, deadlineText, overdue);
+            return new ProjectListItem(project.Id, project.Title, StatusLabelOf(project.Status), subText, percent, deadlineText, overdue, stageText);
         }).ToList();
 
         ProjectList.ItemsSource = items;
@@ -496,7 +464,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     private void RefreshNextTasks(IReadOnlyList<PersonalProject> projects)
     {
         var items = projects.Where(p => p.Status == ProjectStatus.Active)
-            .Select(p => (Project: p, Task: _taskRepo.GetByProject(p.Id).FirstOrDefault(t => !t.IsDone)))
+            .Select(p => (Project: p, Task: ProjectStages.Next(_taskRepo.GetByProject(p.Id))))
             .Where(x => x.Task is not null)
             .Select(x => new NextTaskItem(x.Task!.Id, x.Project.Id,
                 x.Project.Title + (x.Project.Deadline is { } d ? " · échéance " + d.ToString("d MMM", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) : ""),
@@ -579,6 +547,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         var project = _projectRepo.GetById(id);
         if (project is null) return;
 
+        if (_selectedProject?.Id != project.Id) { _shownStageId = null; _projectDetailsOpen = null; }
         _selectedProject = project;
         SaveActiveItem();
         _isInitializingDetail = true;
@@ -621,12 +590,6 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
 
     private void ProjectStatusInput_OnSelectionChanged(object sender, SelectionChangedEventArgs e) => SaveCurrentProject();
 
-    // Clears the placeholder text as soon as the user starts typing a new task.
-    private void NewTaskInput_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (sender is TextBox { Text: "" } tb) tb.Clear();
-    }
-
     private void ProjectDeadlineInput_OnSelectedDateChanged(object sender, SelectionChangedEventArgs e) {
         UpdateDeadlineWatermark();
         SaveCurrentProject();
@@ -656,12 +619,6 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         RefreshProjects();
     }
 
-    private void RefreshTasks()
-    {
-        if (_selectedProject is null) return;
-        TaskList.ItemsSource = _taskRepo.GetByProject(_selectedProject.Id);
-    }
-
     // Enter in the field adds, like the button next to it: a list is typed one line after the other.
     private void NewTaskInput_OnKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
@@ -687,7 +644,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         // After the highest one, not at the count: once a task is deleted the count is an order already taken.
         var existing = _taskRepo.GetByProject(_selectedProject.Id);
         var nextOrder = existing.Count == 0 ? 0 : existing.Max(t => t.SortOrder) + 1;
-        _taskRepo.Add(new ProjectTask { ProjectId = _selectedProject.Id, Text = text, SortOrder = nextOrder });
+        _taskRepo.Add(new ProjectTask { ProjectId = _selectedProject.Id, Text = text, SortOrder = nextOrder, StageId = _shownStageId });
 
         NewTaskInput.Clear();
         RefreshTasks();
@@ -722,7 +679,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         if (sender is not TextBox { Tag: int id } textBox || _selectedProject is null || MoveDelta(e) is not { } delta) return;
         e.Handled = true;
         if (!string.IsNullOrWhiteSpace(textBox.Text)) _taskRepo.UpdateText(id, textBox.Text);
-        var order = LineOrder.Move(_taskRepo.GetByProject(_selectedProject.Id).Select(t => t.Id).ToList(), id, delta);
+        var order = LineOrder.Move(ShownTaskIds(), id, delta);
         if (order is null) return;
         _taskRepo.SetOrder(order);
         RefreshTasks();
@@ -742,7 +699,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     }
 
     // Once the list is drawn again: the focus back in the moved line, the caret where it was.
-    private void FocusLine(ItemsControl list, int id, int caret) =>
+    private void FocusLine(DependencyObject list, int id, int caret) =>
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
         {
             if (FindLineBox(list, id) is not { } box) return;
@@ -778,11 +735,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
 
         var items = _transitionRepo.GetAll().Select(transition =>
         {
-            var steps = _stepRepo.GetByTransition(transition.Id);
-            var done = steps.Count(s => s.IsDone);
-            var percent = steps.Count == 0 ? 0 : (int)Math.Round(100.0 * done / steps.Count);
-            var progressText = steps.Count == 0 ? "Aucune étape" : $"{done}/{steps.Count} étapes";
-            return new TransitionListItem(transition.Id, transition.Title, percent, progressText, transition.ShowOnDesktop);
+            return new TransitionListItem(transition.Id, transition.Title, WhereOf(_stepRepo.GetByTransition(transition.Id)));
         }).ToList();
 
         TransitionListBox.ItemsSource = items;
@@ -857,6 +810,7 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         var transition = _transitionRepo.GetById(id);
         if (transition is null) return;
 
+        if (_selectedTransition?.Id != transition.Id) _transitionDetailsOpen = null;
         _selectedTransition = transition;
         SaveActiveItem();
         _isInitializingDetail = true;
@@ -910,35 +864,11 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
     private void DeleteTransitionButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (_selectedTransition is null) return;
-        if (!ConfirmDelete.ToBin($"Supprimer la transition « {_selectedTransition.Title} » et ses étapes ?", "Transition", _selectedTransition.Id)) return;
+        if (!ConfirmDelete.ToBin($"Supprimer la transition « {_selectedTransition.Title} » et ses paliers ?", "Transition", _selectedTransition.Id)) return;
 
         _selectedTransition = null;
         TransitionDetailPanel.Visibility = Visibility.Collapsed;
         RefreshTransitions();
-    }
-
-    private void RefreshSteps()
-    {
-        if (_selectedTransition is null) return;
-
-        var steps = _stepRepo.GetByTransition(_selectedTransition.Id);
-        StepList.ItemsSource = steps;
-
-        var done = steps.Count(s => s.IsDone);
-        TransitionProgressBar.Value = steps.Count == 0 ? 0 : 100.0 * done / steps.Count;
-        TransitionProgressText.Text = steps.Count == 0 ? "Aucune étape" : $"{done}/{steps.Count} étapes";
-        StepHistoryText.Text = LineOrder.StepHistory(steps);
-        StepHistoryText.Visibility = StepHistoryText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        // Nouveau: the steps as stops on the road, filled up to the current one (the first not done).
-        var current = steps.ToList().FindIndex(s => !s.IsDone);
-        StepStops.ItemsSource = steps.Select((s, i) => new StepStop(s.Text, s.IsDone ? 2 : i == current ? 1 : 0)).ToList();
-        var reached = steps.Count == 0 ? 0 : current < 0 ? 1.0 : (current + 0.5) / steps.Count;
-        RoadDoneColumn.Width = new GridLength(reached, GridUnitType.Star);
-        RoadLeftColumn.Width = new GridLength(1 - reached, GridUnitType.Star);
-        CurrentStepHeader.Text = steps.Count == 0 ? "ÉTAPES"
-            : current < 0 ? "ÉTAPES · TOUTES FAITES"
-            : "ÉTAPE EN COURS · " + steps[current].Text.ToUpper(System.Globalization.CultureInfo.GetCultureInfo("fr-FR"));
     }
 
     private void AddStepButton_OnClick(object sender, RoutedEventArgs e)
@@ -957,49 +887,13 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         RefreshTransitions(_selectedTransition.Id);
     }
 
-    private void StepCheck_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not CheckBox { Tag: int id } checkBox) return;
-
-        _stepRepo.SetDone(id, checkBox.IsChecked == true);
-        if (_selectedTransition is not null) RefreshTransitions(_selectedTransition.Id);
-        RefreshSteps();
-    }
-
-    // A click on « fait le … » opens a calendar under it; the day picked replaces the recorded one.
-    private void StepDate_OnClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        if (sender is not TextBlock { Tag: int id, DataContext: TransitionStep step } label || step.DoneAt is not { } doneAt) return;
-
-        var calendar = new System.Windows.Controls.Calendar
-        {
-            SelectedDate = doneAt.Date, DisplayDate = doneAt.Date, DisplayDateEnd = doneAt.Date > DateTime.Today ? doneAt.Date : DateTime.Today,
-            Language = System.Windows.Markup.XmlLanguage.GetLanguage("fr-FR")
-        };
-        var popup = new System.Windows.Controls.Primitives.Popup
-        {
-            Child = calendar, PlacementTarget = label, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
-            StaysOpen = false, AllowsTransparency = true
-        };
-        calendar.SelectedDatesChanged += (_, _) =>
-        {
-            if (calendar.SelectedDate is not { } picked) return;
-            popup.IsOpen = false;
-            if (picked.Date == doneAt.Date) return;
-            _stepRepo.SetDoneAt(id, picked);
-            RefreshSteps();
-        };
-        popup.IsOpen = true;
-        e.Handled = true;
-    }
-
     private void StepText_OnLostFocus(object sender, RoutedEventArgs e)
     {
         if (sender is not TextBox { Tag: int id } textBox) return;
         if (string.IsNullOrWhiteSpace(textBox.Text))
         {
             // An emptied step is removed (to the bin, as with ×), not kept blank.
-            Dispatcher.BeginInvoke(() => DeleteStepButton_OnClick(new Button { Tag = id }, e));
+            Dispatcher.BeginInvoke(() => DeleteStep(id));
             return;
         }
         _stepRepo.UpdateText(id, textBox.Text);
@@ -1015,13 +909,11 @@ public partial class OrganisationView : UserControl, ISearchNavigable, IRemember
         if (order is null) return;
         _stepRepo.SetOrder(order);
         RefreshSteps();
-        FocusLine(StepList, id, textBox.CaretIndex);
+        FocusLine(PalierList, id, textBox.CaretIndex);
     }
 
-    private void DeleteStepButton_OnClick(object sender, RoutedEventArgs e)
+    private void DeleteStep(int id)
     {
-        if (sender is not Button { Tag: int id }) return;
-
         new AkashicBin(new SqliteConnectionFactory()).Put("TransitionStep", id); // to the bin, without a question (one line)
         RefreshSteps();
         if (_selectedTransition is not null) RefreshTransitions(_selectedTransition.Id);

@@ -41,7 +41,6 @@ import com.akashicrecords.data.PersonalProject
 import com.akashicrecords.data.ProjectTask
 import com.akashicrecords.data.Transition
 import com.akashicrecords.data.TransitionStep
-import com.akashicrecords.journaux.ConfirmDelete
 import com.akashicrecords.journaux.dateIso
 import com.akashicrecords.journaux.datePart
 import com.akashicrecords.journaux.frenchDate
@@ -89,60 +88,6 @@ private fun ProgressLine(share: Float, color: Color, modifier: Modifier = Modifi
     val s = LocalSectionStyle.current
     Box(modifier.fillMaxWidth().height(4.dp).clip(s.pillShape).background(s.divider)) {
         Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().clip(s.pillShape).background(color))
-    }
-}
-
-@Composable
-private fun CheckLine(text: String, done: Boolean, onToggle: () -> Unit, onDelete: () -> Unit, note: String? = null, onNote: (() -> Unit)? = null) {
-    val s = LocalSectionStyle.current
-    val g = s.base.grid
-    Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = g * 0.75f), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(g * 2.75f).clip(CircleShape)
-                .then(if (done) Modifier.background(s.accent) else Modifier.border(s.base.outlineWidth * 1.5f, s.inkFaint, CircleShape)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (done) Text("✓", style = TextStyle(fontFamily = s.base.body, fontSize = s.base.smallSize, fontWeight = FontWeight.Bold, color = s.onAccent))
-        }
-        Spacer(Modifier.width(g * 1.5f))
-        Text(
-            text,
-            style = s.bodyText(if (done) s.inkFaint else s.ink).copy(textDecoration = if (done) TextDecoration.LineThrough else null),
-            modifier = Modifier.weight(1f),
-        )
-        // « fait le 9 déc. 2026 » (transition steps): a tap picks another day.
-        if (note != null) TextAction(note, onNote ?: {}, enabled = onNote != null, color = s.inkFaint, size = s.base.chipText)
-        TextAction("✕", onDelete, color = s.inkFaint)
-    }
-}
-
-@Composable
-private fun AddLineNew(hint: String, onAdd: (String) -> Unit) {
-    val s = LocalSectionStyle.current
-    val g = s.base.grid
-    var text by remember { mutableStateOf("") }
-    fun add() { text.trim().takeIf { it.isNotEmpty() }?.let(onAdd); text = "" }
-    Row(Modifier.padding(top = g / 2), verticalAlignment = Alignment.CenterVertically) {
-        BasicTextField(
-            text, { text = it },
-            singleLine = true,
-            textStyle = s.bodyText(),
-            cursorBrush = SolidColor(s.accentInk),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { add() }),
-            modifier = Modifier.weight(1f),
-            decorationBox = { inner ->
-                Box(
-                    Modifier.fillMaxWidth().height(s.base.buttonHeight).clip(s.cardShape).background(s.card).styleOutline(s, s.cardShape)
-                        .padding(horizontal = g * 1.5f),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (text.isEmpty()) Text(hint, style = s.bodyText(s.inkFaint), maxLines = 1)
-                    inner()
-                }
-            },
-        )
-        TextAction("Ajouter", { add() }, Modifier.padding(start = g / 2), enabled = text.isNotBlank())
     }
 }
 
@@ -200,7 +145,7 @@ internal fun ProjectsTabNew(db: AkashicDatabase) {
         fun projectColor(index: Int) = if (index % 2 == 0) s.accentInk else s.mark
         // The next open task of each active project.
         val next = projects.filter { it.Status == 0 }.mapIndexedNotNull { i, p ->
-            tasks[p.Id].orEmpty().sortedBy { it.SortOrder }.firstOrNull { !it.IsDone }?.let { Triple(p, it, i) }
+            ProjectStages.next(tasks[p.Id].orEmpty())?.let { Triple(p, it, i) }
         }
         LazyColumn(Modifier.fillMaxSize().background(s.page), contentPadding = PaddingValues(bottom = g * 3)) {
             item(key = "head") {
@@ -227,7 +172,8 @@ internal fun ProjectsTabNew(db: AkashicDatabase) {
             }
             if (projects.isNotEmpty()) item(key = "where") { SubHeading("Où en sont tes projets", Modifier.padding(start = s.pageInsetStart)) }
             items(projects, key = { it.Id }) { p ->
-                val t = tasks[p.Id].orEmpty()
+                val stages = ProjectStages.of(tasks[p.Id].orEmpty())
+                val t = ProjectStages.tasks(tasks[p.Id].orEmpty())
                 val index = projects.filter { it.Status == 0 }.indexOf(p)
                 val deadline = p.Deadline?.let(::datePart)
                 Column(
@@ -242,10 +188,10 @@ internal fun ProjectsTabNew(db: AkashicDatabase) {
                         )
                         if (p.Status != 0) MonoLabel(STATUSES.getOrElse(p.Status) { "?" }, s.inkFaint)
                     }
-                    if (t.isNotEmpty()) ProgressLine(t.count { it.IsDone }.toFloat() / t.size, if (p.Status == 0) projectColor(index.coerceAtLeast(0)) else s.inkFaint)
+                    if (t.isNotEmpty() || stages.isNotEmpty()) ProgressLine(projectShare(tasks[p.Id].orEmpty()), if (p.Status == 0) projectColor(index.coerceAtLeast(0)) else s.inkFaint)
                     val meta = listOfNotNull(
                         deadline?.let { "Échéance : ${frenchDate(it)}" },
-                        if (t.isNotEmpty()) "${t.count { it.IsDone }}/${t.size} tâches" else null,
+                        ProjectStages.where(stages) ?: if (t.isNotEmpty()) "${t.count { it.IsDone }}/${t.size} tâches" else null,
                     ).joinToString(" · ")
                     if (meta.isNotEmpty()) {
                         val late = deadline != null && deadline < LocalDate.now() && p.Status == 0
@@ -268,49 +214,31 @@ private fun ProjectPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) {
     // here). Moved to the bin elsewhere: the page closes.
     val row = remember { com.akashicrecords.LiveRow(::mergeProject) }
     var project by row
-    var tasks by remember { mutableStateOf<List<ProjectTask>>(emptyList()) }
     var confirm by remember { mutableStateOf(false) }
     com.akashicrecords.LiveRowEffects(row, id, load = { db.personalProjectDao().getById(id) }, update = { db.personalProjectDao().update(it) }, onGone = onBack)
-    val synced = com.akashicrecords.LocalShownSync.current
-    LaunchedEffect(id, synced) {
-        tasks = withContext(Dispatchers.IO) { db.projectTaskDao().forProject(id).sortedBy { it.SortOrder } }
-    }
     val p = project ?: return
-    suspend fun reloadTasks() { tasks = withContext(Dispatchers.IO) { db.projectTaskDao().forProject(id).sortedBy { it.SortOrder } } }
 
     Column(Modifier.fillMaxSize().background(s.page).verticalScroll(rememberScrollState()).padding(horizontal = s.pageInsetStart)) {
         TextAction("‹ Projets", onBack, Modifier.padding(top = g).offset(x = -g), color = s.inkSoft, size = s.base.chipText)
         MonoLabel("Projet", s.inkFaint, Modifier.padding(top = g))
         PageTitleField(p.Title) { project = p.copy(Title = it) }
-        val chipRow = rememberChipRowState()
-        Row(Modifier.chipRowScroll(chipRow).padding(vertical = g), horizontalArrangement = Arrangement.spacedBy(g)) {
-            STATUSES.forEachIndexed { i, label -> PillChip(label, selected = p.Status == i, modifier = Modifier.keepInView(chipRow, p.Status == i), onClick = { project = p.copy(Status = i) }) }
-        }
-        val deadline = p.Deadline?.let(::datePart)
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.offset(x = -g)) {
-            TextAction(deadline?.let { "Échéance : ${frenchDate(it)}" } ?: "+ Échéance", {
-                val d = deadline ?: LocalDate.now()
-                DatePickerDialog(context, { _, y, m, day -> project = project?.copy(Deadline = dateIso(LocalDate.of(y, m + 1, day))) }, d.year, d.monthValue - 1, d.dayOfMonth).show()
-            }, size = s.base.chipText)
-            if (deadline != null) TextAction("✕", { project = p.copy(Deadline = null) }, color = s.inkFaint)
-        }
-        TokenTextField(p.Description, { project = p.copy(Description = it) }, Modifier.padding(top = g), label = "Description", minLines = 2)
-
-        SubHeading("Tâches")
-        if (tasks.isNotEmpty()) ProgressLine(tasks.count { it.IsDone }.toFloat() / tasks.size, s.accent, Modifier.padding(bottom = g))
-        tasks.forEach { t ->
-            CheckLine(t.Text, t.IsDone,
-                onToggle = { scope.launch { setTaskDone(db, t, !t.IsDone); reloadTasks() } },
-                onDelete = { scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "ProjectTask", t.Id); reloadTasks() } },
-            )
-        }
-        AddLineNew("Nouvelle tâche") { text ->
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    db.projectTaskDao().add(ProjectTask(ProjectId = id, Text = text, IsDone = false, SortOrder = (tasks.maxOfOrNull { it.SortOrder } ?: -1) + 1))
-                }
-                reloadTasks()
+        val skin = newOrgSkin()
+        ProjectBlock(db, id, skin, onFinish = if (p.Status == 0) ({ project = p.copy(Status = 1) }) else null)
+        val holds = listOfNotNull("description".takeIf { p.Description.isNotBlank() }, "échéance".takeIf { p.Deadline != null })
+        OrgFold(holds, startOpen = false, skin) {
+            val chipRow = rememberChipRowState()
+            Row(Modifier.chipRowScroll(chipRow).padding(vertical = g), horizontalArrangement = Arrangement.spacedBy(g)) {
+                STATUSES.forEachIndexed { i, label -> PillChip(label, selected = p.Status == i, modifier = Modifier.keepInView(chipRow, p.Status == i), onClick = { project = p.copy(Status = i) }) }
             }
+            val deadline = p.Deadline?.let(::datePart)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.offset(x = -g)) {
+                TextAction(deadline?.let { "Échéance : ${frenchDate(it)}" } ?: "+ Échéance", {
+                    val d = deadline ?: LocalDate.now()
+                    DatePickerDialog(context, { _, y, m, day -> project = project?.copy(Deadline = dateIso(LocalDate.of(y, m + 1, day))) }, d.year, d.monthValue - 1, d.dayOfMonth).show()
+                }, size = s.base.chipText)
+                if (deadline != null) TextAction("✕", { project = p.copy(Deadline = null) }, color = s.inkFaint)
+            }
+            TokenTextField(p.Description, { project = p.copy(Description = it) }, Modifier.padding(top = g), label = "Description", minLines = 2)
         }
         TextAction("Supprimer le projet", { confirm = true }, Modifier.padding(top = g * 3).offset(x = -g), color = s.inkMuted, size = s.base.chipText)
         Spacer(Modifier.height(g * 4))
@@ -368,17 +296,7 @@ internal fun TransitionsTabNew(db: AkashicDatabase) {
                 val st = steps[tr.Id].orEmpty()
                 OrgCard(onClick = { open = tr.Id }, Modifier.padding(horizontal = g * 2.25f, vertical = g * 0.625f)) {
                     Text(tr.Title.ifBlank { "Sans titre" }, style = s.bodyText().copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (tr.CurrentState.isNotBlank() || tr.DesiredState.isNotBlank()) {
-                        Text(
-                            "${tr.CurrentState.ifBlank { "…" }}  →  ${tr.DesiredState.ifBlank { "…" }}",
-                            style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.inkMuted),
-                            maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (st.isNotEmpty()) {
-                        ProgressLine(st.count { it.IsDone }.toFloat() / st.size, s.accent, Modifier.padding(top = g / 2))
-                        MonoLabel("${st.count { it.IsDone }}/${st.size} étapes", s.inkFaint)
-                    }
+                    Text(whereOf(st), style = TextStyle(fontFamily = s.base.body, fontSize = s.base.chipText, color = s.inkMuted), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -394,48 +312,28 @@ private fun TransitionPageNew(db: AkashicDatabase, id: Int, onBack: () -> Unit) 
     // The transition as it is now (read again when rows arrive; a save writes only the fields changed here).
     val row = remember { com.akashicrecords.LiveRow(::mergeTransition) }
     var tr by row
-    var steps by remember { mutableStateOf<List<TransitionStep>>(emptyList()) }
     var confirm by remember { mutableStateOf(false) }
     com.akashicrecords.LiveRowEffects(row, id, load = { db.transitionDao().getById(id) }, update = { db.transitionDao().update(it) }, onGone = onBack)
-    val synced = com.akashicrecords.LocalShownSync.current
-    LaunchedEffect(id, synced) {
-        steps = withContext(Dispatchers.IO) { db.transitionStepDao().forTransition(id).sortedBy { it.SortOrder } }
-    }
     val t = tr ?: return
-    suspend fun reloadSteps() { steps = withContext(Dispatchers.IO) { db.transitionStepDao().forTransition(id).sortedBy { it.SortOrder } } }
 
     Column(Modifier.fillMaxSize().background(s.page).verticalScroll(rememberScrollState()).padding(horizontal = s.pageInsetStart)) {
         TextAction("‹ Transitions", onBack, Modifier.padding(top = g).offset(x = -g), color = s.inkSoft, size = s.base.chipText)
         MonoLabel("Transition", s.inkFaint, Modifier.padding(top = g))
         PageTitleField(t.Title) { tr = t.copy(Title = it) }
-        TokenTextField(t.CurrentState, { tr = t.copy(CurrentState = it) }, Modifier.padding(top = g), label = "Aujourd'hui", minLines = 2)
-        TokenTextField(t.DesiredState, { tr = t.copy(DesiredState = it) }, Modifier.padding(top = g), label = "Vers", minLines = 2)
-
-        SubHeading("Étapes")
-        if (steps.isNotEmpty()) ProgressLine(steps.count { it.IsDone }.toFloat() / steps.size, s.accent, Modifier.padding(bottom = g))
-        val context = LocalContext.current
-        steps.forEach { st ->
-            CheckLine(st.Text, st.IsDone,
-                onToggle = { scope.launch { setStepDone(db, st, !st.IsDone); reloadSteps() } },
-                onDelete = { scope.launch { com.akashicrecords.corbeille.BinUndo.put(db, "TransitionStep", st.Id); reloadSteps() } },
-                note = TransitionSteps.doneLabel(st),
-                onNote = { pickStepDay(context, st) { picked -> scope.launch { setStepDay(db, picked); reloadSteps() } } },
-            )
+        val skin = newOrgSkin()
+        PaliersBlock(db, id, skin)
+        val holds = listOfNotNull("description".takeIf { t.Description.isNotBlank() }, "depuis".takeIf { t.CurrentState.isNotBlank() }, "vers".takeIf { t.DesiredState.isNotBlank() }, "notes".takeIf { t.Notes.isNotBlank() }, "ressources".takeIf { t.Resources.isNotBlank() })
+        OrgFold(holds, startOpen = false, skin) {
+            TokenTextField(t.Description, { tr = t.copy(Description = it) }, Modifier.padding(top = g), label = "Description", minLines = 2)
+            TokenTextField(t.CurrentState, { tr = t.copy(CurrentState = it) }, Modifier.padding(top = g), label = "Depuis", minLines = 2)
+            TokenTextField(t.DesiredState, { tr = t.copy(DesiredState = it) }, Modifier.padding(top = g), label = "Vers", minLines = 2)
+            TokenTextField(t.Notes, { tr = t.copy(Notes = it) }, Modifier.padding(top = g), label = "Notes", minLines = 2)
+            TokenTextField(t.Resources, { tr = t.copy(Resources = it) }, Modifier.padding(top = g), label = "Ressources", minLines = 2)
         }
-        AddLineNew("Nouvelle étape") { text ->
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    db.transitionStepDao().add(TransitionSteps.new(id, text, (steps.maxOfOrNull { it.SortOrder } ?: -1) + 1))
-                }
-                reloadSteps()
-            }
-        }
-        TokenTextField(t.Notes, { tr = t.copy(Notes = it) }, Modifier.padding(top = g * 3), label = "Notes", minLines = 2)
-        TokenTextField(t.Resources, { tr = t.copy(Resources = it) }, Modifier.padding(top = g), label = "Ressources", minLines = 2)
         TextAction("Supprimer la transition", { confirm = true }, Modifier.padding(top = g * 3).offset(x = -g), color = s.inkMuted, size = s.base.chipText)
         Spacer(Modifier.height(g * 4))
     }
-    if (confirm) com.akashicrecords.corbeille.ConfirmToBin("la transition « ${t.Title} » et ses étapes", onConfirm = {
+    if (confirm) com.akashicrecords.corbeille.ConfirmToBin("la transition « ${t.Title} » et ses paliers", onConfirm = {
         confirm = false
         scope.launch {
             // Its steps stay with it in the bin (AkashicBin.purge removes them with it).

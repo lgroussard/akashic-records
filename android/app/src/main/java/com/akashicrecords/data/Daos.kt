@@ -324,6 +324,7 @@ interface ProjectTaskDao {
     @Query("DELETE FROM ProjectTask WHERE Id = :id")
     suspend fun deleteById(id: Int)
 
+    // Every line of the project, its stages included (ProjectStages tells them apart).
     @Query("SELECT * FROM ProjectTask WHERE ProjectId = :projectId AND DeletedAt IS NULL ORDER BY SortOrder")
     suspend fun forProject(projectId: Int): List<ProjectTask>
 }
@@ -360,6 +361,10 @@ interface TransitionStepDao {
 
     @Query("SELECT * FROM TransitionStep WHERE TransitionId = :transitionId AND DeletedAt IS NULL ORDER BY SortOrder")
     suspend fun forTransition(transitionId: Int): List<TransitionStep>
+
+    // The user answered or moved a level: the cards may come again (Paliers.SILENT_AFTER).
+    @Query("UPDATE TransitionStep SET AskMisses = 0, AskOpen = 0 WHERE AskMisses <> 0 OR AskOpen <> 0")
+    suspend fun clearMisses()
 }
 
 @Dao

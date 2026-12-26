@@ -286,20 +286,11 @@ var markerBytes = Encoding.UTF8.GetBytes(marker);
     }
 }
 
-// ---- Organisation: moving a task or a step (LineOrder.Move), a transition's history line ----
+// ---- Organisation: moving a task or a step (LineOrder.Move) ----
 {
     Check(LineOrder.Move([1, 2, 3], 3, -1) is [1, 3, 2] && LineOrder.Move([1, 2, 3], 1, 1) is [2, 1, 3], "lignes : monter, descendre");
     Check(LineOrder.Move([1, 2, 3], 1, -1) is null && LineOrder.Move([1, 2, 3], 3, 1) is null && LineOrder.Move([1, 2], 9, 1) is null,
         "lignes : la première ne monte pas, la dernière ne descend pas");
-    var year = DateTime.Today.Year;
-    var history = LineOrder.StepHistory([
-        new TransitionStep { Text = "Signer le bail", IsDone = true, DoneAt = new DateTime(year, 3, 10), SortOrder = 1 },
-        new TransitionStep { Text = "Chercher", IsDone = true, DoneAt = new DateTime(year, 3, 3), SortOrder = 0 },
-        new TransitionStep { Text = "Déménager", IsDone = false, SortOrder = 2 },
-        new TransitionStep { Text = "Ancienne", IsDone = true, DoneAt = new DateTime(year - 1, 12, 1), SortOrder = 3 },
-    ]);
-    Check(history == $"Historique : 1 déc. {year - 1} Ancienne · 3 mars Chercher · 10 mars Signer le bail", $"transition : ligne d'historique ({history})");
-    Check(LineOrder.StepHistory([new TransitionStep { Text = "x", IsDone = false }]) == "", "transition : pas d'historique sans étape faite");
     var listItems = QuickNoteChecklist.Items("[ ] Cartons\n[x] Bail signé\n\n[ ]   \nÉlectricité");
     Check(listItems.Count == 3 && listItems[0] == ("Cartons", false) && listItems[1] == ("Bail signé", true) && listItems[2] == ("Électricité", false),
         "notes : « Vers projet » lit une tâche par ligne, faites comprises, vides ignorées");
@@ -801,6 +792,71 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
     using (var c = factory.CreateOpenConnection()) Exec(c, "DELETE FROM TransitionStep WHERE TransitionId = 424242 OR Text = $v;", "ancienne étape");
 }
 
+// ---- Organisation: a project's stages (ProjectStages), a transition's levels and their question (Paliers) ----
+{
+    ProjectTask T(int id, bool stage = false, int? of = null, bool done = false) => new() { Id = id, Text = "t" + id, SortOrder = id, IsStage = stage, StageId = of, IsDone = done };
+    Check(ProjectStages.Of([T(1), T(2)]).Count == 0 && ProjectStages.Next([T(1, done: true), T(2)])?.Id == 2 && ProjectStages.Where([]) == "", "étapes de projet : sans étape, une simple liste");
+    List<ProjectTask> lines = [T(1, done: true), T(2, stage: true), T(3, stage: true), T(4, of: 3), T(5, of: 99, done: true), T(6, stage: true)];
+    var stages = ProjectStages.Of(lines);
+    Check(stages.Count == 3 && stages[0].Tasks.Select(t => t.Id).SequenceEqual([1, 5]) && stages[0].Progress == "fini" && stages[2].Progress == "pas découpé",
+        "étapes de projet : les tâches sans étape (ou d'une étape inconnue) vont dans la première");
+    Check(ProjectStages.Current(stages) == 1 && ProjectStages.Where(stages) == "étape 2 sur 3" && ProjectStages.Next(lines)?.Id == 4, "étapes de projet : on en est à la première pas finie");
+    lines[3].IsDone = true;
+    Check(ProjectStages.Current(ProjectStages.Of(lines)) == 2 && ProjectStages.Next(lines) is null, "étapes de projet : une étape pas découpée n'a pas de prochaine tâche");
+
+    var now = new DateTime(2026, 12, 26, 10, 0, 0);
+    TransitionStep S(int id, int addedDaysAgo = 30, bool done = false, bool fact = false) => new() { Id = id, TransitionId = 1, Text = "p" + id, SortOrder = id, IsDone = done, IsFact = fact, CreatedAt = now.AddDays(-addedDaysAgo), DoneAt = done ? now.AddDays(-21) : null };
+    TransitionStep? Ask(DateTime at, params TransitionStep[][] all) => Paliers.ToAsk(all, at, out _);
+    var home = S(1, 90, done: true);
+    var work = S(2, 90);
+    Check(Paliers.ForHowLong(Paliers.StartedAt([home, work], work), now) == "depuis 3 semaines" && Paliers.HeldSince(new DateTime(2026, 9, 3), now) == "depuis septembre"
+          && Paliers.HeldSince(new DateTime(2025, 9, 3), now) == "depuis septembre 2025" && Paliers.HeldSince(new DateTime(2026, 12, 1), now) == "depuis le 1er décembre", "paliers : depuis quand");
+    Check(Ask(now, [home, work])?.Id == 2 && Ask(now, [S(3, 3)]) is null && Ask(now, [S(4, fact: true)]) is null && Ask(now, [home]) is null,
+        "carte : le palier en cours, vieux d'une semaine au moins, jamais un fait");
+    // Shown and ignored: that day only, then two weeks for this level, then nothing more.
+    Paliers.MarkAsked(work, now);
+    Check(Paliers.ToAsk([[home, work]], now.AddHours(5), out var again) == work && again, "carte : la même le même jour, sans la compter deux fois");
+    var theatre = S(5);
+    Check(Ask(now.AddDays(1), [home, work], [theatre]) is null && Ask(now.AddDays(6), [home, work], [theatre]) is null && Ask(now.AddDays(7), [home, work], [theatre]) == theatre,
+        "carte : pas de relance le lendemain, une par semaine en tout");
+    Check(Ask(now.AddDays(7), [home, work]) is null && Ask(now.AddDays(14), [home, work]) == work, "carte : le même palier, pas avant deux semaines");
+    Paliers.MarkAsked(theatre, now.AddDays(7));
+    Check(Ask(now.AddDays(60), [home, work], [theatre]) is null, "carte : ignorée deux fois de suite, elle se tait");
+    Paliers.Answer(work, Paliers.NoLonger, now.AddDays(60));
+    work.AskMisses = theatre.AskMisses = 0; // what ClearMisses writes
+    Check(Ask(now.AddDays(60), [home, work], [theatre]) == theatre && !work.AskOpen, "carte : une réponse la réveille");
+    Paliers.Answer(work, Paliers.NoLonger, now.AddDays(61));
+    Check(Paliers.Offer(work, now.AddDays(61)) == PalierOffer.None, "réponses : deux fois la même semaine ne comptent qu'une");
+    Paliers.Answer(work, Paliers.NoLonger, now.AddDays(74));
+    Check(Paliers.Offer(work, now.AddDays(74)) == PalierOffer.Next, "réponses : « plus vraiment » deux fois de suite propose le suivant");
+    Paliers.Decline(work, now.AddDays(74));
+    Check(Paliers.Offer(work, now.AddDays(74)) == PalierOffer.None, "réponses : « pas encore » repart de zéro");
+    Paliers.Answer(work, Paliers.Often, now.AddDays(80));
+    Check(Paliers.Offer(work, now.AddDays(139)) == PalierOffer.None && Paliers.Offer(work, now.AddDays(140)) == PalierOffer.Split, "réponses : « souvent » depuis deux mois propose de couper");
+}
+{
+    var factory = new SqliteConnectionFactory();
+    new SchemaInitializer(factory).EnsureCreated();
+    using (var c = factory.CreateOpenConnection())
+        Check(Scalar(c, "SELECT COUNT(*) FROM pragma_table_info('ProjectTask') WHERE name IN ('IsStage', 'StageId', 'DoneAt')") is 3L
+              && Scalar(c, "SELECT COUNT(*) FROM pragma_table_info('TransitionStep') WHERE name IN ('IsFact', 'Effort', 'EffortAt', 'EffortSince', 'EffortCount', 'AskedAt', 'AskOpen', 'AskMisses')") is 8L,
+            "organisation : une ancienne base reçoit les nouvelles colonnes");
+    var repo = new TransitionStepRepository(factory);
+    var a = repo.Add(new TransitionStep { TransitionId = 434343, Text = "un", SortOrder = 0 });
+    var b = repo.Add(new TransitionStep { TransitionId = 434343, Text = "deux", SortOrder = 1 });
+    var row = repo.GetByTransition(434343)[0];
+    Paliers.MarkAsked(row, new DateTime(2026, 12, 26, 9, 30, 0));
+    Paliers.Answer(row, Paliers.Sometimes, new DateTime(2026, 12, 26, 9, 31, 0));
+    repo.SaveAsk(row);
+    repo.SetFact(b, true);
+    var read = repo.GetByTransition(434343);
+    Check(read[0] is { Effort: Paliers.Sometimes, EffortCount: 1, AskOpen: false, AskMisses: 1, IsFact: false } && read[0].AskedAt == new DateTime(2026, 12, 26, 9, 30, 0)
+          && read[0].EffortSince == new DateTime(2026, 12, 26, 9, 31, 0) && read[1].IsFact, "paliers : la réponse et la carte relues telles quelles");
+    repo.ClearMisses();
+    Check(repo.GetByTransition(434343).All(s => s.AskMisses == 0), "paliers : une réponse efface les cartes ignorées");
+    using (var c = factory.CreateOpenConnection()) Exec(c, "DELETE FROM TransitionStep WHERE TransitionId = 434343 OR Text = $v;", "-");
+}
+
 // ---- « Corbeille Akashic » (AkashicBin) in default mode: to the bin, restore, remove for good ----
 {
     var factory = new SqliteConnectionFactory();
@@ -859,6 +915,22 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
     var taskIds = taskRepo.GetByProject(1).Select(t => t.Id).ToList();
     taskRepo.SetOrder(LineOrder.Move(taskIds, taskIds[1], -1)!);
     Check(taskRepo.GetByProject(1).Select(t => t.Id).SequenceEqual(new[] { taskIds[1], taskIds[0] }), "organisation: a task moved up takes the place above");
+    // A stage goes to the bin, comes back and is removed with its tasks.
+    var stage = taskRepo.Add(new ProjectTask { ProjectId = 1, Text = "étape", IsStage = true, SortOrder = 5 });
+    var inStage = taskRepo.Add(new ProjectTask { ProjectId = 1, Text = "dedans", StageId = stage, SortOrder = 6 });
+    taskRepo.SetDone(inStage, true);
+    Check(taskRepo.GetByProject(1).Single(t => t.Id == inStage) is { StageId: not null, DoneAt: not null }, "organisation: a task keeps its stage and the day it was done");
+    var before = bin.Count();
+    bin.Put("ProjectTask", stage);
+    Check(taskRepo.GetByProject(1).Count == 2 && bin.Count() == before + 1, "bin: a stage takes its tasks along, one line in the bin");
+    bin.Restore("ProjectTask", inStage);
+    Check(taskRepo.GetByProject(1).Count == 4, "bin: a restored task brings its stage back");
+    bin.Put("ProjectTask", stage);
+    bin.Restore("ProjectTask", stage);
+    Check(taskRepo.GetByProject(1).Count == 4, "bin: a restored stage brings its tasks back");
+    bin.Put("ProjectTask", stage);
+    bin.Purge("ProjectTask", stage);
+    Check(Count("SELECT COUNT(*) FROM ProjectTask") == 2, "bin: a stage removed for good goes with its tasks");
 
     bin.Purge("Recipe", 1);
     Check(recipes.GetAll().Count == 1, "bin: « Supprimer définitivement » leaves an item in use alone");

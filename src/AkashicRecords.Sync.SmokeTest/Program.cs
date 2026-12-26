@@ -1473,6 +1473,30 @@ await Scenario("23. Albums : ranger, ressortir, supprimer avec ses photos (corbe
         "plus rien a echanger, aucune ligne refusee");
 });
 
+await Scenario("23b. Etapes d'un projet : le lien voyage, une ancienne appli ne le perd pas", async lab =>
+{
+    var tables = AkashicCatalog.Tables.Where(t => t.EntityType is "PersonalProject" or "ProjectTask").ToList();
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    var old = await lab.Device("ancien"); // an app from before the columns
+    foreach (var d in new[] { pc, phone, old })
+    {
+        d.Sql("CREATE TABLE PersonalProject (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name TEXT NOT NULL, CreatedAt TEXT NOT NULL, DeletedAt TEXT);" +
+              "CREATE TABLE ProjectTask (Id INTEGER PRIMARY KEY AUTOINCREMENT, ProjectId INTEGER NOT NULL, Text TEXT NOT NULL, IsDone INTEGER NOT NULL DEFAULT 0, DeletedAt TEXT);");
+        if (d != old) d.Sql("ALTER TABLE ProjectTask ADD COLUMN IsStage INTEGER NOT NULL DEFAULT 0; ALTER TABLE ProjectTask ADD COLUMN StageId INTEGER; ALTER TABLE ProjectTask ADD COLUMN DoneAt TEXT;");
+        d.UseCatalogue(tables);
+    }
+    phone.Sql("INSERT INTO PersonalProject (Name, CreatedAt) VALUES ('A part', '2026-12-04T10:00:00'); INSERT INTO ProjectTask (ProjectId, Text) VALUES (1, 'autre')"); // other row ids than the PC's
+    pc.Sql("INSERT INTO PersonalProject (Name, CreatedAt) VALUES ('Bateau', '2026-12-05T10:00:00');" +
+           "INSERT INTO ProjectTask (ProjectId, Text, IsStage) VALUES (1, 'Jouer a deux', 1); INSERT INTO ProjectTask (ProjectId, Text, StageId) VALUES (1, 'Tourner ensemble', 1)");
+    foreach (var d in new[] { pc, phone, old, pc, phone }) await d.Sync();
+    const string linked = "SELECT COUNT(*) FROM ProjectTask t JOIN ProjectTask s ON s.Id = t.StageId WHERE t.Text = 'Tourner ensemble' AND s.Text = 'Jouer a deux' AND s.IsStage = 1";
+    Check(phone.Long(linked) == 1 && phone.Long("SELECT StageId FROM ProjectTask WHERE Text = 'Tourner ensemble'") != 1, "la tache arrive dans son etape, sous les numeros du telephone");
+    old.Sql("UPDATE ProjectTask SET IsDone = 1 WHERE Text = 'Tourner ensemble'");
+    foreach (var d in new[] { old, pc, phone }) await d.Sync();
+    Check(pc.Long(linked + " AND t.IsDone = 1") == 1 && phone.Long(linked + " AND t.IsDone = 1") == 1, "cochee sur une ancienne appli : elle reste dans son etape");
+});
+
 await Scenario("24. Corbeille et doublons : un nouveau jour ne disparait pas, deux taches pareilles restent deux", async lab =>
 {
     var tables = Lab.Tables.Where(t => t.EntityType is "Recipe" or "JournalEntry")
