@@ -378,14 +378,14 @@ object LadderPrompts {
     const val LOT_TITLES_LENGTH = 400
 
     /** « La vente aux enchères »: a title for each lot, in the order of the sale, that hints at what its picture shows (as on the PC, LotTitlesQuestion). */
-    fun lotTitlesQuestion(pictures: List<String>): String =
-        "Six tableaux voilés sont vendus aux enchères. Pour chacun, le commissaire-priseur, pince-sans-rire, invente un titre en français de 3 à 8 mots qui donne UN indice sur l'image, sans tout dire.\n" +
-            "L'indice est une seule chose précise qu'on voit vraiment dans l'image (une action, un lieu, un objet, un vêtement, une expression), tournée avec humour : on sourit en la reconnaissant une fois le voile levé.\n" +
-            "Jamais le nom d'un personnage, jamais un mot anglais, jamais dire si l'image est simple, riche, grandiose ou précieuse. Le titre est un vrai titre de tableau, il ne commence pas par « Il » ni « Elle ».\n" +
-            "Exemples : « a knight eats soup alone in a tent » → « La soupe avant la gloire » ; « a woman reads on a roof, a cat asleep on her hat » → « Le chat a choisi le chapeau » ; « a red car stuck in snow » → « Rouge, et bien embêtée » ; « two pirates argue over a map on a beach » → « C'était à gauche, je te dis »\n" +
+    fun lotTitlesQuestion(text: String, pictures: List<String>): String =
+        "Six tableaux sont cachés sous un voile. Leur sujet principal est toujours le même (décrit par le joueur) : « " + clean((listOf(LadderCriteria.split(text).first) + LadderCriteria.people(text)).joinToString(", ")) + " ».\n" +
+            "Pour chacun, écris un titre français de 3 à 7 mots qui parle de CE sujet principal : ce qu'il fait, ce qu'il porte, son expression ou son allure dans cette image. Jamais un titre sur un animal, un objet, une autre personne ou le décor : ils peuvent seulement accompagner le sujet.\n" +
+            "Le titre donne très envie de soulever le voile : il montre un détail vrai de l'image et tait le reste. Ton joueur, un peu insolent, jamais de blague absurde. Les images sont décrites en anglais : traduis tout, aucun mot anglais dans un titre. Jamais un nom propre, jamais dire si l'image est simple ou grandiose.\n" +
+            "Exemples pour « une chevalière » : « Elle a gardé l'armure, pas le casque » ; « Une chevalière qui ne baisse pas les yeux » ; « Trempée, mais toujours debout »\n" +
             "Les images :\n" +
             pictures.mapIndexed { i, p -> "${i + 1}. " + sceneOf(p) }.joinToString("\n") +
-            "\nLes six titres sont tous différents, chacun sur sa propre image. Réponds seulement avec le JSON, dans le même ordre : {\"titles\":[\"…\",\"…\",\"…\",\"…\",\"…\",\"…\"]}"
+            "\nLes six titres sont tous différents et ne commencent pas tous pareil. Réponds seulement avec le JSON, dans le même ordre : {\"titles\":[\"…\",\"…\",\"…\",\"…\",\"…\",\"…\"]}"
 
     /** The titles of an [answer] to [lotTitlesQuestion], null unless there is one for each lot. */
     fun parseLotTitles(answer: String, lots: Int): List<String>? {

@@ -50,8 +50,8 @@ class AuctionTest {
         val sale = AuctionSale.new(5)
         val lots = (1..6).map { sale.stage(it) }
         val stages = (1..15).map { LadderPrompts.RunStage("N$it", "One grown adult, x. Scene: Thing $it. Look: a photo", "[]") }
-        val asked = LadderPrompts.lotTitlesQuestion(lots.map { stages[it - 1].picture })
-        assertTrue("1. Thing ${lots[0]}\n2. Thing ${lots[1]}\n" in asked && "grown" !in asked && "a photo" !in asked)
+        val asked = LadderPrompts.lotTitlesQuestion(LadderCriteria.join("une fée", listOf("a" to "b"), listOf("35 ans")), lots.map { stages[it - 1].picture })
+        assertTrue("« une fée, 35 ans »." in asked && "1. Thing ${lots[0]}\n2. Thing ${lots[1]}\n" in asked && "grown" !in asked && "a photo" !in asked)
         assertNull(LadderPrompts.parseLotTitles("{\"titles\":[\"a\",\"\"]}", 2))
         val titled = LadderPrompts.withLotTitles(stages, lots, LadderPrompts.parseLotTitles("{\"titles\":[\"« T1 »\",\"T2.\",\"T3\",\"T4\",\"T5\",\"T6\"]}", 6)!!)
         assertEquals((1..6).map { "T$it" }, (1..6).map { sale.title(it, LadderPrompts.lotTitle(titled[sale.stage(it) - 1].enemies)) })

@@ -7,7 +7,7 @@ the collectors, their words and drawings were written for this app, nothing is t
 
 - **Six lots**, veiled: two pictures of rank D, one C, one B, one A, one S, in an order drawn from the seed. The S is never
   in the first three. The ranks still to be sold are always shown.
-- The player knows a **title**, written by the AI after the sentence its picture is made from: a hint at one thing seen in it,
+- The player knows a **title**, written by the AI after the sentence its picture is made from: about the main subject as it is seen there,
   never the rank (the AI is not told it). Without an answer, or in a sale begun before, a fixed title is used.
 - They also know **where the lot was found** (château, caserne, cuisine, grenier): a collector's weakness, or nobody's. Every
   place comes at least once.
