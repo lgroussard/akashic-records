@@ -29,6 +29,59 @@ object LadderStore {
 
     suspend fun current(context: Context): LadderGame? = if (!ProfileSlot.active) null else dao(context).current()
 
+    /** The conquest being played, or null. */
+    suspend fun currentConquest(context: Context): LadderGame? = currentOf(context, ConquestRun.KIND)
+
+    /** The game of a kind ([GameState.kind]) being played, or null. */
+    suspend fun currentOf(context: Context, kind: String): LadderGame? = if (!ProfileSlot.active) null else dao(context).current(kind)
+
+    /** A new conquest becomes the current one of its kind (as the PC's StartConquest). */
+    suspend fun startConquest(context: Context, subject: String, run: ConquestRun): Int = startOfKind(context, subject, run.toJson())
+
+    /** A new game whose state says its kind ([GameState]) becomes the current one of that kind. Returns its id. */
+    suspend fun startOfKind(context: Context, subject: String, state: String): Int {
+        guard()
+        val now = nowIso()
+        val id = dao(context).start(LadderGame(Subject = subject.trim(), ToolTheme = "", Currency = "", State = state, IsCurrent = true, CreatedAt = now, UpdatedAt = now))
+        SlotSync.requestSoon(context)
+        return id
+    }
+
+    /** Writes the state of a game of another kind, as given. */
+    suspend fun saveOfKind(context: Context, gameId: Int, state: String) {
+        guard()
+        dao(context).saveState(gameId, state, nowIso())
+        SlotSync.requestSoon(context)
+    }
+
+    /** The common collection: every picture won and still there, whatever the game, without those a game took out (as the
+     *  PC's Collection). */
+    suspend fun collection(context: Context): List<CollectedPicture> {
+        val games = games(context)
+        val gone = games.flatMap { GameState.gone(it.State) }.toHashSet()
+        return games.flatMap { game ->
+            val other = GameState.kind(game.State).isNotEmpty()
+            val won = GameState.won(game.State)
+            val run = if (other) null else RogueRun.fromJson(game.State)
+            shots(context, game.Id).filter { shot ->
+                shot.Stage in 1..LadderMath.STAGES && shot.ImagePath !in gone &&
+                    (if (other) shot.Stage in won else run != null && shot.Stage <= run.reached.getOrElse(shot.Round) { 0 })
+            }.map { CollectedPicture(game, it, LadderPrompts.RANKS[LadderPrompts.rankOf(it.Stage)].letter) }
+        }
+    }
+
+    /** Writes a conquest's state ([ConquestRun.toJson], taken by the caller), unless the stored one is further. */
+    suspend fun saveConquest(context: Context, gameId: Int, json: String): Boolean {
+        val mine = ConquestRun.fromJson(json) ?: return false
+        val there = ConquestRun.fromJson(game(context, gameId)?.State)
+        if (there != null && ConquestRun.isAhead(there, mine)) return false
+        saveOfKind(context, gameId, json)
+        return true
+    }
+
+    /** The coins, common to the games that give some, counted from every game (as the PC's Coins). */
+    suspend fun coins(context: Context): Int = games(context).sumOf { GameState.coins(it.State) }
+
     suspend fun game(context: Context, id: Int): LadderGame? = if (!ProfileSlot.active) null else dao(context).game(id)
 
     suspend fun games(context: Context): List<LadderGame> = if (!ProfileSlot.active) emptyList() else dao(context).games()

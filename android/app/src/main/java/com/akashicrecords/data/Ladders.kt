@@ -82,8 +82,10 @@ data class LadderShot(
 
 @Dao
 abstract class LadderDao {
-    @Query("SELECT * FROM LadderGame WHERE IsCurrent = 1 ORDER BY CreatedAt DESC, Id DESC LIMIT 1")
-    abstract suspend fun current(): LadderGame?
+    // The other games (« La conquête »…) keep theirs in the same table: the start of their state (ladder.GameState) tells
+    // them apart, and each kind has its current game ("" for the 15 floors).
+    @Query("SELECT * FROM LadderGame WHERE IsCurrent = 1 AND (CASE WHEN :kind = '' THEN substr(State, 1, 9) <> :start ELSE instr(State, :start || :kind || '\"') = 1 END) ORDER BY CreatedAt DESC, Id DESC LIMIT 1")
+    abstract suspend fun current(kind: String = "", start: String = com.akashicrecords.ladder.GameState.START): LadderGame?
 
     @Query("SELECT * FROM LadderGame ORDER BY CreatedAt DESC, Id DESC")
     abstract suspend fun games(): List<LadderGame>
@@ -103,16 +105,16 @@ abstract class LadderDao {
     @Query("DELETE FROM LadderPreset WHERE Id = :id")
     abstract suspend fun deletePreset(id: Int)
 
-    @Query("UPDATE LadderGame SET IsCurrent = 0, UpdatedAt = :now WHERE IsCurrent = 1")
-    protected abstract suspend fun clearCurrent(now: String)
+    @Query("UPDATE LadderGame SET IsCurrent = 0, UpdatedAt = :now WHERE IsCurrent = 1 AND (CASE WHEN :kind = '' THEN substr(State, 1, 9) <> :start ELSE instr(State, :start || :kind || '\"') = 1 END)")
+    protected abstract suspend fun clearCurrent(now: String, kind: String, start: String = com.akashicrecords.ladder.GameState.START)
 
     @Insert
     protected abstract suspend fun insertGame(game: LadderGame): Long
 
-    /** A new game becomes the current one (the others stay, for their pictures). */
+    /** A new game becomes the current one of its kind (the others stay, for their pictures). */
     @Transaction
     open suspend fun start(game: LadderGame): Int {
-        clearCurrent(game.CreatedAt)
+        clearCurrent(game.CreatedAt, com.akashicrecords.ladder.GameState.kind(game.State))
         return insertGame(game).toInt()
     }
 

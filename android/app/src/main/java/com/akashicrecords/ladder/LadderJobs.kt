@@ -69,6 +69,13 @@ object LadderJobs {
     private val random = SecureRandom()
     @Volatile private var pauseUntil = 0L
 
+    /** « La conquête » is on screen: its pictures are asked before the 15-floor game's (else after). */
+    @Volatile var conquestFirst = false
+
+    // The games being played, the one on screen first.
+    private suspend fun games(context: Context): List<LadderGame> =
+        listOfNotNull(LadderStore.current(context), LadderStore.currentConquest(context)).let { if (conquestFirst) it.reversed() else it }
+
     private fun say(text: String, error: String? = null) {
         _status.value = Status(text, error)
     }
@@ -147,13 +154,15 @@ object LadderJobs {
             say("", SlotSync.noLinkText(context))
             return
         }
-        val game = LadderStore.current(context) ?: run { say(""); return }
+        val games = games(context)
+        if (games.isEmpty()) { say(""); return }
 
         var waiting: JSONObject? = null
         for (o in client.list()) {
             if (o.label?.startsWith(LABEL_PREFIX) != true) continue
             val record = client.get(o.name)?.let { open(client.keys, o.name, it) } ?: continue
-            val wanted = record.optInt("game") == game.Id && record.optString("game_at") == game.CreatedAt && !done(context, game, record)
+            val game = games.firstOrNull { record.optInt("game") == it.Id && record.optString("game_at") == it.CreatedAt }
+            val wanted = game != null && !done(context, game, record)
             val boxName = record.optString("box_name")
             val resultName = ComputeBox.resultName(boxName)
             val sealed = box.get(resultName)
@@ -174,7 +183,7 @@ object LadderJobs {
                     plain.fill(0)
                     try {
                         if (!head.isNull("error")) fail(head.optString("error"))
-                        else if (wanted) again = file(context, game, record, head, data)
+                        else if (game != null && wanted) again = file(context, game, record, head, data)
                     } finally {
                         data.fill(0)
                     }
@@ -201,10 +210,9 @@ object LadderJobs {
         if (!queue || System.currentTimeMillis() < pauseUntil) return
 
         // What comes next; the slot syncs once first, so that a piece the PC made meanwhile is not asked again.
-        if (work(context, game) == null) { say(""); return }
+        if (games.all { work(context, it) == null }) { say(""); return }
         SlotSync.runOnce(context)
-        val fresh = LadderStore.current(context)?.takeIf { it.Id == game.Id } ?: return
-        val next = work(context, fresh) ?: run { say(""); return }
+        val next = games(context).firstNotNullOfOrNull { work(context, it) } ?: run { say(""); return }
         send(context, client, box, next)
     }
 
@@ -238,8 +246,13 @@ object LadderJobs {
     private suspend fun done(context: Context, game: LadderGame, record: JSONObject): Boolean {
         val what = record.optString("what")
         if (what != "tools" && what != "icon") {
-            val run = RogueRun.fromJson(LadderStore.game(context, game.Id)?.State) ?: return true
-            if (record.optInt("round") != run.runIndex) return true
+            val state = LadderStore.game(context, game.Id)?.State
+            val conquest = ConquestRun.fromJson(state)
+            if (conquest != null) { if (conquest.isOver) return true }
+            else {
+                val run = RogueRun.fromJson(state) ?: return true
+                if (record.optInt("round") != run.runIndex) return true
+            }
         }
         val round = record.optInt("round")
         val stage = record.optInt("stage")
@@ -255,9 +268,9 @@ object LadderJobs {
 
     // As the PC's LadderWorker says it.
     private fun describe(record: JSONObject): String = when (record.optString("what")) {
-        "story", "stages" -> "Écriture des 15 étages de la run"
+        "story", "stages" -> if (record.has("board")) "Écriture des tableaux de la conquête" else "Écriture des 15 étages de la run"
         "tools" -> if (record.optInt("tier") == 0) "Écriture des premiers alliés" else "Écriture d'une nouvelle série d'alliés"
-        "picture" -> "Image de l'étage ${record.optInt("stage")}"
+        "picture" -> if (record.has("board")) "Image du tableau ${record.optInt("board")}" else "Image de l'étage ${record.optInt("stage")}"
         "enemy" -> "Ennemi « ${record.optString("name")} »"
         "zones" -> "Recherche des points faibles"
         "icon" -> "Icône « ${record.optString("tool")} »"
@@ -268,23 +281,19 @@ object LadderJobs {
 
     /** The next piece of work for [game], as a record (no box name yet), or null when nothing is needed now. */
     private suspend fun work(context: Context, game: LadderGame): JSONObject? {
-        val run = RogueRun.fromJson(game.State) ?: return null // an older game: nothing more to make
-        val round = run.runIndex
+        val conquest = ConquestRun.fromJson(game.State)
+        val run = RogueRun.fromJson(game.State)
+        if (run == null && conquest == null) return null // an older game: nothing more to make
+        val round = run?.runIndex ?: 0
         fun record(what: String) = JSONObject()
             .put("id", newId()).put("game", game.Id).put("game_at", game.CreatedAt).put("what", what).put("round", round)
-            .put("try", 0).put("added_at", nowIso())
+            .put("try", 0).put("added_at", nowIso()).apply { if (conquest != null) put("board", conquest.board) }
 
+        val board = conquest?.nextPicture(LadderStore.shots(context, game.Id, 0).map { it.Stage })
+        if (board == 0) return null
         val stages = LadderStore.stages(context, game.Id, round)
         if (stages.size < LadderMath.STAGES)
             return record("story").put("prompt", LadderPrompts.storyQuestion(game.Subject)).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
-
-        val tools = LadderStore.tools(context, game.Id)
-        val tiers = LadderStore.toolCount(tools) / LadderMath.TIER_SIZE
-        if (tiers < RoguePlan.tiersWanted(run)) {
-            val earlier = tools.sortedBy { it.index }.map { it.Name }
-            return record("tools").put("tier", tiers).put("max_length", LadderPrompts.ANSWER_LENGTH)
-                .put("prompt", LadderPrompts.toolsQuestion(game.ToolTheme, tiers, earlier, game.Currency.isEmpty()))
-        }
 
         // The profile's styles named in the subject go with every stage picture (not the enemies), those named in the tool theme with
         // every icon (as on the PC, LadderWorker.Named): their names are added to the sentence when the AI's text dropped them.
@@ -293,6 +302,21 @@ object LadderJobs {
             val missing = com.akashicrecords.data.matchingStyles(source, styles)
                 .filter { com.akashicrecords.data.matchingStyles(prompt, listOf(it)).isEmpty() }.map { it.Name.trim() }
             return if (missing.isEmpty()) prompt else prompt.trimEnd().trimEnd('.') + ". " + missing.joinToString(", ") + "."
+        }
+        if (conquest != null && board != null) {
+            val stage = ConquestRun.stage(board)
+            val target = stages.firstOrNull { it.Position == stage } ?: return null
+            return record("picture").put("board", board).put("stage", stage)
+                .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, conquest.twist, stage), LadderCriteria.named(game.Subject)))
+        }
+        if (run == null) return null
+
+        val tools = LadderStore.tools(context, game.Id)
+        val tiers = LadderStore.toolCount(tools) / LadderMath.TIER_SIZE
+        if (tiers < RoguePlan.tiersWanted(run)) {
+            val earlier = tools.sortedBy { it.index }.map { it.Name }
+            return record("tools").put("tier", tiers).put("max_length", LadderPrompts.ANSWER_LENGTH)
+                .put("prompt", LadderPrompts.toolsQuestion(game.ToolTheme, tiers, earlier, game.Currency.isEmpty()))
         }
 
         val shots = LadderStore.shots(context, game.Id, round)
@@ -413,13 +437,12 @@ object LadderJobs {
                     fail("l'histoire reçue était illisible, nouvel essai dans une minute.")
                     return null
                 }
-                val twist = RogueRun.fromJson(game.State)?.twist ?: 0
+                val twist = twistOf(game)
                 val question = if (story.steps.size >= 2) LadderPrompts.storyStagesQuestion(game.Subject, story) else LadderPrompts.runStagesQuestion(game.Subject, twist)
                 return copy().put("what", "stages").put("try", 0).put("prompt", question).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
             }
             "stages" -> {
-                val run = RogueRun.fromJson(game.State)
-                val parsed = LadderPrompts.parseRunStages(head.optString("text"), run?.twist ?: 0, round, game.Subject)
+                val parsed = LadderPrompts.parseRunStages(head.optString("text"), twistOf(game), round, game.Subject)
                 if (parsed == null) {
                     if (first) return retry()
                     fail("les étages reçus étaient illisibles, nouvel essai dans une minute.")
@@ -468,6 +491,8 @@ object LadderJobs {
         say("")
         return null
     }
+
+    private fun twistOf(game: LadderGame) = RogueRun.fromJson(game.State)?.twist ?: ConquestRun.fromJson(game.State)?.twist ?: 0
 
     private fun boxesJson(boxes: List<LadderPrompts.Box>): String =
         JSONArray().apply { for (b in boxes) put(JSONArray().put(b.x1).put(b.y1).put(b.x2).put(b.y2)) }.toString()

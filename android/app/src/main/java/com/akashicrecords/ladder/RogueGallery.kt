@@ -57,7 +57,10 @@ import kotlinx.coroutines.withContext
 // a confirmation. An older game (before the roguelike) shows all its pictures, by « manche ».
 
 /** A tile: a stage and its picture, or locked (null). */
-private class GalleryTile(val stage: Int, val shot: LadderShot?, val name: String)
+private class GalleryTile(val stage: Int, val shot: LadderShot?, val name: String, val board: Int = 0) {
+    /** « Étage 5 », or a conquest's « Tableau 2, rang C ». */
+    val label get() = if (board == 0) "Étage $stage" else "Tableau $board, rang ${ConquestRun.rank(board)}"
+}
 
 // keptFrom: the first floor the run under way still needs (its floor, and the floor below whose picture the boss
 // shows); a picture from there on cannot be deleted. Int.MAX_VALUE for a finished run.
@@ -69,8 +72,20 @@ private suspend fun loadGallery(context: android.content.Context): List<GalleryR
     val out = ArrayList<GalleryRun>()
     for (game in LadderStore.games(context)) {
         val shots = LadderStore.shots(context, game.Id)
-        val run = RogueRun.fromJson(game.State)
         val stages = LadderStore.stages(context, game.Id)
+        val conquest = ConquestRun.fromJson(game.State)
+        if (conquest != null) {
+            if (shots.isEmpty() && conquest.isOver) continue
+            val tiles = (1..ConquestRun.BOARDS).mapNotNull { b ->
+                val stage = ConquestRun.stage(b)
+                if (!conquest.hasWon(b)) GalleryTile(stage, null, "", b)
+                else shots.firstOrNull { it.Stage == stage }?.let { shot -> GalleryTile(stage, shot, stages.firstOrNull { it.Position == stage }?.Name ?: "", b) }
+            }
+            if (tiles.isNotEmpty()) out.add(GalleryRun("${game.Id}/0", "Conquête" + (if (conquest.isOver) "" else " (en cours)") + " · " + LadderCriteria.split(game.Subject).first, tiles, shots, conquest.isOver,
+                if (conquest.isOver) Int.MAX_VALUE else ConquestRun.stage(conquest.board)))
+            continue
+        }
+        val run = RogueRun.fromJson(game.State)
         fun name(round: Int, k: Int) = stages.firstOrNull { it.Round == round && it.Position == k }?.Name
             ?: stages.firstOrNull { it.Position == k && run == null }?.Name ?: ""
         val rounds = (shots.map { it.Round } + listOfNotNull(run?.runIndex)).toSortedSet(compareByDescending { it })
@@ -116,7 +131,7 @@ internal fun RogueGallery() {
     }
     val list = runs ?: return
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = s.base.grid * 2, vertical = s.base.grid)) {
-        if (list.isEmpty()) item { Text("Les images des boss atteints apparaîtront ici, run après run.", style = s.bodyText(s.inkMuted)) }
+        if (list.isEmpty()) item { Text("Les images gagnées apparaîtront ici, partie après partie.", style = s.bodyText(s.inkMuted)) }
         for (run in list) {
             item(run.key) {
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -133,9 +148,9 @@ internal fun RogueGallery() {
                             else Box(
                                 Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(s.base.photoRadius)).background(RogueColors.locked),
                                 contentAlignment = Alignment.Center,
-                            ) { Text("Étage ${tile.stage}\nverrouillé", style = small(s, s.inkMuted, 12.sp), textAlign = TextAlign.Center) }
+                            ) { Text(if (tile.board > 0) "${tile.label}\npas gagné" else "Étage ${tile.stage}\nverrouillé", style = small(s, s.inkMuted, 12.sp), textAlign = TextAlign.Center) }
                             Text(
-                                if (shot != null) "${tile.stage}. ${tile.name}" else " ",
+                                if (shot == null) " " else if (tile.board > 0) "${ConquestRun.rank(tile.board)} · ${tile.name}" else "${tile.stage}. ${tile.name}",
                                 style = small(s, s.inkMuted, 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
                             )
                         }
@@ -156,8 +171,8 @@ internal fun RogueGallery() {
         AlertDialog(
             onDismissRequest = { deleteRun = null },
             containerColor = s.card,
-            title = { Text("Supprimer cette run ?", style = s.displayText(20.sp)) },
-            text = { Text("Ses ${run.all.size} images (ennemis compris) seront effacées pour de bon.", style = s.bodyText(s.inkSoft)) },
+            title = { Text("Supprimer cette partie ?", style = s.displayText(20.sp)) },
+            text = { Text("Ses ${run.all.size} images seront effacées pour de bon.", style = s.bodyText(s.inkSoft)) },
             confirmButton = { TextAction("Supprimer", onClick = { deleteRun = null; delete(run.all) }) },
             dismissButton = { TextAction("Annuler", onClick = { deleteRun = null }, color = s.inkMuted) },
         )
@@ -192,7 +207,7 @@ private fun GalleryViewer(run: GalleryRun, start: Int, onClose: () -> Unit, onDe
             }
             val tile = tiles[pager.currentPage.coerceIn(0, tiles.size - 1)]
             Text(
-                "Étage ${tile.stage}/${LadderMath.STAGES} · ${tile.name}",
+                "${tile.label} · ${tile.name}",
                 style = s.bodyText(s.ink), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().background(s.bar).padding(horizontal = 16.dp, vertical = 14.dp),
             )
@@ -211,7 +226,7 @@ private fun GalleryViewer(run: GalleryRun, start: Int, onClose: () -> Unit, onDe
             onDismissRequest = { blocked = false },
             containerColor = s.card,
             title = { Text("Cette image doit rester", style = s.displayText(20.sp)) },
-            text = { Text("La run en cours a encore besoin de cette image : elle pourra être supprimée quand la run sera montée plus haut ou finie.", style = s.bodyText(s.inkSoft)) },
+            text = { Text("La partie en cours a encore besoin de cette image : elle pourra être supprimée plus tard.", style = s.bodyText(s.inkSoft)) },
             confirmButton = { TextAction("OK", onClick = { blocked = false }) },
         )
     }

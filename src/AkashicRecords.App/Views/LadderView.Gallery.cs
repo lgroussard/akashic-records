@@ -14,14 +14,22 @@ public sealed partial class LadderView
 {
     private ScrollViewer? _galleryScroll;
 
-    private sealed record GalleryRun(LadderGame Game, int Round, string Title, List<(int Stage, LadderShot? Shot, bool Open)> Tiles, List<LadderShot> AllShots, List<LadderStage> Stages);
+    private sealed record GalleryRun(LadderGame Game, int Round, string Title, List<(int Stage, LadderShot? Shot, bool Open)> Tiles, List<LadderShot> AllShots, List<LadderStage> Stages, bool Conquest = false)
+    {
+        /// <summary>« Étage 5 », or a conquest's « Tableau 2, rang C ».</summary>
+        public string Label(int stage)
+        {
+            var board = Conquest ? Enumerable.Range(1, ConquestRun.Boards).FirstOrDefault(b => ConquestRun.Stage(b) == stage) : 0;
+            return board == 0 ? $"Étage {stage}" : $"Tableau {board}, rang {ConquestRun.Rank(board)}";
+        }
+    }
 
     private UIElement BuildGallery()
     {
         var panel = new StackPanel();
         var runs = GalleryRuns();
         if (runs.Count == 0) panel.Children.Add(Text("Les images apparaîtront ici au fil des runs.", 14, "TextMutedBrush"));
-        var intro = Text("Les images des étages atteints. Un étage pas encore atteint reste sombre. Clic droit sur une image pour la supprimer.", 12.5, "TextMutedBrush");
+        var intro = Text("Les images des étages atteints et des tableaux gagnés. Les autres restent sombres. Clic droit sur une image pour la supprimer.", 12.5, "TextMutedBrush");
         intro.Margin = new Thickness(0, 4, 0, 12);
         if (runs.Count > 0) panel.Children.Add(intro);
         foreach (var run in runs)
@@ -29,7 +37,7 @@ public sealed partial class LadderView
             var head = new DockPanel { Margin = new Thickness(0, 6, 0, 8), LastChildFill = true };
             if (run.AllShots.Count > 0)
             {
-                var delete = Action("Supprimer cette run…", "SecondaryButtonStyle", () => AskDeleteRun(run));
+                var delete = Action(run.Conquest ? "Supprimer cette partie…" : "Supprimer cette run…", "SecondaryButtonStyle", () => AskDeleteRun(run));
                 delete.Padding = new Thickness(10, 3, 10, 3);
                 delete.MinHeight = 28;
                 DockPanel.SetDock(delete, Dock.Right);
@@ -44,7 +52,7 @@ public sealed partial class LadderView
             foreach (var (stage, shot, isOpen) in run.Tiles)
             {
                 var name = run.Stages.FirstOrDefault(s => s.Position == stage)?.Name ?? "";
-                wrap.Children.Add(isOpen && shot is not null ? OpenTile(run, shot, name, open) : LockedTile(stage, shot is null && isOpen));
+                wrap.Children.Add(isOpen && shot is not null ? OpenTile(run, shot, name, open) : LockedTile(run.Label(stage), shot is null && isOpen ? "image supprimée" : run.Conquest ? "pas gagné" : "pas encore atteint"));
             }
             panel.Children.Add(wrap);
         }
@@ -69,6 +77,15 @@ public sealed partial class LadderView
         {
             var shots = _repo.Shots(game.Id);
             var stages = _repo.Stages(game.Id);
+            if (ConquestRun.FromJson(game.State) is { } conquest)
+            {
+                if (shots.Count == 0 && conquest.IsOver) continue;
+                var boards = Enumerable.Range(1, ConquestRun.Boards)
+                    .Select(b => (ConquestRun.Stage(b), shots.FirstOrDefault(s => s.Stage == ConquestRun.Stage(b)), conquest.HasWon(b))).ToList();
+                list.Add(new GalleryRun(game, 0, $"Conquête{(conquest.IsOver ? "" : " (en cours)")} · {LadderCriteria.Split(game.Subject).Subject} · {conquest.Wins.Count}/{ConquestRun.Boards} tableaux",
+                    boards, shots, stages, Conquest: true));
+                continue;
+            }
             var run = RogueRun.FromJson(game.State);
             if (run is not null)
             {
@@ -105,7 +122,7 @@ public sealed partial class LadderView
     private Button OpenTile(GalleryRun run, LadderShot shot, string name, List<LadderShot> open)
     {
         var bitmap = Picture(shot.ImagePath, 320);
-        var caption = Text($"{shot.Stage}. {name}", 12.5, "TextMutedBrush");
+        var caption = Text(run.Conquest ? $"{run.Label(shot.Stage)} · {name}" : $"{shot.Stage}. {name}", 12.5, "TextMutedBrush");
         caption.TextTrimming = TextTrimming.CharacterEllipsis;
         caption.TextWrapping = TextWrapping.NoWrap;
         caption.Width = 160;
@@ -116,7 +133,7 @@ public sealed partial class LadderView
         var button = new Button
         {
             Content = tile, Margin = new Thickness(0, 0, 12, 12), Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-            Cursor = Cursors.Hand, ToolTip = $"Étage {shot.Stage} : {name}",
+            Cursor = Cursors.Hand, ToolTip = $"{run.Label(shot.Stage)} : {name}",
         };
         button.Click += (_, _) => OpenViewer(run, open, open.IndexOf(shot));
         var menu = new ContextMenu();
@@ -129,12 +146,12 @@ public sealed partial class LadderView
         return button;
     }
 
-    private static FrameworkElement LockedTile(int stage, bool deleted)
+    private static FrameworkElement LockedTile(string label, string why)
     {
         var inner = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-        var a = Fixed($"Étage {stage}", 14, OnBackdrop, FontWeights.SemiBold);
+        var a = Fixed(label, 14, OnBackdrop, FontWeights.SemiBold);
         a.HorizontalAlignment = HorizontalAlignment.Center;
-        var b = Fixed(deleted ? "image supprimée" : "pas encore atteint", 12, OnBackdrop);
+        var b = Fixed(why, 12, OnBackdrop);
         b.HorizontalAlignment = HorizontalAlignment.Center;
         inner.Children.Add(a);
         inner.Children.Add(b);
@@ -149,6 +166,9 @@ public sealed partial class LadderView
     /// the one it opened last: the boss), or null when it may go.</summary>
     private static string? Kept(LadderGame game, LadderShot shot)
     {
+        if (ConquestRun.FromJson(game.State) is { } conquest)
+            return !conquest.IsOver && shot.Stage >= ConquestRun.Stage(conquest.Board)
+                ? "La conquête en cours a encore besoin de cette image : elle pourra être supprimée plus tard." : null;
         if (!game.IsCurrent || RogueRun.FromJson(game.State) is not { } run || run.Over || shot.Round != run.RunIndex) return null;
         var floor = LadderPrompts.IsEnemyStage(shot.Stage) ? (shot.Stage - 100) / 2 : shot.Stage;
         return floor >= KeptFrom(run)
@@ -162,7 +182,7 @@ public sealed partial class LadderView
     private void AskDeleteShot(GalleryRun run, LadderShot shot)
     {
         if (Kept(run.Game, shot) is { } why) { Confirm("Cette image doit rester", why, "OK"); return; }
-        if (!Confirm("Supprimer cette image ?", $"L'image de l'étage {shot.Stage} est effacée pour de bon. Ce ne pourra pas être annulé.", "Supprimer")) return;
+        if (!Confirm("Supprimer cette image ?", $"L'image ({run.Label(shot.Stage)}) est effacée pour de bon. Ce ne pourra pas être annulé.", "Supprimer")) return;
         Delete(new[] { shot });
     }
 
@@ -172,15 +192,15 @@ public sealed partial class LadderView
         var kept = run.AllShots.Count - deletable.Count;
         if (deletable.Count == 0)
         {
-            Confirm("Ces images doivent rester", "La run en cours se bat encore à ces étages.", "OK");
+            Confirm("Ces images doivent rester", "La partie en cours en a encore besoin.", "OK");
             return;
         }
         var stagePictures = deletable.Count(s => !LadderPrompts.IsEnemyStage(s.Stage));
-        var text = $"{stagePictures} image{(stagePictures > 1 ? "s" : "")} d'étage{(deletable.Count > stagePictures ? " et les images de ses ennemis" : "")} " +
+        var text = $"{stagePictures} image{(stagePictures > 1 ? "s" : "")}{(deletable.Count > stagePictures ? " et les images de ses ennemis" : "")} " +
                    "sont effacées pour de bon. Ce ne pourra pas être annulé.";
         if (kept > 0)
-            text += $"\n\nLa run est en cours : les images à partir de l'étage {KeptFrom(RogueRun.FromJson(run.Game.State)!)} restent, elle en a encore besoin.";
-        if (!Confirm(kept > 0 ? "Supprimer les images déjà passées ?" : "Supprimer cette run ?", text, "Supprimer")) return;
+            text += "\n\nLa partie est en cours : les images dont elle a encore besoin restent.";
+        if (!Confirm(kept > 0 ? "Supprimer les images déjà passées ?" : run.Conquest ? "Supprimer cette partie ?" : "Supprimer cette run ?", text, "Supprimer")) return;
         Delete(deletable);
     }
 
@@ -225,7 +245,7 @@ public sealed partial class LadderView
             at = Math.Clamp(i, 0, shots.Count - 1);
             var shot = shots[at];
             image.Source = Picture(shot.ImagePath);
-            caption.Text = $"Étage {shot.Stage}/{RogueMath.Floors} · {run.Stages.FirstOrDefault(s => s.Position == shot.Stage)?.Name}   " +
+            caption.Text = $"{run.Label(shot.Stage)} · {run.Stages.FirstOrDefault(s => s.Position == shot.Stage)?.Name}   " +
                            "(molette : zoom · glisser : déplacer · ← → : image suivante)";
             var why = Kept(run.Game, shot);
             delete.IsEnabled = why is null;
@@ -237,7 +257,7 @@ public sealed partial class LadderView
             var shot = shots[at];
             if (Kept(run.Game, shot) is not null) return;
             if (!ThemedDialog.Show(window, _styler.Applied, "Supprimer cette image ?",
-                    Text($"L'image de l'étage {shot.Stage} est effacée pour de bon. Ce ne pourra pas être annulé.", 13.5), "Supprimer")) return;
+                    Text($"L'image ({run.Label(shot.Stage)}) est effacée pour de bon. Ce ne pourra pas être annulé.", 13.5), "Supprimer")) return;
             window.Close();
             Delete(new[] { shot });
         };

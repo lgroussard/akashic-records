@@ -481,6 +481,39 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
     Check(Throws<CryptographicException>(() => SlotFile.ReadAllBytes(path, RandomNumberGenerator.GetBytes(32))), "slot file: another key is refused");
 }
 
+// ---- « La conquête » (ConquestRun + ConquestBoard, pure; the phone's Conquest.kt is compared move for move with conquete-pc.txt) ----
+{
+    var run = ConquestRun.New(1);
+    Check(string.Concat(Enumerable.Range(1, 5).Select(ConquestRun.Rank)) == "DCBAS" && run.NextPicture([]) == 1 && run.NextPicture([1]) == 2 && run.NextPicture([1, 5]) == 0,
+        "conquest: one board per rank, pictures made one board ahead");
+    run.GoOn();
+    Check(run.Board == 1, "conquest: no next board before a win");
+    run.LoseLife();
+    run.WinBoard(81, 22);
+    Check(run is { Phase: ConquestRun.Won, Coins: 81 + 66 + 20 }, "conquest: coins of a win");
+    run.GoOn();
+    Check(run is { Board: 2, Lives: 3, Phase: ConquestRun.Play }, "conquest: a life comes back on the next board");
+    for (var i = 0; i < 3; i++) run.LoseLife();
+    run.WinBoard(90, 50);
+    Check(run is { IsOver: true, Coins: 167 } && run.NextPicture([]) == 0 && ConquestRun.FromJson(run.ToJson())!.ToJson() == run.ToJson(), "conquest: lost, the pictures and coins won stay");
+    Check(RogueRun.FromJson(run.ToJson()) is null && ConquestRun.FromJson(RogueRun.New(0, 0, 1, [], DateTime.UtcNow).ToJson()) is null && ConquestRun.FromJson(ConquestRun.Mark) is null,
+        "conquest: never taken for a 15-floor run, nor the other way");
+
+    // Up through the middle to the other side: the half without the blob is won, and the outline shrinks with it.
+    var board = new ConquestBoard(1, 4);
+    var hits = 0;
+    var piece = false;
+    for (var i = 0; i < 4000 && !piece; i++)
+    {
+        var what = board.Tick(ConquestBoard.Up);
+        hits += what == ConquestBoard.Event.Hit ? 1 : 0;
+        piece = what is ConquestBoard.Event.Piece or ConquestBoard.Event.Won;
+    }
+    var area = board.Outlines().Sum(l => Enumerable.Range(0, l.Count).Sum(i => l[i].X * l[(i + 1) % l.Count].Y - l[(i + 1) % l.Count].X * l[i].Y)) / 2;
+    Check(piece && !board.Drawing && board.Percent is >= 45 and <= 55 && area == ConquestBoard.Inner * ConquestBoard.Inner - board.TakenCells
+          && board.Blobs.All(b => board.Cell((int)b.X, (int)b.Y) == ConquestBoard.Hidden), $"conquest: a line across wins the side without the blob ({board.Percent} %, {hits} hits)");
+}
+
 // ---- Roguelike: the run engine (RogueRun + RogueFight, pure; the phone's .kt ports must behave the same) ----
 {
     var t0 = new DateTime(2026, 12, 4, 10, 0, 0, DateTimeKind.Utc);
@@ -1464,7 +1497,23 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
     ladder.SaveState(second, state);
     Check(ladder.Current() is { Currency: "Grains" } g && LadderState.FromJson(g.State, t0).ToJson() == state.ToJson() && ladder.Tools(second)[0].IconPath.Length > 0,
         "slot ladder: state, currency and icon read back");
-    Check(ladder.Gallery().Count == 1, "slot ladder: the gallery lists games that have pictures");
+    var conquest = ConquestRun.New(5);
+    var third = ladder.StartConquest("une conquête", conquest);
+    Check(ladder.Current()?.Id == second && ladder.CurrentConquest()?.Id == third, "slot ladder: a conquest and a 15-floor game are each current");
+    var older = ConquestRun.FromJson(conquest.ToJson())!;
+    conquest.WinBoard(80, 20);
+    Check(ladder.SaveConquest(third, conquest) && !ladder.SaveConquest(third, older) && ladder.Coins() == 80 + 60 + 30
+          && ConquestRun.FromJson(ladder.CurrentConquest()!.State)!.ToJson() == conquest.ToJson(), "slot ladder: a conquest saved, never by an older copy; its coins count");
+    ladder.AddShot(third, 0, 1, LadderRepository.StorePicture(shotBytes));
+    ladder.AddShot(third, 0, 5, LadderRepository.StorePicture(shotBytes)); // made, not won
+    var mine = ladder.Collection();
+    Check(mine is [{ Rank: "D", Shot.Stage: 1 }] && mine[0].Game.Id == third, "slot ladder: the collection holds the pictures won only");
+    var thief = ladder.StartOfKind("x", "{\"kind\":\"essai\",\"coins\":-50,\"gone\":[" + System.Text.Json.JsonSerializer.Serialize(mine[0].Shot.ImagePath) + "]}");
+    Check(ladder.Coins() == 120 && ladder.Collection().Count == 0 && ladder.Current("essai")?.Id == thief && ladder.CurrentConquest()?.Id == third && ladder.Current()?.Id == second,
+        "slot ladder: a game of another kind spends coins and takes a picture out, each kind keeps its current game");
+    ladder.SaveOfKind(thief, "{\"kind\":\"essai\",\"gone\":[]}");
+    Check(ladder.Coins() == 170 && ladder.Collection().Count == 1, "slot ladder: given back, the picture is in the collection again");
+    Check(ladder.Gallery().Count == 2, "slot ladder: the gallery lists games that have pictures");
     var dbAll = File.ReadAllBytes(AppPaths.DatabasePath);
     Check(!Contains(dbAll, markerBytes), "slot ladder: the subject is not in clear in the database file");
 }
