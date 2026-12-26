@@ -75,13 +75,17 @@ object LadderJobs {
     /** The same for the chess. */
     @Volatile var chessFirst = false
 
+    /** « La vente aux enchères » is on screen: its pictures are asked first. */
+    @Volatile var auctionFirst = false
+
     // The games being played, the one on screen first; the older chess series come last, for a picture won before it was made.
     private suspend fun games(context: Context): List<LadderGame> {
         val climb = LadderStore.current(context)
         val conquest = LadderStore.currentConquest(context)
         val chess = LadderStore.currentOf(context, ChessRun.KIND)
-        val first = if (conquestFirst) conquest else if (chessFirst) chess else climb
-        return (listOf(first, climb, conquest, chess).filterNotNull() + ChessLedger.toMake(context)).distinctBy { it.Id }
+        val auction = LadderStore.currentOf(context, AuctionSale.KIND)
+        val first = if (conquestFirst) conquest else if (chessFirst) chess else if (auctionFirst) auction else climb
+        return (listOf(first, climb, conquest, chess, auction).filterNotNull() + ChessLedger.toMake(context)).distinctBy { it.Id }
     }
 
     private fun say(text: String, error: String? = null) {
@@ -256,7 +260,9 @@ object LadderJobs {
         if (what != "tools" && what != "icon") {
             val state = LadderStore.game(context, game.Id)?.State
             val conquest = ConquestRun.fromJson(state)
+            val auction = AuctionSale.fromJson(state)
             if (conquest != null) { if (conquest.isOver) return true }
+            else if (auction != null) { if (auction.isOver) return true }
             else if (ChessRun.fromJson(state) == null) {
                 val run = RogueRun.fromJson(state) ?: return true
                 if (record.optInt("round") != run.runIndex) return true
@@ -276,9 +282,9 @@ object LadderJobs {
 
     // As the PC's LadderWorker says it.
     private fun describe(record: JSONObject): String = when (record.optString("what")) {
-        "story", "stages" -> if (record.has("level")) "Écriture des images de la série" else if (record.has("board")) "Écriture des tableaux de la conquête" else "Écriture des 15 étages de la run"
+        "story", "stages" -> if (record.has("lot")) "Écriture du catalogue de la vente" else if (record.has("level")) "Écriture des images de la série" else if (record.has("board")) "Écriture des tableaux de la conquête" else "Écriture des 15 étages de la run"
         "tools" -> if (record.optInt("tier") == 0) "Écriture des premiers alliés" else "Écriture d'une nouvelle série d'alliés"
-        "picture" -> if (record.has("level")) "Image du niveau ${record.optInt("level")}" else if (record.has("board")) "Image du tableau ${record.optInt("board")}" else "Image de l'étage ${record.optInt("stage")}"
+        "picture" -> if (record.has("lot")) "Image du lot ${record.optInt("lot")}" else if (record.has("level")) "Image du niveau ${record.optInt("level")}" else if (record.has("board")) "Image du tableau ${record.optInt("board")}" else "Image de l'étage ${record.optInt("stage")}"
         "enemy" -> "Ennemi « ${record.optString("name")} »"
         "zones" -> "Recherche des points faibles"
         "icon" -> "Icône « ${record.optString("tool")} »"
@@ -292,19 +298,22 @@ object LadderJobs {
         val conquest = ConquestRun.fromJson(game.State)
         val chess = ChessRun.fromJson(game.State)
         val run = RogueRun.fromJson(game.State)
-        if (run == null && conquest == null && chess == null) return null // an older game: nothing more to make
+        val auction = AuctionSale.fromJson(game.State)
+        if (run == null && conquest == null && chess == null && auction == null) return null // an older game: nothing more to make
         val round = run?.runIndex ?: 0
         fun record(what: String) = JSONObject()
             .put("id", newId()).put("game", game.Id).put("game_at", game.CreatedAt).put("what", what).put("round", round)
             .put("try", 0).put("added_at", nowIso()).apply {
                 if (conquest != null) put("board", conquest.board)
                 if (chess != null) put("level", chess.level)
+                if (auction != null) put("lot", auction.lot)
             }
 
         // The board or level whose picture is next; both take the same floors' sentences.
         val made = LadderStore.shots(context, game.Id, 0).map { it.Stage }
         val board = conquest?.nextPicture(made) ?: chess?.nextPicture(made, game.IsCurrent)
-        if (board == 0) return null
+        val lot = auction?.nextPicture(made)
+        if (board == 0 || lot == 0) return null
         val stages = LadderStore.stages(context, game.Id, round)
         if (stages.size < LadderMath.STAGES)
             return record("story").put("prompt", LadderPrompts.storyQuestion(game.Subject)).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
@@ -322,6 +331,12 @@ object LadderJobs {
             val target = stages.firstOrNull { it.Position == stage } ?: return null
             return record("picture").put(if (chess != null) "level" else "board", board).put("stage", stage)
                 .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, twistOf(game), stage), LadderCriteria.named(game.Subject)))
+        }
+        if (auction != null && lot != null) {
+            val stage = auction.stage(lot)
+            val target = stages.firstOrNull { it.Position == stage } ?: return null
+            return record("picture").put("lot", lot).put("stage", stage)
+                .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, auction.twist, stage), LadderCriteria.named(game.Subject)))
         }
         if (run == null) return null
 
@@ -506,7 +521,7 @@ object LadderJobs {
         return null
     }
 
-    private fun twistOf(game: LadderGame) = RogueRun.fromJson(game.State)?.twist ?: ConquestRun.fromJson(game.State)?.twist ?: ChessRun.fromJson(game.State)?.twist ?: 0
+    private fun twistOf(game: LadderGame) = RogueRun.fromJson(game.State)?.twist ?: ConquestRun.fromJson(game.State)?.twist ?: ChessRun.fromJson(game.State)?.twist ?: AuctionSale.fromJson(game.State)?.twist ?: 0
 
     private fun boxesJson(boxes: List<LadderPrompts.Box>): String =
         JSONArray().apply { for (b in boxes) put(JSONArray().put(b.x1).put(b.y1).put(b.x2).put(b.y2)) }.toString()

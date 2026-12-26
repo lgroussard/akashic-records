@@ -1,0 +1,70 @@
+package com.akashicrecords.ladder
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** « La vente aux enchères » against the PC's own engine: encheres-pc.txt (AkashicRecords.Auction.Sim, `fixture`) holds whole
+ *  sales played by the same script, with every word said, every bid and the final JSON. */
+class AuctionTest {
+    private val pc = javaClass.classLoader!!.getResourceAsStream("ladder/encheres-pc.txt")!!.readBytes().toString(Charsets.UTF_8)
+        .split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun script(seed: Long): String {
+        var sale = AuctionSale.new(seed)
+        val said = StringBuilder()
+        val coins = 200 + (seed % 700).toInt()
+        var k = 0
+        while (!sale.isOver) {
+            if (sale.phase == AuctionSale.SHOW) {
+                said.append(sale.title(sale.lot)).append('/').append(sale.rank(sale.lot)).append('/').append((0..2).joinToString("/") { sale.words(it) }).append('/')
+                sale.open()
+            } else if (sale.phase == AuctionSale.SOLD) sale.goOn()
+            else {
+                val left = coins - sale.spent
+                val choice = (k * 7 + sale.price / 10 + (seed % 5).toInt()) % 6
+                if (choice <= 2 && sale.canRaise(left, false)) sale.raise(left, false)
+                else if (choice == 3 && sale.canRaise(left, true)) sale.raise(left, true)
+                else if (choice == 4) sale.waitOut()
+                else sale.leave()
+            }
+            for (h in sale.happened) said.append("${h.who},${h.what},${h.price};")
+            assertTrue(sale.spent <= coins && sale.purses.all { it >= 0 } && !(sale.phase == AuctionSale.BIDDING && sale.holder == AuctionSale.ME))
+            sale = sale.copy() // written and read back at every choice
+            k++
+        }
+        return "$seed|$said|${sale.toJson()}"
+    }
+
+    @Test
+    fun the_same_choices_give_the_same_sales_as_on_the_pc() {
+        assertEquals(60, pc.size)
+        for (line in pc) assertEquals(line, script(line.substringBefore('|').toLong()))
+    }
+
+    @Test
+    fun a_sale_and_a_resale_say_what_every_game_says() {
+        val sale = AuctionSale.new(5)
+        val older = sale.copy()
+        sale.raise(1000, false)
+        assertEquals(0, sale.moves)
+        sale.open()
+        sale.raise(0, false)
+        assertEquals(1, sale.moves)
+        sale.stop()
+        assertFalse(sale.isOver)
+        assertTrue(AuctionSale.isAhead(sale, older) && !AuctionSale.isAhead(older, sale))
+        while (sale.phase == AuctionSale.BIDDING) sale.raise(100000, true)
+        assertTrue(sale.hasWon(1) && sale.isPlayed(sale.stage(1)) && !sale.isPlayed(sale.stage(2)))
+        assertEquals(listOf(sale.stage(1)), GameState.won(sale.toJson()))
+        assertEquals(-sale.spent, GameState.coins(sale.toJson()))
+        assertEquals("auction", GameState.kind(sale.toJson()))
+        assertNull(ConquestRun.fromJson(sale.toJson()))
+        assertNull(RogueRun.fromJson(sale.toJson()))
+        assertNull(AuctionSale.fromJson(ConquestRun.new(1).toJson()))
+        val sold = AuctionResale.toJson("media\\ladder\\a.jpg", AuctionResale.price("S"))
+        assertEquals(Triple("resale", 160, listOf("media\\ladder\\a.jpg")), Triple(GameState.kind(sold), GameState.coins(sold), GameState.gone(sold)))
+    }
+}

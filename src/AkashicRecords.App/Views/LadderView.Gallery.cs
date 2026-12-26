@@ -16,11 +16,12 @@ public sealed partial class LadderView
     private ScrollViewer? _galleryScroll;
     private HashSet<string> _held = new(); // the pictures the chess keep hostage: neither seen nor deleted
 
-    private sealed record GalleryRun(LadderGame Game, int Round, string Title, List<(int Stage, LadderShot? Shot, bool Open)> Tiles, List<LadderShot> AllShots, List<LadderStage> Stages, bool Conquest = false, string Word = "Tableau")
+    private sealed record GalleryRun(LadderGame Game, int Round, string Title, List<(int Stage, LadderShot? Shot, bool Open)> Tiles, List<LadderShot> AllShots, List<LadderStage> Stages, bool Conquest = false, string Word = "Tableau", AuctionSale? Auction = null)
     {
         /// <summary>« Étage 5 », or a conquest's « Tableau 2, rang C ».</summary>
         public string Label(int stage)
         {
+            if (Auction is not null) return AuctionLabel(Auction, stage);
             var board = Conquest ? Enumerable.Range(1, ConquestRun.Boards).FirstOrDefault(b => ConquestRun.Stage(b) == stage) : 0;
             return board == 0 ? $"Étage {stage}" : $"{Word} {board}, rang {ConquestRun.Rank(board)}";
         }
@@ -32,8 +33,9 @@ public sealed partial class LadderView
         var runs = GalleryRuns();
         ChessLedger.NotePictures(_repo);
         _held = ChessLedger.Hostages(_repo).Select(h => h.Shot.ImagePath).ToHashSet(StringComparer.Ordinal);
+        var sold = _repo.Games().SelectMany(g => GameState.Gone(g.State)).ToHashSet(StringComparer.Ordinal); // out of the collection, the file stays
         if (runs.Count == 0) panel.Children.Add(Text("Les images apparaîtront ici au fil des runs.", 14, "TextMutedBrush"));
-        var intro = Text("Les images des étages atteints et des tableaux gagnés. Les autres restent sombres. Clic droit sur une image pour la supprimer.", 12.5, "TextMutedBrush");
+        var intro = Text("Les images des étages atteints, des tableaux et des lots gagnés. Les autres restent sombres. Clic droit sur une image pour la supprimer.", 12.5, "TextMutedBrush");
         intro.Margin = new Thickness(0, 4, 0, 12);
         if (runs.Count > 0) panel.Children.Add(intro);
         foreach (var run in runs)
@@ -41,7 +43,7 @@ public sealed partial class LadderView
             var head = new DockPanel { Margin = new Thickness(0, 6, 0, 8), LastChildFill = true };
             if (run.AllShots.Count > 0)
             {
-                var delete = Action(run.Conquest ? "Supprimer cette partie…" : "Supprimer cette run…", "SecondaryButtonStyle", () => AskDeleteRun(run));
+                var delete = Action(run.Conquest || run.Auction is not null ? "Supprimer cette partie…" : "Supprimer cette run…", "SecondaryButtonStyle", () => AskDeleteRun(run));
                 delete.Padding = new Thickness(10, 3, 10, 3);
                 delete.MinHeight = 28;
                 DockPanel.SetDock(delete, Dock.Right);
@@ -52,11 +54,11 @@ public sealed partial class LadderView
             head.Children.Add(heading);
             panel.Children.Add(head);
             var wrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 14) };
-            var open = run.Tiles.Where(t => t.Open && t.Shot is not null && !_held.Contains(t.Shot.ImagePath)).Select(t => t.Shot!).ToList();
+            var open = run.Tiles.Where(t => t.Open && t.Shot is not null && !sold.Contains(t.Shot.ImagePath)).Select(t => t.Shot!).ToList();
             foreach (var (stage, shot, isOpen) in run.Tiles)
             {
                 var name = run.Stages.FirstOrDefault(s => s.Position == stage)?.Name ?? "";
-                wrap.Children.Add(shot is not null && _held.Contains(shot.ImagePath) ? LockedTile(run.Label(stage), "en otage aux échecs") : isOpen && shot is not null ? OpenTile(run, shot, name, open) : LockedTile(run.Label(stage), shot is null && isOpen ? "image supprimée" : run.Conquest ? "pas gagné" : "pas encore atteint"));
+                wrap.Children.Add(shot is not null && _held.Contains(shot.ImagePath) ? LockedTile(run.Label(stage), "en otage aux échecs") : isOpen && shot is not null && !sold.Contains(shot.ImagePath) ? OpenTile(run, shot, name, open) : LockedTile(run.Label(stage), shot is null && isOpen ? "image supprimée" : run.Auction is { } sale ? AuctionWhy(sale, stage) : run.Conquest ? "pas gagné" : "pas encore atteint", sold.Contains(shot?.ImagePath ?? "")));
             }
             panel.Children.Add(wrap);
         }
@@ -99,6 +101,11 @@ public sealed partial class LadderView
                     levels, shots, stages, Conquest: true, Word: "Niveau"));
                 continue;
             }
+            if (AuctionSale.FromJson(game.State) is { } sale)
+            {
+                if (AuctionGallery(game, sale, shots, stages) is { } lots) list.Add(lots);
+                continue;
+            }
             var run = RogueRun.FromJson(game.State);
             if (run is not null)
             {
@@ -135,7 +142,7 @@ public sealed partial class LadderView
     private Button OpenTile(GalleryRun run, LadderShot shot, string name, List<LadderShot> open)
     {
         var bitmap = Picture(shot.ImagePath, 320);
-        var caption = Text(run.Conquest ? $"{run.Label(shot.Stage)} · {name}" : $"{shot.Stage}. {name}", 12.5, "TextMutedBrush");
+        var caption = Text(run.Conquest || run.Auction is not null ? $"{run.Label(shot.Stage)} · {name}" : $"{shot.Stage}. {name}", 12.5, "TextMutedBrush");
         caption.TextTrimming = TextTrimming.CharacterEllipsis;
         caption.TextWrapping = TextWrapping.NoWrap;
         caption.Width = 160;
@@ -159,8 +166,9 @@ public sealed partial class LadderView
         return button;
     }
 
-    private static FrameworkElement LockedTile(string label, string why)
+    private static FrameworkElement LockedTile(string label, string why, bool gone = false)
     {
+        if (gone) why = "sortie de ta collection";
         var inner = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         var a = Fixed(label, 14, OnBackdrop, FontWeights.SemiBold);
         a.HorizontalAlignment = HorizontalAlignment.Center;
@@ -186,6 +194,8 @@ public sealed partial class LadderView
         if (ConquestRun.FromJson(game.State) is { } conquest)
             return !conquest.IsOver && shot.Stage >= ConquestRun.Stage(conquest.Board)
                 ? "La conquête en cours a encore besoin de cette image : elle pourra être supprimée plus tard." : null;
+        if (AuctionSale.FromJson(game.State) is { } sale)
+            return !sale.IsOver && !sale.IsPlayed(shot.Stage) ? "La vente en cours a encore besoin de cette image : elle pourra être supprimée plus tard." : null;
         if (!game.IsCurrent || RogueRun.FromJson(game.State) is not { } run || run.Over || shot.Round != run.RunIndex) return null;
         var floor = LadderPrompts.IsEnemyStage(shot.Stage) ? (shot.Stage - 100) / 2 : shot.Stage;
         return floor >= KeptFrom(run)
@@ -217,7 +227,7 @@ public sealed partial class LadderView
                    "sont effacées pour de bon. Ce ne pourra pas être annulé.";
         if (kept > 0)
             text += "\n\nLa partie est en cours : les images dont elle a encore besoin restent.";
-        if (!Confirm(kept > 0 ? "Supprimer les images déjà passées ?" : run.Conquest ? "Supprimer cette partie ?" : "Supprimer cette run ?", text, "Supprimer")) return;
+        if (!Confirm(kept > 0 ? "Supprimer les images déjà passées ?" : run.Conquest || run.Auction is not null ? "Supprimer cette partie ?" : "Supprimer cette run ?", text, "Supprimer")) return;
         Delete(deletable);
     }
 

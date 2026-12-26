@@ -142,7 +142,7 @@ fun LadderSection(onExit: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = s.base.grid), verticalAlignment = Alignment.CenterVertically) {
                 TextAction("‹ Jeux", onClick = onExit, color = s.inkMuted)
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.End) {
-                    for ((label, key) in listOf("Étages" to "game", "Conquête" to "conquest", "Échecs" to "chess", "Galerie" to "gallery"))
+                    for ((label, key) in listOf("Étages" to "game", "Conquête" to "conquest", "Échecs" to "chess", "Enchères" to "auction", "Galerie" to "gallery"))
                         TextAction(label, onClick = { tab = key }, color = if (tab == key) s.ink else s.inkMuted, size = 14.sp)
                 }
             }
@@ -162,6 +162,7 @@ fun LadderSection(onExit: () -> Unit) {
                     tab == "gallery" -> RogueGallery()
                     tab == "conquest" -> ConquestSection()
                     tab == "chess" -> ChessSection()
+                    tab == "auction" -> AuctionSection()
                     data.game == null || current == null || setupAgain -> RogueSetup(
                         existing = data.game,
                         older = data.game != null && current == null,
@@ -222,9 +223,10 @@ internal fun awayText(kills: Int, gold: Double, run: RogueRun): String =
 
 // ------------------------------------------------------------------ setup
 
-/** The settings of a new game; [conquest]: « La conquête », which has neither allies nor weak points; [chess] (with [conquest]): the chess, that ask the same. */
+/** The settings of a new game; [conquest]: « La conquête », which has neither allies nor weak points; [chess] (with [conquest]): the chess, that ask the same;
+ *  [auction] with it: « La vente aux enchères », the same with its own words. */
 @Composable
-internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean, onCancel: () -> Unit, conquest: Boolean = false, chess: Boolean = false, onStart: (String, String, String) -> Unit) {
+internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean, onCancel: () -> Unit, conquest: Boolean = false, chess: Boolean = false, auction: Boolean = false, onStart: (String, String, String) -> Unit) {
     val s = LocalSectionStyle.current
     val stored = remember { LadderCriteria.split(existing?.Subject ?: "") }
     var subject by remember { mutableStateOf(stored.first) }
@@ -251,7 +253,8 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = s.base.grid * 2, vertical = s.base.grid)) {
         Text("Nouvelle partie", style = s.displayText(22.sp))
         Text(
-            if (chess) "Une série de cinq niveaux, avec une image cachée chacun, de plus en plus riche. Joue aux échecs contre l'ordi : chaque pièce prise " +
+            if (auction) AUCTION_INTRO
+            else if (chess) "Une série de cinq niveaux, avec une image cachée chacun, de plus en plus riche. Joue aux échecs contre l'ordi : chaque pièce prise " +
                 "en découvre un bout, le mat la gagne. Quand il te prend une pièce, il peut garder une image de ta collection en otage ; bats-le pour la récupérer."
             else if (conquest) "Cinq tableaux cachent chacun une image, de plus en plus riche. Trace un trait depuis le bord et reviens au bord : " +
                 "le morceau découpé est à toi. À 75 %, l'image est gagnée. Si une tache touche ton trait avant, tu perds une vie ; tu en as trois. " +
@@ -302,7 +305,7 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
             placeholder = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours", minLines = 2,
             modifier = Modifier.padding(bottom = 14.dp),
         )
-        Text("Les personnes, les mêmes " + (if (chess) "à tous les niveaux" else if (conquest) "sur tous les tableaux" else "à tous les étages") + " (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 2.dp))
+        Text("Les personnes, les mêmes " + (if (auction) "sur toutes les images" else if (chess) "à tous les niveaux" else if (conquest) "sur tous les tableaux" else "à tous les étages") + " (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 2.dp))
         Text(
             "Sans personne ajoutée, rien n'est imposé : ta phrase ou un style décide seul.",
             style = muted, modifier = Modifier.padding(bottom = 4.dp),
@@ -316,7 +319,7 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
         }
         if (people.size < LadderCriteria.MAX_PEOPLE) TextAction("+ Ajouter une personne", onClick = { people = people + "" })
         Spacer(Modifier.padding(bottom = 14.dp))
-        Text("Ce qui évolue en plus, " + (if (chess) "du niveau 1 au niveau 5" else if (conquest) "du premier au dernier tableau" else "de l'étage 1 à l'étage 15") + " (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 4.dp))
+        Text("Ce qui évolue en plus, " + (if (auction) "du rang D au rang S" else if (chess) "du niveau 1 au niveau 5" else if (conquest) "du premier au dernier tableau" else "de l'étage 1 à l'étage 15") + " (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 4.dp))
         criteria.forEachIndexed { i, c ->
             fun change(row: Pair<String, String>) { criteria = criteria.toMutableList().also { it[i] = row }; error = "" }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {

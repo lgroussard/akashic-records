@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Balance simulator of « La vente aux enchères » (docs/encheres/RULES.md), and the lines the phone's test replays
+       (`fixture`). Not in the .sln on purpose, as AkashicRecords.Rogue.Sim. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AkashicRecords.Domain\AkashicRecords.Domain.csproj" />
+  </ItemGroup>
+
+</Project>
