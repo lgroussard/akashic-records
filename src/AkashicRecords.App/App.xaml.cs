@@ -197,6 +197,9 @@ public partial class App : Application
 
         // The game's setup screen, in a throw-away slot (see App.LadderCheck.cs).
         if (section.Equals("LadderSetup", StringComparison.OrdinalIgnoreCase)) { CaptureLadderSetup(outputPath); return; }
+        if (section.Equals("Conquest", StringComparison.OrdinalIgnoreCase)) { CaptureConquest(outputPath); return; }
+        if (section.Equals("Chess", StringComparison.OrdinalIgnoreCase)) { CaptureChess(outputPath); return; }
+        if (section.Equals("Auction", StringComparison.OrdinalIgnoreCase)) { CaptureAuction(outputPath); return; }
 
         // The settings window is a top-level Window, not a section hosted inside MainWindow, so it
         // renders itself and is captured whole (the generic path below only renders MainWindow.Content).

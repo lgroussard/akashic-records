@@ -16,7 +16,7 @@ namespace AkashicRecords.App.Sync;
 /// prompts out of its history) and is stored in the slot (rows + slot files): nothing written anywhere else.
 /// The phone does the same work through the compute box (see <see cref="LadderPrompts"/>).
 /// </summary>
-public sealed class LadderWorker
+public sealed partial class LadderWorker
 {
     public static LadderWorker Instance { get; } = new();
 
@@ -37,10 +37,13 @@ public sealed class LadderWorker
     /// <summary>Something changed (status, or a new row). Raised on a worker thread.</summary>
     public event Action? Changed;
 
+    /// <summary>The headless captures: nothing is made.</summary>
+    internal bool Off { get; set; }
+
     /// <summary>Starts a run of work if none is going (does nothing outside a slot).</summary>
     public void Kick()
     {
-        if (!AppPaths.InSlot || DateTime.UtcNow < _pauseUntil) return;
+        if (Off || !AppPaths.InSlot || DateTime.UtcNow < _pauseUntil) return;
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;
         _ = Task.Run(async () =>
         {
@@ -86,14 +89,28 @@ public sealed class LadderWorker
         Changed?.Invoke();
     }
 
-    /// <summary>One piece of work; false when there is nothing to do (or it cannot be done now).</summary>
+    /// <summary>« La conquête » is on screen: its pictures are made before the 15-floor game's (else after).</summary>
+    public volatile bool ConquestFirst;
+
+    /// <summary>The same for the chess.</summary>
+    public volatile bool ChessFirst;
+
+    /// <summary>One piece of work, of either game; false when there is nothing to do (or it cannot be done now).</summary>
     private async Task<bool> StepAsync()
     {
-        var repo = new LadderRepository(new SqliteConnectionFactory());
-        var game = repo.Current();
-        if (game is null || RogueRun.FromJson(game.State) is not { } run) return false; // an older game: nothing more to make
-        // A run given up (or ended): nothing more to prepare until the next one starts (it kicks the worker again).
-        if (run.Over) return false;
+        if (ConquestFirst && await ConquestAsync()) return true;
+        if (ChessFirst && await ChessAsync()) return true;
+        if (AuctionFirst && await AuctionAsync()) return true;
+        if (DateTime.UtcNow < _pauseUntil) return false;
+        if (await ClimbAsync()) return true;
+        if (!ConquestFirst && DateTime.UtcNow >= _pauseUntil && await ConquestAsync()) return true;
+        if (!ChessFirst && DateTime.UtcNow >= _pauseUntil && await ChessAsync()) return true;
+        return !AuctionFirst && DateTime.UtcNow >= _pauseUntil && await AuctionAsync();
+    }
+
+    /// <summary>Whether the pictures can be made now; says why not.</summary>
+    private bool CanWork()
+    {
         if (ComfyUi.Instance.UserWaiting)
         {
             _yielded = true;
@@ -101,6 +118,84 @@ public sealed class LadderWorker
         }
         if (ComfyUi.Instance.Missing() is { } missing) { Error = "Rien ne peut être préparé sur ce PC : " + missing; Changed?.Invoke(); return false; }
         if (StyleTrainer.Busy) { Say("La carte graphique est occupée : la suite attend."); return false; }
+        return true;
+    }
+
+    // The conquest being played: its sentences, then the picture of the board played and of the one after it.
+    private async Task<bool> ConquestAsync()
+    {
+        var repo = new LadderRepository(new SqliteConnectionFactory());
+        if (repo.CurrentConquest() is not { } game || ConquestRun.FromJson(game.State) is not { IsOver: false } run) return false;
+        var board = run.NextPicture(repo.Shots(game.Id, 0).Select(s => s.Stage).ToHashSet());
+        return board != 0 && await PictureOfAsync(repo, game, run.Twist, ConquestRun.Stage(board), "des tableaux de la conquête", $"du tableau {board}");
+    }
+
+    // The chess series being played: the same, the level played first; then the pictures won before they were made.
+    private async Task<bool> ChessAsync()
+    {
+        var repo = new LadderRepository(new SqliteConnectionFactory());
+        return ChessLedger.NextPicture(repo) is { } next
+               && await PictureOfAsync(repo, next.Game, next.Run.Twist, ChessRun.Stage(next.Level), "des images de la série", $"du niveau {next.Level}");
+    }
+
+    // One picture of a game beside the 15 floors, taking a floor's sentence and richness; the sentences first when missing.
+    private async Task<bool> PictureOfAsync(LadderRepository repo, LadderGame game, int twist, int stage, string all, string one)
+    {
+        if (!CanWork()) return false;
+        try
+        {
+            var stages = repo.Stages(game.Id, 0);
+            if (stages.Count < LadderMath.Stages)
+            {
+                Say($"Écriture {all}…");
+                await WriteStagesAsync(repo, game, twist, 0);
+                return Done();
+            }
+            Say($"Image {one} en préparation…");
+            var watch = Stopwatch.StartNew();
+            var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(stages.First(s => s.Position == stage).Picture, twist, stage), LadderCriteria.Named(game.Subject)),
+                LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
+            LastTook["image"] = watch.Elapsed;
+            try
+            {
+                var jpeg = await Task.Run(() => SlotCompute.Jpeg(made[0]));
+                repo.AddShot(game.Id, 0, stage, LadderRepository.StorePicture(jpeg));
+                CryptographicOperations.ZeroMemory(jpeg);
+            }
+            finally { CryptographicOperations.ZeroMemory(made[0]); }
+            return Done();
+        }
+        catch (Exception ex) { return Failed(ex); }
+    }
+
+    private bool Failed(Exception ex)
+    {
+        Error = "La préparation s'est arrêtée : " + ex.Message;
+        _pauseUntil = DateTime.UtcNow + PauseAfterError;
+        Changed?.Invoke();
+        return false;
+    }
+
+    // The 15 sentences of a game. A story (first this, then that…) gets its steps spread over the 15 floors; anything
+    // else, the usual stages.
+    private async Task WriteStagesAsync(LadderRepository repo, LadderGame game, int twist, int round)
+    {
+        var story = await TimedAsync("histoire", () => AskAsync(LadderPrompts.StoryQuestion(game.Subject), a => LadderPrompts.ParseStory(a, round), LadderPrompts.RunAnswerLength))
+                    ?? throw new InvalidOperationException("l'histoire reçue était illisible, nouvel essai dans une minute.");
+        var question = story.Steps.Count >= 2 ? LadderPrompts.StoryStagesQuestion(game.Subject, story) : LadderPrompts.RunStagesQuestion(game.Subject, twist);
+        var parsed = await TimedAsync("étapes", () => AskAsync(question, a => LadderPrompts.ParseRunStages(a, twist, round, game.Subject), LadderPrompts.RunAnswerLength))
+                     ?? throw new InvalidOperationException("les étages reçus étaient illisibles, nouvel essai dans une minute.");
+        repo.AddRunStages(game.Id, round, parsed);
+    }
+
+    private async Task<bool> ClimbAsync()
+    {
+        var repo = new LadderRepository(new SqliteConnectionFactory());
+        var game = repo.Current();
+        if (game is null || RogueRun.FromJson(game.State) is not { } run) return false; // an older game: nothing more to make
+        // A run given up (or ended): nothing more to prepare until the next one starts (it kicks the worker again).
+        if (run.Over) return false;
+        if (!CanWork()) return false;
         try
         {
             var round = run.RunIndex;
@@ -108,13 +203,7 @@ public sealed class LadderWorker
             if (stages.Count < LadderMath.Stages)
             {
                 Say("Écriture des 15 étages de la run…");
-                // A story (first this, then that…) gets its steps spread over the 15 floors; anything else, the usual stages.
-                var story = await TimedAsync("histoire", () => AskAsync(LadderPrompts.StoryQuestion(game.Subject), a => LadderPrompts.ParseStory(a, run.RunIndex), LadderPrompts.RunAnswerLength))
-                            ?? throw new InvalidOperationException("l'histoire reçue était illisible, nouvel essai dans une minute.");
-                var question = story.Steps.Count >= 2 ? LadderPrompts.StoryStagesQuestion(game.Subject, story) : LadderPrompts.RunStagesQuestion(game.Subject, run.Twist);
-                var parsed = await TimedAsync("étapes", () => AskAsync(question, a => LadderPrompts.ParseRunStages(a, run.Twist, run.RunIndex, game.Subject), LadderPrompts.RunAnswerLength))
-                             ?? throw new InvalidOperationException("les étages reçus étaient illisibles, nouvel essai dans une minute.");
-                repo.AddRunStages(game.Id, round, parsed);
+                await WriteStagesAsync(repo, game, run.Twist, round);
                 return Done();
             }
 
@@ -143,13 +232,7 @@ public sealed class LadderWorker
             Error = null;
             return false;
         }
-        catch (Exception ex)
-        {
-            Error = "La préparation s'est arrêtée : " + ex.Message;
-            _pauseUntil = DateTime.UtcNow + PauseAfterError;
-            Changed?.Invoke();
-            return false;
-        }
+        catch (Exception ex) { return Failed(ex); }
     }
 
     private bool Done()

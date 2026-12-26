@@ -35,7 +35,10 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     private readonly Themes.SectionStyler _styler;
     private readonly Border _root = new();
     private readonly ContentControl _body = new();
-    private readonly ToggleButton _gameTab = new() { Content = "Partie" };
+    private readonly ToggleButton _gameTab = new() { Content = "Étages" };
+    private readonly ToggleButton _conquestTab = new() { Content = "Conquête" };
+    private readonly ToggleButton _chessTab = new() { Content = "Échecs" };
+    private readonly ToggleButton _auctionTab = new() { Content = "Enchères" };
     private readonly ToggleButton _galleryTab = new() { Content = "Galerie" };
     private readonly StackPanel _gameActions = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _workLine = new() { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 520 };
@@ -69,7 +72,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         var title = new TextBlock { Text = "Jeux", FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 20, 0) };
         title.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
         header.Children.Add(title);
-        foreach (var tab in new[] { _gameTab, _galleryTab })
+        foreach (var tab in new[] { _gameTab, _conquestTab, _chessTab, _auctionTab, _galleryTab })
         {
             tab.SetResourceReference(StyleProperty, "NavButtonStyle");
             tab.Margin = new Thickness(0, 0, 6, 0);
@@ -77,7 +80,10 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             header.Children.Add(tab);
         }
         _gameTab.IsChecked = true;
-        _gameTab.Click += (_, _) => ShowTab(gallery: false);
+        _gameTab.Click += (_, _) => { _conquest = _chess = _auction = false; ShowTab(gallery: false); };
+        _conquestTab.Click += (_, _) => { _conquest = true; _chess = _auction = false; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
+        _chessTab.Click += (_, _) => { _conquest = _auction = false; _chess = true; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
+        _auctionTab.Click += (_, _) => { _conquest = _chess = _auShop = false; _auction = true; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
         _galleryTab.Click += (_, _) => ShowTab(gallery: true);
         DockPanel.SetDock(_gameActions, Dock.Right);
         header.Children.Add(_gameActions);
@@ -106,6 +112,9 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         Unloaded += (_, _) =>
         {
             _timer.Stop();
+            StopBoard();
+            StopChess();
+            StopAuction();
             LadderWorker.Instance.Changed -= OnWorkerChanged;
             Save();
         };
@@ -396,6 +405,9 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         ShowWork();
         ReloadRows();
         if (_galleryTab.IsChecked == true) { RefreshGallery(); return; }
+        if (_conquest) { RefreshConquest(); return; }
+        if (_chess) { RefreshChess(); return; }
+        if (_auction) { RefreshAuction(); return; }
         Sync();
         if (_screen == Screen.Preparing) RefreshPreparation();
     });
@@ -421,7 +433,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     /// <summary>Shows the screen the run is at, rebuilt only when it changed.</summary>
     private void Sync()
     {
-        if (_galleryTab.IsChecked == true) return;
+        if (_galleryTab.IsChecked == true || _conquest || _chess || _auction) return;
         var wanted = Wanted();
         var key = KeyOf(wanted);
         if (key == _shownKey) return;
@@ -430,15 +442,45 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
 
     private void ShowTab(bool gallery)
     {
-        _gameTab.IsChecked = !gallery;
+        _gameTab.IsChecked = !gallery && !_conquest && !_chess && !_auction;
+        _chessTab.IsChecked = !gallery && _chess;
+        _conquestTab.IsChecked = !gallery && _conquest;
+        _auctionTab.IsChecked = !gallery && _auction;
         _galleryTab.IsChecked = gallery;
+        LadderWorker.Instance.ConquestFirst = !gallery && _conquest;
+        LadderWorker.Instance.ChessFirst = !gallery && _chess;
+        LadderWorker.Instance.AuctionFirst = !gallery && _auction;
         _gameActions.Children.Clear();
         ClearLive();
+        StopBoard();
+        StopChess();
+        StopAuction();
         if (gallery)
         {
             _screen = Screen.None;
             _shownKey = "";
             _body.Content = BuildGallery();
+            return;
+        }
+        if (_conquest)
+        {
+            _screen = Screen.None;
+            _shownKey = "";
+            _body.Content = BuildConquest();
+            return;
+        }
+        if (_chess)
+        {
+            _screen = Screen.None;
+            _shownKey = "";
+            _body.Content = BuildChess();
+            return;
+        }
+        if (_auction)
+        {
+            _screen = Screen.None;
+            _shownKey = "";
+            _body.Content = BuildAuction();
             return;
         }
         _screen = Wanted();
@@ -518,12 +560,20 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     {
         var panel = new StackPanel();
         panel.Children.Add(Text("Nouvelle partie", 20, weight: FontWeights.SemiBold));
-        var intro = Text("Grimpe 15 étages en cliquant sur les ennemis et sur leurs points faibles, recrute des alliés qui frappent pour toi, " +
+        // The conquest, the chess and the auction ask for the same things, without allies nor weak points.
+        var conquest = _conquest || _chess || _auction;
+        var intro = Text(_auction ? AuctionIntro : _chess
+            ? "Une série de cinq niveaux, avec une image cachée chacun, de plus en plus riche. Joue aux échecs contre l'ordi : chaque pièce prise en découvre un bout, " +
+              "le mat la gagne. Quand il te prend une pièce, il peut garder une image de ta collection en otage ; bats-le pour la récupérer."
+            : conquest
+            ? "Cinq tableaux cachent chacun une image, de plus en plus riche. Trace un trait depuis le bord et reviens au bord : le morceau découpé est à toi. " +
+              "À 75 %, l'image est gagnée. Si une tache touche ton trait avant, tu perds une vie ; tu en as trois. Tu gardes toujours les images et les pièces gagnées."
+            : "Grimpe 15 étages en cliquant sur les ennemis et sur leurs points faibles, recrute des alliés qui frappent pour toi, " +
                          "choisis des bonus. Si ta vie tombe à zéro, la run s'arrête et tout repart de l'étage 1 ; les images atteintes restent dans la galerie.",
                          13, "TextMutedBrush");
         intro.Margin = new Thickness(0, 6, 0, 18);
         panel.Children.Add(intro);
-        if (_oldGame && !_setupAgain)
+        if (!conquest && _oldGame && !_setupAgain)
         {
             var old = Text("Ta partie précédente utilisait l'ancien jeu, qui ne se joue plus : ses images restent dans la galerie.", 13, "AccentBrush");
             old.Margin = new Thickness(0, -8, 0, 16);
@@ -537,36 +587,45 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         panel.Children.Add(subject);
         panel.Children.Add(BuildPerson());
         panel.Children.Add(BuildCriteria());
-        panel.Children.Add(Text("Thème des alliés", 13, weight: FontWeights.SemiBold));
+        var themeLabel = Text("Thème des alliés", 13, weight: FontWeights.SemiBold);
+        panel.Children.Add(themeLabel);
         var theme = Field(multiline: true);
         theme.ToolTip = "Par exemple : cuisine, de la petite cuillère au grand chef";
         panel.Children.Add(theme);
-        panel.Children.Add(Text("Points faibles (facultatif : vide, l'IA choisit)", 13, weight: FontWeights.SemiBold));
+        var hintLabel = Text("Points faibles (facultatif : vide, l'IA choisit)", 13, weight: FontWeights.SemiBold);
+        panel.Children.Add(hintLabel);
         var hint = Field(multiline: false);
         hint.ToolTip = "Par exemple : les poignées des ustensiles";
         panel.Children.Add(hint);
-        if (_game is not null && !_oldGame) { FillSubject(subject, _game.Subject); theme.Text = _game.ToolTheme; hint.Text = _run?.Hint ?? ""; }
+        if (conquest) foreach (var unused in new UIElement[] { themeLabel, theme, hintLabel, hint }) unused.Visibility = Visibility.Collapsed;
+        if (conquest) { if ((_auction ? _auGame : _chess ? _chGame : _cqGame) is { } last) FillSubject(subject, last.Subject); }
+        else if (_game is not null && !_oldGame) { FillSubject(subject, _game.Subject); theme.Text = _game.ToolTheme; hint.Text = _run?.Hint ?? ""; }
         if (_setupKeep is { } kept) { FillSubject(subject, kept.Item1); (theme.Text, hint.Text) = (kept.Item2, kept.Item3); _setupKeep = null; }
 
-        var hints = Text("Chaque run a ses 15 images : toutes dessinées à partir de ta phrase, chacune sous un autre angle, " +
+        var hints = Text(conquest ? "Chaque partie a ses propres images, avec une variante tirée au sort (une saison, une époque, un lieu…)." : "Chaque run a ses 15 images : toutes dessinées à partir de ta phrase, chacune sous un autre angle, " +
                          "avec une variante tirée au sort (une saison, une époque, un lieu…). Elles sont de plus en plus riches : très simples au début, spectaculaires à la fin. Les zones roses sont les points faibles : un clic dedans fait bien plus mal.",
                          12.5, "TextMutedBrush");
         hints.Margin = new Thickness(0, 0, 0, 14);
         panel.Children.Add(hints);
 
         var error = Text("", 13, "AccentBrush");
+        bool Incomplete() => subject.Text.Trim().Length < 3 || (!conquest && theme.Text.Trim().Length < 3);
+        var asked = conquest ? "Écris ce que montrent les images" : "Écris le sujet des images et le thème des alliés";
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         var start = Action("Commencer", "PrimaryButtonStyle", () =>
         {
-            if (subject.Text.Trim().Length < 3 || theme.Text.Trim().Length < 3) { error.Text = "Écris le sujet des images et le thème des alliés."; return; }
+            if (Incomplete()) { error.Text = asked + "."; return; }
             if (HalfCriterion) { error.Text = HalfCriterionText; return; }
-            StartRun(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()), theme.Text, hint.Text);
+            if (_auction) StartAuction(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()));
+            else if (_chess) StartChess(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()));
+            else if (conquest) StartConquest(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()));
+            else StartRun(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()), theme.Text, hint.Text);
         });
         start.Margin = new Thickness(0);
         buttons.Children.Add(start);
         buttons.Children.Add(Action("Enregistrer ces réglages", "SecondaryButtonStyle", () =>
         {
-            if (subject.Text.Trim().Length < 3 || theme.Text.Trim().Length < 3) { error.Text = "Écris le sujet des images et le thème des alliés avant d'enregistrer."; return; }
+            if (Incomplete()) { error.Text = asked + " avant d'enregistrer."; return; }
             if (HalfCriterion) { error.Text = HalfCriterionText; return; }
             var full = LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts());
             var name = ThemedDialog.AskText(this, _styler.Applied, "Enregistrer la partie", "Nom (le même nom remplace l'ancienne)",
@@ -577,8 +636,12 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             _setupKeep = (full, theme.Text, hint.Text);
             ShowTab(false);
         }));
-        if (_setupAgain)
-            buttons.Children.Add(Action("Annuler", "SecondaryButtonStyle", () => { _setupAgain = false; ShowTab(false); }));
+        if (_auction ? _auSetup : _chess ? _chSetup : conquest ? _cqSetup : _setupAgain)
+            buttons.Children.Add(Action("Annuler", "SecondaryButtonStyle", () =>
+            {
+                if (_auction) _auSetup = false; else if (_chess) _chSetup = false; else if (conquest) _cqSetup = false; else _setupAgain = false;
+                ShowTab(false);
+            }));
         panel.Children.Add(buttons);
         error.Margin = new Thickness(0, 10, 0, 0);
         panel.Children.Add(error);
@@ -605,7 +668,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     {
         _people.Clear();
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
-        box.Children.Add(Text("Les personnes, les mêmes à tous les étages (facultatif)", 13, weight: FontWeights.SemiBold));
+        box.Children.Add(Text("Les personnes, les mêmes " + (_auction ? "sur toutes les images" : _conquest ? "sur tous les tableaux" : _chess ? "à tous les niveaux" : "à tous les étages") + " (facultatif)", 13, weight: FontWeights.SemiBold));
         var note = Text("Sans personne ajoutée, rien n'est imposé : ta phrase ou un style décide seul.", 12.5, "TextMutedBrush");
         note.Margin = new Thickness(0, 2, 0, 8);
         box.Children.Add(note);
@@ -727,7 +790,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     {
         _criteria.Clear();
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
-        box.Children.Add(Text("Ce qui évolue en plus, de l'étage 1 à l'étage 15 (facultatif)", 13, weight: FontWeights.SemiBold));
+        box.Children.Add(Text("Ce qui évolue en plus, " + (_auction ? "du rang D au rang S" : _conquest ? "du premier au dernier tableau" : _chess ? "du niveau 1 au niveau 5" : "de l'étage 1 à l'étage 15") + " (facultatif)", 13, weight: FontWeights.SemiBold));
         _criteriaRows = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
         box.Children.Add(_criteriaRows);
         _addCriterion = Action("+ Ajouter", "SecondaryButtonStyle", () => AddCriterion("", "").Focus());
@@ -818,7 +881,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var words = new StackPanel();
             words.Children.Add(Text(p.Name, 14, weight: FontWeights.SemiBold));
-            var what = Text(LadderCriteria.Line(p.Subject) + " · alliés : " + p.ToolTheme + (p.Hint.Length > 0 ? " · points faibles : " + p.Hint : ""), 12, "TextMutedBrush");
+            var what = Text(LadderCriteria.Line(p.Subject) + (_conquest || _chess || _auction || p.ToolTheme.Length == 0 ? "" : " · alliés : " + p.ToolTheme) + (!_conquest && !_chess && !_auction && p.Hint.Length > 0 ? " · points faibles : " + p.Hint : ""), 12, "TextMutedBrush");
             what.TextTrimming = TextTrimming.CharacterEllipsis;
             what.TextWrapping = TextWrapping.NoWrap;
             words.Children.Add(what);
@@ -827,9 +890,17 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             fill.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             fill.Cursor = System.Windows.Input.Cursors.Hand;
             fill.ToolTip = "Remplir les champs avec cette partie";
-            fill.Click += (_, _) => { FillSubject(subject, p.Subject); theme.Text = p.ToolTheme; hint.Text = p.Hint; _presetName = p.Name; };
+            void Fill() { FillSubject(subject, p.Subject); theme.Text = p.ToolTheme; hint.Text = p.Hint; _presetName = p.Name; }
+            fill.Click += (_, _) => Fill();
             row.Children.Add(fill);
-            var play = Action("Jouer", "PrimaryButtonStyle", () => StartRun(p.Subject, p.ToolTheme, p.Hint));
+            var play = Action("Jouer", "PrimaryButtonStyle", () =>
+            {
+                if (_auction) StartAuction(p.Subject);
+                else if (_chess) StartChess(p.Subject);
+                else if (_conquest) StartConquest(p.Subject);
+                else if (p.ToolTheme.Trim().Length < 3) { Fill(); theme.Focus(); } // saved from a conquest: the allies are still to be chosen
+                else StartRun(p.Subject, p.ToolTheme, p.Hint);
+            });
             play.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(play, 1);
             row.Children.Add(play);
@@ -947,8 +1018,17 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         var t = _clock.Elapsed.TotalSeconds;
         var dt = Math.Min(0.25, Math.Max(0, t - _lastTick));
         _lastTick = t;
-        if (_game is null || _run is null) return;
         var now = DateTime.UtcNow;
+        if (_game is null || _run is null)
+        {
+            if (now - _kickedAt < KickEvery) return;
+            _kickedAt = now;
+            LadderWorker.Instance.Kick();
+            if (_conquestTab.IsChecked == true) RefreshConquest();
+            if (_chessTab.IsChecked == true) RefreshChess();
+            if (_auctionTab.IsChecked == true) RefreshAuction();
+            return;
+        }
         var onGame = _gameTab.IsChecked == true && !_setupAgain;
         if (onGame && _screen is Screen.Fight or Screen.Farm)
         {
@@ -960,6 +1040,9 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         {
             _kickedAt = now;
             LadderWorker.Instance.Kick();
+            if (_conquest && _conquestTab.IsChecked == true) RefreshConquest();
+            if (_chessTab.IsChecked == true) RefreshChess();
+            if (_auctionTab.IsChecked == true) RefreshAuction();
             if (onGame && _screen == Screen.Preparing) { ReloadRows(); Sync(); RefreshPreparation(); }
         }
     }

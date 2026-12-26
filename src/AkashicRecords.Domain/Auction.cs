@@ -1,0 +1,304 @@
+using System.Globalization;
+
+namespace AkashicRecords.Domain;
+
+/// <summary>
+/// « La vente aux enchères » (docs/encheres/RULES.md): six veiled lots, one player against three collectors with a purse for
+/// the whole sale. This is a game's saved state (LadderGame.State as JSON) and all its rules. Turn by turn, whole numbers
+/// only, every chance drawn from the seed: same choices, same sale. Between two choices the player never holds the bid (it is
+/// answered at once, or the lot is sold), so what is written is always really spent. Pure; the phone's Auction.kt is the
+/// same line for line.
+/// </summary>
+public sealed class AuctionSale
+{
+    public const string Kind = "auction";
+    public const string Mark = GameState.Start + Kind + "\"";
+    public const int Lots = 6, Rivals = 3;
+    /// <summary>Who holds the bid or bought a lot: a collector (0..2), the player, or nobody.</summary>
+    public const int Baroness = 0, Colonel = 1, Miser = 2, Me = 3, Nobody = -1;
+    /// <summary>Show: the lot is on its easel, nothing is bid; Bid: the player's turn; Sold: the hammer fell; Over.</summary>
+    public const string Show = "show", Bidding = "bid", Sold = "sold", Over = "over";
+
+    public const int Raise = 1, Jump = 2, Out = 3, Hammer = 4;
+    /// <summary>What just happened, for the screens (not saved): someone raised, jumped, gave up, or the hammer fell.</summary>
+    public readonly record struct Happening(int Who, int What, int Price);
+    public readonly record struct Result(int Buyer, int Price);
+    /// <summary>What a collector has in mind for the lot shown: their limit, and whether they talk as if they wanted it.</summary>
+    public readonly record struct Mind(int Limit, bool SaysKeen);
+
+    public static readonly int[] StartPurses = { 340, 310, 280 };
+    /// <summary>What a picture is worth to the collectors, and what the shop gives the player for one, by rank D to S.</summary>
+    public static readonly int[] Worth = { 30, 60, 110, 190, 320 }, Resale = { 10, 25, 50, 90, 160 };
+
+    public ulong Seed { get; private set; }
+    public int Twist { get; private set; }
+    public int Lot { get; private set; } = 1;
+    public string Phase { get; private set; } = Show;
+    public int Moves { get; private set; }
+    public int[] Purses { get; private set; } = (int[])StartPurses.Clone();
+    public int[] Limits { get; private set; } = new int[Rivals];
+    public bool[] In { get; private set; } = new bool[Rivals];
+    public int Price { get; private set; }
+    public int Holder { get; private set; } = Nobody;
+    /// <summary>The player took the last lot from under the colonel's nose.</summary>
+    public bool Vexed { get; private set; }
+    public List<Result> Results { get; } = new();
+    public List<Happening> Happened { get; } = new();
+
+    public bool IsOver => Phase == Over;
+    public int Spent => Results.Where(r => r.Buyer == Me).Sum(r => r.Price);
+
+    public static AuctionSale New(ulong seed) => new() { Seed = seed & 0x1FFFFFFFFFFFFF, Twist = (int)(seed % (ulong)LadderPrompts.Twists.Length) };
+
+    // ------------------------------------------------------------------ what the seed decides
+
+    // A number below n for a place of the sale (SplitMix64's mixing of the seed and the place).
+    private int Draw(int place, int n)
+    {
+        var z = Seed + (ulong)(place + 1) * 0x9E3779B97F4A7C15UL;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+        z ^= z >> 31;
+        return (int)((z >> 11) % (ulong)n);
+    }
+
+    /// <summary>The floors (LadderShot.Stage) of the six lots: two D, then one of each rank; the S never in the first half.</summary>
+    public int[] Stages()
+    {
+        var others = new List<int> { 1, 2, 5, 8, 12 };
+        for (var i = 4; i > 0; i--)
+        {
+            var j = Draw(i, i + 1);
+            (others[i], others[j]) = (others[j], others[i]);
+        }
+        others.Insert(3 + Draw(9, 3), 15);
+        return others.ToArray();
+    }
+
+    public int Stage(int lot) => Stages()[lot - 1];
+    public static int RankOfStage(int stage) => LadderPrompts.RankOf(stage);
+    public int RankIndex(int lot) => RankOfStage(Stage(lot));
+    public string Rank(int lot) => LadderPrompts.Ranks[RankIndex(lot)].Letter;
+
+    /// <summary>The auctioneer's titles (theme × 6 + number): a theme for each collector's weakness and one for nobody's; each
+    /// theme at least once in a sale. They say nothing of the rank.</summary>
+    public int[] Titles()
+    {
+        var themes = new[] { 0, 1, 2, 3, Draw(20, 4), Draw(21, 4) };
+        for (var i = 5; i > 0; i--)
+        {
+            var j = Draw(22 + i, i + 1);
+            (themes[i], themes[j]) = (themes[j], themes[i]);
+        }
+        var used = new int[4];
+        return themes.Select(t => t * 6 + (Draw(30 + t, 6) + used[t]++) % 6).ToArray();
+    }
+
+    public int Theme(int lot) => Titles()[lot - 1] / 6;
+    public string Title(int lot) => AuctionTexts.Titles[Titles()[lot - 1]];
+
+    /// <summary>What a collector thinks of the lot shown (before anything is bid).</summary>
+    public Mind MindOf(int who)
+    {
+        var at = 100 * Lot + 20 * who;
+        var rank = RankIndex(Lot);
+        // The eye: the miser's is good, the baroness's fair, the colonel has none.
+        var roll = Draw(at, 100);
+        var guess = who == Colonel ? Draw(at + 1, 5) : roll < (who == Miser ? 70 : 45) ? rank : Draw(at + 1, 2) == 0 ? rank - 1 : rank + 1;
+        guess = Math.Clamp(guess, 0, 4);
+        var limit = Worth[guess] * (85 + Draw(at + 2, 41)) / 100;
+        var bluff = guess <= 1 && Draw(at + 3, 100) < (who == Miser ? 45 : 25);
+        if (bluff) limit = limit * 2;
+        // They keep something for later, until the last lot; but a weakness, or a hurt pride, forgets everything.
+        var share = Lot >= Lots ? 100 : Lot > Lots / 2 ? 75 : 50;
+        limit = Math.Min(limit, Purses[who] * share / 100);
+        if (Theme(Lot) == who || (who == Colonel && Vexed)) limit = Math.Max(limit, Purses[who] * (55 + Draw(at + 5, 41)) / 100);
+        var keen = limit >= 90;
+        // The baroness says the contrary, the colonel wants everything, the miser is honest unless he bluffs or hides.
+        var says = who == Baroness ? !keen : who == Colonel || bluff || (keen && Draw(at + 4, 100) >= 25);
+        return new Mind(limit, says);
+    }
+
+    /// <summary>The collector's words about the lot shown.</summary>
+    public string Words(int who) => who == Colonel && Vexed
+        ? AuctionTexts.VexedWords[Draw(100 * Lot + 17, AuctionTexts.VexedWords.Length)]
+        : AuctionTexts.Words[who * 2 + (MindOf(who).SaysKeen ? 1 : 0)][Draw(100 * Lot + 20 * who + 10, 4)];
+
+    // ------------------------------------------------------------------ the bidding
+
+    public static int StepAt(int price) => price < 100 ? 10 : price < 200 ? 20 : 30;
+    /// <summary>The price of a plain raise, and of a jump.</summary>
+    public int NextPrice => Holder == Nobody ? 10 : Price + StepAt(Price);
+    public int JumpPrice => Holder == Nobody ? 40 : Price + 3 * StepAt(Price);
+
+    /// <summary>Whether the player may raise with these coins.</summary>
+    public bool CanRaise(int coins, bool jump) => Phase == Bidding && Holder != Me && (jump ? JumpPrice : NextPrice) <= coins;
+
+    /// <summary>Whether waiting makes sense: another collector than the holder is still there.</summary>
+    public bool OthersIn => Enumerable.Range(0, Rivals).Any(r => In[r] && r != Holder);
+
+    /// <summary>The bidding opens; the collectors speak first.</summary>
+    public void Open()
+    {
+        if (Phase != Show) return;
+        Begin();
+        for (var r = 0; r < Rivals; r++) { Limits[r] = MindOf(r).Limit; In[r] = true; }
+        Price = 0;
+        Holder = Nobody;
+        Phase = Bidding;
+        Round();
+    }
+
+    public void RaiseBid(int coins, bool jump)
+    {
+        if (!CanRaise(coins, jump)) return;
+        Begin();
+        var price = jump ? JumpPrice : NextPrice;
+        // Her pride, his nerves.
+        if (Holder == Baroness) Limits[Baroness] = Math.Min(Purses[Baroness], Limits[Baroness] + (jump ? 40 : 15));
+        if (jump) Limits[Miser] = Limits[Miser] * 85 / 100;
+        Price = price;
+        Holder = Me;
+        Happened.Add(new Happening(Me, jump ? Jump : Raise, price));
+        Round();
+        if (Holder == Me) Close();
+    }
+
+    /// <summary>A round without the player, who stays; without any raise the lot is sold.</summary>
+    public void Wait()
+    {
+        if (Phase != Bidding) return;
+        Begin();
+        if (!Round()) Close();
+    }
+
+    /// <summary>The player leaves the lot: the collectors settle it.</summary>
+    public void Leave()
+    {
+        if (Phase != Bidding) return;
+        Begin();
+        while (Round()) { }
+        Close();
+    }
+
+    private void Begin()
+    {
+        Moves++;
+        Happened.Clear();
+    }
+
+    // Each collector once: raise or give up. True when someone raised.
+    private bool Round()
+    {
+        var raised = false;
+        var first = (Lot + Price / 10) % Rivals;
+        for (var i = 0; i < Rivals; i++)
+        {
+            var r = (first + i) % Rivals;
+            if (!In[r] || Holder == r) continue;
+            if (NextPrice > Limits[r])
+            {
+                In[r] = false;
+                Happened.Add(new Happening(r, Out, 0));
+                continue;
+            }
+            var jump = r == Colonel && JumpPrice <= Limits[r]; // he charges
+            Price = jump ? JumpPrice : NextPrice;
+            Holder = r;
+            Happened.Add(new Happening(r, jump ? Jump : Raise, Price));
+            raised = true;
+        }
+        return raised;
+    }
+
+    private void Close()
+    {
+        if (Holder == Nobody) Price = 0;
+        if (Holder is >= 0 and < Rivals) Purses[Holder] -= Price;
+        Vexed = Holder == Me;
+        Results.Add(new Result(Holder, Price));
+        Happened.Add(new Happening(Holder, Hammer, Price));
+        Phase = Sold;
+    }
+
+    public void GoOn()
+    {
+        if (Phase != Sold) return;
+        Begin();
+        if (Lot >= Lots) { Phase = Over; return; }
+        Lot++;
+        Price = 0;
+        Holder = Nobody;
+        Phase = Show;
+    }
+
+    /// <summary>The player goes home; never in the middle of a lot.</summary>
+    public void Stop()
+    {
+        if (Phase is not (Show or Sold)) return;
+        Begin();
+        Phase = Over;
+    }
+
+    // ------------------------------------------------------------------ pictures, saving
+
+    /// <summary>The lot whose picture is to be made next (the one shown, then the one after it), or 0.</summary>
+    public int NextPicture(IReadOnlyCollection<int> stagesMade)
+    {
+        if (IsOver) return 0;
+        for (var l = Lot; l <= Math.Min(Lots, Lot + 1); l++) if (!stagesMade.Contains(Stage(l))) return l;
+        return 0;
+    }
+
+    public bool HasWon(int lot) => lot <= Results.Count && Results[lot - 1].Buyer == Me;
+
+    /// <summary>Whether the hammer fell on the lot with this picture.</summary>
+    public bool IsPlayed(int stage) => Array.IndexOf(Stages(), stage) < Results.Count;
+
+    /// <summary>The further copy of two devices is the one kept.</summary>
+    public static bool IsAhead(AuctionSale a, AuctionSale b) => a.Seed == b.Seed && a.Moves > b.Moves;
+
+    public string ToJson()
+    {
+        static string N(long v) => v.ToString(CultureInfo.InvariantCulture);
+        static string L(IEnumerable<int> v) => "[" + string.Join(",", v.Select(x => N(x))) + "]";
+        return Mark + ",\"v\":1,\"seed\":" + N((long)Seed) + ",\"twist\":" + N(Twist) + ",\"lot\":" + N(Lot) + ",\"phase\":\"" + Phase + "\",\"moves\":" + N(Moves)
+               + ",\"purses\":" + L(Purses) + ",\"limits\":" + L(Limits) + ",\"in\":" + L(In.Select(x => x ? 1 : 0)) + ",\"price\":" + N(Price)
+               + ",\"holder\":" + N(Holder) + ",\"vexed\":" + N(Vexed ? 1 : 0) + ",\"results\":[" + string.Join(",", Results.Select(r => L(new[] { r.Buyer, r.Price })))
+               + "],\"coins\":" + N(-Spent) + ",\"won\":" + L(Enumerable.Range(1, Results.Count).Where(HasWon).Select(Stage)) + "}"; // what every game says (GameState)
+    }
+
+    public static AuctionSale? FromJson(string? json)
+    {
+        if (json is null || !json.StartsWith(Mark, StringComparison.Ordinal)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            int[] Three(string name) => Enumerable.Range(0, Rivals).Select(i => r.GetProperty(name)[i].GetInt32()).ToArray();
+            var phase = r.GetProperty("phase").GetString();
+            var sale = new AuctionSale
+            {
+                Seed = (ulong)r.GetProperty("seed").GetInt64(), Twist = r.GetProperty("twist").GetInt32(),
+                Lot = Math.Clamp(r.GetProperty("lot").GetInt32(), 1, Lots), Phase = phase is Bidding or Sold or Over ? phase : Show,
+                Moves = r.GetProperty("moves").GetInt32(), Purses = Three("purses"), Limits = Three("limits"), In = Three("in").Select(x => x != 0).ToArray(),
+                Price = r.GetProperty("price").GetInt32(), Holder = Math.Clamp(r.GetProperty("holder").GetInt32(), Nobody, Me), Vexed = r.GetProperty("vexed").GetInt32() != 0,
+            };
+            foreach (var x in r.GetProperty("results").EnumerateArray()) sale.Results.Add(new Result(Math.Clamp(x[0].GetInt32(), Nobody, Me), x[1].GetInt32()));
+            return sale;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or FormatException or IndexOutOfRangeException) { return null; }
+    }
+}
+
+/// <summary>A picture of the collection sold to the shop: one game of its own kind for each, never changed afterwards, so two
+/// devices selling at the same time lose nothing. The file stays; the picture is out of the collection (« gone »).</summary>
+public static class AuctionResale
+{
+    public const string Kind = "resale";
+
+    public static int Price(string rank) => AuctionSale.Resale[Math.Clamp("DCBAS".IndexOf(rank, StringComparison.Ordinal), 0, 4)];
+
+    public static string ToJson(string imagePath, int coins) =>
+        GameState.Start + Kind + "\",\"coins\":" + coins.ToString(CultureInfo.InvariantCulture) + ",\"won\":[],\"gone\":[" + System.Text.Json.JsonSerializer.Serialize(imagePath) + "]}";
+}

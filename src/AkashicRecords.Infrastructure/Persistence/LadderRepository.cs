@@ -39,13 +39,24 @@ public sealed class LadderRepository
 
     private const string GameColumns = "Id, Subject, ToolTheme, Currency, State, IsCurrent, CreatedAt, UpdatedAt";
 
-    /// <summary>The game being played (the newest current one), or null.</summary>
-    public LadderGame? Current()
+    // The other games (« La conquête »…) keep theirs in the same table: the start of their state (GameState) tells them
+    // apart, and each kind has its current game. $kind = "" for the 15 floors.
+    private const string OfKind = "CASE WHEN $kind = '' THEN substr(State, 1, 9) <> '" + GameState.Start + "' ELSE instr(State, '" + GameState.Start + "' || $kind || '\"') = 1 END";
+
+    /// <summary>The 15-floor game being played (the newest current one), or null.</summary>
+    public LadderGame? Current() => Current("");
+
+    /// <summary>The conquest being played, or null.</summary>
+    public LadderGame? CurrentConquest() => Current(ConquestRun.Kind);
+
+    /// <summary>The game of a kind (GameState.Kind) being played, or null.</summary>
+    public LadderGame? Current(string kind)
     {
         if (!AppPaths.InSlot) return null;
         using var c = _factory.CreateOpenConnection();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = $"SELECT {GameColumns} FROM LadderGame WHERE IsCurrent = 1 ORDER BY CreatedAt DESC, Id DESC LIMIT 1;";
+        cmd.CommandText = $"SELECT {GameColumns} FROM LadderGame WHERE IsCurrent = 1 AND {OfKind} ORDER BY CreatedAt DESC, Id DESC LIMIT 1;";
+        cmd.Parameters.AddWithValue("$kind", kind);
         using var r = cmd.ExecuteReader();
         return r.Read() ? ReadGame(r) : null;
     }
@@ -74,7 +85,81 @@ public sealed class LadderRepository
     }
 
     /// <summary>A new game becomes the current one (the others stay, for their pictures). Returns its id.</summary>
-    public int StartGame(string subject, string toolTheme, string currency, LadderState state)
+    public int StartGame(string subject, string toolTheme, string currency, LadderState state) =>
+        Start(subject, toolTheme, currency, state.ToJson(), "");
+
+    /// <summary>A new conquest becomes the current one of its kind. Returns its id.</summary>
+    public int StartConquest(string subject, ConquestRun run) => StartOfKind(subject, run.ToJson());
+
+    /// <summary>A new game whose state says its kind (GameState) becomes the current one of that kind. Returns its id.</summary>
+    public int StartOfKind(string subject, string state) => Start(subject, "", "", state, GameState.Kind(state));
+
+    /// <summary>Writes a conquest's state, unless the stored one is further (played on the other device); false then.</summary>
+    public bool SaveConquest(int gameId, ConquestRun run)
+    {
+        if (ConquestRun.FromJson(Game(gameId)?.State) is { } there && ConquestRun.IsAhead(there, run)) return false;
+        SaveOfKind(gameId, run.ToJson());
+        return true;
+    }
+
+    /// <summary>Writes the state of a game of another kind, as given.</summary>
+    public void SaveOfKind(int gameId, string state)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE LadderGame SET State = $st, UpdatedAt = $u WHERE Id = $id;";
+        cmd.Parameters.AddWithValue("$st", state);
+        cmd.Parameters.AddWithValue("$u", Now());
+        cmd.Parameters.AddWithValue("$id", gameId);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>The coins, common to the games that give some: counted from every game, so two devices always agree.</summary>
+    public int Coins() => Games().Sum(g => GameState.Coins(g.State));
+
+    /// <summary>The common collection: every picture won and still there, whatever the game (the 15 floors' reached ones too),
+    /// without those a game took out (sold, stolen).</summary>
+    public List<CollectedPicture> Collection()
+    {
+        var games = Games();
+        var gone = games.SelectMany(g => GameState.Gone(g.State)).ToHashSet(StringComparer.Ordinal);
+        var list = new List<CollectedPicture>();
+        foreach (var game in games)
+        {
+            var other = GameState.Kind(game.State).Length > 0;
+            var won = GameState.Won(game.State);
+            var run = other ? null : RogueRun.FromJson(game.State);
+            foreach (var shot in Shots(game.Id))
+            {
+                if (shot.Stage is < 1 or > LadderMath.Stages || gone.Contains(shot.ImagePath)) continue;
+                if (other ? won.Contains(shot.Stage) : run is not null && shot.Round < run.Reached.Count && shot.Stage <= run.Reached[shot.Round])
+                    list.Add(new CollectedPicture(game, shot, LadderPrompts.Ranks[LadderPrompts.RankOf(shot.Stage)].Letter));
+            }
+        }
+        return list;
+    }
+
+    /// <summary>Writes a sale's state, unless the stored one is as far or further: a choice is never made twice from the same
+    /// place; false then.</summary>
+    public bool SaveAuction(int gameId, AuctionSale sale)
+    {
+        if (AuctionSale.FromJson(Game(gameId)?.State) is { } there && !AuctionSale.IsAhead(sale, there)) return false;
+        SaveOfKind(gameId, sale.ToJson());
+        return true;
+    }
+
+    /// <summary>Sells a picture of the collection to the shop: its coins come in, the picture leaves the collection, its file
+    /// stays. Returns the coins, 0 when it is no longer in the collection.</summary>
+    public int SellPicture(string imagePath)
+    {
+        if (Collection().FirstOrDefault(p => p.Shot.ImagePath == imagePath) is not { } mine) return 0;
+        var coins = AuctionResale.Price(mine.Rank);
+        StartOfKind("", AuctionResale.ToJson(imagePath, coins));
+        return coins;
+    }
+
+    private int Start(string subject, string toolTheme, string currency, string state, string kind)
     {
         Guard();
         using var c = _factory.CreateOpenConnection();
@@ -82,7 +167,8 @@ public sealed class LadderRepository
         using (var off = c.CreateCommand())
         {
             off.Transaction = tx;
-            off.CommandText = "UPDATE LadderGame SET IsCurrent = 0, UpdatedAt = $u WHERE IsCurrent = 1;";
+            off.CommandText = $"UPDATE LadderGame SET IsCurrent = 0, UpdatedAt = $u WHERE IsCurrent = 1 AND {OfKind};";
+            off.Parameters.AddWithValue("$kind", kind);
             off.Parameters.AddWithValue("$u", Now());
             off.ExecuteNonQuery();
         }
@@ -98,7 +184,7 @@ public sealed class LadderRepository
             cmd.Parameters.AddWithValue("$s", subject.Trim());
             cmd.Parameters.AddWithValue("$t", toolTheme.Trim());
             cmd.Parameters.AddWithValue("$c", currency.Trim());
-            cmd.Parameters.AddWithValue("$st", state.ToJson());
+            cmd.Parameters.AddWithValue("$st", state);
             cmd.Parameters.AddWithValue("$now", Now());
             id = Convert.ToInt32((long)cmd.ExecuteScalar()!);
         }

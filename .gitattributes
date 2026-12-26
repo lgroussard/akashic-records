@@ -1,2 +1,3 @@
 # The phone tests split this PC reference file on LF: keep it LF on every checkout.
 android/app/src/test/resources/ladder/rogue-pc.txt text eol=lf
+android/app/src/test/resources/ladder/chess-pc.txt text eol=lf

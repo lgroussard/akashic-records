@@ -63,6 +63,160 @@ public partial class App
         }
     }
 
+    /// <summary>`--screenshot Conquest <png>`: the conquest's screens (setup, a board half played, won, over, gallery) in a
+    /// throw-away profile slot, with the picture named by CONQUEST_PICTURE on every board: nothing is left to make, no AI is called.</summary>
+    private async void CaptureConquest(string outputPath)
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var key = ProfileSlotKey.Derive("check " + Guid.NewGuid().ToString("N"));
+        Window? window = null;
+        var exit = 1;
+        try
+        {
+            ProfileSlotSession.Enter(key);
+            new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
+            var view = new Views.LadderView(new ConfigService().Load());
+            var desk = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x4A, 0x5C)) };
+            desk.Children.Add(view);
+            window = new Window
+            {
+                Width = 1200, Height = 860, WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Content = desk, Title = "check",
+            };
+            window.Show();
+            async Task Capture(string name)
+            {
+                await Task.Delay(700);
+                CaptureElement(desk, Path.ChangeExtension(outputPath, null) + "-" + name + ".png");
+            }
+            view.ShowConquestForCheck();
+            await Capture("depart");
+
+            var repo = new LadderRepository(new SqliteConnectionFactory());
+            var run = ConquestRun.New(11);
+            var id = repo.StartConquest("Une sorcière, de plus en plus puissante", run);
+            repo.AddRunStages(id, 0, Enumerable.Range(1, LadderMath.Stages).Select(i => ("Au chaudron", "x", "")).ToList());
+            var picture = File.ReadAllBytes(Environment.GetEnvironmentVariable("CONQUEST_PICTURE") ?? throw new InvalidOperationException("CONQUEST_PICTURE manque."));
+            for (var b = 1; b <= ConquestRun.Boards; b++) repo.AddShot(id, 0, ConquestRun.Stage(b), LadderRepository.StorePicture(picture));
+            run.WinBoard(78, 31);
+            run.GoOn();
+            run.WinBoard(76, 18);
+            run.GoOn();
+            run.LoseLife();
+            repo.SaveConquest(id, run);
+
+            // Board 3 played by random strokes until about half is won and a line is being drawn.
+            var board = new ConquestBoard(3, 5);
+            var rng = new Random(4);
+            for (var stroke = 0; stroke < 4000 && !(board.Percent >= 45 && board.Trail.Count > 14); stroke++)
+            {
+                var direction = rng.Next(1, 5);
+                for (var i = rng.Next(10, 60); i > 0 && board.Percent < 70; i--) board.Tick(direction);
+            }
+            view.ShowConquestForCheck(board);
+            await Capture("tableau");
+            run.WinBoard(81, 22);
+            repo.SaveConquest(id, run);
+            view.ShowConquestForCheck();
+            await Capture("gagne");
+            run.GoOn();
+            for (var i = 0; i < 3; i++) run.LoseLife();
+            repo.SaveConquest(id, run);
+            view.ShowConquestForCheck();
+            await Capture("fin");
+            view.ShowGalleryForCheck();
+            await Capture("galerie");
+            exit = 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex); }
+        finally
+        {
+            window?.Close();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            SlotSpace.WipeLocal(key.SlotId);
+            Shutdown(exit);
+        }
+    }
+
+    /// <summary>`--screenshot Auction <png>`: the auction's screens in a throw-away profile slot, with the picture named by
+    /// CONQUEST_PICTURE on every lot: nothing is left to make, no AI is called.</summary>
+    private async void CaptureAuction(string outputPath)
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var key = ProfileSlotKey.Derive("check " + Guid.NewGuid().ToString("N"));
+        Window? window = null;
+        var exit = 1;
+        try
+        {
+            ProfileSlotSession.Enter(key);
+            new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
+            var view = new Views.LadderView(new ConfigService().Load());
+            var desk = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x4A, 0x5C)) };
+            desk.Children.Add(view);
+            window = new Window
+            {
+                Width = 1200, Height = 860, WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Content = desk, Title = "check",
+            };
+            window.Show();
+            async Task Capture(string name)
+            {
+                await Task.Delay(700);
+                CaptureElement(desk, Path.ChangeExtension(outputPath, null) + "-" + name + ".png");
+            }
+            view.ShowAuctionForCheck();
+            await Capture("depart");
+
+            var repo = new LadderRepository(new SqliteConnectionFactory());
+            repo.StartOfKind("", "{\"kind\":\"check\",\"coins\":640}"); // coins earned elsewhere
+            var sale = AuctionSale.New(23);
+            var id = repo.StartOfKind("Une sorcière, de plus en plus puissante", sale.ToJson());
+            repo.AddRunStages(id, 0, Enumerable.Range(1, LadderMath.Stages).Select(i => ("Au chaudron", "x", "")).ToList());
+            var picture = File.ReadAllBytes(Environment.GetEnvironmentVariable("CONQUEST_PICTURE") ?? throw new InvalidOperationException("CONQUEST_PICTURE manque."));
+            foreach (var stage in sale.Stages()) repo.AddShot(id, 0, stage, LadderRepository.StorePicture(picture));
+            view.ShowAuctionForCheck();
+            await Capture("lot");
+            // Every lot by the same clicks as a player; one capture of each kind of screen.
+            var taken = new HashSet<string>();
+            async Task Once(string name) { if (taken.Add(name)) await Capture(name); }
+            AuctionSale Now() => AuctionSale.FromJson(repo.Current(AuctionSale.Kind)!.State)!;
+            for (var guard = 0; guard < 200 && !Now().IsOver; guard++)
+            {
+                var now = Now();
+                if (now.Phase == AuctionSale.Show) view.PlayAuctionForCheck((s, _) => s.Open());
+                else if (now.Phase == AuctionSale.Bidding)
+                {
+                    if (guard > 1) await Once("mise");
+                    if (now.NextPrice <= (now.RankIndex(now.Lot) >= 3 ? 320 : 70) && now.CanRaise(repo.Coins(), false)) view.PlayAuctionForCheck((s, c) => s.RaiseBid(c, false));
+                    else view.PlayAuctionForCheck((s, _) => s.Leave());
+                }
+                else
+                {
+                    await Once(now.Results[^1].Buyer == AuctionSale.Me ? "gagne" : "perdu");
+                    view.PlayAuctionForCheck((s, _) => s.GoOn());
+                }
+            }
+            await Capture("fin");
+            view.ShowAuctionForCheck(shop: true);
+            await Capture("boutique");
+            var mine = repo.Collection()[0];
+            view.ShowAuctionForCheck(shop: true, selling: mine.Shot);
+            await Capture("vendre");
+            repo.SellPicture(mine.Shot.ImagePath);
+            view.ShowGalleryForCheck();
+            await Capture("galerie");
+            exit = 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex); }
+        finally
+        {
+            window?.Close();
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            SlotSpace.WipeLocal(key.SlotId);
+            Shutdown(exit);
+        }
+    }
+
     private async void RunLadderCheck(string outDir, double speed)
     {
         var report = new StringBuilder();
