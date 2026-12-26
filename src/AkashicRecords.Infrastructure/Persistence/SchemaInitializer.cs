@@ -589,6 +589,22 @@ public sealed class SchemaInitializer
             lists.ExecuteNonQuery();
         }
 
+        // Room v29 (phone): « Blind test » (Musique): its finished games, synced (AkashicCatalog).
+        using (var blind = connection.CreateCommand())
+        {
+            blind.CommandText = """
+                CREATE TABLE IF NOT EXISTS BlindTestGame (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    PlayedAt TEXT NOT NULL,
+                    Source TEXT NOT NULL,
+                    Hard INTEGER NOT NULL,
+                    Songs INTEGER NOT NULL,
+                    Score INTEGER NOT NULL
+                );
+                """;
+            blind.ExecuteNonQuery();
+        }
+
         // Room v28 (phone): « Séance de croquis » (Références): a session, and each picture it showed. The session goes to
         // the Akashic bin; both synced (AkashicCatalog).
         using (var sketches = connection.CreateCommand())

@@ -268,6 +268,7 @@ public partial class MusicPlayerWindow
     /// <summary>Playing / paused / stopped, for the keys and the overlay. Called wherever _isPlaying changes.</summary>
     private void UpdateSmtcStatus()
     {
+        if (_isPlaying) _blindTest?.Hush(); // the music and a game never play together
         if (_isPlaying) EnsureSmtc();
         if (_smtc is null) return;
         _smtc.PlaybackStatus = _isPlaying ? MediaPlaybackStatus.Playing

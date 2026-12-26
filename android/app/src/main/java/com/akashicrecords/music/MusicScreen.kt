@@ -90,6 +90,8 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
     var editingChain by remember { mutableStateOf(false) }
     var creatingMood by remember { mutableStateOf(false) }
     var confirmDeleteMood by remember { mutableStateOf<Mood?>(null) }
+    var blindTest by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (blindTest) BlindTestScreen(db, library, player, tracks) { blindTest = false }
 
     suspend fun reloadMoods() {
         moods = withContext(Dispatchers.IO) { db.moodDao().getAll() }.sortedByFrench { it.Name }
@@ -198,6 +200,7 @@ fun MusicSection(db: AkashicDatabase, config: ConfigStore, player: PlayerConnect
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            TextButton(onClick = { blindTest = true }) { Text("Blind test") }
             TextButton(onClick = { rescan() }, enabled = !scanning) { Text(if (scanning) "Scan…" else "⟳ Rescanner") }
         }
         Text(

@@ -311,6 +311,21 @@ public partial class App : Application
                 Top = 0
             };
             player.Show();
+            // « Musique:Blind », « :BlindRound », « :BlindAnswer », « :BlindEnd »: a page of « Blind test » (nothing is written).
+            if (subTab?.StartsWith("Blind") == true)
+            {
+                var game = player.OpenBlindTestForCapture(subTab["Blind".Length..]);
+                var gameSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+                gameSettle.Tick += (_, _) =>
+                {
+                    gameSettle.Stop();
+                    try { CaptureElement((FrameworkElement)game.Content, outputPath); }
+                    catch (Exception ex) { LogCrash(ex); }
+                    finally { game.Close(); player.Close(); Shutdown(); }
+                };
+                gameSettle.Start();
+                return;
+            }
             // Open the expand panel so the library rows (and the ∞ chain buttons) are visible; « Musique:Pill » keeps it
             // closed (the compact bar, a pill in the Nouveau style).
             if (subTab != "Pill")

@@ -118,7 +118,7 @@ object MusicPicker {
 
     fun trackKey(artist: String?, title: String?) = artistKey(artist) + "|" + fold(title)
 
-    private fun fold(s: String?): String {
+    internal fun fold(s: String?): String {
         if (s.isNullOrBlank()) return ""
         return Normalizer.normalize(s.trim().lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
     }
