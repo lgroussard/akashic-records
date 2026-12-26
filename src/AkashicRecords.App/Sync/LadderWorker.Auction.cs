@@ -30,16 +30,15 @@ public sealed partial class LadderWorker
             Say($"Image du lot {lot} en préparation…");
             var stage = sale.Stage(lot);
             var watch = Stopwatch.StartNew();
-            var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(stages.First(s => s.Position == stage).Picture, sale.Twist, stage), LadderCriteria.Named(game.Subject)),
-                LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
+            var made = await DrawAsync(repo, game, 0, stages.First(s => s.Position == stage).Picture, sale.Twist, stage);
             LastTook["image"] = watch.Elapsed;
             try
             {
-                var jpeg = await Task.Run(() => SlotCompute.Jpeg(made[0]));
+                var jpeg = await Task.Run(() => SlotCompute.Jpeg(made));
                 repo.AddShot(game.Id, 0, stage, LadderRepository.StorePicture(jpeg));
                 CryptographicOperations.ZeroMemory(jpeg);
             }
-            finally { CryptographicOperations.ZeroMemory(made[0]); }
+            finally { CryptographicOperations.ZeroMemory(made); }
             return Done();
         }
         catch (Exception ex) { return Failed(ex); }

@@ -828,9 +828,9 @@ ChessChecks.Run(Check);
     var stagesOnly = "\"stages\":[" + string.Join(",", Enumerable.Range(1, 15).Select(i => $"{{\"name\":\"N{i}\",\"picture\":\"Thing {i}.\"}}")) + "]}";
     var both = LadderPrompts.ParseRunStages("{" + stagesOnly, 0, 0, duo);
     Check(LadderCriteria.People(duo).SequenceEqual(["une femme, 35 ans", "un homme, chauve"]) && LadderPrompts.RunStagesQuestion(duo, 0).Contains("starts with \"They\"") && !LadderPrompts.StoryStagesQuestion(duo, story0!).Contains("chauve")
-          && both![0].Picture.Contains("On the left, une femme, 35 ans. On the right, un homme, chauve. Thing 1.")
+          && both![0].Picture.Contains("On the left, une femme, 35 ans. On the right, un homme, chauve. Scene: Thing 1.")
           && Enumerable.Range(1, 15).All(s => LadderPrompts.RunPicturePrompt(both[s - 1].Picture, 3, s) is var p && !p.Contains("from behind") && !p.Contains("close-up"))
-          && LadderPrompts.ParseRunStages("{" + stagesOnly, 0, 0, trio)![0].Picture.Contains("three grown adults of about the same height, all clearly seen, their looks never mixed. On the left, a. In the middle, b. On the right, c. Thing 1."),
+          && LadderPrompts.ParseRunStages("{" + stagesOnly, 0, 0, trio)![0].Picture.Contains("three grown adults of about the same height, all clearly seen, their looks never mixed. On the left, a. In the middle, b. On the right, c. Scene: Thing 1."),
         "ladder: several people each keep their side in every picture, and no framing hides one of them");
     var asked = LadderPrompts.RunStagesQuestion(full, 0);
     Check(asked.Contains("from \"pas de sourire\" to \"souriante\"") && asked.Contains("six short English phrases") && asked.Contains("\"evolution\":[{\"about\":\"pas de sourire → souriante\",\"start\"")
@@ -838,9 +838,25 @@ ChessChecks.Run(Check);
         "ladder: the stages question asks for each criterion's states apart from the floors, and says nothing of it without any");
     var evolvedAnswer = "{\"stages\":[" + string.Join(",", Enumerable.Range(1, 15).Select(i => $"{{\"name\":\"N{i}\",\"picture\":\"Thing {i}.\"}}")) + "],\"evolution\":[{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6.\"}]}";
     var evolved = LadderPrompts.ParseRunStages(evolvedAnswer, 0, 0, LadderCriteria.Join("x", [("a", "b")], "35 ans"));
-    Check(evolved is { Count: 15 } && evolved.Select(s => s.Picture).SequenceEqual(Enumerable.Range(1, 15).Select(i => $"One grown adult, 35 ans. Thing {i}. " + new[] { "s1", "s2", "s3", "s4", "s5", "s6." }[LadderPrompts.CriteriaState(i)]))
+    Check(evolved is { Count: 15 } && evolved.Select(s => s.Picture).SequenceEqual(Enumerable.Range(1, 15).Select(i => $"One grown adult, 35 ans. Scene: Thing {i}. " + new[] { "s1", "s2", "s3", "s4", "s5", "s6." }[LadderPrompts.CriteriaState(i)]))
           && evolved[13].Picture.EndsWith("s5") && LadderPrompts.ParseRunStages(evolvedAnswer, 0, 0, LadderCriteria.Join("x", [("a", "b"), ("c", "d")])) is null,
         "ladder: what evolves is said in every floor's picture, its end at floor 15 only; an answer without it is refused");
+    var twoSubject = LadderCriteria.Join("Tracer d'Overwatch, toujours plus forte", [("a", "b"), ("c", "d")]);
+    var twoNamed = LadderPrompts.WithNamed(twoSubject, "{\"names\":[\"Tracer from Overwatch\",\"Nobody\"]}");
+    Check(LadderCriteria.People(twoNamed).SequenceEqual(["Tracer from Overwatch"]) && LadderCriteria.Split(twoNamed).Criteria.Count == 2 && LadderPrompts.WithNamed(duo, "{\"names\":[\"deux\"]}") == duo && LadderPrompts.WithNamed("une sorcière", "{\"names\":[]}") == "une sorcière",
+        "ladder: a character named in the sentence becomes its person; a described one stays, an invented one is left out");
+    var oneState = "{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6\"}";
+    var twoAnswer = "{\"scene\":\"photo\",\"evolution\":[" + oneState + "," + oneState + "],@" + stagesOnly;
+    var together = LadderPrompts.ParseRunStages(twoAnswer.Replace("@", "\"together\":" + oneState.Replace(":\"s", ":\"both") + ","), 0, 0, twoNamed);
+    var twoAsked = LadderPrompts.RunStagesQuestion(twoSubject, 0);
+    Check(twoAsked.Contains("ADD UP") && twoAsked.Contains("\"together\":{\"start\"") && !LadderPrompts.RunStagesQuestion(who, 0).Contains("\"together\"") && LadderPrompts.ParseRunStages(twoAnswer.Replace("@", ""), 0, 0, twoSubject) is null
+          && together![0].Picture == "One grown adult, Tracer from Overwatch. Scene: Thing 1. both1. Look: photo" && together[14].Picture.Contains("both6") && !together[14].Picture.Contains(". s6"),
+        "ladder: several criteria are said in one sentence that adds them up, never one after the other; an answer without it is refused");
+    var kept = LadderPrompts.KeptPeople(twoSubject, together[7].Picture);
+    var portrait = LadderPrompts.PortraitPrompt(kept, together[7].Picture);
+    Check(kept == "One grown adult, Tracer from Overwatch" && portrait.StartsWith(kept) && portrait.Contains("photo") && !portrait.Contains("Thing") && !portrait.Contains("both")
+          && LadderPrompts.KeptPeople("une sorcière", "A witch. Look: photo") == "" && LadderPrompts.KeptPeople(duo, "x").StartsWith("Exactly two") && LadderPrompts.FromPortrait(kept, "p").EndsWith(" p"),
+        "ladder: a character named or described keeps one portrait, of the face alone; nobody named, none");
     Check(Enumerable.Range(1, 15).Select(LadderPrompts.RankOf).SequenceEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4])
           && Enumerable.Range(0, 50).All(r => Enumerable.Range(2, 14).All(s => LadderPrompts.FramingOf(r, s) != LadderPrompts.FramingOf(r, s - 1))
                                               && Enumerable.Range(10, 6).All(s => !LadderPrompts.FramingOf(r, s).Contains("close-up"))),
@@ -1610,6 +1626,15 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
     ladder.AddShot(third, 0, 5, LadderRepository.StorePicture(shotBytes)); // made, not won
     var mine = ladder.Collection();
     Check(mine is [{ Rank: "D", Shot.Stage: 1 }] && mine[0].Game.Id == third, "slot ladder: the collection holds the pictures won only");
+    var posed = ladder.StartOfKind("x", "{\"kind\":\"pose\",\"won\":[2,3]}");
+    ladder.AddShot(posed, 0, 2, LadderRepository.StorePicture(shotBytes));
+    ladder.AddShot(posed, 0, LadderPrompts.PortraitStage, LadderRepository.StorePicture(shotBytes));
+    ladder.AddShot(posed, 0, 3, LadderRepository.StorePicture(shotBytes));
+    ladder.DeleteShots(ladder.Shots(posed).Where(s => s.Stage == 2).ToList());
+    var withPortrait = ladder.Shots(posed).Count;
+    var hidden = ladder.Collection().All(p => p.Shot.Stage > 0);
+    ladder.DeleteShots(ladder.Shots(posed).Where(s => s.Stage == 3).ToList());
+    Check(withPortrait == 2 && hidden && ladder.Shots(posed).Count == 0, "slot ladder: a game's portrait is never in the collection and goes with its last picture");
     var thief = ladder.StartOfKind("x", "{\"kind\":\"essai\",\"coins\":-50,\"gone\":[" + System.Text.Json.JsonSerializer.Serialize(mine[0].Shot.ImagePath) + "]}");
     Check(ladder.Coins() == 120 && ladder.Collection().Count == 0 && ladder.Current("essai")?.Id == thief && ladder.CurrentConquest()?.Id == third && ladder.Current()?.Id == second,
         "slot ladder: a game of another kind spends coins and takes a picture out, each kind keeps its current game");

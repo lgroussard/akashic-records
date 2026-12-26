@@ -284,7 +284,7 @@ object LadderJobs {
     private fun describe(record: JSONObject): String = when (record.optString("what")) {
         "story", "stages" -> if (record.has("lot")) "Écriture du catalogue de la vente" else if (record.has("level")) "Écriture des images de la série" else if (record.has("board")) "Écriture des tableaux de la conquête" else "Écriture des 15 étages de la run"
         "tools" -> if (record.optInt("tier") == 0) "Écriture des premiers alliés" else "Écriture d'une nouvelle série d'alliés"
-        "picture" -> if (record.has("lot")) "Image du lot ${record.optInt("lot")}" else if (record.has("level")) "Image du niveau ${record.optInt("level")}" else if (record.has("board")) "Image du tableau ${record.optInt("board")}" else "Image de l'étage ${record.optInt("stage")}"
+        "picture" -> if (record.optInt("stage") == LadderPrompts.PORTRAIT_STAGE) "Portrait de référence" else if (record.has("lot")) "Image du lot ${record.optInt("lot")}" else if (record.has("level")) "Image du niveau ${record.optInt("level")}" else if (record.has("board")) "Image du tableau ${record.optInt("board")}" else "Image de l'étage ${record.optInt("stage")}"
         "enemy" -> "Ennemi « ${record.optString("name")} »"
         "zones" -> "Recherche des points faibles"
         "icon" -> "Icône « ${record.optString("tool")} »"
@@ -316,7 +316,9 @@ object LadderJobs {
         if (board == 0 || lot == 0) return null
         val stages = LadderStore.stages(context, game.Id, round)
         if (stages.size < LadderMath.STAGES)
-            return record("story").put("prompt", LadderPrompts.storyQuestion(game.Subject)).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
+            // Nobody described: the names in the sentence are asked first (as the PC's WriteStagesAsync).
+            return if (LadderCriteria.people(game.Subject).isEmpty()) record("story").put("names", true).put("prompt", LadderPrompts.namesQuestion(game.Subject)).put("max_length", LadderPrompts.NAMES_LENGTH)
+            else record("story").put("prompt", LadderPrompts.storyQuestion(game.Subject)).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
 
         // The profile's styles named in the subject go with every stage picture (not the enemies), those named in the tool theme with
         // every icon (as on the PC, LadderWorker.Named): their names are added to the sentence when the AI's text dropped them.
@@ -326,17 +328,28 @@ object LadderJobs {
                 .filter { com.akashicrecords.data.matchingStyles(prompt, listOf(it)).isEmpty() }.map { it.Name.trim() }
             return if (missing.isEmpty()) prompt else prompt.trimEnd().trimEnd('.') + ". " + missing.joinToString(", ") + "."
         }
+        // A stage picture. When its people must keep their faces, it is made from the game's portrait, asked first (as the PC's
+        // DrawAsync); a portrait out of reach here: the picture is made without it.
+        suspend fun drawn(stage: Int, picture: String, twist: Int): JSONObject {
+            val source = LadderCriteria.named(game.Subject)
+            val prompt = LadderPrompts.runPicturePrompt(picture, twist, stage)
+            val plain = record("picture").put("stage", stage).put("prompt", named(prompt, source))
+            val people = LadderPrompts.keptPeople(game.Subject, picture)
+            if (people.isEmpty()) return plain
+            val portrait = LadderStore.shots(context, game.Id).firstOrNull { it.Stage == LadderPrompts.PORTRAIT_STAGE }
+                ?: return plain.put("stage", LadderPrompts.PORTRAIT_STAGE).put("prompt", named(LadderPrompts.portraitPrompt(people, picture), source))
+            if (MediaFiles.resolve(context, portrait.ImagePath) == null) return plain
+            return plain.put("from", portrait.ImagePath).put("prompt", named(LadderPrompts.fromPortrait(people, prompt), source))
+        }
         if (board != null) {
             val stage = ConquestRun.stage(board)
             val target = stages.firstOrNull { it.Position == stage } ?: return null
-            return record("picture").put(if (chess != null) "level" else "board", board).put("stage", stage)
-                .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, twistOf(game), stage), LadderCriteria.named(game.Subject)))
+            return drawn(stage, target.Picture, twistOf(game)).put(if (chess != null) "level" else "board", board)
         }
         if (auction != null && lot != null) {
             val stage = auction.stage(lot)
             val target = stages.firstOrNull { it.Position == stage } ?: return null
-            return record("picture").put("lot", lot).put("stage", stage)
-                .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, auction.twist, stage), LadderCriteria.named(game.Subject)))
+            return drawn(stage, target.Picture, auction.twist).put("lot", lot)
         }
         if (run == null) return null
 
@@ -360,8 +373,7 @@ object LadderJobs {
             RoguePlan.STAGE -> {
                 val target = stages.firstOrNull { it.Position == w.floor } ?: return null
                 // Each stage is generated fresh with its own framing (an edit of the one before kept the same pose).
-                record("picture").put("stage", w.floor)
-                    .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, round, w.floor), LadderCriteria.named(game.Subject)))
+                drawn(w.floor, target.Picture, round)
             }
             RoguePlan.ZONES -> {
                 val shot = shots.firstOrNull { it.Stage == w.stage } ?: return null
@@ -459,6 +471,8 @@ object LadderJobs {
         val round = record.optInt("round")
         when (record.optString("what")) {
             "story" -> {
+                if (record.optBoolean("names")) return copy().put("names", false).put("subject", LadderPrompts.withNamed(game.Subject, head.optString("text")))
+                    .put("prompt", LadderPrompts.storyQuestion(game.Subject)).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
                 // The story's steps (as on the PC): the stages are then asked with them spread over the 15 floors.
                 val story = LadderPrompts.parseStory(head.optString("text"), round)
                 if (story == null) {
@@ -467,11 +481,12 @@ object LadderJobs {
                     return null
                 }
                 val twist = twistOf(game)
-                val question = if (story.steps.size >= 2) LadderPrompts.storyStagesQuestion(game.Subject, story) else LadderPrompts.runStagesQuestion(game.Subject, twist)
+                val subject = record.optString("subject").ifEmpty { game.Subject }
+                val question = if (story.steps.size >= 2) LadderPrompts.storyStagesQuestion(subject, story) else LadderPrompts.runStagesQuestion(subject, twist)
                 return copy().put("what", "stages").put("try", 0).put("prompt", question).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
             }
             "stages" -> {
-                val parsed = LadderPrompts.parseRunStages(head.optString("text"), twistOf(game), round, game.Subject)
+                val parsed = LadderPrompts.parseRunStages(head.optString("text"), twistOf(game), round, record.optString("subject").ifEmpty { game.Subject })
                 if (parsed == null) {
                     if (first) return retry()
                     fail("les étages reçus étaient illisibles, nouvel essai dans une minute.")

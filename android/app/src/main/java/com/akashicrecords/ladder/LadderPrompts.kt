@@ -161,7 +161,11 @@ object LadderPrompts {
             criteria.mapIndexed { i, c -> "" + (i + 1) + ". from \"" + clean(c.first) + "\" to \"" + clean(c.second) + "\"\n" }.joinToString("") +
             "Give them first, in \"evolution\": one object per line above, in the same order, each with six short English phrases (at most 15 words) for an image generator: " +
             "\"start\" exactly the start; \"faint\" a first faint sign of the end; \"halfway\"; \"closer\" closer to the end; \"almost\" almost the end, held back a little; \"end\" exactly the end, at its fullest. " +
-            "Each phrase shows this one thing only, never the place, the light nor other objects, is complete on its own, never compares with another one, and is clearly different from the one before.\n" +
+            "Each phrase says it as it is seen on the subject itself in the picture (a garment is worn, an expression is on the face), shows this one thing only, never the place, the light nor other objects, is complete on its own, never compares with another one, and is clearly different from the one before.\n" +
+            // Said apart, two criteria about the same thing (a face, a garment) contradicted each other in the picture.
+            (if (criteria.size < 2) "" else "These things happen at the same time and ADD UP: none replaces, hides, cancels nor softens another, even when they touch the same thing (the same face, the same garment). " +
+                "So give \"together\" next: the same six moments, each one English sentence of at most 50 words that shows ALL " + criteria.size + " things at once at that moment, every one of them clearly visible, " +
+                "as one picture that can exist. When two of them seem to exclude each other, say how both are seen at once; never drop one.\n") +
             "They are added to the pictures afterwards: a floor's \"name\" and \"picture\" never mention any of these things, not even in other words.\n"
 
     /** Which state (0 = the start … 5 = the end) a criterion shows at floor [stage] (as on the PC, CriteriaState). */
@@ -187,7 +191,7 @@ object LadderPrompts {
             "each floor's picture happens in its own place.\n"
 
     private fun stagesFormat(criteria: List<Pair<String, String>>, places: Boolean, people: Int): String =
-        "Answer with JSON only, no other text: {\"scene\":\"...\"," + (if (criteria.isEmpty()) "" else "\"evolution\":[" + criteria.joinToString(",") { c -> "{\"about\":\"" + clean(c.first) + " → " + clean(c.second) + "\"," + CRITERIA_STATES.joinToString(",") { "\"$it\":\"...\"" } + "}" } + "],") + (if (places) "\"places\":[\"...\",\"...\"]," else "") +
+        "Answer with JSON only, no other text: {\"scene\":\"...\"," + (if (criteria.isEmpty()) "" else "\"evolution\":[" + criteria.joinToString(",") { c -> "{\"about\":\"" + clean(c.first) + " → " + clean(c.second) + "\"," + CRITERIA_STATES.joinToString(",") { "\"$it\":\"" + (if (people == 0) "" else they(people) + " ") + "...\"" } + "}" } + "]," + (if (criteria.size < 2) "" else "\"together\":{" + CRITERIA_STATES.joinToString(",") { "\"$it\":\"" + (if (people == 0) "" else they(people) + " ") + "...\"" } + "},")) + (if (places) "\"places\":[\"...\",\"...\"]," else "") +
             "\"stages\":[{\"name\":\"nom en français\",\"picture\":\"" + (if (people == 0) "" else they(people) + " ") + "...\"}]}"
 
     /** [text] = the game's Subject, with its criteria ([LadderCriteria]). */
@@ -340,32 +344,92 @@ object LadderPrompts {
         // The player's description of the subject, first in every picture (their own words when the translation is missing).
         val same = same(LadderCriteria.people(subject))
         val criteria = LadderCriteria.split(subject).second.size
-        val evolution = evolution(root)
+        var evolution = evolution(root).take(criteria)
         if (evolution.size < criteria) return null
+        // Several criteria: the sentences that show them all at once, never one after the other.
+        if (criteria > 1) evolution = listOf((root.opt("together") as? JSONObject)?.let { states(it, 400) } ?: return null)
         val stages = mutableListOf<RunStage>()
         for (i in 0 until list.length()) {
             val e = list.opt(i) as? JSONObject ?: continue
             val name = text(e, "name")
             var picture = text(e, "picture")
             if (name.isEmpty() || picture.isEmpty()) continue
-            picture = (if (same.isNotEmpty()) "$same. " else "") + short(picture, 500)
+            picture = (if (same.isNotEmpty()) same + SCENE_MARK else "") + short(picture, 500)
             // The criteria's states at this floor, said by the code: never ahead, never forgotten.
-            for (states in evolution.take(criteria)) picture = picture.trimEnd('.') + ". " + states[criteriaState(stages.size + 1)]
+            for (states in evolution) picture = picture.trimEnd('.') + ". " + states[criteriaState(stages.size + 1)]
             stages.add(RunStage(short(name, 60), picture, runEnemies(twist, run, stages.size + 1)))
             if (stages.size == LadderMath.STAGES) break
         }
         if (stages.size < LadderMath.STAGES) return null
-        if (scene.isNotEmpty()) for (i in stages.indices) stages[i] = stages[i].copy(picture = stages[i].picture.trimEnd('.') + ". " + scene)
+        if (scene.isNotEmpty()) for (i in stages.indices) stages[i] = stages[i].copy(picture = stages[i].picture.trimEnd('.') + LOOK_MARK + scene)
         return stages
     }
 
     private const val SEVERAL = "Exactly " // how the pictures of several people start
+    private const val ONE = "One grown adult, " // and of one
+    private const val SCENE_MARK = ". Scene: " // between the people and what happens
+    private const val LOOK_MARK = ". Look: " // before the look shared by every picture
+
+    const val NAMES_LENGTH = 200
+
+    /** Asked first when the player describes nobody: who their sentence calls by name (as on the PC, NamesQuestion). */
+    fun namesQuestion(text: String): String =
+        "Trouve les noms propres de personnages ou de personnes dans cette phrase : « " + clean(LadderCriteria.split(text).first) + " ».\n" +
+            "Exemples : « Lara Croft qui explore » → {\"names\":[\"Lara Croft from Tomb Raider\"]} ; « une sorcière dans la forêt » → {\"names\":[]} ; " +
+            "« geralt et ciri au marché » → {\"names\":[\"Geralt from The Witcher\",\"Ciri from The Witcher\"]} ; « un château de sable » → {\"names\":[]} ; " +
+            "« Zelda et un chevalier blond » → {\"names\":[\"Zelda from The Legend of Zelda\",\"un chevalier blond\"]} ; « une fée et un chevalier » → {\"names\":[]}\n" +
+            "Réponds seulement avec le JSON."
+
+    /** The game's Subject for the stages question and its answer: when nobody is described but the sentence names someone, they
+     *  are added as its people, from the [answer] to [namesQuestion] (as on the PC, WithNamed). */
+    fun withNamed(text: String, answer: String): String {
+        if (LadderCriteria.people(text).isNotEmpty()) return text
+        val root = json(answer) ?: return text
+        val (subject, criteria) = LadderCriteria.split(text)
+        val who = who(root, subject)
+        return if (who.isEmpty()) text else LadderCriteria.join(subject, criteria, who)
+    }
+
+    /** A name that is not in the sentence is left out. */
+    private fun who(root: JSONObject, subject: String): List<String> {
+        val who = root.opt("names") as? org.json.JSONArray ?: return emptyList()
+        return (0 until who.length()).mapNotNull { who.opt(it) as? String }.map { short(clean(it), 120) }
+            .filter { n -> n.split(' ', ',', '(', ')', '\'', '’').firstOrNull { it.length > 2 }?.let { subject.contains(it, ignoreCase = true) } ?: false }
+            .take(LadderCriteria.MAX_PEOPLE)
+    }
+
+    // The same face in every picture of a game: a plain portrait is made once (LadderShot.Stage = PORTRAIT_STAGE, never
+    // shown), then each picture is made from it and its own sentence (as on the PC).
+
+    const val PORTRAIT_STAGE = 0
+
+    /** Who must keep the same face in a game's pictures ([text] = its Subject, [picture] = one of its sentences); "" when
+     *  nobody is described nor named. */
+    fun keptPeople(text: String, picture: String): String {
+        val same = same(LadderCriteria.people(text))
+        if (same.isNotEmpty()) return same
+        val at = picture.indexOf(SCENE_MARK)
+        return if (at > 0 && (picture.startsWith(ONE) || picture.startsWith(SEVERAL))) picture.substring(0, at) else ""
+    }
+
+    /** The portrait's prompt: the faces alone, so that no pose, garment nor place goes from it into the pictures (PC: PortraitPrompt). */
+    fun portraitPrompt(people: String, picture: String): String {
+        val at = picture.lastIndexOf(LOOK_MARK)
+        return people + ". " + (if (people.startsWith(SEVERAL)) "Tight identity portrait of them side by side, heads and necks only" else "Tight identity portrait, head and neck only") +
+            ", facing the viewer, faces fully visible and sharp, calm neutral expression, plain light grey background, soft even light, nothing in the hands" +
+            (if (at > 0) ", " + picture.substring(at + LOOK_MARK.length).trimEnd('.') else "") + ", no text, no letters."
+    }
+
+    /** A stage picture's prompt ([runPicturePrompt]) when it is made from the portrait (PC: FromPortrait). */
+    fun fromPortrait(people: String, prompt: String): String =
+        (if (people.startsWith(SEVERAL)) "The same people as in the picture, each keeping exactly their own face and features" else "The same person as in the picture, with exactly the same face and features") +
+            ", now in a completely new image: new framing, new pose, new place, new light. Only the identity comes from the picture; the expression, the clothes, the hairstyle and the body are the ones written here. " + prompt
 
     /** The people as said in every picture, in the player's words (as on the PC, Same); several each keep their side. */
     private fun same(people: List<String>): String {
         if (people.isEmpty()) return ""
         val all = people.map { short(clean(it), 400).trimEnd('.') }
-        return if (all.size == 1) "One grown adult, " + all[0] else SEVERAL + (if (all.size == 2) "two" else "three") + " grown adults of about the same height, all clearly seen, their looks never mixed. On the left, " + all[0] +
+        return if (all.size == 1) ONE + all[0] else SEVERAL + (if (all.size == 2) "two" else "three") + " grown adults of about the same height, all clearly seen, their looks never mixed. On the left, " + all[0] +
             (if (all.size == 3) ". In the middle, " + all[1] else "") + ". On the right, " + all.last()
     }
 
@@ -373,8 +437,12 @@ object LadderPrompts {
     private fun evolution(root: JSONObject): List<List<String>> {
         val all = root.opt("evolution") as? org.json.JSONArray ?: return emptyList()
         return (0 until all.length()).mapNotNull { all.opt(it) as? JSONObject }
-            .map { one -> CRITERIA_STATES.map { short(clean(text(one, it)), 200) } }.filter { states -> states.all { it.isNotEmpty() } }
+            .mapNotNull { states(it, 200) }
     }
+
+    /** The six states of one object of the answer, or null when one is missing. */
+    private fun states(one: JSONObject, length: Int): List<String>? =
+        CRITERIA_STATES.map { short(clean(text(one, it)), length) }.takeIf { states -> states.all { it.isNotEmpty() } }
 
     /** The enemies (name, look) of a stage row's Enemies JSON (two at least; placeholders when unreadable). */
     fun enemies(json: String): List<Pair<String, String>> {
@@ -405,7 +473,8 @@ object LadderPrompts {
 
     /** A stage picture's prompt: generated fresh each time with this stage's framing (as on the PC, RunPicturePrompt). */
     fun runPicturePrompt(picture: String, run: Int, stage: Int): String =
-        picture.trimEnd('.') + ". " + (if (picture.startsWith(SEVERAL)) forSeveral(framingOf(run, stage)) else framingOf(run, stage)) + ", " + RANKS[rankOf(stage)].words + ", no text, no letters."
+        picture.trimEnd('.') + ". " + (if (picture.startsWith(SEVERAL)) forSeveral(framingOf(run, stage))
+        else if (picture.startsWith(ONE) && framingOf(run, stage) == FRAMINGS[7]) "medium view from the side, the face visible" else framingOf(run, stage)) + ", " + RANKS[rankOf(stage)].words + ", no text, no letters."
 
     /** The framings that would hide one of several people, or a face (as on the PC, ForSeveral). */
     private fun forSeveral(framing: String): String = when (framing) {
