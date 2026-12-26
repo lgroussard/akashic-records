@@ -109,6 +109,13 @@ Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: thos
   as today.
 - Styles (LoRAs) named in the subject go with every picture, as today.
 
+- **Ranks** (2026-12-26): the pictures get richer by themselves, three floors a rank: D (almost bare), C (a simple place),
+  B (a mood, one strong light), A (a full scene), S (a grand spectacle). `LadderPrompts.Ranks`, used both when the
+  stages are written and when a picture is made; ranks A and S never use a close-up framing.
+- **« Ce qui évolue »** (2026-12-26): up to 4 criteria « de A à B » (« pas de sourire → souriante »), at A on floor 1 and at
+  B on floor 15, an even pace in between. Kept as lines of the Subject (`LadderCriteria`), so no column of their own.
+  The AI writes each floor's state (`evolving`), always added to that floor's picture sentence.
+
 ## 7. Gallery
 
 - A picture not reached yet stays locked (dark tile, no peeking).

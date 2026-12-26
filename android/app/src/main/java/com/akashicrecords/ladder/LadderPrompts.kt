@@ -134,7 +134,38 @@ object LadderPrompts {
         "Cristal" to "in a world of crystal and gemstones, glittering and translucent",
     )
 
-    fun runStagesQuestion(subject: String, twist: Int): String {
+    /** One rank of a run's pictures (as on the PC, Ranks): its letter, what the AI imagines, what the generator is told. */
+    data class Rank(val letter: String, val scene: String, val words: String)
+
+    val RANKS: Array<Rank> = arrayOf(
+        Rank("D", "one subject in a simple pose, an almost bare place, no extra objects", "a very simple picture: simple pose, almost bare backdrop, flat even light, few details"),
+        Rank("C", "a simple place with a few plain elements around the subject", "a simple setting with a few plain elements, soft ordinary light"),
+        Rank("B", "a clear mood: one strong light, the hour or the weather, materials you can almost touch", "a strong mood: one striking light source, atmosphere, visible textures and materials"),
+        Rank("A", "a full scene: things in the foreground, an action, a background full of objects", "a full scene with a foreground, a middle ground and a background, contrasting lights, dynamic pose, many small details"),
+        Rank("S", "a grand spectacle: an immense place, several things happening near and far", "an epic wide composition: spectacular light, deep perspective, many things to discover near and far, extremely rich intricate detail everywhere"),
+    )
+
+    /** The rank (0 = D … 4 = S) of floor [stage] (1..15). */
+    fun rankOf(stage: Int): Int = ((stage - 1) * RANKS.size / LadderMath.STAGES).coerceIn(0, RANKS.size - 1)
+
+    private fun richnessPlan(): String =
+        "The pictures also get richer with the floors, whatever the subject; each \"picture\" sentence must follow this:\n" +
+            RANKS.mapIndexed { i, r -> "Floors " + (i * 3 + 1) + " to " + (i * 3 + 3) + ": " + r.scene + ".\n" }.joinToString("")
+
+    /** The player's criteria with their pace (as on the PC, CriteriaPlan); "" without any. */
+    private fun criteriaPlan(criteria: List<Pair<String, String>>): String = if (criteria.isEmpty()) "" else
+        "On top of everything else, this evolves from the first floor to the last (the player's words, in French):\n" +
+            criteria.mapIndexed { i, c -> "" + (i + 1) + ". from \"" + clean(c.first) + "\" to \"" + clean(c.second) + "\"\n" }.joinToString("") +
+            "Floor 1 is exactly at the start, floor 15 exactly at the end, and the floors between move at this pace: " +
+            (1..LadderMath.STAGES).joinToString(", ") { s -> "floor " + s + " " + ((s - 1) * 100 + 7) / 14 + "%" } +
+            ".\nBetween the two ends, invent intermediate states that can clearly be seen, each floor visibly further than the one before. This may change the look described elsewhere.\nFor each floor also give \"evolving\": one short English phrase of at most 20 words with the visible state of each of these at this floor; \"picture\" must agree with it.\n"
+
+    private fun stagesFormat(evolving: Boolean): String =
+        "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"" + (if (evolving) ",\"evolving\":\"...\"" else "") + "}]}"
+
+    /** [text] = the game's Subject, with its criteria ([LadderCriteria]). */
+    fun runStagesQuestion(text: String, twist: Int): String {
+        val (subject, criteria) = LadderCriteria.split(text)
         val t = TWISTS[twist.coerceIn(0, TWISTS.size - 1)]
         return "You design the 15 floors of one run of a roguelike game. The player described its subject (in French): \"" + clean(subject) + "\".\n" +
             "This run's twist: everything happens " + t.second + ". Every stage follows this twist.\n" +
@@ -143,16 +174,17 @@ object LadderPrompts {
             "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and " +
             "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n" +
-            "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n" +
-            "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"}]}"
+            richnessPlan() + criteriaPlan(criteria) +
+            "Also give \"scene\": one English sentence describing the art style shared by every picture (never the light, the detail nor the mood).\n" +
+            stagesFormat(criteria.isNotEmpty())
     }
 
     /** A story the player told for a run: where it happens and who, then its moments in order (English). */
     data class RunStory(val setting: String, val steps: List<String>)
 
     /** First question of a run's stages (as on the PC, StoryQuestion): is the description a story, maybe one per run? */
-    fun storyQuestion(subject: String): String =
-        "The player of a game described, in French, the 15 pictures they want for the floors of a run: \"" + clean(subject) + "\".\n" +
+    fun storyQuestion(text: String): String =
+        "The player of a game described, in French, the 15 pictures they want for the floors of a run: \"" + clean(LadderCriteria.split(text).first) + "\".\n" +
             "Decide whether this is a STORY: an ordered series of moments or changes (for example first this, then that, finally this). " +
             "It may hold several separate stories, one per run (a first one, a second one, a third one...).\n" +
             "For each story give \"setting\": one English sentence with the place and the subject (who or what, their look), and \"steps\": " +
@@ -193,7 +225,8 @@ object LadderPrompts {
     }
 
     /** The stages of a story run, from the code's floor plan (as on the PC, StoryStagesQuestion); read by [parseRunStages]. */
-    fun storyStagesQuestion(subject: String, story: RunStory): String {
+    fun storyStagesQuestion(text: String, story: RunStory): String {
+        val (subject, criteria) = LadderCriteria.split(text)
         val plan = (1..LadderMath.STAGES).joinToString("\n") { s -> "Floor " + s + ": " + storyBeat(story, s) + "." }
         return "You design the 15 floors of one run of a game: one story told in 15 pictures, one per floor. The player described it (in French): \"" + clean(subject) + "\".\n" +
             (if (story.setting.isNotEmpty()) "Setting and subject: " + story.setting + "\n" else "") +
@@ -209,8 +242,9 @@ object LadderPrompts {
             "no words like first, halfway, almost, just after, start, step, nor their French versions (premier, à moitié, presque, début, étape).\n" +
             "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words describing the subject at this moment (look, clothes, expression, pose, action) AND the place around it, with real background details.\n" +
-            "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n" +
-            "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"}]}"
+            richnessPlan() + criteriaPlan(criteria) +
+            "Also give \"scene\": one English sentence describing the art style shared by every picture (never the light, the detail nor the mood).\n" +
+            stagesFormat(criteria.isNotEmpty())
     }
 
     /** The enemies' bestiary: (French name, English look). Enemies never come from the player's subject (as on the PC). */
@@ -274,9 +308,11 @@ object LadderPrompts {
         for (i in 0 until list.length()) {
             val e = list.opt(i) as? JSONObject ?: continue
             val name = text(e, "name")
-            val picture = text(e, "picture")
+            var picture = text(e, "picture")
             if (name.isEmpty() || picture.isEmpty()) continue
-            stages.add(RunStage(short(name, 60), short(picture, 500), runEnemies(twist, run, stages.size + 1)))
+            val evolving = text(e, "evolving") // the criteria at this floor: always said in the picture's sentence
+            if (evolving.isNotEmpty()) picture = short(picture, 500).trimEnd('.') + ". " + short(evolving, 300)
+            stages.add(RunStage(short(name, 60), short(picture, 800), runEnemies(twist, run, stages.size + 1)))
             if (stages.size == LadderMath.STAGES) break
         }
         if (stages.size < LadderMath.STAGES) return null
@@ -313,7 +349,19 @@ object LadderPrompts {
 
     /** A stage picture's prompt: generated fresh each time with this stage's framing (as on the PC, RunPicturePrompt). */
     fun runPicturePrompt(picture: String, run: Int, stage: Int): String =
-        picture.trimEnd('.') + ". " + FRAMINGS[((run.toLong() * 5 + stage.toLong() * 4) % FRAMINGS.size).toInt()] + ", detailed background, no text, no letters."
+        picture.trimEnd('.') + ". " + framingOf(run, stage) + ", " + RANKS[rankOf(stage)].words + ", no text, no letters."
+
+    private val WIDE_FRAMINGS = intArrayOf(0, 1, 4, 5, 6)
+
+    /** The framing of a stage, never the one of the stage before (as on the PC, FramingOf). */
+    fun framingOf(run: Int, stage: Int): String {
+        fun usual(s: Int) = ((run.toLong() * 5 + s.toLong() * 4) % FRAMINGS.size).toInt()
+        val rank = rankOf(stage)
+        if (rank < 3) return if (rank == 0 && usual(stage) == 0) "plain full view, centered" else FRAMINGS[usual(stage)]
+        val first = 10 // the first floor of rank A
+        val shift = if (WIDE_FRAMINGS[((run.toLong() + first) % WIDE_FRAMINGS.size).toInt()] == usual(first - 1)) 1 else 0
+        return FRAMINGS[WIDE_FRAMINGS[((run.toLong() + stage + shift) % WIDE_FRAMINGS.size).toInt()]]
+    }
 
     fun runEditPrompt(nextPicture: String): String =
         "Transform the subject and its surroundings into this: " + nextPicture.trimEnd('.') + ". It is the same subject, grown into its next stage, " +

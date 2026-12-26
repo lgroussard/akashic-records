@@ -216,7 +216,11 @@ internal fun awayText(kills: Int, gold: Double, run: RogueRun): String =
 @Composable
 private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean, onCancel: () -> Unit, onStart: (String, String, String) -> Unit) {
     val s = LocalSectionStyle.current
-    var subject by remember { mutableStateOf(existing?.Subject ?: "") }
+    val stored = remember { LadderCriteria.split(existing?.Subject ?: "") }
+    var subject by remember { mutableStateOf(stored.first) }
+    var criteria by remember { mutableStateOf(stored.second.ifEmpty { listOf("" to "") }) } // « Ce qui évolue » : (from, to), one per row
+    val half = criteria.any { it.first.isBlank() != it.second.isBlank() }
+    val halfText = "Une ligne de « Ce qui évolue » n'a que la moitié : écris le départ et l'arrivée, ou enlève-la."
     var theme by remember { mutableStateOf(existing?.ToolTheme ?: "") }
     var hint by remember { mutableStateOf(RogueRun.fromJson(existing?.State)?.hint ?: "") }
     var error by remember { mutableStateOf("") }
@@ -251,12 +255,13 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(
                         Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable {
-                            subject = p.Subject; theme = p.ToolTheme; hint = p.Hint; presetName = p.Name; error = ""
+                            val (sentence, rows) = LadderCriteria.split(p.Subject)
+                            subject = sentence; criteria = rows.ifEmpty { listOf("" to "") }; theme = p.ToolTheme; hint = p.Hint; presetName = p.Name; error = ""
                         }.padding(vertical = 4.dp, horizontal = 2.dp),
                     ) {
                         Text(p.Name, style = s.bodyText(s.ink).copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            p.Subject + " · alliés : " + p.ToolTheme + (if (p.Hint.isNotEmpty()) " · points faibles : " + p.Hint else ""),
+                            LadderCriteria.line(p.Subject) + " · alliés : " + p.ToolTheme + (if (p.Hint.isNotEmpty()) " · points faibles : " + p.Hint else ""),
                             style = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -271,6 +276,18 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
             placeholder = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours", minLines = 2,
             modifier = Modifier.padding(bottom = 14.dp),
         )
+        Text("Ce qui évolue en plus, de l'étage 1 à l'étage 15 (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 4.dp))
+        criteria.forEachIndexed { i, c ->
+            fun change(row: Pair<String, String>) { criteria = criteria.toMutableList().also { it[i] = row }; error = "" }
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TokenTextField(c.first, { change(it to c.second) }, placeholder = "pas de sourire", modifier = Modifier.weight(1f))
+                Text("→", style = s.bodyText(s.inkMuted), modifier = Modifier.padding(horizontal = 8.dp))
+                TokenTextField(c.second, { change(c.first to it) }, placeholder = "souriante", modifier = Modifier.weight(1f))
+                TextAction("✕", onClick = { criteria = criteria.filterIndexed { at, _ -> at != i }; error = "" }, color = s.inkMuted)
+            }
+        }
+        if (criteria.size < LadderCriteria.MAX) TextAction("+ Ajouter", onClick = { criteria = criteria + ("" to "") })
+        Spacer(Modifier.padding(bottom = 14.dp))
         TokenTextField(
             theme, { theme = it; error = "" }, label = "Thème des alliés",
             placeholder = "Par exemple : cuisine, de la petite cuillère au grand chef", minLines = 2,
@@ -283,21 +300,24 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
         )
         Text(
             "Chaque run a sa variante (saison, époque, matière…) : les 15 étages et leurs ennemis sont redessinés à chaque fois. " +
+                "Les images sont de plus en plus riches : très simples au début, spectaculaires à la fin. " +
                 "Les images se préparent sur le PC, un peu avant que tu les atteignes.",
             style = muted, modifier = Modifier.padding(bottom = 16.dp),
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(s.base.grid)) {
             PillButton("Commencer", enabled = !starting, onClick = {
                 if (subject.trim().length < 3 || theme.trim().length < 3) error = "Écris le sujet des images et le thème des alliés."
+                else if (half) error = halfText
                 else {
                     starting = true
-                    onStart(subject, theme, hint)
+                    onStart(LadderCriteria.join(subject, criteria), theme, hint)
                 }
             })
             if (canCancel) PillButton("Annuler", primary = false, onClick = onCancel)
         }
         TextAction("Enregistrer ces réglages", onClick = {
             if (subject.trim().length < 3 || theme.trim().length < 3) error = "Écris le sujet des images et le thème des alliés avant d'enregistrer."
+            else if (half) error = halfText
             else naming = presetName.ifEmpty { presetNameOf(subject) }
         }, modifier = Modifier.padding(top = 6.dp))
         if (error.isNotEmpty()) Text(error, style = s.bodyText(s.accentInk), modifier = Modifier.padding(top = 10.dp))
@@ -316,7 +336,7 @@ private fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolean
                         naming = null
                         presetName = n
                         rogueSaveScope.launch {
-                            LadderStore.savePreset(context, n, subject, theme, hint)
+                            LadderStore.savePreset(context, n, LadderCriteria.join(subject, criteria), theme, hint)
                             withContext(Dispatchers.Main) { presetsSeen++ }
                         }
                     }
@@ -431,6 +451,6 @@ internal fun RogueEnd(data: RogueData, run: RogueRun, onNewRun: () -> Unit, onSe
             PillButton("Nouvelle run", onClick = onNewRun)
             PillButton("Changer de sujet", primary = false, onClick = onSetup)
         }
-        if (data.game != null) Text("Sujet : ${data.game.Subject}", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 14.dp))
+        if (data.game != null) Text("Sujet : ${LadderCriteria.line(data.game.Subject)}", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 14.dp))
     }
 }

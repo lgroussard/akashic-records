@@ -89,7 +89,7 @@ private suspend fun loadGallery(context: android.content.Context): List<GalleryR
                 else ofRound.firstOrNull { it.Stage == k }?.let { GalleryTile(k, it, name(round, k)) }
             }
             if (ofRound.isEmpty() && !current) continue
-            out.add(GalleryRun("${game.Id}/$round", "Run ${round + 1}" + (if (current) " (en cours)" else "") + " · ${game.Subject}", tiles, ofRound, !current,
+            out.add(GalleryRun("${game.Id}/$round", "Run ${round + 1}" + (if (current) " (en cours)" else "") + " · " + LadderCriteria.split(game.Subject).first, tiles, ofRound, !current,
                 if (current) maxOf(1, run.floor - 1) else Int.MAX_VALUE))
         }
     }

@@ -150,6 +150,14 @@ class RogueTest {
         assertTrue(names[0] != names[1] && names.all { n -> LadderPrompts.BESTIARY.any { it.first == n } })
         assertEquals(pc["J"], LadderPrompts.jsonString(LadderPrompts.runStagesQuestion("un \"gâteau\"\nqui grandit", 5)))
         assertEquals(pc["K"], LadderPrompts.jsonString(LadderPrompts.storyStagesQuestion("une \"histoire\"", LadderPrompts.RunStory("a quiet bar", listOf("one", "two.", "three", "four")))))
+        val full = LadderCriteria.join("une \"sorcière\"", listOf("pas de sourire" to "souriante", "" to "x", "robe → usée" to "robe\ndorée"))
+        val story = LadderPrompts.RunStory("a quiet bar", listOf("one", "two.", "three", "four"))
+        assertEquals(pc["L"], listOf(full, LadderPrompts.storyQuestion(full), LadderPrompts.runStagesQuestion(full, 5), LadderPrompts.storyStagesQuestion(full, story))
+            .joinToString("") { LadderPrompts.jsonString(it) })
+        assertEquals(pc["M"], LadderPrompts.jsonString((0 until 12).flatMap { r -> (1..15).map { s -> LadderPrompts.runPicturePrompt("x.", r, s) } }.joinToString("|")))
+        assertEquals("une \"sorcière\"" to listOf("pas de sourire" to "souriante", "robe - usée" to "robe dorée"), LadderCriteria.split(full))
+        val evolved = LadderPrompts.parseRunStages("{\"stages\":[" + (1..15).joinToString(",") { "{\"name\":\"N$it\",\"picture\":\"Thing $it.\",\"evolving\":\"smile $it\"}" } + "]}", 0, 0)
+        assertEquals("Thing 15. smile 15", evolved!![14].picture)
         assertEquals(pc["J2"],LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion("les yeux")) + LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion(" ")))
     }
 

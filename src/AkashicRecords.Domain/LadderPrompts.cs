@@ -96,8 +96,40 @@ public static class LadderPrompts
         ("Cristal", "in a world of crystal and gemstones, glittering and translucent"),
     ];
 
-    public static string RunStagesQuestion(string subject, int twist)
+    /// <summary>The five ranks of a run's pictures, three floors each: what the AI is told to imagine, and what the image
+    /// generator is told. The pictures get richer floor after floor, whatever the subject.</summary>
+    public static readonly (string Letter, string Scene, string Words)[] Ranks =
+    [
+        ("D", "one subject in a simple pose, an almost bare place, no extra objects", "a very simple picture: simple pose, almost bare backdrop, flat even light, few details"),
+        ("C", "a simple place with a few plain elements around the subject", "a simple setting with a few plain elements, soft ordinary light"),
+        ("B", "a clear mood: one strong light, the hour or the weather, materials you can almost touch", "a strong mood: one striking light source, atmosphere, visible textures and materials"),
+        ("A", "a full scene: things in the foreground, an action, a background full of objects", "a full scene with a foreground, a middle ground and a background, contrasting lights, dynamic pose, many small details"),
+        ("S", "a grand spectacle: an immense place, several things happening near and far", "an epic wide composition: spectacular light, deep perspective, many things to discover near and far, extremely rich intricate detail everywhere"),
+    ];
+
+    /// <summary>The rank (0 = D … 4 = S) of floor `stage` (1..15).</summary>
+    public static int RankOf(int stage) => Math.Clamp((stage - 1) * Ranks.Length / LadderMath.Stages, 0, Ranks.Length - 1);
+
+    // How rich each floor's picture must be, for the stages questions.
+    private static string RichnessPlan() =>
+        "The pictures also get richer with the floors, whatever the subject; each \"picture\" sentence must follow this:\n"
+        + string.Concat(Ranks.Select((r, i) => "Floors " + (i * 3 + 1) + " to " + (i * 3 + 3) + ": " + r.Scene + ".\n"));
+
+    // The player's criteria (LadderCriteria) with their pace, for the stages questions; "" without any.
+    private static string CriteriaPlan(List<(string From, string To)> criteria) => criteria.Count == 0 ? "" :
+        "On top of everything else, this evolves from the first floor to the last (the player's words, in French):\n"
+        + string.Concat(criteria.Select((c, i) => (i + 1) + ". from \"" + Clean(c.From) + "\" to \"" + Clean(c.To) + "\"\n"))
+        + "Floor 1 is exactly at the start, floor 15 exactly at the end, and the floors between move at this pace: "
+        + string.Join(", ", Enumerable.Range(1, LadderMath.Stages).Select(s => "floor " + s + " " + ((s - 1) * 100 + 7) / 14 + "%"))
+        + ".\nBetween the two ends, invent intermediate states that can clearly be seen, each floor visibly further than the one before. This may change the look described elsewhere.\nFor each floor also give \"evolving\": one short English phrase of at most 20 words with the visible state of each of these at this floor; \"picture\" must agree with it.\n";
+
+    private static string StagesFormat(bool evolving) =>
+        "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"" + (evolving ? ",\"evolving\":\"...\"" : "") + "}]}";
+
+    /// <summary>`text` = the game's Subject, with its criteria (<see cref="LadderCriteria"/>).</summary>
+    public static string RunStagesQuestion(string text, int twist)
     {
+        var (subject, criteria) = LadderCriteria.Split(text);
         var t = Twists[Math.Clamp(twist, 0, Twists.Length - 1)];
         return "You design the 15 floors of one run of a roguelike game. The player described its subject (in French): \"" + Clean(subject) + "\".\n"
             + "This run's twist: everything happens " + t.Words + ". Every stage follows this twist.\n"
@@ -106,8 +138,9 @@ public static class LadderPrompts
             + "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
             + "of at most 40 words describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and "
             + "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n"
-            + "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n"
-            + "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"}]}";
+            + RichnessPlan() + CriteriaPlan(criteria)
+            + "Also give \"scene\": one English sentence describing the art style shared by every picture (never the light, the detail nor the mood).\n"
+            + StagesFormat(criteria.Count > 0);
     }
 
     /// <summary>A story the player told for a run: where it happens and who, then its moments in order (English).</summary>
@@ -118,8 +151,8 @@ public static class LadderPrompts
     /// finally this), maybe several stories, one per run? Its steps are then spread evenly over the 15 floors by
     /// <see cref="StoryStagesQuestion"/>, instead of the AI rushing through them in the first pictures.
     /// </summary>
-    public static string StoryQuestion(string subject) =>
-        "The player of a game described, in French, the 15 pictures they want for the floors of a run: \"" + Clean(subject) + "\".\n"
+    public static string StoryQuestion(string text) =>
+        "The player of a game described, in French, the 15 pictures they want for the floors of a run: \"" + Clean(LadderCriteria.Split(text).Subject) + "\".\n"
         + "Decide whether this is a STORY: an ordered series of moments or changes (for example first this, then that, finally this). "
         + "It may hold several separate stories, one per run (a first one, a second one, a third one...).\n"
         + "For each story give \"setting\": one English sentence with the place and the subject (who or what, their look), and \"steps\": "
@@ -168,8 +201,9 @@ public static class LadderPrompts
     /// <summary>The stages of a story run: the code's floor-by-floor plan (<see cref="StoryBeat"/>) is given to the AI,
     /// so the steps are paced over the whole run. The story keeps its own places (no twist). Same answer as
     /// <see cref="RunStagesQuestion"/> (read by <see cref="ParseRunStages"/>).</summary>
-    public static string StoryStagesQuestion(string subject, RunStory story)
+    public static string StoryStagesQuestion(string text, RunStory story)
     {
+        var (subject, criteria) = LadderCriteria.Split(text);
         var plan = string.Join("\n", Enumerable.Range(1, LadderMath.Stages).Select(s => "Floor " + s + ": " + StoryBeat(story, s) + "."));
         return "You design the 15 floors of one run of a game: one story told in 15 pictures, one per floor. The player described it (in French): \"" + Clean(subject) + "\".\n"
             + (story.Setting.Length > 0 ? "Setting and subject: " + story.Setting + "\n" : "")
@@ -185,8 +219,9 @@ public static class LadderPrompts
             + "no words like first, halfway, almost, just after, start, step, nor their French versions (premier, à moitié, presque, début, étape).\n"
             + "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
             + "of at most 40 words describing the subject at this moment (look, clothes, expression, pose, action) AND the place around it, with real background details.\n"
-            + "Also give \"scene\": one English sentence describing the art style and lighting shared by every picture.\n"
-            + "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"}]}";
+            + RichnessPlan() + CriteriaPlan(criteria)
+            + "Also give \"scene\": one English sentence describing the art style shared by every picture (never the light, the detail nor the mood).\n"
+            + StagesFormat(criteria.Count > 0);
     }
 
     /// <summary>The enemies' bestiary: (French name, English look). Enemies never come from the player's subject; they
@@ -256,7 +291,9 @@ public static class LadderPrompts
             var name = Text(e, "name");
             var picture = Text(e, "picture");
             if (name.Length == 0 || picture.Length == 0) continue;
-            stages.Add((Short(name, 60), Short(picture, 500), RunEnemies(twist, run, stages.Count + 1)));
+            var evolving = Text(e, "evolving"); // the criteria at this floor: always said in the picture's sentence
+            if (evolving.Length > 0) picture = Short(picture, 500).TrimEnd('.') + ". " + Short(evolving, 300);
+            stages.Add((Short(name, 60), Short(picture, 800), RunEnemies(twist, run, stages.Count + 1)));
             if (stages.Count == LadderMath.Stages) break;
         }
         if (stages.Count < LadderMath.Stages) return null;
@@ -300,7 +337,22 @@ public static class LadderPrompts
     /// <summary>The prompt of a stage picture: generated fresh each time (no edit of the stage before, which kept the same
     /// pose and could come back unchanged), with the run's framing for this stage.</summary>
     public static string RunPicturePrompt(string picture, int run, int stage) =>
-        picture.TrimEnd('.') + ". " + Framings[(int)(((long)run * 5 + (long)stage * 4) % Framings.Length)] + ", detailed background, no text, no letters.";
+        picture.TrimEnd('.') + ". " + FramingOf(run, stage) + ", " + Ranks[RankOf(stage)].Words + ", no text, no letters.";
+
+    // Framings that hold a whole scene, for the ranks A and S (indexes in Framings).
+    private static readonly int[] WideFramings = [0, 1, 4, 5, 6];
+
+    /// <summary>The framing of a stage: never the one of the stage before. The lowest rank never shows « the whole place »
+    /// (it is almost bare), the two highest never close in on a detail.</summary>
+    public static string FramingOf(int run, int stage)
+    {
+        int Usual(int s) => (int)(((long)run * 5 + (long)s * 4) % Framings.Length);
+        var rank = RankOf(stage);
+        if (rank < 3) return rank == 0 && Usual(stage) == 0 ? "plain full view, centered" : Framings[Usual(stage)];
+        const int first = 10; // the first floor of rank A
+        var shift = WideFramings[(int)(((long)run + first) % WideFramings.Length)] == Usual(first - 1) ? 1 : 0;
+        return Framings[WideFramings[(int)(((long)run + stage + shift) % WideFramings.Length)]];
+    }
 
     public static string RunEditPrompt(LadderStage next) =>
         "Transform the subject and its surroundings into this: " + next.Picture.TrimEnd('.') + ". It is the same subject, grown into its next stage, "

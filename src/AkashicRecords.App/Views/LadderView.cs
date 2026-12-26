@@ -535,6 +535,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         var subject = Field(multiline: true);
         subject.ToolTip = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours";
         panel.Children.Add(subject);
+        panel.Children.Add(BuildCriteria());
         panel.Children.Add(Text("Thème des alliés", 13, weight: FontWeights.SemiBold));
         var theme = Field(multiline: true);
         theme.ToolTip = "Par exemple : cuisine, de la petite cuillère au grand chef";
@@ -543,11 +544,11 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         var hint = Field(multiline: false);
         hint.ToolTip = "Par exemple : les poignées des ustensiles";
         panel.Children.Add(hint);
-        if (_game is not null && !_oldGame) { subject.Text = _game.Subject; theme.Text = _game.ToolTheme; hint.Text = _run?.Hint ?? ""; }
-        if (_setupKeep is { } kept) { (subject.Text, theme.Text, hint.Text) = kept; _setupKeep = null; }
+        if (_game is not null && !_oldGame) { FillSubject(subject, _game.Subject); theme.Text = _game.ToolTheme; hint.Text = _run?.Hint ?? ""; }
+        if (_setupKeep is { } kept) { FillSubject(subject, kept.Item1); (theme.Text, hint.Text) = (kept.Item2, kept.Item3); _setupKeep = null; }
 
         var hints = Text("Chaque run a ses 15 images : toutes dessinées à partir de ta phrase, chacune sous un autre angle, " +
-                         "avec une variante tirée au sort (une saison, une époque, un lieu…). Les zones roses sont les points faibles : un clic dedans fait bien plus mal.",
+                         "avec une variante tirée au sort (une saison, une époque, un lieu…). Elles sont de plus en plus riches : très simples au début, spectaculaires à la fin. Les zones roses sont les points faibles : un clic dedans fait bien plus mal.",
                          12.5, "TextMutedBrush");
         hints.Margin = new Thickness(0, 0, 0, 14);
         panel.Children.Add(hints);
@@ -557,19 +558,22 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         var start = Action("Commencer", "PrimaryButtonStyle", () =>
         {
             if (subject.Text.Trim().Length < 3 || theme.Text.Trim().Length < 3) { error.Text = "Écris le sujet des images et le thème des alliés."; return; }
-            StartRun(subject.Text, theme.Text, hint.Text);
+            if (HalfCriterion) { error.Text = HalfCriterionText; return; }
+            StartRun(LadderCriteria.Join(subject.Text, Criteria()), theme.Text, hint.Text);
         });
         start.Margin = new Thickness(0);
         buttons.Children.Add(start);
         buttons.Children.Add(Action("Enregistrer ces réglages", "SecondaryButtonStyle", () =>
         {
             if (subject.Text.Trim().Length < 3 || theme.Text.Trim().Length < 3) { error.Text = "Écris le sujet des images et le thème des alliés avant d'enregistrer."; return; }
+            if (HalfCriterion) { error.Text = HalfCriterionText; return; }
+            var full = LadderCriteria.Join(subject.Text, Criteria());
             var name = ThemedDialog.AskText(this, _styler.Applied, "Enregistrer la partie", "Nom (le même nom remplace l'ancienne)",
                 _presetName.Length > 0 ? _presetName : PresetName(subject.Text));
             if (string.IsNullOrWhiteSpace(name)) return;
-            _repo.SavePreset(name, subject.Text, theme.Text, hint.Text);
+            _repo.SavePreset(name, full, theme.Text, hint.Text);
             _presetName = name.Trim();
-            _setupKeep = (subject.Text, theme.Text, hint.Text);
+            _setupKeep = (full, theme.Text, hint.Text);
             ShowTab(false);
         }));
         if (_setupAgain)
@@ -586,6 +590,82 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         panel.Children.Insert(presetsAt, BuildPresets(subject, theme, hint));
         SetupFields = (subject, theme, hint);
         return new ScrollViewer { Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    // ---- « Ce qui évolue » : the player's criteria, one row each (from → to)
+
+    private readonly List<(TextBox From, TextBox To)> _criteria = [];
+    private StackPanel? _criteriaRows;
+    private Button? _addCriterion;
+    private const string HalfCriterionText = "Une ligne de « Ce qui évolue » n'a que la moitié : écris le départ et l'arrivée, ou enlève-la.";
+
+    private IEnumerable<(string From, string To)> Criteria() => _criteria.Select(c => (c.From.Text, c.To.Text));
+
+    private bool HalfCriterion => Criteria().Any(c => c.From.Trim().Length == 0 != (c.To.Trim().Length == 0));
+
+    private UIElement BuildCriteria()
+    {
+        _criteria.Clear();
+        var box = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+        box.Children.Add(Text("Ce qui évolue en plus, de l'étage 1 à l'étage 15 (facultatif)", 13, weight: FontWeights.SemiBold));
+        _criteriaRows = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+        box.Children.Add(_criteriaRows);
+        _addCriterion = Action("+ Ajouter", "SecondaryButtonStyle", () => AddCriterion("", "").Focus());
+        _addCriterion.Margin = new Thickness(0);
+        _addCriterion.HorizontalAlignment = HorizontalAlignment.Left;
+        box.Children.Add(_addCriterion);
+        AddCriterion("", "");
+        return box;
+    }
+
+    /// <summary>One more row; returns its first field.</summary>
+    internal TextBox AddCriterion(string from, string to)
+    {
+        var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        foreach (var width in new[] { new GridLength(1, GridUnitType.Star), GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        TextBox End(string text, string sample, int column)
+        {
+            var field = Field(multiline: false);
+            field.Margin = new Thickness(0);
+            field.Text = text;
+            TextHint.SetText(field, sample);
+            Grid.SetColumn(field, column);
+            row.Children.Add(field);
+            return field;
+        }
+        var first = End(from, "pas de sourire", 0);
+        var arrow = Text("→", 15, "TextMutedBrush");
+        arrow.Margin = new Thickness(10, 0, 10, 0);
+        arrow.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(arrow, 1);
+        row.Children.Add(arrow);
+        var last = End(to, "souriante", 2);
+        var pair = (first, last);
+        var remove = Action("✕", "SecondaryButtonStyle", () =>
+        {
+            _criteria.Remove(pair);
+            _criteriaRows!.Children.Remove(row);
+            _addCriterion!.Visibility = Visibility.Visible;
+        });
+        remove.ToolTip = "Enlever cette ligne";
+        Grid.SetColumn(remove, 3);
+        row.Children.Add(remove);
+        _criteria.Add(pair);
+        _criteriaRows!.Children.Add(row);
+        _addCriterion!.Visibility = _criteria.Count >= LadderCriteria.Max ? Visibility.Collapsed : Visibility.Visible;
+        return first;
+    }
+
+    // A stored subject back into the fields: its sentence, and one row per criterion (an empty one when it has none).
+    private void FillSubject(TextBox subject, string text)
+    {
+        var (sentence, criteria) = LadderCriteria.Split(text);
+        subject.Text = sentence;
+        _criteria.Clear();
+        _criteriaRows!.Children.Clear();
+        foreach (var (from, to) in criteria) AddCriterion(from, to);
+        if (criteria.Count == 0) AddCriterion("", "");
     }
 
     private string _presetName = ""; // the saved game last filled in or saved (its name is offered again)
@@ -617,7 +697,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var words = new StackPanel();
             words.Children.Add(Text(p.Name, 14, weight: FontWeights.SemiBold));
-            var what = Text(p.Subject + " · alliés : " + p.ToolTheme + (p.Hint.Length > 0 ? " · points faibles : " + p.Hint : ""), 12, "TextMutedBrush");
+            var what = Text(LadderCriteria.Line(p.Subject) + " · alliés : " + p.ToolTheme + (p.Hint.Length > 0 ? " · points faibles : " + p.Hint : ""), 12, "TextMutedBrush");
             what.TextTrimming = TextTrimming.CharacterEllipsis;
             what.TextWrapping = TextWrapping.NoWrap;
             words.Children.Add(what);
@@ -626,7 +706,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             fill.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             fill.Cursor = System.Windows.Input.Cursors.Hand;
             fill.ToolTip = "Remplir les champs avec cette partie";
-            fill.Click += (_, _) => { subject.Text = p.Subject; theme.Text = p.ToolTheme; hint.Text = p.Hint; _presetName = p.Name; };
+            fill.Click += (_, _) => { FillSubject(subject, p.Subject); theme.Text = p.ToolTheme; hint.Text = p.Hint; _presetName = p.Name; };
             row.Children.Add(fill);
             var play = Action("Jouer", "PrimaryButtonStyle", () => StartRun(p.Subject, p.ToolTheme, p.Hint));
             play.VerticalAlignment = VerticalAlignment.Center;
@@ -637,7 +717,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
                 if (!Confirm("Supprimer « " + p.Name + " » ?", "Seuls ces réglages s'en vont : les images des parties jouées restent dans la galerie.", "Supprimer")) return;
                 _repo.DeletePreset(p.Id);
                 if (_presetName == p.Name) _presetName = "";
-                _setupKeep = (subject.Text, theme.Text, hint.Text);
+                _setupKeep = (LadderCriteria.Join(subject.Text, Criteria()), theme.Text, hint.Text);
                 ShowTab(false);
             });
             remove.ToolTip = "Supprimer ces réglages";
@@ -651,6 +731,15 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
 
     /// <summary>The setup's fields (the headless check fills them).</summary>
     internal (TextBox Subject, TextBox Theme, TextBox Hint)? SetupFields { get; private set; }
+
+    /// <summary>Fills the setup as a saved game does, plus one empty criterion row (the headless capture).</summary>
+    internal void FillForCheck(string subject, string theme)
+    {
+        if (SetupFields is not { } f) return;
+        FillSubject(f.Subject, subject);
+        f.Theme.Text = theme;
+        AddCriterion("", "");
+    }
 
     internal void StartRun(string subject, string theme, string hint)
     {

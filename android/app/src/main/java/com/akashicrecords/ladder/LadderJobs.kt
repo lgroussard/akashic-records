@@ -308,7 +308,7 @@ object LadderJobs {
                 val target = stages.firstOrNull { it.Position == w.floor } ?: return null
                 // Each stage is generated fresh with its own framing (an edit of the one before kept the same pose).
                 record("picture").put("stage", w.floor)
-                    .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, round, w.floor), game.Subject))
+                    .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, round, w.floor), LadderCriteria.split(game.Subject).first))
             }
             RoguePlan.ZONES -> {
                 val shot = shots.firstOrNull { it.Stage == w.stage } ?: return null

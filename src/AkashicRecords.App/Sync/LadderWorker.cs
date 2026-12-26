@@ -208,7 +208,7 @@ public sealed class LadderWorker
         var watch = Stopwatch.StartNew();
         // Each stage is generated fresh with its own framing: an edit of the stage before kept the same pose and could
         // come back almost unchanged (the same reward twice).
-        var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(target.Picture, run.RunIndex, stage), game.Subject),
+        var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(target.Picture, run.RunIndex, stage), LadderCriteria.Split(game.Subject).Subject),
             LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
         png = made[0];
         LastTook["image"] = watch.Elapsed;

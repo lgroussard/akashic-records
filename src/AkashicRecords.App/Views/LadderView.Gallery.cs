@@ -84,7 +84,7 @@ public sealed partial class LadderView
                     var tiles = Enumerable.Range(1, RogueMath.Floors)
                         .Select(f => (f, roundShots.FirstOrDefault(s => s.Stage == f), f <= reached)).ToList();
                     var current = inProgress ? " (en cours)" : "";
-                    list.Add(new GalleryRun(game, r, $"Run {r + 1}{current} · {game.Subject} · {reached}/{RogueMath.Floors} étages", tiles, roundShots, roundStages));
+                    list.Add(new GalleryRun(game, r, $"Run {r + 1}{current} · {LadderCriteria.Split(game.Subject).Subject} · {reached}/{RogueMath.Floors} étages", tiles, roundShots, roundStages));
                 }
                 continue;
             }
