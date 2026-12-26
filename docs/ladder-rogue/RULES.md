@@ -113,8 +113,10 @@ Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: thos
   B (a mood, one strong light), A (a full scene), S (a grand spectacle). `LadderPrompts.Ranks`, used both when the
   stages are written and when a picture is made; ranks A and S never use a close-up framing.
 - **« Ce qui évolue »** (2026-12-26): up to 4 criteria « de A à B » (« pas de sourire → souriante »), at A on floor 1 and at
-  B on floor 15, an even pace in between. Kept as lines of the Subject (`LadderCriteria`), so no column of their own.
-  The AI writes each floor's state (`evolving`), always added to that floor's picture sentence.
+  B on floor 15, slowly in between. Kept as lines of the Subject (`LadderCriteria`), so no column of their own.
+  The AI writes the 6 states of each criterion once, apart from the floors (`evolution`); the code picks the floor's one
+  (`CriteriaState`) and adds it to the picture's sentence: left to the AI, the end came too early, then was forgotten.
+- **Places**: the AI first lists 15 different places, one per floor, so they do not repeat (not in a story run).
 
 ## 7. Gallery
 

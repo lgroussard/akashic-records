@@ -419,7 +419,7 @@ object LadderJobs {
             }
             "stages" -> {
                 val run = RogueRun.fromJson(game.State)
-                val parsed = LadderPrompts.parseRunStages(head.optString("text"), run?.twist ?: 0, round)
+                val parsed = LadderPrompts.parseRunStages(head.optString("text"), run?.twist ?: 0, round, LadderCriteria.split(game.Subject).second.size)
                 if (parsed == null) {
                     if (first) return retry()
                     fail("les étages reçus étaient illisibles, nouvel essai dans une minute.")

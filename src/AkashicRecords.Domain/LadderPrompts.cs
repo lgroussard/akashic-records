@@ -102,8 +102,8 @@ public static class LadderPrompts
     [
         ("D", "one subject in a simple pose, an almost bare place, no extra objects", "a very simple picture: simple pose, almost bare backdrop, flat even light, few details"),
         ("C", "a simple place with a few plain elements around the subject", "a simple setting with a few plain elements, soft ordinary light"),
-        ("B", "a clear mood: one strong light, the hour or the weather, materials you can almost touch", "a strong mood: one striking light source, atmosphere, visible textures and materials"),
-        ("A", "a full scene: things in the foreground, an action, a background full of objects", "a full scene with a foreground, a middle ground and a background, contrasting lights, dynamic pose, many small details"),
+        ("B", "a clear mood: one strong light, the hour or the weather, materials you can almost touch", "a strong mood: one striking light source, atmosphere, visible textures and materials, the background filled to the edges"),
+        ("A", "a full scene: things in the foreground, an action, a background full of objects", "a full scene with a foreground, a middle ground and a background, contrasting lights, dynamic pose, many small details, the background filled to the edges"),
         ("S", "a grand spectacle: an immense place, several things happening near and far", "an epic wide composition: spectacular light, deep perspective, many things to discover near and far, extremely rich intricate detail everywhere"),
     ];
 
@@ -115,16 +115,38 @@ public static class LadderPrompts
         "The pictures also get richer with the floors, whatever the subject; each \"picture\" sentence must follow this:\n"
         + string.Concat(Ranks.Select((r, i) => "Floors " + (i * 3 + 1) + " to " + (i * 3 + 3) + ": " + r.Scene + ".\n"));
 
-    // The player's criteria (LadderCriteria) with their pace, for the stages questions; "" without any.
-    private static string CriteriaPlan(List<(string From, string To)> criteria) => criteria.Count == 0 ? "" :
-        "On top of everything else, this evolves from the first floor to the last (the player's words, in French):\n"
-        + string.Concat(criteria.Select((c, i) => (i + 1) + ". from \"" + Clean(c.From) + "\" to \"" + Clean(c.To) + "\"\n"))
-        + "Floor 1 is exactly at the start, floor 15 exactly at the end, and the floors between move at this pace: "
-        + string.Join(", ", Enumerable.Range(1, LadderMath.Stages).Select(s => "floor " + s + " " + ((s - 1) * 100 + 7) / 14 + "%"))
-        + ".\nBetween the two ends, invent intermediate states that can clearly be seen, each floor visibly further than the one before. This may change the look described elsewhere.\nFor each floor also give \"evolving\": one short English phrase of at most 20 words with the visible state of each of these at this floor; \"picture\" must agree with it.\n";
+    /// <summary>The states of one criterion, from its start to its end, written once by the AI apart from the floors: the
+    /// code then says the right one in every floor's picture (<see cref="CriteriaState"/>). Left to the AI inside the
+    /// floors, the end came too early and was forgotten later.</summary>
+    public static readonly string[] CriteriaStates = ["start", "faint", "halfway", "closer", "almost", "end"];
 
-    private static string StagesFormat(bool evolving) =>
-        "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"" + (evolving ? ",\"evolving\":\"...\"" : "") + "}]}";
+    // The player's criteria (LadderCriteria), for the stages questions; "" without any.
+    private static string CriteriaPlan(List<(string From, string To)> criteria) => criteria.Count == 0 ? "" :
+        "Apart from the floors, these things evolve during the run (the player's words, in French):\n"
+        + string.Concat(criteria.Select((c, i) => (i + 1) + ". from \"" + Clean(c.From) + "\" to \"" + Clean(c.To) + "\"\n"))
+        + "Give them first, in \"evolution\": one object per line above, in the same order, each with six short English phrases (at most 15 words) for an image generator: "
+        + "\"start\" exactly the start; \"faint\" a first faint sign of the end; \"halfway\"; \"closer\" closer to the end; \"almost\" almost the end, held back a little; \"end\" exactly the end, at its fullest. "
+        + "Each phrase shows this one thing only, never the place, the light nor other objects, is complete on its own, never compares with another one, and is clearly different from the one before.\n"
+        + "They are added to the pictures afterwards: a floor's \"name\" and \"picture\" never mention any of these things, not even in other words.\n";
+
+    /// <summary>Which state (0 = the start … 5 = the end) a criterion shows at floor `stage`: the end at floor 15 only.</summary>
+    public static int CriteriaState(int stage) => stage switch
+    {
+        <= 3 => 0,
+        <= 6 => 1,
+        <= 9 => 2,
+        <= 12 => 3,
+        < LadderMath.Stages => 4,
+        _ => 5,
+    };
+
+    private const string PlacesPlan =
+        "Before the stages, give \"places\": 15 different places of a few English words, one per floor in order, from the most modest to the most grandiose, no two alike; "
+        + "each floor's picture happens in its own place.\n";
+
+    private static string StagesFormat(int criteria, bool places) =>
+        "Answer with JSON only, no other text: {\"scene\":\"...\"," + (criteria == 0 ? "" : "\"evolution\":[" + string.Join(",", Enumerable.Repeat("{" + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"...\"")) + "}", criteria)) + "],") + (places ? "\"places\":[\"...\",\"...\"]," : "")
+        + "\"stages\":[{\"name\":\"nom en français\",\"picture\":\"...\"}]}";
 
     /// <summary>`text` = the game's Subject, with its criteria (<see cref="LadderCriteria"/>).</summary>
     public static string RunStagesQuestion(string text, int twist)
@@ -138,9 +160,11 @@ public static class LadderPrompts
             + "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
             + "of at most 40 words describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and "
             + "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n"
-            + RichnessPlan() + CriteriaPlan(criteria)
-            + "Also give \"scene\": one English sentence describing the art style shared by every picture (never the light, the detail nor the mood).\n"
-            + StagesFormat(criteria.Count > 0);
+            + RichnessPlan() + PlacesPlan + CriteriaPlan(criteria)
+            + "If the subject is a person, they are an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small or a child.\n"
+            + "Never reuse the place, the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n"
+            + "Also give \"scene\": one English sentence naming the art medium shared by every picture (for example oil painting, gouache or anime film still): never a paper, a background, a light, a level of detail nor a mood.\n"
+            + StagesFormat(criteria.Count, true);
     }
 
     /// <summary>A story the player told for a run: where it happens and who, then its moments in order (English).</summary>
@@ -220,8 +244,10 @@ public static class LadderPrompts
             + "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
             + "of at most 40 words describing the subject at this moment (look, clothes, expression, pose, action) AND the place around it, with real background details.\n"
             + RichnessPlan() + CriteriaPlan(criteria)
-            + "Also give \"scene\": one English sentence describing the art style shared by every picture (never the light, the detail nor the mood).\n"
-            + StagesFormat(criteria.Count > 0);
+            + "If the subject is a person, they are an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small or a child.\n"
+            + "Never reuse the place, the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n"
+            + "Also give \"scene\": one English sentence naming the art medium shared by every picture (for example oil painting, gouache or anime film still): never a paper, a background, a light, a level of detail nor a mood.\n"
+            + StagesFormat(criteria.Count, false);
     }
 
     /// <summary>The enemies' bestiary: (French name, English look). Enemies never come from the player's subject; they
@@ -278,12 +304,15 @@ public static class LadderPrompts
     }
 
     /// <summary>The 15 stages of a run (name, picture with its setting, enemies as JSON [{"name","look"}x2] from
-    /// <see cref="RunEnemies"/>); the shared scene goes into stage 1's picture. Null when unreadable or short.</summary>
-    public static List<(string Name, string Picture, string Enemies)>? ParseRunStages(string answer, int twist, int run)
+    /// <see cref="RunEnemies"/>); the shared scene goes into stage 1's picture. Null when unreadable or short,
+    /// or when one of the game's `criteria` (how many it has) came without its states.</summary>
+    public static List<(string Name, string Picture, string Enemies)>? ParseRunStages(string answer, int twist, int run, int criteria = 0)
     {
         if (Json(answer) is not { } root) return null;
         var scene = Short(Text(root, "scene"), 300);
         if (!root.TryGetProperty("stages", out var list) || list.ValueKind != JsonValueKind.Array) return null;
+        var evolution = Evolution(root);
+        if (evolution.Count < criteria) return null;
         var stages = new List<(string, string, string)>();
         foreach (var e in list.EnumerateArray())
         {
@@ -291,14 +320,29 @@ public static class LadderPrompts
             var name = Text(e, "name");
             var picture = Text(e, "picture");
             if (name.Length == 0 || picture.Length == 0) continue;
-            var evolving = Text(e, "evolving"); // the criteria at this floor: always said in the picture's sentence
-            if (evolving.Length > 0) picture = Short(picture, 500).TrimEnd('.') + ". " + Short(evolving, 300);
-            stages.Add((Short(name, 60), Short(picture, 800), RunEnemies(twist, run, stages.Count + 1)));
+            picture = Short(picture, 500);
+            // The criteria's states at this floor, said by the code: never ahead, never forgotten.
+            foreach (var states in evolution.Take(criteria)) picture = picture.TrimEnd('.') + ". " + states[CriteriaState(stages.Count + 1)];
+            stages.Add((Short(name, 60), picture, RunEnemies(twist, run, stages.Count + 1)));
             if (stages.Count == LadderMath.Stages) break;
         }
         if (stages.Count < LadderMath.Stages) return null;
         if (scene.Length > 0) for (var i = 0; i < stages.Count; i++) stages[i] = (stages[i].Item1, stages[i].Item2.TrimEnd('.') + ". " + scene, stages[i].Item3);
         return stages;
+    }
+
+    // The answer's "evolution": one object of states per criterion; one without all its states is left out.
+    private static List<List<string>> Evolution(JsonElement root)
+    {
+        var kept = new List<List<string>>();
+        if (!root.TryGetProperty("evolution", out var all) || all.ValueKind != JsonValueKind.Array) return kept;
+        foreach (var one in all.EnumerateArray())
+        {
+            if (one.ValueKind != JsonValueKind.Object) continue;
+            var states = CriteriaStates.Select(k => Short(Clean(Text(one, k)), 200)).ToList();
+            if (states.All(s => s.Length > 0)) kept.Add(states);
+        }
+        return kept;
     }
 
     /// <summary>The enemies (name, look) of a stage row's Enemies JSON (two; placeholders when unreadable).</summary>

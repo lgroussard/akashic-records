@@ -156,8 +156,10 @@ class RogueTest {
             .joinToString("") { LadderPrompts.jsonString(it) })
         assertEquals(pc["M"], LadderPrompts.jsonString((0 until 12).flatMap { r -> (1..15).map { s -> LadderPrompts.runPicturePrompt("x.", r, s) } }.joinToString("|")))
         assertEquals("une \"sorcière\"" to listOf("pas de sourire" to "souriante", "robe - usée" to "robe dorée"), LadderCriteria.split(full))
-        val evolved = LadderPrompts.parseRunStages("{\"stages\":[" + (1..15).joinToString(",") { "{\"name\":\"N$it\",\"picture\":\"Thing $it.\",\"evolving\":\"smile $it\"}" } + "]}", 0, 0)
-        assertEquals("Thing 15. smile 15", evolved!![14].picture)
+        val evolvedAnswer = "{\"stages\":[" + (1..15).joinToString(",") { "{\"name\":\"N$it\",\"picture\":\"Thing $it.\"}" } + "],\"evolution\":[{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6.\"}]}"
+        val evolved = LadderPrompts.parseRunStages(evolvedAnswer, 0, 0, 1)!!
+        assertEquals(listOf("s1", "s1", "s1", "s2", "s2", "s2", "s3", "s3", "s3", "s4", "s4", "s4", "s5", "s5", "s6.").mapIndexed { i, w -> "Thing ${i + 1}. $w" }, evolved.map { it.picture })
+        assertEquals(null, LadderPrompts.parseRunStages(evolvedAnswer, 0, 0, 2))
         assertEquals(pc["J2"],LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion("les yeux")) + LadderPrompts.jsonString(LadderPrompts.weakSpotQuestion(" ")))
     }
 

@@ -112,7 +112,7 @@ public sealed class LadderWorker
                 var story = await TimedAsync("histoire", () => AskAsync(LadderPrompts.StoryQuestion(game.Subject), a => LadderPrompts.ParseStory(a, run.RunIndex), LadderPrompts.RunAnswerLength))
                             ?? throw new InvalidOperationException("l'histoire reçue était illisible, nouvel essai dans une minute.");
                 var question = story.Steps.Count >= 2 ? LadderPrompts.StoryStagesQuestion(game.Subject, story) : LadderPrompts.RunStagesQuestion(game.Subject, run.Twist);
-                var parsed = await TimedAsync("étapes", () => AskAsync(question, a => LadderPrompts.ParseRunStages(a, run.Twist, run.RunIndex), LadderPrompts.RunAnswerLength))
+                var parsed = await TimedAsync("étapes", () => AskAsync(question, a => LadderPrompts.ParseRunStages(a, run.Twist, run.RunIndex, LadderCriteria.Split(game.Subject).Criteria.Count), LadderPrompts.RunAnswerLength))
                              ?? throw new InvalidOperationException("les étages reçus étaient illisibles, nouvel essai dans une minute.");
                 repo.AddRunStages(game.Id, round, parsed);
                 return Done();

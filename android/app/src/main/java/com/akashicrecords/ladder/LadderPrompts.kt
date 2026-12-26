@@ -140,8 +140,8 @@ object LadderPrompts {
     val RANKS: Array<Rank> = arrayOf(
         Rank("D", "one subject in a simple pose, an almost bare place, no extra objects", "a very simple picture: simple pose, almost bare backdrop, flat even light, few details"),
         Rank("C", "a simple place with a few plain elements around the subject", "a simple setting with a few plain elements, soft ordinary light"),
-        Rank("B", "a clear mood: one strong light, the hour or the weather, materials you can almost touch", "a strong mood: one striking light source, atmosphere, visible textures and materials"),
-        Rank("A", "a full scene: things in the foreground, an action, a background full of objects", "a full scene with a foreground, a middle ground and a background, contrasting lights, dynamic pose, many small details"),
+        Rank("B", "a clear mood: one strong light, the hour or the weather, materials you can almost touch", "a strong mood: one striking light source, atmosphere, visible textures and materials, the background filled to the edges"),
+        Rank("A", "a full scene: things in the foreground, an action, a background full of objects", "a full scene with a foreground, a middle ground and a background, contrasting lights, dynamic pose, many small details, the background filled to the edges"),
         Rank("S", "a grand spectacle: an immense place, several things happening near and far", "an epic wide composition: spectacular light, deep perspective, many things to discover near and far, extremely rich intricate detail everywhere"),
     )
 
@@ -152,16 +152,35 @@ object LadderPrompts {
         "The pictures also get richer with the floors, whatever the subject; each \"picture\" sentence must follow this:\n" +
             RANKS.mapIndexed { i, r -> "Floors " + (i * 3 + 1) + " to " + (i * 3 + 3) + ": " + r.scene + ".\n" }.joinToString("")
 
-    /** The player's criteria with their pace (as on the PC, CriteriaPlan); "" without any. */
-    private fun criteriaPlan(criteria: List<Pair<String, String>>): String = if (criteria.isEmpty()) "" else
-        "On top of everything else, this evolves from the first floor to the last (the player's words, in French):\n" +
-            criteria.mapIndexed { i, c -> "" + (i + 1) + ". from \"" + clean(c.first) + "\" to \"" + clean(c.second) + "\"\n" }.joinToString("") +
-            "Floor 1 is exactly at the start, floor 15 exactly at the end, and the floors between move at this pace: " +
-            (1..LadderMath.STAGES).joinToString(", ") { s -> "floor " + s + " " + ((s - 1) * 100 + 7) / 14 + "%" } +
-            ".\nBetween the two ends, invent intermediate states that can clearly be seen, each floor visibly further than the one before. This may change the look described elsewhere.\nFor each floor also give \"evolving\": one short English phrase of at most 20 words with the visible state of each of these at this floor; \"picture\" must agree with it.\n"
+    /** The states of one criterion, from its start to its end, written once by the AI (as on the PC, CriteriaStates). */
+    private val CRITERIA_STATES = listOf("start", "faint", "halfway", "closer", "almost", "end")
 
-    private fun stagesFormat(evolving: Boolean): String =
-        "Answer with JSON only, no other text: {\"scene\":\"...\",\"stages\":[{\"name\":\"...\",\"picture\":\"...\"" + (if (evolving) ",\"evolving\":\"...\"" else "") + "}]}"
+    /** The player's criteria, for the stages questions (as on the PC, CriteriaPlan); "" without any. */
+    private fun criteriaPlan(criteria: List<Pair<String, String>>): String = if (criteria.isEmpty()) "" else
+        "Apart from the floors, these things evolve during the run (the player's words, in French):\n" +
+            criteria.mapIndexed { i, c -> "" + (i + 1) + ". from \"" + clean(c.first) + "\" to \"" + clean(c.second) + "\"\n" }.joinToString("") +
+            "Give them first, in \"evolution\": one object per line above, in the same order, each with six short English phrases (at most 15 words) for an image generator: " +
+            "\"start\" exactly the start; \"faint\" a first faint sign of the end; \"halfway\"; \"closer\" closer to the end; \"almost\" almost the end, held back a little; \"end\" exactly the end, at its fullest. " +
+            "Each phrase shows this one thing only, never the place, the light nor other objects, is complete on its own, never compares with another one, and is clearly different from the one before.\n" +
+            "They are added to the pictures afterwards: a floor's \"name\" and \"picture\" never mention any of these things, not even in other words.\n"
+
+    /** Which state (0 = the start … 5 = the end) a criterion shows at floor [stage] (as on the PC, CriteriaState). */
+    fun criteriaState(stage: Int): Int = when {
+        stage <= 3 -> 0
+        stage <= 6 -> 1
+        stage <= 9 -> 2
+        stage <= 12 -> 3
+        stage < LadderMath.STAGES -> 4
+        else -> 5
+    }
+
+    private const val PLACES_PLAN =
+        "Before the stages, give \"places\": 15 different places of a few English words, one per floor in order, from the most modest to the most grandiose, no two alike; " +
+            "each floor's picture happens in its own place.\n"
+
+    private fun stagesFormat(criteria: Int, places: Boolean): String =
+        "Answer with JSON only, no other text: {\"scene\":\"...\"," + (if (criteria == 0) "" else "\"evolution\":[" + List(criteria) { "{" + CRITERIA_STATES.joinToString(",") { "\"$it\":\"...\"" } + "}" }.joinToString(",") + "],") + (if (places) "\"places\":[\"...\",\"...\"]," else "") +
+            "\"stages\":[{\"name\":\"nom en français\",\"picture\":\"...\"}]}"
 
     /** [text] = the game's Subject, with its criteria ([LadderCriteria]). */
     fun runStagesQuestion(text: String, twist: Int): String {
@@ -174,9 +193,11 @@ object LadderPrompts {
             "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and " +
             "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n" +
-            richnessPlan() + criteriaPlan(criteria) +
-            "Also give \"scene\": one English sentence describing the art style shared by every picture (never the light, the detail nor the mood).\n" +
-            stagesFormat(criteria.isNotEmpty())
+            richnessPlan() + PLACES_PLAN + criteriaPlan(criteria) +
+            "If the subject is a person, they are an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small or a child.\n" +
+            "Never reuse the place, the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
+            "Also give \"scene\": one English sentence naming the art medium shared by every picture (for example oil painting, gouache or anime film still): never a paper, a background, a light, a level of detail nor a mood.\n" +
+            stagesFormat(criteria.size, true)
     }
 
     /** A story the player told for a run: where it happens and who, then its moments in order (English). */
@@ -243,8 +264,10 @@ object LadderPrompts {
             "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words describing the subject at this moment (look, clothes, expression, pose, action) AND the place around it, with real background details.\n" +
             richnessPlan() + criteriaPlan(criteria) +
-            "Also give \"scene\": one English sentence describing the art style shared by every picture (never the light, the detail nor the mood).\n" +
-            stagesFormat(criteria.isNotEmpty())
+            "If the subject is a person, they are an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small or a child.\n" +
+            "Never reuse the place, the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
+            "Also give \"scene\": one English sentence naming the art medium shared by every picture (for example oil painting, gouache or anime film still): never a paper, a background, a light, a level of detail nor a mood.\n" +
+            stagesFormat(criteria.size, false)
     }
 
     /** The enemies' bestiary: (French name, English look). Enemies never come from the player's subject (as on the PC). */
@@ -299,25 +322,35 @@ object LadderPrompts {
     data class RunStage(val name: String, val picture: String, val enemies: String)
 
     /** The 15 stages of a run (enemies from [runEnemies]); the shared scene goes into stage 1's picture. Null when
-     *  unreadable or short. */
-    fun parseRunStages(answer: String, twist: Int, run: Int): List<RunStage>? {
+     *  unreadable or short, or when one of the game's [criteria] (how many it has) came without its states. */
+    fun parseRunStages(answer: String, twist: Int, run: Int, criteria: Int = 0): List<RunStage>? {
         val root = json(answer) ?: return null
         val scene = short(text(root, "scene"), 300)
         val list = root.opt("stages") as? org.json.JSONArray ?: return null
+        val evolution = evolution(root)
+        if (evolution.size < criteria) return null
         val stages = mutableListOf<RunStage>()
         for (i in 0 until list.length()) {
             val e = list.opt(i) as? JSONObject ?: continue
             val name = text(e, "name")
             var picture = text(e, "picture")
             if (name.isEmpty() || picture.isEmpty()) continue
-            val evolving = text(e, "evolving") // the criteria at this floor: always said in the picture's sentence
-            if (evolving.isNotEmpty()) picture = short(picture, 500).trimEnd('.') + ". " + short(evolving, 300)
-            stages.add(RunStage(short(name, 60), short(picture, 800), runEnemies(twist, run, stages.size + 1)))
+            picture = short(picture, 500)
+            // The criteria's states at this floor, said by the code: never ahead, never forgotten.
+            for (states in evolution.take(criteria)) picture = picture.trimEnd('.') + ". " + states[criteriaState(stages.size + 1)]
+            stages.add(RunStage(short(name, 60), picture, runEnemies(twist, run, stages.size + 1)))
             if (stages.size == LadderMath.STAGES) break
         }
         if (stages.size < LadderMath.STAGES) return null
         if (scene.isNotEmpty()) for (i in stages.indices) stages[i] = stages[i].copy(picture = stages[i].picture.trimEnd('.') + ". " + scene)
         return stages
+    }
+
+    /** The answer's "evolution": one object of states per criterion; one without all its states is left out. */
+    private fun evolution(root: JSONObject): List<List<String>> {
+        val all = root.opt("evolution") as? org.json.JSONArray ?: return emptyList()
+        return (0 until all.length()).mapNotNull { all.opt(it) as? JSONObject }
+            .map { one -> CRITERIA_STATES.map { short(clean(text(one, it)), 200) } }.filter { states -> states.all { it.isNotEmpty() } }
     }
 
     /** The enemies (name, look) of a stage row's Enemies JSON (two at least; placeholders when unreadable). */
