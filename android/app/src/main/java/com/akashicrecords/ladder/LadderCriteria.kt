@@ -10,8 +10,8 @@ object LadderCriteria {
     private const val ARROW = " → "
 
     /** The subject's sentence and its criteria, as one text. A row without both ends is left out. */
-    fun join(subject: String, criteria: List<Pair<String, String>>, person: String = ""): String =
-        subject.trim() + (if (person.isBlank()) "" else "\n" + PERSON_MARK + oneLine(person)) + criteria.map { oneLine(it.first) to oneLine(it.second) }.filter { it.first.isNotEmpty() && it.second.isNotEmpty() }.take(MAX)
+    fun join(subject: String, criteria: List<Pair<String, String>>, people: List<String> = emptyList()): String =
+        subject.trim() + people.map { oneLine(it) }.filter { it.isNotEmpty() }.take(MAX_PEOPLE).joinToString("") { "\n" + PERSON_MARK + it } + criteria.map { oneLine(it.first) to oneLine(it.second) }.filter { it.first.isNotEmpty() && it.second.isNotEmpty() }.take(MAX)
             .joinToString("") { "\n" + BULLET + it.first + ARROW + it.second }
 
     /** The subject's own sentence, and the criteria written after it. */
@@ -20,7 +20,7 @@ object LadderCriteria {
         val criteria = mutableListOf<Pair<String, String>>()
         for (raw in text.split('\n')) {
             val line = raw.trim()
-            if (line.startsWith(PERSON_MARK)) continue // see person
+            if (line.startsWith(PERSON_MARK)) continue // see people
             val at = line.indexOf(ARROW)
             if (line.startsWith(BULLET) && at > BULLET.length) criteria.add(line.substring(BULLET.length, at).trim() to line.substring(at + ARROW.length).trim())
             else subject.add(line)
@@ -31,18 +31,20 @@ object LadderCriteria {
     /** The same on one line, for a list: « sujet · de → à ». */
     fun line(text: String): String {
         val (subject, criteria) = split(text)
-        val person = person(text)
-        return subject + (if (person.isNotEmpty()) " · $person" else "") + criteria.joinToString("") { " · " + it.first + ARROW + it.second }
+        return subject + people(text).joinToString("") { " · $it" } + criteria.joinToString("") { " · " + it.first + ARROW + it.second }
     }
 
     // « La personne » (as on the PC): what the player wants the subject to look like, the same at every floor. Nothing is
     // ever invented: without it, no picture says a word about a face or a body (a style may decide alone).
 
+    const val MAX_PEOPLE = 3
     private const val PERSON_MARK = BULLET + "La personne : "
 
     /** The traits offered ready-made, at most one of each kind, all off at first; kept as plain words. */
     val PERSON_KINDS: List<Pair<String, List<String>>> = listOf(
+        "Genre" to listOf("une femme", "un homme", "une personne androgyne"),
         "Âge" to listOf("25 ans", "35 ans", "45 ans", "55 ans", "65 ans"),
+        "Origine" to listOf("origine européenne", "origine méditerranéenne", "origine africaine", "origine nord-africaine", "origine moyen-orientale", "origine indienne", "origine est-asiatique", "origine latino-américaine"),
         "Couleur des cheveux" to listOf("cheveux noirs", "cheveux bruns", "cheveux roux", "cheveux blonds", "cheveux gris"),
         "Coiffure" to listOf("cheveux courts", "coupe au carré", "cheveux longs et lisses", "cheveux longs et ondulés", "cheveux bouclés", "cheveux crépus", "longue tresse", "chignon"),
         "Visage" to listOf("visage ovale", "visage rond", "visage carré", "visage anguleux"),
@@ -52,9 +54,14 @@ object LadderCriteria {
         "Silhouette" to listOf("silhouette mince", "silhouette athlétique", "silhouette ronde", "silhouette carrée"),
     )
 
-    /** The person written in a subject's text; "" when the player left it empty. */
-    fun person(text: String): String =
-        text.split('\n').map { it.trim() }.firstOrNull { it.startsWith(PERSON_MARK) }?.substring(PERSON_MARK.length)?.trim() ?: ""
+    /** The people written in a subject's text (none to [MAX_PEOPLE]), one line each. */
+    fun people(text: String): List<String> =
+        text.split('\n').map { it.trim() }.filter { it.startsWith(PERSON_MARK) }.map { grown(it.substring(PERSON_MARK.length)) }.filter { it.isNotEmpty() }.take(MAX_PEOPLE)
+
+    /** Everyone in the pictures is an adult: an age under 18 is left out (as on the PC, Grown). */
+    private val MINOR = Regex("(?<![0-9])(0?[0-9]|1[0-7])\\s*ans(?![a-z])")
+    private fun grown(person: String): String =
+        person.split(',').map { it.trim() }.filter { it.isNotEmpty() && !MINOR.containsMatchIn(it) }.joinToString(", ")
 
     /** The person as one text: the traits turned on ("" = off, in [PERSON_KINDS]' order), then the player's own words. */
     fun personOf(traits: List<String>, own: String): String = (traits + oneLine(own)).filter { it.isNotEmpty() }.joinToString(", ")
@@ -70,8 +77,8 @@ object LadderCriteria {
         return traits to own.joinToString(", ")
     }
 
-    /** The words that may name a style: the subject's sentence and the person. */
-    fun named(text: String): String = (split(text).first + " " + person(text)).trim()
+    /** The words that may name a style: the subject's sentence and the people. */
+    fun named(text: String): String = (listOf(split(text).first) + people(text)).joinToString(" ")
 
     private fun oneLine(s: String): String = s.replace('\r', ' ').replace('\n', ' ').replace('→', '-').trim()
 }

@@ -140,18 +140,19 @@ public static class LadderPrompts
         _ => 5,
     };
 
-    // The player's own description of the subject (LadderCriteria.Person), put by the code first in every picture; nothing is
+    // The player's own description of the subject (LadderCriteria.People), put by the code first in every picture; nothing is
     // invented without it: a style named by the player may already hold a face and a body.
-    private static string SamePlan(string person) =>
-        "If the subject is a person, a floor's \"picture\" never describes their face, hair, skin, age nor body, unless the player's sentence does.\n"
-        + (person.Length == 0 ? "" : "Also give \"same\": what the player wants the subject to look like in the 15 pictures, their words being (in French): \"" + Clean(person) + "\". One English sentence for an image generator, starting with who the subject is: a faithful translation of these words, nothing added, without what contradicts the things that evolve. It is added to every picture afterwards.\n");
+    private static string SamePlan(List<string> people) =>
+        "A floor's \"picture\" never describes a person's face, hair, skin, age nor body, unless the player's sentence does.\n"
+        + (people.Count == 0 ? "" : "Also give \"same\": what the player wants the subject to look like in the 15 pictures, in their words (in French):\n" + string.Concat(people.Select((p, i) => (i + 1) + ". \"" + Clean(p) + "\"\n"))
+            + "One English sentence per line above, in the same order, for an image generator, starting with who it is (for example the witch): a faithful translation of these words, nothing added (a name is kept exactly as written, never explained nor described), without what contradicts the things that evolve. They are added to every picture afterwards.\n" + (people.Count > 1 ? "The pictures name each of them the same way as these sentences do.\n" : ""));
 
     private const string PlacesPlan =
         "Before the stages, give \"places\": 15 different places of a few English words, one per floor in order, from the most modest to the most grandiose, no two alike; "
         + "each floor's picture happens in its own place.\n";
 
-    private static string StagesFormat(int criteria, bool places, bool person) =>
-        "Answer with JSON only, no other text: {\"scene\":\"...\"," + (person ? "\"same\":\"...\"," : "") + (criteria == 0 ? "" : "\"evolution\":[" + string.Join(",", Enumerable.Repeat("{" + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"...\"")) + "}", criteria)) + "],") + (places ? "\"places\":[\"...\",\"...\"]," : "")
+    private static string StagesFormat(List<(string From, string To)> criteria, bool places, int people) =>
+        "Answer with JSON only, no other text: {\"scene\":\"...\"," + (people == 0 ? "" : "\"same\":[" + string.Join(",", Enumerable.Repeat("\"...\"", people)) + "],") + (criteria.Count == 0 ? "" : "\"evolution\":[" + string.Join(",", criteria.Select(c => "{\"about\":\"" + Clean(c.From) + " → " + Clean(c.To) + "\"," + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"...\"")) + "}")) + "],") + (places ? "\"places\":[\"...\",\"...\"]," : "")
         + "\"stages\":[{\"name\":\"nom en français\",\"picture\":\"...\"}]}";
 
     /// <summary>`text` = the game's Subject, with its criteria (<see cref="LadderCriteria"/>).</summary>
@@ -162,16 +163,16 @@ public static class LadderPrompts
         return "You design the 15 floors of one run of a roguelike game. The player described its subject (in French): \"" + Clean(subject) + "\".\n"
             + "This run's twist: everything happens " + t.Words + ". Every stage follows this twist.\n"
             + "Write the 15 stages of this same subject, from the humblest, smallest and simplest (stage 1) to the most grand and legendary (stage 15). "
-            + "Each stage must clearly outdo the one before it. It is always the same one subject transforming itself, never a second subject. Show it in a different pose, action or moment at every stage.\n"
+            + "Each stage must clearly outdo the one before it. It is always the same subject transforming itself, never another main subject; when the player describes several people, the subject is all of them: they are all seen in every picture, doing something together. Show it in a different pose, action or moment at every stage.\n"
             + "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
             + "of at most 40 words describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and "
             + "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n"
             + RichnessPlan() + PlacesPlan + CriteriaPlan(criteria)
-            + SamePlan(LadderCriteria.Person(text))
-            + "If the subject is a person, they are an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small or a child.\n"
+            + SamePlan(LadderCriteria.People(text))
+            + "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes. Each \"picture\" calls every person an adult (for example an adult witch).\n"
             + "Never reuse the place, the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n"
             + "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n"
-            + StagesFormat(criteria.Count, true, LadderCriteria.Person(text).Length > 0);
+            + StagesFormat(criteria, true, LadderCriteria.People(text).Count);
     }
 
     /// <summary>A story the player told for a run: where it happens and who, then its moments in order (English).</summary>
@@ -243,7 +244,7 @@ public static class LadderPrompts
             + "floor by floor: every picture goes further than the one before, never jumping ahead of its floor's place in the plan and never going back. "
             + "Between two steps, show the gradual moments in between.\n"
             + plan + "\n"
-            + "It is always the same subject (same person or thing, same look) in every picture, never a second main subject.\n"
+            + "It is always the same subject (same person or thing, same look) in every picture, never another main subject; when the player describes several people, they are all seen in every picture, doing something together.\n"
             + "Two floors in a row must never look alike: at every floor change the pose and the action, the camera angle or distance, and the spot in the place "
             + "(or the place itself when the story allows it), even where the story only moves a little. Every floor gets its own name, never the name of another floor with a word changed.\n"
             + "A floor's name says what is seen in its picture (the action, the spot, an object, the mood), never where the floor sits in the plan: "
@@ -251,11 +252,11 @@ public static class LadderPrompts
             + "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
             + "of at most 40 words describing the subject at this moment (look, clothes, expression, pose, action) AND the place around it, with real background details.\n"
             + RichnessPlan() + CriteriaPlan(criteria)
-            + SamePlan(LadderCriteria.Person(text))
-            + "If the subject is a person, they are an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small or a child.\n"
+            + SamePlan(LadderCriteria.People(text))
+            + "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes. Each \"picture\" calls every person an adult (for example an adult witch).\n"
             + "Never reuse the place, the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n"
             + "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n"
-            + StagesFormat(criteria.Count, false, LadderCriteria.Person(text).Length > 0);
+            + StagesFormat(criteria, false, LadderCriteria.People(text).Count);
     }
 
     /// <summary>The enemies' bestiary: (French name, English look). Enemies never come from the player's subject; they
@@ -320,8 +321,7 @@ public static class LadderPrompts
         var scene = Short(Text(root, "scene"), 300);
         if (!root.TryGetProperty("stages", out var list) || list.ValueKind != JsonValueKind.Array) return null;
         // The player's description of the subject, first in every picture (their own words when the translation is missing).
-        var person = LadderCriteria.Person(text);
-        var same = person.Length == 0 ? "" : Text(root, "same") is { Length: > 0 } translated ? Short(translated, 500).TrimEnd('.') : person;
+        var same = Same(root, LadderCriteria.People(text));
         var criteria = LadderCriteria.Split(text).Criteria.Count;
         var evolution = Evolution(root);
         if (evolution.Count < criteria) return null;
@@ -341,6 +341,20 @@ public static class LadderPrompts
         if (stages.Count < LadderMath.Stages) return null;
         if (scene.Length > 0) for (var i = 0; i < stages.Count; i++) stages[i] = (stages[i].Item1, stages[i].Item2.TrimEnd('.') + ". " + scene, stages[i].Item3);
         return stages;
+    }
+
+    private const string Several = "Exactly "; // how the pictures of several people start
+
+    // The people as said in every picture; several each keep their side, so that their looks do not mix.
+    private static string Same(JsonElement root, List<string> people)
+    {
+        if (people.Count == 0) return "";
+        var said = !root.TryGetProperty("same", out var s) ? []
+            : s.ValueKind == JsonValueKind.Array ? s.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? Clean(e.GetString() ?? "") : "").ToList()
+            : s.ValueKind == JsonValueKind.String ? [Clean(s.GetString() ?? "")] : new List<string>();
+        var all = people.Select((p, i) => (said.Count == people.Count && said[i].Length > 0 ? Short(said[i], 400) : p).TrimEnd('.')).ToList();
+        return all.Count == 1 ? "One grown adult, " + all[0] : Several + (all.Count == 2 ? "two" : "three") + " grown adults of about the same height, all clearly seen, their looks never mixed. On the left, " + all[0]
+            + (all.Count == 3 ? ". In the middle, " + all[1] : "") + ". On the right, " + all[^1];
     }
 
     // The answer's "evolution": one object of states per criterion; one without all its states is left out.
@@ -393,7 +407,11 @@ public static class LadderPrompts
     /// <summary>The prompt of a stage picture: generated fresh each time (no edit of the stage before, which kept the same
     /// pose and could come back unchanged), with the run's framing for this stage.</summary>
     public static string RunPicturePrompt(string picture, int run, int stage) =>
-        picture.TrimEnd('.') + ". " + FramingOf(run, stage) + ", " + Ranks[RankOf(stage)].Words + ", no text, no letters.";
+        picture.TrimEnd('.') + ". " + (picture.StartsWith(Several, StringComparison.Ordinal) ? ForSeveral(FramingOf(run, stage)) : FramingOf(run, stage)) + ", " + Ranks[RankOf(stage)].Words + ", no text, no letters.";
+
+    // The framings that would hide one of several people, or a face.
+    private static string ForSeveral(string framing) =>
+        framing == Framings[2] ? "close group framing, every face visible" : framing == Framings[7] ? "medium group framing from the side, turned toward each other" : framing;
 
     // Framings that hold a whole scene, for the ranks A and S (indexes in Framings).
     private static readonly int[] WideFramings = [0, 1, 4, 5, 6];

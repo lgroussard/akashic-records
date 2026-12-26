@@ -122,7 +122,9 @@ Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: thos
 
 - **« La personne »** (2026-12-26, optional): what the subject looks like at every floor: ready-made traits, each off at first
   (`LadderCriteria.PersonKinds`), and free words. Kept in the Subject; translated once (`same`), then put by the code first in
-  every picture. A criterion wins over it. Left empty, nothing is said about a face or a body: a style may decide alone.
+  every picture. A criterion wins over it. People are added one by one, up to
+  three (no field before that): each keeps their side of the picture so their looks do not mix, and no framing hides one.
+  Everyone is an adult in every picture: the code says it first, and drops an age under 18. Left empty, nothing is said about a face or a body: a style may decide alone.
 
 ## 7. Gallery
 
