@@ -59,6 +59,9 @@ public static class AkashicCatalog
         new("Book", "Book") { Refs = R(("ArtworkId", "Artwork")), MatchColumns = ["AddedAt"] },
         new("RefBoard", "RefBoard") { MatchColumns = ["CreatedAt"] },
         new("RefImage", "RefImage") { Refs = R(("BoardId", "RefBoard")), MatchColumns = ["ImagePath"] },
+        // « Séance de croquis »: a session, and each picture it showed.
+        new("SketchSession", "SketchSession") { MatchColumns = ["CreatedAt"] },
+        new("SketchShot", "SketchShot") { Refs = R(("SessionId", "SketchSession"), ("ImageId", "RefImage")), RequiredRefs = ["SessionId", "ImageId"], MatchColumns = ["SessionId", "Position"] },
 
         // ---- Observations: owned by an artwork, a poem, a journal entry... (OwnerKind names the table)
         new("Observation", "Observation")
@@ -170,6 +173,7 @@ public static class AkashicCatalog
         ["Style"] = "Style", ["LadderGame"] = "Partie", ["LadderStage"] = "Étape", ["LadderTool"] = "Outil", ["LadderShot"] = "Image de partie",
         ["LadderPreset"] = "Partie enregistrée", ["SyncNotice"] = "Avis de synchro", ["LearnWord"] = "Mot", ["LearnCard"] = "Carte de révision",
         ["WishItem"] = "Envie", ["Inspiration"] = "Inspiration",
+        ["SketchSession"] = "Séance de croquis", ["SketchShot"] = "Image de séance",
     };
 
     /// <summary>The French name of <paramref name="entityType"/>'s items (the type itself if unknown).</summary>

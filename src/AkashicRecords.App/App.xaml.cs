@@ -708,7 +708,7 @@ public partial class App : Application
                     ? window.CalendarPickerElementForScreenshot() ?? (FrameworkElement)window.Content
                     : section == "Calendrier" && subTab == "Hover"
                         ? window.CalendarPreviewCardForScreenshot() ?? (FrameworkElement)window.Content
-                        : (FrameworkElement)window.Content;
+                        : Views.SketchPanel.LiveForScreenshot?.Content as FrameworkElement ?? (FrameworkElement)window.Content;
                 CaptureElement(target, outputPath);
             }
             catch (Exception ex)

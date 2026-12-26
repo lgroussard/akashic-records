@@ -811,6 +811,44 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
     using (var c = factory.CreateOpenConnection()) Exec(c, "DELETE FROM TransitionStep WHERE TransitionId = 424242 OR Text = $v;", "ancienne étape");
 }
 
+// ---- « Séance de croquis »: which pictures come (SketchDraw), the time of each (SketchTimer) ----
+{
+    var seen = new Dictionary<int, DateTime>
+    {
+        [1] = new(2026, 12, 20, 10, 0, 0), [2] = new(2026, 12, 1, 10, 0, 0), [3] = new(2026, 12, 20, 18, 0, 0), [4] = new(2026, 11, 5, 9, 0, 0),
+    };
+    List<int> Pick(int count, int seed, int images = 6) => SketchDraw.Pick(Enumerable.Range(1, images), i => seen.TryGetValue(i, out var at) ? at : null, count, new Random(seed));
+    var seeds = Enumerable.Range(0, 60).ToList();
+    Check(seeds.All(s => Pick(2, s).Order().SequenceEqual([5, 6]) && Pick(3, s).Order().SequenceEqual([4, 5, 6]) && Pick(4, s).Order().SequenceEqual([2, 4, 5, 6])),
+        "croquis : les images jamais vues d'abord, puis les plus anciennes");
+    Check(seeds.Select(s => Pick(5, s).Except([2, 4, 5, 6]).Single()).Distinct().Order().SequenceEqual([1, 3]), "croquis : vues le même jour, le hasard choisit");
+    Check(seeds.Select(s => string.Join(",", Pick(2, s))).Distinct().Count() == 2, "croquis : l'ordre est au hasard");
+    Check(Pick(50, 1).Order().SequenceEqual([1, 2, 3, 4, 5, 6]) && Pick(0, 1).Count == 0 && Pick(10, 1, 0).Count == 0, "croquis : jamais deux fois la même, pas plus qu'il n'y en a");
+    Check(SketchDraw.PlanText(10, 120) == "10 images de 2 min : 20 minutes" && SketchDraw.PlanText(1, 30) == "1 image de 30 s : 30 secondes"
+          && SketchDraw.PlanText(2, 30) == "2 images de 30 s : 1 minute" && SketchDraw.PlanText(5, 30) == "5 images de 30 s : 2 min 30 s"
+          && SketchDraw.PoolText(4, 10) == "4 images dans ces tableaux : la séance en montrera 4, sans répétition.", "croquis : les phrases de l'écran de départ");
+
+    var now = 5.0;
+    var t = new SketchTimer(120, () => now);
+    now += 48;
+    Check(t.Text == "1:12" && Math.Abs(t.Fraction - 0.4) < 1e-9, "minuteur : 48 s passées sur 2 min, il reste 1:12");
+    t.Pause();
+    now += 600;
+    t.Pause();
+    Check(t.Paused && t.Text == "1:12", "minuteur : la pause ne prend pas de temps");
+    t.Resume(); t.Resume();
+    now += 71.5;
+    Check(t.Text == "0:01" && !t.Done, "minuteur : 0:00 seulement quand c'est fini");
+    now += 10;
+    Check(t.Done && t.Text == "0:00" && t.Fraction == 1, "minuteur : fini, il ne dépasse pas");
+    t.Restart();
+    now += 1;
+    Check(t.Text == "1:59", "minuteur : l'image suivante a tout son temps");
+    t.Pause(); t.Restart();
+    now += 5;
+    Check(t.Paused && t.Text == "2:00", "minuteur : en pause, l'image suivante attend");
+}
+
 // ---- Organisation: a project's stages (ProjectStages), a transition's levels and their question (Paliers) ----
 {
     ProjectTask T(int id, bool stage = false, int? of = null, bool done = false) => new() { Id = id, Text = "t" + id, SortOrder = id, IsStage = stage, StageId = of, IsDone = done };
@@ -1249,6 +1287,37 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
         cards.Delete(quote.Id);
         Check(cards.GetById(quote.Id) is null && bin.List().Any(e => e.Table == "Inspiration" && e.Title == "Le danger"), "inspirations : supprimée, elle va dans la corbeille");
         bin.Purge("Inspiration", quote.Id);
+    }
+
+    // « Séance de croquis » (SketchSession, SketchShot): kept with its pictures and its sheet, seen dates, bin.
+    {
+        var sketches = new SketchRepository(factory);
+        var refs = new RefImageRepository(factory);
+        using (var c = factory.CreateOpenConnection())
+            Run(c, "INSERT INTO RefImage (Id, ImagePath, Title, Author, Source, Note, CreatedAt, Width, Height) VALUES " +
+                   "(880001, 'media\\refs\\a.jpg', 'a', '', '', '', '2026-12-01', 1, 1), (880002, 'media\\refs\\b.jpg', 'b', '', '', '', '2026-12-01', 1, 1)");
+        var first = sketches.Start(30, "Poses", new DateTime(2026, 12, 20, 10, 0, 0));
+        sketches.Seen(first.Id, 880002, 0, new DateTime(2026, 12, 20, 10, 0, 0));
+        sketches.Seen(first.Id, 880001, 1, new DateTime(2026, 12, 20, 10, 0, 30));
+        var second = sketches.Start(120, "Poses, Plantes", new DateTime(2026, 12, 22, 9, 0, 0));
+        sketches.Seen(second.Id, 880001, 0, new DateTime(2026, 12, 22, 9, 0, 0));
+        Check(sketches.GetAll().Select(s => s.Id).SequenceEqual([second.Id, first.Id]) && sketches.GetAll()[0] is { Seconds: 120, Boards: "Poses, Plantes", SheetPath: null },
+            "croquis : les séances passées, la dernière d'abord");
+        Check(sketches.Images()[first.Id].SequenceEqual([880002, 880001]), "croquis : les images dans l'ordre où elles sont passées");
+        Check(sketches.LastSeen() is var last && last[880001] == new DateTime(2026, 12, 22, 9, 0, 0) && last[880002] == new DateTime(2026, 12, 20, 10, 0, 0), "croquis : la dernière fois que chaque image a été vue");
+        sketches.SetSheet(first.Id, "media\\sketches\\feuille.jpg");
+        Check(sketches.GetAll().Single(s => s.Id == first.Id).SheetPath == "media\\sketches\\feuille.jpg", "croquis : la photo de la feuille reste avec la séance");
+        bin.Put("SketchSession", first.Id);
+        Check(sketches.GetAll().All(s => s.Id != first.Id) && bin.List().Any(e => e.Table == "SketchSession" && e.Title == "Séance du 20/12/2026" && e.Detail == "Poses"), "croquis : supprimée, la séance va dans la corbeille");
+        bin.Restore("SketchSession", first.Id);
+        Check(sketches.GetAll().Any(s => s.Id == first.Id), "croquis : restaurée depuis la corbeille");
+        bin.Put("SketchSession", first.Id);
+        bin.Purge("SketchSession", first.Id);
+        Check(!sketches.Images()[first.Id].Any() && sketches.Images()[second.Id].Any(), "croquis : vidée de la corbeille, ses lignes partent, pas celles des autres");
+        bin.Put("RefImage", 880001);
+        bin.Purge("RefImage", 880001);
+        Check(!sketches.LastSeen().ContainsKey(880001), "croquis : une image supprimée pour de bon n'y laisse rien");
+        using (var c = factory.CreateOpenConnection()) Run(c, "DELETE FROM RefImage WHERE Id >= 880001; DELETE FROM SketchSession; DELETE FROM SketchShot;");
     }
 
     // The purge waits for a sync of this run when paired (PurgeAllowed).

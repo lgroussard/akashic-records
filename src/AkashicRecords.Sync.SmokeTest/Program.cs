@@ -1678,6 +1678,34 @@ await Scenario("28. Envies et inspirations : ajout, modification, corbeille et r
     Check(quiet.All(x => x.NothingToDo) && pc.Long("SELECT COUNT(*) FROM sync_failed") + phone.Long("SELECT COUNT(*) FROM sync_failed") == 0, "plus rien a echanger, aucune ligne refusee");
 });
 
+// 28b. « Séance de croquis » (Room v28): a session and the pictures it showed, whose row numbers differ on each device.
+await Scenario("28b. Seances de croquis : la seance, ses images et sa feuille passent d'un appareil a l'autre", async lab =>
+{
+    var tables = AkashicCatalog.Tables.Where(t => t.EntityType is "RefBoard" or "RefImage" or "SketchSession" or "SketchShot").ToList();
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    foreach (var d in new[] { pc, phone })
+    {
+        d.Sql("CREATE TABLE RefBoard (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, Title TEXT NOT NULL, CreatedAt TEXT NOT NULL);" +
+              "CREATE TABLE RefImage (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, BoardId INTEGER, ImagePath TEXT NOT NULL, Title TEXT NOT NULL, CreatedAt TEXT NOT NULL, DeletedAt TEXT);" +
+              "CREATE TABLE SketchSession (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, CreatedAt TEXT NOT NULL, Seconds INTEGER NOT NULL, Boards TEXT NOT NULL, SheetPath TEXT, DeletedAt TEXT);" +
+              "CREATE TABLE SketchShot (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, SessionId INTEGER NOT NULL, ImageId INTEGER NOT NULL, Position INTEGER NOT NULL, SeenAt TEXT NOT NULL);");
+        d.UseCatalogue(tables);
+    }
+    pc.Sql("INSERT INTO RefImage (Id, ImagePath, Title, CreatedAt) VALUES (50, 'media\\refs\\a.jpg', 'a', '2026-12-01T10:00:00'), (51, 'media\\refs\\b.jpg', 'b', '2026-12-01T10:01:00')");
+    await pc.Sync(); await phone.Sync();
+    phone.Sql("INSERT INTO SketchSession (Id, CreatedAt, Seconds, Boards) VALUES (7, '2026-12-26T10:00:00', 120, 'Poses');" +
+              "INSERT INTO SketchShot (SessionId, ImageId, Position, SeenAt) SELECT 7, Id, CASE Title WHEN 'b' THEN 0 ELSE 1 END, '2026-12-26T10:0' || Id FROM RefImage;");
+    await phone.Sync(); await pc.Sync();
+    const string shown = "SELECT group_concat(Title, ',') FROM (SELECT i.Title FROM SketchShot s JOIN SketchSession q ON q.Id = s.SessionId JOIN RefImage i ON i.Id = s.ImageId ORDER BY s.Position)";
+    Check(pc.Text(shown) == "b,a" && pc.Long("SELECT Seconds FROM SketchSession") == 120, "la seance du telephone arrive sur le PC, avec les bonnes images dans l'ordre");
+    pc.Sql("UPDATE SketchSession SET DeletedAt = '2026-12-26T12:00:00'");
+    await pc.Sync(); await phone.Sync();
+    Check(phone.Text("SELECT DeletedAt FROM SketchSession") == "2026-12-26T12:00:00", "la mise a la corbeille passe");
+    var quiet = new[] { await pc.Sync(), await phone.Sync() };
+    Check(quiet.All(x => x.NothingToDo) && pc.Long("SELECT COUNT(*) FROM sync_failed") + phone.Long("SELECT COUNT(*) FROM sync_failed") == 0, "plus rien a echanger, aucune ligne refusee");
+});
+
 // 29. After a restore, each device sends all its rows again (25), and one device's copy can be the older one. The PC
 // edits a recipe the hub never hears about before it dies; the phone, which still has the version before, must not
 // send it back over the PC's edit. The other way round: the phone's last edit reached the hub after the backup, the PC

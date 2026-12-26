@@ -73,7 +73,7 @@ fun ReferencesJournal(db: AkashicDatabase) {
     if (com.akashicrecords.style.isNewLook()) ReferencesJournalNew(db) else ReferencesJournalClassic(db)
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ReferencesJournalClassic(db: AkashicDatabase) {
     val context = LocalContext.current
@@ -90,6 +90,7 @@ private fun ReferencesJournalClassic(db: AkashicDatabase) {
     var deleting by remember { mutableStateOf<RefBoard?>(null) }
     var selected by remember { mutableStateOf<Set<Int>>(emptySet()) } // long press: several images, « Partager »
     var refQuery by rememberSaveable { mutableStateOf("") } // the filter box of the open board
+    var sketching by rememberSaveable { mutableStateOf(false) } // « Séance de croquis » (SketchScreens.kt)
 
     LaunchedEffect(version, ReferenceStore.changes) {
         withContext(Dispatchers.IO) {
@@ -149,10 +150,12 @@ private fun ReferencesJournalClassic(db: AkashicDatabase) {
             Spacer(Modifier.width(6.dp))
             TextButton(onClick = { naming = RefBoard(Title = "", CreatedAt = nowIso()) }) { Text("+ Tableau") }
         }
-        boards.firstOrNull { it.Id == filter }?.let { b ->
-            Row(Modifier.padding(horizontal = 4.dp)) {
-                TextButton(onClick = { naming = b }) { Text("Renommer", fontSize = 12.sp) }
-                TextButton(onClick = { deleting = b }) { Text("Supprimer le tableau", fontSize = 12.sp, color = Palette.TextMuted) }
+        val board = boards.firstOrNull { it.Id == filter }
+        FlowRow(Modifier.padding(horizontal = 4.dp)) {
+            if (images.isNotEmpty()) TextButton(onClick = { sketching = true }) { Text("Séance de croquis") }
+            if (board != null) {
+                TextButton(onClick = { naming = board }) { Text("Renommer", fontSize = 12.sp) }
+                TextButton(onClick = { deleting = board }) { Text("Supprimer le tableau", fontSize = 12.sp, color = Palette.TextMuted) }
             }
         }
         // The board's filter box (title, author, source, note), once there is something to narrow.
@@ -199,6 +202,7 @@ private fun ReferencesJournalClassic(db: AkashicDatabase) {
         }
     }
 
+    if (sketching && loaded) SketchScreen(db, boards, images, filter, onClose = { sketching = false })
     viewing?.let { img ->
         ImageViewer(
             db, img, boards,

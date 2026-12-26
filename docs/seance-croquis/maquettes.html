@@ -1,0 +1,82 @@
+<!doctype html><meta charset="utf-8"><title>Séance de croquis : maquettes</title>
+<!-- maquettes.html?d=tel|pc&l=nouveau|classique. Images d'essai dessinées ici, aucune vraie image. -->
+<style>
+@font-face{font-family:Inter;src:url(../../src/AkashicRecords.App/Fonts/inter_regular.ttf);font-weight:400}
+@font-face{font-family:Inter;src:url(../../src/AkashicRecords.App/Fonts/inter_semibold.ttf);font-weight:600}
+@font-face{font-family:Inter;src:url(../../src/AkashicRecords.App/Fonts/inter_bold.ttf);font-weight:700}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,"Segoe UI",sans-serif;background:#CFCFCB;color:var(--ink);display:inline-flex;gap:36px;padding:32px}
+body.nouveau{--page:#F3F3F1;--card:#fff;--line:#E2E2DE;--ink:#111;--soft:#333;--muted:#5C5C59;--acc:#111;--onacc:#fff;--on:#111;--onink:#fff;--deep:#0D0D0C;--raised:#2A2A28;--r:12px;--pill:99px;--fill:#F3F3F1}
+body.classique{--page:#0E0E1A;--card:#16162A;--line:#34344C;--ink:#ECECF4;--soft:#ECECF4;--muted:#A0A0BD;--acc:#5B8CFF;--onacc:#0E0E1A;--on:#253458;--onink:#ECECF4;--deep:#0E0E12;--raised:#1C1C34;--r:8px;--pill:8px;--fill:#5B8CFF;font-family:"Segoe UI",sans-serif}
+body.pc{flex-direction:column}
+.step{font:600 20px "Segoe UI";color:#222;margin-bottom:10px}
+.scr{background:var(--page);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.tel .scr{width:390px;height:800px;border-radius:30px;border:7px solid #1b1b1b}
+.pc .scr{width:1280px;height:760px;border-radius:10px;border:1px solid #999}
+.pad{padding:22px 20px;flex:1;display:flex;flex-direction:column;min-height:0}
+.pc .pad{padding:30px 44px}
+h1{font-size:27px;font-weight:700}.classique h1{font-size:22px;font-weight:600}
+h2{font-size:15px;font-weight:600;margin:24px 0 10px;color:var(--soft)}
+.row{display:flex;align-items:center;gap:10px}.wrap{display:flex;flex-wrap:wrap;gap:8px}.sp{flex:1}
+.muted{color:var(--muted);font-size:14px;line-height:1.45}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--soft);border-radius:var(--pill);padding:0 15px;height:44px;font-size:14px;display:inline-flex;align-items:center}
+.pc .chip{height:36px}.chip.on{background:var(--on);border-color:var(--on);color:var(--onink)}
+.btn{background:var(--acc);color:var(--onacc);border-radius:var(--pill);height:50px;padding:0 26px;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.btn.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.link{font-size:14px;font-weight:600;height:44px;display:flex;align-items:center;color:var(--ink)}.classique .link{color:var(--acc)}
+.stepper{display:flex;align-items:center;gap:20px;font-size:22px;font-weight:600}
+.stepper i{font-style:normal;width:48px;height:48px;border-radius:var(--pill);border:1px solid var(--line);background:var(--card);display:grid;place-items:center}
+.live{background:var(--deep);color:#F3F3F1;flex:1;display:flex;flex-direction:column;min-height:0}
+.live .pic{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:14px}
+.live .pic svg{width:100%;height:100%}
+.time{height:4px;background:#4A4A47}.time b{display:block;height:4px;background:var(--fill)}
+.ctl{display:flex;align-items:center;gap:8px;padding:10px 12px 16px}
+.pc .ctl{padding:12px 24px}
+.ctl .c{height:56px;border-radius:12px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12px;color:#F3F3F1}
+.ctl .c svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ctl .c.main{background:var(--raised)}
+.pc .ctl .c{flex:none;flex-direction:row;height:44px;padding:0 18px;font-size:14px;gap:9px}
+.info{display:flex;justify-content:space-between;padding:12px 18px 0;font-size:14px;color:#C9C9C5}
+.grid{display:grid;gap:8px;grid-template-columns:repeat(3,1fr)}.pc .grid{grid-template-columns:repeat(5,1fr);gap:10px}
+.grid div{aspect-ratio:1;border-radius:var(--r);overflow:hidden}.pc .grid div{aspect-ratio:1.25}.grid svg{width:100%;height:100%;display:block}
+.sheet{border:1.5px dashed var(--muted);border-radius:var(--r);padding:18px;display:flex;align-items:center;gap:14px;font-size:15px;font-weight:600}
+.sheet svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;flex:none}
+.sheet .muted{font-weight:400;font-size:13px;margin-top:3px}
+</style><body><script>
+const q=new URLSearchParams(location.search),d=q.get('d')||'tel',l=q.get('l')||'nouveau',pc=d=='pc';document.body.className=d+' '+l;
+// ---- images d'essai
+const limb=(x1,y1,x2,y2,w)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#B98A56" stroke-width="${w}" stroke-linecap="round"/>${w==44||w==15?"":`<circle cx="${x1}" cy="${y1}" r="${w*.4}" fill="#8E6438"/>`}`;
+const man=(p,bg)=>[300,400,`<rect width="300" height="400" fill="${bg}"/><ellipse cx="150" cy="362" rx="120" ry="14" fill="#0002"/>`+p.map(a=>limb(...a)).join('')];
+const A=[
+ [...man([[150,190,95,270,24],[95,270,70,352,18],[155,190,215,240,24],[215,240,232,350,18],[150,185,165,105,44],[170,100,225,130,15],[225,130,262,92,12],[158,100,105,125,15],[105,125,70,168,12]],'#E4DCCB')],
+ [300,400,`<rect width="300" height="400" fill="#C9D3CC"/><rect y="310" width="300" height="90" fill="#8FA093"/><g stroke="#4E6B4A" stroke-width="5" fill="none"><path d="M150 230Q140 120 80 60M150 230Q160 120 215 45M150 230Q150 140 145 40"/></g><g fill="#5F8158"><ellipse cx="85" cy="70" rx="14" ry="30" transform="rotate(-35 85 70)"/><ellipse cx="112" cy="120" rx="12" ry="28" transform="rotate(-60 112 120)"/><ellipse cx="210" cy="60" rx="14" ry="30" transform="rotate(30 210 60)"/><ellipse cx="185" cy="120" rx="12" ry="28" transform="rotate(60 185 120)"/><ellipse cx="146" cy="52" rx="13" ry="30"/></g><path d="M118 225h64q-6 25 14 55 16 60-46 64-62-4-46-64 20-30 14-55z" fill="#B4573A"/>`],
+ [400,280,`<rect width="400" height="280" fill="#E9C9A6"/><circle cx="290" cy="80" r="28" fill="#F7EBD3"/><path d="M0 180L90 80l60 65 70-95 110 120 70-50v160H0z" fill="#7B7F9C"/><path d="M0 210l120-60 110 60 90-45 80 40v75H0z" fill="#4C5273"/><rect y="225" width="400" height="55" fill="#8D97B5"/>`],
+ [400,300,`<rect width="400" height="300" fill="#3E3A36"/><rect y="200" width="400" height="100" fill="#D9CDB8"/><path d="M130 90q18 0 22 40 34 34 24 72-10 36-46 36t-46-36q-10-38 24-72 4-40 22-40z" fill="#C2B04A"/><path d="M130 92q4-20 16-26" stroke="#4A3A22" stroke-width="5" fill="none"/><circle cx="245" cy="192" r="46" fill="#B8402F"/><circle cx="318" cy="205" r="34" fill="#D98B3A"/>`],
+ [...man([[150,215,120,290,24],[120,290,125,352,18],[158,215,190,285,24],[190,285,180,352,18],[152,210,150,120,44],[168,115,205,70,15],[205,70,190,22,12],[134,115,95,150,15],[95,150,112,195,12]],'#D5DAE0')],
+ [300,360,`<rect width="300" height="360" fill="#E8DFD2"/><path d="M95 330q-14-110 30-160-22-30-16-84l30 26h26l30-26q6 54-16 84 50 50 36 160z" fill="#2F2D2B"/><path d="M212 325q60-10 44-80" stroke="#2F2D2B" stroke-width="16" fill="none" stroke-linecap="round"/><circle cx="138" cy="135" r="5" fill="#E2B13C"/><circle cx="168" cy="135" r="5" fill="#E2B13C"/>`],
+ [300,400,`<rect width="300" height="400" fill="#A9C4D6"/><path d="M40 400V150l110-80 110 80v250z" fill="#EBDDC3"/><path d="M25 160L150 65l125 95" stroke="#A3482F" stroke-width="16" fill="none"/><g fill="#53708A"><rect x="75" y="180" width="44" height="60"/><rect x="181" y="180" width="44" height="60"/><rect x="75" y="280" width="44" height="60"/></g><rect x="178" y="285" width="52" height="115" fill="#6B4630"/>`],
+ [400,280,`<rect width="400" height="280" fill="#BFD8DC"/><rect y="180" width="400" height="100" fill="#4F7F8C"/><path d="M95 178h210l-36 46H130z" fill="#7A3E2B"/><path d="M200 40v132M206 50l74 112h-74zM194 70l-60 92h60z" fill="#F5EFE2" stroke="#5A4632" stroke-width="4"/>`],
+ [300,340,`<rect width="300" height="340" fill="#D8D2C6"/><g stroke="#6F4A2C" stroke-width="13" stroke-linecap="round" fill="none"><path d="M95 50v250M95 60h100M195 50v130M95 105h100M225 195v110M125 195v75M95 185h110l25 15H120z"/></g>`],
+ [...man([[150,240,85,265,24],[85,265,120,345,18],[158,240,225,262,24],[225,262,195,345,18],[152,235,158,150,44],[176,145,215,190,15],[215,190,180,225,12],[140,145,100,185,15],[100,185,130,225,12]],'#E6D3CC')]];
+const heads={0:[172,62],4:[150,75],9:[160,105]};
+const art=(i,fit='slice',flip)=>{const[w,h,b]=A[i%10],c=heads[i%10];return`<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid ${fit}"${flip?' style="transform:scaleX(-1)"':''}>${b}${c?`<ellipse cx="${c[0]}" cy="${c[1]}" rx="20" ry="26" fill="#B98A56"/>`:''}</svg>`};
+// ---- pièces
+const chips=(a,on)=>`<div class="wrap">${a.map((t,i)=>`<span class="chip ${on.includes(i)?'on':''}">${t}</span>`).join('')}</div>`;
+const I={pause:'<path d="M8 5v14M16 5v14"/>',next:'<path d="M6 5l9 7-9 7zM19 5v14"/>',mir:'<path d="M12 3v18M8 7l-5 10h5zM16 7l5 10h-5z"/>',stop:'<path d="M6 6l12 12M18 6L6 18"/>'};
+const c=(k,t,m='')=>`<div class="c ${m}"><svg viewBox="0 0 24 24">${I[k]}</svg>${t}</div>`;
+const cam='<svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg>';
+const start=`<div class="pad"><div class="row"><h1>Séance de croquis</h1><span class="sp"></span><span class="link">${pc?'Séances passées':'Fermer'}</span>${pc?'<span class="link" style="margin-left:14px">Fermer</span>':''}</div>
+<h2>Tableaux</h2>${chips(['Tout · 86','À trier · 7','Poses · 34','Mains · 12','Plantes · 9','Architecture · 24'],[2,4])}
+<h2>Temps par image</h2>${chips(['30 s','2 min','5 min'],[1])}
+<h2>Nombre d'images</h2><div class="stepper"><i>−</i>10<i>+</i></div>
+<div class="muted" style="margin-top:22px">43 images dans ces tableaux. Celles que tu n'as pas vues depuis longtemps passent d'abord.</div>
+${pc?'':'<div class="link" style="margin-top:8px">Séances passées</div>'}<span class="sp"></span>
+<div class="row" style="${pc?'':'flex-direction:column;align-items:stretch'}"><span class="muted" style="${pc?'':'text-align:center'}">10 images de 2 min : 20 minutes</span>${pc?'<span class="sp"></span>':''}<span class="btn">Commencer</span></div></div>`;
+const live=`<div class="live"><div class="pic">${art(0,'meet')}</div>${pc?'':'<div class="info"><span>Image 3 sur 10</span><span>1:12</span></div><div style="height:10px"></div>'}<div class="time"><b style="width:60%"></b></div>
+<div class="ctl">${pc?'<span style="width:230px;font-size:14px;color:#C9C9C5">Image 3 sur 10 · 1:12</span><span class="sp"></span>':''}${pc?c('mir','Miroir')+c('pause','Pause','main')+c('next','Suivante')+'<span class="sp"></span><span style="width:230px;display:flex;justify-content:flex-end">'+c('stop','Arrêter')+'</span>':c('stop','Arrêter')+c('mir','Miroir')+c('pause','Pause','main')+c('next','Suivante')}</div></div>`;
+const n=10,sheet=`<div class="sheet">${cam}<div>Ajouter la photo de ta feuille<div class="muted">${pc?'Choisis un fichier, ou glisse-le ici.':'Appareil photo ou galerie.'} Elle reste avec cette séance.</div></div></div>`;
+const end=`<div class="pad"><h1>Séance terminée</h1><div class="muted" style="margin:6px 0 16px">${n} images de 2 min · Poses, Plantes · aujourd'hui</div>
+<div class="grid">${[...Array(n).keys()].map(i=>`<div>${art(i)}</div>`).join('')}</div><div style="height:18px"></div>${sheet}<span class="sp"></span>
+<div class="row">${pc?'<span class="sp"></span>':''}<span class="btn sec" ${pc?'':'style="flex:1;padding:0"'}>Nouvelle séance</span><span class="btn" ${pc?'':'style="flex:1;padding:0"'}>Terminer</span></div></div>`;
+document.body.innerHTML=[['1. Départ',start],['2. Séance',live],['3. Fin',end]].map(([t,h])=>`<div><div class="step">${t}</div><div class="scr">${h}</div></div>`).join('');
+</script>

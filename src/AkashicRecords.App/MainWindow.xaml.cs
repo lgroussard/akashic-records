@@ -1662,6 +1662,12 @@ public partial class MainWindow : Window
                     jour.ShowTabForScreenshot("Recipes");
                     jour.ShowRecipeFormForScreenshot();
                     break;
+                case JournauxView jour when tab.StartsWith("References:Sketch"):
+                    // « Séance de croquis »: `References:Sketch` (the choices), `:SketchPast`, `:SketchEnd` (the latest session),
+                    // `:SketchLive` (its own window; nothing is written).
+                    jour.ShowTabForScreenshot("References");
+                    jour.ReferencesPane.ShowSketchForScreenshot(tab["References:Sketch".Length..]);
+                    break;
                 case JournauxView jour when tab.StartsWith("Poetry:"):
                     // Reaches the two poetry sub-panes the plain "Poetry" capture cannot: the opened
                     // book and the poem page (see JournauxView.ShowPoetryPaneForScreenshot).
