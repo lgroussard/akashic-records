@@ -171,7 +171,7 @@ public partial class App
             repo.StartOfKind("", "{\"kind\":\"check\",\"coins\":640}"); // coins earned elsewhere
             var sale = AuctionSale.New(23);
             var id = repo.StartOfKind("Une sorcière, de plus en plus puissante", sale.ToJson());
-            repo.AddRunStages(id, 0, Enumerable.Range(1, LadderMath.Stages).Select(i => ("Au chaudron", "x", "")).ToList());
+            repo.AddRunStages(id, 0, Enumerable.Range(1, LadderMath.Stages).Select(i => ("Au chaudron", "x", "Le chat juge la poussière")).ToList());
             var picture = File.ReadAllBytes(Environment.GetEnvironmentVariable("CONQUEST_PICTURE") ?? throw new InvalidOperationException("CONQUEST_PICTURE manque."));
             foreach (var stage in sale.Stages()) repo.AddShot(id, 0, stage, LadderRepository.StorePicture(picture));
             view.ShowAuctionForCheck();

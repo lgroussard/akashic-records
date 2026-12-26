@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -138,12 +137,12 @@ fun LadderSection(onExit: () -> Unit) {
         }
 
         Column(Modifier.fillMaxSize().background(s.page)) {
-            // One short row (back, then the tabs, that slide when they do not all fit): the fight's picture keeps the height.
-            Row(Modifier.fillMaxWidth().padding(horizontal = s.base.grid), verticalAlignment = Alignment.CenterVertically) {
+            // Every tab is seen at once, on a second row when they do not fit (sliding, the last ones were never found).
+            Row(Modifier.fillMaxWidth().padding(horizontal = s.base.grid, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextAction("‹ Jeux", onClick = onExit, color = s.inkMuted)
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.End) {
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((label, key) in listOf("Étages" to "game", "Conquête" to "conquest", "Échecs" to "chess", "Enchères" to "auction", "Galerie" to "gallery"))
-                        TextAction(label, onClick = { tab = key }, color = if (tab == key) s.ink else s.inkMuted, size = 14.sp)
+                        PillChip(label, selected = tab == key, onClick = { tab = key })
                 }
             }
             // What the PC is preparing, one line that keeps its place (never over the picture); a failure offers « Réessayer ».

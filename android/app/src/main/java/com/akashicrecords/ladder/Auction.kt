@@ -75,7 +75,9 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
     }
 
     fun theme(lot: Int) = titles[lot - 1] / 6
-    fun title(lot: Int): String = AuctionTexts.TITLES[titles[lot - 1]]
+    /** The title of a lot: the one written after its picture (LadderPrompts.lotTitle), else the auctioneer's own. */
+    fun title(lot: Int, written: String = ""): String = written.ifEmpty { AuctionTexts.TITLES[titles[lot - 1]] }
+    fun origin(lot: Int): String = AuctionTexts.ORIGINS[theme(lot)]
 
     /** What a collector thinks of the lot shown (before anything is bid). */
     fun mindOf(who: Int): Mind {

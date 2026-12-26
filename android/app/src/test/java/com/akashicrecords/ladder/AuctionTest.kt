@@ -44,6 +44,20 @@ class AuctionTest {
         for (line in pc) assertEquals(line, script(line.substringBefore('|').toLong()))
     }
 
+    /** As the PC's: the scene of each lot only, one title each, found again from the stage. */
+    @Test
+    fun each_lot_has_a_title_written_after_its_picture() {
+        val sale = AuctionSale.new(5)
+        val lots = (1..6).map { sale.stage(it) }
+        val stages = (1..15).map { LadderPrompts.RunStage("N$it", "One grown adult, x. Scene: Thing $it. Look: a photo", "[]") }
+        val asked = LadderPrompts.lotTitlesQuestion(lots.map { stages[it - 1].picture })
+        assertTrue("1. Thing ${lots[0]}\n2. Thing ${lots[1]}\n" in asked && "grown" !in asked && "a photo" !in asked)
+        assertNull(LadderPrompts.parseLotTitles("{\"titles\":[\"a\",\"\"]}", 2))
+        val titled = LadderPrompts.withLotTitles(stages, lots, LadderPrompts.parseLotTitles("{\"titles\":[\"« T1 »\",\"T2.\",\"T3\",\"T4\",\"T5\",\"T6\"]}", 6)!!)
+        assertEquals((1..6).map { "T$it" }, (1..6).map { sale.title(it, LadderPrompts.lotTitle(titled[sale.stage(it) - 1].enemies)) })
+        assertEquals(sale.title(1), sale.title(1, LadderPrompts.lotTitle("[]")))
+    }
+
     @Test
     fun a_sale_and_a_resale_say_what_every_game_says() {
         val sale = AuctionSale.new(5)

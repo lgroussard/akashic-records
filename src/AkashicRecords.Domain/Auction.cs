@@ -95,7 +95,9 @@ public sealed class AuctionSale
     }
 
     public int Theme(int lot) => Titles()[lot - 1] / 6;
-    public string Title(int lot) => AuctionTexts.Titles[Titles()[lot - 1]];
+    /// <summary>The title of a lot: the one written after its picture (LadderPrompts.LotTitle), else the auctioneer's own.</summary>
+    public string Title(int lot, string written = "") => written.Length > 0 ? written : AuctionTexts.Titles[Titles()[lot - 1]];
+    public string Origin(int lot) => AuctionTexts.Origins[Theme(lot)];
 
     /// <summary>What a collector thinks of the lot shown (before anything is bid).</summary>
     public Mind MindOf(int who)

@@ -375,6 +375,39 @@ object LadderPrompts {
     private const val SCENE_MARK = ". Scene: " // between the people and what happens
     private const val LOOK_MARK = ". Look: " // before the look shared by every picture
 
+    const val LOT_TITLES_LENGTH = 400
+
+    /** « La vente aux enchères »: a title for each lot, in the order of the sale, that hints at what its picture shows (as on the PC, LotTitlesQuestion). */
+    fun lotTitlesQuestion(pictures: List<String>): String =
+        "Six tableaux voilés sont vendus aux enchères. Pour chacun, le commissaire-priseur, pince-sans-rire, invente un titre en français de 3 à 8 mots qui donne UN indice sur l'image, sans tout dire.\n" +
+            "L'indice est une seule chose précise qu'on voit vraiment dans l'image (une action, un lieu, un objet, un vêtement, une expression), tournée avec humour : on sourit en la reconnaissant une fois le voile levé.\n" +
+            "Jamais le nom d'un personnage, jamais un mot anglais, jamais dire si l'image est simple, riche, grandiose ou précieuse. Le titre est un vrai titre de tableau, il ne commence pas par « Il » ni « Elle ».\n" +
+            "Exemples : « a knight eats soup alone in a tent » → « La soupe avant la gloire » ; « a woman reads on a roof, a cat asleep on her hat » → « Le chat a choisi le chapeau » ; « a red car stuck in snow » → « Rouge, et bien embêtée » ; « two pirates argue over a map on a beach » → « C'était à gauche, je te dis »\n" +
+            "Les images :\n" +
+            pictures.mapIndexed { i, p -> "${i + 1}. " + sceneOf(p) }.joinToString("\n") +
+            "\nLes six titres sont tous différents, chacun sur sa propre image. Réponds seulement avec le JSON, dans le même ordre : {\"titles\":[\"…\",\"…\",\"…\",\"…\",\"…\",\"…\"]}"
+
+    /** The titles of an [answer] to [lotTitlesQuestion], null unless there is one for each lot. */
+    fun parseLotTitles(answer: String, lots: Int): List<String>? {
+        val list = json(answer)?.opt("titles") as? org.json.JSONArray ?: return null
+        val titles = (0 until list.length()).map { i -> short(clean(list.opt(i) as? String ?: "").trim('«', '»', ' ', '\u00A0', '.', '['), 80) }
+        return titles.takeIf { it.size == lots && it.all { t -> t.isNotEmpty() } }
+    }
+
+    /** The stages of a sale with its lots' titles, kept in enemies (a sale has no enemies). */
+    fun withLotTitles(stages: List<RunStage>, lots: List<Int>, titles: List<String>): List<RunStage> =
+        stages.mapIndexed { i, s -> lots.indexOf(i + 1).let { if (it >= 0) s.copy(enemies = titles[it]) else s } }
+
+    /** The title kept in a stage's Enemies; "" when it holds enemies (a sale written before the titles). */
+    fun lotTitle(enemies: String): String = if (enemies.startsWith('[')) "" else enemies
+
+    /** What happens in a picture's sentence: without who is in it nor the look they all share. */
+    private fun sceneOf(picture: String): String {
+        val scene = picture.substringAfter(SCENE_MARK)
+        val look = scene.lastIndexOf(LOOK_MARK)
+        return clean(if (look > 0) scene.substring(0, look) else scene)
+    }
+
     const val NAMES_LENGTH = 200
 
     /** Asked first when the player describes nobody: who their sentence calls by name (as on the PC, NamesQuestion). */
