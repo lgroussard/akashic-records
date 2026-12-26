@@ -747,16 +747,15 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
     Check(LadderCriteria.People(who)[0] == "35 ans, longue tresse, cicatrice, sourcils épais" && parts.Traits[1] == "35 ans" && parts.Traits[4] == "longue tresse" && parts.Traits.Count(t => t.Length > 0) == 2
           && parts.Own == "cicatrice, sourcils épais" && LadderCriteria.Split(who) is { Subject: "une sorcière", Criteria.Count: 1 } && LadderCriteria.People(full).Count == 0
           && LadderCriteria.People(LadderCriteria.Join("x", [], "17 ans, une femme", "9 ans", "118 ans, 25 ans")).SequenceEqual(["une femme", "118 ans, 25 ans"])
-          && LadderPrompts.RunStagesQuestion(who, 0).Contains("longue tresse") && !LadderPrompts.RunStagesQuestion(full, 0).Contains("\"same\"")
+          && !LadderPrompts.RunStagesQuestion(who, 0).Contains("longue tresse") && LadderPrompts.RunStagesQuestion(who, 0).Contains("starts with \"This person\"") && !LadderPrompts.RunStagesQuestion(full, 0).Contains("written elsewhere")
           && LadderCriteria.PersonKinds.SelectMany(k => k.Choices).Distinct().Count() == LadderCriteria.PersonKinds.Sum(k => k.Choices.Length),
-        "ladder: the person is kept in the subject and read back; left empty, nothing is asked nor said about it");
+        "ladder: the person is kept in the subject and read back; the AI that writes the floors never sees it; left empty, nothing is said about it");
     var duo = LadderCriteria.Join("deux rivales", [], "une femme, 35 ans", "un homme, chauve");
     var trio = LadderCriteria.Join("trois rivales", [], "a", "b", "c", "de trop");
     var stagesOnly = "\"stages\":[" + string.Join(",", Enumerable.Range(1, 15).Select(i => $"{{\"name\":\"N{i}\",\"picture\":\"Thing {i}.\"}}")) + "]}";
-    var both = LadderPrompts.ParseRunStages("{\"same\":[\"A witch.\",\"A bald man.\"]," + stagesOnly, 0, 0, duo);
-    Check(LadderCriteria.People(duo).SequenceEqual(["une femme, 35 ans", "un homme, chauve"]) && LadderPrompts.RunStagesQuestion(duo, 0).Contains("\"same\":[\"...\",\"...\"]")
-          && both![0].Picture.Contains("On the left, A witch. On the right, A bald man. Thing 1.")
-          && LadderPrompts.ParseRunStages("{" + stagesOnly, 0, 0, duo)![0].Picture.Contains("On the left, une femme, 35 ans. On the right, un homme, chauve. Thing 1.")
+    var both = LadderPrompts.ParseRunStages("{" + stagesOnly, 0, 0, duo);
+    Check(LadderCriteria.People(duo).SequenceEqual(["une femme, 35 ans", "un homme, chauve"]) && LadderPrompts.RunStagesQuestion(duo, 0).Contains("starts with \"They\"") && !LadderPrompts.StoryStagesQuestion(duo, story0!).Contains("chauve")
+          && both![0].Picture.Contains("On the left, une femme, 35 ans. On the right, un homme, chauve. Thing 1.")
           && Enumerable.Range(1, 15).All(s => LadderPrompts.RunPicturePrompt(both[s - 1].Picture, 3, s) is var p && !p.Contains("from behind") && !p.Contains("close-up"))
           && LadderPrompts.ParseRunStages("{" + stagesOnly, 0, 0, trio)![0].Picture.Contains("three grown adults of about the same height, all clearly seen, their looks never mixed. On the left, a. In the middle, b. On the right, c. Thing 1."),
         "ladder: several people each keep their side in every picture, and no framing hides one of them");
@@ -764,9 +763,9 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
     Check(asked.Contains("from \"pas de sourire\" to \"souriante\"") && asked.Contains("six short English phrases") && asked.Contains("\"evolution\":[{\"about\":\"pas de sourire → souriante\",\"start\"")
           && !LadderPrompts.StoryQuestion(full).Contains("souriante") && !LadderPrompts.RunStagesQuestion("une sorcière", 0).Contains("evolution"),
         "ladder: the stages question asks for each criterion's states apart from the floors, and says nothing of it without any");
-    var evolvedAnswer = "{\"same\":\"Same one.\",\"stages\":[" + string.Join(",", Enumerable.Range(1, 15).Select(i => $"{{\"name\":\"N{i}\",\"picture\":\"Thing {i}.\"}}")) + "],\"evolution\":[{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6.\"}]}";
+    var evolvedAnswer = "{\"stages\":[" + string.Join(",", Enumerable.Range(1, 15).Select(i => $"{{\"name\":\"N{i}\",\"picture\":\"Thing {i}.\"}}")) + "],\"evolution\":[{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6.\"}]}";
     var evolved = LadderPrompts.ParseRunStages(evolvedAnswer, 0, 0, LadderCriteria.Join("x", [("a", "b")], "35 ans"));
-    Check(evolved is { Count: 15 } && evolved.Select(s => s.Picture).SequenceEqual(Enumerable.Range(1, 15).Select(i => $"One grown adult, Same one. Thing {i}. " + new[] { "s1", "s2", "s3", "s4", "s5", "s6." }[LadderPrompts.CriteriaState(i)]))
+    Check(evolved is { Count: 15 } && evolved.Select(s => s.Picture).SequenceEqual(Enumerable.Range(1, 15).Select(i => $"One grown adult, 35 ans. Thing {i}. " + new[] { "s1", "s2", "s3", "s4", "s5", "s6." }[LadderPrompts.CriteriaState(i)]))
           && evolved[13].Picture.EndsWith("s5") && LadderPrompts.ParseRunStages(evolvedAnswer, 0, 0, LadderCriteria.Join("x", [("a", "b"), ("c", "d")])) is null,
         "ladder: what evolves is said in every floor's picture, its end at floor 15 only; an answer without it is refused");
     Check(Enumerable.Range(1, 15).Select(LadderPrompts.RankOf).SequenceEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4])

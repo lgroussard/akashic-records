@@ -174,19 +174,21 @@ object LadderPrompts {
         else -> 5
     }
 
-    /** The player's own description of the subject, first in every picture (as on the PC, SamePlan); nothing is invented without it. */
-    private fun samePlan(people: List<String>): String =
-        "A floor's \"picture\" never describes a person's face, hair, skin, age nor body, unless the player's sentence does.\n" +
-            (if (people.isEmpty()) "" else "Also give \"same\": what the player wants the subject to look like in the 15 pictures, in their words (in French):\n" + people.mapIndexed { i, p -> "" + (i + 1) + ". \"" + clean(p) + "\"\n" }.joinToString("") +
-                "One English sentence per line above, in the same order, for an image generator, starting with who it is (for example the witch): a faithful translation of these words, nothing added (a name is kept exactly as written, never explained nor described), without what contradicts the things that evolve. They are added to every picture afterwards.\n" + (if (people.size > 1) "The pictures name each of them the same way as these sentences do.\n" else ""))
+    /** The people the player describes are put by the code in every picture; the AI that writes the floors is only told that
+     *  they exist (as on the PC, PeoplePlan). */
+    private fun peoplePlan(people: Int): String = if (people == 0)
+        "A floor's \"picture\" never describes a person's face, hair, skin, age nor body, unless the player's sentence does. It calls every person an adult (for example an adult witch).\n"
+    else "The look of each person is written elsewhere and added to every picture afterwards. So each \"picture\" starts with \"" + they(people) + "\" and says only the place and what happens there: never who they are, never their clothes, hats, hair, face nor body, never that they look alike, never seen from behind.\n"
+
+    private fun they(people: Int): String = if (people == 1) "This person" else "They"
 
     private const val PLACES_PLAN =
         "Before the stages, give \"places\": 15 different places of a few English words, one per floor in order, from the most modest to the most grandiose, no two alike; " +
             "each floor's picture happens in its own place.\n"
 
     private fun stagesFormat(criteria: List<Pair<String, String>>, places: Boolean, people: Int): String =
-        "Answer with JSON only, no other text: {\"scene\":\"...\"," + (if (people == 0) "" else "\"same\":[" + List(people) { "\"...\"" }.joinToString(",") + "],") + (if (criteria.isEmpty()) "" else "\"evolution\":[" + criteria.joinToString(",") { c -> "{\"about\":\"" + clean(c.first) + " → " + clean(c.second) + "\"," + CRITERIA_STATES.joinToString(",") { "\"$it\":\"...\"" } + "}" } + "],") + (if (places) "\"places\":[\"...\",\"...\"]," else "") +
-            "\"stages\":[{\"name\":\"nom en français\",\"picture\":\"...\"}]}"
+        "Answer with JSON only, no other text: {\"scene\":\"...\"," + (if (criteria.isEmpty()) "" else "\"evolution\":[" + criteria.joinToString(",") { c -> "{\"about\":\"" + clean(c.first) + " → " + clean(c.second) + "\"," + CRITERIA_STATES.joinToString(",") { "\"$it\":\"...\"" } + "}" } + "],") + (if (places) "\"places\":[\"...\",\"...\"]," else "") +
+            "\"stages\":[{\"name\":\"nom en français\",\"picture\":\"" + (if (people == 0) "" else they(people) + " ") + "...\"}]}"
 
     /** [text] = the game's Subject, with its criteria ([LadderCriteria]). */
     fun runStagesQuestion(text: String, twist: Int): String {
@@ -197,11 +199,11 @@ object LadderPrompts {
             "Write the 15 stages of this same subject, from the humblest, smallest and simplest (stage 1) to the most grand and legendary (stage 15). " +
             "Each stage must clearly outdo the one before it. It is always the same subject transforming itself, never another main subject; when the player describes several people, the subject is all of them: they are all seen in every picture, doing something together. Show it in a different pose, action or moment at every stage.\n" +
             "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
-            "of at most 40 words describing the subject at this stage (shape, size, materials, details) AND the place around it: a setting that fits this stage and " +
+            "of at most 40 words " + (if (LadderCriteria.people(text).isEmpty()) "describing the subject at this stage (shape, size, materials, details)" else "saying what they do at this stage (pose, action, power)") + " AND the place around it: a setting that fits this stage and " +
             "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n" +
             richnessPlan() + PLACES_PLAN + criteriaPlan(criteria) +
-            samePlan(LadderCriteria.people(text)) +
-            "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes. Each \"picture\" calls every person an adult (for example an adult witch).\n" +
+            peoplePlan(LadderCriteria.people(text).size) +
+            "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n" +
             "Never reuse the place, the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
             "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n" +
             stagesFormat(criteria, true, LadderCriteria.people(text).size)
@@ -269,10 +271,10 @@ object LadderPrompts {
             "A floor's name says what is seen in its picture (the action, the spot, an object, the mood), never where the floor sits in the plan: " +
             "no words like first, halfway, almost, just after, start, step, nor their French versions (premier, à moitié, presque, début, étape).\n" +
             "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
-            "of at most 40 words describing the subject at this moment (look, clothes, expression, pose, action) AND the place around it, with real background details.\n" +
+            "of at most 40 words " + (if (LadderCriteria.people(text).isEmpty()) "describing the subject at this moment (look, clothes, expression, pose, action)" else "saying what they do at this moment (pose, action)") + " AND the place around it, with real background details.\n" +
             richnessPlan() + criteriaPlan(criteria) +
-            samePlan(LadderCriteria.people(text)) +
-            "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes. Each \"picture\" calls every person an adult (for example an adult witch).\n" +
+            peoplePlan(LadderCriteria.people(text).size) +
+            "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n" +
             "Never reuse the place, the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
             "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n" +
             stagesFormat(criteria, false, LadderCriteria.people(text).size)
@@ -336,7 +338,7 @@ object LadderPrompts {
         val scene = short(text(root, "scene"), 300)
         val list = root.opt("stages") as? org.json.JSONArray ?: return null
         // The player's description of the subject, first in every picture (their own words when the translation is missing).
-        val same = same(root, LadderCriteria.people(subject))
+        val same = same(LadderCriteria.people(subject))
         val criteria = LadderCriteria.split(subject).second.size
         val evolution = evolution(root)
         if (evolution.size < criteria) return null
@@ -359,15 +361,10 @@ object LadderPrompts {
 
     private const val SEVERAL = "Exactly " // how the pictures of several people start
 
-    /** The people as said in every picture (as on the PC, Same); several each keep their side. */
-    private fun same(root: JSONObject, people: List<String>): String {
+    /** The people as said in every picture, in the player's words (as on the PC, Same); several each keep their side. */
+    private fun same(people: List<String>): String {
         if (people.isEmpty()) return ""
-        val said = when (val s = root.opt("same")) {
-            is org.json.JSONArray -> (0 until s.length()).map { clean(s.opt(it) as? String ?: "") }
-            is String -> listOf(clean(s))
-            else -> emptyList()
-        }
-        val all = people.mapIndexed { i, p -> (if (said.size == people.size && said[i].isNotEmpty()) short(said[i], 400) else p).trimEnd('.') }
+        val all = people.map { short(clean(it), 400).trimEnd('.') }
         return if (all.size == 1) "One grown adult, " + all[0] else SEVERAL + (if (all.size == 2) "two" else "three") + " grown adults of about the same height, all clearly seen, their looks never mixed. On the left, " + all[0] +
             (if (all.size == 3) ". In the middle, " + all[1] else "") + ". On the right, " + all.last()
     }
