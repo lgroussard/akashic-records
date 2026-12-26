@@ -261,7 +261,7 @@ object SyncNotices {
         "Recipe", "Photo", "Artwork", "Observation", "QuickNote", "ProjectTask", "TransitionStep", "Mood", "Playlist",
         "ArtworkEvaluation", "RefImage", "RefBoard", "Reference", "BudgetTransaction", "BudgetCategory", "BudgetPlanLine",
         "BudgetRule", "Transition", "JournalPhoto", "TrackMood", "WishItem", "Inspiration", "LearnCard",
-        "SketchSession", "SketchShot",
+        "SketchSession", "SketchShot", "BlindTestGame",
     )
 
     fun fieldName(field: String) = when (field) {

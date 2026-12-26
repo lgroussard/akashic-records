@@ -170,6 +170,8 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
     var editingChain by remember { mutableStateOf(false) }
     var creatingMood by remember { mutableStateOf(false) }
     var confirmDeleteMood by remember { mutableStateOf<Mood?>(null) }
+    var blindTest by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (blindTest) BlindTestScreen(db, library, player, tracks) { blindTest = false }
 
     suspend fun reloadMoods() {
         moods = withContext(Dispatchers.IO) { db.moodDao().getAll() }.sortedByFrench { it.Name }
@@ -285,7 +287,7 @@ internal fun MusicSectionNew(db: AkashicDatabase, config: ConfigStore, player: P
                         recentFirst = recentFirst, onRecentFirst = { recentFirst = !recentFirst; sortPrefs.edit().putBoolean("sort_recent", recentFirst).apply() },
                         folder = folder, scanning = scanning, chainMode = chainMode,
                         onEditFolder = { editingFolder = true }, onRescan = { rescan() }, onEditChain = { editingChain = true },
-                        onCreateMood = { creatingMood = true },
+                        onCreateMood = { creatingMood = true }, onBlindTest = { blindTest = true },
                         onDeleteMood = { confirmDeleteMood = moods.firstOrNull { m -> m.Id == selectedMood } },
                         play = ::play, onSaved = { rescan() },
                     )
@@ -473,6 +475,7 @@ private fun LibraryPage(
     onRescan: () -> Unit,
     onEditChain: () -> Unit,
     onCreateMood: () -> Unit,
+    onBlindTest: () -> Unit,
     onDeleteMood: () -> Unit,
     play: (List<MusicTrack>, Int) -> Unit,
     onSaved: () -> Unit,
@@ -502,6 +505,7 @@ private fun LibraryPage(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = g * 2, end = g * 2, top = g),
             horizontalArrangement = Arrangement.spacedBy(g * 0.75f),
         ) {
+            MusicChip("Blind test", outlined = true, onClick = onBlindTest)
             MusicChip("+ Ambiance", outlined = true, onClick = onCreateMood)
             moods.firstOrNull { it.Id == selectedMood }?.let { m -> MusicChip("🗑 Supprimer « ${m.Name} »", outlined = true, onClick = onDeleteMood) }
         }
