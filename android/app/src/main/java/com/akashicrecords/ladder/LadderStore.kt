@@ -79,6 +79,25 @@ object LadderStore {
         return true
     }
 
+    /** Writes a sale's state ([AuctionSale.toJson], taken by the caller), unless the stored one is as far or further: a choice
+     *  is never made twice from the same place. */
+    suspend fun saveAuction(context: Context, gameId: Int, json: String): Boolean {
+        val mine = AuctionSale.fromJson(json) ?: return false
+        val there = AuctionSale.fromJson(game(context, gameId)?.State)
+        if (there != null && !AuctionSale.isAhead(mine, there)) return false
+        saveOfKind(context, gameId, json)
+        return true
+    }
+
+    /** Sells a picture of the collection to the shop (as the PC's SellPicture): its coins come in, the picture leaves the
+     *  collection, its file stays. Returns the coins, 0 when it is no longer in the collection. */
+    suspend fun sellPicture(context: Context, imagePath: String): Int {
+        val mine = collection(context).firstOrNull { it.shot.ImagePath == imagePath } ?: return 0
+        val coins = AuctionResale.price(mine.rank)
+        startOfKind(context, "", AuctionResale.toJson(imagePath, coins))
+        return coins
+    }
+
     /** The coins, common to the games that give some, counted from every game (as the PC's Coins). */
     suspend fun coins(context: Context): Int = games(context).sumOf { GameState.coins(it.State) }
 

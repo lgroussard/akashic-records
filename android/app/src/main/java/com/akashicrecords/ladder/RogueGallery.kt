@@ -57,9 +57,9 @@ import kotlinx.coroutines.withContext
 // a confirmation. An older game (before the roguelike) shows all its pictures, by « manche ».
 
 /** A tile: a stage and its picture, or locked (null). */
-private class GalleryTile(val stage: Int, val shot: LadderShot?, val name: String, val board: Int = 0) {
+private class GalleryTile(val stage: Int, val shot: LadderShot?, val name: String, val board: Int = 0, val lot: String = "", val why: String = "") {
     /** « Étage 5 », or a conquest's « Tableau 2, rang C ». */
-    val label get() = if (board == 0) "Étage $stage" else "Tableau $board, rang ${ConquestRun.rank(board)}"
+    val label get() = if (lot.isNotEmpty()) lot else if (board == 0) "Étage $stage" else "Tableau $board, rang ${ConquestRun.rank(board)}"
 }
 
 // keptFrom: the first floor the run under way still needs (its floor, and the floor below whose picture the boss
@@ -70,6 +70,7 @@ private class GalleryRun(val key: String, val title: String, val tiles: List<Gal
 
 private suspend fun loadGallery(context: android.content.Context): List<GalleryRun> = withContext(Dispatchers.IO) {
     val out = ArrayList<GalleryRun>()
+    val gone = LadderStore.games(context).flatMap { GameState.gone(it.State) }.toHashSet() // out of the collection, the file stays
     for (game in LadderStore.games(context)) {
         val shots = LadderStore.shots(context, game.Id)
         val stages = LadderStore.stages(context, game.Id)
@@ -83,6 +84,11 @@ private suspend fun loadGallery(context: android.content.Context): List<GalleryR
             }
             if (tiles.isNotEmpty()) out.add(GalleryRun("${game.Id}/0", "Conquête" + (if (conquest.isOver) "" else " (en cours)") + " · " + LadderCriteria.split(game.Subject).first, tiles, shots, conquest.isOver,
                 if (conquest.isOver) Int.MAX_VALUE else ConquestRun.stage(conquest.board)))
+            continue
+        }
+        val sale = AuctionSale.fromJson(game.State)
+        if (sale != null) {
+            if (shots.isNotEmpty() || !sale.isOver) out.add(auctionRun(game, sale, shots, stages))
             continue
         }
         val run = RogueRun.fromJson(game.State)
@@ -108,7 +114,34 @@ private suspend fun loadGallery(context: android.content.Context): List<GalleryR
                 if (current) maxOf(1, run.floor - 1) else Int.MAX_VALUE))
         }
     }
-    out
+    // A picture sold leaves its place dark.
+    out.map { run ->
+        if (run.tiles.none { it.shot != null && it.shot.ImagePath in gone }) run
+        else GalleryRun(run.key, run.title, run.tiles.map { t -> if (t.shot != null && t.shot.ImagePath in gone) GalleryTile(t.stage, null, "", t.board, t.label, "sortie de ta collection") else t },
+            run.all, run.deletable, run.keptFrom)
+    }
+}
+
+// A sale's six lots: those won open, the others dark; a lot not played yet does not tell its rank. The sale under way cannot
+// be deleted, nor its pictures.
+private fun auctionRun(game: com.akashicrecords.data.LadderGame, sale: AuctionSale, shots: List<LadderShot>, stages: List<com.akashicrecords.data.LadderStage>): GalleryRun {
+    val tiles = (1..AuctionSale.LOTS).map { l ->
+        val stage = sale.stage(l)
+        val shot = if (sale.hasWon(l)) shots.firstOrNull { it.Stage == stage } else null
+        val why = when {
+            shot != null -> ""
+            l > sale.results.size -> if (sale.isOver) "pas vendu" else "encore voilé"
+            else -> when (sale.results[l - 1].buyer) {
+                AuctionSale.BARONESS -> "chez la Baronne"
+                AuctionSale.COLONEL -> "chez le Colonel"
+                AuctionSale.MISER -> "chez Grippesou"
+                AuctionSale.ME -> "image supprimée"
+                else -> "invendu"
+            }
+        }
+        GalleryTile(stage, shot, if (shot == null) "" else stages.firstOrNull { it.Position == stage }?.Name ?: "", lot = if (l > sale.results.size) "Lot $l" else "Lot $l, rang ${sale.rank(l)}", why = why)
+    }
+    return GalleryRun("${game.Id}/0", "Enchères" + (if (sale.isOver) "" else " (en cours)") + " · " + LadderCriteria.split(game.Subject).first, tiles, shots, sale.isOver, if (sale.isOver) Int.MAX_VALUE else 0)
 }
 
 @Composable
@@ -148,9 +181,9 @@ internal fun RogueGallery() {
                             else Box(
                                 Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(s.base.photoRadius)).background(RogueColors.locked),
                                 contentAlignment = Alignment.Center,
-                            ) { Text(if (tile.board > 0) "${tile.label}\npas gagné" else "Étage ${tile.stage}\nverrouillé", style = small(s, s.inkMuted, 12.sp), textAlign = TextAlign.Center) }
+                            ) { Text(if (tile.why.isNotEmpty()) "${tile.label}\n${tile.why}" else if (tile.board > 0) "${tile.label}\npas gagné" else "Étage ${tile.stage}\nverrouillé", style = small(s, s.inkMuted, 12.sp), textAlign = TextAlign.Center) }
                             Text(
-                                if (shot == null) " " else if (tile.board > 0) "${ConquestRun.rank(tile.board)} · ${tile.name}" else "${tile.stage}. ${tile.name}",
+                                if (shot == null) " " else if (tile.lot.isNotEmpty()) "${tile.label} · ${tile.name}" else if (tile.board > 0) "${ConquestRun.rank(tile.board)} · ${tile.name}" else "${tile.stage}. ${tile.name}",
                                 style = small(s, s.inkMuted, 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
                             )
                         }

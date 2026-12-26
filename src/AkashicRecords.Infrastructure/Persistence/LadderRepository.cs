@@ -140,6 +140,25 @@ public sealed class LadderRepository
         return list;
     }
 
+    /// <summary>Writes a sale's state, unless the stored one is as far or further: a choice is never made twice from the same
+    /// place; false then.</summary>
+    public bool SaveAuction(int gameId, AuctionSale sale)
+    {
+        if (AuctionSale.FromJson(Game(gameId)?.State) is { } there && !AuctionSale.IsAhead(sale, there)) return false;
+        SaveOfKind(gameId, sale.ToJson());
+        return true;
+    }
+
+    /// <summary>Sells a picture of the collection to the shop: its coins come in, the picture leaves the collection, its file
+    /// stays. Returns the coins, 0 when it is no longer in the collection.</summary>
+    public int SellPicture(string imagePath)
+    {
+        if (Collection().FirstOrDefault(p => p.Shot.ImagePath == imagePath) is not { } mine) return 0;
+        var coins = AuctionResale.Price(mine.Rank);
+        StartOfKind("", AuctionResale.ToJson(imagePath, coins));
+        return coins;
+    }
+
     private int Start(string subject, string toolTheme, string currency, string state, string kind)
     {
         Guard();

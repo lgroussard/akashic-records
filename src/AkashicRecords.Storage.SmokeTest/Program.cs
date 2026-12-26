@@ -514,6 +514,42 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
           && board.Blobs.All(b => board.Cell((int)b.X, (int)b.Y) == ConquestBoard.Hidden), $"conquest: a line across wins the side without the blob ({board.Percent} %, {hits} hits)");
 }
 
+// ---- « La vente aux enchères » (AuctionSale, pure; the phone's Auction.kt is compared sale for sale with encheres-pc.txt) ----
+{
+    var all = Enumerable.Range(1, 400).Select(i => AuctionSale.New((ulong)i * 7919)).ToList();
+    Check(all.All(s => string.Concat(Enumerable.Range(1, 6).Select(s.Rank).Order()) == "ABCDDS" && s.Stages()[..3].All(x => x != 15) && s.Titles().Distinct().Count() == 6
+                       && Enumerable.Range(1, 6).Select(s.Theme).Distinct().Count() == 4),
+        "auction: two D and one of each rank, no S in the first half, six different titles, every theme");
+    var overspent = 0;
+    var broke = 0;
+    foreach (var s in all)
+    {
+        for (var k = 0; !s.IsOver; k++)
+        {
+            var left = 260 - s.Spent;
+            if (s.Phase == AuctionSale.Show) s.Open();
+            else if (s.Phase == AuctionSale.Sold) s.GoOn();
+            else if (s.CanRaise(left, k % 4 == 0)) s.RaiseBid(left, k % 4 == 0);
+            else s.Leave();
+            if (s.Spent > 260 || GameState.Coins(s.ToJson()) != -s.Spent) overspent++;
+            if (s.Purses.Any(p => p < 0) || s.Phase == AuctionSale.Bidding && s.Holder == AuctionSale.Me) broke++;
+        }
+    }
+    Check(overspent == 0 && broke == 0 && all.Any(s => s.Spent > 0), $"auction: never more than one's coins, for anyone; never holding the bid between two choices ({overspent}, {broke})");
+    var sale = AuctionSale.New(5);
+    var older = AuctionSale.FromJson(sale.ToJson())!;
+    sale.RaiseBid(1000, false);
+    Check(sale.Moves == 0, "auction: nothing is bid before the bidding opens");
+    sale.Open();
+    sale.RaiseBid(0, false);
+    Check(sale.Holder != AuctionSale.Me && sale.Moves == 1, "auction: no coins, no bid");
+    sale.Stop();
+    Check(!sale.IsOver && AuctionSale.IsAhead(sale, older) && !AuctionSale.IsAhead(older, sale) && AuctionSale.FromJson(sale.ToJson())!.ToJson() == sale.ToJson(), "auction: never left in the middle of a lot; written and read back");
+    for (var i = 0; i < 100 && sale.Phase == AuctionSale.Bidding; i++) sale.RaiseBid(100000, true);
+    Check(sale.HasWon(1) && GameState.Won(sale.ToJson()) is [var won] && won == sale.Stage(1) && GameState.Kind(sale.ToJson()) == "auction" && sale.Vexed, "auction: a rich player wins the lot, its picture counts");
+    Check(ConquestRun.FromJson(sale.ToJson()) is null && AuctionSale.FromJson(ConquestRun.New(1).ToJson()) is null && RogueRun.FromJson(sale.ToJson()) is null, "auction: never taken for another game");
+}
+
 // ---- Roguelike: the run engine (RogueRun + RogueFight, pure; the phone's .kt ports must behave the same) ----
 {
     var t0 = new DateTime(2026, 12, 4, 10, 0, 0, DateTimeKind.Utc);
@@ -1513,6 +1549,14 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
         "slot ladder: a game of another kind spends coins and takes a picture out, each kind keeps its current game");
     ladder.SaveOfKind(thief, "{\"kind\":\"essai\",\"gone\":[]}");
     Check(ladder.Coins() == 170 && ladder.Collection().Count == 1, "slot ladder: given back, the picture is in the collection again");
+    var before = File.Exists(MediaStorage.ResolveFullPath(mine[0].Shot.ImagePath));
+    Check(ladder.SellPicture(mine[0].Shot.ImagePath) == 10 && ladder.Coins() == 180 && ladder.Collection().Count == 0 && ladder.SellPicture(mine[0].Shot.ImagePath) == 0 && ladder.Coins() == 180
+          && before && File.Exists(MediaStorage.ResolveFullPath(mine[0].Shot.ImagePath)) && ladder.Shots(third).Count == 2, "slot ladder: a picture sold once only, out of the collection, its file still there");
+    var auction = AuctionSale.New(3);
+    var fourth = ladder.StartOfKind("une vente", auction.ToJson());
+    var stale = AuctionSale.FromJson(auction.ToJson())!;
+    auction.Open();
+    Check(ladder.SaveAuction(fourth, auction) && !ladder.SaveAuction(fourth, stale) && ladder.Current(AuctionSale.Kind)?.State == auction.ToJson(), "slot ladder: a sale saved, never by an older copy");
     Check(ladder.Gallery().Count == 2, "slot ladder: the gallery lists games that have pictures");
     var dbAll = File.ReadAllBytes(AppPaths.DatabasePath);
     Check(!Contains(dbAll, markerBytes), "slot ladder: the subject is not in clear in the database file");

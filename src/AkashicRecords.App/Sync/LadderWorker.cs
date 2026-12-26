@@ -16,7 +16,7 @@ namespace AkashicRecords.App.Sync;
 /// prompts out of its history) and is stored in the slot (rows + slot files): nothing written anywhere else.
 /// The phone does the same work through the compute box (see <see cref="LadderPrompts"/>).
 /// </summary>
-public sealed class LadderWorker
+public sealed partial class LadderWorker
 {
     public static LadderWorker Instance { get; } = new();
 
@@ -93,9 +93,11 @@ public sealed class LadderWorker
     private async Task<bool> StepAsync()
     {
         if (ConquestFirst && await ConquestAsync()) return true;
+        if (AuctionFirst && await AuctionAsync()) return true;
         if (DateTime.UtcNow < _pauseUntil) return false;
         if (await ClimbAsync()) return true;
-        return !ConquestFirst && DateTime.UtcNow >= _pauseUntil && await ConquestAsync();
+        if (!ConquestFirst && DateTime.UtcNow >= _pauseUntil && await ConquestAsync()) return true;
+        return !AuctionFirst && DateTime.UtcNow >= _pauseUntil && await AuctionAsync();
     }
 
     /// <summary>Whether the pictures can be made now; says why not.</summary>
