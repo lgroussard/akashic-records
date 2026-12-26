@@ -308,7 +308,7 @@ object LadderJobs {
                 val target = stages.firstOrNull { it.Position == w.floor } ?: return null
                 // Each stage is generated fresh with its own framing (an edit of the one before kept the same pose).
                 record("picture").put("stage", w.floor)
-                    .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, round, w.floor), LadderCriteria.split(game.Subject).first))
+                    .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, round, w.floor), LadderCriteria.named(game.Subject)))
             }
             RoguePlan.ZONES -> {
                 val shot = shots.firstOrNull { it.Stage == w.stage } ?: return null
@@ -419,7 +419,7 @@ object LadderJobs {
             }
             "stages" -> {
                 val run = RogueRun.fromJson(game.State)
-                val parsed = LadderPrompts.parseRunStages(head.optString("text"), run?.twist ?: 0, round, LadderCriteria.split(game.Subject).second.size)
+                val parsed = LadderPrompts.parseRunStages(head.optString("text"), run?.twist ?: 0, round, game.Subject)
                 if (parsed == null) {
                     if (first) return retry()
                     fail("les étages reçus étaient illisibles, nouvel essai dans une minute.")

@@ -34,18 +34,20 @@ public partial class App
         {
             ProfileSlotSession.Enter(key);
             new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
-            var text = LadderCriteria.Join("Une sorcière de plus en plus puissante", [("pas de sourire", "souriante")]);
+            var text = LadderCriteria.Join("Une sorcière et son rival, de plus en plus puissants", [("pas de sourire", "souriante")],
+                "une femme, 45 ans, cheveux roux, cheveux longs et ondulés, chapeau pointu noir", "un homme, 55 ans, barbe grise");
             new LadderRepository(new SqliteConnectionFactory()).SavePreset("La sorcière", text, "Magie : de la bougie au dragon", "");
             var view = new Views.LadderView(new ConfigService().Load());
             var desk = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x4A, 0x5C)) };
             desk.Children.Add(view);
             window = new Window
             {
-                Width = 1200, Height = 1000, WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false,
+                Width = 1200, Height = 1500, WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false,
                 WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Content = desk, Title = "check",
             };
             window.Show();
             await Task.Delay(1200);
+            CaptureElement(desk, Path.ChangeExtension(outputPath, null) + "-vide.png");
             view.FillForCheck(text, "Magie : de la bougie au dragon");
             await Task.Delay(400);
             CaptureElement(desk, outputPath);
