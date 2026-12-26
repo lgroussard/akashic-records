@@ -7,6 +7,8 @@ using AkashicRecords.Infrastructure.Storage;
 using AkashicRecords.Sync;
 using Microsoft.Data.Sqlite;
 
+if (Environment.GetEnvironmentVariable("CHESS_DUELS") is { } duel) { ChessChecks.Duels(duel); return 0; }
+
 // Keyed storage of a profile slot, end to end, in this program's own output folder (never the app's):
 // default-mode database on e_sqlite3, then the switch to a slot: SQLCipher database, keyed media files,
 // keyed settings, keyed names. Prints test vectors for other implementations.
@@ -513,6 +515,9 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
     Check(piece && !board.Drawing && board.Percent is >= 45 and <= 55 && area == ConquestBoard.Inner * ConquestBoard.Inner - board.TakenCells
           && board.Blobs.All(b => board.Cell((int)b.X, (int)b.Y) == ConquestBoard.Hidden), $"conquest: a line across wins the side without the blob ({board.Percent} %, {hits} hits)");
 }
+
+// ---- « Les échecs à otages » (ChessChecks.cs) ----
+ChessChecks.Run(Check);
 
 // ---- Roguelike: the run engine (RogueRun + RogueFight, pure; the phone's .kt ports must behave the same) ----
 {

@@ -37,10 +37,13 @@ public sealed class LadderWorker
     /// <summary>Something changed (status, or a new row). Raised on a worker thread.</summary>
     public event Action? Changed;
 
+    /// <summary>The headless captures: nothing is made.</summary>
+    internal bool Off { get; set; }
+
     /// <summary>Starts a run of work if none is going (does nothing outside a slot).</summary>
     public void Kick()
     {
-        if (!AppPaths.InSlot || DateTime.UtcNow < _pauseUntil) return;
+        if (Off || !AppPaths.InSlot || DateTime.UtcNow < _pauseUntil) return;
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;
         _ = Task.Run(async () =>
         {
@@ -89,13 +92,18 @@ public sealed class LadderWorker
     /// <summary>« La conquête » is on screen: its pictures are made before the 15-floor game's (else after).</summary>
     public volatile bool ConquestFirst;
 
+    /// <summary>The same for the chess.</summary>
+    public volatile bool ChessFirst;
+
     /// <summary>One piece of work, of either game; false when there is nothing to do (or it cannot be done now).</summary>
     private async Task<bool> StepAsync()
     {
         if (ConquestFirst && await ConquestAsync()) return true;
+        if (ChessFirst && await ChessAsync()) return true;
         if (DateTime.UtcNow < _pauseUntil) return false;
         if (await ClimbAsync()) return true;
-        return !ConquestFirst && DateTime.UtcNow >= _pauseUntil && await ConquestAsync();
+        if (!ConquestFirst && DateTime.UtcNow >= _pauseUntil && await ConquestAsync()) return true;
+        return !ChessFirst && DateTime.UtcNow >= _pauseUntil && await ChessAsync();
     }
 
     /// <summary>Whether the pictures can be made now; says why not.</summary>
@@ -116,21 +124,34 @@ public sealed class LadderWorker
     {
         var repo = new LadderRepository(new SqliteConnectionFactory());
         if (repo.CurrentConquest() is not { } game || ConquestRun.FromJson(game.State) is not { IsOver: false } run) return false;
-        var stages = repo.Stages(game.Id, 0);
         var board = run.NextPicture(repo.Shots(game.Id, 0).Select(s => s.Stage).ToHashSet());
-        if (board == 0 || !CanWork()) return false;
+        return board != 0 && await PictureOfAsync(repo, game, run.Twist, ConquestRun.Stage(board), "des tableaux de la conquête", $"du tableau {board}");
+    }
+
+    // The chess series being played: the same, the level played first; then the pictures won before they were made.
+    private async Task<bool> ChessAsync()
+    {
+        var repo = new LadderRepository(new SqliteConnectionFactory());
+        return ChessLedger.NextPicture(repo) is { } next
+               && await PictureOfAsync(repo, next.Game, next.Run.Twist, ChessRun.Stage(next.Level), "des images de la série", $"du niveau {next.Level}");
+    }
+
+    // One picture of a game beside the 15 floors, taking a floor's sentence and richness; the sentences first when missing.
+    private async Task<bool> PictureOfAsync(LadderRepository repo, LadderGame game, int twist, int stage, string all, string one)
+    {
+        if (!CanWork()) return false;
         try
         {
+            var stages = repo.Stages(game.Id, 0);
             if (stages.Count < LadderMath.Stages)
             {
-                Say("Écriture des tableaux de la conquête…");
-                await WriteStagesAsync(repo, game, run.Twist, 0);
+                Say($"Écriture {all}…");
+                await WriteStagesAsync(repo, game, twist, 0);
                 return Done();
             }
-            Say($"Image du tableau {board} en préparation…");
-            var stage = ConquestRun.Stage(board);
+            Say($"Image {one} en préparation…");
             var watch = Stopwatch.StartNew();
-            var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(stages.First(s => s.Position == stage).Picture, run.Twist, stage), LadderCriteria.Named(game.Subject)),
+            var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(stages.First(s => s.Position == stage).Picture, twist, stage), LadderCriteria.Named(game.Subject)),
                 LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
             LastTook["image"] = watch.Elapsed;
             try
