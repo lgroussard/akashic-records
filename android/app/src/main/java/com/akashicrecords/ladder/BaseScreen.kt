@@ -20,7 +20,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,11 +40,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.akashicrecords.data.LadderShot
 import com.akashicrecords.media.LocalImage
+import com.akashicrecords.media.ZoomableLocalImage
+import com.akashicrecords.media.rememberPageZoomState
 import com.akashicrecords.style.LocalSectionStyle
 import com.akashicrecords.style.PillButton
+import com.akashicrecords.style.PillChip
+import com.akashicrecords.style.TextAction
 import com.akashicrecords.style.bodyText
 import com.akashicrecords.style.displayText
 import kotlinx.coroutines.Dispatchers
@@ -47,9 +59,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // « Base » on the phone (the PC's LadderView.Base.cs; rules in HomeBase.kt and docs/base/RULES.md): the wall and its bonuses,
-// the safe, the reserve, the next attack, what was lost and found. BaseLedger reads and writes it at once.
+// the safe, the lost pictures, the reserve (or every game with what it lacks), the next attack, what was lost and found. A
+// picture opens large, the others of its row one swipe away. BaseLedger reads and writes it at once.
 
-private class BaseData(val home: HomeBase, val collection: List<CollectedPicture>, val names: Map<String, String>, val coins: Int)
+private class BaseData(
+    val home: HomeBase, val collection: List<CollectedPicture>, val names: Map<String, String>, val coins: Int,
+    val runs: List<GalleryRun>, val hostages: List<Pair<Int, LadderShot>>,
+) {
+    val mine = collection.associateBy { it.shot.ImagePath }
+    private val tiles = runs.flatMap { r -> r.visible.map { it.shot!!.ImagePath to it } }.toMap()
+    private val runOf = runs.flatMap { r -> r.all.map { it.ImagePath to r } }.toMap()
+    fun shot(path: String): LadderShot? = mine[path]?.shot ?: tiles[path]?.shot
+    fun run(path: String): GalleryRun? = runOf[path]
+    fun name(path: String): String = names[path].orEmpty().ifEmpty { tiles[path]?.name.orEmpty() }.ifEmpty { "Une image de ta collection" }
+    fun from(path: String): String = listOfNotNull(tiles[path]?.label, runOf[path]?.title).joinToString(" · ")
+    /** The game under way still needs it. */
+    fun kept(path: String): Boolean = (shot(path)?.Stage ?: 0) >= (runOf[path]?.keptFrom ?: Int.MAX_VALUE)
+}
 
 /** Read again; opened if it never was. [unread] news are told apart until the screen is left. */
 private suspend fun loadBase(context: Context, unread: (Int) -> Unit): BaseData? = withContext(Dispatchers.IO) {
@@ -63,7 +89,7 @@ private suspend fun loadBase(context: Context, unread: (Int) -> Unit): BaseData?
     val collection = LadderStore.collection(context).sortedByDescending { HomeBase.rankIndex(it.rank) }
     val stages = collection.map { it.game.Id }.distinct().associateWith { LadderStore.stages(context, it) }
     val names = collection.associate { p -> p.shot.ImagePath to (stages[p.game.Id]?.firstOrNull { it.Round == p.shot.Round && it.Position == p.shot.Stage }?.Name ?: "") }
-    BaseData(home, collection, names, LadderStore.coins(context))
+    BaseData(home, collection, names, LadderStore.coins(context), loadGallery(context), ChessLedger.hostages(context))
 }
 
 private fun bonusText(path: String, rank: String): String {
@@ -76,6 +102,7 @@ private fun bonusText(path: String, rank: String): String {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BaseSection(onSeen: () -> Unit) {
     val context = LocalContext.current
@@ -84,7 +111,9 @@ internal fun BaseSection(onSeen: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var unread by remember { mutableIntStateOf(0) }
     var version by remember { mutableIntStateOf(0) }
-    var picked by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf<Pair<List<String>, String>?>(null) } // a row, and the picture opened
+    var byGame by remember { mutableStateOf(false) }
+    var deleteRun by remember { mutableStateOf<GalleryRun?>(null) }
     var busy by remember { mutableStateOf(false) } // a change is being written
     val list = rememberLazyListState()
     val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
@@ -102,16 +131,26 @@ internal fun BaseSection(onSeen: () -> Unit) {
             withContext(Dispatchers.Main) { busy = false; version++ }
         }
     }
+    fun delete(shots: List<LadderShot>) {
+        if (busy) return
+        busy = true
+        rogueSaveScope.launch {
+            runCatching { LadderStore.deleteShots(context, shots) }
+            withContext(Dispatchers.Main) { busy = false; version++ }
+        }
+    }
     val d = data
     if (d == null) {
         if (failed) Text("La base n'a pas pu s'ouvrir. Change d'onglet et reviens.", style = s.bodyText(s.ink), modifier = Modifier.padding(s.base.grid * 2))
         return
     }
-    val mine = d.collection.firstOrNull { it.shot.ImagePath == picked }
-    if (mine != null) {
-        BackHandler { picked = null }
-        BasePicture(d, mine, !busy, ::change) { picked = null }
-        return
+    picked?.let { (row, first) ->
+        val shown = row.filter { d.shot(it) != null } // one deleted or taken since is gone
+        if (shown.isNotEmpty()) {
+            BackHandler { picked = null }
+            BasePictures(d, shown, shown.indexOf(first).coerceAtLeast(0), !busy, ::change, onDelete = { delete(listOf(it)) }) { picked = null }
+            return
+        }
     }
     val home = d.home
     val wall = d.collection.filter { it.shot.ImagePath in home.wall }
@@ -122,13 +161,40 @@ internal fun BaseSection(onSeen: () -> Unit) {
         item { Attack(d, !busy, ::change) }
         if (home.events.isNotEmpty()) item { News(home, unread) }
         item { Head("Le mur · ${wall.size}/${HomeBase.WALL_PLACES}", "Chaque image accrochée donne un bonus, plus grand avec son rang. C'est aussi ce que les voleurs visent d'abord.") }
-        tiles(wall, HomeBase.WALL_PLACES, home, { bonusText(it.shot.ImagePath, it.rank) }) { picked = it }
+        tiles(wall, HomeBase.WALL_PLACES, home, { bonusText(it.shot.ImagePath, it.rank) }) { row, path -> picked = row to path }
         item { Head("Le coffre · ${safe.size}/${home.safePlaces}", "Ici, rien ne peut être volé, même aux échecs, sauf une image piégée. Mais rien ne donne de bonus.") }
-        tiles(safe, home.safePlaces, home, null) { picked = it }
+        tiles(safe, home.safePlaces, home, null) { row, path -> picked = row to path }
         if (home.safePrice > 0) item { PillButton("Une place de plus : ${home.safePrice}", primary = false, enabled = !busy && d.coins >= home.safePrice, onClick = { change { b, c -> b.buySafe(c) } }) }
-        if (home.stolen.isNotEmpty()) item { Stolen(home) }
-        item { Head("La réserve · ${rest.size}", if (rest.isEmpty()) "Les images gagnées dans tous les jeux arrivent ici." else "Touche une image pour l'accrocher, la mettre au coffre ou la piéger.") }
-        tiles(rest, rest.size, home, null) { picked = it }
+        lost(home, d.hostages)
+        item {
+            FlowRow(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text("Ranger les images", style = small(s, s.ink, 14.sp))
+                PillChip("Par rang", selected = !byGame, onClick = { byGame = false })
+                PillChip("Par partie", selected = byGame, onClick = { byGame = true })
+            }
+        }
+        if (byGame) {
+            val games = d.runs.filter { !it.old }
+            item { Head("Tes parties · ${games.size}", if (games.isEmpty()) "Les images gagnées dans tous les jeux arrivent ici." else "Chaque partie avec ce qu'il y manque encore. Touche une image pour la voir en grand.") }
+            for (run in games) game(run, d, { deleteRun = it }) { row, path -> picked = row to path }
+        } else {
+            item { Head("La réserve · ${rest.size}", if (rest.isEmpty()) "Les images gagnées dans tous les jeux arrivent ici." else "Touche une image pour la voir en grand, l'accrocher, la mettre au coffre, la piéger ou la supprimer.") }
+            tiles(rest, rest.size, home, null) { row, path -> picked = row to path }
+        }
+        val old = d.runs.filter { it.old }
+        if (old.isNotEmpty()) item { Head("L'ancien jeu", "Ces images ne font pas partie de ta collection : elles sont là pour être regardées ou supprimées.") }
+        for (run in old) game(run, d, { deleteRun = it }) { row, path -> picked = row to path }
+    }
+    deleteRun?.let { run ->
+        val trapped = run.all.count { it.ImagePath in home.traps }
+        AlertDialog(
+            onDismissRequest = { deleteRun = null },
+            containerColor = s.card,
+            title = { Text("Supprimer cette partie ?", style = s.displayText(20.sp)) },
+            text = { Text("Ses ${run.all.size} images seront effacées pour de bon." + if (trapped > 0) " Les pièges posés dessus sont perdus avec elles." else "", style = s.bodyText(s.inkSoft)) },
+            confirmButton = { TextAction("Supprimer", onClick = { deleteRun = null; delete(run.all) }) },
+            dismissButton = { TextAction("Annuler", onClick = { deleteRun = null }, color = s.inkMuted) },
+        )
     }
 }
 
@@ -186,19 +252,81 @@ private fun News(home: HomeBase, unread: Int) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Stolen(home: HomeBase) {
-    Head(
-        if (home.stolen.size == 1) "1 image volée" else "${home.stolen.size} images volées",
-        "Gagne un tableau de conquête ou bats un boss d'étage : une image perdue de ce rang au plus revient. Certaines passent aussi aux enchères.",
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((rank, all) in home.stolen.groupBy { HomeBase.rankIndex(it.rank) }.toSortedMap(compareByDescending { it })) RankChip(rank, "Rang ${"DCBAS"[rank]} : ${all.size}")
+/** The pictures thieves took and those the chess hold: dark, with who has them. */
+private fun LazyListScope.lost(home: HomeBase, hostages: List<Pair<Int, LadderShot>>) {
+    val all = home.stolen.sortedByDescending { HomeBase.rankIndex(it.rank) }.map { Triple("Rang ${it.rank}", "emportée par des voleurs", "") } + hostages.map { (level, shot) ->
+        val rank = LadderPrompts.RANKS[LadderPrompts.rankOf(shot.Stage)].letter
+        Triple("Rang $rank", "en otage aux échecs, niveau $level", "Rançon : ${ChessRun.ransomPrice(rank)} pièces")
+    }
+    if (all.isEmpty()) return
+    item {
+        Head(
+            "Images perdues · ${all.size}",
+            "Gagne un tableau de conquête ou bats un boss d'étage : une image perdue de ce rang au plus revient. Certaines passent aussi aux enchères." +
+                if (hostages.isNotEmpty()) " Celles en otage se rachètent ou se reprennent aussi dans l'onglet Échecs." else "",
+        )
+    }
+    items(all.chunked(3)) { row ->
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for ((label, why, under) in row) Dark(label, why, under, Modifier.weight(1f))
+            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
     }
 }
 
-private fun LazyListScope.tiles(pictures: List<CollectedPicture>, places: Int, home: HomeBase, about: ((CollectedPicture) -> String)?, onPick: (String) -> Unit) =
+/** A picture that cannot be seen. */
+@Composable
+private fun Dark(label: String, why: String, under: String, modifier: Modifier) {
+    val s = LocalSectionStyle.current
+    Column(modifier) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(s.base.photoRadius)).background(RogueColors.locked).padding(4.dp), contentAlignment = Alignment.Center) {
+            Text("$label\n$why", style = small(s, s.inkMuted, 12.sp), textAlign = TextAlign.Center)
+        }
+        if (under.isNotEmpty()) Text(under, style = small(s, s.ink, 12.sp), modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+/** A game: its title, its pictures, and dark places for those it lacks (the old game has none). */
+private fun LazyListScope.game(run: GalleryRun, d: BaseData, onDelete: (GalleryRun) -> Unit, onPick: (List<String>, String) -> Unit) {
+    item {
+        val s = LocalSectionStyle.current
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(run.title, style = s.bodyText().copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (run.deletable && run.all.isNotEmpty()) TextAction("Supprimer", onClick = { onDelete(run) }, color = s.inkMuted, size = 13.sp)
+        }
+    }
+    val row = run.visible.map { it.shot!!.ImagePath }
+    items((if (run.old) run.visible else run.tiles).chunked(3)) { line ->
+        val s = LocalSectionStyle.current
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (tile in line) {
+                val path = tile.shot?.ImagePath
+                if (path == null) Dark(tile.label, if (tile.held) "en otage aux échecs" else tile.why.ifEmpty { if (tile.board > 0) "pas gagné" else "pas encore atteint" }, "", Modifier.weight(1f))
+                else Tile(path, d.mine[path]?.rank, d.home, tile.label, places = true, Modifier.weight(1f)) { onPick(row, path) }
+            }
+            repeat(3 - line.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+/** A picture of the base; [rank] null: not in the collection (the old game). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Tile(path: String, rank: String?, home: HomeBase, about: String?, places: Boolean, modifier: Modifier, onPick: () -> Unit) {
+    val s = LocalSectionStyle.current
+    Column(modifier.clickable(onClick = onPick)) {
+        LocalImage(path, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(s.base.photoRadius)), maxSide = 400)
+        FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            if (rank != null) RankChip(HomeBase.rankIndex(rank))
+            if (places && path in home.wall) Text("Au mur", style = small(s, s.ink, 12.sp))
+            if (places && path in home.safe) Text("Au coffre", style = small(s, s.ink, 12.sp))
+            if (path in home.traps) Text("Piégée", style = small(s, s.accentInk).copy(fontWeight = FontWeight.SemiBold))
+        }
+        if (about != null) Text(about, style = small(s, s.ink, 12.sp))
+    }
+}
+
+private fun LazyListScope.tiles(pictures: List<CollectedPicture>, places: Int, home: HomeBase, about: ((CollectedPicture) -> String)?, onPick: (List<String>, String) -> Unit) =
     items((0 until places).chunked(3)) { row ->
         val s = LocalSectionStyle.current
         Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -207,52 +335,90 @@ private fun LazyListScope.tiles(pictures: List<CollectedPicture>, places: Int, h
                 if (p == null) Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(s.base.photoRadius)).background(s.accentSoft), contentAlignment = Alignment.Center) {
                     Text("Libre", style = small(s, s.accentInk))
                 }
-                else Column(Modifier.weight(1f).clickable { onPick(p.shot.ImagePath) }) {
-                    LocalImage(p.shot.ImagePath, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(s.base.photoRadius)), maxSide = 400)
-                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        RankChip(HomeBase.rankIndex(p.rank))
-                        if (p.shot.ImagePath in home.traps) Text("Piégée", style = small(s, s.accentInk).copy(fontWeight = FontWeight.SemiBold))
-                    }
-                    if (about != null) Text(about(p), style = small(s, s.ink, 12.sp))
-                }
+                else Tile(p.shot.ImagePath, p.rank, home, about?.invoke(p), places = false, Modifier.weight(1f)) { onPick(pictures.map { it.shot.ImagePath }, p.shot.ImagePath) }
             }
             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 
+/** A picture large (zoom and pan), the row's others one swipe away when not zoomed; a tap leaves the picture alone on the screen. */
+@Composable
+private fun BasePictures(d: BaseData, row: List<String>, start: Int, enabled: Boolean, change: ((HomeBase, Int) -> Boolean) -> Unit, onDelete: (LadderShot) -> Unit, onBack: () -> Unit) {
+    val s = LocalSectionStyle.current
+    val pager = rememberPagerState(initialPage = start) { row.size }
+    var zoomed by remember { mutableStateOf(false) }
+    var alone by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<String?>(null) }
+    val path = row[pager.currentPage.coerceIn(0, row.size - 1)]
+    Column(Modifier.fillMaxSize()) {
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f).background(s.deep), userScrollEnabled = !zoomed, key = { row.getOrElse(it) { _ -> "" } }) { page ->
+            val zoom = rememberPageZoomState(page == pager.currentPage) { zoomed = it }
+            ZoomableLocalImage(row.getOrNull(page), zoom, Modifier.fillMaxSize(), onTap = { alone = !alone })
+        }
+        if (!alone) Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = s.base.grid * 2, vertical = 14.dp)) {
+            Text(
+                (if (row.size > 1) "${pager.currentPage + 1} / ${row.size} · glisse pour la suivante, touche" else "Touche") + " l'image pour la voir seule",
+                style = small(s, s.inkMuted, 12.sp), modifier = Modifier.padding(bottom = 6.dp),
+            )
+            PictureWords(d, path, enabled, change, onDelete = { confirm = path }, onBack)
+        }
+    }
+    confirm?.let { gone ->
+        val kept = d.kept(gone)
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            containerColor = s.card,
+            title = { Text(if (kept) "Cette image doit rester" else "Supprimer cette image ?", style = s.displayText(20.sp)) },
+            text = {
+                Text(
+                    if (kept) "La partie en cours a encore besoin de cette image : elle pourra être supprimée plus tard."
+                    else "Elle sera effacée pour de bon." + if (gone in d.home.traps) " Son piège est perdu avec elle." else "",
+                    style = s.bodyText(s.inkSoft),
+                )
+            },
+            confirmButton = { TextAction(if (kept) "OK" else "Supprimer", onClick = { confirm = null; if (!kept) d.shot(gone)?.let(onDelete) }) },
+            dismissButton = { if (!kept) TextAction("Annuler", onClick = { confirm = null }, color = s.inkMuted) },
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BasePicture(d: BaseData, mine: CollectedPicture, enabled: Boolean, change: ((HomeBase, Int) -> Boolean) -> Unit, onBack: () -> Unit) {
+private fun PictureWords(d: BaseData, path: String, enabled: Boolean, change: ((HomeBase, Int) -> Boolean) -> Unit, onDelete: () -> Unit, onBack: () -> Unit) {
     val s = LocalSectionStyle.current
     val home = d.home
-    val path = mine.shot.ImagePath
+    val mine = d.mine[path]
     val onWall = path in home.wall
     val inSafe = path in home.safe
     val wallFull = d.collection.count { it.shot.ImagePath in home.wall } >= HomeBase.WALL_PLACES
     val safeFull = d.collection.count { it.shot.ImagePath in home.safe } >= home.safePlaces
     fun put(wall: Boolean, safe: Boolean) = change { b, _ -> b.put(path, wall, safe, d.collection) }
-    AuctionPage(mine.shot, null) {
-        Text(d.names[path].orEmpty().ifEmpty { "Une image de ta collection" }, style = s.displayText(20.sp))
+    Text(d.name(path), style = s.displayText(20.sp))
+    Text(d.from(path), style = small(s, s.inkMuted), modifier = Modifier.padding(top = 2.dp))
+    if (mine != null) {
         Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             RankChip(HomeBase.rankIndex(mine.rank), "Rang ${mine.rank}")
             Text(if (onWall) "Au mur" else if (inSafe) "Au coffre" else "En réserve", style = s.bodyText(s.ink))
         }
         Text("Au mur, elle donne : ${bonusText(path, mine.rank)}.", style = small(s, s.ink, 14.sp))
-        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    }
+    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (mine != null) {
             if (!onWall) PillButton(if (wallFull) "Mur plein" else "Accrocher au mur", enabled = enabled && !wallFull, onClick = { put(wall = true, safe = false) })
             if (!inSafe) PillButton(if (safeFull) "Coffre plein" else "Mettre au coffre", primary = false, enabled = enabled && !safeFull, onClick = { put(wall = false, safe = true) })
             if (onWall || inSafe) PillButton("Remettre en réserve", primary = false, enabled = enabled, onClick = { put(wall = false, safe = false) })
             if (path !in home.traps && HomeBase.canTrap(mine.rank)) HomeBase.trapPrice(mine.rank).let { price ->
                 PillButton("Piéger : $price pièces", primary = false, enabled = enabled && d.coins >= price, onClick = { change { b, c -> b.buyTrap(path, mine.rank, c) } })
             }
-            PillButton("Retour à la base", primary = false, onClick = onBack)
         }
-        Text(
-            if (path in home.traps) "Elle est piégée : si l'ordi te prend une pièce de ce rang aux échecs, c'est elle qu'il emporte, et sa porte s'ouvre à toi."
-            else if (HomeBase.canTrap(mine.rank)) "Aux échecs, laisse l'ordi te prendre ${when (mine.rank) { "D" -> "un pion"; "C" -> "un cavalier ou un fou"; "B" -> "une tour"; else -> "ta dame" }} : " +
-                "il emporte cette image, et tu entres chez lui la reprendre, avec les siennes. Le piège ne sert qu'une fois."
-            else "L'ordi ne prend jamais d'image de rang S aux échecs : elle ne peut pas servir d'appât.",
-            style = small(s, s.inkMuted), modifier = Modifier.padding(top = 8.dp),
-        )
+        PillButton("Supprimer", primary = false, enabled = enabled, onClick = onDelete)
+        PillButton("Retour à la base", primary = false, onClick = onBack)
     }
+    if (mine != null) Text(
+        if (path in home.traps) "Elle est piégée : si l'ordi te prend une pièce de ce rang aux échecs, c'est elle qu'il emporte, et sa porte s'ouvre à toi."
+        else if (HomeBase.canTrap(mine.rank)) "Aux échecs, laisse l'ordi te prendre ${when (mine.rank) { "D" -> "un pion"; "C" -> "un cavalier ou un fou"; "B" -> "une tour"; else -> "ta dame" }} : " +
+            "il emporte cette image, et tu entres chez lui la reprendre, avec les siennes. Le piège ne sert qu'une fois."
+        else "L'ordi ne prend jamais d'image de rang S aux échecs : elle ne peut pas servir d'appât.",
+        style = small(s, s.inkMuted), modifier = Modifier.padding(top = 8.dp),
+    )
 }

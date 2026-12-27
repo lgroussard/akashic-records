@@ -62,7 +62,7 @@ import java.security.SecureRandom
 // LadderGame.State after each enemy, so the PC carries on from the last kill), the fight RogueFight, the AI work
 // LadderJobs (done by the PC through the compute box), the rows LadderStore. Screens: the setup, the preparation card
 // (until RoguePlan.fightReady), the fight and the farm (RogueFightScreen.kt), the picks (RogueChoiceScreen.kt), the end
-// of a run, and the gallery (RogueGallery.kt). An older game (its state not a run) cannot be played: the setup shows,
+// of a run, and the base with every picture won (BaseScreen.kt). An older game (its state not a run) cannot be played: the setup shows,
 // its pictures stay in the gallery. Controls sit in bars; only the pink weak point and the damage numbers are drawn
 // over the picture. Pictures are decrypted in memory only (LocalImage / ZoomableLocalImage read the slot files).
 
@@ -146,12 +146,12 @@ fun LadderSection(onExit: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = s.base.grid, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextAction("‹ Jeux", onClick = onExit, color = s.inkMuted)
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((label, key) in listOf("Étages" to "game", "Conquête" to "conquest", "Échecs" to "chess", "Enchères" to "auction", "Base" to "base", "Galerie" to "gallery"))
+                    for ((label, key) in listOf("Étages" to "game", "Conquête" to "conquest", "Échecs" to "chess", "Enchères" to "auction", "Base" to "base"))
                         PillChip(if (key == "base" && told > 0 && tab != "base") "$label ($told)" else label, selected = tab == key, onClick = { tab = key })
                 }
             }
             // What the PC is preparing, one line that keeps its place (never over the picture); a failure offers « Réessayer ».
-            if (tab != "gallery") Row(Modifier.fillMaxWidth().heightIn(min = 18.dp).padding(horizontal = s.base.grid * 2), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 18.dp).padding(horizontal = s.base.grid * 2), verticalAlignment = Alignment.CenterVertically) {
                 val work by LadderJobs.status.collectAsState()
                 Text(
                     work.error ?: work.text, style = small(s, if (work.error != null) s.accentInk else s.inkMuted, 12.sp),
@@ -163,7 +163,6 @@ fun LadderSection(onExit: () -> Unit) {
                 val current = run
                 when {
                     !loaded -> {}
-                    tab == "gallery" -> RogueGallery()
                     tab == "conquest" -> ConquestSection()
                     tab == "chess" -> ChessSection()
                     tab == "auction" -> AuctionSection()
@@ -266,11 +265,11 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
                 "Tu gardes toujours les images et les pièces gagnées."
             else "Un jeu de combat au toucher : grimpe 15 étages (deux salles puis un boss), touche l'image pour frapper, " +
                 "vise le point faible rose pour un coup critique, recrute des alliés et choisis un bonus après chaque salle. " +
-                "Si ta vie tombe à zéro, la run s'arrête : seules les images atteintes restent dans la galerie.",
+                "Si ta vie tombe à zéro, la run s'arrête : seules les images atteintes restent dans ta base.",
             style = muted, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp),
         )
         if (older) Text(
-            "La partie en cours vient de l'ancien jeu : elle ne se joue plus, ses images restent dans la galerie.",
+            "La partie en cours vient de l'ancien jeu : elle ne se joue plus, ses images restent dans ta base.",
             style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 14.dp),
         )
         if (presets.isNotEmpty()) {
@@ -370,7 +369,7 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
             else naming = presetName.ifEmpty { presetNameOf(subject) }
         }, modifier = Modifier.padding(top = 6.dp))
         if (error.isNotEmpty()) Text(error, style = s.bodyText(s.accentInk), modifier = Modifier.padding(top = 10.dp))
-        if (existing != null) Text("Les images des parties précédentes restent dans la galerie.", style = muted, modifier = Modifier.padding(top = 10.dp))
+        if (existing != null) Text("Les images des parties précédentes restent dans ta base.", style = muted, modifier = Modifier.padding(top = 10.dp))
     }
     naming?.let { name ->
         AlertDialog(
@@ -399,7 +398,7 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
             onDismissRequest = { removing = null },
             containerColor = s.card,
             title = { Text("Supprimer « ${p.Name} » ?", style = s.displayText(20.sp)) },
-            text = { Text("Seuls ces réglages s'en vont : les images des parties jouées restent dans la galerie.", style = s.bodyText(s.inkSoft)) },
+            text = { Text("Seuls ces réglages s'en vont : les images des parties jouées restent dans ta base.", style = s.bodyText(s.inkSoft)) },
             confirmButton = {
                 TextAction("Supprimer", onClick = {
                     removing = null
@@ -529,7 +528,7 @@ internal fun RogueEnd(data: RogueData, run: RogueRun, onNewRun: () -> Unit, onSe
             Text("Or gagné pendant la run : ${RogueTexts.amount(run.earned)}", style = line, modifier = Modifier.padding(top = 4.dp))
             Text("Bonus choisis : ${run.passives.size} · ennemis farmés : ${run.farmKills}", style = line, modifier = Modifier.padding(top = 4.dp))
             Text(
-                if (reached > 0) "Images gagnées : les étages 1 à $reached restent dans la galerie." else "Aucune image de boss atteinte cette fois.",
+                if (reached > 0) "Images gagnées : les étages 1 à $reached restent dans ta base." else "Aucune image de boss atteinte cette fois.",
                 style = line, modifier = Modifier.padding(top = 4.dp),
             )
         }

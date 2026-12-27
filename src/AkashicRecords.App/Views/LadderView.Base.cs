@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using AkashicRecords.App.Sync;
 using AkashicRecords.Domain;
@@ -7,12 +9,24 @@ using AkashicRecords.Infrastructure.Persistence;
 
 namespace AkashicRecords.App.Views;
 
-// « Base » (docs/base/RULES.md): the wall and its bonuses, the safe, the reserve, the next attack, what was lost and found. The
+// « Base » (docs/base/RULES.md): the wall and its bonuses, the safe, the lost pictures, the reserve (or every game with what it
+// lacks), the next attack, what was lost and found. A picture opens large, the others of its row one key away (← →). The
 // rules are HomeBase; BaseLedger reads and writes it at once, nothing is kept here.
 public sealed partial class LadderView
 {
-    private bool _base;         // the « Base » tab is the one chosen (the gallery may be over it)
+    private bool _base;         // the « Base » tab is the one chosen
     private string? _bsPicked;  // the picture looked at (its ImagePath)
+    private List<string> _bsList = new(); // the pictures of its row, for ← →
+    private bool _bsByGame;     // the pictures by game rather than by rank
+    private ScrollViewer? _bsScroll;
+    private double _bsOffset;   // where the base was left, found again after a picture or a change
+
+    private void OpenBase(bool byGame)
+    {
+        _conquest = _chess = _auction = false;
+        (_base, _bsByGame, _bsPicked, _bsScroll, _bsOffset) = (true, byGame, null, null, 0);
+        ShowTab();
+    }
 
     /// <summary>Counts what was played since the last time: attacks, pictures found again. Said on the tab until the base is opened.</summary>
     private void SettleBase()
@@ -40,7 +54,7 @@ public sealed partial class LadderView
     {
         BaseLedger.Change(_repo, change);
         SyncService.Instance.RunSoon();
-        ShowTab(false);
+        ShowTab();
     }
 
     private UIElement BuildBase()
@@ -58,7 +72,21 @@ public sealed partial class LadderView
             _baseTab.Content = "Base";
         }
         var collection = _repo.Collection().OrderByDescending(p => HomeBase.RankIndex(p.Rank)).ToList();
-        if (_bsPicked is { } path && collection.FirstOrDefault(p => p.Shot.ImagePath == path) is { } picked) return BuildBsPicture(home, picked, collection);
+        if (_bsScroll is not null) _bsOffset = _bsScroll.VerticalOffset;
+        _bsScroll = null;
+        ChessLedger.NotePictures(_repo);
+        var hostages = ChessLedger.Hostages(_repo);
+        _held = hostages.Select(h => h.Shot.ImagePath).ToHashSet(StringComparer.Ordinal);
+        _stolen = home.Stolen.Select(m => m.Path).ToHashSet(StringComparer.Ordinal);
+        var gone = _repo.Games().SelectMany(g => GameState.Gone(g.State)).ToHashSet(StringComparer.Ordinal); // out of the collection, the file stays
+        var runs = GalleryRuns();
+        bool Seen(LadderShot? s, bool open) => open && s is not null && !_held.Contains(s.ImagePath) && !_stolen.Contains(s.ImagePath) && !gone.Contains(s.ImagePath);
+        if (_bsPicked is { } path && runs.FirstOrDefault(r => r.AllShots.Any(s => s.ImagePath == path)) is { } from)
+        {
+            var mine = collection.FirstOrDefault(p => p.Shot.ImagePath == path);
+            if (mine is not null || from.Tiles.Any(t => t.Shot?.ImagePath == path && Seen(t.Shot, t.Open)))
+                return BuildBsPicture(home, from, from.AllShots.First(s => s.ImagePath == path), mine, collection);
+        }
         _bsPicked = null;
 
         var panel = new StackPanel { MaxWidth = 980 };
@@ -83,21 +111,88 @@ public sealed partial class LadderView
         panel.Children.Add(BsTiles(safe, home.SafePlaces, home, null));
         if (home.SafePrice > 0) panel.Children.Add(BsBuy($"Une place de plus : {home.SafePrice}", home.SafePrice, (b, c) => b.BuySafe(c)));
 
-        if (home.Stolen.Count > 0)
+        var lost = home.Stolen.Count + hostages.Count;
+        if (lost > 0)
         {
-            Head(home.Stolen.Count == 1 ? "1 image volée" : $"{home.Stolen.Count} images volées",
-                "Gagne un tableau de conquête ou bats un boss d'étage : une image perdue de ce rang au plus revient. Certaines passent aussi aux enchères.");
-            var chips = new WrapPanel();
-            foreach (var group in home.Stolen.GroupBy(m => HomeBase.RankIndex(m.Rank)).OrderByDescending(g => g.Key))
-                chips.Children.Add(Chip($"Rang {"DCBAS"[group.Key]} : {group.Count()}", AuRankColours[group.Key].Bg, AuRankColours[group.Key].Ink));
-            panel.Children.Add(chips);
+            Head($"Images perdues · {lost}", "Gagne un tableau de conquête ou bats un boss d'étage : une image perdue de ce rang au plus revient. Certaines passent aussi aux enchères." +
+                (hostages.Count > 0 ? " Celles en otage se rachètent ou se reprennent aussi dans l'onglet Échecs." : ""));
+            var wrap = new WrapPanel();
+            foreach (var m in home.Stolen.OrderByDescending(m => HomeBase.RankIndex(m.Rank))) wrap.Children.Add(LockedTile($"Rang {m.Rank}", "emportée par des voleurs"));
+            foreach (var (level, shot) in hostages)
+            {
+                var rank = LadderPrompts.Ranks[LadderPrompts.RankOf(shot.Stage)].Letter;
+                wrap.Children.Add(LockedTile($"Rang {rank}", $"en otage aux échecs, niveau {level}", $"Rançon : {ChessRun.RansomPrice(rank)} pièces"));
+            }
+            panel.Children.Add(wrap);
         }
 
-        var rest = collection.Where(p => !home.Wall.Contains(p.Shot.ImagePath) && !home.Safe.Contains(p.Shot.ImagePath)).ToList();
-        Head($"La réserve · {rest.Count}", rest.Count == 0 ? "Les images gagnées dans tous les jeux arrivent ici." : "Clique une image pour l'accrocher, la mettre au coffre ou la piéger.");
-        panel.Children.Add(BsTiles(rest, rest.Count, home, null));
-        return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var sorts = new WrapPanel { Margin = new Thickness(0, 22, 0, 0) };
+        var by = Text("Ranger les images", 13.5);
+        by.VerticalAlignment = VerticalAlignment.Center;
+        by.Margin = new Thickness(0, 0, 10, 0);
+        sorts.Children.Add(by);
+        foreach (var (label, byGame) in new[] { ("Par rang", false), ("Par partie", true) })
+        {
+            var sort = new ToggleButton { Content = label, IsChecked = _bsByGame == byGame, Margin = new Thickness(0, 0, 6, 0) };
+            sort.SetResourceReference(StyleProperty, "NavButtonStyle");
+            sort.Click += (_, _) => { _bsByGame = byGame; ShowTab(); };
+            sorts.Children.Add(sort);
+        }
+        panel.Children.Add(sorts);
+
+        void Run(GalleryRun run)
+        {
+            var head = new DockPanel { Margin = new Thickness(0, 12, 0, 4), LastChildFill = true };
+            if (run.AllShots.Count > 0)
+            {
+                var delete = Action(run.Conquest || run.Auction is not null || run.Old ? "Supprimer cette partie…" : "Supprimer cette run…", "SecondaryButtonStyle", () => AskDeleteRun(run));
+                delete.Padding = new Thickness(10, 3, 10, 3);
+                delete.MinHeight = 28;
+                DockPanel.SetDock(delete, Dock.Right);
+                head.Children.Add(delete);
+            }
+            var heading = Text(run.Title, 15, weight: FontWeights.SemiBold);
+            heading.VerticalAlignment = VerticalAlignment.Center;
+            head.Children.Add(heading);
+            panel.Children.Add(head);
+            var wrap = new WrapPanel();
+            var row = run.Tiles.Where(t => Seen(t.Shot, t.Open)).Select(t => t.Shot!.ImagePath).ToList();
+            foreach (var (stage, shot, open) in run.Tiles)
+                if (Seen(shot, open)) wrap.Children.Add(BsTile(shot!, run, collection.FirstOrDefault(p => p.Shot.ImagePath == shot!.ImagePath)?.Rank, home, row, run.Label(stage), true));
+                else if (!run.Old) wrap.Children.Add(LockedTile(run.Label(stage), BsWhy(run, stage, shot, open, gone)));
+            panel.Children.Add(wrap);
+        }
+
+        if (_bsByGame)
+        {
+            var games = runs.Where(r => !r.Old).ToList();
+            Head($"Tes parties · {games.Count}", games.Count == 0 ? "Les images gagnées dans tous les jeux arrivent ici." : "Chaque partie avec ce qu'il y manque encore. Clique une image pour la voir en grand.");
+            foreach (var run in games) Run(run);
+        }
+        else
+        {
+            var rest = collection.Where(p => !home.Wall.Contains(p.Shot.ImagePath) && !home.Safe.Contains(p.Shot.ImagePath)).ToList();
+            Head($"La réserve · {rest.Count}", rest.Count == 0 ? "Les images gagnées dans tous les jeux arrivent ici." : "Clique une image pour la voir en grand, l'accrocher, la mettre au coffre, la piéger ou la supprimer.");
+            panel.Children.Add(BsTiles(rest, rest.Count, home, null));
+        }
+        if (runs.Where(r => r.Old).ToList() is { Count: > 0 } old)
+        {
+            Head("L'ancien jeu", "Ces images ne font pas partie de ta collection : elles sont là pour être regardées ou supprimées.");
+            foreach (var run in old) Run(run);
+        }
+        var scroll = _bsScroll = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var offset = _bsOffset;
+        if (offset > 0) scroll.Dispatcher.InvokeAsync(() => scroll.ScrollToVerticalOffset(offset), System.Windows.Threading.DispatcherPriority.Loaded);
+        return scroll;
     }
+
+    /// <summary>Why a place of a game is dark.</summary>
+    private string BsWhy(GalleryRun run, int stage, LadderShot? shot, bool open, HashSet<string> gone) =>
+        shot is not null && _held.Contains(shot.ImagePath) ? "en otage aux échecs"
+        : shot is not null && _stolen.Contains(shot.ImagePath) ? "volée, à retrouver"
+        : shot is not null && gone.Contains(shot.ImagePath) ? "sortie de ta collection"
+        : open && shot is null ? run.Auction is { LentLot: > 0 } lent && lent.Stage(lent.LentLot) == stage ? "rendue à ta collection" : "image supprimée"
+        : run.Auction is { } sale ? AuctionWhy(sale, stage) : run.Conquest ? "pas gagné" : "pas encore atteint";
 
     private UIElement BsBuy(string label, int price, Func<HomeBase, int, bool> buy)
     {
@@ -153,26 +248,8 @@ public sealed partial class LadderView
     private WrapPanel BsTiles(List<CollectedPicture> pictures, int places, HomeBase home, Func<CollectedPicture, string>? about)
     {
         var wrap = new WrapPanel();
-        foreach (var p in pictures)
-        {
-            var rank = HomeBase.RankIndex(p.Rank);
-            var bitmap = Picture(p.Shot.ImagePath, 320);
-            var tile = new StackPanel { Width = 150 };
-            tile.Children.Add(new Border { Width = 150, Height = 150, CornerRadius = new CornerRadius(8), Background = bitmap is null ? Brushes.Gray : new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill } });
-            var line = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
-            line.Children.Add(Chip(p.Rank, AuRankColours[rank].Bg, AuRankColours[rank].Ink));
-            if (home.Traps.Contains(p.Shot.ImagePath)) line.Children.Add(Chip("Piégée", Rgb(0xF9E0DC), Rgb(0x93261A)));
-            tile.Children.Add(line);
-            if (about is not null) tile.Children.Add(Text(about(p), 12.5));
-            var button = Flat(tile, 8, new Thickness(4));
-            button.Background = Brushes.Transparent;
-            button.VerticalContentAlignment = VerticalAlignment.Top;
-            button.Margin = new Thickness(0, 0, 8, 8);
-            button.Focusable = true;
-            var path = p.Shot.ImagePath;
-            button.Click += (_, _) => { _bsPicked = path; ShowTab(false); };
-            wrap.Children.Add(button);
-        }
+        var row = pictures.Select(p => p.Shot.ImagePath).ToList();
+        foreach (var p in pictures) wrap.Children.Add(BsTile(p.Shot, null, p.Rank, home, row, about?.Invoke(p), false));
         for (var i = pictures.Count; i < places; i++)
             wrap.Children.Add(new Border
             {
@@ -182,17 +259,61 @@ public sealed partial class LadderView
         return wrap;
     }
 
-    private UIElement BuildBsPicture(HomeBase home, CollectedPicture mine, List<CollectedPicture> collection)
+    /// <summary>A picture of the base: opens large, right click to delete it. [rank] null: not in the collection (the old game).</summary>
+    private Button BsTile(LadderShot shot, GalleryRun? run, string? rank, HomeBase home, List<string> row, string? about, bool places)
     {
-        var (path, rank) = (mine.Shot.ImagePath, HomeBase.RankIndex(mine.Rank));
+        var path = shot.ImagePath;
+        var bitmap = Picture(path, 320);
+        var tile = new StackPanel { Width = 150 };
+        tile.Children.Add(new Border { Width = 150, Height = 150, CornerRadius = new CornerRadius(8), Background = bitmap is null ? Brushes.Gray : new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill } });
+        var line = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+        if (rank is not null) line.Children.Add(Chip(rank, AuRankColours[HomeBase.RankIndex(rank)].Bg, AuRankColours[HomeBase.RankIndex(rank)].Ink));
+        if (places && home.Wall.Contains(path)) line.Children.Add(Chip("Au mur", PaleFill, PaleInk));
+        if (places && home.Safe.Contains(path)) line.Children.Add(Chip("Au coffre", PaleFill, PaleInk));
+        if (home.Traps.Contains(path)) line.Children.Add(Chip("Piégée", Rgb(0xF9E0DC), Rgb(0x93261A)));
+        if (line.Children.Count > 0) tile.Children.Add(line);
+        if (about is not null) tile.Children.Add(Text(about, 12.5));
+        var button = Flat(tile, 8, new Thickness(4));
+        button.Background = Brushes.Transparent;
+        button.VerticalContentAlignment = VerticalAlignment.Top;
+        button.Margin = new Thickness(0, 0, 8, 8);
+        button.Focusable = true;
+        button.Click += (_, _) => { (_bsPicked, _bsList) = (path, row.ToList()); ShowTab(); };
+        var menu = new ContextMenu();
+        var delete = new MenuItem { Header = "Supprimer cette image…" };
+        delete.Click += (_, _) => { if ((run ?? GalleryRuns().FirstOrDefault(r => r.AllShots.Any(s => s.ImagePath == path))) is { } from) AskDeleteShot(from, shot); };
+        menu.Items.Add(delete);
+        _styler.Follow(menu);
+        button.ContextMenu = menu;
+        return button;
+    }
+
+    private UIElement BuildBsPicture(HomeBase home, GalleryRun run, LadderShot shot, CollectedPicture? mine, List<CollectedPicture> collection)
+    {
+        var path = shot.ImagePath;
         var (onWall, inSafe) = (home.Wall.Contains(path), home.Safe.Contains(path));
         var words = new StackPanel();
-        words.Children.Add(Text(_repo.Stages(mine.Game.Id, mine.Shot.Round).FirstOrDefault(s => s.Position == mine.Shot.Stage)?.Name is { Length: > 0 } name ? name : "Une image de ta collection", 20, weight: FontWeights.SemiBold));
-        var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 8) };
-        chips.Children.Add(Chip($"Rang {mine.Rank}", AuRankColours[rank].Bg, AuRankColours[rank].Ink));
-        chips.Children.Add(Chip(onWall ? "Au mur" : inSafe ? "Au coffre" : "En réserve", PaleFill, PaleInk));
-        words.Children.Add(chips);
-        words.Children.Add(Text($"Au mur, elle donne : {BsBonus(path, mine.Rank)}.", 14));
+        void Step(int by)
+        {
+            if (_bsList.IndexOf(path) + by is var to && to >= 0 && to < _bsList.Count) { _bsPicked = _bsList[to]; ShowTab(); }
+        }
+        if (_bsList.Count > 1 && _bsList.IndexOf(path) is >= 0 and var at)
+        {
+            var steps = new DockPanel { Margin = new Thickness(0, 0, 0, 14), LastChildFill = true };
+            var (before, after) = (Action("‹ Précédente", "SecondaryButtonStyle", () => Step(-1)), Action("Suivante ›", "SecondaryButtonStyle", () => Step(1)));
+            (before.IsEnabled, after.IsEnabled) = (at > 0, at < _bsList.Count - 1);
+            before.Margin = after.Margin = new Thickness(0);
+            DockPanel.SetDock(before, Dock.Left);
+            DockPanel.SetDock(after, Dock.Right);
+            var count = Text($"{at + 1} / {_bsList.Count}", 13, "TextMutedBrush");
+            (count.HorizontalAlignment, count.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
+            steps.Children.Add(before);
+            steps.Children.Add(after);
+            steps.Children.Add(count);
+            words.Children.Add(steps);
+        }
+        words.Children.Add(Text(run.Stages.FirstOrDefault(s => s.Position == shot.Stage)?.Name is { Length: > 0 } name ? name : "Une image de ta collection", 20, weight: FontWeights.SemiBold));
+        words.Children.Add(BsNote($"{run.Label(shot.Stage)} · {run.Title}"));
         void Button(string label, bool primary, bool enabled, string why, Action click)
         {
             var b = Action(label, primary ? "PrimaryButtonStyle" : "SecondaryButtonStyle", click);
@@ -201,6 +322,34 @@ public sealed partial class LadderView
             if (!enabled) { b.ToolTip = why; ToolTipService.SetShowOnDisabled(b, true); }
             words.Children.Add(b);
         }
+        void Close() { _bsPicked = null; ShowTab(); }
+        void Last()
+        {
+            var why = Kept(run.Game, shot);
+            Button("Supprimer cette image…", false, why is null, why ?? "", () => AskDeleteShot(run, shot));
+            Button("Retour à la base", false, true, "", Close);
+        }
+        UIElement Page()
+        {
+            var page = (DockPanel)AuPage(AuPicture(shot), AuWords(words));
+            (page.Focusable, page.FocusVisualStyle) = (true, null);
+            page.Loaded += (_, _) => page.Focus();
+            page.PreviewKeyDown += (_, e) =>
+            {
+                if (Keyboard.Modifiers != ModifierKeys.None || e.Key is not (Key.Left or Key.Right or Key.Escape)) return;
+                e.Handled = true;
+                if (e.Key == Key.Escape) Close(); else Step(e.Key == Key.Left ? -1 : 1);
+            };
+            return page;
+        }
+        if (mine is null) { Last(); return Page(); } // the old game's: to look at or to delete
+
+        var rank = HomeBase.RankIndex(mine.Rank);
+        var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 8) };
+        chips.Children.Add(Chip($"Rang {mine.Rank}", AuRankColours[rank].Bg, AuRankColours[rank].Ink));
+        chips.Children.Add(Chip(onWall ? "Au mur" : inSafe ? "Au coffre" : "En réserve", PaleFill, PaleInk));
+        words.Children.Add(chips);
+        words.Children.Add(Text($"Au mur, elle donne : {BsBonus(path, mine.Rank)}.", 14));
         void Put(bool wall, bool safe) => BsChange((b, _) => b.Put(path, wall, safe, collection));
         var wallFull = collection.Count(p => home.Wall.Contains(p.Shot.ImagePath)) >= HomeBase.WallPlaces;
         var safeFull = collection.Count(p => home.Safe.Contains(p.Shot.ImagePath)) >= home.SafePlaces;
@@ -216,8 +365,8 @@ public sealed partial class LadderView
             words.Children.Add(BsNote($"Aux échecs, laisse l'ordi te prendre {bait} : il emporte cette image, et tu entres chez lui la reprendre, avec les siennes. Le piège ne sert qu'une fois."));
         }
         else words.Children.Add(BsNote("L'ordi ne prend jamais d'image de rang S aux échecs : elle ne peut pas servir d'appât."));
-        Button("Retour à la base", false, true, "", () => { _bsPicked = null; ShowTab(false); });
-        return AuPage(AuPicture(mine.Shot), AuWords(words));
+        Last();
+        return Page();
     }
 
     private static TextBlock BsNote(string text)
@@ -229,9 +378,13 @@ public sealed partial class LadderView
 
     // ------------------------------------------------------------------ hooks for the headless capture
 
-    internal void ShowBaseForCheck(string? picked = null)
+    internal void ScrollBaseForCheck(double to) { _bsScroll?.UpdateLayout(); _bsScroll?.ScrollToVerticalOffset(to); }
+
+    internal void ShowBaseForCheck(string? picked = null, bool byGame = false)
     {
-        (_base, _chess, _conquest, _auction, _bsPicked) = (true, false, false, false, picked);
-        ShowTab(false);
+        (_base, _chess, _conquest, _auction, _bsPicked, _bsByGame) = (true, false, false, false, picked, byGame);
+        _bsList = _repo.Collection().OrderByDescending(p => HomeBase.RankIndex(p.Rank)).Select(p => p.Shot.ImagePath).ToList();
+        (_bsScroll, _bsOffset) = (null, 0);
+        ShowTab();
     }
 }

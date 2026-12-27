@@ -20,7 +20,7 @@ public sealed partial class LadderView
         "En face, trois collectionneurs insupportables, avec leurs manies et une bourse pour toute la vente : fais-les monter sur une croûte, ils n'auront plus rien quand le S arrivera. " +
         "Tu mises tes pièces, gagnées dans les autres jeux ou en revendant tes images.";
 
-    private bool _auction; // the « Enchères » tab is the one chosen (the gallery may be over it)
+    private bool _auction; // the « Enchères » tab is the one chosen
     private bool _auSetup; // « Nouvelle vente » with another subject asked
     private bool _auShop;  // the shop is open over the sale
     private LadderShot? _auSelling; // the picture looked at in the shop
@@ -65,7 +65,7 @@ public sealed partial class LadderView
     {
         if (_auPlaying) return;
         ReloadAuction();
-        if (AuKey() != _auKey) ShowTab(false);
+        if (AuKey() != _auKey) ShowTab();
         else ShowAuWork();
     }
 
@@ -88,13 +88,13 @@ public sealed partial class LadderView
         // The other device may have played on: nothing is decided on an older copy.
         var moves = _au.Moves;
         ReloadAuction();
-        if (_au is null || _au.Moves != moves) { ShowTab(false); return; }
+        if (_au is null || _au.Moves != moves) { ShowTab(); return; }
         var coins = _repo.Coins();
         (_auBeforePrice, _auBeforeHolder, _auBeforeCoins) = (_au.Phase == AuctionSale.Bidding ? _au.Price : 0, _au.Phase == AuctionSale.Bidding ? _au.Holder : AuctionSale.Nobody, coins);
         choice(_au, coins);
         try
         {
-            if (!_repo.SaveAuction(_auGame.Id, _au)) { _au = null; ShowTab(false); return; } // the stored sale is the one that counts
+            if (!_repo.SaveAuction(_auGame.Id, _au)) { _au = null; ShowTab(); return; } // the stored sale is the one that counts
         }
         catch (Exception ex)
         {
@@ -102,7 +102,7 @@ public sealed partial class LadderView
             _au = null;
             ReloadAuction();
             Confirm("Ce choix n'a pas pu être enregistré", ex.Message, "OK");
-            ShowTab(false);
+            ShowTab();
             return;
         }
         SyncService.Instance.RunSoon();
@@ -118,7 +118,7 @@ public sealed partial class LadderView
             _auTimer.Start();
             _body.Content = BuildAuBidding();
         }
-        else ShowTab(false);
+        else ShowTab();
     }
 
     private void OnAuTick(object? sender, EventArgs e)
@@ -126,7 +126,7 @@ public sealed partial class LadderView
         if (_au is null || !_auPlaying) { EndPlay(); return; }
         if (_auSeen < _au.Happened.Count) { _auSeen++; _body.Content = BuildAuBidding(); return; }
         EndPlay();
-        ShowTab(false);
+        ShowTab();
     }
 
     internal void StartAuction(string subject)
@@ -141,7 +141,7 @@ public sealed partial class LadderView
         _auSetup = _auShop = false;
         _au = null;
         _auGame = _repo.Game(id);
-        ShowTab(false);
+        ShowTab();
         SyncService.Instance.RunSoon();
         LadderWorker.Instance.Kick();
     }
@@ -150,7 +150,7 @@ public sealed partial class LadderView
     {
         if (_au is { IsOver: false } && !Confirm("Quitter cette vente ?", "Les lots qui restent partent sans toi. Tu gardes les images déjà gagnées.", "Nouvelle vente")) return;
         _auSetup = true;
-        ShowTab(false);
+        ShowTab();
     }
 
     private UIElement BuildAuction()
@@ -163,10 +163,10 @@ public sealed partial class LadderView
         _gameActions.Children.Add(coins);
         if (_auShop)
         {
-            _gameActions.Children.Add(Action("Retour à la vente", "SecondaryButtonStyle", () => { _auShop = false; _auSelling = null; ShowTab(false); }));
+            _gameActions.Children.Add(Action("Retour à la vente", "SecondaryButtonStyle", () => { _auShop = false; _auSelling = null; ShowTab(); }));
             return _auSelling is { } shot && _repo.Collection().FirstOrDefault(p => p.Shot.ImagePath == shot.ImagePath) is { } mine ? BuildAuSelling(mine) : BuildAuShop();
         }
-        _gameActions.Children.Add(Action("Revendre mes images", "SecondaryButtonStyle", () => { _auShop = true; _auSelling = null; ShowTab(false); }));
+        _gameActions.Children.Add(Action("Revendre mes images", "SecondaryButtonStyle", () => { _auShop = true; _auSelling = null; ShowTab(); }));
         if (_au is null || _auGame is null || _auSetup) return BuildSetup();
         if (!_au.IsOver) _gameActions.Children.Add(Action("Nouvelle vente", "SecondaryButtonStyle", AskNewAuction));
         return _au.Phase switch
@@ -393,7 +393,7 @@ public sealed partial class LadderView
         words.Children.Add(says);
         if (mine)
         {
-            var name = Text((AuName(lot) is { Length: > 0 } real ? $"Sous le voile : {real}. " : "") + "Elle est dans ta galerie.", 14, "TextMutedBrush");
+            var name = Text((AuName(lot) is { Length: > 0 } real ? $"Sous le voile : {real}. " : "") + "Elle est dans ta base.", 14, "TextMutedBrush");
             name.Margin = new Thickness(0, 6, 0, 0);
             words.Children.Add(name);
         }
@@ -446,10 +446,10 @@ public sealed partial class LadderView
         again.ToolTip = "Le même sujet, avec une autre variante et de nouvelles images.";
         again.Margin = new Thickness(0, 16, 0, 8);
         words.Children.Add(again);
-        var change = Action("Changer de sujet", "SecondaryButtonStyle", () => { _auSetup = true; ShowTab(false); });
+        var change = Action("Changer de sujet", "SecondaryButtonStyle", () => { _auSetup = true; ShowTab(); });
         change.Margin = new Thickness(0);
         words.Children.Add(change);
-        // The best picture won, if it is still in the gallery.
+        // The best picture won, if it is still there.
         var best = won.Where(l => AuShot(l) is not null).OrderByDescending(sale.RankIndex).FirstOrDefault();
         return best == 0 ? CqCard(words, 480) : AuPage(AuPicture(AuShot(best)!), AuWords(words));
     }
@@ -485,7 +485,7 @@ public sealed partial class LadderView
             button.Margin = new Thickness(0, 0, 8, 8);
             button.Focusable = true;
             var shot = p.Shot;
-            button.Click += (_, _) => { _auSelling = shot; ShowTab(false); };
+            button.Click += (_, _) => { _auSelling = shot; ShowTab(); };
             wrap.Children.Add(button);
         }
         panel.Children.Add(wrap);
@@ -505,22 +505,22 @@ public sealed partial class LadderView
         words.Children.Add(Text($"La boutique t'en donne {coins} pièces, sans discuter.", 14));
         var sell = Action($"Vendre pour {coins} pièces", "PrimaryButtonStyle", () =>
         {
-            if (!Confirm("Vendre cette image ?", $"Elle sort de ta collection et de ta galerie, contre {coins} pièces. Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.", "Vendre")) return;
+            if (!Confirm("Vendre cette image ?", $"Elle sort de ta collection, contre {coins} pièces. Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.", "Vendre")) return;
             try { _repo.SellPicture(mine.Shot.ImagePath); }
             catch (Exception ex) { Confirm("Vente impossible", ex.Message, "OK"); return; }
             SyncService.Instance.RunSoon();
             _auSelling = null;
-            ShowTab(false);
+            ShowTab();
         });
         sell.Margin = new Thickness(0, 16, 0, 8);
         words.Children.Add(sell);
-        var back = Action("Garder", "SecondaryButtonStyle", () => { _auSelling = null; ShowTab(false); });
+        var back = Action("Garder", "SecondaryButtonStyle", () => { _auSelling = null; ShowTab(); });
         back.Margin = new Thickness(0);
         words.Children.Add(back);
         return AuPage(AuPicture(mine.Shot), AuWords(words));
     }
 
-    // ------------------------------------------------------------------ the gallery
+    // ------------------------------------------------------------------ its pictures, among those of the base
 
     // A lot not played yet must not tell its rank.
     private static string AuctionLabel(AuctionSale sale, int stage)
@@ -551,7 +551,7 @@ public sealed partial class LadderView
     internal void ShowAuctionForCheck(bool shop = false, LadderShot? selling = null)
     {
         (_auction, _conquest, _base, _auShop, _auSelling, _au) = (true, false, false, shop, selling, null);
-        ShowTab(false);
+        ShowTab();
     }
 
     /// <summary>A choice as a click makes it, its answers shown to the end but not cleared.</summary>
@@ -559,7 +559,7 @@ public sealed partial class LadderView
     {
         Play(choice);
         EndPlay();
-        ShowTab(false);
+        ShowTab();
     }
 }
 

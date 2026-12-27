@@ -393,7 +393,7 @@ private fun AuctionSold(data: AuctionData, sale: AuctionSale, enabled: Boolean, 
         }
         if (!nobody) Text(if (mine) AuctionTexts.verdict(rank, price) else "« ${AuctionTexts.takes(buyer, rank)} »", style = s.bodyText(s.ink))
         val real = data.name(sale, sale.lot)
-        if (mine) Text((if (real.isNotEmpty()) "Sous le voile : $real. " else "") + "Elle est dans ta galerie.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp))
+        if (mine) Text((if (real.isNotEmpty()) "Sous le voile : $real. " else "") + "Elle est dans ta base.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp))
         else if (!nobody) Text("Il reste ${sale.purses[buyer]} pièces dans sa bourse.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp))
         RanksLeft(sale, sale.results.size, Modifier.padding(vertical = 12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(s.base.grid)) {
@@ -407,7 +407,7 @@ private fun AuctionSold(data: AuctionData, sale: AuctionSale, enabled: Boolean, 
 private fun AuctionOver(data: AuctionData, sale: AuctionSale, onAgain: () -> Unit, onSetup: () -> Unit) {
     val s = LocalSectionStyle.current
     val won = (1..sale.results.size).filter { sale.hasWon(it) }
-    // The best picture won, if it is still in the gallery.
+    // The best picture won, if it is still there.
     val best = won.filter { data.shot(sale, it) != null }.maxByOrNull { sale.rankIndex(it) }
     AuctionPage(best?.let { data.shot(sale, it) }, null) {
         Text(if (sale.results.size < AuctionSale.LOTS) "Tu as quitté la vente" else "La vente est finie", style = s.displayText(22.sp))
@@ -488,7 +488,7 @@ private fun AuctionShop(onSold: () -> Unit) {
             containerColor = s.card,
             title = { Text("Vendre cette image ?", style = s.displayText(20.sp)) },
             text = {
-                Text("Elle sort de ta collection et de ta galerie, contre $coins pièces. Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.", style = s.bodyText(s.inkSoft))
+                Text("Elle sort de ta collection, contre $coins pièces. Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.", style = s.bodyText(s.inkSoft))
             },
             confirmButton = {
                 TextAction("Vendre", onClick = {

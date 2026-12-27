@@ -163,7 +163,7 @@ internal fun ConquestSection() {
         )
         r.phase == ConquestRun.WON -> ConquestPicturePage(d, r.board) {
             Text("Image gagnée, rang ${ConquestRun.rank(r.board)}", style = s.displayText(22.sp))
-            Text("Elle est dans ta galerie.", style = small(s, s.inkMuted), modifier = Modifier.padding(bottom = 8.dp))
+            Text("Elle est dans ta base.", style = small(s, s.inkMuted), modifier = Modifier.padding(bottom = 8.dp))
             WinTable(r.wins.last())
             Ranks(r, Modifier.padding(vertical = 10.dp))
             Text(
@@ -187,7 +187,7 @@ internal fun ConquestSection() {
                 )
                 Text(
                     if (r.wins.isEmpty()) "Aucune image gagnée cette fois."
-                    else "${r.wins.size} ${if (r.wins.size == 1) "image gagnée" else "images gagnées"}, +${r.coins} pièces. Les images sont dans ta galerie.",
+                    else "${r.wins.size} ${if (r.wins.size == 1) "image gagnée" else "images gagnées"}, +${r.coins} pièces. Les images sont dans ta base.",
                     style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
                 )
                 if (r.complete) WinTable(r.wins.last())

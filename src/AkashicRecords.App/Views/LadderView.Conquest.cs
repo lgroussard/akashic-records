@@ -14,7 +14,7 @@ namespace AkashicRecords.App.Views;
 // ConquestRun and ConquestBoard; the pictures are made by LadderWorker, one board ahead of the play.
 public sealed partial class LadderView
 {
-    private bool _conquest; // the « Conquête » tab is the one chosen (the gallery may be over it)
+    private bool _conquest; // the « Conquête » tab is the one chosen
     private bool _cqSetup;  // « Nouvelle partie » asked while a conquest exists
     private LadderGame? _cqGame;
     private ConquestRun? _cq;
@@ -59,7 +59,7 @@ public sealed partial class LadderView
     private void RefreshConquest()
     {
         ReloadConquest();
-        if (CqKey() != _cqKey) ShowTab(false);
+        if (CqKey() != _cqKey) ShowTab();
         else RefreshCqPreparation();
     }
 
@@ -88,7 +88,7 @@ public sealed partial class LadderView
         _board?.Pause();
         if (!Confirm("Commencer une nouvelle partie ?", "La conquête en cours s'arrête. Ses images et ses pièces gagnées restent.", "Nouvelle partie")) return;
         _cqSetup = true;
-        ShowTab(false);
+        ShowTab();
     }
 
     internal void StartConquest(string subject)
@@ -98,7 +98,7 @@ public sealed partial class LadderView
         _cqSetup = false;
         _cq = null;
         _cqGame = _repo.Game(id);
-        ShowTab(false);
+        ShowTab();
         SyncService.Instance.RunSoon();
         LadderWorker.Instance.Kick();
     }
@@ -240,7 +240,7 @@ public sealed partial class LadderView
                 break;
         }
         ShowCqNumbers();
-        if (CqKey() != _cqKey) ShowTab(false);
+        if (CqKey() != _cqKey) ShowTab();
     }
 
     private void StopBoard()
@@ -300,7 +300,7 @@ public sealed partial class LadderView
         var run = _cq!;
         var words = new StackPanel();
         words.Children.Add(Text($"Image gagnée, rang {ConquestRun.Rank(run.Board)}", 22, weight: FontWeights.SemiBold));
-        words.Children.Add(Text("Elle est dans ta galerie.", 14, "TextMutedBrush"));
+        words.Children.Add(Text("Elle est dans ta base.", 14, "TextMutedBrush"));
         words.Children.Add(CqWinTable(run.Wins[^1]));
         words.Children.Add(CqRanks(run));
         var next = Text($"Tableau suivant : le {run.Board + 1}, rang {ConquestRun.Rank(run.Board + 1)}. " +
@@ -308,10 +308,10 @@ public sealed partial class LadderView
                         "Si tu perds toutes tes vies, tu gardes les images et les pièces déjà gagnées.", 13, "TextMutedBrush");
         next.Margin = new Thickness(0, 14, 0, 14);
         words.Children.Add(next);
-        var go = Action("Tableau suivant", "PrimaryButtonStyle", () => { run.GoOn(); SaveConquest(); ShowTab(false); });
+        var go = Action("Tableau suivant", "PrimaryButtonStyle", () => { run.GoOn(); SaveConquest(); ShowTab(); });
         go.Margin = new Thickness(0, 0, 0, 8);
         words.Children.Add(go);
-        var stop = Action("M'arrêter là", "SecondaryButtonStyle", () => { run.Stop(); SaveConquest(); ShowTab(false); });
+        var stop = Action("M'arrêter là", "SecondaryButtonStyle", () => { run.Stop(); SaveConquest(); ShowTab(); });
         stop.Margin = new Thickness(0);
         words.Children.Add(stop);
         return CqPage(run.Board, words);
@@ -323,7 +323,7 @@ public sealed partial class LadderView
         var words = new StackPanel();
         words.Children.Add(Text(run.Complete ? "Les cinq tableaux sont à toi !" : run.Lives == 0 ? $"Plus de vies au tableau {run.Board}" : "Partie arrêtée", 22, weight: FontWeights.SemiBold));
         var sum = Text(run.Wins.Count == 0 ? "Aucune image gagnée cette fois."
-            : $"{run.Wins.Count} {(run.Wins.Count == 1 ? "image gagnée" : "images gagnées")}, +{run.Coins} pièces. Les images sont dans ta galerie.", 14, "TextMutedBrush");
+            : $"{run.Wins.Count} {(run.Wins.Count == 1 ? "image gagnée" : "images gagnées")}, +{run.Coins} pièces. Les images sont dans ta base.", 14, "TextMutedBrush");
         sum.Margin = new Thickness(0, 6, 0, 0);
         words.Children.Add(sum);
         if (run.Complete) words.Children.Add(CqWinTable(run.Wins[^1]));
@@ -332,10 +332,10 @@ public sealed partial class LadderView
         again.ToolTip = "Le même sujet, avec une autre variante et de nouvelles images.";
         again.Margin = new Thickness(0, 18, 0, 8);
         words.Children.Add(again);
-        var change = Action("Changer de sujet", "SecondaryButtonStyle", () => { _cqSetup = true; ShowTab(false); });
+        var change = Action("Changer de sujet", "SecondaryButtonStyle", () => { _cqSetup = true; ShowTab(); });
         change.Margin = new Thickness(0);
         words.Children.Add(change);
-        // The last picture won, if it is still in the gallery.
+        // The last picture won, if it is still there.
         var last = run.Wins.Select(w => w.Board).Where(b => CqShot(b) is not null).DefaultIfEmpty(0).Last();
         return last == 0 ? CqCard(words, 460) : CqPage(last, words);
     }
@@ -350,7 +350,7 @@ public sealed partial class LadderView
         _scriptedBoard = board;
         _conquest = true;
         _cq = null;
-        ShowTab(false);
+        ShowTab();
         if (board is not null && _board is not null) { _board.Show(board); ShowCqNumbers(); }
     }
 }

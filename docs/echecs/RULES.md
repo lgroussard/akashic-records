@@ -28,7 +28,7 @@ transposition table, null move): no dependency, nothing taken from another proje
 - Beating the level that holds them, or a stronger one, gives back all its hostages, those of older series too.
 - **Ransom**: a hostage comes back at once for 20 (D), 50 (C), 100 (B) or 180 (A) coins, about twice what the shop pays.
 - Other games bring some back too: `docs/base/RULES.md`.
-- A hostage is only on the state's `gone` list: its row and its file are never touched. It shows as « en otage » in the gallery.
+- A hostage is only on the state's `gone` list: its row and its file are never touched. It shows as « en otage » in the base.
 
 ## The trap and the break-in
 - A trap is bought in the base for a picture of rank D to A. The computer always takes a trapped picture first when it takes a

@@ -490,7 +490,7 @@ private fun RogueFightScreen(
         onDismissRequest = { giveUp = false },
         containerColor = s.card,
         title = { Text("Abandonner la run ?", style = s.displayText(20.sp)) },
-        text = { Text("Elle s'arrête ici : seules les images atteintes restent dans la galerie.", style = s.bodyText(s.inkSoft)) },
+        text = { Text("Elle s'arrête ici : seules les images atteintes restent dans ta base.", style = s.bodyText(s.inkSoft)) },
         confirmButton = { TextAction("Abandonner", onClick = { giveUp = false; onGiveUp() }) },
         dismissButton = { TextAction("Continuer", onClick = { giveUp = false }, color = s.inkMuted) },
     )

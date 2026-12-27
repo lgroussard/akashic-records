@@ -43,7 +43,7 @@ an ugly picture is missing when the S comes.
   what was paid. The seed decides every chance, so leaving and coming back changes nothing.
 - **The shop** buys any picture of the common collection: 10, 25, 50, 90, 160 from D to S, after a confirmation. Each sale is
   a small game of kind `resale` (`coins`, `gone`), never changed afterwards. The file is not deleted; the picture leaves the
-  collection and its place in the gallery stays dark.
+  collection and its place in the base (« Par partie ») stays dark.
 - Known limit: the same picture sold on two devices before they sync is paid twice.
 
 ## Balance

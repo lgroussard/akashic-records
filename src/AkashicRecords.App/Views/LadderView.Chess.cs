@@ -19,7 +19,7 @@ public sealed partial class LadderView
         ("Niveau 4", "Solide : il ne laisse rien traîner."), ("Niveau 5", "Redoutable : il calcule loin."),
     };
 
-    private bool _chess;   // the « Échecs » tab is the one chosen (the gallery may be over it)
+    private bool _chess;   // the « Échecs » tab is the one chosen
     private bool _chSetup; // « Nouvelle série » asked while one exists
     private LadderGame? _chGame;
     private ChessRun? _ch;
@@ -67,9 +67,9 @@ public sealed partial class LadderView
     private void RefreshChess()
     {
         ReloadChess();
-        if (ChKey() != _chKey) { ShowTab(false); return; }
+        if (ChKey() != _chKey) { ShowTab(); return; }
         if (_ch is { Playing: true }) ShowChPicture();
-        else if (_ch is not null && !_chSetup && _chShots.Count != _chShown) ShowTab(false);
+        else if (_ch is not null && !_chSetup && _chShots.Count != _chShown) ShowTab();
     }
 
     private int _chShown; // how many pictures there were when the screen was drawn
@@ -88,8 +88,8 @@ public sealed partial class LadderView
         if (_ch is { Phase: ChessRun.Rob, House: not null }) return BuildHouse();
         if (_ch.Phase == ChessRun.Menu)
         {
-            _gameActions.Children.Add(Action("Piéger une image", "SecondaryButtonStyle", () => { _chess = false; _base = true; ShowTab(false); }));
-            _gameActions.Children.Add(Action("Nouvelle série", "SecondaryButtonStyle", () => { _chSetup = true; ShowTab(false); }));
+            _gameActions.Children.Add(Action("Piéger une image", "SecondaryButtonStyle", () => { _chess = false; _base = true; ShowTab(); }));
+            _gameActions.Children.Add(Action("Nouvelle série", "SecondaryButtonStyle", () => { _chSetup = true; ShowTab(); }));
             return BuildChMenu();
         }
         if (_ch.Playing) _gameActions.Children.Add(Action("Abandonner", "SecondaryButtonStyle", AskGiveUp));
@@ -103,7 +103,7 @@ public sealed partial class LadderView
         _chSetup = false;
         _ch = null;
         _chGame = _repo.Game(id);
-        ShowTab(false);
+        ShowTab();
         SyncService.Instance.RunSoon();
         LadderWorker.Instance.Kick();
     }
@@ -207,7 +207,7 @@ public sealed partial class LadderView
         if (!Confirm("Payer la rançon ?", $"L'image de rang {rank} revient dans ta collection contre {ChessRun.RansomPrice(rank)} pièces.", "Payer")) return;
         ChessLedger.Ransom(_repo, path, rank);
         SyncService.Instance.RunSoon();
-        ShowTab(false); // the series on screen takes the stored copy, which is further
+        ShowTab(); // the series on screen takes the stored copy, which is further
     }
 
     private void PlayLevel(int level)
@@ -217,7 +217,7 @@ public sealed partial class LadderView
         _ch.Start(level, _chCharm);
         _chNews = "";
         SaveChess();
-        ShowTab(false);
+        ShowTab();
     }
 
     private void AskGiveUp()
@@ -226,7 +226,7 @@ public sealed partial class LadderView
         if (!Confirm("Abandonner la partie ?", "Elle compte comme perdue. Tes pièces de monnaie restent, les otages déjà pris aussi.", "Abandonner") || !run.Playing) return;
         run.GiveUp();
         SaveChess();
-        ShowTab(false);
+        ShowTab();
     }
 
     // ------------------------------------------------------------------ the table: board, picture, words
@@ -303,7 +303,7 @@ public sealed partial class LadderView
         var open = run.Open();
         var source = ChShot(run.Level) is { } shot ? Picture(shot.ImagePath) : null;
         var count = open.Count(o => o);
-        _chTiles!.Text = source is null ? (run.HasWon(run.Level) && !run.Waiting.Contains(run.Level) ? "Tu as supprimé cette image de ta galerie." : $"L'image se prépare : elle apparaîtra ici toute seule. {Many(count, "morceau déjà découvert", "morceaux déjà découverts")}.")
+        _chTiles!.Text = source is null ? (run.HasWon(run.Level) && !run.Waiting.Contains(run.Level) ? "Tu as supprimé cette image." : $"L'image se prépare : elle apparaîtra ici toute seule. {Many(count, "morceau déjà découvert", "morceaux déjà découverts")}.")
             : run.HasWon(run.Level) ? "Image gagnée. Molette pour zoomer, glisser pour déplacer." : $"{Many(count, "morceau", "morceaux")} sur {open.Length}. Molette pour zoomer.";
         if (_chCovered == (source, count)) return; // nothing new to draw
         _chCovered = (source, count);
@@ -363,7 +363,7 @@ public sealed partial class LadderView
     private void AfterMove()
     {
         SaveChess();
-        if (ChKey() != _chKey) { ShowTab(false); return; } // the game is over
+        if (ChKey() != _chKey) { ShowTab(); return; } // the game is over
         _chPurse!.Text = $"Pièces : {_repo.Coins()}";
         ShowChPosition(slide: true);
         ShowChPicture();
@@ -437,7 +437,7 @@ public sealed partial class LadderView
         said.Margin = new Thickness(0, 6, 0, 12);
         if (lines.Count > 0) words.Children.Add(said);
         var buttons = new WrapPanel();
-        var pick = Action("Choisir un niveau", "PrimaryButtonStyle", () => { run.Leave(); SaveChess(); ShowTab(false); });
+        var pick = Action("Choisir un niveau", "PrimaryButtonStyle", () => { run.Leave(); SaveChess(); ShowTab(); });
         pick.Margin = new Thickness(0, 0, 8, 0);
         buttons.Children.Add(pick);
         var again = Action("Rejouer", "SecondaryButtonStyle", () => PlayLevel(run.Level));
@@ -458,7 +458,7 @@ public sealed partial class LadderView
         _ch = null;
         ReloadChess();
         _chNews = news;
-        ShowTab(false);
+        ShowTab();
         if (picked >= 0) _chBoard?.PickForCheck(picked);
     }
 }

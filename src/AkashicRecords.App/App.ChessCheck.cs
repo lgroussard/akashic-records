@@ -11,7 +11,7 @@ namespace AkashicRecords.App;
 
 public partial class App
 {
-    /// <summary>`--screenshot Chess <png>`: the chess's screens (setup, levels, a game under way, won, lost, gallery) in a throw-away
+    /// <summary>`--screenshot Chess <png>`: the chess's screens (setup, levels, a game under way, won, lost, base) in a throw-away
     /// profile slot, with the picture named by CONQUEST_PICTURE everywhere: nothing is left to make, no AI is called.</summary>
     private async void CaptureChess(string outputPath)
     {
@@ -84,6 +84,9 @@ public partial class App
             view.ShowChessForCheck();
             await Capture("gagne");
             // The base, then a trap that works: the house, a few turns in, and out.
+            // An old idle game, two stages reached, one picture not reached yet.
+            var idle = repo.StartGame("Un phare", "", "", new LadderState { AsOf = DateTime.UtcNow, Round = 1 });
+            for (var i = 1; i <= 3; i++) repo.AddShot(idle, 0, i, LadderRepository.StorePicture(picture));
             repo.StartConquest("Un phare", ConquestRun.New(12));
             view.ShowBaseForCheck();
             var mine = repo.Collection();
@@ -119,8 +122,14 @@ public partial class App
             foreach (var m in new[] { "e2e4", "d7d5", "e4d5" })
                 if (bare.PlayerToMove) bare.PlayerMove(bare.Board.Parse(m)); else bare.ComputerMove(bare.Board.Parse(m), []);
             await Task.Run(() => PlayOut(5, 1, 12));
-            view.ShowGalleryForCheck();
-            await Capture("galerie");
+            view.ShowBaseForCheck(byGame: true);
+            view.ScrollBaseForCheck(1400);
+            await Capture("parties");
+            view.ShowBaseForCheck();
+            view.ScrollBaseForCheck(620);
+            await Capture("perdues");
+            view.ScrollBaseForCheck(9999);
+            await Capture("ancien");
             repo.StartOfKind("Un phare", bare.ToJson());
             view.ShowChessForCheck();
             await Capture("sans-image");
