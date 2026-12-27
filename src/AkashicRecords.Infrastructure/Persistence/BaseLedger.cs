@@ -57,6 +57,7 @@ public static class BaseLedger
     /// <summary>What the wall gives of one kind (HomeBase.Luck…).</summary>
     public static int Bonus(LadderRepository repo, int kind) => Find(repo)?.Base.Bonus(kind, repo.Collection()) ?? 0;
 
-    /// <summary>The trapped pictures still in the collection or not: the chess only look among those there.</summary>
-    public static IReadOnlyCollection<string> Traps(LadderRepository repo) => Find(repo)?.Base.Traps ?? [];
+    /// <summary>The trapped pictures and those in the safe, still in the collection or not: the chess only look among those there.</summary>
+    public static (IReadOnlyCollection<string> Traps, IReadOnlyCollection<string> Safe) ForChess(LadderRepository repo) =>
+        Find(repo)?.Base is { } b ? (b.Traps, b.Safe) : ([], []);
 }

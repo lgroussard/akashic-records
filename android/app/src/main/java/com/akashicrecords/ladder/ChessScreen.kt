@@ -219,12 +219,13 @@ internal fun ChessSection() {
             coroutineScope {
                 val thought = async(Dispatchers.Default) { engine.best(level, seed) }
                 val collection = async(Dispatchers.IO) { runCatching { LadderStore.collection(context) }.getOrDefault(emptyList()) } // unreadable: no hostage this time
-                val traps = async(Dispatchers.IO) { runCatching { BaseLedger.traps(context) }.getOrDefault(emptyList()) }
+                val base = async(Dispatchers.IO) { runCatching { BaseLedger.forChess(context) }.getOrNull() } // the same: the safe is not known
                 delay(THINK_AT_LEAST_MS)
                 val before = r.lost.size
                 val move = thought.await()
                 val doors = r.doors.size
-                val taken = r.computerMove(move, collection.await(), traps.await())
+                val kept = base.await()
+                val taken = r.computerMove(move, if (kept == null) emptyList() else collection.await(), kept?.first.orEmpty(), kept?.second.orEmpty())
                 val trapped = r.doors.size > doors
                 news = if (r.lost.size == before) "" else "L'ordi prend ${pieceName(r.lost.last(), true)}" +
                     if (taken == null) "." else if (trapped) " et emporte l'image piégée ! Sa porte est ouverte : entre chez lui après la partie." else " et garde en otage une image de rang ${taken.rank}. Bats-le pour la récupérer."

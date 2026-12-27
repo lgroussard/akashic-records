@@ -79,7 +79,7 @@ public sealed partial class LadderView
         panel.Children.Add(BsTiles(wall, HomeBase.WallPlaces, home, p => BsBonus(p.Shot.ImagePath, p.Rank)));
 
         var safe = collection.Where(p => home.Safe.Contains(p.Shot.ImagePath)).ToList();
-        Head($"Le coffre · {safe.Count}/{home.SafePlaces}", "Ici, rien ne peut être volé, mais rien ne donne de bonus.");
+        Head($"Le coffre · {safe.Count}/{home.SafePlaces}", "Ici, rien ne peut être volé, même aux échecs, sauf une image piégée. Mais rien ne donne de bonus.");
         panel.Children.Add(BsTiles(safe, home.SafePlaces, home, null));
         if (home.SafePrice > 0) panel.Children.Add(BsBuy($"Une place de plus : {home.SafePrice}", home.SafePrice, (b, c) => b.BuySafe(c)));
 

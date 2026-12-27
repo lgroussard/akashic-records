@@ -127,8 +127,9 @@ public sealed class ChessRun
         return true;
     }
 
-    /// <summary>The computer's move. When it takes a piece, it may take a picture of the collection too: the one returned.</summary>
-    public CollectedPicture? ComputerMove(int move, IReadOnlyList<CollectedPicture> collection, IReadOnlyCollection<string>? traps = null)
+    /// <summary>The computer's move. When it takes a piece, it may take a picture of the collection too: the one returned.
+    /// Never one of the base's safe, unless it is trapped.</summary>
+    public CollectedPicture? ComputerMove(int move, IReadOnlyList<CollectedPicture> collection, IReadOnlyCollection<string>? traps = null, IReadOnlyCollection<string>? safe = null)
     {
         if (!ComputerToMove || !Board.LegalMoves().Contains(move)) return null;
         var luck = MoveSeed ^ 0x5EED;
@@ -139,7 +140,8 @@ public sealed class ChessRun
         var piece = Lost[^1];
         if (piece == ChessBoard.Pawn && ChessBoard.Mix(ref luck) % PawnOneIn != 0) return null;
         var rank = HostageRank(piece);
-        var there = collection.Where(c => c.Rank == rank && Hostages.All(h => h.Path != c.Shot.ImagePath)).OrderBy(c => c.Shot.ImagePath, StringComparer.Ordinal).ToList();
+        var there = collection.Where(c => c.Rank == rank && Hostages.All(h => h.Path != c.Shot.ImagePath)
+            && (safe?.Contains(c.Shot.ImagePath) != true || traps?.Contains(c.Shot.ImagePath) == true)).OrderBy(c => c.Shot.ImagePath, StringComparer.Ordinal).ToList();
         if (there.Count == 0) return null;
         // A trapped picture is always the one it takes: its house opens.
         var bait = traps is null ? null : there.FirstOrDefault(c => traps.Contains(c.Shot.ImagePath));

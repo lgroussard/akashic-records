@@ -381,13 +381,13 @@ public sealed partial class LadderView
         var pause = Task.Delay(ThinkAtLeast);
         try
         {
-            var (move, collection, traps) = await Task.Run(() => (engine.Best(level, seed), _repo.Collection(), BaseLedger.Traps(_repo)));
+            var (move, collection, (traps, safe)) = await Task.Run(() => (engine.Best(level, seed), _repo.Collection(), BaseLedger.ForChess(_repo)));
             await pause;
             if (engine.Cancelled || _chThinking != engine || _ch != run || run.Step != step) return;
             _chThinking = null;
             var before = run.Lost.Count;
             var doors = run.Doors.Count;
-            var taken = run.ComputerMove(move, collection, traps);
+            var taken = run.ComputerMove(move, collection, traps, safe);
             var trapped = run.Doors.Count > doors;
             if (trapped) BaseLedger.Change(_repo, (b, _) => b.TrapUsed(taken!.Shot.ImagePath));
             _chNews = run.Lost.Count == before ? "" : $"L'ordi prend {PieceName(run.Lost[^1], true)}" + (taken is null ? "." : trapped ? " et emporte l'image piégée ! Sa porte est ouverte : entre chez lui après la partie." : $" et garde en otage une image de rang {taken.Rank}. Bats-le pour la récupérer.");

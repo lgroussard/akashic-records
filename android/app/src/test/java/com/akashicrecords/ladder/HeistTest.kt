@@ -52,6 +52,24 @@ class HeistTest {
     }
 
     @Test
+    fun the_safe_holds_at_chess_except_for_a_trapped_picture() {
+        val all = pictures(20)
+        val cs = all.filter { it.rank == "C" }.map { it.shot.ImagePath }
+        fun taken(traps: List<String>, safe: List<String>): String? {
+            val run = ChessRun.new(4)
+            run.start(2)
+            var got: String? = null
+            for (m in "b1c3 e7e6 c3b5 a7a6 g1f3 a6b5".split(' '))
+                if (run.playerToMove) run.playerMove(run.board.parse(m)) else got = run.computerMove(run.board.parse(m), all, traps, safe)?.shot?.ImagePath ?: got
+            return got
+        }
+        assertTrue(cs.size > 1 && taken(emptyList(), emptyList()) != null)
+        assertEquals(null, taken(emptyList(), cs))
+        for (open in cs) assertEquals(open, taken(emptyList(), cs - open))
+        assertEquals(cs[1], taken(listOf(cs[1]), cs))
+    }
+
+    @Test
     fun a_trap_opens_the_house_and_everything_is_read_back() {
         val all = pictures(20)
         val bait = all[16].shot.ImagePath // a C

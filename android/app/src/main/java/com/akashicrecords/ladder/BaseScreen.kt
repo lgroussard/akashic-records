@@ -123,7 +123,7 @@ internal fun BaseSection(onSeen: () -> Unit) {
         if (home.events.isNotEmpty()) item { News(home, unread) }
         item { Head("Le mur · ${wall.size}/${HomeBase.WALL_PLACES}", "Chaque image accrochée donne un bonus, plus grand avec son rang. C'est aussi ce que les voleurs visent d'abord.") }
         tiles(wall, HomeBase.WALL_PLACES, home, { bonusText(it.shot.ImagePath, it.rank) }) { picked = it }
-        item { Head("Le coffre · ${safe.size}/${home.safePlaces}", "Ici, rien ne peut être volé, mais rien ne donne de bonus.") }
+        item { Head("Le coffre · ${safe.size}/${home.safePlaces}", "Ici, rien ne peut être volé, même aux échecs, sauf une image piégée. Mais rien ne donne de bonus.") }
         tiles(safe, home.safePlaces, home, null) { picked = it }
         if (home.safePrice > 0) item { PillButton("Une place de plus : ${home.safePrice}", primary = false, enabled = !busy && d.coins >= home.safePrice, onClick = { change { b, c -> b.buySafe(c) } }) }
         if (home.stolen.isNotEmpty()) item { Stolen(home) }

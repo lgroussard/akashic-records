@@ -5,7 +5,7 @@ for. Written for this app, nothing is taken from another project.
 
 ## Three places
 - **The wall**, 5 places: each picture on it gives a bonus. **The safe**, 3 places (up to 8: 100, 150, 200, 250, 300 coins):
-  nothing in it can be stolen, nothing in it gives a bonus. **The reserve**: all the rest, no bonus, can be stolen.
+  nothing in it can be stolen, by the attacks or at chess (except a trapped picture, at chess), nothing in it gives a bonus. **The reserve**: all the rest, no bonus, can be stolen.
 - The bonus's kind is drawn from the file's name (fixed for each picture), its size from the rank (D 1, C 2, B 3, A 4, S 6 times):
   S picture's chance at chess +1 %, blobs of La conquête 2 % slower (60 % at most), clicks 4 % harder on the floors, 3 coins per
   finished game. Bonuses add up.

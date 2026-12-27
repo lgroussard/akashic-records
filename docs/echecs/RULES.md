@@ -24,6 +24,7 @@ transposition table, null move): no dependency, nothing taken from another proje
 ## Hostages
 - When the computer takes a piece it may take a picture of the collection, of the piece's rank: pawn D, knight or bishop C,
   rook B, queen A (never S). A pawn: one time in four; the others: always. Three at most per game; none of that rank, nothing.
+  Never a picture in the base's safe, unless it is trapped.
 - Beating the level that holds them, or a stronger one, gives back all its hostages, those of older series too.
 - **Ransom**: a hostage comes back at once for 20 (D), 50 (C), 100 (B) or 180 (A) coins, about twice what the shop pays.
 - Other games bring some back too: `docs/base/RULES.md`.
