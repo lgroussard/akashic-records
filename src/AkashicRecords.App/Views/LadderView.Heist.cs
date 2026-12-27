@@ -15,7 +15,7 @@ public sealed partial class LadderView
         if (_ch is null) return;
         _ch.Enter(ChessLedger.Hostages(_repo).Select(h => h.Shot.ImagePath).ToList());
         SaveChess();
-        ShowTab(false);
+        ShowTab();
     }
 
     // The card that says a door is open: on the levels and at the end of a game.
@@ -54,7 +54,7 @@ public sealed partial class LadderView
             var words = Text(house.Caught ? "Un garde t'a vu. Tu lâches tout et tu files : tes images restent en otage chez l'ordi."
                 : house.Taken.Count == 0 ? "Tu ressors les mains vides, mais entier." : "Tout ce que tu portais est à toi, et de retour dans ta collection.", 14);
             words.Margin = new Thickness(0, 6, 0, 12);
-            var done = Action("Retour aux échecs", "PrimaryButtonStyle", () => { run.RobClose(); SaveChess(); ShowTab(false); });
+            var done = Action("Retour aux échecs", "PrimaryButtonStyle", () => { run.RobClose(); SaveChess(); ShowTab(); });
             done.Margin = new Thickness(0);
             done.HorizontalAlignment = HorizontalAlignment.Left;
             Add(Text(house.Caught ? "Attrapé !" : "Te voilà dehors", 20, weight: FontWeights.SemiBold), words, done);
@@ -100,7 +100,7 @@ public sealed partial class LadderView
     {
         if (_ch is null || !_ch.RobMove(move)) return;
         SaveChess();
-        if (_ch.House is { Over: true }) { ShowTab(false); return; }
+        if (_ch.House is { Over: true }) { ShowTab(); return; }
         _chKey = ChKey();
         _body.Content = BuildHouse();
     }
@@ -110,6 +110,6 @@ public sealed partial class LadderView
         if (_ch?.RobLeave() is not { } mine) return;
         SaveChess();
         ChessLedger.FreePaths(_repo, mine); // held by another series
-        ShowTab(false);
+        ShowTab();
     }
 }

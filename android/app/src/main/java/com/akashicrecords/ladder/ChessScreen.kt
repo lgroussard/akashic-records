@@ -462,7 +462,7 @@ private fun CoveredPicture(data: ChessData, run: ChessRun, version: Int, modifie
         covered = withContext(Dispatchers.Default) { cover(source, open) }
     }
     val said = when {
-        path == null && won && run.level !in run.waiting -> "Tu as supprimé cette image de ta galerie."
+        path == null && won && run.level !in run.waiting -> "Tu as supprimé cette image."
         path == null -> "L'image se prépare sur le PC : elle apparaîtra ici toute seule."
         won -> "Image gagnée. Touche-la pour la voir en grand."
         else -> "${many(count, "morceau", "morceaux")} sur ${open.size}. Touche pour agrandir."

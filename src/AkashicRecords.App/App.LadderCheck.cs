@@ -124,8 +124,8 @@ public partial class App
             repo.SaveConquest(id, run);
             view.ShowConquestForCheck();
             await Capture("fin");
-            view.ShowGalleryForCheck();
-            await Capture("galerie");
+            view.ShowPicturesForCheck();
+            await Capture("base");
             exit = 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); }
@@ -203,8 +203,8 @@ public partial class App
             view.ShowAuctionForCheck(shop: true, selling: mine.Shot);
             await Capture("vendre");
             repo.SellPicture(mine.Shot.ImagePath);
-            view.ShowGalleryForCheck();
-            await Capture("galerie");
+            view.ShowPicturesForCheck();
+            await Capture("base");
             exit = 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); }
@@ -384,7 +384,7 @@ public partial class App
             if (!farmLeft) errors.Add("timed out before the farm of floor 1 was left");
 
             await Task.Delay(800);
-            view.ShowGalleryForCheck();
+            view.ShowPicturesForCheck();
             await Task.Delay(1500);
             Capture("rogue-gallery.png");
 

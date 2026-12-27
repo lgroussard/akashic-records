@@ -281,7 +281,7 @@ public sealed partial class LadderView
         Line($"{F(run.Earned)} {Currency} gagnés");
         Line($"{run.Passives.Count} passif{(run.Passives.Count > 1 ? "s" : "")} · {TagSummary(run.Passives)}");
         Line($"{run.FarmKills} ennemi{(run.FarmKills > 1 ? "s" : "")} farmé{(run.FarmKills > 1 ? "s" : "")} (Menace ×{N(run.Menace, "0.00")})");
-        Line($"{reached} image{(reached > 1 ? "s" : "")} d'étage débloquée{(reached > 1 ? "s" : "")} dans la galerie");
+        Line($"{reached} image{(reached > 1 ? "s" : "")} d'étage débloquée{(reached > 1 ? "s" : "")} dans ta base");
         var next = Fixed(won
                 ? $"La prochaine run passe au palier {RogueMath.NextPalier(run.Palier, true)} : ennemis plus solides, bonus rares plus fréquents."
                 : $"Tout repart de l'étage 1 avec une nouvelle variante. La prochaine run reste au palier {run.Palier}.",
@@ -292,7 +292,7 @@ public sealed partial class LadderView
         var go = Action("Nouvelle run", "PrimaryButtonStyle", NewRun);
         go.Margin = new Thickness(0);
         buttons.Children.Add(go);
-        buttons.Children.Add(Action("Voir la galerie", "SecondaryButtonStyle", () => ShowTab(gallery: true)));
+        buttons.Children.Add(Action("Voir tes images", "SecondaryButtonStyle", () => OpenBase(byGame: true)));
         stats.Children.Add(buttons);
         var card = new Border { Background = Cream, CornerRadius = new CornerRadius(14), Padding = new Thickness(26, 22, 26, 22), Width = 560, Child = stats, HorizontalAlignment = HorizontalAlignment.Center };
         content.Children.Add(card);
@@ -309,6 +309,6 @@ public sealed partial class LadderView
         ReloadRows();
         _kickedAt = DateTime.UtcNow;
         LadderWorker.Instance.Kick();
-        ShowTab(false);
+        ShowTab();
     }
 }

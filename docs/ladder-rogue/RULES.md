@@ -1,6 +1,6 @@
 # Jeux — roguelike clicker (draft rules, 2026-12-04)
 
-Replaces the idle Ladder (auto-buy, rounds, Mémoire). Games already played keep their pictures in the gallery.
+Replaces the idle Ladder (auto-buy, rounds, Mémoire). Games already played keep their pictures in the base.
 All numbers below are starting values, to be tuned with a simulator before the user plays.
 
 ## 1. A run
@@ -9,7 +9,7 @@ All numbers below are starting values, to be tuned with a simulator before the u
 - A room is a wave of 3 enemies, one at a time. The boss is the floor's **stage picture**: the subject at that
   stage, in its own themed setting (the setting grows with the subject, same art style).
 - **Death = the run is over.** Nothing is kept: gold, allies, upgrades, skills, passives, Menace all reset.
-  Only the pictures reached stay in the gallery.
+  Only the pictures reached stay in the base.
 - A new run starts from floor 1 with a **new twist** (era, season, material, mood, place, picked at random):
   the 15 stages are written again with it, so every run gets new pictures.
 - Win = beat the floor 15 boss. The run is then over too (its 15 pictures stay); start a new one.
@@ -126,7 +126,7 @@ Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: thos
   three (no field before that): each keeps their side of the picture so their looks do not mix, and no framing hides one.
   Everyone is an adult in every picture: the code says it first, and drops an age under 18. Left empty, nothing is said about a face or a body: a style may decide alone.
 
-## 7. Gallery
+## 7. The pictures (in the base, `docs/base/RULES.md`)
 
 - A picture not reached yet stays locked (dark tile, no peeking).
 - Pictures can be deleted (one, or a whole run), with a confirmation.

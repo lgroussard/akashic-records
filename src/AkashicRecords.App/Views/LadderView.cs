@@ -18,7 +18,7 @@ namespace AkashicRecords.App.Views;
 /// (saved as the game's state), the live fight <see cref="RogueFight"/>, the AI work <see cref="LadderWorker"/>, the
 /// rows <see cref="LadderRepository"/>. Screens on the « Partie » tab: the setup (no run), the preparation (the fight's
 /// picture is not made yet), the fight, the pick of a passive, the boss's reward, the farm, the end of a run; the
-/// « Galerie » tab shows the pictures reached. Split in partial files: .Fight (fight and farm), .Choice (pick, reward,
+/// « Base » tab keeps every picture won. Split in partial files: .Fight (fight and farm), .Choice (pick, reward,
 /// end), .Gallery. Nouveau: the Photos personality; Classique: the app's usual brushes and styles.
 /// </summary>
 public sealed partial class LadderView : UserControl, Themes.IStyledSection
@@ -40,7 +40,6 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     private readonly ToggleButton _chessTab = new() { Content = "Échecs" };
     private readonly ToggleButton _auctionTab = new() { Content = "Enchères" };
     private readonly ToggleButton _baseTab = new() { Content = "Base" };
-    private readonly ToggleButton _galleryTab = new() { Content = "Galerie" };
     private readonly StackPanel _gameActions = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _workLine = new() { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 520 };
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
@@ -73,7 +72,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         var title = new TextBlock { Text = "Jeux", FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 20, 0) };
         title.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
         header.Children.Add(title);
-        foreach (var tab in new[] { _gameTab, _conquestTab, _chessTab, _auctionTab, _baseTab, _galleryTab })
+        foreach (var tab in new[] { _gameTab, _conquestTab, _chessTab, _auctionTab, _baseTab })
         {
             tab.SetResourceReference(StyleProperty, "NavButtonStyle");
             tab.Margin = new Thickness(0, 0, 6, 0);
@@ -81,12 +80,11 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             header.Children.Add(tab);
         }
         _gameTab.IsChecked = true;
-        _gameTab.Click += (_, _) => { _conquest = _chess = _auction = _base = false; ShowTab(gallery: false); };
-        _conquestTab.Click += (_, _) => { _conquest = true; _chess = _auction = _base = false; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
-        _chessTab.Click += (_, _) => { _conquest = _auction = _base = false; _chess = true; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
-        _auctionTab.Click += (_, _) => { _conquest = _chess = _auShop = _base = false; _auction = true; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
-        _baseTab.Click += (_, _) => { _conquest = _chess = _auction = false; _base = true; _bsPicked = null; ShowTab(gallery: false); };
-        _galleryTab.Click += (_, _) => ShowTab(gallery: true);
+        _gameTab.Click += (_, _) => { _conquest = _chess = _auction = _base = false; ShowTab(); };
+        _conquestTab.Click += (_, _) => { _conquest = true; _chess = _auction = _base = false; ShowTab(); LadderWorker.Instance.Kick(); };
+        _chessTab.Click += (_, _) => { _conquest = _auction = _base = false; _chess = true; ShowTab(); LadderWorker.Instance.Kick(); };
+        _auctionTab.Click += (_, _) => { _conquest = _chess = _auShop = _base = false; _auction = true; ShowTab(); LadderWorker.Instance.Kick(); };
+        _baseTab.Click += (_, _) => { _conquest = _chess = _auction = false; OpenBase(byGame: _bsByGame); };
         DockPanel.SetDock(_gameActions, Dock.Right);
         header.Children.Add(_gameActions);
         // What the game is preparing in the background, on every screen (« Écriture des 15 étages… »), or nothing.
@@ -107,7 +105,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             LadderWorker.Instance.Changed += OnWorkerChanged;
             ShowWork();
             Load();
-            ShowTab(_galleryTab.IsChecked == true);
+            ShowTab();
             _lastTick = _clock.Elapsed.TotalSeconds;
             _timer.Start();
         };
@@ -128,7 +126,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
 
     public void ApplyAppStyle()
     {
-        if (ApplySectionStyle()) ShowTab(_galleryTab.IsChecked == true);
+        if (ApplySectionStyle()) ShowTab();
     }
 
     private bool ApplySectionStyle()
@@ -406,7 +404,6 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         if (!IsLoaded) return;
         ShowWork();
         ReloadRows();
-        if (_galleryTab.IsChecked == true) { RefreshGallery(); return; }
         if (_conquest) { RefreshConquest(); return; }
         if (_chess) { RefreshChess(); return; }
         if (_auction) { RefreshAuction(); return; }
@@ -436,37 +433,29 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     /// <summary>Shows the screen the run is at, rebuilt only when it changed.</summary>
     private void Sync()
     {
-        if (_galleryTab.IsChecked == true || _conquest || _chess || _auction || _base) return;
+        if (_conquest || _chess || _auction || _base) return;
         var wanted = Wanted();
         var key = KeyOf(wanted);
         if (key == _shownKey) return;
-        ShowTab(gallery: false);
+        ShowTab();
     }
 
-    private void ShowTab(bool gallery)
+    private void ShowTab()
     {
-        _gameTab.IsChecked = !gallery && !_conquest && !_chess && !_auction && !_base;
-        _chessTab.IsChecked = !gallery && _chess;
-        _conquestTab.IsChecked = !gallery && _conquest;
-        _auctionTab.IsChecked = !gallery && _auction;
-        _galleryTab.IsChecked = gallery;
+        _gameTab.IsChecked = !_conquest && !_chess && !_auction && !_base;
+        _chessTab.IsChecked = _chess;
+        _conquestTab.IsChecked = _conquest;
+        _auctionTab.IsChecked = _auction;
         SettleBase();
-        _baseTab.IsChecked = !gallery && _base;
-        LadderWorker.Instance.ConquestFirst = !gallery && _conquest;
-        LadderWorker.Instance.ChessFirst = !gallery && _chess;
-        LadderWorker.Instance.AuctionFirst = !gallery && _auction;
+        _baseTab.IsChecked = _base;
+        LadderWorker.Instance.ConquestFirst = _conquest;
+        LadderWorker.Instance.ChessFirst = _chess;
+        LadderWorker.Instance.AuctionFirst = _auction;
         _gameActions.Children.Clear();
         ClearLive();
         StopBoard();
         StopChess();
         StopAuction();
-        if (gallery)
-        {
-            _screen = Screen.None;
-            _shownKey = "";
-            _body.Content = BuildGallery();
-            return;
-        }
         if (_conquest)
         {
             _screen = Screen.None;
@@ -544,19 +533,19 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     {
         if (_run is null || _run.Over) return;
         if (!Confirm("Abandonner la run ?", "La run s'arrête ici, comme une défaite : or, alliés, améliorations et passifs sont perdus. " +
-                                            "Les images atteintes restent dans la galerie.", "Abandonner")) return;
+                                            "Les images atteintes restent dans ta base.", "Abandonner")) return;
         _run.Died();
         ResetFight();
         SaveAndKick();
-        ShowTab(false);
+        ShowTab();
     }
 
     private void AskNewGame()
     {
         if (_run is { Over: false } && !Confirm("Commencer une nouvelle partie ?",
-                "La run en cours s'arrête. Ses images restent dans la galerie.", "Nouvelle partie")) return;
+                "La run en cours s'arrête. Ses images restent dans ta base.", "Nouvelle partie")) return;
         _setupAgain = true;
-        ShowTab(false);
+        ShowTab();
     }
 
     /// <summary>A yes / no question in the app's look; true for the primary button.</summary>
@@ -581,13 +570,13 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             ? "Cinq tableaux cachent chacun une image, de plus en plus riche. Trace un trait depuis le bord et reviens au bord : le morceau découpé est à toi. " +
               "À 75 %, l'image est gagnée. Si une tache touche ton trait avant, tu perds une vie ; tu en as trois. Tu gardes toujours les images et les pièces gagnées."
             : "Grimpe 15 étages en cliquant sur les ennemis et sur leurs points faibles, recrute des alliés qui frappent pour toi, " +
-                         "choisis des bonus. Si ta vie tombe à zéro, la run s'arrête et tout repart de l'étage 1 ; les images atteintes restent dans la galerie.",
+                         "choisis des bonus. Si ta vie tombe à zéro, la run s'arrête et tout repart de l'étage 1 ; les images atteintes restent dans ta base.",
                          13, "TextMutedBrush");
         intro.Margin = new Thickness(0, 6, 0, 18);
         panel.Children.Add(intro);
         if (!conquest && _oldGame && !_setupAgain)
         {
-            var old = Text("Ta partie précédente utilisait l'ancien jeu, qui ne se joue plus : ses images restent dans la galerie.", 13, "AccentBrush");
+            var old = Text("Ta partie précédente utilisait l'ancien jeu, qui ne se joue plus : ses images restent dans ta base.", 13, "AccentBrush");
             old.Margin = new Thickness(0, -8, 0, 16);
             panel.Children.Add(old);
         }
@@ -646,13 +635,13 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             _repo.SavePreset(name, full, theme.Text, hint.Text);
             _presetName = name.Trim();
             _setupKeep = (full, theme.Text, hint.Text);
-            ShowTab(false);
+            ShowTab();
         }));
         if (_auction ? _auSetup : _chess ? _chSetup : conquest ? _cqSetup : _setupAgain)
             buttons.Children.Add(Action("Annuler", "SecondaryButtonStyle", () =>
             {
                 if (_auction) _auSetup = false; else if (_chess) _chSetup = false; else if (conquest) _cqSetup = false; else _setupAgain = false;
-                ShowTab(false);
+                ShowTab();
             }));
         panel.Children.Add(buttons);
         error.Margin = new Thickness(0, 10, 0, 0);
@@ -925,11 +914,11 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             row.Children.Add(play);
             var remove = Action("✕", "SecondaryButtonStyle", () =>
             {
-                if (!Confirm("Supprimer « " + p.Name + " » ?", "Seuls ces réglages s'en vont : les images des parties jouées restent dans la galerie.", "Supprimer")) return;
+                if (!Confirm("Supprimer « " + p.Name + " » ?", "Seuls ces réglages s'en vont : les images des parties jouées restent dans ta base.", "Supprimer")) return;
                 _repo.DeletePreset(p.Id);
                 if (_presetName == p.Name) _presetName = "";
                 _setupKeep = (LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()), theme.Text, hint.Text);
-                ShowTab(false);
+                ShowTab();
             });
             remove.ToolTip = "Supprimer ces réglages";
             remove.VerticalAlignment = VerticalAlignment.Center;
@@ -967,7 +956,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         _notice = "";
         ResetFight();
         ReloadRows();
-        ShowTab(false);
+        ShowTab();
         _kickedAt = DateTime.UtcNow;
         LadderWorker.Instance.Kick();
     }
@@ -1072,10 +1061,10 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     internal bool Scripted { get; set; }
 
     internal RogueRun? RunForCheck => _run;
-    internal string ScreenForCheck => _galleryTab.IsChecked == true ? "Gallery" : _screen.ToString();
+    internal string ScreenForCheck => _base ? "Base" : _screen.ToString();
 
-    internal void ShowGalleryForCheck() => ShowTab(gallery: true);
-    internal void ShowGameForCheck() => ShowTab(gallery: false);
+    internal void ShowPicturesForCheck() => OpenBase(byGame: true);
+    internal void ShowGameForCheck() { _conquest = _chess = _auction = _base = false; ShowTab(); }
 
     internal int ShotCount() => _game is null || _run is null ? 0 : _repo.Shots(_game.Id, _run.RunIndex).Count;
 
@@ -1104,7 +1093,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         _run.Died();
         ResetFight();
         SaveAndKick();
-        ShowTab(false);
+        ShowTab();
     }
 
     internal void RefreshForCheck() { ReloadRows(); Sync(); if (_screen == Screen.Preparing) RefreshPreparation(); }

@@ -10,6 +10,14 @@ for. Written for this app, nothing is taken from another project.
   S picture's chance at chess +1 %, blobs of La conquête 2 % slower (60 % at most), clicks 4 % harder on the floors, 3 coins per
   finished game. Bonuses add up.
 
+## Every picture
+The base replaced the « Galerie » tab. Under the safe:
+- **Lost pictures**: a dark tile each, its rank, who has it, the ransom for a hostage.
+- **By rank**: the reserve. **By game**: each game or run with all its places, the missing ones dark with why.
+- **The old game's** pictures come last: not in the collection, only to look at or to delete.
+- A picture opens large (zoom, pan), the others of its row one key or one swipe away, its buttons beside: wall, safe, trap,
+  delete. Deleting is for good, asked first, refused while the game under way needs it; its trap goes with it.
+
 ## Attacks
 - Counted in finished games, never in time: one every 3 games, announced one game ahead with its force (30 to 80, growing with
   the attacks seen). None before the base was opened once, nor with fewer than 3 pictures out of the safe.
