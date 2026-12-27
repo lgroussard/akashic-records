@@ -16,7 +16,7 @@ The base replaced the « Galerie » tab. Under the safe:
 - **By rank**: the reserve. **By game**: each game or run with all its places, the missing ones dark with why.
 - **The old game's** pictures come last: not in the collection, only to look at or to delete.
 - A picture opens large (zoom, pan), the others of its row one key or one swipe away, its buttons beside: wall, safe, trap,
-  delete. Deleting is for good, asked first, refused while the game under way needs it; its trap goes with it.
+  sell, delete. Selling is the shop's sale at the same price (`docs/encheres/RULES.md`): its trap goes with it. Deleting is for good, asked first, refused while the game under way needs it; its trap goes with it.
 
 ## Attacks
 - Counted in finished games, never in time: one every 3 games, announced one game ahead with its force (30 to 80, growing with
