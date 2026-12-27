@@ -12,6 +12,9 @@ the collectors, their words and drawings were written for this app, nothing is t
 - They also know **where the lot was found** (château, caserne, cuisine, grenier): a collector's weakness, or nobody's. Every
   place comes at least once.
 - **The rank is told when the hammer falls.** A lot won is unveiled and joins the collection. A lot lost stays under its cloth.
+- One sale in two, a **lost picture** of the player (stolen from the base or held by the chess, `docs/base/RULES.md`) takes the
+  place of the lot of its rank, under the title « Une de tes images perdues ». Bought, it goes back to the collection; it is not
+  made by the AI, and lost it can still be found elsewhere.
 - The first bid is 10. A raise adds 10 below 100, 20 below 200, 30 above. « Frapper fort » adds three raises at once.
 - The player speaks after the collectors: **raise**, **hit hard**, **wait** (a round without them; if nobody raises the lot
   is sold), or **let go** (the collectors settle it). If nobody answers the player's bid, the lot is theirs.

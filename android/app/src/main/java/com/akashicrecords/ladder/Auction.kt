@@ -31,6 +31,10 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
     /** The player took the last lot from under the colonel's nose. */
     var vexed = false; private set
     val results = ArrayList<Result>()
+
+    /** A lot that is one of the player's lost pictures (HomeBase.Missing), and its ImagePath; 0 and "" without one. */
+    var lentLot = 0; private set
+    var lent = ""; private set
     val happened = ArrayList<Happening>()
 
     val isOver get() = phase == OVER
@@ -213,7 +217,7 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
     /** The lot whose picture is to be made next (the one shown, then the one after it), or 0. */
     fun nextPicture(stagesMade: Collection<Int>): Int {
         if (isOver) return 0
-        for (l in lot..minOf(LOTS, lot + 1)) if (stage(l) !in stagesMade) return l
+        for (l in lot..minOf(LOTS, lot + 1)) if (l != lentLot && stage(l) !in stagesMade) return l
         return 0
     }
 
@@ -228,7 +232,7 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
     fun toJson(): String = MARK + ",\"v\":1,\"seed\":$seed,\"twist\":$twist,\"lot\":$lot,\"phase\":\"$phase\",\"moves\":$moves" +
         ",\"purses\":${list(purses.asList())},\"limits\":${list(limits.asList())},\"in\":${list(stillIn.map { if (it) 1 else 0 })},\"price\":$price" +
         ",\"holder\":$holder,\"vexed\":${if (vexed) 1 else 0},\"results\":[" + results.joinToString(",") { "[${it.buyer},${it.price}]" } +
-        "],\"coins\":${-spent},\"won\":" + list((1..results.size).filter { hasWon(it) }.map { stage(it) }) + "}" // what every game says (GameState)
+        "]" + (if (lentLot == 0) "" else ",\"lentLot\":$lentLot,\"lent\":" + JSONObject.quote(lent)) + ",\"coins\":${-spent},\"won\":" + list((1..results.size).filter { hasWon(it) }.map { stage(it) }) + "}" // what every game says (GameState)
 
     private fun list(v: List<Int>) = v.joinToString(",", "[", "]")
 
@@ -259,7 +263,15 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
         val WORTH = intArrayOf(30, 60, 110, 190, 320)
         val RESALE = intArrayOf(10, 25, 50, 90, 160)
 
-        fun new(seed: Long) = AuctionSale(seed and 0x1FFFFFFFFFFFFFL, (seed.toULong() % LadderPrompts.TWISTS.size.toULong()).toInt())
+        /** A new sale. One time in two, a lost picture (path, rank) is among the lots, in the place of the one of its rank. */
+        fun new(seed: Long, lost: List<Pair<String, String>> = emptyList()): AuctionSale {
+            val sale = AuctionSale(seed and 0x1FFFFFFFFFFFFFL, (seed.toULong() % LadderPrompts.TWISTS.size.toULong()).toInt())
+            if (lost.isEmpty() || sale.draw(40, 2) != 0) return sale
+            val (path, rank) = lost.sortedBy { it.first }[sale.draw(41, lost.size)]
+            sale.lentLot = (1..LOTS).first { sale.rank(it) == rank }
+            sale.lent = path
+            return sale
+        }
 
         fun stepAt(price: Int) = if (price < 100) 10 else if (price < 200) 20 else 30
 
@@ -282,6 +294,8 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
                     price = r.getInt("price")
                     holder = r.getInt("holder").coerceIn(NOBODY, ME)
                     vexed = r.getInt("vexed") != 0
+                    lentLot = r.optInt("lentLot").coerceIn(0, LOTS)
+                    lent = r.optString("lent")
                     val all = r.getJSONArray("results")
                     for (i in 0 until all.length()) results.add(Result(all.getJSONArray(i).getInt(0).coerceIn(NOBODY, ME), all.getJSONArray(i).getInt(1)))
                 }

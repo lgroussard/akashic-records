@@ -11,8 +11,10 @@ the arcade game Qix; the code is written from scratch, nothing is taken from ano
   move. Three lives a game; one comes back on each new board.
 - **75 %** wins the board and its picture. Coins: 1 per % won, 3 per % of the biggest piece, 10 per life left.
 - After a win: next board, or stop. Lost or stopped, the pictures and the coins won stay.
+- A board won brings back a lost picture of its rank or below (`docs/base/RULES.md`); some pictures on the wall of the base slow
+  the blobs.
 - **Blobs**: 1, 2, 3, 3, 4 at 9, 10, 11, 13.5, 15 cells a second (the player: 24), on 60 × 60 cells. Tunable in `ConquestBoard.Levels`.
-- **Coins** are counted from every game's wins (nothing stored apart), so two devices always agree. Nothing to spend them on yet.
+- **Coins** are counted from every game's wins (nothing stored apart), so two devices always agree.
 - **Pictures**: the 15 sentences of the usual question are written once; the boards take those of floors 1, 5, 8, 12 and 15. The
   board played and the next one are made ahead.
 - **Saving**: `LadderGame.State` = `ConquestRun` JSON (starts with `{"kind":"conquest"`), so no table changed. A board under way is

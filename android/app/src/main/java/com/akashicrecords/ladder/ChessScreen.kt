@@ -97,7 +97,7 @@ private val LEVEL_ABOUT = listOf(
     "Solide : il ne laisse rien traîner.", "Redoutable : il calcule loin.",
 )
 
-private class ChessData(val game: LadderGame?, val stored: ChessRun?, val shots: List<LadderShot>, val hostages: List<Pair<Int, LadderShot>>, val coins: Int) {
+private class ChessData(val game: LadderGame?, val stored: ChessRun?, val shots: List<LadderShot>, val hostages: List<Pair<Int, LadderShot>>, val coins: Int, val charm: Int) {
     fun shot(level: Int) = shots.firstOrNull { it.Stage == ChessRun.stage(level) }
 }
 
@@ -105,7 +105,7 @@ private suspend fun loadChess(context: Context): ChessData = withContext(Dispatc
     val game = LadderStore.currentOf(context, ChessRun.KIND)
     ChessData(
         game, ChessRun.fromJson(game?.State), game?.let { LadderStore.shots(context, it.Id, 0) } ?: emptyList(),
-        ChessLedger.hostages(context), LadderStore.coins(context),
+        ChessLedger.hostages(context), LadderStore.coins(context), BaseLedger.bonus(context, HomeBase.LUCK), // what the wall adds to the S picture's chance
     )
 }
 
@@ -138,6 +138,8 @@ internal fun ChessSection() {
         rogueSaveScope.launch { runCatching { ChessLedger.save(context, d.game.Id, json) } }
     }
     LaunchedEffect(Unit) {
+        // What other games brought back is counted before the series is read.
+        withContext(Dispatchers.IO) { runCatching { BaseLedger.settle(context) } }
         while (true) {
             reload()
             LadderJobs.kick(context, queue = true)
@@ -148,7 +150,8 @@ internal fun ChessSection() {
         LadderJobs.chessFirst = true
         onDispose { LadderJobs.chessFirst = false }
     }
-    fun changed(r: ChessRun) {
+    // [carried]: pictures brought out of the house, that another series may hold; [trap]: the trapped picture just taken.
+    fun changed(r: ChessRun, carried: List<String> = emptyList(), trap: String? = null) {
         val g = data?.game ?: return
         version++
         val json = r.toJson()
@@ -156,6 +159,8 @@ internal fun ChessSection() {
         rogueSaveScope.launch {
             runCatching {
                 ChessLedger.save(context, g.Id, json)
+                ChessLedger.freePaths(context, carried)
+                if (trap != null) BaseLedger.change(context) { b, _ -> b.trapUsed(trap) }
                 if (win) {
                     val more = ChessLedger.freeElsewhere(context, g.Id, r.level)
                     if (more > 0) {
@@ -195,8 +200,13 @@ internal fun ChessSection() {
     }
     fun play(level: Int) {
         if (r.phase == ChessRun.OVER) r.leave()
-        r.start(level)
+        r.start(level, d.charm)
         news = ""
+        changed(r)
+    }
+
+    fun enter() {
+        r.enter(d.hostages.map { it.second.ImagePath } + r.hostages.map { it.path })
         changed(r)
     }
 
@@ -209,13 +219,16 @@ internal fun ChessSection() {
             coroutineScope {
                 val thought = async(Dispatchers.Default) { engine.best(level, seed) }
                 val collection = async(Dispatchers.IO) { runCatching { LadderStore.collection(context) }.getOrDefault(emptyList()) } // unreadable: no hostage this time
+                val traps = async(Dispatchers.IO) { runCatching { BaseLedger.traps(context) }.getOrDefault(emptyList()) }
                 delay(THINK_AT_LEAST_MS)
                 val before = r.lost.size
                 val move = thought.await()
-                val taken = r.computerMove(move, collection.await())
+                val doors = r.doors.size
+                val taken = r.computerMove(move, collection.await(), traps.await())
+                val trapped = r.doors.size > doors
                 news = if (r.lost.size == before) "" else "L'ordi prend ${pieceName(r.lost.last(), true)}" +
-                    if (taken == null) "." else " et garde en otage une image de rang ${taken.rank}. Bats-le pour la récupérer."
-                changed(r)
+                    if (taken == null) "." else if (trapped) " et emporte l'image piégée ! Sa porte est ouverte : entre chez lui après la partie." else " et garde en otage une image de rang ${taken.rank}. Bats-le pour la récupérer."
+                changed(r, trap = if (trapped) taken?.shot?.ImagePath else null)
             }
         } finally {
             engine.cancelled = true // the screen goes, or another copy comes: nothing thinks behind it
@@ -223,7 +236,12 @@ internal fun ChessSection() {
     }
 
     when (r.phase) {
-        ChessRun.MENU -> ChessMenu(d, r, onPlay = ::play, onSetup = { setup = true }, onSame = { start(d.game.Subject) })
+        ChessRun.MENU -> ChessMenu(d, r, onPlay = ::play, onSetup = { setup = true }, onSame = { start(d.game.Subject) }, onEnter = ::enter, onRansom = { path, rank ->
+            rogueSaveScope.launch {
+                runCatching { ChessLedger.ransom(context, path, rank) }
+                withContext(Dispatchers.Main) { reload() } // the stored copy, further, is taken
+            }
+        })
         ChessRun.PLAY -> ChessPlay(d, r, version, news, onMove = { move ->
             val before = r.caught.size
             if (r.playerMove(move)) {
@@ -232,7 +250,8 @@ internal fun ChessSection() {
                 changed(r)
             }
         }, onGiveUp = { r.giveUp(); changed(r) })
-        else -> ChessOver(d, r, version, onPick = { r.leave(); changed(r) }, onAgain = { play(r.level) })
+        ChessRun.ROB -> HouseScreen(r, version, onMove = { if (r.robMove(it)) changed(r) }, onLeave = { r.robLeave()?.let { changed(r, carried = it) } }, onClose = { r.robClose(); changed(r) })
+        else -> ChessOver(d, r, version, onEnter = ::enter, onPick = { r.leave(); changed(r) }, onAgain = { play(r.level) })
     }
 }
 
@@ -240,9 +259,20 @@ internal fun ChessSection() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChessMenu(data: ChessData, run: ChessRun, onPlay: (Int) -> Unit, onSetup: () -> Unit, onSame: () -> Unit) {
+private fun ChessMenu(data: ChessData, run: ChessRun, onPlay: (Int) -> Unit, onSetup: () -> Unit, onSame: () -> Unit, onEnter: () -> Unit, onRansom: (String, String) -> Unit) {
     val s = LocalSectionStyle.current
     val muted = small(s, s.inkMuted)
+    var paying by remember { mutableStateOf<Pair<String, String>?>(null) } // the hostage (path, rank) to pay for
+    paying?.let { (path, rank) ->
+        AlertDialog(
+            onDismissRequest = { paying = null },
+            containerColor = s.card,
+            title = { Text("Payer la rançon ?", style = s.displayText(20.sp)) },
+            text = { Text("L'image de rang $rank revient dans ta collection contre ${ChessRun.ransomPrice(rank)} pièces.", style = s.bodyText(s.inkSoft)) },
+            confirmButton = { TextAction("Payer", onClick = { paying = null; onRansom(path, rank) }) },
+            dismissButton = { TextAction("Annuler", onClick = { paying = null }, color = s.inkMuted) },
+        )
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = s.base.grid * 2, vertical = s.base.grid)) {
         Text("Choisis ton adversaire", style = s.displayText(22.sp))
         Text("Pièces : ${data.coins}", style = s.bodyText(s.ink).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 4.dp))
@@ -251,6 +281,7 @@ private fun ChessMenu(data: ChessData, run: ChessRun, onPlay: (Int) -> Unit, onS
                 "Tu joues les ${if (run.game % 2 == 0) "blancs" else "noirs"} à la prochaine partie.",
             style = muted, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
         )
+        if (run.doors.isNotEmpty()) HouseDoor(run, onEnter)
         for (level in 1..ChessRun.LEVELS) {
             val won = run.hasWon(level)
             val shot = data.shot(level)
@@ -268,6 +299,8 @@ private fun ChessMenu(data: ChessData, run: ChessRun, onPlay: (Int) -> Unit, onS
                     Text("Niveau $level, rang ${ChessRun.rank(level)}", style = s.bodyText(s.ink).copy(fontWeight = FontWeight.SemiBold))
                     Text(LEVEL_ABOUT[level - 1], style = muted)
                     Text("Prises comptées ×$level · mat : +${ChessRun.mateBonus(level)}", style = small(s, s.inkSoft))
+                    if (level < ChessRun.LEVELS && !run.hasWon(ChessRun.LEVELS))
+                        Text("Mat : ${run.sChance(level, data.charm)} % de chances d'avoir aussi l'image S", style = small(s, s.ink).copy(fontWeight = FontWeight.SemiBold))
                     if (won) Text(if (away) "Image gagnée, en otage" else "Image gagnée ✓", style = small(s, s.accentInk).copy(fontWeight = FontWeight.SemiBold))
                     if (held > 0) Text("Garde ${many(held, "otage", "otages")}", style = small(s, s.accentInk).copy(fontWeight = FontWeight.SemiBold))
                 }
@@ -280,13 +313,18 @@ private fun ChessMenu(data: ChessData, run: ChessRun, onPlay: (Int) -> Unit, onS
         )
         Text(
             "Quand l'ordi te prend une pièce, il peut garder une image de ta collection : pion D, cavalier ou fou C, tour B, dame A. " +
-                "Trois au plus par partie. Bats le niveau qui les garde, ou un plus fort, et elles reviennent.",
+                "Trois au plus par partie. Elles reviennent si tu bats le niveau qui les garde, ou un plus fort, si tu paies leur rançon, " +
+                "ou en gagnant ailleurs : un tableau de conquête ou un boss d'étage en ramène une de son rang au plus. " +
+                "Dans ta base, tu peux aussi piéger une image : l'ordi qui la prend te laisse entrer chez lui.",
             style = muted, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            for ((level, shot) in data.hostages) Column(Modifier.width(84.dp)) {
-                LocalImage(shot.ImagePath, Modifier.size(84.dp).clip(RoundedCornerShape(8.dp)), maxSide = 300)
-                Text("Niveau $level", style = small(s, s.inkMuted, 12.sp), modifier = Modifier.padding(top = 2.dp))
+            for ((level, shot) in data.hostages) Column(Modifier.width(100.dp)) {
+                val rank = LadderPrompts.RANKS[LadderPrompts.rankOf(shot.Stage)].letter
+                val price = ChessRun.ransomPrice(rank)
+                LocalImage(shot.ImagePath, Modifier.size(100.dp).clip(RoundedCornerShape(8.dp)), maxSide = 300)
+                Text("Niveau $level, rang $rank", style = small(s, s.inkMuted, 12.sp), modifier = Modifier.padding(top = 2.dp))
+                TextAction("Payer $price", enabled = data.coins >= price, onClick = { paying = shot.ImagePath to rank }, size = 14.sp)
             }
         }
         if (run.won.size == ChessRun.LEVELS) {
@@ -363,7 +401,7 @@ private fun ChessPlay(data: ChessData, run: ChessRun, version: Int, news: String
 }
 
 @Composable
-private fun ChessOver(data: ChessData, run: ChessRun, version: Int, onPick: () -> Unit, onAgain: () -> Unit) {
+private fun ChessOver(data: ChessData, run: ChessRun, version: Int, onEnter: () -> Unit, onPick: () -> Unit, onAgain: () -> Unit) {
     val s = LocalSectionStyle.current
     val lines = listOfNotNull(
         when (run.reason) {
@@ -374,6 +412,8 @@ private fun ChessOver(data: ChessData, run: ChessRun, version: Int, onPick: () -
             else -> null
         },
         if (run.result == ChessRun.WIN) "Image de rang ${ChessRun.rank(run.level)} gagnée, mat : +${run.bonus} pièces." else null,
+        if (run.lucky) "Coup de chance : l'image de rang S de la série est à toi aussi !"
+        else if (run.result == ChessRun.WIN && !run.hasWon(ChessRun.LEVELS)) "Pas d'image S cette fois : ${run.sChance(run.level, data.charm)} % au prochain mat de ce niveau." else null,
         "Tes prises : +${many(run.gameCoins, "pièce", "pièces")}.",
         if (run.freed > 0) many(run.freed, "otage libéré : l'image est revenue", "otages libérés : les images sont revenues") + " dans ta collection." else null,
         if (run.result != ChessRun.WIN && run.stolen > 0) "L'ordi garde ${many(run.stolen, "image", "images")} de cette partie. Bats le niveau ${run.level}, ou un plus fort, pour ${if (run.stolen == 1) "la" else "les"} récupérer." else null,
@@ -388,6 +428,7 @@ private fun ChessOver(data: ChessData, run: ChessRun, version: Int, onPick: () -
             style = s.displayText(22.sp),
         )
         Text(lines.joinToString("\n"), style = small(s, s.inkSoft), modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+        if (run.doors.isNotEmpty()) HouseDoor(run, onEnter)
         CoveredPicture(data, run, version, Modifier.fillMaxWidth().weight(1f))
         Row(Modifier.fillMaxWidth().height(156.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             ChessBoardView(run, version, Modifier.fillMaxHeight().aspectRatio(1f), onAsked = null)
@@ -478,7 +519,7 @@ private fun pathOf(data: String): Path = if (data.isEmpty()) Path() else PathPar
 private val PieceEdgeLine = Stroke(6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 private val PieceDetailLine = Stroke(3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-private fun DrawScope.drawPiece(piece: Int, corner: Offset, cell: Float) = withTransform({
+internal fun DrawScope.drawPiece(piece: Int, corner: Offset, cell: Float) = withTransform({
     translate(corner.x, corner.y)
     scale(cell / 100, cell / 100, Offset.Zero)
 }) {

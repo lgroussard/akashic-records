@@ -1,0 +1,339 @@
+using System.Globalization;
+
+namespace AkashicRecords.Domain;
+
+/// <summary>
+/// The base (docs/base/RULES.md): where the collection is kept. Pictures on the wall give bonuses and are what thieves go for;
+/// those in the safe cannot be taken; the rest is the reserve. One game of its own kind, LadderGame.State as JSON. Attacks count
+/// finished games, never time. Pure; the phone's HomeBase.kt is the same line for line: change both.
+/// </summary>
+public sealed class HomeBase
+{
+    public const string Kind = "base";
+    public const string Mark = GameState.Start + Kind + "\"";
+    public const int Every = 3, WallPlaces = 5, SafeStart = 3, SafeMax = 8, WallsMax = 5, WallsForce = 10, GuardsForce = 25, GuardsPrice = 40, LeastExposed = 3;
+    private const int EventsKept = 12;
+    /// <summary>What a picture on the wall brings: its kind is drawn from its file name, its size from its rank.</summary>
+    public const int Luck = 0, Slow = 1, Strength = 2, Income = 3, Bonuses = 4;
+    /// <summary>What happened: an attack that failed, a picture stolen, one back.</summary>
+    public const int Held = 0, Lost = 1, Back = 2;
+
+    public sealed record Event(int What, string Rank, string Path);
+    /// <summary>A lost picture: stolen from the base, or held by the chess.</summary>
+    public sealed record Missing(string Path, string Rank, bool Stolen);
+
+    private static readonly int[] SafePrices = { 100, 150, 200, 250, 300 }, WallsPrices = { 60, 120, 200, 300, 420 }, Units = { 1, 2, 4, 3 };
+
+    public ulong Seed { get; private set; }
+    public int Step { get; private set; }
+    /// <summary>Attacks begin once the base has been opened.</summary>
+    public bool Opened { get; private set; }
+    /// <summary>What the base spent and earned.</summary>
+    public int Purse { get; private set; }
+    public int SafePlaces { get; private set; } = SafeStart;
+    public int Walls { get; private set; }
+    public bool Guards { get; private set; }
+    /// <summary>Finished games to go before the attack; 1: it is announced.</summary>
+    public int ToGo { get; private set; } = Every;
+    public int Attacks { get; private set; }
+    /// <summary>The events not read yet.</summary>
+    public int Unread { get; private set; }
+    /// <summary>What was already counted: finished games, victories by rank, sales whose lost lot was given back.</summary>
+    public int Finished { get; private set; }
+    public int[] Victories { get; private set; } = new int[5];
+    public List<long> Sales { get; } = new();
+    public List<string> Safe { get; } = new();
+    public List<string> Wall { get; } = new();
+    public List<string> Traps { get; } = new();
+    public List<Missing> Stolen { get; } = new();
+    public List<Event> Events { get; } = new();
+
+    public static HomeBase New(ulong seed, Tally now)
+    {
+        var b = new HomeBase { Seed = seed & 0x1FFFFFFFFFFFFF, Finished = now.Finished, Victories = now.Victories.ToArray() };
+        b.Sales.AddRange(now.Sales.Select(s => s.Seed));
+        return b;
+    }
+
+    public static int RankIndex(string rank) => Math.Clamp("DCBAS".IndexOf(rank, StringComparison.Ordinal), 0, 4);
+    private static int Value(string rank) => RankIndex(rank) is 4 ? 6 : RankIndex(rank) + 1;
+    public static int TrapPrice(string rank) => rank switch { "D" => 150, "C" => 250, "B" => 400, _ => 600 };
+    public static bool CanTrap(string rank) => rank != "S"; // the chess never take an S
+
+    public static int BonusKind(string path)
+    {
+        var h = 2166136261u;
+        foreach (var c in path) h = (h ^ c) * 16777619u;
+        return (int)((h >> 8) % Bonuses);
+    }
+
+    public static int BonusSize(string path, string rank) => Value(rank) * Units[BonusKind(path)];
+
+    /// <summary>What the wall gives of one kind, counting only the pictures still in the collection.</summary>
+    public int Bonus(int kind, IReadOnlyList<CollectedPicture> collection) =>
+        collection.Where(c => Wall.Contains(c.Shot.ImagePath) && BonusKind(c.Shot.ImagePath) == kind).Sum(c => BonusSize(c.Shot.ImagePath, c.Rank));
+
+    // ------------------------------------------------------------------ what the player does
+
+    public void Open()
+    {
+        if (Opened && Unread == 0) return;
+        Opened = true;
+        Unread = 0;
+        Step++;
+    }
+
+    /// <summary>Puts a picture on the wall, in the safe, or back in the reserve; false when there is no place.</summary>
+    public bool Put(string path, bool wall, bool safe, IReadOnlyList<CollectedPicture> collection)
+    {
+        // A picture that is no longer there leaves its place.
+        bool Gone(string p) => collection.All(c => c.Shot.ImagePath != p);
+        Wall.RemoveAll(Gone);
+        Safe.RemoveAll(Gone);
+        if (Gone(path) || (wall && !Wall.Contains(path) && Wall.Count >= WallPlaces) || (safe && !Safe.Contains(path) && Safe.Count >= SafePlaces)) return false;
+        Wall.Remove(path);
+        Safe.Remove(path);
+        if (wall) Wall.Add(path);
+        else if (safe) Safe.Add(path);
+        Step++;
+        return true;
+    }
+
+    /// <summary>What the next one costs, or 0 when there is none.</summary>
+    public int SafePrice => SafePlaces < SafeMax ? SafePrices[SafePlaces - SafeStart] : 0;
+    public int WallsPrice => Walls < WallsMax ? WallsPrices[Walls] : 0;
+
+    private bool Pay(int price, int coins)
+    {
+        if (price <= 0 || price > coins) return false;
+        Purse -= price;
+        Step++;
+        return true;
+    }
+
+    public bool BuySafe(int coins)
+    {
+        if (!Pay(SafePrice, coins)) return false;
+        SafePlaces++;
+        return true;
+    }
+
+    public bool BuyWalls(int coins)
+    {
+        if (!Pay(WallsPrice, coins)) return false;
+        Walls++;
+        return true;
+    }
+
+    public bool BuyGuards(int coins)
+    {
+        if (Guards || !Announced || !Pay(GuardsPrice, coins)) return false;
+        Guards = true;
+        return true;
+    }
+
+    public bool BuyTrap(string path, string rank, int coins)
+    {
+        if (!CanTrap(rank) || Traps.Contains(path) || !Pay(TrapPrice(rank), coins)) return false;
+        Traps.Add(path);
+        return true;
+    }
+
+    /// <summary>The chess took the bait: the trap is spent.</summary>
+    public bool TrapUsed(string path)
+    {
+        if (!Traps.Remove(path)) return false;
+        Step++;
+        return true;
+    }
+
+    // ------------------------------------------------------------------ attacks
+
+    public bool Announced => Opened && ToGo == 1;
+    /// <summary>The next attack's force, 30 to 80: known once announced.</summary>
+    public int Force
+    {
+        get
+        {
+            var luck = Seed + (ulong)Attacks * 6007;
+            return 40 + Math.Min(Attacks * 5, 30) - 10 + (int)(ChessBoard.Mix(ref luck) % 21);
+        }
+    }
+
+    /// <summary>The chance (out of 100) that it gets through.</summary>
+    public int Risk => Math.Clamp(Force - Walls * WallsForce - (Guards ? GuardsForce : 0), 5, 90);
+
+    private void Tell(int what, string rank, string path)
+    {
+        Events.Add(new Event(what, rank, path));
+        if (Events.Count > EventsKept) Events.RemoveAt(0);
+        Unread = Math.Min(EventsKept, Unread + 1);
+    }
+
+    private void Attack(List<CollectedPicture> exposed)
+    {
+        var risk = Risk;
+        var luck = Seed * 5 + (ulong)Attacks * 7027 + 1;
+        Attacks++;
+        Guards = false;
+        ToGo = Every;
+        if ((int)(ChessBoard.Mix(ref luck) % 100) >= risk) { Tell(Held, "", ""); return; }
+        for (var n = ChessBoard.Mix(ref luck) % 3 == 0 ? 2 : 1; n > 0 && exposed.Count > 0; n--)
+        {
+            // The wall first, seven times in ten.
+            var shown = exposed.Where(c => Wall.Contains(c.Shot.ImagePath)).ToList();
+            var hidden = exposed.Where(c => !Wall.Contains(c.Shot.ImagePath)).ToList();
+            var from = hidden.Count == 0 || (shown.Count > 0 && ChessBoard.Mix(ref luck) % 10 < 7) ? shown : hidden;
+            var taken = from[(int)(ChessBoard.Mix(ref luck) % (ulong)from.Count)];
+            exposed.Remove(taken);
+            Wall.Remove(taken.Shot.ImagePath);
+            Stolen.Add(new Missing(taken.Shot.ImagePath, taken.Rank, true));
+            Tell(Lost, taken.Rank, taken.Shot.ImagePath);
+        }
+    }
+
+    // ------------------------------------------------------------------ what the other games bring
+
+    /// <summary>What the stored games amount to: finished ones, boards and floors won by rank, sales with a lost picture bought.</summary>
+    public sealed record Tally(int Finished, int[] Victories, List<(long Seed, string Path)> Sales)
+    {
+        public static Tally Of(IEnumerable<string> states)
+        {
+            var finished = 0;
+            var won = new int[5];
+            var sales = new List<(long, string)>();
+            foreach (var state in states)
+            {
+                switch (GameState.Kind(state))
+                {
+                    case ChessRun.Kind:
+                        if (ChessRun.FromJson(state) is { } chess) finished += chess.Game - (chess.Playing ? 1 : 0);
+                        break;
+                    case ConquestRun.Kind:
+                        if (ConquestRun.FromJson(state) is not { } conquest) break;
+                        if (conquest.IsOver) finished++;
+                        foreach (var win in conquest.Wins) won[RankIndex(ConquestRun.Rank(win.Board))]++;
+                        break;
+                    case AuctionSale.Kind:
+                        if (AuctionSale.FromJson(state) is not { } sale) break;
+                        if (sale.IsOver) finished++;
+                        if (sale.LentLot > 0 && sale.HasWon(sale.LentLot)) sales.Add(((long)sale.Seed, sale.Lent));
+                        break;
+                    case "":
+                        if (RogueRun.FromJson(state) is not { } run) break;
+                        finished += run.RunIndex + (run.Over ? 1 : 0);
+                        foreach (var reached in run.Reached) for (var f = 1; f <= Math.Min(reached, RogueMath.Floors); f++) won[LadderPrompts.RankOf(f)]++;
+                        break;
+                }
+            }
+            return new Tally(finished, won, sales);
+        }
+    }
+
+    /// <summary>Counts what was played since the last time: each board or boss beaten brings back a lost picture of its rank or below
+    /// (the best one; stolen ones first), each lost lot bought comes back, and finished games bring the income and the attacks. True
+    /// when something changed; `freed`: the chess hostages to give back.</summary>
+    public bool Settle(Tally now, IReadOnlyList<Missing> hostages, IReadOnlyList<CollectedPicture> collection, List<string> freed)
+    {
+        var before = Step;
+        var held = hostages.ToList();
+        void Found(Missing one)
+        {
+            if (one.Stolen) Stolen.RemoveAll(m => m.Path == one.Path);
+            else { held.RemoveAll(m => m.Path == one.Path); freed.Add(one.Path); }
+            Tell(Back, one.Rank, one.Path);
+        }
+        List<Missing> All() => Stolen.Concat(held).ToList();
+
+        foreach (var (seed, path) in now.Sales)
+        {
+            if (Sales.Contains(seed)) continue;
+            Sales.Add(seed);
+            Step++;
+            if (All().FirstOrDefault(m => m.Path == path) is { } bought) Found(bought);
+        }
+        for (var rank = 4; rank >= 0; rank--)
+        {
+            for (var n = now.Victories[rank] - Victories[rank]; n > 0; n--)
+                if (All().Where(m => RankIndex(m.Rank) <= rank).OrderByDescending(m => RankIndex(m.Rank)).ThenBy(m => m.Stolen ? 0 : 1).ThenBy(m => m.Path, StringComparer.Ordinal).FirstOrDefault() is { } back)
+                    Found(back);
+            if (now.Victories[rank] <= Victories[rank]) continue; // fewer: the other device's games are not here yet
+            Victories[rank] = now.Victories[rank];
+            Step++;
+        }
+        if (now.Finished > Finished)
+        {
+            var games = now.Finished - Finished;
+            Finished = now.Finished;
+            Step++;
+            Purse += games * Bonus(Income, collection);
+            for (; Opened && games > 0; games--)
+            {
+                var exposed = collection.Where(c => !Safe.Contains(c.Shot.ImagePath) && Stolen.All(m => m.Path != c.Shot.ImagePath))
+                    .OrderBy(c => c.Shot.ImagePath, StringComparer.Ordinal).ToList();
+                if (exposed.Count < LeastExposed) break; // nothing worth the trip
+                if (--ToGo <= 0) Attack(exposed);
+            }
+        }
+        return Step != before;
+    }
+
+    /// <summary>Two devices each made a base before they met: this one takes in what the other had, which is left empty.</summary>
+    public void Absorb(HomeBase other)
+    {
+        Purse += other.Purse;
+        SafePlaces = Math.Max(SafePlaces, other.SafePlaces);
+        Walls = Math.Max(Walls, other.Walls);
+        Opened |= other.Opened;
+        foreach (var t in other.Traps) if (!Traps.Contains(t)) Traps.Add(t);
+        foreach (var m in other.Stolen) if (Stolen.All(x => x.Path != m.Path)) Stolen.Add(m);
+        other.Purse = 0;
+        other.Traps.Clear();
+        other.Stolen.Clear();
+        other.Step++;
+        Step++;
+    }
+
+    public bool IsEmpty => Purse == 0 && Traps.Count == 0 && Stolen.Count == 0;
+
+    // ------------------------------------------------------------------ saving
+
+    public string ToJson()
+    {
+        static string N(long v) => v.ToString(CultureInfo.InvariantCulture);
+        static string S(string v) => "\"" + v.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        static string L(IEnumerable<string> v) => "[" + string.Join(",", v) + "]";
+        return Mark + ",\"v\":1,\"seed\":" + N((long)Seed) + ",\"step\":" + N(Step) + ",\"opened\":" + N(Opened ? 1 : 0) + ",\"places\":" + N(SafePlaces)
+               + ",\"walls\":" + N(Walls) + ",\"guards\":" + N(Guards ? 1 : 0) + ",\"togo\":" + N(ToGo) + ",\"attacks\":" + N(Attacks) + ",\"unread\":" + N(Unread)
+               + ",\"finished\":" + N(Finished) + ",\"victories\":" + L(Victories.Select(v => N(v))) + ",\"sales\":" + L(Sales.Select(N))
+               + ",\"safe\":" + L(Safe.Select(S)) + ",\"wall\":" + L(Wall.Select(S)) + ",\"traps\":" + L(Traps.Select(S))
+               + ",\"ranks\":" + L(Stolen.Select(m => S(m.Rank))) + ",\"events\":" + L(Events.Select(e => L([N(e.What), S(e.Rank), S(e.Path)])))
+               + ",\"coins\":" + N(Purse) + ",\"won\":[],\"gone\":" + L(Stolen.Select(m => S(m.Path))) + "}"; // what every game says (GameState)
+    }
+
+    public static HomeBase? FromJson(string? json)
+    {
+        if (json is null || !json.StartsWith(Mark, StringComparison.Ordinal)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            int I(string name) => r.GetProperty(name).GetInt32();
+            List<string> L(string name) => r.GetProperty(name).EnumerateArray().Select(e => e.GetString() ?? "").ToList();
+            var b = new HomeBase
+            {
+                Seed = (ulong)r.GetProperty("seed").GetInt64(), Step = I("step"), Opened = I("opened") != 0, SafePlaces = Math.Clamp(I("places"), SafeStart, SafeMax),
+                Walls = Math.Clamp(I("walls"), 0, WallsMax), Guards = I("guards") != 0, ToGo = Math.Clamp(I("togo"), 1, Every), Attacks = I("attacks"), Unread = I("unread"),
+                Finished = I("finished"), Victories = r.GetProperty("victories").EnumerateArray().Select(e => e.GetInt32()).ToArray(), Purse = I("coins"),
+            };
+            b.Sales.AddRange(r.GetProperty("sales").EnumerateArray().Select(e => e.GetInt64()));
+            b.Safe.AddRange(L("safe"));
+            b.Wall.AddRange(L("wall"));
+            b.Traps.AddRange(L("traps"));
+            b.Stolen.AddRange(L("gone").Zip(L("ranks"), (path, rank) => new Missing(path, rank, true)));
+            foreach (var e in r.GetProperty("events").EnumerateArray()) b.Events.Add(new Event(e[0].GetInt32(), e[1].GetString() ?? "", e[2].GetString() ?? ""));
+            return b.Victories.Length == 5 ? b : null;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or FormatException or IndexOutOfRangeException) { return null; }
+    }
+}

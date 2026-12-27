@@ -166,13 +166,14 @@ public sealed class ConquestBoard
     public int Percent => PercentOf(TakenCells);
     public byte Cell(int x, int y) => x < 0 || y < 0 || x >= Side || y >= Side ? Taken : _cells[y * Side + x];
 
-    public ConquestBoard(int board, ulong seed)
+    /// <param name="slow">How much slower the blobs go (%): the wall of the base.</param>
+    public ConquestBoard(int board, ulong seed, int slow = 0)
     {
         _rng = seed + (ulong)board * 7919;
         for (var i = 0; i < Side; i++)
             _cells[i] = _cells[(Side - 1) * Side + i] = _cells[i * Side] = _cells[i * Side + Side - 1] = Taken;
         var level = Levels[Math.Clamp(board, 1, Levels.Length) - 1];
-        _speed = level.Speed;
+        _speed = level.Speed * (100 - Math.Clamp(slow, 0, 60)) / 100;
         for (var i = 0; i < level.Count; i++)
         {
             var blob = new Blob { X = 14 + Next01() * 34, Y = 12 + Next01() * 28, Radius = i == 0 ? 3.4 : 2.6 };

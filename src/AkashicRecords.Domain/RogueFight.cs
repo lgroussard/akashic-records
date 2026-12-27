@@ -67,12 +67,15 @@ public sealed class RogueFight
     public double EnemyHealth => Math.Max(0, Combat.EnemyHp);
     public double EnemyMax => Combat.EnemyMax;
 
+    /// <summary>How much harder a click hits (%): the wall of the base (HomeBase.Strength).</summary>
+    public int Strength { get; set; }
+
     /// <summary>The run's numbers changed (a purchase): the fight takes them now.</summary>
     public void Refresh()
     {
         Combat.MaxLife = Run.MaxLife;
         Combat.Life = Math.Min(Run.Life, Run.MaxLife);
-        Combat.BaseClick = RogueMath.Click(Run.ClickLv);
+        Combat.BaseClick = RogueMath.Click(Run.ClickLv) * (100 + Strength) / 100;
         Combat.CritMult = Run.CritMult;
         Combat.AllyDps = Run.AllyBase;
     }

@@ -79,11 +79,14 @@ class RogueFight(val run: RogueRun, val combat: RogueCombat, keepStacks: Boolean
     /** Whether the current pink zone was caught (a tap inside it). */
     val caught: Boolean get() = zoneOn && zoneCaught
 
+    /** How much harder a click hits (%): the wall of the base (HomeBase.STRENGTH). */
+    var strength = 0
+
     /** The run's numbers changed (a purchase): the fight takes them now. */
     fun refresh() {
         combat.maxLife = run.maxLife
         combat.life = min(run.life, run.maxLife)
-        combat.baseClick = RogueMath.click(run.clickLv)
+        combat.baseClick = RogueMath.click(run.clickLv) * (100 + strength) / 100
         combat.critMult = run.critMult
         combat.allyDps = run.allyBase
     }

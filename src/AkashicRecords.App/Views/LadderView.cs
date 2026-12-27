@@ -39,6 +39,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     private readonly ToggleButton _conquestTab = new() { Content = "Conquête" };
     private readonly ToggleButton _chessTab = new() { Content = "Échecs" };
     private readonly ToggleButton _auctionTab = new() { Content = "Enchères" };
+    private readonly ToggleButton _baseTab = new() { Content = "Base" };
     private readonly ToggleButton _galleryTab = new() { Content = "Galerie" };
     private readonly StackPanel _gameActions = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _workLine = new() { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 520 };
@@ -72,7 +73,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         var title = new TextBlock { Text = "Jeux", FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 20, 0) };
         title.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
         header.Children.Add(title);
-        foreach (var tab in new[] { _gameTab, _conquestTab, _chessTab, _auctionTab, _galleryTab })
+        foreach (var tab in new[] { _gameTab, _conquestTab, _chessTab, _auctionTab, _baseTab, _galleryTab })
         {
             tab.SetResourceReference(StyleProperty, "NavButtonStyle");
             tab.Margin = new Thickness(0, 0, 6, 0);
@@ -80,10 +81,11 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             header.Children.Add(tab);
         }
         _gameTab.IsChecked = true;
-        _gameTab.Click += (_, _) => { _conquest = _chess = _auction = false; ShowTab(gallery: false); };
-        _conquestTab.Click += (_, _) => { _conquest = true; _chess = _auction = false; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
-        _chessTab.Click += (_, _) => { _conquest = _auction = false; _chess = true; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
-        _auctionTab.Click += (_, _) => { _conquest = _chess = _auShop = false; _auction = true; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
+        _gameTab.Click += (_, _) => { _conquest = _chess = _auction = _base = false; ShowTab(gallery: false); };
+        _conquestTab.Click += (_, _) => { _conquest = true; _chess = _auction = _base = false; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
+        _chessTab.Click += (_, _) => { _conquest = _auction = _base = false; _chess = true; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
+        _auctionTab.Click += (_, _) => { _conquest = _chess = _auShop = _base = false; _auction = true; ShowTab(gallery: false); LadderWorker.Instance.Kick(); };
+        _baseTab.Click += (_, _) => { _conquest = _chess = _auction = false; _base = true; _bsPicked = null; ShowTab(gallery: false); };
         _galleryTab.Click += (_, _) => ShowTab(gallery: true);
         DockPanel.SetDock(_gameActions, Dock.Right);
         header.Children.Add(_gameActions);
@@ -408,6 +410,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         if (_conquest) { RefreshConquest(); return; }
         if (_chess) { RefreshChess(); return; }
         if (_auction) { RefreshAuction(); return; }
+        if (_base) return;
         Sync();
         if (_screen == Screen.Preparing) RefreshPreparation();
     });
@@ -433,7 +436,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     /// <summary>Shows the screen the run is at, rebuilt only when it changed.</summary>
     private void Sync()
     {
-        if (_galleryTab.IsChecked == true || _conquest || _chess || _auction) return;
+        if (_galleryTab.IsChecked == true || _conquest || _chess || _auction || _base) return;
         var wanted = Wanted();
         var key = KeyOf(wanted);
         if (key == _shownKey) return;
@@ -442,11 +445,13 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
 
     private void ShowTab(bool gallery)
     {
-        _gameTab.IsChecked = !gallery && !_conquest && !_chess && !_auction;
+        _gameTab.IsChecked = !gallery && !_conquest && !_chess && !_auction && !_base;
         _chessTab.IsChecked = !gallery && _chess;
         _conquestTab.IsChecked = !gallery && _conquest;
         _auctionTab.IsChecked = !gallery && _auction;
         _galleryTab.IsChecked = gallery;
+        SettleBase();
+        _baseTab.IsChecked = !gallery && _base;
         LadderWorker.Instance.ConquestFirst = !gallery && _conquest;
         LadderWorker.Instance.ChessFirst = !gallery && _chess;
         LadderWorker.Instance.AuctionFirst = !gallery && _auction;
@@ -481,6 +486,13 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
             _screen = Screen.None;
             _shownKey = "";
             _body.Content = BuildAuction();
+            return;
+        }
+        if (_base)
+        {
+            _screen = Screen.None;
+            _shownKey = "";
+            _body.Content = BuildBase();
             return;
         }
         _screen = Wanted();

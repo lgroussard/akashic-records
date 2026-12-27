@@ -83,6 +83,36 @@ public partial class App
             await Task.Run(() => PlayOut(3, 5));
             view.ShowChessForCheck();
             await Capture("gagne");
+            // The base, then a trap that works: the house, a few turns in, and out.
+            repo.StartConquest("Un phare", ConquestRun.New(12));
+            view.ShowBaseForCheck();
+            var mine = repo.Collection();
+            BaseLedger.Change(repo, (b, _) =>
+            {
+                foreach (var p in mine.Take(3)) b.Put(p.Shot.ImagePath, true, false, mine);
+                b.Put(mine[3].Shot.ImagePath, false, true, mine);
+                return b.BuyTrap(mine.First(p => p.Rank == "C").Shot.ImagePath, "C", 9999);
+            });
+            view.ShowBaseForCheck();
+            await Capture("base");
+            view.ShowBaseForCheck(mine.First(p => p.Rank == "B").Shot.ImagePath);
+            await Capture("base-image");
+            run = ChessRun.New(22);
+            id = Fill(repo.StartOfKind("Une sorcière, de plus en plus puissante", run.ToJson()));
+            run.Start(2, 3);
+            foreach (var m in "b1c3 e7e6 c3b5 a7a6 g1f3 a6b5".Split(' '))
+                if (run.PlayerToMove) run.PlayerMove(run.Board.Parse(m)); else run.ComputerMove(run.Board.Parse(m), mine, [mine.First(p => p.Rank == "C").Shot.ImagePath]);
+            run.GiveUp();
+            ChessLedger.Save(repo, id, run);
+            view.ShowChessForCheck();
+            await Capture("piege");
+            run.Enter(ChessLedger.Hostages(repo).Select(h => h.Shot.ImagePath).ToList());
+            for (var i = 0; i < 3; i++)
+                for (var m = 1; m <= 5; m++)
+                    if (run.House!.To(run.House.At, m % 5) is >= 0 and var to && !run.House.Danger()[to]) { run.RobMove(m % 5); break; }
+            ChessLedger.Save(repo, id, run);
+            view.ShowChessForCheck();
+            await Capture("maison");
             // A series whose picture is not made yet: the game goes on without it.
             var bare = ChessRun.New(8);
             bare.Start(2);

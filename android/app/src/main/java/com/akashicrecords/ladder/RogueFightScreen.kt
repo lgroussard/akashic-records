@@ -123,6 +123,11 @@ internal fun RogueGame(
     var placing by remember(run) { mutableStateOf<List<LadderPrompts.Box>?>(null) }
     var placingShot by remember(run) { mutableStateOf<com.akashicrecords.data.LadderShot?>(null) }
     val scope = rememberCoroutineScope()
+    var strength by remember { mutableStateOf(0) } // what the wall of the base adds to the clicks
+    LaunchedEffect(Unit) {
+        strength = withContext(Dispatchers.IO) { runCatching { BaseLedger.bonus(context, HomeBase.STRENGTH) }.getOrDefault(0) }
+        holder[0]?.let { it.strength = strength; it.refresh() }
+    }
     // Placing the auto-clicker: the next tap on the picture says where it strikes (the fight waits meanwhile).
     var movingAuto by remember(run) { mutableStateOf(false) }
     var movingSecond by remember(run) { mutableStateOf(false) } // Double main's auto-clicker
@@ -190,7 +195,7 @@ internal fun RogueGame(
         val f = holder[0]
         if (f != null && !f.finished && f.farming == (run.phase == RogueRun.FARM)) return
         if (!currentData.ready(run)) return
-        holder[0] = RogueFight(run, combat, run.room > 0)
+        holder[0] = RogueFight(run, combat, run.room > 0).also { it.strength = strength; it.refresh() }
         zone = null
 
     }

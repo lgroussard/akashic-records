@@ -48,7 +48,20 @@ public sealed class AuctionSale
     public bool IsOver => Phase == Over;
     public int Spent => Results.Where(r => r.Buyer == Me).Sum(r => r.Price);
 
-    public static AuctionSale New(ulong seed) => new() { Seed = seed & 0x1FFFFFFFFFFFFF, Twist = (int)(seed % (ulong)LadderPrompts.Twists.Length) };
+    /// <summary>A lot that is one of the player's lost pictures (HomeBase.Missing), and its ImagePath; 0 and "" without one.</summary>
+    public int LentLot { get; private set; }
+    public string Lent { get; private set; } = "";
+
+    /// <summary>A new sale. One time in two, a lost picture is among the lots, in the place of the one of its rank.</summary>
+    public static AuctionSale New(ulong seed, IReadOnlyList<(string Path, string Rank)>? lost = null)
+    {
+        var sale = new AuctionSale { Seed = seed & 0x1FFFFFFFFFFFFF, Twist = (int)(seed % (ulong)LadderPrompts.Twists.Length) };
+        if (lost is not { Count: > 0 } || sale.Draw(40, 2) != 0) return sale;
+        var (path, rank) = lost.OrderBy(l => l.Path, StringComparer.Ordinal).ElementAt(sale.Draw(41, lost.Count));
+        sale.LentLot = Enumerable.Range(1, Lots).First(l => sale.Rank(l) == rank);
+        sale.Lent = path;
+        return sale;
+    }
 
     // ------------------------------------------------------------------ what the seed decides
 
@@ -248,7 +261,7 @@ public sealed class AuctionSale
     public int NextPicture(IReadOnlyCollection<int> stagesMade)
     {
         if (IsOver) return 0;
-        for (var l = Lot; l <= Math.Min(Lots, Lot + 1); l++) if (!stagesMade.Contains(Stage(l))) return l;
+        for (var l = Lot; l <= Math.Min(Lots, Lot + 1); l++) if (l != LentLot && !stagesMade.Contains(Stage(l))) return l;
         return 0;
     }
 
@@ -267,7 +280,7 @@ public sealed class AuctionSale
         return Mark + ",\"v\":1,\"seed\":" + N((long)Seed) + ",\"twist\":" + N(Twist) + ",\"lot\":" + N(Lot) + ",\"phase\":\"" + Phase + "\",\"moves\":" + N(Moves)
                + ",\"purses\":" + L(Purses) + ",\"limits\":" + L(Limits) + ",\"in\":" + L(In.Select(x => x ? 1 : 0)) + ",\"price\":" + N(Price)
                + ",\"holder\":" + N(Holder) + ",\"vexed\":" + N(Vexed ? 1 : 0) + ",\"results\":[" + string.Join(",", Results.Select(r => L(new[] { r.Buyer, r.Price })))
-               + "],\"coins\":" + N(-Spent) + ",\"won\":" + L(Enumerable.Range(1, Results.Count).Where(HasWon).Select(Stage)) + "}"; // what every game says (GameState)
+               + "]" + (LentLot == 0 ? "" : ",\"lentLot\":" + N(LentLot) + ",\"lent\":" + System.Text.Json.JsonSerializer.Serialize(Lent)) + ",\"coins\":" + N(-Spent) + ",\"won\":" + L(Enumerable.Range(1, Results.Count).Where(HasWon).Select(Stage)) + "}"; // what every game says (GameState)
     }
 
     public static AuctionSale? FromJson(string? json)
@@ -286,6 +299,7 @@ public sealed class AuctionSale
                 Moves = r.GetProperty("moves").GetInt32(), Purses = Three("purses"), Limits = Three("limits"), In = Three("in").Select(x => x != 0).ToArray(),
                 Price = r.GetProperty("price").GetInt32(), Holder = Math.Clamp(r.GetProperty("holder").GetInt32(), Nobody, Me), Vexed = r.GetProperty("vexed").GetInt32() != 0,
             };
+            if (r.TryGetProperty("lentLot", out var lent)) (sale.LentLot, sale.Lent) = (Math.Clamp(lent.GetInt32(), 0, Lots), r.GetProperty("lent").GetString() ?? "");
             foreach (var x in r.GetProperty("results").EnumerateArray()) sale.Results.Add(new Result(Math.Clamp(x[0].GetInt32(), Nobody, Me), x[1].GetInt32()));
             return sale;
         }

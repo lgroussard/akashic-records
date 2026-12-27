@@ -39,6 +39,28 @@ public static class ChessLedger
         return freed;
     }
 
+    /// <summary>These pictures go back to the collection, whichever series held them.</summary>
+    public static void FreePaths(LadderRepository repo, IReadOnlyCollection<string> paths)
+    {
+        if (paths.Count == 0) return;
+        foreach (var game in repo.Games())
+            if (ChessRun.FromJson(game.State) is { } run && run.Free(paths) > 0) repo.SaveOfKind(game.Id, run.ToJson());
+    }
+
+    /// <summary>A hostage back against coins; false when it is no longer held or the coins are missing.</summary>
+    public static bool Ransom(LadderRepository repo, string path, string rank)
+    {
+        var price = ChessRun.RansomPrice(rank);
+        if (repo.Coins() < price) return false;
+        foreach (var game in repo.Games())
+        {
+            if (ChessRun.FromJson(game.State) is not { } run || !run.Ransom(path, price)) continue;
+            repo.SaveOfKind(game.Id, run.ToJson());
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>Every series learns which of its pictures are there (ChessRun.Waiting): deleted later, they are not made again.</summary>
     public static void NotePictures(LadderRepository repo)
     {

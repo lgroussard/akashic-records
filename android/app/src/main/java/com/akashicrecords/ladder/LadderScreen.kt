@@ -119,6 +119,11 @@ fun LadderSection(onExit: () -> Unit) {
         var away by remember { mutableStateOf<String?>(null) }
         var tab by remember { mutableStateOf("game") }
         var setupAgain by remember { mutableStateOf(false) }
+        var told by remember { mutableStateOf(0) } // the base's news not read yet
+        // Each change of tab counts what was played: attacks, pictures found again.
+        LaunchedEffect(tab) {
+            told = withContext(Dispatchers.IO) { runCatching { BaseLedger.settle(context); BaseLedger.find(context)?.unread ?: 0 }.getOrDefault(0) }
+        }
 
         LaunchedEffect(Unit) {
             val game = withContext(Dispatchers.IO) { LadderStore.current(context) }
@@ -141,8 +146,8 @@ fun LadderSection(onExit: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = s.base.grid, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextAction("‹ Jeux", onClick = onExit, color = s.inkMuted)
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((label, key) in listOf("Étages" to "game", "Conquête" to "conquest", "Échecs" to "chess", "Enchères" to "auction", "Galerie" to "gallery"))
-                        PillChip(label, selected = tab == key, onClick = { tab = key })
+                    for ((label, key) in listOf("Étages" to "game", "Conquête" to "conquest", "Échecs" to "chess", "Enchères" to "auction", "Base" to "base", "Galerie" to "gallery"))
+                        PillChip(if (key == "base" && told > 0 && tab != "base") "$label ($told)" else label, selected = tab == key, onClick = { tab = key })
                 }
             }
             // What the PC is preparing, one line that keeps its place (never over the picture); a failure offers « Réessayer ».
@@ -162,6 +167,7 @@ fun LadderSection(onExit: () -> Unit) {
                     tab == "conquest" -> ConquestSection()
                     tab == "chess" -> ChessSection()
                     tab == "auction" -> AuctionSection()
+                    tab == "base" -> BaseSection(onSeen = { told = 0 })
                     data.game == null || current == null || setupAgain -> RogueSetup(
                         existing = data.game,
                         older = data.game != null && current == null,

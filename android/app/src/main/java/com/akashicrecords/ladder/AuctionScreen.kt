@@ -80,16 +80,19 @@ internal const val AUCTION_INTRO =
 private class AuctionData(val game: LadderGame?, val stored: AuctionSale?, val shots: List<LadderShot>, val stages: Map<Int, LadderStage>, val coins: Int) {
     fun shot(sale: AuctionSale, lot: Int) = shots.firstOrNull { it.Stage == sale.stage(lot) }
     fun name(sale: AuctionSale, lot: Int) = stages[sale.stage(lot)]?.Name ?: ""
-    fun title(sale: AuctionSale, lot: Int) = sale.title(lot, LadderPrompts.lotTitle(stages[sale.stage(lot)]?.Enemies ?: ""))
+    fun title(sale: AuctionSale, lot: Int) = if (lot == sale.lentLot) "Une de tes images perdues" else sale.title(lot, LadderPrompts.lotTitle(stages[sale.stage(lot)]?.Enemies ?: ""))
 }
 
 private suspend fun loadAuction(context: Context): AuctionData = withContext(Dispatchers.IO) {
     val game = LadderStore.currentOf(context, AuctionSale.KIND)
     // A picture won here and sold since is no longer shown.
     val gone = LadderStore.games(context).flatMap { GameState.gone(it.State) }.toHashSet()
-    val shots = game?.let { g -> LadderStore.shots(context, g.Id, 0).filter { it.ImagePath !in gone } } ?: emptyList()
+    val sale = AuctionSale.fromJson(game?.State)
+    val shots = (game?.let { g -> LadderStore.shots(context, g.Id, 0).filter { it.ImagePath !in gone } } ?: emptyList()) +
+        // The lost picture among the lots is another game's: its file, at this lot's place.
+        (if (game != null && sale != null && sale.lentLot > 0) listOf(LadderShot(GameId = game.Id, Round = 0, Stage = sale.stage(sale.lentLot), ImagePath = sale.lent, CreatedAt = "")) else emptyList())
     AuctionData(
-        game, AuctionSale.fromJson(game?.State), shots, game?.let { g -> LadderStore.stages(context, g.Id, 0).associateBy { it.Position } } ?: emptyMap(), LadderStore.coins(context),
+        game, sale, shots, game?.let { g -> LadderStore.stages(context, g.Id, 0).associateBy { it.Position } } ?: emptyMap(), LadderStore.coins(context),
     )
 }
 
@@ -179,7 +182,7 @@ internal fun AuctionSection() {
                 last.stop()
                 LadderStore.saveAuction(context, oldId, last.toJson())
             }
-            LadderStore.startOfKind(context, subject, AuctionSale.new(SecureRandom().nextLong()).toJson())
+            LadderStore.startOfKind(context, subject, AuctionSale.new(SecureRandom().nextLong(), BaseLedger.missing(context).map { it.path to it.rank }).toJson())
             withContext(Dispatchers.Main) {
                 sale = null
                 play = null
@@ -342,7 +345,7 @@ private val RankColours = listOf(
 )
 
 @Composable
-private fun RankChip(rank: Int, text: String = LadderPrompts.RANKS[rank].letter, sold: Boolean = false) {
+internal fun RankChip(rank: Int, text: String = LadderPrompts.RANKS[rank].letter, sold: Boolean = false) {
     val s = LocalSectionStyle.current
     Box(Modifier.clip(RoundedCornerShape(8.dp)).background(if (sold) Color.Transparent else RankColours[rank].first).padding(horizontal = 8.dp, vertical = 2.dp)) {
         Text(text, style = small(s, if (sold) s.inkMuted else RankColours[rank].second, 14.sp).copy(fontWeight = FontWeight.Bold, textDecoration = if (sold) TextDecoration.LineThrough else null))
@@ -364,7 +367,7 @@ private fun RanksLeft(sale: AuctionSale, known: Int, modifier: Modifier = Modifi
 
 /** A picture (zoom and pan), or a veil, above [words]. */
 @Composable
-private fun AuctionPage(shot: LadderShot?, veil: Pair<String, String>?, words: @Composable () -> Unit) {
+internal fun AuctionPage(shot: LadderShot?, veil: Pair<String, String>?, words: @Composable () -> Unit) {
     val s = LocalSectionStyle.current
     Column(Modifier.fillMaxSize()) {
         if (shot != null) {

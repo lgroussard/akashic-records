@@ -21,6 +21,9 @@ void Check(bool ok, string what)
 }
 bool Contains(byte[] haystack, byte[] needle) => haystack.AsSpan().IndexOf(needle) >= 0;
 
+// GAMES_ONLY=1: the chess, the break-in and the base alone, while they are tuned.
+if (Environment.GetEnvironmentVariable("GAMES_ONLY") == "1") { ChessChecks.Run(Check); HeistChecks.Run(Check); return failures; }
+
 // ---- Music suggestions: the chain's rules (MusicPicker). Same cases in android .../music/MusicPickerTest.kt. ----
 {
     var now = new DateTime(2026, 12, 22, 18, 0, 0);
@@ -518,6 +521,7 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
 
 // ---- « Les échecs à otages » (ChessChecks.cs) ----
 ChessChecks.Run(Check);
+HeistChecks.Run(Check);
 // ---- « La vente aux enchères » (AuctionSale, pure; the phone's Auction.kt is compared sale for sale with encheres-pc.txt) ----
 {
     var all = Enumerable.Range(1, 400).Select(i => AuctionSale.New((ulong)i * 7919)).ToList();
@@ -1655,6 +1659,21 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
     var stale = AuctionSale.FromJson(auction.ToJson())!;
     auction.Open();
     Check(ladder.SaveAuction(fourth, auction) && !ladder.SaveAuction(fourth, stale) && ladder.Current(AuctionSale.Kind)?.State == auction.ToJson(), "slot ladder: a sale saved, never by an older copy");
+    // The base: made at the first count, then a board won frees a hostage of its rank.
+    Check(BaseLedger.Find(ladder) is null && BaseLedger.Settle(ladder) && !BaseLedger.Settle(ladder) && BaseLedger.Find(ladder) is { Base.Attacks: 0 }, "slot base: made once, nothing to count twice");
+    var winsBefore = conquest.Wins.Count;
+    conquest.GoOn();
+    conquest.WinBoard(76, 10);
+    ladder.SaveConquest(third, conquest);
+    var bought = ladder.Shots(third).First(s => s.Stage == 5).ImagePath;
+    var held = ChessRun.FromJson(ChessRun.New(4).ToJson().Replace("\"held\":[]", "\"held\":[2]").Replace("\"gone\":[]", "\"gone\":[" + System.Text.Json.JsonSerializer.Serialize(bought) + "]"))!;
+    var fifth = ladder.StartOfKind("une série", held.ToJson());
+    Check(winsBefore == 1 && ladder.Collection().Count == 0 && BaseLedger.Missing(ladder) is [{ Rank: "C", Stolen: false }], "slot base: the chess hold a picture");
+    var purse = ladder.Coins();
+    Check(BaseLedger.Settle(ladder) && BaseLedger.Missing(ladder).Count == 0 && ladder.Collection().Count == 1, "slot base: a board of its rank won brings it back");
+    ladder.SaveOfKind(fifth, held.ToJson());
+    Check(ChessLedger.Ransom(ladder, bought, "C") && !ChessLedger.Ransom(ladder, bought, "C") && ladder.Coins() == purse - 50 && ladder.Collection().Count == 1, "slot base: ransomed once, for its price");
+    Check(!BaseLedger.Change(ladder, (b, coins) => b.BuySafe(99)) && BaseLedger.Change(ladder, (b, coins) => b.BuySafe(coins)) && ladder.Coins() == purse - 150, "slot base: a place in the safe is paid from the common purse");
     Check(ladder.Gallery().Count == 2, "slot ladder: the gallery lists games that have pictures");
     var dbAll = File.ReadAllBytes(AppPaths.DatabasePath);
     Check(!Contains(dbAll, markerBytes), "slot ladder: the subject is not in clear in the database file");
