@@ -110,7 +110,7 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
     }
 
     /** The computer's move. When it takes a piece, it may take a picture of the collection too: the one returned. */
-    fun computerMove(move: Int, collection: List<CollectedPicture>, traps: Collection<String> = emptyList()): CollectedPicture? {
+    fun computerMove(move: Int, collection: List<CollectedPicture>, traps: Collection<String> = emptyList(), safe: Collection<String> = emptyList()): CollectedPicture? {
         if (!computerToMove || move !in board.legalMoves()) return null
         val luck = ChessBoard.Luck(moveSeed xor 0x5EED)
         val before = lost.size
@@ -120,7 +120,10 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
         val piece = lost.last()
         if (piece == ChessBoard.PAWN && luck.below(PAWN_ONE_IN) != 0) return null
         val rank = hostageRank(piece)
-        val there = collection.filter { c -> c.rank == rank && hostages.none { it.path == c.shot.ImagePath } }.sortedBy { it.shot.ImagePath }
+        // Never one of the base's safe, unless it is trapped.
+        val there = collection.filter { c ->
+            c.rank == rank && hostages.none { it.path == c.shot.ImagePath } && (c.shot.ImagePath !in safe || c.shot.ImagePath in traps)
+        }.sortedBy { it.shot.ImagePath }
         if (there.isEmpty()) return null
         // A trapped picture is always the one it takes: its house opens.
         val bait = there.firstOrNull { it.shot.ImagePath in traps }

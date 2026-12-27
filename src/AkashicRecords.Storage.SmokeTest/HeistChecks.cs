@@ -64,6 +64,22 @@ internal static class HeistChecks
         var one = houses[0];
         check(!one.Move(Heist.Down) && one.Move(Heist.Wait) && one.Turn == 1 && one.Leave() && !one.Move(Heist.Up), "heist: walls, waiting, out by the door");
 
+        // The safe holds at chess too, except for a trapped picture.
+        CollectedPicture? Taken(IReadOnlyList<CollectedPicture> mine, string[] trapped, string[] safe)
+        {
+            var game = ChessRun.New(4);
+            game.Start(2);
+            CollectedPicture? got = null;
+            foreach (var m in "b1c3 e7e6 c3b5 a7a6 g1f3 a6b5".Split(' '))
+                if (game.PlayerToMove) game.PlayerMove(game.Board.Parse(m)); else got = game.ComputerMove(game.Board.Parse(m), mine, trapped, safe) ?? got;
+            return got;
+        }
+        var owned = Pictures(20);
+        var cs = owned.Where(p => p.Rank == "C").Select(p => p.Shot.ImagePath).ToArray();
+        check(cs.Length > 1 && Taken(owned, [], []) is not null && Taken(owned, [], cs) is null, "chess: nothing taken from the safe");
+        check(cs.All(open => Taken(owned, [], cs.Where(c => c != open).ToArray())?.Shot.ImagePath == open), "chess: only the picture out of the safe can be taken");
+        check(Taken(owned, [cs[1]], cs)?.Shot.ImagePath == cs[1], "chess: a trapped picture is taken, even from the safe");
+
         // A bait taken, the house entered, everything replayed when read back.
         var run = ChessRun.New(4);
         run.Start(2);

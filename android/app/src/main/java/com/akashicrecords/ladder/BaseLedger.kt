@@ -58,5 +58,6 @@ object BaseLedger {
     /** What the wall gives of one kind (HomeBase.LUCK…). */
     suspend fun bonus(context: Context, kind: Int): Int = find(context)?.bonus(kind, LadderStore.collection(context)) ?: 0
 
-    suspend fun traps(context: Context): List<String> = find(context)?.traps ?: emptyList()
+    /** For the chess: the trapped pictures, then those in the safe. */
+    suspend fun forChess(context: Context): Pair<List<String>, List<String>> = find(context)?.let { it.traps to it.safe } ?: (emptyList<String>() to emptyList())
 }
