@@ -172,7 +172,7 @@ public sealed partial class LadderView
         else
         {
             var rest = collection.Where(p => !home.Wall.Contains(p.Shot.ImagePath) && !home.Safe.Contains(p.Shot.ImagePath)).ToList();
-            Head($"La réserve · {rest.Count}", rest.Count == 0 ? "Les images gagnées dans tous les jeux arrivent ici." : "Clique une image pour la voir en grand, l'accrocher, la mettre au coffre, la piéger ou la supprimer.");
+            Head($"La réserve · {rest.Count}", rest.Count == 0 ? "Les images gagnées dans tous les jeux arrivent ici." : "Clique une image pour la voir en grand, l'accrocher, la mettre au coffre, la piéger, la vendre ou la supprimer.");
             panel.Children.Add(BsTiles(rest, rest.Count, home, null));
         }
         if (runs.Where(r => r.Old).ToList() is { Count: > 0 } old)
@@ -259,7 +259,7 @@ public sealed partial class LadderView
         return wrap;
     }
 
-    /// <summary>A picture of the base: opens large, right click to delete it. [rank] null: not in the collection (the old game).</summary>
+    /// <summary>A picture of the base: opens large, right click to sell or delete it. [rank] null: not in the collection (the old game).</summary>
     private Button BsTile(LadderShot shot, GalleryRun? run, string? rank, HomeBase home, List<string> row, string? about, bool places)
     {
         var path = shot.ImagePath;
@@ -280,12 +280,34 @@ public sealed partial class LadderView
         button.Focusable = true;
         button.Click += (_, _) => { (_bsPicked, _bsList) = (path, row.ToList()); ShowTab(); };
         var menu = new ContextMenu();
+        if (rank is not null)
+        {
+            var sell = new MenuItem { Header = $"Vendre pour {AuctionResale.Price(rank)} pièces…" };
+            sell.Click += (_, _) => BsSell(path, rank);
+            menu.Items.Add(sell);
+        }
         var delete = new MenuItem { Header = "Supprimer cette image…" };
         delete.Click += (_, _) => { if ((run ?? GalleryRuns().FirstOrDefault(r => r.AllShots.Any(s => s.ImagePath == path))) is { } from) AskDeleteShot(from, shot); };
         menu.Items.Add(delete);
         _styler.Follow(menu);
         button.ContextMenu = menu;
         return button;
+    }
+
+    private void BsSell(string path, string rank)
+    {
+        if (!AskSell(path, rank)) return;
+        BsLeave(path);
+        ShowTab();
+    }
+
+    /// <summary>A picture sold or deleted: when it was open, the next one of its row takes its place.</summary>
+    private void BsLeave(string path)
+    {
+        if (_bsPicked != path) return;
+        var at = _bsList.IndexOf(path);
+        if (at >= 0) _bsList.RemoveAt(at);
+        _bsPicked = _bsList.Count == 0 ? null : _bsList[Math.Clamp(at, 0, _bsList.Count - 1)];
     }
 
     private UIElement BuildBsPicture(HomeBase home, GalleryRun run, LadderShot shot, CollectedPicture? mine, List<CollectedPicture> collection)
@@ -365,6 +387,7 @@ public sealed partial class LadderView
             words.Children.Add(BsNote($"Aux échecs, laisse l'ordi te prendre {bait} : il emporte cette image, et tu entres chez lui la reprendre, avec les siennes. Le piège ne sert qu'une fois."));
         }
         else words.Children.Add(BsNote("L'ordi ne prend jamais d'image de rang S aux échecs : elle ne peut pas servir d'appât."));
+        Button($"Vendre pour {AuctionResale.Price(mine.Rank)} pièces…", false, true, "", () => BsSell(path, mine.Rank));
         Last();
         return Page();
     }

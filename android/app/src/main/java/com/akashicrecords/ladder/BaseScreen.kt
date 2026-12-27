@@ -139,6 +139,14 @@ internal fun BaseSection(onSeen: () -> Unit) {
             withContext(Dispatchers.Main) { busy = false; version++ }
         }
     }
+    fun sell(path: String) {
+        if (busy) return
+        busy = true
+        rogueSaveScope.launch {
+            runCatching { LadderStore.sellPicture(context, path) }
+            withContext(Dispatchers.Main) { busy = false; version++ }
+        }
+    }
     val d = data
     if (d == null) {
         if (failed) Text("La base n'a pas pu s'ouvrir. Change d'onglet et reviens.", style = s.bodyText(s.ink), modifier = Modifier.padding(s.base.grid * 2))
@@ -148,7 +156,7 @@ internal fun BaseSection(onSeen: () -> Unit) {
         val shown = row.filter { d.shot(it) != null } // one deleted or taken since is gone
         if (shown.isNotEmpty()) {
             BackHandler { picked = null }
-            BasePictures(d, shown, shown.indexOf(first).coerceAtLeast(0), !busy, ::change, onDelete = { delete(listOf(it)) }) { picked = null }
+            BasePictures(d, shown, shown.indexOf(first).coerceAtLeast(0), !busy, ::change, ::sell, onDelete = { delete(listOf(it)) }) { picked = null }
             return
         }
     }
@@ -178,7 +186,7 @@ internal fun BaseSection(onSeen: () -> Unit) {
             item { Head("Tes parties · ${games.size}", if (games.isEmpty()) "Les images gagnées dans tous les jeux arrivent ici." else "Chaque partie avec ce qu'il y manque encore. Touche une image pour la voir en grand.") }
             for (run in games) game(run, d, { deleteRun = it }) { row, path -> picked = row to path }
         } else {
-            item { Head("La réserve · ${rest.size}", if (rest.isEmpty()) "Les images gagnées dans tous les jeux arrivent ici." else "Touche une image pour la voir en grand, l'accrocher, la mettre au coffre, la piéger ou la supprimer.") }
+            item { Head("La réserve · ${rest.size}", if (rest.isEmpty()) "Les images gagnées dans tous les jeux arrivent ici." else "Touche une image pour la voir en grand, l'accrocher, la mettre au coffre, la piéger, la vendre ou la supprimer.") }
             tiles(rest, rest.size, home, null) { row, path -> picked = row to path }
         }
         val old = d.runs.filter { it.old }
@@ -343,12 +351,13 @@ private fun LazyListScope.tiles(pictures: List<CollectedPicture>, places: Int, h
 
 /** A picture large (zoom and pan), the row's others one swipe away when not zoomed; a tap leaves the picture alone on the screen. */
 @Composable
-private fun BasePictures(d: BaseData, row: List<String>, start: Int, enabled: Boolean, change: ((HomeBase, Int) -> Boolean) -> Unit, onDelete: (LadderShot) -> Unit, onBack: () -> Unit) {
+private fun BasePictures(d: BaseData, row: List<String>, start: Int, enabled: Boolean, change: ((HomeBase, Int) -> Boolean) -> Unit, onSell: (String) -> Unit, onDelete: (LadderShot) -> Unit, onBack: () -> Unit) {
     val s = LocalSectionStyle.current
     val pager = rememberPagerState(initialPage = start) { row.size }
     var zoomed by remember { mutableStateOf(false) }
     var alone by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
+    var selling by remember { mutableStateOf<String?>(null) }
     val path = row[pager.currentPage.coerceIn(0, row.size - 1)]
     Column(Modifier.fillMaxSize()) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f).background(s.deep), userScrollEnabled = !zoomed, key = { row.getOrElse(it) { _ -> "" } }) { page ->
@@ -360,8 +369,13 @@ private fun BasePictures(d: BaseData, row: List<String>, start: Int, enabled: Bo
                 (if (row.size > 1) "${pager.currentPage + 1} / ${row.size} · glisse pour la suivante, touche" else "Touche") + " l'image pour la voir seule",
                 style = small(s, s.inkMuted, 12.sp), modifier = Modifier.padding(bottom = 6.dp),
             )
-            PictureWords(d, path, enabled, change, onDelete = { confirm = path }, onBack)
+            PictureWords(d, path, enabled, change, onSell = { selling = path }, onDelete = { confirm = path }, onBack)
         }
+    }
+    selling?.let { sold ->
+        val rank = d.mine[sold]?.rank
+        if (rank == null) selling = null // taken since
+        else SellDialog(rank, trapped = sold in d.home.traps, onDismiss = { selling = null }) { selling = null; onSell(sold) }
     }
     confirm?.let { gone ->
         val kept = d.kept(gone)
@@ -384,7 +398,7 @@ private fun BasePictures(d: BaseData, row: List<String>, start: Int, enabled: Bo
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PictureWords(d: BaseData, path: String, enabled: Boolean, change: ((HomeBase, Int) -> Boolean) -> Unit, onDelete: () -> Unit, onBack: () -> Unit) {
+private fun PictureWords(d: BaseData, path: String, enabled: Boolean, change: ((HomeBase, Int) -> Boolean) -> Unit, onSell: () -> Unit, onDelete: () -> Unit, onBack: () -> Unit) {
     val s = LocalSectionStyle.current
     val home = d.home
     val mine = d.mine[path]
@@ -410,6 +424,7 @@ private fun PictureWords(d: BaseData, path: String, enabled: Boolean, change: ((
             if (path !in home.traps && HomeBase.canTrap(mine.rank)) HomeBase.trapPrice(mine.rank).let { price ->
                 PillButton("Piéger : $price pièces", primary = false, enabled = enabled && d.coins >= price, onClick = { change { b, c -> b.buyTrap(path, mine.rank, c) } })
             }
+            PillButton("Vendre : ${AuctionResale.price(mine.rank)} pièces", primary = false, enabled = enabled, onClick = onSell)
         }
         PillButton("Supprimer", primary = false, enabled = enabled, onClick = onDelete)
         PillButton("Retour à la base", primary = false, onClick = onBack)

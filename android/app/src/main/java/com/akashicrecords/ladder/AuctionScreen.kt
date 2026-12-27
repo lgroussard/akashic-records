@@ -445,8 +445,10 @@ private fun AuctionShop(onSold: () -> Unit) {
     var looking by remember { mutableStateOf<CollectedPicture?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var selling by remember { mutableStateOf(false) }
+    var traps by remember { mutableStateOf<Collection<String>>(emptyList()) }
     val synced by com.akashicrecords.sync.SyncService.dataVersion.collectAsState()
     LaunchedEffect(version, synced) {
+        traps = withContext(Dispatchers.IO) { BaseLedger.find(context)?.traps.orEmpty() }
         pictures = withContext(Dispatchers.IO) { LadderStore.collection(context) }.sortedByDescending { "DCBAS".indexOf(it.rank) }
     }
     val list = pictures ?: return
@@ -483,28 +485,37 @@ private fun AuctionShop(onSold: () -> Unit) {
             PillButton("Vendre pour $coins pièces", enabled = !selling, onClick = { confirm = true })
             PillButton("Garder", primary = false, onClick = { looking = null })
         }
-        if (confirm) AlertDialog(
-            onDismissRequest = { confirm = false },
-            containerColor = s.card,
-            title = { Text("Vendre cette image ?", style = s.displayText(20.sp)) },
-            text = {
-                Text("Elle sort de ta collection, contre $coins pièces. Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.", style = s.bodyText(s.inkSoft))
-            },
-            confirmButton = {
-                TextAction("Vendre", onClick = {
-                    confirm = false
-                    if (!selling) {
-                        selling = true
-                        rogueSaveScope.launch {
-                            runCatching { LadderStore.sellPicture(context, mine.shot.ImagePath) }
-                            withContext(Dispatchers.Main) { selling = false; looking = null; version++; onSold() }
-                        }
-                    }
-                })
-            },
-            dismissButton = { TextAction("Annuler", onClick = { confirm = false }, color = s.inkMuted) },
-        )
+        if (confirm) SellDialog(mine.rank, trapped = mine.shot.ImagePath in traps, onDismiss = { confirm = false }) {
+            confirm = false
+            if (!selling) {
+                selling = true
+                rogueSaveScope.launch {
+                    runCatching { LadderStore.sellPicture(context, mine.shot.ImagePath) }
+                    withContext(Dispatchers.Main) { selling = false; looking = null; version++; onSold() }
+                }
+            }
+        }
     }
+}
+
+/** Asked before a picture is sold, from the shop or from the base. */
+@Composable
+internal fun SellDialog(rank: String, trapped: Boolean, onDismiss: () -> Unit, onSell: () -> Unit) {
+    val s = LocalSectionStyle.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = s.card,
+        title = { Text("Vendre cette image ?", style = s.displayText(20.sp)) },
+        text = {
+            Text(
+                "Elle sort de ta collection, contre ${AuctionResale.price(rank)} pièces." + (if (trapped) " Son piège est perdu avec elle." else "") +
+                    " Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.",
+                style = s.bodyText(s.inkSoft),
+            )
+        },
+        confirmButton = { TextAction("Vendre", onClick = onSell) },
+        dismissButton = { TextAction("Annuler", onClick = onDismiss, color = s.inkMuted) },
+    )
 }
 
 // ------------------------------------------------------------------ drawings

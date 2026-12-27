@@ -137,13 +137,7 @@ public sealed partial class LadderView
         if (Kept(run.Game, shot) is { } why) { Confirm("Cette image doit rester", why, "OK"); return; }
         var trapped = BaseLedger.Find(_repo)?.Base.Traps.Contains(shot.ImagePath) == true;
         if (!Confirm("Supprimer cette image ?", $"L'image ({run.Label(shot.Stage)}) est effacée pour de bon.{(trapped ? " Son piège est perdu avec elle." : "")} Ce ne pourra pas être annulé.", "Supprimer")) return;
-        if (_bsPicked == shot.ImagePath)
-        {
-            // The next one of the row takes its place.
-            var at = _bsList.IndexOf(shot.ImagePath);
-            if (at >= 0) _bsList.RemoveAt(at);
-            _bsPicked = _bsList.Count == 0 ? null : _bsList[Math.Clamp(at, 0, _bsList.Count - 1)];
-        }
+        BsLeave(shot.ImagePath);
         Delete(new[] { shot });
     }
 

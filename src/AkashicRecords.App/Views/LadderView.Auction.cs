@@ -492,6 +492,17 @@ public sealed partial class LadderView
         return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
+    /// <summary>Sells a picture to the shop once the player agreed, from the shop or from the base. False when nothing was sold.</summary>
+    private bool AskSell(string path, string rank)
+    {
+        var trapped = BaseLedger.Find(_repo)?.Base.Traps.Contains(path) == true;
+        if (!Confirm("Vendre cette image ?", $"Elle sort de ta collection, contre {AuctionResale.Price(rank)} pièces.{(trapped ? " Son piège est perdu avec elle." : "")} Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.", "Vendre")) return false;
+        try { _repo.SellPicture(path); }
+        catch (Exception ex) { Confirm("Vente impossible", ex.Message, "OK"); return false; }
+        SyncService.Instance.RunSoon();
+        return true;
+    }
+
     private UIElement BuildAuSelling(CollectedPicture mine)
     {
         var rank = "DCBAS".IndexOf(mine.Rank, StringComparison.Ordinal);
@@ -505,10 +516,7 @@ public sealed partial class LadderView
         words.Children.Add(Text($"La boutique t'en donne {coins} pièces, sans discuter.", 14));
         var sell = Action($"Vendre pour {coins} pièces", "PrimaryButtonStyle", () =>
         {
-            if (!Confirm("Vendre cette image ?", $"Elle sort de ta collection, contre {coins} pièces. Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.", "Vendre")) return;
-            try { _repo.SellPicture(mine.Shot.ImagePath); }
-            catch (Exception ex) { Confirm("Vente impossible", ex.Message, "OK"); return; }
-            SyncService.Instance.RunSoon();
+            if (!AskSell(mine.Shot.ImagePath, mine.Rank)) return;
             _auSelling = null;
             ShowTab();
         });
