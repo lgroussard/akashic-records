@@ -17,6 +17,53 @@ public sealed partial class LadderView
         ShowTab();
     }
 
+    internal void ShowPlanForCheck(bool shown)
+    {
+        ShowAuctionForCheck();
+        _auPlanShown = shown;
+        ShowTab();
+    }
+
+    // « Planning »: the special sales to come, their day and their hours.
+    private UIElement BuildPlan()
+    {
+        var panel = new StackPanel();
+        panel.Children.Add(Text("Planning des ventes spéciales", 20, weight: FontWeights.SemiBold));
+        var intro = Text(_auPlan.Count == 0 ? AuctionTexts.NoPlan : AuctionTexts.Plan, 13, "TextMutedBrush");
+        intro.Margin = new Thickness(0, 6, 0, 16);
+        panel.Children.Add(intro);
+        foreach (var slot in _auPlan)
+        {
+            var (from, to) = (DateTimeOffset.FromUnixTimeSeconds(slot.Opens).LocalDateTime, DateTimeOffset.FromUnixTimeSeconds(slot.Closes).LocalDateTime);
+            var open = from <= DateTime.Now;
+            var line = new DockPanel { LastChildFill = true };
+            if (open && AuSpecialOpen)
+            {
+                var go = Action("Aller à la vente spéciale", "PrimaryButtonStyle", StartSpecial);
+                go.Margin = new Thickness(16, 0, 0, 0);
+                DockPanel.SetDock(go, Dock.Right);
+                line.Children.Add(go);
+            }
+            var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            words.Children.Add(Text(open ? $"Ouverte maintenant, jusqu'à {When(slot.Closes, false).Replace("aujourd'hui à ", "")}" : PlanDay(from), 16, weight: FontWeights.SemiBold));
+            words.Children.Add(Text((open ? "" : AuctionTexts.Slot(from.Hour, from.Minute, to.Hour, to.Minute, to.Date > from.Date) + " · ") + (slot.Lots == 1 ? "1 œuvre" : $"{slot.Lots} œuvres"), 14));
+            line.Children.Add(words);
+            var card = Card(line, new Thickness(16, 12, 16, 12));
+            card.Width = 640;
+            card.HorizontalAlignment = HorizontalAlignment.Left;
+            card.Margin = new Thickness(0, 0, 0, 10);
+            panel.Children.Add(card);
+        }
+        return new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    }
+
+    // « Demain, mardi 30 décembre ».
+    private static string PlanDay(DateTime at)
+    {
+        var day = at.ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("fr-FR"));
+        return (at.Date - DateTime.Now.Date).Days switch { <= 0 => "Aujourd'hui, " + day, 1 => "Demain, " + day, _ => char.ToUpper(day[0]) + day[1..] };
+    }
+
     private UIElement BuildHeld()
     {
         var panel = new StackPanel();

@@ -40,6 +40,12 @@ object AuctionTexts {
         if (n == 1) "Quelqu'un a retrouvé une image que tu n'as pas gagnée en conquête, et la met en vente."
         else "Quelqu'un a retrouvé $n images que tu n'as pas gagnées en conquête, et les met en vente. La plus belle passe en dernier."
     } + " Si tu n'y vas pas, les collectionneurs se les partagent."
+    const val PLAN = "Les horaires ne bougent plus : tu peux venir n'importe quand pendant l'ouverture, et prendre ton temps une fois dans la vente. Les images manquées dans tes prochaines conquêtes ajouteront des ventes à la suite."
+    const val NO_PLAN = "Aucune vente spéciale prévue. Il y en aura une dès qu'une conquête se terminera avec des images non gagnées."
+
+    /** « De 18 h 40 à 2 h 05 le lendemain ». */
+    fun slot(hour: Int, minute: Int, toHour: Int, toMinute: Int, nextDay: Boolean) =
+        "De $hour h ${minute.toString().padStart(2, '0')} à $toHour h ${toMinute.toString().padStart(2, '0')}" + if (nextDay) " le lendemain" else ""
     const val TAKEN = "Pour la récupérer, il faudra payer une rançon ou aller la voler."
     const val DROPPED = "Les images qu'il te manque ne sont pas perdues : quelqu'un les retrouvera, et elles passeront dans une vente spéciale, aux enchères."
     val AT = listOf("chez la Baronne", "chez le Colonel", "chez Grippesou")

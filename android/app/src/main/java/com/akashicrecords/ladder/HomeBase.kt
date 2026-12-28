@@ -675,6 +675,24 @@ class HomeBase private constructor(val seed: Long) {
         return opened to nextSale()
     }
 
+    data class SaleSlot(val opens: Long, val closes: Long, val lots: Int)
+
+    /** The special sales to come with the pictures that wait now, five at most, gone to or missed: their hours do not move.
+     *  Pictures found meanwhile, or lots nobody bought, only add others after them. */
+    fun upcoming(waiting: Int): List<SaleSlot> {
+        val list = ArrayList<SaleSlot>()
+        var opens = saleOpens
+        var closes = saleCloses
+        var left = waiting
+        while (opens > 0 && left > 0 && list.size < 5) {
+            list.add(SaleSlot(opens, closes, minOf(left, AuctionSale.MOST_FINDS)))
+            left -= AuctionSale.MOST_FINDS
+            opens = closes + hours(2, closes, 20, 60)
+            closes = opens + hours(3, opens, 6, 14)
+        }
+        return list
+    }
+
     /** The player goes to the sale: its opening hour and its seed, or null when it is not open. */
     fun goToSale(now: Long): Pair<Long, Long>? = if (saleIsOpen(now)) saleOpens.let { it to nextSale() } else null
 
