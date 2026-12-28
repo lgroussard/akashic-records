@@ -16,7 +16,7 @@ the arcade game Qix; the code is written from scratch, nothing is taken from ano
 - **Blobs**: 1, 2, 3, 3, 4 at 9, 10, 11, 13.5, 15 cells a second (the player: 24), on 60 × 60 cells. Tunable in `ConquestBoard.Levels`.
 - **Coins** are counted from every game's wins (nothing stored apart), so two devices always agree.
 - **Pictures**: the 15 sentences of the usual question are written once; the boards take those of floors 1, 5, 8, 12 and 15. The
-  board played and the next one are made ahead.
+  board played, then every other one, are made ahead. Asked from the phone, the PC goes on alone, phone closed or not (`GameSeries`).
 - **Saving**: `LadderGame.State` = `ConquestRun` JSON (starts with `{"kind":"conquest"`), so no table changed. A board under way is
   not kept: it starts again with the lives left.
 

@@ -46,11 +46,11 @@ public sealed class ConquestRun
 
     public bool HasWon(int board) => Wins.Any(w => w.Board == board);
 
-    /// <summary>The board whose picture is to be made next (the one played, then the one after it), or 0.</summary>
+    /// <summary>The board whose picture is to be made next (the one played, then every one after it), or 0.</summary>
     public int NextPicture(IReadOnlyCollection<int> stagesMade)
     {
         if (IsOver) return 0;
-        for (var b = Board; b <= Math.Min(Boards, Board + 1); b++) if (!stagesMade.Contains(Stage(b))) return b;
+        for (var b = Board; b <= Boards; b++) if (!stagesMade.Contains(Stage(b))) return b;
         return 0;
     }
 

@@ -41,7 +41,7 @@ object BaseLedger {
             merged = true
         }
         val freed = ArrayList<String>()
-        if (!mine.settle(now, hostages(context), LadderStore.collection(context), freed) && !merged) return false
+        if (!mine.settle(now, hostages(context), LadderStore.collection(context), freed, LadderStore.coins(context)) && !merged) return false
         LadderStore.saveOfKind(context, id, mine.toJson())
         ChessLedger.freePaths(context, freed)
         true

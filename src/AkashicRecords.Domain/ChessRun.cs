@@ -285,20 +285,18 @@ public sealed class ChessRun
     }
 
     /// <summary>The level whose picture is to be made next, or 0: the one played, those won without it, then (for the series being
-    /// played) the next one to win and the one after.</summary>
+    /// played) every one left to win.</summary>
     public int NextPicture(IReadOnlyCollection<int> stagesMade, bool current = true)
     {
         bool Missing(int level) => !stagesMade.Contains(Stage(level));
         if (current && Playing && !HasWon(Level) && Missing(Level)) return Level;
         foreach (var level in Waiting) if (Missing(level)) return level;
         if (!current) return 0;
-        var ahead = 0;
-        for (var i = 0; i < Levels && ahead < 2; i++)
+        for (var i = 0; i < Levels; i++)
         {
             var level = (Level - 1 + i) % Levels + 1;
             if (HasWon(level)) continue;
             if (Missing(level)) return level;
-            ahead++;
         }
         return 0;
     }

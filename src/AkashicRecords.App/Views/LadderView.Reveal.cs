@@ -40,7 +40,7 @@ public sealed partial class LadderView
         stage.Children.Add(flash);
 
         var caption = new StackPanel { Opacity = 0, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0) };
-        var kicker = Fixed($"Boss vaincu · étage {to}", 14, PaleInk, FontWeights.SemiBold);
+        var kicker = Fixed($"Boss vaincu · étage {to} · +{HomeBase.FloorCoins(to)} pièces", 14, PaleInk, FontWeights.SemiBold);
         kicker.HorizontalAlignment = HorizontalAlignment.Center;
         var title = Fixed(name.Length > 0 ? $"Nouvelle version : {name}" : "Nouvelle version débloquée", 26, Brushes.White, FontWeights.SemiBold);
         title.HorizontalAlignment = HorizontalAlignment.Center;

@@ -5,7 +5,7 @@ using AkashicRecords.Infrastructure.Persistence;
 
 namespace AkashicRecords.App.Sync;
 
-// « La vente aux enchères »: the sale's sentences, then the picture of the lot shown and of the one after it. Nothing said
+// « La vente aux enchères »: the sale's sentences, then the picture of the lot shown and of every one after it. Nothing said
 // here tells the rank of a lot.
 public sealed partial class LadderWorker
 {

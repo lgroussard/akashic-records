@@ -38,6 +38,9 @@ namespace AkashicRecords.Sync;
 ///            and "read": true from the computers that read screenshots ({"kind": "read","what": "recipe" | "words","sizes": [n, ...]},
 ///            data = the pictures one after the other, n bytes each); result {"error","text"} (+ "title","ingredients",
 ///            "instructions","notes" for a recipe); data empty
+///            and "game": true from the computers that make a whole game from one job ({"kind": "game", ...}, GameSeries): the
+///            result is its progress, written again after each piece, and each picture is an object of its own, sealed the same
+///            way for job name + "\n" + id (name = keys.Keyed("result\n" + job name + "\n" + id)); the job goes with the last one
 /// </code>
 /// The computer writes the result, then deletes the job; a job it cannot open (locked for another computer) stays.
 /// </remarks>
@@ -54,6 +57,9 @@ public static class ComputeBox
 
     public static string OfferName => Keys.Keyed("offer");
     public static string ResultName(string jobName) => Keys.Keyed("result\n" + jobName);
+
+    /// <summary>A piece of a whole game (a "game" job makes several results): locked like a result, for the job name + "\n" + id.</summary>
+    public static string PieceName(string jobName, string id) => ResultName(jobName + "\n" + id);
 
     public static bool IsName(string? s) => s is { Length: 64 } && s.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
 
@@ -183,7 +189,10 @@ public static class ComputeBox
             try
             {
                 if (JsonNode.Parse(plain) is JsonObject json && json["box_name"] is JsonValue v && v.TryGetValue<string>(out var box) && IsName(box))
+                {
                     names.AddRange([box, ResultName(box)]);
+                    if (json["pieces"] is JsonArray pieces) names.AddRange(pieces.Select(p => PieceName(box, (string?)p ?? "")));
+                }
             }
             catch (System.Text.Json.JsonException) { }
             finally { CryptographicOperations.ZeroMemory(plain); }
@@ -221,6 +230,8 @@ public static class ComputeBox
         ["see"] = true,
         // And "read" jobs: screenshots of a recipe or of words read as text (« Lire des captures »).
         ["read"] = true,
+        // And "game" jobs: everything a game needs, made one piece after the other, the phone closed or not.
+        ["game"] = true,
         ["at"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
     }.ToJsonString());
 }

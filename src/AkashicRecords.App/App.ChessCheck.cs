@@ -92,12 +92,21 @@ public partial class App
             var mine = repo.Collection();
             BaseLedger.Change(repo, (b, _) =>
             {
-                foreach (var p in mine.Take(3)) b.Put(p.Shot.ImagePath, true, false, mine);
-                b.Put(mine[3].Shot.ImagePath, false, true, mine);
+                foreach (var p in mine.Take(3)) b.Put(p.Shot.ImagePath, HomeBase.Hall, mine);
+                b.Put(mine[3].Shot.ImagePath, HomeBase.InSafe, mine);
+                b.BuyRoom(9999);
+                b.BuyRoom(9999);
+                b.Hire(HomeBase.Guide, 9999);
+                b.Settle(new HomeBase.Tally(b.Finished + 1, b.Victories, [], b.Climb + 120, b.Summits + 1), [], mine, [], 9999);
+                b.Fill(1, mine);
                 return b.BuyTrap(mine.First(p => p.Rank == "C").Shot.ImagePath, "C", 9999);
             });
             view.ShowBaseForCheck();
             await Capture("base");
+            view.ScrollBaseForCheck(640);
+            await Capture("salles");
+            view.ScrollBaseForCheck(1300);
+            await Capture("equipe");
             view.ShowBaseForCheck(mine.First(p => p.Rank == "B").Shot.ImagePath);
             await Capture("base-image");
             run = ChessRun.New(22);
@@ -126,7 +135,7 @@ public partial class App
             view.ScrollBaseForCheck(1400);
             await Capture("parties");
             view.ShowBaseForCheck();
-            view.ScrollBaseForCheck(620);
+            view.ScrollBaseForCheck(1900);
             await Capture("perdues");
             view.ScrollBaseForCheck(9999);
             await Capture("ancien");

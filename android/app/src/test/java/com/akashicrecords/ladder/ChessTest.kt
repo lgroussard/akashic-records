@@ -102,7 +102,7 @@ class ChessTest {
     @Test
     fun a_hostage_comes_back_once_its_level_is_beaten() {
         val run = ChessRun.new(4)
-        assertEquals(listOf(1, 2, 0, 0), listOf(run.nextPicture(emptyList()), run.nextPicture(listOf(1)), run.nextPicture(listOf(1, 5)), run.nextPicture(emptyList(), current = false)))
+        assertEquals(listOf(1, 2, 3, 0, 0), listOf(run.nextPicture(emptyList()), run.nextPicture(listOf(1)), run.nextPicture(listOf(1, 5)), run.nextPicture((1..5).map { ChessRun.stage(it) }), run.nextPicture(emptyList(), current = false)))
         run.start(2)
         val older = ChessRun.fromJson(run.toJson())!!
         var taken: CollectedPicture? = null

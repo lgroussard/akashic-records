@@ -21,7 +21,7 @@ namespace AkashicRecords.App.Sync;
 /// run only (deleted afterwards and swept at each run, as in a profile slot).
 /// A job this computer cannot open (locked for another computer) is left alone.
 /// </summary>
-public sealed class BlindCompute
+public sealed partial class BlindCompute
 {
     public static BlindCompute Instance { get; } = new();
 
@@ -47,9 +47,10 @@ public sealed class BlindCompute
     {
         while (true)
         {
-            try { await PassAsync(); }
+            var more = false;
+            try { more = await PassAsync(); }
             catch (Exception) { /* hub away, ComfyUI down: the next pass tries again */ }
-            await Task.Delay(Every);
+            if (!more) await Task.Delay(Every);
         }
     }
 
@@ -73,10 +74,11 @@ public sealed class BlindCompute
         return _key = new RSACng(cng);
     }
 
-    private async Task PassAsync()
+    /// <summary>One look at the box: every job, then one piece of a whole game. True when that game has more to make.</summary>
+    private async Task<bool> PassAsync()
     {
         var settings = SyncService.Instance.Settings;
-        if (!settings.IsPaired) return;
+        if (!settings.IsPaired) return false;
         var key = Key();
         using var box = new CacheClient(settings.HubUrl, settings.Token, ComputeBox.Keys,
             settings.DeviceName.Length > 0 ? settings.DeviceName : Environment.MachineName);
@@ -90,6 +92,18 @@ public sealed class BlindCompute
             _offeredEdits = edits;
         }
 
+        var games = new List<SeriesJob>();
+        try
+        {
+            await JobsAsync(box, key, edits, games);
+            return games.Count > 0 && await SeriesAsync(box, games);
+        }
+        finally { foreach (var g in games) CryptographicOperations.ZeroMemory(g.Key); }
+    }
+
+    // The jobs done at once, in the order of the box; those of a whole game are only gathered (with a copy of their key).
+    private async Task JobsAsync(CacheClient box, RSA key, bool edits, List<SeriesJob> games)
+    {
         foreach (var o in await box.ListAsync())
         {
             if (o.Label != ComputeBox.JobLabel || !ComputeBox.IsName(o.Name) || _skipped.Contains(o.Name + o.Hash)) continue;
@@ -106,6 +120,11 @@ public sealed class BlindCompute
                 var (json, picture) = ComputeBox.Unpack(plain);
                 var kind = (string?)json["kind"] ?? "";
                 if (kind is "edit" or "restore" or "generate" or "ask" or "see" or "read" && !edits) continue; // waits for ComfyUI (or another computer)
+                if (kind == "game")
+                {
+                    if (edits) games.Add(new SeriesJob(o.Name, json, jobKey.ToArray()));
+                    continue;
+                }
                 if (kind is "generate" or "ask" or "see" or "read" && StyleTrainer.Busy) continue; // the graphics card trains a style: later
                 byte[] result;
                 try

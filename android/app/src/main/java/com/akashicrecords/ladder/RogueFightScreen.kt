@@ -875,7 +875,7 @@ private fun RogueReveal(data: RogueData, reveal: Triple<Int, Int, Boolean>, afte
             Box(Modifier.fillMaxSize().alpha(flash).background(Color.White))
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).alpha(easeOut(part(1.7f, 0.6f))), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Boss vaincu · étage $to", style = small(s, Color(0xFFCFC4B8), 13.sp).copy(fontWeight = FontWeight.SemiBold))
+            Text("Boss vaincu · étage $to · +${HomeBase.floorCoins(to)} pièces", style = small(s, Color(0xFFCFC4B8), 13.sp).copy(fontWeight = FontWeight.SemiBold))
             val name = data.stage(to)?.Name ?: ""
             Text(
                 if (name.isNotEmpty()) "Nouvelle version : $name" else "Nouvelle version débloquée",

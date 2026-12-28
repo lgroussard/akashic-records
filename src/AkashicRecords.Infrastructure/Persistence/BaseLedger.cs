@@ -40,7 +40,7 @@ public static class BaseLedger
             merged = true;
         }
         var freed = new List<string>();
-        if (!mine.Settle(now, Hostages(repo), repo.Collection(), freed) && !merged) return false;
+        if (!mine.Settle(now, Hostages(repo), repo.Collection(), freed, repo.Coins()) && !merged) return false;
         repo.SaveOfKind(id, mine.ToJson());
         ChessLedger.FreePaths(repo, freed);
         return true;
