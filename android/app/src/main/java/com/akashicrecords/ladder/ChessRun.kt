@@ -263,19 +263,16 @@ class ChessRun private constructor(val seed: Long, val twist: Int) {
     }
 
     /** The level whose picture is to be made next, or 0: the one played, those won without it, then (for the series being
-     *  played) the next one to win and the one after. */
+     *  played) every one left to win. */
     fun nextPicture(stagesMade: Collection<Int>, current: Boolean = true): Int {
         fun missing(level: Int) = stage(level) !in stagesMade
         if (current && playing && !hasWon(level) && missing(level)) return level
         waiting.firstOrNull { missing(it) }?.let { return it }
         if (!current) return 0
-        var ahead = 0
         for (i in 0 until LEVELS) {
-            if (ahead >= 2) break
             val l = (level - 1 + i) % LEVELS + 1
             if (hasWon(l)) continue
             if (missing(l)) return l
-            ahead++
         }
         return 0
     }

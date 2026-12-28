@@ -257,11 +257,11 @@ public sealed class AuctionSale
 
     // ------------------------------------------------------------------ pictures, saving
 
-    /// <summary>The lot whose picture is to be made next (the one shown, then the one after it), or 0.</summary>
+    /// <summary>The lot whose picture is to be made next (the one shown, then every one after it), or 0.</summary>
     public int NextPicture(IReadOnlyCollection<int> stagesMade)
     {
         if (IsOver) return 0;
-        for (var l = Lot; l <= Math.Min(Lots, Lot + 1); l++) if (l != LentLot && !stagesMade.Contains(Stage(l))) return l;
+        for (var l = Lot; l <= Lots; l++) if (l != LentLot && !stagesMade.Contains(Stage(l))) return l;
         return 0;
     }
 

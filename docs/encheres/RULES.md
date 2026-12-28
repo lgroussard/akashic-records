@@ -85,7 +85,7 @@ malin        900 |  1.95   64 %    171 |    281    148    310 |      178 | 444
 - Rules: `Auction.cs` = `Auction.kt`, words and faces: `AuctionTexts.cs` = `AuctionTexts.kt`. After a change:
   `dotnet run --project src/AkashicRecords.Auction.Sim -- fixture android/app/src/test/resources/ladder/encheres-pc.txt`,
   then `AuctionTest` replays those 60 sales on the phone's engine.
-- Screens: `LadderView.Auction.cs`, `AuctionScreen.kt`. Pictures: `LadderWorker.Auction.cs`, `LadderJobs.kt` (the lot shown and
-  the next one). A lot opens only when its picture is ready.
+- Screens: `LadderView.Auction.cs`, `AuctionScreen.kt`. Pictures: `LadderWorker.Auction.cs`, `LadderJobs.kt` (every lot, in
+  the order of the sale). A lot opens only when its picture is ready.
 - `LadderGame.State` = `AuctionSale` JSON (starts with `{"kind":"auction"`): no table changed.
 - Captures: `--screenshot Auction <png>` with `CONQUEST_PICTURE` set to any picture.

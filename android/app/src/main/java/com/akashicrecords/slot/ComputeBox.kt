@@ -40,6 +40,8 @@ import javax.crypto.spec.SecretKeySpec
  *                      (generate: {"error","sizes": [n, ...]}; data = the pictures one after the other)
  * offer    also "styles": true and "generate": true from a PC that takes those jobs, and "ask": true from one that answers
  *          {"kind": "ask","prompt","max_length"}; data empty → result {"error","text"}; data empty (ladder.LadderJobs)
+ *          and "game": true from one that makes a whole game from one job ({"kind": "game", ...}, ladder.GameSeries): the result is its
+ *          progress, written again after each piece; each picture is an object of its own ([pieceName]), sealed for job name + "\n" + id
  * ```
  */
 object ComputeBox {
@@ -55,6 +57,9 @@ object ComputeBox {
 
     val offerName: String get() = keys.keyed("offer")
     fun resultName(jobName: String) = keys.keyed("result\n$jobName")
+
+    /** A piece of a whole game: sealed like a result, for the job name + "\n" + [id]. */
+    fun pieceName(jobName: String, id: String) = resultName("$jobName\n$id")
 
     fun newJobName(): String = ByteArray(32).also { random.nextBytes(it) }.let { ProfileSlotKey.hex(it, it.size) }
 
@@ -77,6 +82,8 @@ object ComputeBox {
         val see: Boolean = false,
         /** It reads screenshots ("read" jobs: a recipe or words, « Lire des captures »). */
         val read: Boolean = false,
+        /** It makes a whole game from one "game" job, this phone closed or not. */
+        val game: Boolean = false,
     )
 
     fun readOffer(box: CacheClient): Offer? {
@@ -85,7 +92,7 @@ object ComputeBox {
             val o = JSONObject(String(bytes, Charsets.UTF_8))
             Offer(
                 Base64Text.decode(o.getString("key")), o.optString("device"), o.optBoolean("edits"), o.optString("at"),
-                o.optBoolean("styles"), o.optBoolean("generate"), o.optBoolean("ask"), o.optBoolean("see"), o.optBoolean("read"),
+                o.optBoolean("styles"), o.optBoolean("generate"), o.optBoolean("ask"), o.optBoolean("see"), o.optBoolean("read"), o.optBoolean("game"),
             )
         } catch (e: Exception) {
             null
@@ -185,7 +192,11 @@ object ComputeBox {
                 val json = JSONObject(String(plain, Charsets.UTF_8))
                 val style = aad == "style\n"
                 val box = json.optString(if (style) "box" else "box_name")
-                if (isName(box)) { names += box; if (!style) names += resultName(box) }
+                if (isName(box)) {
+                    names += box
+                    if (!style) names += resultName(box)
+                    json.optJSONArray("pieces")?.let { p -> for (i in 0 until p.length()) names += pieceName(box, p.optString(i)) }
+                }
             } catch (e: org.json.JSONException) {
                 // not a record of this kind
             } finally {
