@@ -103,10 +103,32 @@ public partial class App
             });
             view.ShowBaseForCheck();
             await Capture("base");
-            view.ScrollBaseForCheck(640);
+            view.ScrollBaseForCheck(700);
             await Capture("salles");
-            view.ScrollBaseForCheck(1300);
-            await Capture("equipe");
+            view.ShowBaseForCheck(page: 1);
+            await Capture("maison-base");
+            // Someone out of their frames: three games whose titles go with three rooms.
+            var titles = new[] { "Sur la plage", "La forêt la nuit", "Au bal", "Au bal du soir", "La mer calme" };
+            foreach (var title in titles)
+            {
+                var won = ConquestRun.New(11);
+                for (var b = 1; b <= ConquestRun.Boards; b++) { won.WinBoard(80, 20); won.GoOn(); }
+                var game = repo.StartConquest(LadderCriteria.Join("Une aventurière en voyage", [], LadderCriteria.PersonOf([], "", "Tracer d'Overwatch")), won);
+                repo.AddRunStages(game, 0, Enumerable.Range(1, LadderMath.Stages).Select(i => (title, "x", "")).ToList());
+                for (var b = 1; b <= ConquestRun.Boards; b++) repo.AddShot(game, 0, ConquestRun.Stage(b), LadderRepository.StorePicture(picture));
+            }
+            BaseLedger.Change(repo, (b, _) => { b.BuyRoom(99999); return b.SetTheme(1, "plage mer", 0) && b.SetTheme(2, "forêt", 0) && b.SetTheme(3, "bal", 0); });
+            view.ShowBaseForCheck(page: 2);
+            await Capture("incarner");
+            BaseLedger.Change(repo, (b, _) => b.Embody("tracer", "Tracer", "Toujours joyeuse, elle plaisante pour cacher sa peur.", b.ShownIn(BaseLedger.Portraits(repo, repo.Collection())), 99999));
+            view.ShowBaseForCheck(page: 2);
+            await Capture("personnages");
+            view.ShowRoomForCheck(BaseLedger.Find(repo)!.Value.Base.WhereIs(0));
+            view.ScrollBaseForCheck(500);
+            await Capture("rencontre-salle");
+            view.ShowMeetingForCheck("tracer", BaseLedger.Find(repo)!.Value.Base.WhereIs(0));
+            await Capture("rencontre");
+            mine = repo.Collection();
             view.ShowBaseForCheck(mine.First(p => p.Rank == "B").Shot.ImagePath);
             await Capture("base-image");
             run = ChessRun.New(22);
@@ -131,12 +153,13 @@ public partial class App
             foreach (var m in new[] { "e2e4", "d7d5", "e4d5" })
                 if (bare.PlayerToMove) bare.PlayerMove(bare.Board.Parse(m)); else bare.ComputerMove(bare.Board.Parse(m), []);
             await Task.Run(() => PlayOut(5, 1, 12));
-            view.ShowBaseForCheck(byGame: true);
-            view.ScrollBaseForCheck(1400);
+            view.ShowBaseForCheck(byGame: true, page: 3);
+            view.ScrollBaseForCheck(300);
             await Capture("parties");
-            view.ShowBaseForCheck();
-            view.ScrollBaseForCheck(1900);
+            view.ShowBaseForCheck(page: 1);
+            view.ScrollBaseForCheck(700);
             await Capture("perdues");
+            view.ShowBaseForCheck(page: 3);
             view.ScrollBaseForCheck(9999);
             await Capture("ancien");
             repo.StartOfKind("Un phare", bare.ToJson());

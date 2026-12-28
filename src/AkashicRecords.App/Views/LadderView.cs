@@ -84,7 +84,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         _conquestTab.Click += (_, _) => { _conquest = true; _chess = _auction = _base = false; ShowTab(); LadderWorker.Instance.Kick(); };
         _chessTab.Click += (_, _) => { _conquest = _auction = _base = false; _chess = true; ShowTab(); LadderWorker.Instance.Kick(); };
         _auctionTab.Click += (_, _) => { _conquest = _chess = _auShop = _base = false; _auction = true; ShowTab(); LadderWorker.Instance.Kick(); };
-        _baseTab.Click += (_, _) => { _conquest = _chess = _auction = false; OpenBase(byGame: _bsByGame); };
+        _baseTab.Click += (_, _) => { _conquest = _chess = _auction = false; OpenBase(byGame: _bsByGame, page: 0); };
         DockPanel.SetDock(_gameActions, Dock.Right);
         header.Children.Add(_gameActions);
         // What the game is preparing in the background, on every screen (« Écriture des 15 étages… »), or nothing.
@@ -407,7 +407,11 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         if (_conquest) { RefreshConquest(); return; }
         if (_chess) { RefreshChess(); return; }
         if (_auction) { RefreshAuction(); return; }
-        if (_base) return;
+        if (_base)
+        {
+            if (_bsPage == 2 && _bsPicked is null && _meet is null) ShowTab(); // lines just written
+            return;
+        }
         Sync();
         if (_screen == Screen.Preparing) RefreshPreparation();
     });

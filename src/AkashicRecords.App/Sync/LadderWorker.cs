@@ -102,6 +102,7 @@ public sealed partial class LadderWorker
         if (ChessFirst && await ChessAsync()) return true;
         if (AuctionFirst && await AuctionAsync()) return true;
         if (DateTime.UtcNow < _pauseUntil) return false;
+        if (await VoiceAsync()) return true;
         if (await ClimbAsync()) return true;
         if (!ConquestFirst && DateTime.UtcNow >= _pauseUntil && await ConquestAsync()) return true;
         if (!ChessFirst && DateTime.UtcNow >= _pauseUntil && await ChessAsync()) return true;
@@ -119,6 +120,26 @@ public sealed partial class LadderWorker
         if (ComfyUi.Instance.Missing() is { } missing) { Error = "Rien ne peut être préparé sur ce PC : " + missing; Changed?.Invoke(); return false; }
         if (StyleTrainer.Busy) { Say("La carte graphique est occupée : la suite attend."); return false; }
         return true;
+    }
+
+    // Someone just out of their frames: their five lines in a room, said with their voice. Unreadable twice: the first ones stay.
+    private async Task<bool> VoiceAsync()
+    {
+        var repo = new LadderRepository(new SqliteConnectionFactory());
+        if (BaseLedger.Find(repo)?.Base is not { } home || home.ToVoice() is not { } next || !CanWork()) return false;
+        try
+        {
+            var (who, look) = next;
+            Say($"Répliques de {who.Name} en préparation…");
+            var asked = look.Lines.ToArray();
+            var question = MuseumPeople.LinesQuestion(who.Name, who.About, home.Themes[look.Room - 1], asked);
+            var lines = MuseumPeople.ParseLines(await ComfyUi.Instance.AskAsync(question, MuseumPeople.AnswerLength))
+                        ?? MuseumPeople.ParseLines(await ComfyUi.Instance.AskAsync(question + MuseumPeople.RetrySuffix, MuseumPeople.AnswerLength)) ?? asked;
+            BaseLedger.Change(repo, (b, _) => b.Voice(who.Key, look.Room, asked, lines));
+            SyncService.Instance.RunSoon();
+            return Done();
+        }
+        catch (Exception ex) { return Failed(ex); }
     }
 
     // The conquest being played: its sentences, then the picture of the board played and of every one after it.

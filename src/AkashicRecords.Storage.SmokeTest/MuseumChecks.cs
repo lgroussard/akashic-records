@@ -92,42 +92,64 @@ internal static class MuseumChecks
         check(old is { Purse: 0, Relics: 0, Climb: 3000, Summits: 2 }, "museum: an older base goes on from where it was");
     }
 
-    /// <summary>A player who earns 90 coins and one or two pictures a game, buys what comes next and shows the best.</summary>
+    /// <summary>A player who earns 90 coins and one or two pictures a game, buys the cheapest thing within reach and hangs the best: 5000 games, to
+    /// see that nothing ever stops. « wait »: the longest time without anything to buy since the line before.</summary>
     public static void Simulate()
     {
-        for (var seed = 1; seed <= 3; seed++)
+        Parallel.For(1, 3, seed =>
         {
             var luck = new Random(seed);
             var b = HomeBase.New((ulong)seed * 977, Games(0));
             b.Open();
-            var (won, earned, lost, orders) = (new List<CollectedPicture>(), 100, 0, 0);
-            for (var g = 1; g <= 120; g++)
+            var wins = new int[5];
+            var (all, earned, lost, orders, n, idle, wait, bought) = (new List<CollectedPicture>(), 100, 0, 0, 0, 0, 0, 0);
+            for (var g = 1; g <= 5000; g++)
             {
-                var game = g / 3;
-                foreach (var _ in Enumerable.Range(0, luck.Next(1, 3)))
-                {
-                    var rank = won.Count(p => p.Game.Id == game);
-                    if (rank < 5) won.Add(Shot(won.Count, "DCBAS"[rank].ToString(), game));
-                }
+                for (var k = luck.Next(1, 3); k > 0; k--, n++)
+                    all.Add(new CollectedPicture(new LadderGame { Id = n / 5 }, new LadderShot { ImagePath = $"m{n:00000}.jpg", GameId = n / 5, CreatedAt = new DateTime(2026, 1, 1).AddMinutes(n) }, "DCBAS"[n % 5].ToString()));
                 earned += 90;
-                var here = won.Where(p => !b.Given.Contains(p.Shot.ImagePath) && b.Stolen.All(m => m.Path != p.Shot.ImagePath)).ToList();
-                var before = b.Stolen.Count;
-                b.Settle(Games(g), [], here, [], earned + b.Purse);
-                lost += Math.Max(0, b.Stolen.Count - before);
                 int Coins() => earned + b.Purse;
-                if (b.OrderReady(here)) { b.TakeReward(here); orders++; }
-                while (b.RoomPrice > 0 && b.BuyRoom(Coins())) { }
-                if (Coins() > 300) foreach (var who in new[] { 0, 1, 3, 2 }) if (b.Visits(here) > b.WagesTotal + 30) b.Hire(who, Coins());
-                if (Coins() > 400) b.BuyWalls(Coins());
-                if (Coins() > 700) for (var r = 1; r <= b.Rooms.Count; r++) b.Enlarge(r, Coins() - 300);
-                // Every third game the rooms are emptied, the freshest series shown.
-                if (g % 3 == 0) foreach (var p in here) if (b.IsShown(p.Shot.ImagePath)) b.Put(p.Shot.ImagePath, HomeBase.Reserve, here);
-                here = here.Where(p => b.Stolen.All(m => m.Path != p.Shot.ImagePath)).ToList();
-                foreach (var set in here.GroupBy(p => p.Game.Id).OrderByDescending(s => s.Count() * s.Average(p => b.Freshness(p.Shot.ImagePath))).Take(b.Rooms.Count).Select((s, i) => (s, i)))
-                    foreach (var p in set.s) if (b.PlaceOf(p.Shot.ImagePath) == HomeBase.Reserve) b.Put(p.Shot.ImagePath, set.i + 1, here);
-                foreach (var p in here.OrderByDescending(p => (HomeBase.RankIndex(p.Rank) + 1) * b.Freshness(p.Shot.ImagePath))) if (b.PlaceOf(p.Shot.ImagePath) == HomeBase.Reserve) b.Put(p.Shot.ImagePath, HomeBase.Hall, here);
-                if (g % 15 == 0) Console.WriteLine($"seed {seed} game {g,3}: {Coins(),6} coins, {here.Count,3} pictures, {b.Rooms.Count} rooms, visits {b.Visits(here),4}, wages {b.WagesTotal,3}, levels {b.Levels.Sum(),2}, stars {b.Stars}, risk {b.Risk,2}, stolen {lost,2}, orders {orders}");
+                var before = b.Stolen.Count;
+                if (g % 3 == 0) wins[luck.Next(5)]++; // a board or a boss beaten brings one back
+                List<CollectedPicture> Here() { var gone = b.Stolen.Select(m => m.Path).ToHashSet(); return all.Where(p => !gone.Contains(p.Shot.ImagePath)).ToList(); }
+                b.Settle(new HomeBase.Tally(g, wins, []), [], Here(), [], Coins());
+                lost += Math.Max(0, b.Stolen.Count - before);
+                var mine = Here();
+                var crates = b.Crates(mine);
+                all.RemoveAll(p => crates.Contains(p.Shot.ImagePath) && (earned += AuctionResale.Price(p.Rank)) > 0);
+                mine.RemoveAll(p => crates.Contains(p.Shot.ImagePath));
+                if (b.OrderReady(mine) && b.TakeReward(mine)) orders++;
+                if (g == 60) foreach (var who in new[] { 0, 1, 2, 3 }) b.Hire(who, Coins());
+                if (g % 4 == 0) b.FillAll(mine);
+                if (g % 4 == 0) b.Fill(HomeBase.Hall, mine);
+                var some = false;
+                for (var more = true; more;)
+                {
+                    var room = Enumerable.Range(1, b.Rooms.Count).OrderBy(b.LevelPrice).FirstOrDefault();
+                    if (b.People.Count < b.Bedrooms && Coins() >= b.EmbodyPrice && g % 10 == 0)
+                    {
+                        for (var r = 1; r <= Math.Min(3, b.Rooms.Count); r++) b.SetTheme(r, "plage foret ville".Split(' ')[r - 1], Coins());
+                        var key = "p" + b.People.Count;
+                        var shots = Enumerable.Range(0, 15).Select(i => new Portrait(Shot(i, "DCBAS"[i % 5].ToString(), i / 5), new Dictionary<string, string> { [key] = key }, "plage foret ville".Split(' ')[i / 5])).ToList();
+                        if (b.Embody(key, key, "", b.ShownIn(shots), Coins())) { some = true; bought++; }
+                    }
+                    var shop = new List<(int Price, Func<bool> Buy)>
+                    {
+                        (b.RoomPrice, () => b.BuyRoom(Coins())), (b.HousePrice, () => b.BuyHouse(Coins())), (b.LevelPrice(room), () => b.Enlarge(room, Coins())),
+                        (b.Risk > 25 ? b.WallsPrice : 0, () => b.BuyWalls(Coins())), (g > 100 ? b.SafePrice : 0, () => b.BuySafe(Coins())),
+                    };
+                    var next = shop.Where(s => s.Price > 0).OrderBy(s => s.Price).First();
+                    more = next.Price <= Coins() && next.Buy();
+                    if (more) { some = true; bought++; }
+                }
+                idle = some ? 0 : idle + 1;
+                wait = Math.Max(wait, idle);
+                if (g is 30 or 60 or 100 or 200 or 400 or 700 or 1000 or 2000 or 3000 or 4000 or 5000)
+                {
+                    Console.WriteLine($"seed {seed} game {g,4}: {Coins(),7} coins, +{b.Visits(mine),5} −{b.WagesTotal,4}, {mine.Count,4}/{b.Capacity,4} pictures, {b.Rooms.Count,3} rooms, {b.Levels.Sum(),4} levels, house {b.House,2}, walls {b.Walls,2}, safe {b.SafePlaces,2}, stars {b.Stars,3}, people {b.People.Count,2} (next {b.EmbodyPrice,6}), next {b.RoomPrice}/{b.HousePrice}/{(b.Rooms.Count == 0 ? 0 : Enumerable.Range(1, b.Rooms.Count).Min(b.LevelPrice))}, risk {b.Risk,2}, stolen {lost,4}, orders {orders,3}, bought {bought,4}, wait {wait}");
+                    wait = 0;
+                }
             }
-        }
+        });
     }
 }

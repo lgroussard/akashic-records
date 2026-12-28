@@ -57,6 +57,29 @@ public static class BaseLedger
     /// <summary>What the wall gives of one kind (HomeBase.Luck…).</summary>
     public static int Bonus(LadderRepository repo, int kind) => Find(repo)?.Base.Bonus(kind, repo.Collection()) ?? 0;
 
+    /// <summary>The collection as the museum's people see it: who each picture shows and its title (the version's name, and the lot's title at the auction).</summary>
+    public static List<Portrait> Portraits(LadderRepository repo, IReadOnlyList<CollectedPicture> collection)
+    {
+        var list = new List<Portrait>();
+        foreach (var game in collection.GroupBy(p => p.Game.Id))
+        {
+            var from = game.First().Game;
+            var who = MuseumPeople.WhoIn(from.Subject);
+            var sale = GameState.Kind(from.State) == AuctionSale.Kind;
+            var stages = repo.Stages(from.Id).ToDictionary(s => (s.Round, s.Position));
+            list.AddRange(game.Select(p => new Portrait(p, who, stages.TryGetValue((p.Shot.Round, p.Shot.Stage), out var s) ? sale ? s.Name + " · " + LadderPrompts.LotTitle(s.Enemies) : s.Name : "")));
+        }
+        return list;
+    }
+
+    /// <summary>The player says who the pictures of a game show; false when the name says nothing.</summary>
+    public static bool Name(LadderRepository repo, int gameId, string name)
+    {
+        if (repo.Game(gameId) is not { } game || MuseumPeople.KeyOf(name).Length == 0) return false;
+        repo.SetSubject(gameId, MuseumPeople.WithCharacter(game.Subject, name));
+        return true;
+    }
+
     /// <summary>The trapped pictures and those in the safe, still in the collection or not: the chess only look among those there.</summary>
     public static (IReadOnlyCollection<string> Traps, IReadOnlyCollection<string> Safe) ForChess(LadderRepository repo) =>
         Find(repo)?.Base is { } b ? (b.Traps, b.Safe) : ([], []);

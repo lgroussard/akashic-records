@@ -216,6 +216,19 @@ public sealed class LadderRepository
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>The game's text changed after the fact: the player said who its pictures show.</summary>
+    public void SetSubject(int gameId, string subject)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE LadderGame SET Subject = $s, UpdatedAt = $u WHERE Id = $id;";
+        cmd.Parameters.AddWithValue("$s", subject);
+        cmd.Parameters.AddWithValue("$u", Now());
+        cmd.Parameters.AddWithValue("$id", gameId);
+        cmd.ExecuteNonQuery();
+    }
+
     // ------------------------------------------------------------------ stages and tools
 
     public List<LadderStage> Stages(int gameId, int? round = null)
