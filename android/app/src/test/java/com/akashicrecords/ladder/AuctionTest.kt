@@ -12,8 +12,11 @@ class AuctionTest {
     private val pc = javaClass.classLoader!!.getResourceAsStream("ladder/encheres-pc.txt")!!.readBytes().toString(Charsets.UTF_8)
         .split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 
-    private fun script(seed: Long): String {
-        var sale = AuctionSale.new(seed)
+    /** What waits for a special sale, told by its seed only, as the PC's simulator. */
+    private fun waiting(seed: Long) = (0 until 3 + (seed % 7).toInt()).map { i -> AuctionSale.Find("p$i", "DCBAS"[(i * 3 + (seed % 5).toInt()) % 5].toString(), if (i % 4 == 3) "" else "Nom $i") }
+
+    private fun script(seed: Long, first: AuctionSale): String {
+        var sale = first
         val said = StringBuilder()
         val coins = 200 + (seed % 700).toInt()
         var k = 0
@@ -40,8 +43,10 @@ class AuctionTest {
 
     @Test
     fun the_same_choices_give_the_same_sales_as_on_the_pc() {
-        assertEquals(60, pc.size)
-        for (line in pc) assertEquals(line, script(line.substringBefore('|').toLong()))
+        val (special, usual) = pc.partition { it.startsWith("special|") }
+        assertEquals(60 to 30, usual.size to special.size)
+        for (line in usual) line.substringBefore('|').toLong().let { assertEquals(line, script(it, AuctionSale.new(it))) }
+        for (line in special) line.split('|')[1].toLong().let { assertEquals(line, "special|" + script(it, AuctionSale.special(it, waiting(it)))) }
     }
 
     /** As the PC's: the scene of each lot only, one title each, found again from the stage. */
@@ -56,6 +61,23 @@ class AuctionTest {
         val titled = LadderPrompts.withLotTitles(stages, lots, LadderPrompts.parseLotTitles("{\"titles\":[\"« T1 »\",\"T2.\",\"T3\",\"T4\",\"T5\",\"T6\"]}", 6)!!)
         assertEquals((1..6).map { "T$it" }, (1..6).map { sale.title(it, LadderPrompts.lotTitle(titled[sale.stage(it) - 1].enemies)) })
         assertEquals(sale.title(1), sale.title(1, LadderPrompts.lotTitle("[]")))
+    }
+
+    @Test
+    fun what_the_player_does_not_get_goes_to_the_collectors() {
+        var sale = AuctionSale.special(3, waiting(4), 1000)
+        sale.open()
+        while (sale.phase == AuctionSale.BIDDING) sale.raise(100000, true)
+        sale = sale.copy()
+        assertEquals(listOf(sale.finds[0].path) to emptyList<Int>(), GameState.found(sale.toJson()) to GameState.won(sale.toJson()))
+        assertEquals(0, sale.nextPicture(emptyList()))
+        assertTrue(GameSeries.ids(sale.toJson()).isEmpty() && !GameSeries.open(sale.toJson(), 0))
+        sale.stop()
+        assertTrue(sale.isOver && sale.results.size == 3)
+        val held = AuctionSale.heldIn(listOf(AuctionSale.new(8).toJson(), sale.toJson()))
+        assertEquals((1..2).filter { sale.results[it].buyer >= 0 }.map { sale.finds[it].path }.sorted(), held.map { it.path })
+        assertTrue(held.isNotEmpty() && AuctionSale.heldIn(listOf(sale.toJson(), AuctionRansom.toJson(held[0].path, 30))).none { it.path == held[0].path })
+        assertEquals("mardi vers 3 h" to "demain à 18 h 05", AuctionTexts.at(3, 2, 3, 40, true) to AuctionTexts.at(1, 2, 18, 5, false))
     }
 
     @Test

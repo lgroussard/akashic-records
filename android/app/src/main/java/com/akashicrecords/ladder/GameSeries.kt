@@ -32,14 +32,14 @@ object GameSeries {
         })
 
     /** Every piece such a game can leave in the box, for the day the profile is destroyed (ComputeBox.leftovers). */
-    fun ids(state: String): List<String> = AuctionSale.fromJson(state)?.let { sale -> (1..AuctionSale.LOTS).map { "s${sale.stage(it)}" } }
+    fun ids(state: String): List<String> = AuctionSale.fromJson(state)?.let { sale -> if (sale.isSpecial) emptyList() else (1..AuctionSale.LOTS).map { "s${sale.stage(it)}" } }
         ?: if (RogueRun.fromJson(state) == null) (1..ConquestRun.BOARDS).map { "s${ConquestRun.stage(it)}" }
         else (1..RogueMath.FLOORS).flatMap { f -> listOf("s$f", "s${LadderPrompts.enemyStage(f, 0)}", "s${LadderPrompts.enemyStage(f, 1)}") } + (0 until RogueMath.ALLY_COUNT).map { "i$it" }
 
     /** Whether the game still wants what was asked for its run [round]. */
     fun open(state: String, round: Int): Boolean {
         ConquestRun.fromJson(state)?.let { return !it.isOver }
-        AuctionSale.fromJson(state)?.let { return !it.isOver }
+        AuctionSale.fromJson(state)?.let { return !it.isOver && !it.isSpecial }
         if (ChessRun.fromJson(state) != null) return true
         val run = RogueRun.fromJson(state) ?: return false
         return !run.over && run.runIndex == round

@@ -25,6 +25,7 @@ public static class BaseLedger
     public static bool Settle(LadderRepository repo)
     {
         var now = HomeBase.Tally.Of(repo.Games().Select(g => g.State));
+        var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var all = All(repo);
         if (all.Count == 0)
         {
@@ -42,7 +43,19 @@ public static class BaseLedger
             merged = true;
         }
         var freed = new List<string>();
-        if (!mine.Settle(now, Hostages(repo), repo.Collection(), freed, repo.Coins()) && !merged) return false;
+        var changed = mine.Settle(now, Hostages(repo), repo.Collection(), freed, repo.Coins(), time);
+        for (var finds = repo.Finds(); ; finds = repo.Finds())
+        {
+            var step = mine.Step;
+            var missed = mine.MissedSale(time, finds.Count);
+            changed |= step != mine.Step;
+            if (missed is not { } sale) break;
+            // It went by without the player: the collectors shared the lots.
+            var gone = AuctionSale.Special(sale.Seed, finds, sale.Opened);
+            gone.Stop();
+            repo.AddOfKind(gone.ToJson());
+        }
+        if (!changed && !merged) return false;
         repo.SaveOfKind(id, mine.ToJson());
         ChessLedger.FreePaths(repo, freed);
         return true;
@@ -52,6 +65,15 @@ public static class BaseLedger
     public static bool Change(LadderRepository repo, Func<HomeBase, int, bool> change)
     {
         if (Find(repo) is not { } there || !change(there.Base, repo.Coins())) return false;
+        repo.SaveOfKind(there.Id, there.Base.ToJson());
+        return true;
+    }
+
+    /// <summary>To the special sale, when it is open: it becomes the sale under way. False when it is not, or no longer.</summary>
+    public static bool StartSpecial(LadderRepository repo, string subject)
+    {
+        if (Find(repo) is not { } there || repo.Finds() is not { Count: > 0 } finds || there.Base.GoToSale(DateTimeOffset.UtcNow.ToUnixTimeSeconds()) is not { } sale) return false;
+        repo.StartOfKind(subject, AuctionSale.Special(sale.Seed, finds, sale.Opened).ToJson());
         repo.SaveOfKind(there.Id, there.Base.ToJson());
         return true;
     }

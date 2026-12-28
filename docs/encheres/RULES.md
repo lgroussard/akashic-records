@@ -20,6 +20,27 @@ the collectors, their words and drawings were written for this app, nothing is t
   is sold), or **let go** (the collectors settle it). If nobody answers the player's bid, the lot is theirs.
 - After any lot: go on, or go home. The pictures won stay.
 
+## The special sales
+
+- A conquest ended without all its pictures leaves those of the boards not won. Someone finds them, and sells them: a **special sale**,
+  never tied to a conquest just lost.
+- **Real hours, that vary.** The first opens as soon as a picture waits; the others 20 to 60 hours after the last one closed. Each stays
+  open 6 to 14 hours. The hours are kept in the base's state (`HomeBase.SaleOpens`, `SaleCloses`) and drawn from its seed: same on both
+  devices. The tab says when one is open, or when the next one comes. No notification.
+- **Three lots at most**, drawn by the seed among all that wait, whatever their ranks; **the best one comes last**. Their title is the
+  picture's name in its conquest. The collectors, the purses and the bidding are those of any sale. Nothing is made by the AI.
+- A lot bought joins the collection, at its place in its conquest (« Par partie »).
+- **Missed**: the collectors bid without the player (`AuctionSale.Stop`), counted at the next `BaseLedger.Settle`. Going home early
+  settles the lots left the same way. A lot nobody bought waits for another special sale.
+- **What a collector bought stays with them** (`AuctionSale.HeldIn`), « Chez les collectionneurs ». Two ways to get it back:
+  - **the ransom**, one and a half times the chess's: 30 (D), 75 (C), 150 (B), 270 (A), 480 (S);
+  - **a break-in** (`Raid`, the house and rules of `docs/echecs/RULES.md`): as hard as the best picture there, up to four of them inside;
+    30 coins of tools per level, paid at each try. Caught, or out empty-handed: the pictures stay there, and it can be tried again.
+- Saved as any sale, with `began`, `finds` (path, rank, title of each lot) and `found` (the paths bought, for the collection:
+  `GameState`). A ransom and a break-in are games of their own kind, with their own `found`. An app from before them takes such a
+  sale for an ordinary one: both devices are updated together. A special sale does not count as a finished game.
+- Known limit: a special sale gone to on two devices before they sync may sell the same picture twice.
+
 ## The three collectors
 
 Each has one purse for the whole sale (340, 310, 280), always visible. This is the heart of the game: what they pay for
@@ -84,7 +105,7 @@ malin        900 |  1.95   64 %    171 |    281    148    310 |      178 | 444
 
 - Rules: `Auction.cs` = `Auction.kt`, words and faces: `AuctionTexts.cs` = `AuctionTexts.kt`. After a change:
   `dotnet run --project src/AkashicRecords.Auction.Sim -- fixture android/app/src/test/resources/ladder/encheres-pc.txt`,
-  then `AuctionTest` replays those 60 sales on the phone's engine.
+  then `AuctionTest` replays those 60 sales, and 30 special ones, on the phone's engine.
 - Screens: `LadderView.Auction.cs`, `AuctionScreen.kt`. Pictures: `LadderWorker.Auction.cs`, `LadderJobs.kt` (every lot, in
   the order of the sale). A lot opens only when its picture is ready.
 - `LadderGame.State` = `AuctionSale` JSON (starts with `{"kind":"auction"`): no table changed.

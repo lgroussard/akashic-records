@@ -566,6 +566,30 @@ await SeriesChecks.RunAsync(Check);
     Check(!sale.IsOver && AuctionSale.IsAhead(sale, older) && !AuctionSale.IsAhead(older, sale) && AuctionSale.FromJson(sale.ToJson())!.ToJson() == sale.ToJson(), "auction: never left in the middle of a lot; written and read back");
     for (var i = 0; i < 100 && sale.Phase == AuctionSale.Bidding; i++) sale.RaiseBid(100000, true);
     Check(sale.HasWon(1) && GameState.Won(sale.ToJson()) is [var won] && won == sale.Stage(1) && GameState.Kind(sale.ToJson()) == "auction" && sale.Vexed, "auction: a rich player wins the lot, its picture counts");
+    // The special sales: pictures of ended conquests never won.
+    List<AuctionSale.Find> Wait(int n) => Enumerable.Range(0, n).Select(i => new AuctionSale.Find("media\\ladder\\é" + i, "DCBAS"[i % 5].ToString(), "Nom " + i)).ToList();
+    var specials = Enumerable.Range(1, 200).Select(i => AuctionSale.Special((ulong)i * 7919, Wait(3 + i % 9))).ToList();
+    Check(specials.Select((s, i) => s.Count == 3 && s.Finds.Distinct().Count() == s.Count && Enumerable.Range(1, s.Count).All(l => s.RankIndex(l) <= s.RankIndex(s.Count)) && s.NextPicture([]) == 0).All(x => x),
+        "special sale: three lots at most, never the same twice, the best one last, nothing to make");
+    var odd = 0;
+    foreach (var s in specials)
+        for (var k = 0; !s.IsOver; k++)
+        {
+            if (s.Phase == AuctionSale.Show) s.Open();
+            else if (s.Phase == AuctionSale.Sold) s.GoOn();
+            else if (s.CanRaise(400 - s.Spent, false)) s.RaiseBid(400 - s.Spent, false);
+            else s.Leave();
+            var mine = Enumerable.Range(1, s.Results.Count).Where(s.HasWon).Select(l => s.Finds[l - 1].Path);
+            if (!GameState.Found(s.ToJson()).SequenceEqual(mine) || GameState.Won(s.ToJson()).Count > 0 || s.Spent > 400 || GameState.Coins(s.ToJson()) != -s.Spent || AuctionSale.FromJson(s.ToJson())!.ToJson() != s.ToJson()) odd++;
+        }
+    Check(odd == 0 && specials.All(s => s.Results.Count == s.Count) && specials.Any(s => s.Spent > 0), "special sale: what is bought is found, paid once, written and read back");
+    var missed = specials.Select((_, i) => AuctionSale.Special((ulong)i * 31 + 1, Wait(5), 1000 + i)).ToList();
+    foreach (var s in missed) s.Stop();
+    var went = missed.Count(s => AuctionSale.HeldIn([sale.ToJson(), s.ToJson()]).Count == s.Results.Count(r => r.Buyer >= 0));
+    var had1 = missed.First(s => s.Results.All(r => r.Buyer >= 0));
+    var after1 = AuctionSale.HeldIn([had1.ToJson(), AuctionRansom.ToJson(had1.Finds[0].Path, 30)]);
+    Check(missed.All(s => s.IsOver && s.Results.Count == 3 && s.Spent == 0 && s.Began >= 1000) && went == missed.Count && after1.Count == 2 && after1.All(h => h.Path != had1.Finds[0].Path) && GameState.Coins(AuctionRansom.ToJson("x", 30)) == -30,
+        "special sale: missed, the collectors share the lots; a ransom takes one back");
     Check(ConquestRun.FromJson(sale.ToJson()) is null && AuctionSale.FromJson(ConquestRun.New(1).ToJson()) is null && RogueRun.FromJson(sale.ToJson()) is null, "auction: never taken for another game");
 }
 
@@ -1686,6 +1710,47 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
     Check(ChessLedger.Ransom(ladder, bought, "C") && !ChessLedger.Ransom(ladder, bought, "C") && ladder.Coins() == purse - 50 && ladder.Collection().Count == 1, "slot base: ransomed once, for its price");
     Check(!BaseLedger.Change(ladder, (b, coins) => b.BuySafe(99)) && BaseLedger.Change(ladder, (b, coins) => b.BuySafe(coins)) && ladder.Coins() == purse - 150, "slot base: a place in the safe is paid from the common purse");
     Check(ladder.Gallery().Count == 2, "slot ladder: the gallery lists games that have pictures");
+    // A conquest given up: its three pictures come back in a special sale; bought, one is in the collection and stays at its place.
+    var lostRun = ConquestRun.New(9);
+    lostRun.Stop();
+    var lostGame = ladder.StartConquest("une vente", lostRun);
+    foreach (var stage in new[] { 1, 5, 15 }) ladder.AddShot(lostGame, 0, stage, LadderRepository.StorePicture([1, 2, 3]));
+    var waiting = ladder.Finds();
+    BaseLedger.Settle(ladder);
+    var clock = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    Check(BaseLedger.Find(ladder)!.Value.Base.SaleIsOpen(clock) && BaseLedger.StartSpecial(ladder, "une vente") && !BaseLedger.StartSpecial(ladder, "une vente") && BaseLedger.Find(ladder)!.Value.Base.SaleOpens is 0 or > 0,
+        "slot ladder: the first special sale opens at once, and is gone to once");
+    var specialGame = ladder.Current(AuctionSale.Kind)!.Id;
+    var special = AuctionSale.FromJson(ladder.Current(AuctionSale.Kind)!.State)!;
+    Check(ladder.Finds().All(f => special.Finds.All(s => s.Path != f.Path)), "slot ladder: the lots on sale no longer wait");
+    var had = ladder.Collection().Count;
+    special.Open();
+    for (var i = 0; i < 100 && special.Phase == AuctionSale.Bidding; i++) special.RaiseBid(100000, true);
+    ladder.SaveAuction(specialGame, special);
+    Check(waiting.Count >= 3 && had == ladder.Collection().Count - 1 && ladder.Collection().Any(p => p.Shot.ImagePath == special.Finds[0].Path && p.Rank == special.Finds[0].Rank)
+          && ladder.Finds().All(f => f.Path != special.Finds[0].Path), $"slot ladder: a picture not won, bought in a special sale ({waiting.Count}, {had})");
+    // Home early: what the collectors took is with them, ransomed or stolen back.
+    special.Stop();
+    ladder.SaveAuction(specialGame, special);
+    var theirs = ladder.Held();
+    ladder.AddOfKind(GameState.Start + "gift\",\"coins\":5000,\"won\":[]}");
+    var (rich, owned) = (ladder.Coins(), ladder.Collection().Count);
+    Check(theirs.Count == special.Results.Skip(1).Count(r => r.Buyer >= 0) && theirs.Count > 0 && ladder.Finds().All(f => theirs.All(h => h.Path != f.Path)), $"slot ladder: the collectors hold what they bought ({theirs.Count})");
+    Check(ladder.PayRansom(theirs[0].Path) && !ladder.PayRansom(theirs[0].Path) && ladder.Coins() == rich - AuctionRansom.Price(theirs[0].Rank) && ladder.Collection().Count == owned + 1 && ladder.Current(AuctionSale.Kind)!.Id == specialGame,
+        "slot ladder: a picture ransomed from a collector, once");
+    // A sale missed: its closing hour is long past.
+    var late = ConquestRun.New(10);
+    late.Stop();
+    var lateGame = ladder.StartConquest("une autre", late);
+    foreach (var stage in new[] { 1, 5 }) ladder.AddShot(lateGame, 0, stage, LadderRepository.StorePicture([1, 2, 3]));
+    BaseLedger.Settle(ladder);
+    var (baseId, planned) = BaseLedger.Find(ladder)!.Value;
+    ladder.SaveOfKind(baseId, System.Text.RegularExpressions.Regex.Replace(planned.ToJson(), "\"opens\":\\d+,\"closes\":\\d+", $"\"opens\":{clock - 90000},\"closes\":{clock - 60000}"));
+    Check(BaseLedger.Settle(ladder) && ladder.Held() is { Count: > 0 } && ladder.Current(AuctionSale.Kind)!.Id == specialGame && BaseLedger.Find(ladder)!.Value.Base is { Unread: > 0 } b1 && (b1.SaleOpens == 0 || b1.SaleOpens > clock - 60000),
+        "slot ladder: a sale missed went on without the player");
+    var target = ladder.Held()[0];
+    Check(ladder.StartRaid(target.Who) && !ladder.StartRaid(target.Who) && Raid.FromJson(ladder.Current(Raid.Kind)!.State) is { Closed: false } raid && raid.Paths.Contains(target.Path) && raid.House.Leave() && ladder.SaveRaid(ladder.Current(Raid.Kind)!.Id, raid)
+          && ladder.Held().Any(h => h.Path == target.Path), "slot ladder: into a collector's house, out with nothing");
     var dbAll = File.ReadAllBytes(AppPaths.DatabasePath);
     Check(!Contains(dbAll, markerBytes), "slot ladder: the subject is not in clear in the database file");
 }

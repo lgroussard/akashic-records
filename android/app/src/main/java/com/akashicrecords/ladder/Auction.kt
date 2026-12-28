@@ -37,6 +37,21 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
     var lent = ""; private set
     val happened = ArrayList<Happening>()
 
+    /** A special sale's lots, in order: pictures of finished conquests that were never won, each with its rank and its name
+     *  there. Empty for an ordinary sale. Nothing is made by the AI for such a sale. */
+    data class Find(val path: String, val rank: String, val title: String)
+    val finds = ArrayList<Find>()
+    /** A picture a collector took home from a special sale. */
+    data class HeldPicture(val path: String, val rank: String, val title: String, val who: Int)
+
+    val isSpecial get() = finds.isNotEmpty()
+
+    /** When this special sale opened (Unix time, seconds; HomeBase.saleOpens). */
+    var began = 0L; private set
+
+    /** How many lots this sale has. */
+    val count get() = if (isSpecial) finds.size else LOTS
+
     val isOver get() = phase == OVER
     val spent get() = results.filter { it.buyer == ME }.sumOf { it.price }
 
@@ -53,6 +68,7 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
 
     /** The floors (LadderShot.Stage) of the six lots: two D, then one of each rank; the S never in the first half. */
     val stages: List<Int> by lazy {
+        if (isSpecial) return@lazy (1..count).map { LadderMath.STAGES + it } // places of its own: these pictures are other games'
         val others = mutableListOf(1, 2, 5, 8, 12)
         for (i in 4 downTo 1) {
             val j = draw(i, i + 1)
@@ -63,7 +79,7 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
     }
 
     fun stage(lot: Int) = stages[lot - 1]
-    fun rankIndex(lot: Int) = LadderPrompts.rankOf(stage(lot))
+    fun rankIndex(lot: Int) = if (isSpecial) indexOf(finds[lot - 1].rank) else LadderPrompts.rankOf(stage(lot))
     fun rank(lot: Int): String = LadderPrompts.RANKS[rankIndex(lot)].letter
 
     /** The auctioneer's titles (theme × 6 + number): a theme for each collector's weakness and one for nobody's; each theme
@@ -80,7 +96,7 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
 
     fun theme(lot: Int) = titles[lot - 1] / 6
     /** The title of a lot: the one written after its picture (LadderPrompts.lotTitle), else the auctioneer's own. */
-    fun title(lot: Int, written: String = ""): String = written.ifEmpty { AuctionTexts.TITLES[titles[lot - 1]] }
+    fun title(lot: Int, written: String = ""): String = written.ifEmpty { if (isSpecial) finds[lot - 1].title else "" }.ifEmpty { AuctionTexts.TITLES[titles[lot - 1]] }
     fun origin(lot: Int): String = AuctionTexts.ORIGINS[theme(lot)]
 
     /** What a collector thinks of the lot shown (before anything is bid). */
@@ -94,7 +110,7 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
         val bluff = guess <= 1 && draw(at + 3, 100) < (if (who == MISER) 45 else 25)
         if (bluff) limit *= 2
         // They keep something for later, until the last lot; but a weakness, or a hurt pride, forgets everything.
-        val share = if (lot >= LOTS) 100 else if (lot > LOTS / 2) 75 else 50
+        val share = if (lot >= count) 100 else if (lot > count / 2) 75 else 50
         limit = minOf(limit, purses[who] * share / 100)
         if (theme(lot) == who || (who == COLONEL && vexed)) limit = maxOf(limit, purses[who] * (55 + draw(at + 5, 41)) / 100)
         val keen = limit >= 90
@@ -198,16 +214,23 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
     fun goOn() {
         if (phase != SOLD) return
         begin()
-        if (lot >= LOTS) { phase = OVER; return }
+        if (lot >= count) { phase = OVER; return }
         lot++
         price = 0
         holder = NOBODY
         phase = SHOW
     }
 
-    /** The player goes home; never in the middle of a lot. */
+    /** The player goes home; never in the middle of a lot. In a special sale the collectors settle what is left between them, as
+     *  they do when the player never came. */
     fun stop() {
         if (phase != SHOW && phase != SOLD) return
+        while (isSpecial && phase != OVER) when (phase) {
+            SHOW -> open()
+            BIDDING -> leave()
+            else -> goOn()
+        }
+        if (phase == OVER) return
         begin()
         phase = OVER
     }
@@ -216,7 +239,7 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
 
     /** The lot whose picture is to be made next (the one shown, then every one after it), or 0. */
     fun nextPicture(stagesMade: Collection<Int>): Int {
-        if (isOver) return 0
+        if (isOver || isSpecial) return 0
         for (l in lot..LOTS) if (l != lentLot && stage(l) !in stagesMade) return l
         return 0
     }
@@ -232,8 +255,12 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
     fun toJson(): String = MARK + ",\"v\":1,\"seed\":$seed,\"twist\":$twist,\"lot\":$lot,\"phase\":\"$phase\",\"moves\":$moves" +
         ",\"purses\":${list(purses.asList())},\"limits\":${list(limits.asList())},\"in\":${list(stillIn.map { if (it) 1 else 0 })},\"price\":$price" +
         ",\"holder\":$holder,\"vexed\":${if (vexed) 1 else 0},\"results\":[" + results.joinToString(",") { "[${it.buyer},${it.price}]" } +
-        "]" + (if (lentLot == 0) "" else ",\"lentLot\":$lentLot,\"lent\":" + JSONObject.quote(lent)) + ",\"coins\":${-spent},\"won\":" + list((1..results.size).filter { hasWon(it) }.map { stage(it) }) + "}" // what every game says (GameState)
+        "]" + (if (lentLot == 0) "" else ",\"lentLot\":$lentLot,\"lent\":" + JSONObject.quote(lent)) +
+        (if (isSpecial) ",\"began\":$began,\"finds\":[" + finds.joinToString(",") { "[${quote(it.path)},${quote(it.rank)},${quote(it.title)}]" } + "],\"found\":[" + won().joinToString(",") { quote(finds[it - 1].path) } + "]" else "") +
+        ",\"coins\":${-spent},\"won\":" + (if (isSpecial) "[]" else list(won().map { stage(it) })) + "}" // what every game says (GameState)
 
+    private fun won() = (1..results.size).filter { hasWon(it) }
+    private fun quote(v: String): String = JSONObject.quote(v)
     private fun list(v: List<Int>) = v.joinToString(",", "[", "]")
 
     companion object {
@@ -273,6 +300,37 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
             return sale
         }
 
+        const val MOST_FINDS = 3
+
+        /** A special sale: three lots at most among the pictures waiting, the best one last. */
+        fun special(seed: Long, waiting: List<Find>, now: Long = 0): AuctionSale {
+            val sale = AuctionSale(seed and 0x1FFFFFFFFFFFFFL, 0)
+            sale.began = now
+            val all = waiting.sortedBy { it.path }.toMutableList()
+            for (i in 0 until MOST_FINDS) if (all.isNotEmpty()) sale.finds.add(all.removeAt(sale.draw(50 + i, all.size)))
+            var best = 0
+            for (i in 1 until sale.finds.size) if (indexOf(sale.finds[i].rank) > indexOf(sale.finds[best].rank)) best = i
+            if (sale.finds.isNotEmpty()) {
+                val last = sale.finds.size - 1
+                val x = sale.finds[best]; sale.finds[best] = sale.finds[last]; sale.finds[last] = x
+            }
+            return sale
+        }
+
+        /** What the collectors hold, from every game's state: bought in a special sale, and not taken back since. */
+        fun heldIn(states: List<String>): List<HeldPicture> {
+            val back = states.flatMap { GameState.found(it) + GameState.gone(it) }.toHashSet()
+            val held = java.util.TreeMap<String, HeldPicture>()
+            for (sale in states.mapNotNull { fromJson(it) }.filter { it.isSpecial }.sortedWith(compareBy({ it.began }, { it.seed })))
+                sale.results.forEachIndexed { i, r ->
+                    val find = sale.finds[i]
+                    if (r.buyer in 0 until RIVALS && find.path !in back) held[find.path] = HeldPicture(find.path, find.rank, sale.title(i + 1), r.buyer)
+                }
+            return held.values.toList()
+        }
+
+        private fun indexOf(rank: String) = "DCBAS".indexOf(rank).coerceIn(0, 4)
+
         fun stepAt(price: Int) = if (price < 100) 10 else if (price < 200) 20 else 30
 
         /** The further copy of two devices is the one kept. */
@@ -296,6 +354,11 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
                     vexed = r.getInt("vexed") != 0
                     lentLot = r.optInt("lentLot").coerceIn(0, LOTS)
                     lent = r.optString("lent")
+                    began = r.optLong("began")
+                    r.optJSONArray("finds")?.let { a ->
+                        for (i in 0 until a.length()) finds.add(Find(a.getJSONArray(i).getString(0), a.getJSONArray(i).getString(1), a.getJSONArray(i).getString(2)))
+                    }
+                    lot = minOf(lot, count)
                     val all = r.getJSONArray("results")
                     for (i in 0 until all.length()) results.add(Result(all.getJSONArray(i).getInt(0).coerceIn(NOBODY, ME), all.getJSONArray(i).getInt(1)))
                 }

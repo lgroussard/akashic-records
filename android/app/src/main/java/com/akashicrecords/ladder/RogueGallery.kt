@@ -26,6 +26,10 @@ internal suspend fun loadGallery(context: android.content.Context): List<Gallery
     val held = ChessLedger.hostages(context).map { it.second.ImagePath }.toHashSet()
     val stolen = (BaseLedger.find(context)?.stolen ?: emptyList()).map { it.path }.toHashSet()
     val gone = LadderStore.games(context).flatMap { GameState.gone(it.State) }.toHashSet() // out of the collection, the file stays
+    val found = LadderStore.games(context).flatMap { GameState.found(it.State) }.toHashSet() // a conquest's, bought later
+    val collectors = LadderStore.held(context).associate { it.path to AuctionTexts.AT[it.who] }
+    // The lots still to come of the special sale under way: not deleted meanwhile.
+    val offered = AuctionSale.fromJson(LadderStore.currentOf(context, AuctionSale.KIND)?.State)?.takeIf { !it.isOver }?.let { x -> x.finds.drop(x.results.size).map { it.path } }.orEmpty().toHashSet()
     for (game in LadderStore.games(context)) {
         val shots = LadderStore.shots(context, game.Id)
         val stages = LadderStore.stages(context, game.Id)
@@ -34,7 +38,7 @@ internal suspend fun loadGallery(context: android.content.Context): List<Gallery
             if (shots.isEmpty() && conquest.isOver) continue
             val tiles = (1..ConquestRun.BOARDS).mapNotNull { b ->
                 val stage = ConquestRun.stage(b)
-                if (!conquest.hasWon(b)) GalleryTile(stage, null, "", b)
+                if (!conquest.hasWon(b) && shots.none { it.Stage == stage && it.ImagePath in found }) GalleryTile(stage, null, "", b, why = shots.firstOrNull { it.Stage == stage }?.let { collectors[it.ImagePath] }.orEmpty())
                 else shots.firstOrNull { it.Stage == stage }?.let { shot -> GalleryTile(stage, shot, stages.firstOrNull { it.Position == stage }?.Name ?: "", b) }
             }
             if (tiles.isNotEmpty()) out.add(GalleryRun("${game.Id}/0", "Conquête" + (if (conquest.isOver) "" else " (en cours)") + " · " + LadderCriteria.split(game.Subject).first, tiles, shots, conquest.isOver,
@@ -54,7 +58,8 @@ internal suspend fun loadGallery(context: android.content.Context): List<Gallery
         }
         val sale = AuctionSale.fromJson(game.State)
         if (sale != null) {
-            if (shots.isNotEmpty() || !sale.isOver) out.add(auctionRun(game, sale, shots, stages))
+            // A special sale's pictures are at their place in their conquests.
+            if (!sale.isSpecial && (shots.isNotEmpty() || !sale.isOver)) out.add(auctionRun(game, sale, shots, stages))
             continue
         }
         val run = RogueRun.fromJson(game.State)
@@ -82,14 +87,14 @@ internal suspend fun loadGallery(context: android.content.Context): List<Gallery
     }
     // The pictures the chess keep hostage: neither seen nor deleted. A picture sold leaves its place dark.
     out.map { r ->
-        if (r.tiles.none { it.shot != null && it.shot.ImagePath in gone } && r.all.none { it.ImagePath in held || it.ImagePath in stolen }) r
+        if (r.tiles.none { it.shot != null && it.shot.ImagePath in gone } && r.all.none { it.ImagePath in held || it.ImagePath in stolen || it.ImagePath in offered }) r
         else GalleryRun(r.key, r.title, r.tiles.map { t ->
             if (t.shot == null) t
             else if (t.shot.ImagePath in held) GalleryTile(t.stage, null, "", t.board, t.word, held = true, lot = t.lot)
             else if (t.shot.ImagePath in stolen) GalleryTile(t.stage, null, "", t.board, t.word, lot = t.lot, why = "volée, à retrouver")
             else if (t.shot.ImagePath in gone) GalleryTile(t.stage, null, "", t.board, t.word, lot = t.lot, why = "sortie de ta collection")
             else t
-        }, r.all, r.deletable && r.all.none { it.ImagePath in held || it.ImagePath in stolen }, r.keptFrom, r.old)
+        }, r.all, r.deletable && r.all.none { it.ImagePath in held || it.ImagePath in stolen || it.ImagePath in offered }, r.keptFrom, r.old)
     }
 }
 

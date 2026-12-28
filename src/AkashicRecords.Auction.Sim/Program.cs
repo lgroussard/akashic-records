@@ -6,7 +6,8 @@ using AkashicRecords.Domain;
 
 if (args is ["fixture", var path])
 {
-    File.WriteAllText(path, string.Join("\n", Enumerable.Range(0, 60).Select(i => Script((ulong)(1 + i * 7919L * 104729L)))) + "\n", new UTF8Encoding(false));
+    File.WriteAllText(path, string.Join("\n", Enumerable.Range(0, 60).Select(i => (ulong)(1 + i * 7919L * 104729L)).Select(s => Script(s, AuctionSale.New(s)))
+        .Concat(Enumerable.Range(1, 30).Select(i => (ulong)(i * 7907L * 104723L)).Select(s => "special|" + Script(s, AuctionSale.Special(s, Waiting(s)))))) + "\n", new UTF8Encoding(false));
     return;
 }
 
@@ -89,10 +90,13 @@ static void Clever(AuctionSale sale, int coins)
     else sale.Leave();
 }
 
+// What waits for a special sale, told by its seed only: AuctionTest.kt makes the same.
+static List<AuctionSale.Find> Waiting(ulong seed) => Enumerable.Range(0, 3 + (int)(seed % 7))
+    .Select(i => new AuctionSale.Find("p" + i, "DCBAS"[(i * 3 + (int)(seed % 5)) % 5].ToString(), i % 4 == 3 ? "" : "Nom " + i)).ToList();
+
 // The same scripted sale on both devices: a choice drawn from the move count, everything said and decided written down.
-static string Script(ulong seed)
+static string Script(ulong seed, AuctionSale sale)
 {
-    var sale = AuctionSale.New(seed);
     var said = new StringBuilder();
     var coins = 200 + (int)(seed % 700);
     for (var k = 0; !sale.IsOver; k++)

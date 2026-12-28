@@ -39,6 +39,7 @@ public sealed partial class LadderView
             case HomeBase.Expired: return "Une commande est partie sans réponse.";
             case HomeBase.Relic: return $"Trésor des 15 étages : {MuRelics[Math.Clamp(int.TryParse(e.Path, out var n) ? n : 0, 0, MuRelics.Length - 1)]}.";
             case HomeBase.Climbed: return $"L'expédition aux étages a rapporté {e.Path} pièces.";
+            case HomeBase.SaleMissed: return $"Une vente spéciale est passée sans toi : {(e.Path == "1" ? "une image y était" : e.Path + " images y étaient")}, et les collectionneurs se sont servis.";
             case HomeBase.Embodied: return $"{e.Path} a quitté son cadre et vit maintenant chez toi.";
             case HomeBase.Copied: return $"Des voleurs ont emporté une copie : ton image de rang {e.Rank} est toujours là.";
             default: return $"Une image de rang {e.Rank} est revenue chez toi.";
@@ -111,7 +112,7 @@ public sealed partial class LadderView
         panel.Children.Add(MuSummary(home, collection));
         if (home.Announced && home.Risk > 0)
         {
-            var alarm = BsNote($"Attaque après ta prochaine partie : {home.Risk} % de risque. Tes défenses sont dans « Maison ».");
+            var alarm = BsNote($"Prochaine attaque {When(home.NextAttack, true)} : {home.Risk} % de risque. Tes défenses sont dans « Maison ».");
             alarm.FontWeight = FontWeights.SemiBold;
             panel.Children.Add(alarm);
         }

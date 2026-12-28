@@ -57,6 +57,7 @@ internal fun newsText(e: HomeBase.Event): String = when (e.what) {
     HomeBase.EXPIRED -> "Une commande est partie sans réponse."
     HomeBase.RELIC -> "Trésor des 15 étages : ${RELICS[(e.path.toIntOrNull() ?: 0).coerceIn(RELICS.indices)]}."
     HomeBase.CLIMBED -> "L'expédition aux étages a rapporté ${e.path} pièces."
+    HomeBase.SALE_MISSED -> "Une vente spéciale est passée sans toi : ${if (e.path == "1") "une image y était" else e.path + " images y étaient"}, et les collectionneurs se sont servis."
     HomeBase.EMBODIED -> "${e.path} a quitté son cadre et vit maintenant chez toi."
     HomeBase.COPIED -> "Des voleurs ont emporté une copie : ton image de rang ${e.rank} est toujours là."
     else -> "Une image de rang ${e.rank} est revenue chez toi."

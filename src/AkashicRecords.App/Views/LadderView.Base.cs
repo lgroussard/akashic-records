@@ -38,6 +38,8 @@ public sealed partial class LadderView
             if (BaseLedger.Settle(_repo)) SyncService.Instance.RunSoon();
             var unread = BaseLedger.Find(_repo)?.Base.Unread ?? 0;
             _baseTab.Content = unread == 0 ? "Base" : $"Base ({unread})";
+            // A special sale is open, and not for long.
+            _auctionTab.Content = BaseLedger.Find(_repo)?.Base.SaleIsOpen(DateTimeOffset.UtcNow.ToUnixTimeSeconds()) == true ? "Enchères (vente spéciale)" : "Enchères";
         }
         catch (Exception) { /* counted at the next change of tab */ }
     }
@@ -82,6 +84,7 @@ public sealed partial class LadderView
         _stolen = home.Stolen.Select(m => m.Path).ToHashSet(StringComparer.Ordinal);
         var gone = _repo.Games().SelectMany(g => GameState.Gone(g.State)).ToHashSet(StringComparer.Ordinal); // out of the collection, the file stays
         var runs = GalleryRuns();
+        _auHeld = _repo.Held();
         bool Seen(LadderShot? s, bool open) => open && s is not null && !_held.Contains(s.ImagePath) && !_stolen.Contains(s.ImagePath) && !gone.Contains(s.ImagePath);
         if (_bsPicked is { } path && runs.FirstOrDefault(r => r.AllShots.Any(s => s.ImagePath == path)) is { } from)
         {
@@ -263,7 +266,7 @@ public sealed partial class LadderView
         : shot is not null && _stolen.Contains(shot.ImagePath) ? "volée, à retrouver"
         : shot is not null && gone.Contains(shot.ImagePath) ? "sortie de ta collection"
         : open && shot is null ? run.Auction is { LentLot: > 0 } lent && lent.Stage(lent.LentLot) == stage ? "rendue à ta collection" : "image supprimée"
-        : run.Auction is { } sale ? AuctionWhy(sale, stage) : run.Conquest ? "pas gagné" : "pas encore atteint";
+        : run.Auction is { } sale ? AuctionWhy(sale, stage) : shot is not null && _auHeld.FindIndex(h => h.Path == shot.ImagePath) is >= 0 and var at ? AuctionTexts.At[_auHeld[at].Who] : run.Conquest ? "pas gagné" : "pas encore atteint";
 
     private UIElement BsBuy(string label, int price, Func<HomeBase, int, bool> buy)
     {
@@ -279,10 +282,9 @@ public sealed partial class LadderView
     {
         var words = new StackPanel();
         var quiet = collection.Count(p => !home.Safe.Contains(p.Shot.ImagePath)) < HomeBase.LeastExposed;
-        words.Children.Add(Text(quiet ? "Rien à voler pour l'instant" : home.Announced ? "Attaque après ta prochaine partie !" : $"Prochaine attaque dans {home.ToGo} parties finies", 18, weight: FontWeights.SemiBold));
+        words.Children.Add(Text(quiet ? "Rien à voler pour l'instant" : $"Prochaine attaque {(home.Announced ? When(home.NextAttack, true) : "bientôt")}", 18, weight: FontWeights.SemiBold));
         var more = Text(quiet ? "Les voleurs ne se déplacent que s'il y a au moins trois images hors du coffre."
-            : home.Announced ? $"Force {home.Force} contre tes défenses : {home.Risk} % de risque qu'elle passe. Si elle passe, tu perds une ou deux images."
-            : $"Tu sauras sa force une partie avant. Elle grandit avec le musée : +{home.Fame} aujourd'hui.", 13.5);
+            : $"Elle viendra à son heure, que tu sois là ou pas. Force {home.Force} contre tes défenses : {home.Risk} % de risque qu'elle passe. Si elle passe, tu perds une ou deux images.", 13.5);
         more.Margin = new Thickness(0, 4, 0, 10);
         words.Children.Add(more);
         var buttons = new WrapPanel();

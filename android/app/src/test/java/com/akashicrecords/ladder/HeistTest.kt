@@ -46,7 +46,10 @@ class HeistTest {
         for (who in 0 until 4) b.hire(who, 5000)
         for (games in 4 until 60) {
             val here = all.filter { p -> b.stolen.none { it.path == p.shot.ImagePath } && p.shot.ImagePath !in b.given }
-            b.settle(HomeBase.Tally(games, intArrayOf(1 + games / 9, 0, 0, games / 14, 0), emptyList(), games * 20, games / 12), emptyList(), here, ArrayList(), 5000)
+            b.settle(HomeBase.Tally(games, intArrayOf(1 + games / 9, 0, 0, games / 14, 0), emptyList(), games * 20, games / 12), emptyList(), here, ArrayList(), 5000, 1_760_000_000L + games * 21600L)
+            if (games % 9 == 0) b.goToSale(1_760_000_000L + games * 21600L)
+            var tries = 0
+            while (tries++ < 5 && b.missedSale(1_760_000_000L + games * 21600L, games % 13) != null) { /* the next one */ }
             if (games % 7 == 0) b.buyRoom(5000)
             if (games % 10 == 0) b.enlarge(games / 10 % 4, 5000)
             for (p in here.drop(games % 5).take(6)) b.put(p.shot.ImagePath, games % (b.rooms.size + 1), here)
@@ -64,11 +67,24 @@ class HeistTest {
         b.voice("zoe", 1, b.people[0].looks[0].lines.toList(), listOf("un", "deux", "trois", "quatre", "cinq"))
         b.setLine(0, 2, 4, "« Reste là »")
         b.fillAll(all)
-        for (games in 60 until 66) b.settle(HomeBase.Tally(games, intArrayOf(8, 0, 0, 5, 0), emptyList(), 1200, 5), emptyList(), all, ArrayList(), 5000)
+        for (games in 60 until 66) b.settle(HomeBase.Tally(games, intArrayOf(8, 0, 0, 5, 0), emptyList(), 1200, 5), emptyList(), all, ArrayList(), 5000, 1_760_000_000L + games * 21600L)
         assertEquals(pc.first { it.startsWith("people ") }, "people " + b.people.mapIndexed { i, p -> p.key + b.whereIs(i) + ":" + p.looks.joinToString(",") { it.room.toString() } }.joinToString(" ") +
             "|" + b.forms(b.people[0], b.whereIs(0), b.shownIn(portraits)).joinToString(" ") { it?.shot?.ImagePath.orEmpty() })
         assertEquals(pc.last(), b.toJson())
         assertEquals(b.toJson(), HomeBase.fromJson(b.toJson())!!.toJson())
+    }
+
+    @Test
+    fun the_same_break_in_at_a_collectors_as_on_the_pc() {
+        val there = pc.first { it.startsWith("raid ") }.removePrefix("raid ")
+        val raid = Raid.fromJson(there)!!
+        assertTrue(raid.house.out && raid.house.taken.isNotEmpty())
+        assertEquals(raid.house.taken.map { raid.paths[it] }, GameState.found(there))
+        assertEquals(there, raid.toJson())
+        val held = (0 until 12).map { i -> AuctionSale.HeldPicture("h" + i.toString().padStart(2, '0'), "DCBASS"[i % 6].toString(), "", if (i % 3 == 0) 2 else 1) }
+        val fresh = Raid.new(77, Raid.loot(held, 1))
+        assertEquals(raid.paths to raid.house.places.toList(), fresh.paths to fresh.house.places.toList())
+        assertTrue(Raid.isAhead(raid, fresh) && !Raid.isAhead(fresh, raid))
     }
 
     @Test

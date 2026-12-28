@@ -119,11 +119,12 @@ public sealed class LadderRepository
     public int Coins() => Games().Sum(g => GameState.Coins(g.State));
 
     /// <summary>The common collection: every picture won and still there, whatever the game (the 15 floors' reached ones too),
-    /// without those a game took out (sold, stolen).</summary>
+    /// without those a game took out (sold, stolen), and those of a conquest bought later in a special sale.</summary>
     public List<CollectedPicture> Collection()
     {
         var games = Games();
         var gone = games.SelectMany(g => GameState.Gone(g.State)).ToHashSet(StringComparer.Ordinal);
+        var found = games.SelectMany(g => GameState.Found(g.State)).ToHashSet(StringComparer.Ordinal);
         var list = new List<CollectedPicture>();
         foreach (var game in games)
         {
@@ -133,11 +134,80 @@ public sealed class LadderRepository
             foreach (var shot in Shots(game.Id))
             {
                 if (shot.Stage is < 1 or > LadderMath.Stages || gone.Contains(shot.ImagePath)) continue;
-                if (other ? won.Contains(shot.Stage) : run is not null && shot.Round < run.Reached.Count && shot.Stage <= run.Reached[shot.Round])
+                if (other ? won.Contains(shot.Stage) || found.Contains(shot.ImagePath) : run is not null && shot.Round < run.Reached.Count && shot.Stage <= run.Reached[shot.Round])
                     list.Add(new CollectedPicture(game, shot, LadderPrompts.Ranks[LadderPrompts.RankOf(shot.Stage)].Letter));
             }
         }
         return list;
+    }
+
+    /// <summary>The pictures of finished conquests never won, that someone found: the lots of the special sales
+    /// (AuctionSale.Special), without those already sold there or in the sale under way.</summary>
+    public List<AuctionSale.Find> Finds()
+    {
+        var games = Games();
+        var taken = games.SelectMany(g => GameState.Found(g.State).Concat(GameState.Gone(g.State))).ToHashSet(StringComparer.Ordinal);
+        var states = games.Select(g => g.State).ToList();
+        taken.UnionWith(AuctionSale.HeldIn(states).Select(h => h.Path));
+        taken.UnionWith(states.Select(AuctionSale.FromJson).Where(s => s is { IsSpecial: true, IsOver: false }).SelectMany(s => s!.Finds.Skip(s.Results.Count)).Select(f => f.Path));
+        var list = new List<AuctionSale.Find>();
+        foreach (var game in games)
+        {
+            if (ConquestRun.FromJson(game.State) is not { IsOver: true, Complete: false } run) continue;
+            var shots = Shots(game.Id, 0);
+            var stages = Stages(game.Id, 0);
+            for (var b = 1; b <= ConquestRun.Boards; b++)
+                if (!run.HasWon(b) && shots.FirstOrDefault(s => s.Stage == ConquestRun.Stage(b)) is { ImagePath.Length: > 0 } shot && !taken.Contains(shot.ImagePath))
+                    list.Add(new AuctionSale.Find(shot.ImagePath, ConquestRun.Rank(b), stages.FirstOrDefault(s => s.Position == shot.Stage)?.Name ?? ""));
+        }
+        return list;
+    }
+
+    /// <summary>What the collectors hold (AuctionSale.HeldIn), without the pictures deleted since.</summary>
+    public List<AuctionSale.HeldPicture> Held()
+    {
+        var games = Games();
+        var held = AuctionSale.HeldIn(games.Select(g => g.State).ToList());
+        if (held.Count == 0) return held;
+        var there = games.Where(g => ConquestRun.Is(g.State)).SelectMany(g => Shots(g.Id, 0)).Select(s => s.ImagePath).ToHashSet(StringComparer.Ordinal);
+        return held.Where(h => there.Contains(h.Path)).ToList();
+    }
+
+    /// <summary>Buys a picture back from its collector; false when it is no longer there or the coins are missing.</summary>
+    public bool PayRansom(string imagePath)
+    {
+        if (Held().Where(h => h.Path == imagePath).ToList() is not [var one] || Coins() < AuctionRansom.Price(one.Rank)) return false;
+        AddOfKind(AuctionRansom.ToJson(imagePath, AuctionRansom.Price(one.Rank)));
+        return true;
+    }
+
+    /// <summary>Into a collector's house, the tools paid; false when there is nothing to take, no coins, or a break-in under way.</summary>
+    public bool StartRaid(int who)
+    {
+        var loot = Raid.Loot(Held(), who);
+        if (loot.Count == 0 || Coins() < Raid.Price(Raid.Level(loot)) || Raid.FromJson(Current(Raid.Kind)?.State) is { Closed: false }) return false;
+        StartOfKind("", Raid.New((ulong)Random.Shared.NextInt64(), loot).ToJson());
+        return true;
+    }
+
+    /// <summary>Writes a break-in's state, unless the stored one is further; false then.</summary>
+    public bool SaveRaid(int gameId, Raid raid)
+    {
+        if (Raid.FromJson(Game(gameId)?.State) is { } there && Raid.IsAhead(there, raid)) return false;
+        SaveOfKind(gameId, raid.ToJson());
+        return true;
+    }
+
+    /// <summary>A game nobody plays (a sale missed, a ransom): kept for what it says, never the current one of its kind.</summary>
+    public void AddOfKind(string state)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "INSERT INTO LadderGame (Subject, ToolTheme, Currency, State, IsCurrent, CreatedAt, UpdatedAt) VALUES ('', '', '', $st, 0, $now, $now);";
+        cmd.Parameters.AddWithValue("$st", state);
+        cmd.Parameters.AddWithValue("$now", Now());
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>Writes a sale's state, unless the stored one is as far or further: a choice is never made twice from the same

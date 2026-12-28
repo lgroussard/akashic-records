@@ -26,8 +26,14 @@ class HomeBase private constructor(val seed: Long) {
     var walls = 0; private set
     var guards = false; private set
 
-    /** Finished games to go before the attack; 1: it is announced. */
-    var toGo = EVERY; private set
+    /** When the next attack comes, and when the next special sale opens and closes (Unix time, seconds; 0: not known yet). They
+     *  come at their hour, the player there or not: settle catches up. */
+    var nextAttack = 0L; private set
+    var saleOpens = 0L; private set
+    var saleCloses = 0L; private set
+
+    /** The special sales there were. */
+    var saleTurn = 0; private set
     var attacks = 0; private set
 
     /** The events not read yet. */
@@ -568,9 +574,9 @@ class HomeBase private constructor(val seed: Long) {
 
     // ------------------------------------------------------------------ attacks
 
-    val announced get() = opened && toGo == 1
+    val announced get() = opened && nextAttack > 0
 
-    /** The next attack's force: 30 to 50, and more with the size of the museum, never with time. Known once announced. */
+    /** The next attack's force: 30 to 50, and more with the size of the museum, never with time. */
     val force get() = 30 + fame + ChessBoard.Luck(seed + attacks * 6007L).below(21)
 
     /** What the size of the museum adds to the force of the attacks. */
@@ -596,7 +602,6 @@ class HomeBase private constructor(val seed: Long) {
         val luck = ChessBoard.Luck(seed * 5 + attacks * 7027L + 1)
         attacks++
         guards = false
-        toGo = EVERY
         if (luck.below(100) >= risk) { tell(HELD, "", ""); return }
         var n = if (luck.below(3) == 0) 2 else 1
         while (n > 0 && exposed.isNotEmpty()) {
@@ -618,6 +623,61 @@ class HomeBase private constructor(val seed: Long) {
         }
     }
 
+    // ------------------------------------------------------------------ what comes at its hour
+
+    // From [least] to [most] hours, drawn from the moment it is counted from: both devices find the same.
+    private fun hours(what: Int, from: Long, least: Int, most: Int): Long =
+        (least * 60L + ChessBoard.Luck(seed * 11 + from + what * 7919L).below((most - least) * 60)) * 60
+
+    private fun clock(now: Long, collection: List<CollectedPicture>) {
+        if (!opened || now <= 0) return
+        if (nextAttack == 0L) { nextAttack = now + hours(1, now, 10, 40); step++ }
+        var n = 0
+        while (nextAttack <= now) {
+            step++
+            val exposed = collection.filter { c -> c.shot.ImagePath !in safe && stolen.none { it.path == c.shot.ImagePath } }.sortedBy { it.shot.ImagePath }.toMutableList()
+            if (n == MOST_AWAY || exposed.size < LEAST_EXPOSED) { // fewer: nothing worth the trip
+                nextAttack = now + hours(1, now, 10, 40)
+                return
+            }
+            nextAttack += hours(1, nextAttack, 10, 40)
+            attack(exposed)
+            n++
+        }
+    }
+
+    private fun planSale(opens: Long) {
+        saleOpens = opens
+        saleCloses = opens + hours(3, opens, 6, 14)
+        step++
+    }
+
+    private fun nextSale(): Long {
+        val seed = ChessBoard.Luck(seed * 17 + saleOpens).next() and 0x1FFFFFFFFFFFFFL
+        saleTurn++
+        planSale(saleCloses + hours(2, saleCloses, 20, 60))
+        return seed
+    }
+
+    fun saleIsOpen(now: Long) = saleOpens in 1..now && now < saleCloses
+
+    /** Plans the special sales while pictures wait: the first at once, the others 20 to 60 hours apart, each open for 6 to 14
+     *  hours. The opening hour and the seed of one that closed without the player, or null; to be asked again until then. */
+    fun missedSale(now: Long, waiting: Int): Pair<Long, Long>? {
+        if (waiting == 0) {
+            if (saleOpens != 0L) { saleOpens = 0; saleCloses = 0; step++ }
+            return null
+        }
+        if (saleOpens == 0L) planSale(if (saleTurn == 0) now else now + hours(2, now, 20, 60))
+        if (now < saleCloses) return null
+        tell(SALE_MISSED, "", minOf(waiting, AuctionSale.MOST_FINDS).toString())
+        val opened = saleOpens
+        return opened to nextSale()
+    }
+
+    /** The player goes to the sale: its opening hour and its seed, or null when it is not open. */
+    fun goToSale(now: Long): Pair<Long, Long>? = if (saleIsOpen(now)) saleOpens.let { it to nextSale() } else null
+
     // ------------------------------------------------------------------ what the other games bring
 
     /** What the stored games amount to: finished ones, boards and floors won by rank, sales with a lost picture bought,
@@ -637,7 +697,7 @@ class HomeBase private constructor(val seed: Long) {
                         for (win in run.wins) won[rankIndex(ConquestRun.rank(win.board))]++
                     }
                     AuctionSale.KIND -> AuctionSale.fromJson(state)?.let { sale ->
-                        if (sale.isOver) finished++
+                        if (sale.isOver && !sale.isSpecial) finished++ // a special one goes on without the player too
                         if (sale.lentLot > 0 && sale.hasWon(sale.lentLot)) sales.add(sale.seed to sale.lent)
                     }
                     "" -> RogueRun.fromJson(state)?.let { run ->
@@ -658,8 +718,9 @@ class HomeBase private constructor(val seed: Long) {
 
     /** Counts what was played since the last time: each board or boss beaten brings back a lost picture of its rank or below
      *  (the best one; stolen ones first), each lost lot bought comes back, the floors bring their coins, and each finished game its
-     *  visitors, wages and attacks. True when something changed; [freed]: the chess hostages to give back; [coins]: the purse now. */
-    fun settle(now: Tally, hostages: List<Missing>, collection: List<CollectedPicture>, freed: MutableList<String>, coins: Int = 0): Boolean {
+     *  visitors and wages; the attacks come at their hour ([time], Unix time in seconds). True when something changed; [freed]: the
+     *  chess hostages to give back; [coins]: the purse now. */
+    fun settle(now: Tally, hostages: List<Missing>, collection: List<CollectedPicture>, freed: MutableList<String>, coins: Int = 0, time: Long = 0): Boolean {
         val before = step
         val had = purse
         val held = hostages.toMutableList()
@@ -701,11 +762,10 @@ class HomeBase private constructor(val seed: Long) {
                 days++
                 visits += came
                 wages += paid
-                val exposed = here.filter { it.shot.ImagePath !in safe }.sortedBy { it.shot.ImagePath }.toMutableList()
-                if (exposed.size >= LEAST_EXPOSED && --toGo <= 0) attack(exposed) // fewer: nothing worth the trip
             }
             if (visits + wages > 0) quietly(VISITED, "$days/$visits/$wages")
         }
+        clock(time, collection)
         return step != before
     }
 
@@ -715,6 +775,8 @@ class HomeBase private constructor(val seed: Long) {
         safePlaces = maxOf(safePlaces, other.safePlaces)
         walls = maxOf(walls, other.walls)
         opened = opened || other.opened
+        nextAttack = maxOf(nextAttack, other.nextAttack)
+        saleTurn = maxOf(saleTurn, other.saleTurn)
         for (i in rooms.size until other.rooms.size) { rooms.add(ArrayList()); levels.add(other.levels[i]); themes.add(other.themes[i]) }
         house = maxOf(house, other.house)
         shelves = maxOf(shelves, other.shelves)
@@ -740,7 +802,8 @@ class HomeBase private constructor(val seed: Long) {
         fun s(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
         fun l(v: List<Any>) = v.joinToString(",", "[", "]")
         return MARK + ",\"v\":1,\"seed\":$seed,\"step\":$step,\"opened\":${if (opened) 1 else 0},\"places\":$safePlaces,\"walls\":$walls,\"guards\":${if (guards) 1 else 0}" +
-            ",\"togo\":$toGo,\"attacks\":$attacks,\"unread\":$unread,\"finished\":$finished,\"victories\":${l(victories.toList())},\"sales\":${l(sales)}" +
+            ",\"togo\":3,\"attack\":$nextAttack,\"opens\":$saleOpens,\"closes\":$saleCloses,\"turn\":$saleTurn" + // togo: an app from when attacks were counted in games still reads it
+            ",\"attacks\":$attacks,\"unread\":$unread,\"finished\":$finished,\"victories\":${l(victories.toList())},\"sales\":${l(sales)}" +
             ",\"safe\":${l(safe.map { s(it) })},\"wall\":${l(wall.map { s(it) })},\"traps\":${l(traps.map { s(it) })},\"ranks\":${l(stolen.map { s(it.rank) })}" +
             ",\"events\":${l(events.map { l(listOf(it.what, s(it.rank), s(it.path))) })}" +
             ",\"rooms\":${l(rooms.map { r -> l(r.map { s(it) }) })},\"levels\":${l(levels)},\"seen\":${l(seen.map { l(listOf(s(it.key), it.value)) })},\"staff\":${l(staff)}" +
@@ -754,7 +817,8 @@ class HomeBase private constructor(val seed: Long) {
     companion object {
         const val KIND = "base"
         const val MARK = GameState.START + KIND + "\""
-        const val EVERY = 3
+        /** The most attacks that come during one absence, however long. */
+        const val MOST_AWAY = 3
         const val WALL_PLACES = 5
         const val SAFE_START = 3
         const val WALLS_FORCE = 10
@@ -769,7 +833,8 @@ class HomeBase private constructor(val seed: Long) {
         const val INCOME = 3
 
         /** What happened: an attack that failed, a picture stolen, one back; visitors (path: "games/coins/wages"), the staff gone
-         *  unpaid, an order too late, a relic (path: its number), coins of an expedition (path), a copy stolen instead, someone out of their frames (path: the name). */
+         *  unpaid, an order too late, a relic (path: its number), coins of an expedition (path), a copy stolen instead, someone out of their frames (path: the name),
+         *  a special sale that went by without the player (path: how many lots). */
         const val HELD = 0
         const val LOST = 1
         const val BACK = 2
@@ -780,6 +845,7 @@ class HomeBase private constructor(val seed: Long) {
         const val CLIMBED = 7
         const val COPIED = 8
         const val EMBODIED = 9
+        const val SALE_MISSED = 10
 
         const val ROOM_PLACES = 5
         const val ORDER_GAMES = 8
@@ -882,7 +948,8 @@ class HomeBase private constructor(val seed: Long) {
                 val r = JSONObject(json)
                 HomeBase(r.getLong("seed")).apply {
                     step = r.getInt("step"); opened = r.getInt("opened") != 0; safePlaces = r.getInt("places").coerceAtLeast(SAFE_START)
-                    walls = r.getInt("walls").coerceAtLeast(0); guards = r.getInt("guards") != 0; toGo = r.getInt("togo").coerceIn(1, EVERY)
+                    walls = r.getInt("walls").coerceAtLeast(0); guards = r.getInt("guards") != 0
+                    if (r.has("attack")) { nextAttack = r.getLong("attack"); saleOpens = r.getLong("opens"); saleCloses = r.getLong("closes"); saleTurn = r.getInt("turn") }
                     attacks = r.getInt("attacks"); unread = r.getInt("unread"); finished = r.getInt("finished"); purse = r.getInt("coins")
                     for (i in 0 until 5) victories[i] = r.getJSONArray("victories").getInt(i)
                     r.getJSONArray("sales").let { a -> for (i in 0 until a.length()) sales.add(a.getLong(i)) }

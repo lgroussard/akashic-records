@@ -26,6 +26,7 @@ object BaseLedger {
 
     /** Counts what was played since the last time ([HomeBase.settle]), the base being made if there is none. */
     suspend fun settle(context: Context): Boolean = gate.withLock {
+        val time = System.currentTimeMillis() / 1000
         val now = HomeBase.Tally.of(LadderStore.games(context).map { it.State })
         val all = all(context)
         if (all.isEmpty()) {
@@ -43,7 +44,17 @@ object BaseLedger {
             merged = true
         }
         val freed = ArrayList<String>()
-        if (!mine.settle(now, hostages(context), LadderStore.collection(context), freed, LadderStore.coins(context)) && !merged) return false
+        var changed = mine.settle(now, hostages(context), LadderStore.collection(context), freed, LadderStore.coins(context), time)
+        while (true) {
+            val finds = LadderStore.finds(context)
+            val step = mine.step
+            val missed = mine.missedSale(time, finds.size)
+            changed = changed || step != mine.step
+            val (opened, seed) = missed ?: break
+            // It went by without the player: the collectors shared the lots.
+            LadderStore.addOfKind(context, AuctionSale.special(seed, finds, opened).apply { stop() }.toJson())
+        }
+        if (!changed && !merged) return false
         LadderStore.saveOfKind(context, id, mine.toJson())
         ChessLedger.freePaths(context, freed)
         true
@@ -53,6 +64,17 @@ object BaseLedger {
     suspend fun change(context: Context, change: (HomeBase, Int) -> Boolean): Boolean = gate.withLock {
         val (id, mine) = all(context).firstOrNull() ?: return false
         if (!change(mine, LadderStore.coins(context))) return false
+        LadderStore.saveOfKind(context, id, mine.toJson())
+        true
+    }
+
+    /** To the special sale, when it is open: it becomes the sale under way. False when it is not, or no longer. */
+    suspend fun startSpecial(context: Context, subject: String): Boolean = gate.withLock {
+        val (id, mine) = all(context).firstOrNull() ?: return false
+        val finds = LadderStore.finds(context)
+        if (finds.isEmpty()) return false
+        val (opened, seed) = mine.goToSale(System.currentTimeMillis() / 1000) ?: return false
+        LadderStore.startOfKind(context, subject, AuctionSale.special(seed, finds, opened).toJson())
         LadderStore.saveOfKind(context, id, mine.toJson())
         true
     }

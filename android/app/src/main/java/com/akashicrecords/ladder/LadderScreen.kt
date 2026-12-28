@@ -120,9 +120,15 @@ fun LadderSection(onExit: () -> Unit) {
         var tab by remember { mutableStateOf("game") }
         var setupAgain by remember { mutableStateOf(false) }
         var told by remember { mutableStateOf(0) } // the base's news not read yet
+        var special by remember { mutableStateOf(false) } // a special sale is open
         // Each change of tab counts what was played: attacks, pictures found again.
         LaunchedEffect(tab) {
-            told = withContext(Dispatchers.IO) { runCatching { BaseLedger.settle(context); BaseLedger.find(context)?.unread ?: 0 }.getOrDefault(0) }
+            told = withContext(Dispatchers.IO) { runCatching {
+                BaseLedger.settle(context)
+                val home = BaseLedger.find(context)
+                special = home?.saleIsOpen(System.currentTimeMillis() / 1000) == true
+                home?.unread ?: 0
+            }.getOrDefault(0) }
         }
 
         LaunchedEffect(Unit) {
@@ -147,7 +153,7 @@ fun LadderSection(onExit: () -> Unit) {
                 TextAction("‹ Jeux", onClick = onExit, color = s.inkMuted)
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for ((label, key) in listOf("Étages" to "game", "Conquête" to "conquest", "Échecs" to "chess", "Enchères" to "auction", "Base" to "base"))
-                        PillChip(if (key == "base" && told > 0 && tab != "base") "$label ($told)" else label, selected = tab == key, onClick = { tab = key })
+                        PillChip(if (key == "base" && told > 0 && tab != "base") "$label ($told)" else if (key == "auction" && special) "$label (vente spéciale)" else label, selected = tab == key, onClick = { tab = key })
                 }
             }
             // What the PC is preparing, one line that keeps its place (never over the picture); a failure offers « Réessayer ».

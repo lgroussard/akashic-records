@@ -169,7 +169,7 @@ internal static class MuseumChecks
                 var before = b.Stolen.Count;
                 if (g % 3 == 0) wins[luck.Next(5)]++; // a board or a boss beaten brings one back
                 List<CollectedPicture> Here() { var gone = b.Stolen.Select(m => m.Path).ToHashSet(); return all.Where(p => !gone.Contains(p.Shot.ImagePath)).ToList(); }
-                b.Settle(new HomeBase.Tally(g, wins, []), [], Here(), [], Coins());
+                b.Settle(new HomeBase.Tally(g, wins, []), [], Here(), [], Coins(), 1_760_000_000L + g * 8 * 3600L); // three games a day
                 lost += Math.Max(0, b.Stolen.Count - before);
                 var mine = Here();
                 var crates = b.Crates(mine);

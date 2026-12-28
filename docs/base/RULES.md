@@ -2,7 +2,7 @@
 
 The tab « Base » of « Jeux »: a museum to run with the pictures won. Win pictures, show them, earn, invest, hold off stronger
 thieves. **It never ends**: nothing has a last level, each step only opens the next, dearer one (the user's rule: the game must go on
-for ever). Everything moves with finished games, never with time: there is nothing to watch. Written for this app, nothing is taken from another project.
+for ever). Everything moves with finished games, except the attacks and the special sales, which come at a real hour. Written for this app, nothing is taken from another project.
 
 ## Places
 - **The hall** (the old wall), 5 places: each picture in it gives a bonus. **The rooms**: see below. **The safe**, 3 places (each more 100, 150, 200… coins):
@@ -67,8 +67,8 @@ The base replaced the « Galerie » tab. Under the safe:
   sell, delete. Selling is the shop's sale at the same price (`docs/encheres/RULES.md`): its trap goes with it. Deleting is for good, asked first, refused while the game under way needs it; its trap goes with it.
 
 ## Attacks
-- Counted in finished games, never in time: one every 3 games, announced one game ahead with its force (30 to 50, +5 per room,
-  +1 per three enlargings: the size of the museum, never time). None before the base was opened once, nor with fewer than 3 pictures out of the safe.
+- At a real hour, the player there or not: 10 to 40 hours after the last one, drawn from the base's seed. The hour (roughly), the force (30 to 50, +5 per room,
+  +1 per three enlargings: the size of the museum, never time) and the risk show at once. Three at most in one absence, counted when the app is opened. None before the base was opened once, nor with fewer than 3 pictures out of the safe.
 - **Risk** = force − 10 per wall level (10(n+2)(n+3) coins) − 25 with guards (40 coins + 10 per room, for that attack
   only) − 15 with the guard − 10 with the stone lion; never under 5 % nor over 90 %.
 - It gets through: one picture is lost, two one time in three, any rank, what is on show first seven times in ten.

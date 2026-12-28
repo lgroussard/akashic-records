@@ -38,7 +38,14 @@ public sealed partial class LadderView
     private UIElement BuildHouse()
     {
         var run = _ch!;
-        var house = run.House!;
+        var shots = ChessLedger.Hostages(_repo).Select(h => h.Shot.ImagePath).ToHashSet(StringComparer.Ordinal);
+        return HousePage(run.House!, $"Chez l'ordi, niveau {run.House!.Level}", "tes images restent en otage chez l'ordi", "Retour aux échecs", () => { run.RobClose(); SaveChess(); ShowTab(); },
+            LeaveHouse, RobMove, i => shots.Contains(run.Baits[i]) ? Picture(run.Baits[i], 200) : null);
+    }
+
+    /// <summary>A break-in, at the computer's or at a collector's: the house, what to take, the way out.</summary>
+    private UIElement HousePage(Heist house, string title, string caught, string back, Action close, Action leaveHouse, Action<int> move, Func<int, System.Windows.Media.ImageSource?> picture)
+    {
         var side = new StackPanel { Width = 320, Margin = new Thickness(20, 0, 0, 0) };
         void Add(params UIElement[] children)
         {
@@ -51,10 +58,10 @@ public sealed partial class LadderView
 
         if (house.Over)
         {
-            var words = Text(house.Caught ? "Un garde t'a vu. Tu lâches tout et tu files : tes images restent en otage chez l'ordi."
+            var words = Text(house.Caught ? "Un garde t'a vu. Tu lâches tout et tu files : " + caught + "."
                 : house.Taken.Count == 0 ? "Tu ressors les mains vides, mais entier." : "Tout ce que tu portais est à toi, et de retour dans ta collection.", 14);
             words.Margin = new Thickness(0, 6, 0, 12);
-            var done = Action("Retour aux échecs", "PrimaryButtonStyle", () => { run.RobClose(); SaveChess(); ShowTab(); });
+            var done = Action(back, "PrimaryButtonStyle", close);
             done.Margin = new Thickness(0);
             done.HorizontalAlignment = HorizontalAlignment.Left;
             Add(Text(house.Caught ? "Attrapé !" : "Te voilà dehors", 20, weight: FontWeights.SemiBold), words, done);
@@ -63,9 +70,9 @@ public sealed partial class LadderView
         {
             var rule = Text("Tu avances d'une case, puis les gardes bougent. Ne finis jamais ton tour sur une case éclairée : c'est là qu'ils regarderont. La porte est toujours sûre.", 13.5);
             rule.Margin = new Thickness(0, 6, 0, 8);
-            Add(Text($"Chez l'ordi, niveau {house.Level}", 18, weight: FontWeights.SemiBold), rule,
+            Add(Text(title, 18, weight: FontWeights.SemiBold), rule,
                 Text("Flèches ou ZQSD, espace pour attendre, ou clique une case voisine.", 13, "TextMutedBrush"));
-            var leave = Action(house.Taken.Count == 0 ? "Ressortir les mains vides" : "Sortir avec le butin", house.Taken.Count == 0 ? "SecondaryButtonStyle" : "PrimaryButtonStyle", LeaveHouse);
+            var leave = Action(house.Taken.Count == 0 ? "Ressortir les mains vides" : "Sortir avec le butin", house.Taken.Count == 0 ? "SecondaryButtonStyle" : "PrimaryButtonStyle", leaveHouse);
             leave.Margin = new Thickness(0, 10, 0, 0);
             leave.IsEnabled = house.AtDoor;
             leave.ToolTip = house.AtDoor ? null : "Reviens d'abord à la porte.";
@@ -83,9 +90,8 @@ public sealed partial class LadderView
         }
         Add(Text(house.Caught ? "Ce que tu portais" : "À prendre", 14, weight: FontWeights.SemiBold), loot);
 
-        var shots = ChessLedger.Hostages(_repo).Select(h => h.Shot.ImagePath).ToHashSet(StringComparer.Ordinal);
-        _chHouse = new HeistView(house, i => shots.Contains(run.Baits[i]) ? Picture(run.Baits[i], 200) : null);
-        _chHouse.Asked += RobMove;
+        _chHouse = new HeistView(house, picture);
+        _chHouse.Asked += move;
         var view = _chHouse;
         view.Loaded += (_, _) => { if (!_chStill) view.Focus(); };
         var page = new DockPanel { LastChildFill = true };

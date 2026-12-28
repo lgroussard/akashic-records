@@ -16,6 +16,8 @@ public sealed partial class LadderView
 
     private HashSet<string> _stolen = new(); // the pictures thieves took from the base
 
+    private HashSet<string> _offered = new(); // the lots still to come of the special sale under way
+
     private sealed record GalleryRun(LadderGame Game, int Round, string Title, List<(int Stage, LadderShot? Shot, bool Open)> Tiles, List<LadderShot> AllShots, List<LadderStage> Stages, bool Conquest = false, string Word = "Tableau", AuctionSale? Auction = null, bool Old = false)
     {
         /// <summary>« Étage 5 », or a conquest's « Tableau 2, rang C ».</summary>
@@ -31,7 +33,10 @@ public sealed partial class LadderView
     private List<GalleryRun> GalleryRuns()
     {
         var list = new List<GalleryRun>();
-        foreach (var game in _repo.Games())
+        var games = _repo.Games();
+        var found = games.SelectMany(g => GameState.Found(g.State)).ToHashSet(StringComparer.Ordinal); // a conquest's, bought later
+        _offered = AuctionSale.FromJson(_repo.Current(AuctionSale.Kind)?.State) is { IsOver: false } now ? now.Finds.Skip(now.Results.Count).Select(f => f.Path).ToHashSet(StringComparer.Ordinal) : new();
+        foreach (var game in games)
         {
             var shots = _repo.Shots(game.Id);
             var stages = _repo.Stages(game.Id);
@@ -39,7 +44,8 @@ public sealed partial class LadderView
             {
                 if (shots.Count == 0 && conquest.IsOver) continue;
                 var boards = Enumerable.Range(1, ConquestRun.Boards)
-                    .Select(b => (ConquestRun.Stage(b), shots.FirstOrDefault(s => s.Stage == ConquestRun.Stage(b)), conquest.HasWon(b))).ToList();
+                    .Select(b => (Stage: ConquestRun.Stage(b), Shot: shots.FirstOrDefault(s => s.Stage == ConquestRun.Stage(b)), Won: conquest.HasWon(b)))
+                    .Select(t => (t.Stage, t.Shot, t.Won || (t.Shot is not null && found.Contains(t.Shot.ImagePath)))).ToList();
                 list.Add(new GalleryRun(game, 0, $"Conquête{(conquest.IsOver ? "" : " (en cours)")} · {LadderCriteria.Split(game.Subject).Subject} · {conquest.Wins.Count}/{ConquestRun.Boards} tableaux",
                     boards, shots, stages, Conquest: true));
                 continue;
@@ -114,6 +120,7 @@ public sealed partial class LadderView
     {
         if (_held.Contains(shot.ImagePath)) return "Cette image est en otage aux échecs : récupère-la d'abord.";
         if (_stolen.Contains(shot.ImagePath)) return "Cette image a été volée : retrouve-la d'abord.";
+        if (_offered.Contains(shot.ImagePath)) return "Cette image passe dans la vente en cours : elle pourra être supprimée plus tard.";
         if (ChessRun.FromJson(game.State) is { } chess)
             return game.IsCurrent && Enumerable.Range(1, ChessRun.Levels).Any(l => ChessRun.Stage(l) == shot.Stage && !chess.HasWon(l))
                 ? "La série en cours a encore besoin de cette image : elle pourra être supprimée une fois gagnée." : null;
