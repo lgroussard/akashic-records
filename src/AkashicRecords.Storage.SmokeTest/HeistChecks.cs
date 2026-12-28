@@ -55,6 +55,7 @@ internal static class HeistChecks
             foreach (var p in here.Skip(games % 5).Take(6)) b.Put(p.Shot.ImagePath, games % (b.Rooms.Count + 1), here);
             if (!b.TakeReward(here) && b.Asked is { Kind: HomeBase.Buys } && here.FirstOrDefault(p => b.CanGive(p.Rank)) is { } sold) b.Give(sold.Shot.ImagePath, here);
             if (games % 11 == 0) b.Refuse();
+            if (games % 8 == 0) b.Fill(games / 8 % (b.Rooms.Count + 1), here);
         }
         return b;
     }

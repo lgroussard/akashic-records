@@ -9,7 +9,7 @@ using AkashicRecords.Infrastructure.Persistence;
 
 namespace AkashicRecords.App.Views;
 
-// « Base » (docs/base/RULES.md): the wall and its bonuses, the safe, the lost pictures, the reserve (or every game with what it
+// « Base » (docs/base/RULES.md): the museum (LadderView.Museum.cs), the hall and its bonuses, the safe, the lost pictures, the reserve (or every game with what it
 // lacks), the next attack, what was lost and found. A picture opens large, the others of its row one key away (← →). The
 // rules are HomeBase; BaseLedger reads and writes it at once, nothing is kept here.
 public sealed partial class LadderView
@@ -99,16 +99,26 @@ public sealed partial class LadderView
             panel.Children.Add(head);
             panel.Children.Add(line);
         }
-        panel.Children.Add(BsAttack(home, collection));
+        panel.Children.Add(MuSummary(home, collection));
+        if (MuOrder(home, collection) is { } order) panel.Children.Add(order);
+        var attack = BsAttack(home, collection);
+        attack.Margin = new Thickness(0, 12, 0, 0);
+        panel.Children.Add(attack);
         if (home.Events.Count > 0) panel.Children.Add(BsNews(home, unread));
 
         var wall = collection.Where(p => home.Wall.Contains(p.Shot.ImagePath)).ToList();
-        Head($"Le mur · {wall.Count}/{HomeBase.WallPlaces}", "Chaque image accrochée donne un bonus, plus grand avec son rang. C'est aussi ce que les voleurs visent d'abord.");
-        panel.Children.Add(BsTiles(wall, HomeBase.WallPlaces, home, p => BsBonus(p.Shot.ImagePath, p.Rank)));
+        Head($"Le hall · {wall.Count}/{home.HallPlaces}", $"Chaque image du hall donne un bonus, plus grand avec son rang. Attrait {home.RoomAppeal(HomeBase.Hall, collection)}. Une image exposée longtemps lasse les visiteurs : elle se repose en réserve ou au coffre. Les voleurs visent d'abord ce qui est exposé.");
+        panel.Children.Add(BsTiles(wall, home.HallPlaces, home, p => BsBonus(p.Shot.ImagePath, p.Rank) + (MuInterest(home, p.Shot.ImagePath) is { } tired ? " · " + tired : "")));
+        panel.Children.Add(MuFill(HomeBase.Hall, collection));
+        MuRooms(home, collection, Head, panel);
+        Head("L'équipe", "Un salaire à chaque partie finie. S'il n'y a plus de quoi payer, tout le monde part.");
+        panel.Children.Add(MuTeam(home));
+        Head($"Trésors des étages · {home.Relics}/{HomeBase.RelicsMax}", "Les 15 étages sont les expéditions du musée : chaque boss vaincu rapporte de 15 à 85 pièces, et chaque montée jusqu'au 15e étage un trésor introuvable ailleurs.");
+        panel.Children.Add(MuTreasures(home));
 
         var safe = collection.Where(p => home.Safe.Contains(p.Shot.ImagePath)).ToList();
-        Head($"Le coffre · {safe.Count}/{home.SafePlaces}", "Ici, rien ne peut être volé, même aux échecs, sauf une image piégée. Mais rien ne donne de bonus.");
-        panel.Children.Add(BsTiles(safe, home.SafePlaces, home, null));
+        Head($"Le coffre · {safe.Count}/{home.SafeTotal}", "Ici, rien ne peut être volé, même aux échecs, sauf une image piégée. Mais rien ne donne de bonus.");
+        panel.Children.Add(BsTiles(safe, home.SafeTotal, home, null));
         if (home.SafePrice > 0) panel.Children.Add(BsBuy($"Une place de plus : {home.SafePrice}", home.SafePrice, (b, c) => b.BuySafe(c)));
 
         var lost = home.Stolen.Count + hostages.Count;
@@ -171,8 +181,8 @@ public sealed partial class LadderView
         }
         else
         {
-            var rest = collection.Where(p => !home.Wall.Contains(p.Shot.ImagePath) && !home.Safe.Contains(p.Shot.ImagePath)).ToList();
-            Head($"La réserve · {rest.Count}", rest.Count == 0 ? "Les images gagnées dans tous les jeux arrivent ici." : "Clique une image pour la voir en grand, l'accrocher, la mettre au coffre, la piéger, la vendre ou la supprimer.");
+            var rest = collection.Where(p => home.PlaceOf(p.Shot.ImagePath) == HomeBase.Reserve).ToList();
+            Head($"La réserve · {rest.Count}", rest.Count == 0 ? "Les images gagnées dans tous les jeux arrivent ici." : "Clique une image pour la voir en grand, l'exposer, la mettre au coffre, la piéger, la vendre ou la supprimer.");
             panel.Children.Add(BsTiles(rest, rest.Count, home, null));
         }
         if (runs.Where(r => r.Old).ToList() is { Count: > 0 } old)
@@ -218,8 +228,8 @@ public sealed partial class LadderView
         if (home.WallsPrice > 0) buttons.Children.Add(BsBuy($"Renforcer les murs, niveau {home.Walls + 1} : {home.WallsPrice}", home.WallsPrice, (b, c) => b.BuyWalls(c)));
         if (home.Announced && !quiet && !home.Guards) buttons.Children.Add(BsBuy($"Payer des gardes pour cette fois : {HomeBase.GuardsPrice}", HomeBase.GuardsPrice, (b, c) => b.BuyGuards(c)));
         words.Children.Add(buttons);
-        if (home.Walls == 0 && !home.Guards) return Card(words, new Thickness(16));
-        var state = Text($"Murs niveau {home.Walls} : −{home.Walls * HomeBase.WallsForce} % de risque" + (home.Guards ? $" · gardes en place : −{HomeBase.GuardsForce} %" : ""), 13, "TextMutedBrush");
+        if (home.Walls == 0 && !home.Guards && !home.Staff.Contains(HomeBase.Guard) && home.Relics < 4) return Card(words, new Thickness(16));
+        var state = Text($"Murs niveau {home.Walls} : −{home.Walls * HomeBase.WallsForce} % de risque" + (home.Staff.Contains(HomeBase.Guard) ? $" · gardien : −{HomeBase.GuardForce} %" : "") + (home.Relics > 3 ? $" · lion de pierre : −{HomeBase.RelicForce} %" : "") + (home.Guards ? $" · gardes en place : −{HomeBase.GuardsForce} %" : ""), 13, "TextMutedBrush");
         state.Margin = new Thickness(0, 8, 0, 0);
         words.Children.Add(state);
         return Card(words, new Thickness(16));
@@ -229,14 +239,12 @@ public sealed partial class LadderView
     {
         var words = new StackPanel();
         words.Children.Add(Text("Ce qui s'est passé", 14, weight: FontWeights.SemiBold));
-        var shown = Math.Max(3, unread);
-        foreach (var (e, i) in home.Events.AsEnumerable().Reverse().Take(shown).Select((e, i) => (e, i)))
+        var fresh = unread;
+        foreach (var e in home.Events.AsEnumerable().Reverse().Take(Math.Max(4, unread + 2)))
         {
-            var line = Text(e.What switch
-            {
-                HomeBase.Held => "Une attaque a échoué : rien n'a bougé.", HomeBase.Lost => $"Des voleurs ont emporté une image de rang {e.Rank}.",
-                _ => $"Une image de rang {e.Rank} est revenue chez toi.",
-            }, 13.5, weight: i < unread ? FontWeights.SemiBold : FontWeights.Normal);
+            // Visitors and expeditions are told but never counted as news.
+            var isNew = e.What is not (HomeBase.Visited or HomeBase.Climbed) && fresh-- > 0;
+            var line = Text(MuNews(e), 13.5, weight: isNew ? FontWeights.SemiBold : FontWeights.Normal);
             line.Margin = new Thickness(0, 4, 0, 0);
             words.Children.Add(line);
         }
@@ -268,8 +276,7 @@ public sealed partial class LadderView
         tile.Children.Add(new Border { Width = 150, Height = 150, CornerRadius = new CornerRadius(8), Background = bitmap is null ? Brushes.Gray : new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill } });
         var line = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
         if (rank is not null) line.Children.Add(Chip(rank, AuRankColours[HomeBase.RankIndex(rank)].Bg, AuRankColours[HomeBase.RankIndex(rank)].Ink));
-        if (places && home.Wall.Contains(path)) line.Children.Add(Chip("Au mur", PaleFill, PaleInk));
-        if (places && home.Safe.Contains(path)) line.Children.Add(Chip("Au coffre", PaleFill, PaleInk));
+        if (places && home.PlaceOf(path) is not HomeBase.Reserve and var place) line.Children.Add(Chip(MuPlace(place), PaleFill, PaleInk));
         if (home.Traps.Contains(path)) line.Children.Add(Chip("Piégée", Rgb(0xF9E0DC), Rgb(0x93261A)));
         if (line.Children.Count > 0) tile.Children.Add(line);
         if (about is not null) tile.Children.Add(Text(about, 12.5));
@@ -313,7 +320,7 @@ public sealed partial class LadderView
     private UIElement BuildBsPicture(HomeBase home, GalleryRun run, LadderShot shot, CollectedPicture? mine, List<CollectedPicture> collection)
     {
         var path = shot.ImagePath;
-        var (onWall, inSafe) = (home.Wall.Contains(path), home.Safe.Contains(path));
+        var place = home.PlaceOf(path);
         var words = new StackPanel();
         void Step(int by)
         {
@@ -369,15 +376,29 @@ public sealed partial class LadderView
         var rank = HomeBase.RankIndex(mine.Rank);
         var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 8) };
         chips.Children.Add(Chip($"Rang {mine.Rank}", AuRankColours[rank].Bg, AuRankColours[rank].Ink));
-        chips.Children.Add(Chip(onWall ? "Au mur" : inSafe ? "Au coffre" : "En réserve", PaleFill, PaleInk));
+        chips.Children.Add(Chip(MuPlace(place), PaleFill, PaleInk));
         words.Children.Add(chips);
-        words.Children.Add(Text($"Au mur, elle donne : {BsBonus(path, mine.Rank)}.", 14));
-        void Put(bool wall, bool safe) => BsChange((b, _) => b.Put(path, wall, safe, collection));
-        var wallFull = collection.Count(p => home.Wall.Contains(p.Shot.ImagePath)) >= HomeBase.WallPlaces;
-        var safeFull = collection.Count(p => home.Safe.Contains(p.Shot.ImagePath)) >= home.SafePlaces;
-        if (!onWall) Button("Accrocher au mur", true, !wallFull, "Le mur est plein : décroche d'abord une image.", () => Put(true, false));
-        if (!inSafe) Button("Mettre au coffre", false, !safeFull, "Le coffre est plein.", () => Put(false, true));
-        if (onWall || inSafe) Button("Remettre en réserve", false, true, "", () => Put(false, false));
+        words.Children.Add(Text($"Dans le hall, elle donne : {BsBonus(path, mine.Rank)}.", 14));
+        if (MuInterest(home, path) is { } tired) words.Children.Add(BsNote($"Les visiteurs s'en lassent ({tired}) : hors des salles, elle se repose à chaque partie finie."));
+        if (home.CanGive(mine.Rank) && home.Asked is { } order)
+            Button($"Vendre au collectionneur : {order.Coins} pièces…", true, true, "", () => MuGive(path, mine.Rank, order.Coins, collection));
+        void Put(int to) => BsChange((b, _) => b.Put(path, to, collection));
+        var show = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        for (var i = HomeBase.Hall; i <= home.Rooms.Count; i++)
+        {
+            var to = i;
+            if (to == place) continue;
+            var full = home.Pictures(to, collection).Count >= (to == HomeBase.Hall ? home.HallPlaces : HomeBase.RoomPlaces);
+            var b = Action(to == HomeBase.Hall ? "Exposer dans le hall" : $"Exposer en salle {to}", to == HomeBase.Hall ? "PrimaryButtonStyle" : "SecondaryButtonStyle", () => Put(to));
+            b.Margin = new Thickness(0, 0, 8, 8);
+            b.IsEnabled = !full;
+            if (full) { b.ToolTip = "C'est plein : enlève d'abord une image."; ToolTipService.SetShowOnDisabled(b, true); }
+            show.Children.Add(b);
+        }
+        if (show.Children.Count > 0) words.Children.Add(show);
+        var safeFull = collection.Count(p => home.Safe.Contains(p.Shot.ImagePath)) >= home.SafeTotal;
+        if (place != HomeBase.InSafe) Button("Mettre au coffre", false, !safeFull, "Le coffre est plein.", () => Put(HomeBase.InSafe));
+        if (place != HomeBase.Reserve) Button("Remettre en réserve", false, true, "", () => Put(HomeBase.Reserve));
         if (home.Traps.Contains(path)) words.Children.Add(BsNote("Elle est piégée : si l'ordi te prend une pièce de ce rang aux échecs, c'est elle qu'il emporte, et sa porte s'ouvre à toi."));
         else if (HomeBase.CanTrap(mine.Rank))
         {

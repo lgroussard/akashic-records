@@ -104,6 +104,34 @@ public sealed partial class HomeBase
 
     // ------------------------------------------------------------------ what the player does
 
+    /// <summary>Hangs the best set for a room among its own pictures and the reserve: a series, one rank, one game or simply the best.</summary>
+    public bool Fill(int room, IReadOnlyList<CollectedPicture> collection)
+    {
+        if (room < Hall || room > Rooms.Count) return false;
+        int Worth(CollectedPicture p) => Value(p.Rank) * Freshness(p.Shot.ImagePath);
+        var free = collection.Where(p => PlaceOf(p.Shot.ImagePath) is var at && (at == Reserve || at == room))
+            .OrderByDescending(Worth).ThenBy(p => p.Shot.ImagePath, StringComparer.Ordinal).ToList();
+        var places = room == Hall ? HallPlaces : RoomPlaces;
+        var sets = new List<List<CollectedPicture>> { free.Take(places).ToList() };
+        if (room != Hall)
+        {
+            foreach (var game in free.GroupBy(SeriesOf))
+            {
+                sets.Add(game.DistinctBy(p => p.Rank).ToList());
+                sets.Add(game.Take(places).ToList());
+            }
+            foreach (var rank in free.GroupBy(p => p.Rank)) sets.Add(rank.Take(places).ToList());
+        }
+        int Score(List<CollectedPicture> set) => set.Sum(Worth) * (room == Hall ? 10 : Tenths[Gathers(set)]);
+        var best = sets.MaxBy(Score)!; // the first of the best
+        if (best.Count == 0) return false;
+        var there = room == Hall ? Wall : Rooms[room - 1];
+        there.Clear();
+        there.AddRange(best.Select(p => p.Shot.ImagePath));
+        Step++;
+        return true;
+    }
+
     public bool BuyRoom(int coins)
     {
         if (!Pay(RoomPrice, coins)) return false;

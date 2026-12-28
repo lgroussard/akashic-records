@@ -39,13 +39,20 @@ class HeistTest {
         val all = pictures(20)
         val b = HomeBase.new(77, HomeBase.Tally(3, intArrayOf(1, 0, 0, 0, 0), emptyList()))
         b.open()
-        for (i in listOf(0, 4, 7, 9)) b.put(all[i].shot.ImagePath, onWall = true, inSafe = false, collection = all)
-        b.put(all[14].shot.ImagePath, onWall = false, inSafe = true, collection = all)
+        for (i in listOf(0, 4, 7, 9)) b.put(all[i].shot.ImagePath, HomeBase.HALL, all)
+        b.put(all[14].shot.ImagePath, HomeBase.IN_SAFE, all)
         b.buyTrap(all[1].shot.ImagePath, "C", 5000)
         b.buyWalls(5000)
-        for (games in 4 until 40) {
-            val here = all.filter { p -> b.stolen.none { it.path == p.shot.ImagePath } }
-            b.settle(HomeBase.Tally(games, intArrayOf(1 + games / 9, 0, 0, games / 14, 0), emptyList()), emptyList(), here, ArrayList())
+        for (who in 0 until 4) b.hire(who, 5000)
+        for (games in 4 until 60) {
+            val here = all.filter { p -> b.stolen.none { it.path == p.shot.ImagePath } && p.shot.ImagePath !in b.given }
+            b.settle(HomeBase.Tally(games, intArrayOf(1 + games / 9, 0, 0, games / 14, 0), emptyList(), games * 20, games / 12), emptyList(), here, ArrayList(), 5000)
+            if (games % 7 == 0) b.buyRoom(5000)
+            if (games % 10 == 0) b.enlarge(games / 10 % 4, 5000)
+            for (p in here.drop(games % 5).take(6)) b.put(p.shot.ImagePath, games % (b.rooms.size + 1), here)
+            if (!b.takeReward(here) && b.asked?.kind == HomeBase.BUYS) here.firstOrNull { b.canGive(it.rank) }?.let { b.give(it.shot.ImagePath, here) }
+            if (games % 11 == 0) b.refuse()
+            if (games % 8 == 0) b.fill(games / 8 % (b.rooms.size + 1), here)
         }
         assertEquals(pc.last(), b.toJson())
         assertEquals(b.toJson(), HomeBase.fromJson(b.toJson())!!.toJson())

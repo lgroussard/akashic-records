@@ -27,6 +27,10 @@ internal static class MuseumChecks
         check(b.PlaceOf(one[0].Shot.ImagePath) == HomeBase.Hall && HomeBase.Gathers(b.Pictures(1, all)) == HomeBase.SameGame && b.Rooms[0].Count == 4, "museum: moved, never in two places");
         b.Put(one[0].Shot.ImagePath, 1, all);
 
+        var filler = HomeBase.New(9, Games(0));
+        filler.BuyRoom(5000);
+        filler.BuyRoom(5000);
+        check(filler.Fill(1, all) && filler.Fill(2, all) && filler.RoomAppeal(1, all) == 40 && filler.RoomAppeal(2, all) == 30 && !filler.Fill(3, all), "museum: a room filled with the best set left");
         var purse = b.Purse;
         check(b.Hire(HomeBase.Guide, 100) && !b.Hire(HomeBase.Guide, 100) && b.Purse == purse - 36, "museum: someone hired once");
         purse = b.Purse;

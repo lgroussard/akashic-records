@@ -126,6 +126,8 @@ Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: thos
   three (no field before that): each keeps their side of the picture so their looks do not mix, and no framing hides one.
   Everyone is an adult in every picture: the code says it first, and drops an age under 18. Left empty, nothing is said about a face or a body: a style may decide alone.
 
+- **Coins**: each boss beaten brings 10 + 5 × floor coins, each run won to the top a treasure for the museum (`docs/base/RULES.md`).
+
 ## 7. The pictures (in the base, `docs/base/RULES.md`)
 
 - A picture not reached yet stays locked (dark tile, no peeking).
