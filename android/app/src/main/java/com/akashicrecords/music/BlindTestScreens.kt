@@ -51,6 +51,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import com.akashicrecords.ClassicMaterial
 import com.akashicrecords.Palette
 import com.akashicrecords.R
@@ -106,13 +107,15 @@ private class BlindSound(context: Context) {
     var onUnreadable: () -> Unit = {}
     private var start = 0L
     private var hard = false
+    private var spot: Double? = null
     private var length = 0 // seconds asked, to play once the song is open
     private var opened = false
 
     private val exo = ExoPlayer.Builder(context)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         .setHandleAudioBecomingNoisy(true)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(HubStream.factory(context)))
+        // An MP3 without a table of its own can be started from inside too.
+        .setMediaSourceFactory(DefaultMediaSourceFactory(context, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)).setDataSourceFactory(HubStream.factory(context)))
         .build().apply {
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
@@ -120,13 +123,14 @@ private class BlindSound(context: Context) {
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state != Player.STATE_READY || opened) return
                     opened = true
-                    if (hard && duration > 0) start = (BlindTest.startAt(duration / 1000.0, true) * 1000).toLong()
+                    spot?.let { if (duration > 0) start = (BlindTest.startAt(duration / 1000.0, hard, it) * 1000).toLong() }
                     if (length > 0) excerpt(length)
                 }
             })
         }
 
-    fun load(id: Int, uri: Uri, hard: Boolean) {
+    /** [spot]: where the excerpts are taken (null: the song from its beginning). */
+    fun load(id: Int, uri: Uri, hard: Boolean, spot: Double?) {
         exo.playWhenReady = false
         opened = false
         songId = id
@@ -134,11 +138,12 @@ private class BlindSound(context: Context) {
         length = 0
         until = null
         this.hard = hard
+        this.spot = spot
         exo.setMediaItem(MediaItem.fromUri(uri))
         exo.prepare()
     }
 
-    fun holds(id: Int, hard: Boolean) = songId == id && this.hard == hard
+    fun holds(id: Int, spot: Double) = songId == id && this.spot == spot
 
     fun excerpt(seconds: Int) {
         length = seconds
@@ -240,7 +245,7 @@ private fun BlindPages(db: AkashicDatabase, library: MusicLibrary, tracks: List<
                     LaunchedEffect(round) {
                         val uri = byId[round.song.id]?.let(library::uriFor)
                         if (uri == null) { sound.onUnreadable(); return@LaunchedEffect }
-                        if (!sound.holds(round.song.id, Running.hard)) sound.load(round.song.id, uri, Running.hard)
+                        if (!sound.holds(round.song.id, round.spot)) sound.load(round.song.id, uri, Running.hard, round.spot)
                         // The first excerpt comes by itself.
                         if (!round.done && Running.heard != round to 0 && round.step == 0) {
                             Running.heard = round to 0
@@ -344,7 +349,7 @@ private fun ColumnScope.SetupPage(
         ) {
             Column(Modifier.weight(1f)) {
                 Text("Mode difficile", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
-                Muted("L'extrait est pris au milieu du morceau.")
+                Muted("L'extrait est pris n'importe où, même dans l'intro ou à la fin.")
             }
             Switch(
                 checked = hard, onCheckedChange = { hard = it },
@@ -410,8 +415,8 @@ private fun ColumnScope.RoundPage(round: BlindRound, version: Int, sound: BlindS
     val guesses = key(version) { round.guesses.toList() }
     val seconds = BlindTest.STEPS[step]
     val found by produceState(emptyList<BlindSong>(), typed, version, songs) {
-        val tried = guesses.mapNotNull { it.song?.key }.toSet()
-        value = withContext(Dispatchers.Default) { BlindTest.suggest(songs, typed, 5) { it.key in tried } }
+        val tried = guesses.mapNotNull { it.song }
+        value = withContext(Dispatchers.Default) { BlindTest.suggest(songs, typed, 5) { s -> tried.any { it.sameTitle(s) } } }
     }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -523,7 +528,7 @@ private fun ColumnScope.EndPage(
                         when {
                             on -> sound.hush()
                             uri == null -> notOnPhone(context)
-                            else -> { if (sound.songId != r.song.id) sound.load(r.song.id, uri, false); sound.goOn() }
+                            else -> { if (sound.songId != r.song.id) sound.load(r.song.id, uri, false, null); sound.goOn() }
                         }
                     }.padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,

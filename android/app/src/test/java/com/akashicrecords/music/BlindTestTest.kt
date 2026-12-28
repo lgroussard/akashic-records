@@ -78,10 +78,34 @@ class BlindTestTest {
         assertEquals((1..40).toSet(), drawn.map { it.id }.toSet())
         assertTrue((0 until 20).map { BlindTest.draw(many, Random(it)).first().id }.toSet().size > 5)
         assertEquals(listOf(1, 4), BlindTest.pool(listOf(BlindSong(1, "x", "y"), BlindSong(2, "X", "ÿ"), BlindSong(3, " ", "y"), BlindSong(4, "long", "y", 20.0), BlindSong(5, "court", "y", 19.0))).map { it.id })
-        assertEquals(0.0, BlindTest.startAt(200.0, false), 0.0)
-        assertEquals(100.0, BlindTest.startAt(200.0, true), 0.0)
-        assertEquals(5.0, BlindTest.startAt(20.0, true), 0.0)
-        assertEquals(0.0, BlindTest.startAt(10.0, true), 0.0)
+        assertEquals(50.0, BlindTest.startAt(200.0, false, 0.0), 0.0)
+        assertEquals(100.0, BlindTest.startAt(200.0, false, 1.0), 0.0)
+        assertEquals(5.0, BlindTest.startAt(20.0, false, 1.0), 0.0)
+        assertEquals(0.0, BlindTest.startAt(10.0, false, 1.0), 0.0)
+        assertEquals(0.0, BlindTest.startAt(200.0, true, 0.0), 0.0)
+        assertEquals(185.0, BlindTest.startAt(200.0, true, 1.0), 0.0)
+        assertEquals(0.0, BlindTest.startAt(10.0, true, 1.0), 0.0)
+        assertEquals(listOf(1, 3), BlindTest.pool(listOf(BlindSong(1, "Fleuve", "A"), BlindSong(2, "Fleuve (Live)", "A"), BlindSong(3, "Fleuve", "B"))).map { it.id })
+    }
+
+    @Test
+    fun theSameTitleIsARightAnswer() {
+        fun same(p: List<String>) = BlindSong(1, p[0], p[1]).sameTitle(BlindSong(2, p[2], p[3])) to BlindSong(2, p[2], p[3]).sameTitle(BlindSong(1, p[0], p[1]))
+        listOf(
+            listOf("Numb", "Linkin Park", "Numb", "Nightcore"),
+            listOf("Heroes (2017 Remaster)", "David Bowie", "[Nightcore] Heroes", "Nightcore"),
+            listOf("Life On Mars_", "David Bowie", "Life on Mars?", "AURORA"),
+            listOf("Artiste X - Numb - Album Y", "", "Numb", "Artiste X"),
+            listOf("Fleuve - Remastered 2011", "A", "Fleuve (Live at Brixton)", "A"),
+            listOf("Fleuve official video", "A", "Fleuve feat. Z", "B"),
+        ).forEach { assertEquals(it.toString(), true to true, same(it)) }
+        listOf(
+            listOf("Fleuve - Humbug", "A", "Orage - Humbug", "A"),
+            listOf("Zed - Orage lyrics", "", "Zed - Fleuve lyrics", ""),
+            listOf("Song 2", "A", "Song 3", "A"),
+            listOf("???", "A", "!!!", "A"),
+            listOf("Film OST 4 - 3.14", "A", "Film OST 4 - Clutch", "A"),
+        ).forEach { assertEquals(it.toString(), false to false, same(it)) }
     }
 
     @Test
@@ -121,6 +145,7 @@ class BlindTestTest {
         assertEquals(listOf(2, 1, 3, 4, 6), ids("mar")) // begins, a word begins, inside, artist
         assertEquals(listOf(1), ids("MAREE"))
         assertEquals(listOf(2, 1), ids("mar", 2))
+        listOf("dont stop", "don't", "queue stop", "stop queue").forEach { assertEquals(it, 1, BlindTest.suggest(listOf(BlindSong(1, "Don't Stop!", "La Queue")), it, 5).size) }
         assertTrue(ids("  ").isEmpty() && ids("zzz").isEmpty())
         assertEquals(listOf(2), BlindTest.suggest(songs + BlindSong(20, "Marcher la nuit", "Les Persiennes"), "marcher", 9).map { it.id })
         assertEquals(listOf(1), BlindTest.suggest(songs, "mar", 1) { it.id == 2 }.map { it.id })

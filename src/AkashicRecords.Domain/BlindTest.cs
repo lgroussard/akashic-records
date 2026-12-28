@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace AkashicRecords.Domain;
 
 // Musique › « Blind test »: ten songs of the library to recognise from their first seconds. Same rules on the phone
@@ -6,9 +8,54 @@ namespace AkashicRecords.Domain;
 /// <summary>A song that may be asked or answered. <paramref name="Id"/>: its row in the library.</summary>
 public sealed record BlindSong(int Id, string Title, string Artist, double? Seconds = null)
 {
-    /// <summary>Two files of the same song are the same answer.</summary>
-    public string Key { get; } = MusicPicker.TrackKey(Artist, Title);
     public string ArtistKey { get; } = MusicPicker.ArtistKey(Artist);
+    public BlindTitle Name { get; } = BlindTitle.Of(Title, Artist);
+    /// <summary>Two files of the same song (live, remaster, clip…) are asked and offered once.</summary>
+    public string Key => ArtistKey + "|" + Name.Main;
+    /// <summary>A right answer: the same title, whoever sings it and whatever the version.</summary>
+    public bool SameTitle(BlindSong other) => Name.Matches(other.Name);
+}
+
+/// <summary>A title as it is compared: no capitals, accents, punctuation, brackets, guests nor « Remastered 2011 ».</summary>
+/// <param name="Main">The title without its artist nor its version.</param>
+/// <param name="Parts">What stands between the dashes: « Artist - Title - Album » is also « Title ».</param>
+public sealed partial record BlindTitle(string Main, IReadOnlyList<string> Parts)
+{
+    // Said about a file, not part of the name.
+    private static readonly HashSet<string> Extra = ["official", "officiel", "officielle", "video", "audio", "lyrics", "lyric", "paroles", "hd", "hq", "amv", "720p", "1080p"];
+    private static readonly HashSet<string> Version = [.. Extra, "remaster", "remastered", "live", "version", "edit", "mix", "remix", "clip", "acoustic", "acoustique", "mono", "stereo",
+        "explicit", "bonus", "track", "instrumental", "visualizer", "visualiser", "karaoke", "demo", "ost", "original", "studio", "single", "album", "extended", "radio", "music", "only", "nightcore"];
+
+    [GeneratedRegex(@"[(\[{（【][^)\]}）】]*([)\]}）】]|$)")] private static partial Regex Brackets();
+    [GeneratedRegex(@"\s+[-–—|｜]+\s+")] private static partial Regex Dashes();
+    [GeneratedRegex(@"\s(feat|ft|featuring)[.\s].*$")] private static partial Regex Guests();
+
+    public static BlindTitle Of(string title, string artist)
+    {
+        var by = MusicPicker.ArtistKey(artist);
+        var raw = Dashes().Split(Brackets().Replace(MusicPicker.Fold(title), " ")).Where(p => Words(p).Length > 0).ToList();
+        if (raw.Count > 1 && raw.Where(p => by.Length == 0 || MusicPicker.ArtistKey(p) != by).ToList() is { Count: > 0 } others) raw = others;
+        var parts = raw.Select(Clean).ToList();
+        if (parts.Count == 0) return new(Words(MusicPicker.Fold(title)), []);
+        var main = parts.Where((p, i) => i == 0 || !p.Split(' ').Any(Version.Contains) || !p.Split(' ').All(w => Version.Contains(w) || w.All(char.IsDigit)));
+        return new(string.Join(' ', main), parts);
+    }
+
+    public bool Matches(BlindTitle other) => Main.Length > 0 && (Main == other.Main || other.Parts.Contains(Main) || Parts.Contains(other.Main));
+
+    private static string Clean(string part)
+    {
+        var words = Words(Guests().Replace(part, "")).Split(' ').ToList();
+        while (words.Count > 1 && Extra.Contains(words[^1])) words.RemoveAt(words.Count - 1);
+        return string.Join(' ', words);
+    }
+
+    /// <summary>The words of a folded text, punctuation apart (a text without any word: as it is).</summary>
+    internal static string Words(string folded)
+    {
+        var words = string.Join(' ', new string(folded.Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return words.Length > 0 ? words : folded.Trim();
+    }
 }
 
 /// <summary>A finished game (table BlindTestGame, synchronised). <see cref="Source"/>: see <see cref="BlindTest"/>.</summary>
@@ -39,27 +86,37 @@ public static class BlindTest
         .Select(s => (Song: s, Chance: random.NextDouble()))
         .OrderBy(x => first is null || first(x.Song) ? 0 : 1).ThenBy(x => x.Chance).Select(x => x.Song).ToList();
 
-    /// <summary>Where the excerpt starts, in seconds: at the beginning, or « Mode difficile » in the middle.</summary>
-    public static double StartAt(double seconds, bool hard) => hard ? Math.Max(0, Math.Min(seconds / 2, seconds - Steps[^1])) : 0;
+    /// <summary>Where the excerpt starts, in seconds: once the song is under way (between a quarter and half of it), or
+    /// « Mode difficile » anywhere. <paramref name="spot"/>: the chance, from 0 to 1.</summary>
+    public static double StartAt(double seconds, bool hard, double spot)
+    {
+        var last = Math.Max(0, seconds - Steps[^1]);
+        return hard ? last * spot : Math.Min(last, seconds * (0.25 + 0.25 * spot));
+    }
 
     /// <summary>
-    /// The titles offered for what is typed (accents and capitals do not count): titles beginning with it, then titles
-    /// with a word beginning with it, then titles holding it, then artists. Each song once.
+    /// The titles offered for what is typed (accents, capitals and punctuation do not count): titles beginning with it, then
+    /// titles with a word beginning with it, then titles holding it, then artists, then title and artist together. Each song once.
     /// </summary>
     public static List<BlindSong> Suggest(IEnumerable<BlindSong> songs, string typed, int max, Func<BlindSong, bool>? skip = null)
     {
-        var q = MusicPicker.Fold(typed);
+        var q = BlindTitle.Words(MusicPicker.Fold(typed));
         if (q.Length == 0) return [];
+        var joined = q.Replace(" ", ""); // « dont stop » finds « Don't Stop »
+        var words = q.Split(' ');
         int Rank(BlindSong s)
         {
-            var title = MusicPicker.Fold(s.Title);
-            if (title.StartsWith(q, StringComparison.Ordinal)) return 0;
-            for (var at = title.IndexOf(q, StringComparison.Ordinal); at >= 0; at = title.IndexOf(q, at + 1, StringComparison.Ordinal))
-                if (!char.IsLetterOrDigit(title[at - 1])) return 1;
-            if (title.Contains(q, StringComparison.Ordinal)) return 2;
-            return MusicPicker.Fold(s.Artist).Contains(q, StringComparison.Ordinal) ? 3 : 4;
+            var title = BlindTitle.Words(MusicPicker.Fold(s.Title));
+            var closed = title.Replace(" ", "");
+            if (closed.StartsWith(joined, StringComparison.Ordinal)) return 0;
+            if (title.Contains(" " + q, StringComparison.Ordinal)) return 1;
+            if (closed.Contains(joined, StringComparison.Ordinal)) return 2;
+            var artist = BlindTitle.Words(MusicPicker.Fold(s.Artist));
+            if (artist.Contains(q, StringComparison.Ordinal)) return 3;
+            var both = $" {title} {artist}";
+            return words.All(w => both.Contains(" " + w, StringComparison.Ordinal)) ? 4 : 5;
         }
-        return songs.Select(s => (Song: s, Rank: Rank(s))).Where(x => x.Rank < 4 && skip?.Invoke(x.Song) != true)
+        return songs.Select(s => (Song: s, Rank: Rank(s))).Where(x => x.Rank < 5 && skip?.Invoke(x.Song) != true)
             .OrderBy(x => x.Rank).ThenBy(x => MusicPicker.Fold(x.Song.Title), StringComparer.Ordinal).Select(x => x.Song)
             .DistinctBy(s => s.Key).Take(max).ToList();
     }
@@ -100,6 +157,8 @@ public sealed class BlindRound(BlindSong song, bool artistCounts)
     private int _half;
 
     public BlindSong Song { get; } = song;
+    /// <summary>Where in the song its excerpts are taken (see <see cref="BlindTest.StartAt"/>): the same for the five.</summary>
+    public double Spot { get; } = Random.Shared.NextDouble();
     public IReadOnlyList<BlindGuess> Guesses => _guesses;
     /// <summary>The excerpt being heard (index in <see cref="BlindTest.Steps"/>).</summary>
     public int Step { get; private set; }
@@ -115,7 +174,7 @@ public sealed class BlindRound(BlindSong song, bool artistCounts)
     public void Answer(BlindSong? guess)
     {
         if (Done) return;
-        if (guess?.Key == Song.Key)
+        if (guess?.SameTitle(Song) == true)
         {
             FoundAt = Step;
             Done = true;
