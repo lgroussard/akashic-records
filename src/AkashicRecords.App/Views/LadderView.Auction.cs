@@ -33,6 +33,8 @@ public sealed partial class LadderView
     private long _auOpens, _auCloses;
     private bool _auHeldShown; // « Chez les collectionneurs » is open over the sale
     private List<AuctionSale.HeldPicture> _auHeld = new();
+    private bool _auPlanShown; // « Planning » is open over the sale
+    private List<HomeBase.SaleSlot> _auPlan = new();
     private bool AuSpecialOpen => _auWaiting > 0 && _auOpens <= DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     // What the collectors answered, shown one after the other: how many lines are shown, and where the bidding stood before.
     private readonly DispatcherTimer _auTimer = new();
@@ -66,17 +68,18 @@ public sealed partial class LadderView
         if (_au is { IsSpecial: true })
             _auShots.AddRange(_au.Finds.Select((f, i) => new LadderShot { GameId = game!.Id, Stage = _au.Stage(i + 1), ImagePath = f.Path }).Where(s => !gone.Contains(s.ImagePath)));
         (_auWaiting, _auHeld) = (0, _repo.Held());
-        if (_au is { IsSpecial: true, IsOver: false }) return;
         var home = BaseLedger.Find(_repo)?.Base;
         if (home is { SaleCloses: > 0 } && home.SaleCloses <= DateTimeOffset.UtcNow.ToUnixTimeSeconds())
         {
             SettleBase(); // it closed while this page was there
             (home, _auHeld) = (BaseLedger.Find(_repo)?.Base, _repo.Held());
         }
+        _auPlan = home is { SaleOpens: > 0 } ? home.Upcoming(_repo.Finds().Count) : new();
+        if (_au is { IsSpecial: true, IsOver: false }) return;
         if (home is { SaleOpens: > 0 }) (_auWaiting, _auOpens, _auCloses) = (_repo.Finds().Count, home.SaleOpens, home.SaleCloses);
     }
 
-    private string AuKey() => _au is null || _auGame is null ? "setup" : $"{_auGame.Id}|{_au.Moves}|{_auSetup}|{_auShop}|{!_au.IsOver && AuShot(_au.Lot) is not null}|{_auStages.Count}|{_auWaiting}|{AuSpecialOpen}|{_auHeld.Count}|{_auHeldShown}";
+    private string AuKey() => _au is null || _auGame is null ? "setup" : $"{_auGame.Id}|{_au.Moves}|{_auSetup}|{_auShop}|{!_au.IsOver && AuShot(_au.Lot) is not null}|{_auStages.Count}|{_auWaiting}|{AuSpecialOpen}|{_auHeld.Count}|{_auHeldShown}|{_auPlanShown}|{string.Join(",", _auPlan)}";
 
     private void RefreshAuction()
     {
@@ -163,7 +166,7 @@ public sealed partial class LadderView
             AuQuit();
             BaseLedger.StartSpecial(_repo, _auGame?.Subject ?? "");
         }
-        _auSetup = _auShop = _auHeldShown = false;
+        _auSetup = _auShop = _auHeldShown = _auPlanShown = false;
         _au = null;
         ShowTab();
         SyncService.Instance.RunSoon();
@@ -197,6 +200,11 @@ public sealed partial class LadderView
         coins.Margin = new Thickness(0, 0, 8, 0);
         _gameActions.Children.Add(coins);
         if (_repo.Current(Raid.Kind) is { } raid && Raid.FromJson(raid.State) is { Closed: false } inside) return BuildRaid(raid, inside);
+        if (_auPlanShown)
+        {
+            _gameActions.Children.Add(Action("Retour à la vente", "SecondaryButtonStyle", () => { _auPlanShown = false; ShowTab(); }));
+            return BuildPlan();
+        }
         if (_auHeldShown)
         {
             _gameActions.Children.Add(Action("Retour à la vente", "SecondaryButtonStyle", () => { _auHeldShown = false; ShowTab(); }));
@@ -208,6 +216,7 @@ public sealed partial class LadderView
             return _auSelling is { } shot && _repo.Collection().FirstOrDefault(p => p.Shot.ImagePath == shot.ImagePath) is { } mine ? BuildAuSelling(mine) : BuildAuShop();
         }
         _gameActions.Children.Add(Action("Revendre mes images", "SecondaryButtonStyle", () => { _auShop = true; _auSelling = null; ShowTab(); }));
+        _gameActions.Children.Add(Action("Planning", "SecondaryButtonStyle", () => { _auPlanShown = true; ShowTab(); }));
         if (_auHeld.Count > 0) _gameActions.Children.Add(Action($"Chez les collectionneurs ({_auHeld.Count})", "SecondaryButtonStyle", () => { _auHeldShown = true; ShowTab(); }));
         if (AuSpecialOpen && _au is { IsOver: false } && !_auSetup) _gameActions.Children.Add(Action("Vente spéciale ouverte", "PrimaryButtonStyle", StartSpecial));
         if (_au is null || _auGame is null || _auSetup) return AuInvite(BuildSetup());

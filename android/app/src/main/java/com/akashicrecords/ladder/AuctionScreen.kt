@@ -79,7 +79,7 @@ internal const val AUCTION_INTRO =
 
 private class AuctionData(val game: LadderGame?, val stored: AuctionSale?, val shots: List<LadderShot>, val stages: Map<Int, LadderStage>, val coins: Int,
     /** The pictures found again for a special sale (0 without one, or while one is under way), its hours; what the collectors hold; the break-in under way. */
-    val waiting: Int, val opens: Long, val closes: Long, val held: List<AuctionSale.HeldPicture>, val raid: Pair<Int, Raid>?) {
+    val waiting: Int, val opens: Long, val closes: Long, val held: List<AuctionSale.HeldPicture>, val raid: Pair<Int, Raid>?, val plan: List<HomeBase.SaleSlot>) {
     val specialOpen get() = waiting > 0 && opens <= System.currentTimeMillis() / 1000
     fun shot(sale: AuctionSale, lot: Int) = shots.firstOrNull { it.Stage == sale.stage(lot) }
     fun name(sale: AuctionSale, lot: Int) = stages[sale.stage(lot)]?.Name ?: ""
@@ -98,11 +98,12 @@ private suspend fun loadAuction(context: Context): AuctionData = withContext(Dis
         (if (game != null && sale != null) sale.finds.mapIndexed { i, f -> LadderShot(GameId = game.Id, Round = 0, Stage = sale.stage(i + 1), ImagePath = f.path, CreatedAt = "") }.filter { it.ImagePath !in gone } else emptyList())
     var home = BaseLedger.find(context)
     if (home != null && home.saleCloses in 1..System.currentTimeMillis() / 1000) { BaseLedger.settle(context); home = BaseLedger.find(context) } // it closed while this page was there
-    val waiting = if ((sale != null && sale.isSpecial && !sale.isOver) || home == null || home.saleOpens == 0L) 0 else LadderStore.finds(context).size
+    val finds = if (home == null || home.saleOpens == 0L) 0 else LadderStore.finds(context).size
+    val waiting = if (sale != null && sale.isSpecial && !sale.isOver) 0 else finds
     val raid = LadderStore.currentOf(context, Raid.KIND)?.let { g -> Raid.fromJson(g.State)?.takeIf { !it.closed }?.let { g.Id to it } }
     AuctionData(
         game, sale, shots, game?.let { g -> LadderStore.stages(context, g.Id, 0).associateBy { it.Position } } ?: emptyMap(), LadderStore.coins(context),
-        waiting, home?.saleOpens ?: 0, home?.saleCloses ?: 0, LadderStore.held(context), raid,
+        waiting, home?.saleOpens ?: 0, home?.saleCloses ?: 0, LadderStore.held(context), raid, home?.upcoming(finds).orEmpty(),
     )
 }
 
@@ -121,6 +122,7 @@ internal fun AuctionSection() {
     var plays by remember { mutableIntStateOf(0) } // one more at each playback
     var busy by remember { mutableStateOf(false) } // a choice is being written
     var held by remember { mutableStateOf(false) } // « Chez les collectionneurs » is open
+    var planning by remember { mutableStateOf(false) } // « Planning » is open
     var raid by remember { mutableStateOf<Pair<Int, Raid>?>(null) }
     var steps by remember { mutableIntStateOf(0) } // one more at each move in a house
     var asking by remember { mutableStateOf<String?>(null) } // « home », « new » or « special »
@@ -249,17 +251,21 @@ internal fun AuctionSection() {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = s.base.grid * 2), verticalAlignment = Alignment.CenterVertically) {
             Text("Pièces : ${play?.coins ?: d.coins}", style = s.bodyText(s.ink).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-            if (!shop && !held && now != null && !now.isOver && !setup) TextAction("Nouvelle vente", onClick = { asking = "new" }, color = s.inkMuted, size = 14.sp)
-            TextAction(if (shop) "Fermer la boutique" else "Revendre", onClick = { shop = !shop; held = false }, size = 14.sp)
+            if (!shop && !held && !planning && now != null && !now.isOver && !setup) TextAction("Nouvelle vente", onClick = { asking = "new" }, color = s.inkMuted, size = 14.sp)
+            TextAction(if (shop) "Fermer la boutique" else "Revendre", onClick = { shop = !shop; held = false; planning = false }, size = 14.sp)
         }
         val under = now != null && !now.isOver
-        if (!shop && play == null && (held || d.held.isNotEmpty() || (d.specialOpen && under))) Row(Modifier.fillMaxWidth().padding(horizontal = s.base.grid * 2), verticalAlignment = Alignment.CenterVertically) {
-            TextAction(if (held) "‹ Retour à la vente" else if (d.held.isEmpty()) "" else "Chez les collectionneurs (${d.held.size})", onClick = { held = !held && d.held.isNotEmpty() }, size = 14.sp)
-            Spacer(Modifier.weight(1f))
-            if (d.specialOpen && under && !held) TextAction("Vente spéciale ouverte", onClick = { asking = "special" }, size = 14.sp)
+        if (!shop && play == null) Row(Modifier.fillMaxWidth().padding(horizontal = s.base.grid * 2), verticalAlignment = Alignment.CenterVertically) {
+            if (held || planning) TextAction("‹ Retour à la vente", onClick = { held = false; planning = false }, size = 14.sp)
+            else {
+                TextAction("Planning", onClick = { planning = true }, size = 14.sp)
+                if (d.held.isNotEmpty()) TextAction("Collectionneurs (${d.held.size})", onClick = { held = true }, size = 14.sp)
+                Spacer(Modifier.weight(1f))
+                if (d.specialOpen && under) TextAction("Vente spéciale", onClick = { asking = "special" }, size = 14.sp)
+            }
         }
         // Without a sale under way: the special one, when there is one. Its subject stays for the next ordinary sale.
-        val invited = !shop && !held && play == null && d.waiting > 0 && (now == null || now.isOver)
+        val invited = !shop && !held && !planning && play == null && d.waiting > 0 && (now == null || now.isOver)
         if (invited && !d.specialOpen) {
             Text("Prochaine vente spéciale ${whenText(d.opens, false)}.", style = small(s, s.inkMuted, 14.sp), modifier = Modifier.padding(horizontal = s.base.grid * 2, vertical = 6.dp))
         } else if (invited) Column(
@@ -271,6 +277,7 @@ internal fun AuctionSection() {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
+                planning -> PlanPage(d.plan, enabled = !starting, onGo = if (!d.specialOpen) null else ({ if (under) asking = "special" else { planning = false; start(d.game?.Subject ?: "", special = true) } }))
                 held -> CollectorsPage(d.held, d.coins, enabled = !starting, onRansom = { path -> visit { LadderStore.payRansom(context, path) } }, onRaid = { who -> visit { LadderStore.startRaid(context, who) } })
                 shop -> AuctionShop(onSold = { rogueSaveScope.launch { withContext(Dispatchers.Main) { reload() } } })
                 d.game == null || now == null || setup -> RogueSetup(
@@ -291,7 +298,7 @@ internal fun AuctionSection() {
             confirmButton = {
                 TextAction(if (what == "home") "Rentrer" else if (what == "special") "Vente spéciale" else "Nouvelle vente", onClick = {
                     asking = null
-                    if (what == "home") choose { x, _ -> x.stop() } else if (what == "special") start(d.game?.Subject ?: "", special = true) else setup = true
+                    if (what == "home") choose { x, _ -> x.stop() } else if (what == "special") { planning = false; start(d.game?.Subject ?: "", special = true) } else setup = true
                 })
             },
             dismissButton = { TextAction("Annuler", onClick = { asking = null }, color = s.inkMuted) },

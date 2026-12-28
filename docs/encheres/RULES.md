@@ -27,6 +27,9 @@ the collectors, their words and drawings were written for this app, nothing is t
 - **Real hours, that vary.** The first opens as soon as a picture waits; the others 20 to 60 hours after the last one closed. Each stays
   open 6 to 14 hours. The hours are kept in the base's state (`HomeBase.SaleOpens`, `SaleCloses`) and drawn from its seed: same on both
   devices. The tab says when one is open, or when the next one comes. No notification.
+  **« Planning »** lists the sales to come, five at most, with the pictures that wait now (`HomeBase.Upcoming`). An hour told does
+  not move, whether the sales before it are gone to or missed; new pictures only add sales after them. With no picture left the
+  planning is empty, and starts again with the next one found.
 - **Three lots at most**, drawn by the seed among all that wait, whatever their ranks; **the best one comes last**. Their title is the
   picture's name in its conquest. The collectors, the purses and the bidding are those of any sale. Nothing is made by the AI.
 - A lot bought joins the collection, at its place in its conquest (« Par partie »).

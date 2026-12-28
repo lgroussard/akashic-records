@@ -277,6 +277,23 @@ public sealed partial class HomeBase
         return (SaleOpens, NextSale());
     }
 
+    public readonly record struct SaleSlot(long Opens, long Closes, int Lots);
+
+    /// <summary>The special sales to come with the pictures that wait now, five at most, gone to or missed: their hours do not move.
+    /// Pictures found meanwhile, or lots nobody bought, only add others after them.</summary>
+    public List<SaleSlot> Upcoming(int waiting)
+    {
+        var list = new List<SaleSlot>();
+        var (opens, closes) = (SaleOpens, SaleCloses);
+        for (; opens > 0 && waiting > 0 && list.Count < 5; waiting -= AuctionSale.MostFinds)
+        {
+            list.Add(new SaleSlot(opens, closes, Math.Min(waiting, AuctionSale.MostFinds)));
+            opens = closes + Hours(2, closes, 20, 60);
+            closes = opens + Hours(3, opens, 6, 14);
+        }
+        return list;
+    }
+
     /// <summary>The player goes to the sale: its opening hour and its seed, or null when it is not open.</summary>
     public (long Opened, ulong Seed)? GoToSale(long now) => SaleIsOpen(now) ? (SaleOpens, NextSale()) : null;
 

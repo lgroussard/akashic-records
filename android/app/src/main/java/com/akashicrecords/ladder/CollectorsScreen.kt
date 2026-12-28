@@ -41,6 +41,42 @@ internal fun whenText(time: Long, about: Boolean): String {
     return AuctionTexts.at(ChronoUnit.DAYS.between(LocalDate.now(), at.toLocalDate()).toInt(), at.dayOfWeek.value % 7, at.hour, at.minute, about)
 }
 
+/** « Planning » (the PC's BuildPlan): the special sales to come, their day and their hours. [onGo]: null when the one open cannot be gone to now. */
+@Composable
+internal fun PlanPage(plan: List<HomeBase.SaleSlot>, enabled: Boolean, onGo: (() -> Unit)?) {
+    val s = LocalSectionStyle.current
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = s.base.grid * 2, vertical = s.base.grid)) {
+        item {
+            Text("Planning des ventes spéciales", style = s.displayText(20.sp))
+            Text(if (plan.isEmpty()) AuctionTexts.NO_PLAN else AuctionTexts.PLAN, style = small(s, s.inkSoft, 14.sp), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+        }
+        items(plan) { slot ->
+            val from = Instant.ofEpochSecond(slot.opens).atZone(ZoneId.systemDefault())
+            val to = Instant.ofEpochSecond(slot.closes).atZone(ZoneId.systemDefault())
+            val open = slot.opens <= System.currentTimeMillis() / 1000
+            val lots = if (slot.lots == 1) "1 œuvre" else "${slot.lots} œuvres"
+            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp)).background(s.card).padding(14.dp)) {
+                Text(
+                    if (open) "Ouverte maintenant, jusqu'à " + whenText(slot.closes, false).removePrefix("aujourd'hui à ") else planDay(from.toLocalDate()),
+                    style = s.bodyText(s.ink).copy(fontWeight = FontWeight.SemiBold),
+                )
+                Text((if (open) "" else AuctionTexts.slot(from.hour, from.minute, to.hour, to.minute, to.toLocalDate() > from.toLocalDate()) + " · ") + lots, style = small(s, s.inkSoft, 14.sp))
+                if (open && onGo != null) PillButton("Aller à la vente spéciale", enabled = enabled, onClick = onGo, modifier = Modifier.padding(top = 10.dp))
+            }
+        }
+    }
+}
+
+// « Demain, mardi 30 décembre ».
+private fun planDay(at: LocalDate): String {
+    val day = at.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.FRENCH))
+    return when (ChronoUnit.DAYS.between(LocalDate.now(), at)) {
+        0L -> "Aujourd'hui, $day"
+        1L -> "Demain, $day"
+        else -> day.replaceFirstChar { it.uppercase() }
+    }
+}
+
 /** « Chez les collectionneurs » (the PC's LadderView.Collectors.cs): the pictures of the special sales they took home, each bought
  *  back for a ransom, or stolen from its house. */
 @Composable

@@ -31,6 +31,9 @@ internal static class HeistChecks
         var b = Base();
         lines.Add("crates " + Crates());
         lines.Add("raid " + Robbed());
+        var plan = HomeBase.New(8, new HomeBase.Tally(0, new int[5], []));
+        plan.MissedSale(1_760_000_000, 1);
+        lines.Add("plan " + string.Join(" ", plan.Upcoming(20).Select(s => $"{s.Opens}/{s.Closes}/{s.Lots}")));
         lines.Add("people " + string.Join(" ", b.People.Select((p, i) => p.Key + b.WhereIs(i) + ":" + string.Join(",", p.Looks.Select(l => l.Room))))
             + "|" + string.Join(" ", b.Forms(b.People[0], b.WhereIs(0), b.ShownIn(Portraits())).Select(f => f?.Shot.ImagePath)));
         foreach (var words in Titles) lines.Add($"words {words}|{string.Join(",", MuseumPeople.Words(words))}|{MuseumPeople.KeyOf(words)}|{MuseumPeople.Theme(words)}");
@@ -183,8 +186,11 @@ internal static class HeistChecks
         for (var i = 0; i < 50; i++)
         {
             var (from, to) = (plan.SaleOpens, plan.SaleCloses);
+            var told = plan.Upcoming(7);
+            if (told.Count != 3 || told[0] != new HomeBase.SaleSlot(from, to, 3) || told[2].Lots != 1) opens.Add(-1);
             var got = i % 2 == 0 ? plan.MissedSale(to, 5) : plan.GoToSale(from + 60);
             if (got is not { } g1 || g1.Opened != from || plan.SaleOpens - to is < 20 * 3600 or >= 60 * 3600 || plan.GoToSale(to) is not null) opens.Add(-1);
+            if (told[1].Opens != plan.SaleOpens || told[1].Closes != plan.SaleCloses) opens.Add(-1); // the hours told are kept
             gaps.Add(plan.SaleOpens - to);
             opens.Add(to - from);
         }

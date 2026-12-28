@@ -75,6 +75,14 @@ class HeistTest {
     }
 
     @Test
+    fun the_same_sales_to_come_as_on_the_pc() {
+        val plan = HomeBase.new(8, HomeBase.Tally(0, IntArray(5), emptyList()))
+        assertTrue(plan.upcoming(3).isEmpty())
+        plan.missedSale(1_760_000_000, 1)
+        assertEquals(pc.first { it.startsWith("plan ") }, "plan " + plan.upcoming(20).joinToString(" ") { "${it.opens}/${it.closes}/${it.lots}" })
+    }
+
+    @Test
     fun the_same_break_in_at_a_collectors_as_on_the_pc() {
         val there = pc.first { it.startsWith("raid ") }.removePrefix("raid ")
         val raid = Raid.fromJson(there)!!

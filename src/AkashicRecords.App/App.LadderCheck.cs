@@ -207,6 +207,9 @@ public partial class App
             foreach (var game in new[] { conquest, repo.StartConquest("Une fée", lost) }) for (var b = 1; b <= ConquestRun.Boards; b++) repo.AddShot(game, 0, ConquestRun.Stage(b), LadderRepository.StorePicture(picture));
             view.ShowAuctionForCheck();
             await Capture("invitation");
+            view.ShowPlanForCheck(true);
+            await Capture("planning");
+            view.ShowPlanForCheck(false);
             view.StartSpecial();
             await Capture("speciale");
             while (!Now().IsOver)
@@ -226,6 +229,9 @@ public partial class App
             }
             await Capture("speciale-fin"); // the next one's hour above it
             repo.AddOfKind(GameState.Start + "gift\",\"coins\":300,\"won\":[]}");
+            view.ShowPlanForCheck(true);
+            await Capture("planning-suite");
+            view.ShowPlanForCheck(false);
             view.ShowHeldForCheck();
             await Capture("collectionneurs");
             repo.StartRaid(repo.Held()[0].Who);
