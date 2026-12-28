@@ -29,7 +29,9 @@ object BaseLedger {
         val now = HomeBase.Tally.of(LadderStore.games(context).map { it.State })
         val all = all(context)
         if (all.isEmpty()) {
-            LadderStore.startOfKind(context, "", HomeBase.new(SecureRandom().nextLong(), now).toJson())
+            val made = HomeBase.new(SecureRandom().nextLong(), now)
+            made.settle(now, emptyList(), LadderStore.collection(context), ArrayList()) // the reserve fits what is already there
+            LadderStore.startOfKind(context, "", made.toJson())
             return true
         }
         val (id, mine) = all[0]

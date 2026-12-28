@@ -28,7 +28,9 @@ public static class BaseLedger
         var all = All(repo);
         if (all.Count == 0)
         {
-            repo.StartOfKind("", HomeBase.New((ulong)Random.Shared.NextInt64(), now).ToJson());
+            var made = HomeBase.New((ulong)Random.Shared.NextInt64(), now);
+            made.Settle(now, [], repo.Collection(), []); // the reserve fits what is already there
+            repo.StartOfKind("", made.ToJson());
             return true;
         }
         var (id, mine) = all[0];
