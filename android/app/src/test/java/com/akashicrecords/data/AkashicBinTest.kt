@@ -55,6 +55,7 @@ class AkashicBinTest {
             "Inspiration (Id INTEGER PRIMARY KEY, Kind TEXT NOT NULL, Title TEXT NOT NULL, Body TEXT NOT NULL, Author TEXT, Tags TEXT NOT NULL, CreatedAt TEXT NOT NULL, UpdatedAt TEXT NOT NULL, DeletedAt TEXT)",
             "SketchSession (Id INTEGER PRIMARY KEY, CreatedAt TEXT NOT NULL, Seconds INTEGER NOT NULL, Boards TEXT NOT NULL, SheetPath TEXT, DeletedAt TEXT)",
             "SketchShot (Id INTEGER PRIMARY KEY, SessionId INTEGER NOT NULL, ImageId INTEGER NOT NULL, Position INTEGER NOT NULL, SeenAt TEXT NOT NULL)",
+            "Contact (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, Address TEXT NOT NULL, Phone TEXT NOT NULL, Email TEXT NOT NULL, Notes TEXT NOT NULL, CreatedAt TEXT NOT NULL, DeletedAt TEXT)",
             "CalendarEventLink (Id INTEGER PRIMARY KEY, OwnerType TEXT NOT NULL DEFAULT 'Event', OwnerId INTEGER NOT NULL DEFAULT 0, Kind TEXT NOT NULL DEFAULT '', Section TEXT NOT NULL DEFAULT '', Title TEXT NOT NULL DEFAULT '', PrimaryId INTEGER NOT NULL DEFAULT 0, SecondaryId INTEGER)",
         ).forEach { jvm.exec("CREATE TABLE $it") }
     }
@@ -69,7 +70,7 @@ class AkashicBinTest {
     fun everyKindOfTheBinHasItsTableAndColumn() {
         // list() reads every kind: one query per table, all of them valid on this schema.
         assertTrue(AkashicBin.list(s).isEmpty())
-        assertEquals(26, AkashicBin.TABLES.size)
+        assertEquals(27, AkashicBin.TABLES.size)
         assertEquals(6, AkashicBin.V22_TABLES.size)
         assertEquals(15, AkashicBin.V13_TABLES.size)
     }

@@ -1444,6 +1444,28 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
         using (var c = factory.CreateOpenConnection()) Run(c, "DELETE FROM Ticket");
     }
 
+    // Calendrier › « Carnet » (Contact): add, change, search (same cases as the phone, ContactTest), bin.
+    {
+        var contacts = new ContactRepository(factory);
+        var zoe = new Contact { Name = "Zoé Martin", Address = "3 rue des Écoles\n69007 Lyon", Phone = "06 12 34 56 78", Email = "zoe@exemple.fr", Notes = "Code B12" };
+        contacts.Add(zoe);
+        contacts.Add(new Contact { Name = "Éric" });
+        contacts.Add(new Contact { Name = "Zoé Martin" });
+        Check(contacts.GetAll() is { Count: 3 } all && all[0].Name == "Éric" && contacts.GetById(zoe.Id) is { CreatedAt.Length: > 0 } read && read.Address == zoe.Address,
+            "carnet : classé à la française, deux personnes du même nom restent deux, l'adresse garde ses lignes");
+        string[] yes = ["", "zoe", "LYON", "ecoles zoé", "0612", "3456", "06 12", "b12", "exemple"], no = ["paris", "zoe paris", "0799"];
+        Check(yes.All(zoe.Matches) && !no.Any(zoe.Matches), "carnet : la recherche trouve un nom, une ville, un numéro, sans accents ni ordre");
+        Check(Contact.KeepEdit("a", "a", "b") == "b" && Contact.KeepEdit("a", "c", "b") == "c", "carnet : une fiche changée ailleurs pendant qu'elle est ouverte garde les deux modifications");
+        zoe.Address = "8 quai Claude Bernard\n69007 Lyon";
+        contacts.Update(zoe);
+        Check(new GlobalSearchService(factory).Search("claude bernard", 10).Any(r => r is { Kind: SearchResultKind.Contact, Section: "Calendrier" } && r.PrimaryId == zoe.Id),
+            "carnet : une adresse se trouve par la recherche générale");
+        bin.Put("Contact", zoe.Id);
+        Check(contacts.GetById(zoe.Id) is null && bin.List().Any(e => e is { Table: "Contact", Kind: "Adresse", Detail: "8 quai Claude Bernard, 69007 Lyon" }), "carnet : supprimée, la fiche va dans la corbeille");
+        bin.Restore("Contact", zoe.Id);
+        Check(contacts.GetById(zoe.Id) is not null, "carnet : restaurée depuis la corbeille");
+    }
+
     // Collections' « Envies » (WishItem) and Art › Inspirations (Inspiration): add, move, done, bin.
     {
         var wishes = new WishItemRepository(factory);

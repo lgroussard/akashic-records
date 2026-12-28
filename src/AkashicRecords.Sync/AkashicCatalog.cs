@@ -95,6 +95,7 @@ public static class AkashicCatalog
 
         // ---- Calendrier
         new("Birthday", "Birthday") { MatchColumns = ["Name"] },
+        new("Contact", "Contact") { MatchColumns = ["CreatedAt"] }, // not the name: two friends can share one
         new("CalendarEvent", "CalendarEvent") { MatchColumns = ["CreatedAt"] },
         new("CalendarEventLink", "CalendarEventLink")
         {
@@ -167,7 +168,7 @@ public static class AkashicCatalog
         ["PersonalProject"] = "Projet personnel", ["ProjectTask"] = "Tâche de projet", ["Transition"] = "Transition",
         ["TransitionStep"] = "Étape de transition", ["Mood"] = "Humeur", ["MusicTrack"] = "Morceau",
         ["TrackMood"] = "Humeur d'un morceau", ["MusicListen"] = "Écoute", ["BlindTestGame"] = "Partie de blind test", ["MusicArtistBlock"] = "Artiste bloqué", ["Playlist"] = "Playlist", ["PlaylistTrack"] = "Morceau de playlist",
-        ["Birthday"] = "Anniversaire", ["CalendarEvent"] = "Événement", ["CalendarEventLink"] = "Lien d'événement",
+        ["Birthday"] = "Anniversaire", ["Contact"] = "Adresse", ["CalendarEvent"] = "Événement", ["CalendarEventLink"] = "Lien d'événement",
         ["Ticket"] = "Billet", ["BudgetCategory"] = "Catégorie de budget", ["BudgetPlan"] = "Budget prévu",
         ["BudgetPlanLine"] = "Ligne de budget", ["BudgetRule"] = "Règle de budget", ["BudgetTransaction"] = "Opération bancaire",
         ["CrosswordGame"] = "Mots croisés", ["ShoppingItem"] = "Article de courses", ["QuickNote"] = "Note rapide", ["CookLog"] = "Fois en cuisine", ["LookTweak"] = "Personnalisation",

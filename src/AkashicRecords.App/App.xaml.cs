@@ -302,6 +302,26 @@ public partial class App : Application
             return;
         }
 
+        // « Carnet »: the address book, a window of its own in the calendar's look. « Carnet:Form »: its empty form.
+        if (section.Equals("Carnet", StringComparison.OrdinalIgnoreCase))
+        {
+            var styler = new Themes.SectionStyler(new System.Windows.Controls.Border(), Themes.RedesignTheme.Section.Calendrier, new ConfigService().Load());
+            styler.Apply();
+            var book = new Views.ContactsWindow(styler) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+            book.Show();
+            if (subTab == "Form") book.ShowFormForCapture();
+            var bookSettle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            bookSettle.Tick += (_, _) =>
+            {
+                bookSettle.Stop();
+                try { CaptureElement((FrameworkElement)book.Content, outputPath); }
+                catch (Exception ex) { LogCrash(ex); }
+                finally { book.Close(); Shutdown(); }
+            };
+            bookSettle.Start();
+            return;
+        }
+
         // The music player is also a standalone top-level window (not hosted in MainWindow).
         if (section.Equals("Music", StringComparison.OrdinalIgnoreCase) ||
             section.Equals("Musique", StringComparison.OrdinalIgnoreCase))

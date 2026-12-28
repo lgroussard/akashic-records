@@ -20,7 +20,8 @@ public enum SearchResultKind
     Birthday,
     WatchlistItem,
     WishItem,
-    Inspiration
+    Inspiration,
+    Contact
 }
 
 /// <summary>

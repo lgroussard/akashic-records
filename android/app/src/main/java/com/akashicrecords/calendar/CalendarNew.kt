@@ -70,6 +70,7 @@ internal fun CalendarSectionNew(
     openDate: LocalDate?,
     onOpenLink: (CalendarEventLink) -> Unit,
     onOpenTickets: () -> Unit,
+    onOpenContacts: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -176,6 +177,7 @@ internal fun CalendarSectionNew(
                             selected.format(DAY_TITLE).replaceFirstChar { it.uppercase() },
                             Modifier.weight(1f),
                         )
+                        TextAction("Carnet", onOpenContacts, size = s.base.chipText)
                         // All the tickets, coming up and past.
                         TextAction("Billets", onOpenTickets, size = s.base.chipText)
                         TextAction("Rappels", { remindersPanel = true }, size = s.base.chipText)

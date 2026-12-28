@@ -261,11 +261,11 @@ object SyncNotices {
         "Recipe", "Photo", "Artwork", "Observation", "QuickNote", "ProjectTask", "TransitionStep", "Mood", "Playlist",
         "ArtworkEvaluation", "RefImage", "RefBoard", "Reference", "BudgetTransaction", "BudgetCategory", "BudgetPlanLine",
         "BudgetRule", "Transition", "JournalPhoto", "TrackMood", "WishItem", "Inspiration", "LearnCard",
-        "SketchSession", "SketchShot", "BlindTestGame",
+        "SketchSession", "SketchShot", "BlindTestGame", "Contact",
     )
 
     fun fieldName(field: String) = when (field) {
-        "Text" -> "texte"; "Title" -> "titre"; "Notes" -> "notes"; "Ingredients" -> "ingrédients"
+        "Text" -> "texte"; "Title" -> "titre"; "Notes" -> "notes"; "Address" -> "adresse"; "Phone" -> "téléphone"; "Ingredients" -> "ingrédients"
         "Instructions" -> "étapes"; "Tags" -> "étiquettes"; "Category" -> "catégorie"; "Servings" -> "portions"; "VersionName" -> "nom de la version"
         "Name" -> "nom"; "Description" -> "description"; "Content" -> "contenu"; "Summary" -> "résumé"
         "Comment" -> "commentaire"; "Rating" -> "note"; "Status" -> "état"; "Date" -> "date"; "Amount" -> "montant"

@@ -1213,7 +1213,7 @@ public partial class MainWindow : Window
         SearchResultKind.WatchlistItem => "Collections.Watchlist",
         SearchResultKind.WishItem => "Collections." + (result.Category switch { 1 => "ToPlay", 2 => "ToBuy", _ => "ToRead" }),
         SearchResultKind.Inspiration => "Art.Inspirations",
-        SearchResultKind.CalendarEvent or SearchResultKind.Birthday => "Calendrier",
+        SearchResultKind.CalendarEvent or SearchResultKind.Birthday or SearchResultKind.Contact => "Calendrier",
         _ => result.Section,
     };
 

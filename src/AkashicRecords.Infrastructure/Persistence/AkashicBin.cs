@@ -68,6 +68,8 @@ public sealed class AkashicBin
         new("Inspiration", "Inspiration", "CASE WHEN trim(Title) <> '' THEN Title ELSE substr(Body, 1, 80) END", "substr(Body, 1, 120)"),
         // Since Room v28: a sketch session of Références (its pictures stay in their boards).
         new("SketchSession", "Séance de croquis", "'Séance du ' || substr(CreatedAt, 9, 2) || '/' || substr(CreatedAt, 6, 2) || '/' || substr(CreatedAt, 1, 4)", "Boards"),
+        // Since Room v30: a card of the address book (Calendrier › « Carnet »).
+        new("Contact", "Adresse", "Name", "replace(Address, char(10), ', ')"),
     ];
 
     public static IEnumerable<string> Tables => Kinds.Select(k => k.Table);

@@ -24,6 +24,7 @@ public sealed class GlobalSearchService
     private readonly QuickNoteRepository _quickNoteRepository;
     private readonly CalendarEventRepository _calendarEventRepository;
     private readonly BirthdayRepository _birthdayRepository;
+    private readonly ContactRepository _contactRepository;
     private readonly WatchlistItemRepository _watchlistRepository;
     private readonly WishItemRepository _wishRepository;
     private readonly InspirationRepository _inspirationRepository;
@@ -47,6 +48,7 @@ public sealed class GlobalSearchService
         _quickNoteRepository = new QuickNoteRepository(connectionFactory);
         _calendarEventRepository = new CalendarEventRepository(connectionFactory);
         _birthdayRepository = new BirthdayRepository(connectionFactory);
+        _contactRepository = new ContactRepository(connectionFactory);
         _watchlistRepository = new WatchlistItemRepository(connectionFactory);
         _wishRepository = new WishItemRepository(connectionFactory);
         _inspirationRepository = new InspirationRepository(connectionFactory);
@@ -190,6 +192,13 @@ public sealed class GlobalSearchService
                 Snippet(q, birthday.Name, birthday.Notes), birthday.Id, null, null));
         }
 
+        foreach (var contact in _contactRepository.GetAll())
+        {
+            Add(Rank(q, contact.Name, contact.Address, contact.Phone, contact.Email, contact.Notes), () => new SearchResult(
+                SearchResultKind.Contact, "Calendrier", contact.Name,
+                Snippet(q, contact.Name, contact.Address, contact.Phone, contact.Email, contact.Notes), contact.Id, null, null));
+        }
+
         // --- Archives: photos ---
         foreach (var photo in _photoRepository.GetAll())
         {
@@ -291,6 +300,7 @@ public sealed class GlobalSearchService
                 e => (null, FirstText(string.Join(" · ", new[] { e.Date.ToString("d MMMM yyyy", French), e.Location }.Where(s => s.Length > 0)), e.Notes))),
             SearchResultKind.Birthday => Pick(_birthdayRepository.GetAll().FirstOrDefault(b => b.Id == primaryId),
                 b => (null, FirstText(BirthdayDateText(b), b.Notes))),
+            SearchResultKind.Contact => Pick(_contactRepository.GetById(primaryId), c => (null, FirstText(c.Address, c.Notes))),
             SearchResultKind.WatchlistItem => Pick(_watchlistRepository.GetAll().FirstOrDefault(w => w.Id == primaryId), w => (w.CoverImagePath, null)),
             SearchResultKind.WishItem => Pick(_wishRepository.GetById(primaryId), w => (w.CoverImagePath, w.Note.Length > 0 ? w.Note : null)),
             SearchResultKind.Inspiration => Pick(_inspirationRepository.GetById(primaryId), i => (null, i.Author is { Length: > 0 } a ? $"{i.Body}\n— {a}" : i.Body)),
