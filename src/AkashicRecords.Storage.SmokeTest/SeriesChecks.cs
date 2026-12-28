@@ -77,7 +77,7 @@ internal static class SeriesChecks
         engine = new Engine();
         var sale = AuctionSale.New(7);
         (series, ids) = await PlayAsync(Job(sale.ToJson()), engine);
-        check(ids.SequenceEqual(sale.Stages().Select(s => "s" + s)) && series.State["stages"]!.AsArray().Count(s => ((string)s!["name"]!).StartsWith("Titre")) == 6,
+        check(ids.SequenceEqual(sale.Stages().Select(s => "s" + s)) && series.State["stages"]!.AsArray().Count(s => ((string)s!["enemies"]!).StartsWith("Titre")) == 6,
             "series: the six lots of a sale, in their order, with their titles");
 
         engine = new Engine();

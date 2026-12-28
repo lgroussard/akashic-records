@@ -121,7 +121,7 @@ public sealed partial class LadderWorker
         return true;
     }
 
-    // The conquest being played: its sentences, then the picture of the board played and of the one after it.
+    // The conquest being played: its sentences, then the picture of the board played and of every one after it.
     private async Task<bool> ConquestAsync()
     {
         var repo = new LadderRepository(new SqliteConnectionFactory());

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.akashicrecords.data.LadderGame
+import com.akashicrecords.data.layerFiles
 import com.akashicrecords.journaux.nowIso
 import com.akashicrecords.media.MediaFiles
 import com.akashicrecords.slot.Base64Text
@@ -42,15 +43,20 @@ import java.security.SecureRandom
  * [LadderPrompts.weakSpotQuestion] → parseBoxes → cleanZones; the hint first, the AI's own pick while fewer than 2),
  * an ally's icon ("generate", kept at 192 px). An older game (its state not a run) gets nothing more.
  *
+ * A PC that says so ("game" in its offer) gets one job for the whole game instead ([GameSeries]): it makes everything, one piece
+ * after the other, this phone closed or not (closed, the profile's process ends within a minute: nothing could be asked piece by
+ * piece). The pieces wait in the box, locked, and are filed at the next passes. The single jobs above stay for an older PC and
+ * for the weak points of a picture already here.
+ *
  * The one-time key of a job waits in the slot's own store, sealed like the slot's other requests (records below), so
  * only this slot can open its result; the result is filed in the slot (rows + slot files) and both are removed.
  * Pieces the PC (opened on the profile) or another device already made are skipped: before a job is sent the slot
  * syncs once, a job whose piece has arrived meanwhile is withdrawn, and a result that comes too late is dropped.
  * ```
  * record  name  = keyed("ladder\n" + id), label "ladder/" + id, bytes = UTF-8 of seal(UTF-8 JSON, aad = "ladder\n" + name)
- *         JSON  = {"id","game","game_at","what": "story"|"stages"|"titles"|"tools"|"enemy"|"picture"|"zones"|"icon","round","stage",
+ *         JSON  = {"id","game","game_at","what": "story"|"stages"|"titles"|"tools"|"enemy"|"picture"|"zones"|"icon"|"game","round","stage",
  *                  "tier","tool_id","tool","name","shot_id","from","hint","step","first","max_length","prompt",
- *                  "try","added_at","box_name","box_key"}
+ *                  "try","added_at","box_name","box_key","pieces": the ids a whole game can leave in the box}
  * ```
  */
 object LadderJobs {
@@ -170,10 +176,15 @@ object LadderJobs {
         if (games.isEmpty()) { say(""); return }
 
         var waiting: JSONObject? = null
+        val making = HashMap<Int, String>() // the games being made whole, and what the PC is at
         for (o in client.list()) {
             if (o.label?.startsWith(LABEL_PREFIX) != true) continue
             val record = client.get(o.name)?.let { open(client.keys, o.name, it) } ?: continue
             val game = games.firstOrNull { record.optInt("game") == it.Id && record.optString("game_at") == it.CreatedAt }
+            if (record.optString("what") == GameSeries.WHAT) {
+                series(context, client, box, o.name, record, game)?.let { making[game!!.Id] = it }
+                continue
+            }
             val wanted = game != null && !done(context, game, record)
             val boxName = record.optString("box_name")
             val resultName = ComputeBox.resultName(boxName)
@@ -211,15 +222,34 @@ object LadderJobs {
                 waiting = again
             }
         }
-        if (waiting != null) {
+        val offer = ComputeBox.readOffer(box)
+        val asking = queue && System.currentTimeMillis() >= pauseUntil
+        if (asking && offer?.game == true) {
+            fun free(g: LadderGame) = g.Id !in making && g.Id != waiting?.optInt("game")
+            val lacking = games.filter { free(it) && work(context, it) != null }
+            if (lacking.isNotEmpty()) {
+                // Just started: nobody else can have made anything of it, and the phone may be closed within seconds.
+                if (lacking.none { justStarted(context, it) }) SlotSync.runOnce(context)
+                var refused = false
+                for ((i, g) in games(context).withIndex()) {
+                    val next = if (free(g)) work(context, g) ?: continue else continue
+                    if (next.getString("what") == "zones") {
+                        if (waiting == null) waiting = send(context, client, box, next).also { if (it == null) refused = true }
+                    } else sendSeries(context, client, box, offer, g, i)?.let { making[g.Id] = it } ?: run { refused = true }
+                }
+                if (refused) return // the status says why
+            }
+        }
+        val making1 = games.firstNotNullOfOrNull { making[it.Id] }
+        if (making1 != null || waiting != null) {
+            val what = making1 ?: describe(waiting!!)
             // The PC renews its offer every 10 minutes while it runs: an older one means it is off (or Akashic closed).
-            val offer = ComputeBox.readOffer(box)
             val away = if (offer == null) AWAY_UNKNOWN else awayMinutes(offer.at, System.currentTimeMillis())
-            if (away == null) say(describe(waiting) + " : en préparation sur le PC…")
-            else say(describe(waiting) + " : en attente du PC" + (if (away == AWAY_UNKNOWN) " (pas annoncé)." else ", éteint depuis ${awayText(away)}."))
+            if (away == null) say("$what : en préparation sur le PC…")
+            else say("$what : en attente du PC" + (if (away == AWAY_UNKNOWN) " (pas annoncé)." else ", éteint depuis ${awayText(away)}."))
             return
         }
-        if (!queue || System.currentTimeMillis() < pauseUntil) return
+        if (!asking) return
 
         // What comes next; the slot syncs once first, so that a piece the PC made meanwhile is not asked again.
         if (games.all { work(context, it) == null }) { say(""); return }
@@ -228,10 +258,121 @@ object LadderJobs {
         send(context, client, box, next)
     }
 
+    private suspend fun justStarted(context: Context, game: LadderGame): Boolean =
+        !older(game.CreatedAt, 2) && LadderStore.stages(context, game.Id).isEmpty()
+
+    /** Leaves the PC the whole of what [game] lacks. What to say meanwhile, or null when it could not be sent (the status says why).
+     *  [place]: the game on screen (0) is made before the others. */
+    private suspend fun sendSeries(context: Context, client: CacheClient, box: CacheClient, offer: ComputeBox.Offer, game: LadderGame, place: Int): String? {
+        val round = RogueRun.fromJson(game.State)?.runIndex ?: 0
+        val all = runCatching { com.akashicrecords.data.AkashicDatabase.get(context).styleDao().getAll() }.getOrDefault(emptyList())
+        val called = com.akashicrecords.data.matchingStyles(LadderCriteria.named(game.Subject) + "\n" + game.ToolTheme, all)
+        val styles = called.map { style ->
+            val layers = JSONArray()
+            for ((path, strength) in style.layerFiles()) {
+                val (name, key) = SlotJobs.StyleCopies.find(client, path) ?: run {
+                    say("", "Les styles du profil ne sont pas encore prêts pour le PC : ouvre le profil sur le PC, ils s'y préparent.")
+                    return null
+                }
+                layers.put(JSONObject().put("box", name).put("key", key).put("strength", strength))
+            }
+            GameSeries.Style(style.Name, style.Trigger, style.Words, layers)
+        }
+        val at = java.time.Instant.ofEpochMilli(System.currentTimeMillis() / 1000 * 1000 - place * 1000L).toString()
+        val plain = ComputeBox.pack(
+            GameSeries.job(game, at, round, LadderStore.stages(context, game.Id, round), LadderStore.shots(context, game.Id, round).map { it.Stage }, LadderStore.tools(context, game.Id), styles),
+            ByteArray(0),
+        )
+        val boxName = ComputeBox.newJobName()
+        val (bytes, key) = try { ComputeBox.sealJob(offer.publicKey, boxName, plain) } finally { plain.fill(0) }
+        val id = newId()
+        val record = JSONObject().put("id", id).put("game", game.Id).put("game_at", game.CreatedAt).put("what", GameSeries.WHAT).put("round", round)
+            .put("added_at", nowIso()).put("box_name", boxName).put("box_key", Base64Text.encode(key)).put("pieces", JSONArray(GameSeries.ids(game.State)))
+        key.fill(0)
+        client.put(nameOf(client.keys, id), seal(client.keys, record), LABEL_PREFIX + id)
+        box.put(boxName, bytes, ComputeBox.JOB_LABEL)
+        return ASKED
+    }
+
+    private const val ASKED = "Toute la partie est demandée"
+
+    /** Pieces filed whose removal from the box is done: not fetched again while their game goes on. */
+    private val taken = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Files what the PC made of a whole game since the last pass. What it is at, or null when it is over (done, or withdrawn). */
+    private suspend fun series(context: Context, client: CacheClient, box: CacheClient, name: String, record: JSONObject, game: LadderGame?): String? {
+        val boxName = record.optString("box_name")
+        val round = record.optInt("round")
+        val key = Base64Text.decode(record.optString("box_key"))
+        try {
+            val sealed = box.get(ComputeBox.resultName(boxName))
+            val state = sealed?.let { ComputeBox.openResult(key, boxName, it) }?.let { plain ->
+                try { GameSeries.State(ComputeBox.unpack(plain).first) } catch (e: GeneralSecurityException) { null } finally { plain.fill(0) }
+            }
+            // The job first (the PC stops at its next look), this phone's record last (it holds the key and the names).
+            fun drop() {
+                box.delete(boxName)
+                for (p in state?.pieces.orEmpty()) ComputeBox.pieceName(boxName, p.id).let { if (!taken.remove(it)) box.delete(it) }
+                box.delete(ComputeBox.resultName(boxName))
+                client.delete(name)
+            }
+            if (game == null || !GameSeries.open(game.State, round)) { drop(); return null } // over, or another one was started
+            if (sealed == null) {
+                if (!stale(record)) return ASKED
+                drop()
+                return null
+            }
+            if (state == null) { drop(); fail("résultat illisible."); return null }
+
+            if (state.stages.size >= LadderMath.STAGES && LadderStore.stages(context, game.Id, round).size < LadderMath.STAGES) LadderStore.addRunStages(context, game.Id, round, state.stages)
+            // Another device wrote its own sentences first: these pictures would not match them.
+            if (!state.sameStages(LadderStore.stages(context, game.Id, round))) { drop(); return null }
+            for ((tier, tools) in state.tiers) LadderStore.addTier(context, game.Id, tier, tools)
+            if (state.currency.isNotEmpty() && LadderStore.game(context, game.Id)?.Currency?.isEmpty() == true) LadderStore.setCurrency(context, game.Id, state.currency)
+
+            val shots = LadderStore.shots(context, game.Id, round).map { it.Stage }.toHashSet()
+            for (p in state.pieces) {
+                val at = ComputeBox.pieceName(boxName, p.id)
+                if (at in taken) continue
+                val tool = if (p.tool < 0) null else LadderStore.tools(context, game.Id).firstOrNull { it.index == p.tool && it.IconPath.isEmpty() && it.Name.trim() == p.name.trim() }
+                if (tool != null || (p.stage >= 0 && p.stage !in shots)) {
+                    val jpeg = box.get(at)?.let { ComputeBox.openResult(key, "$boxName\n${p.id}", it) }?.let { plain ->
+                        try { ComputeBox.unpack(plain) } catch (e: GeneralSecurityException) { null } finally { plain.fill(0) }
+                    }?.let { (head, data) -> firstPicture(head, data).also { data.fill(0) } }
+                    if (jpeg != null) {
+                        val path = LadderStore.storePicture(context, jpeg)
+                        jpeg.fill(0)
+                        if (tool != null) LadderStore.setIcon(context, tool.Id, path)
+                        else {
+                            LadderStore.addShot(context, game.Id, round, p.stage, path)
+                            if (p.zones.isNotEmpty()) LadderStore.shots(context, game.Id, round).firstOrNull { it.Stage == p.stage }?.let { LadderStore.setZones(context, it.Id, p.zones) }
+                        }
+                    }
+                }
+                box.delete(at)
+                taken += at
+            }
+            if (state.finished) {
+                drop()
+                // What was given up is asked again after the pause.
+                state.failed?.let { fail(it) }
+                return null
+            }
+            if (older(state.at, STALE_HOURS * 60, utc = true)) { drop(); return null }
+            return state.text
+        } finally {
+            key.fill(0)
+        }
+    }
+
     // A job left 6 hours ago without an answer (lost with the box, or locked for a PC key that is gone): withdrawn,
     // asked anew (locked for the key the PC announces then). Was a day: a run waited that long for nothing.
-    private fun stale(record: JSONObject): Boolean = runCatching {
-        java.time.LocalDateTime.parse(record.optString("added_at").take(19)).isBefore(java.time.LocalDateTime.now().minusHours(STALE_HOURS))
+    private fun stale(record: JSONObject): Boolean = older(record.optString("added_at"), STALE_HOURS * 60)
+
+    // [at] ("yyyy-MM-ddTHH:mm:ss…", this phone's time or UTC) is more than [minutes] ago; false when it cannot be read.
+    private fun older(at: String, minutes: Long, utc: Boolean = false): Boolean = runCatching {
+        val now = if (utc) java.time.LocalDateTime.now(java.time.ZoneOffset.UTC) else java.time.LocalDateTime.now()
+        java.time.LocalDateTime.parse(at.take(19)).isBefore(now.minusMinutes(minutes))
     }.getOrDefault(false)
 
     private const val STALE_HOURS = 6L

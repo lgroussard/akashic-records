@@ -1,0 +1,108 @@
+{
+ "kind": "game",
+ "v": 1,
+ "at": "2026-12-28T10:00:00Z",
+ "game_at": "2026-12-28T11:00:00",
+ "state": "{\"kind\":\"conquest\",\"v\":1,\"seed\":3,\"twist\":3,\"board\":1,\"lives\":3,\"phase\":\"play\",\"wins\":[],\"coins\":0,\"won\":[]}",
+ "current": true,
+ "subject": "Mirabelle au phare",
+ "tool_theme": "",
+ "currency": "",
+ "round": 0,
+ "stages": [
+  {
+   "name": "Étape 1",
+   "picture": "A lighthouse number 1",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 2",
+   "picture": "A lighthouse number 2",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 3",
+   "picture": "A lighthouse number 3",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 4",
+   "picture": "A lighthouse number 4",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 5",
+   "picture": "A lighthouse number 5",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 6",
+   "picture": "A lighthouse number 6",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 7",
+   "picture": "A lighthouse number 7",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 8",
+   "picture": "A lighthouse number 8",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 9",
+   "picture": "A lighthouse number 9",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 10",
+   "picture": "A lighthouse number 10",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 11",
+   "picture": "A lighthouse number 11",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 12",
+   "picture": "A lighthouse number 12",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 13",
+   "picture": "A lighthouse number 13",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 14",
+   "picture": "A lighthouse number 14",
+   "enemies": "[]"
+  },
+  {
+   "name": "Étape 15",
+   "picture": "A lighthouse number 15",
+   "enemies": "[]"
+  }
+ ],
+ "shots": [
+  1,
+  5
+ ],
+ "tools": [],
+ "styles": [
+  {
+   "name": "Mirabelle",
+   "trigger": "mrbl",
+   "words": "warm light",
+   "layers": [
+    {
+     "box": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "key": "AAAA",
+     "strength": 0.8
+    }
+   ]
+  }
+ ]
+}

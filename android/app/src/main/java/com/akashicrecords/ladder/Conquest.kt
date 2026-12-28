@@ -29,10 +29,10 @@ class ConquestRun private constructor(val seed: Long, val twist: Int) {
 
     fun hasWon(board: Int) = wins.any { it.board == board }
 
-    /** The board whose picture is to be made next (the one played, then the one after it), or 0. */
+    /** The board whose picture is to be made next (the one played, then every one after it), or 0. */
     fun nextPicture(stagesMade: Collection<Int>): Int {
         if (isOver) return 0
-        for (b in board..minOf(BOARDS, board + 1)) if (stage(b) !in stagesMade) return b
+        for (b in board..BOARDS) if (stage(b) !in stagesMade) return b
         return 0
     }
 

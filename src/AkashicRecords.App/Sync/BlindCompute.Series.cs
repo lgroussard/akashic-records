@@ -18,7 +18,7 @@ public sealed partial class BlindCompute
 
     private sealed record SeriesJob(string Name, JsonObject Json, byte[] Key);
 
-    /// <summary>One piece of the newest game waiting. True when there is more to do at once.</summary>
+    /// <summary>One piece of a game waiting. True when there is more to do at once.</summary>
     private async Task<bool> SeriesAsync(CacheClient box, List<SeriesJob> jobs)
     {
         ComfyUi.Background.Value = true; // what the user asks elsewhere goes first (within this method only)
@@ -26,7 +26,8 @@ public sealed partial class BlindCompute
         if (ComfyUi.Instance.UserWaiting || StyleTrainer.Busy || LadderWorker.Instance.Running) return false;
         var now = DateTime.UtcNow;
         var job = jobs.Where(j => !_failed.TryGetValue(j.Name, out var f) || f.Until <= now)
-            .OrderByDescending(j => (string?)j.Json["at"] ?? "", StringComparer.Ordinal).FirstOrDefault();
+            // The five or six pictures of a conquest, a chess series or a sale before the 45 of the floors; then the newest.
+            .OrderBy(j => GameState.Kind((string?)j.Json["state"]).Length == 0).ThenByDescending(j => (string?)j.Json["at"] ?? "", StringComparer.Ordinal).FirstOrDefault();
         if (job is null) return false;
 
         var stateName = ComputeBox.ResultName(job.Name);

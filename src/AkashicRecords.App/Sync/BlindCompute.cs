@@ -95,6 +95,15 @@ public sealed partial class BlindCompute
         var games = new List<SeriesJob>();
         try
         {
+            await JobsAsync(box, key, edits, games);
+            return games.Count > 0 && await SeriesAsync(box, games);
+        }
+        finally { foreach (var g in games) CryptographicOperations.ZeroMemory(g.Key); }
+    }
+
+    // The jobs done at once, in the order of the box; those of a whole game are only gathered (with a copy of their key).
+    private async Task JobsAsync(CacheClient box, RSA key, bool edits, List<SeriesJob> games)
+    {
         foreach (var o in await box.ListAsync())
         {
             if (o.Label != ComputeBox.JobLabel || !ComputeBox.IsName(o.Name) || _skipped.Contains(o.Name + o.Hash)) continue;
@@ -141,9 +150,6 @@ public sealed partial class BlindCompute
                 CryptographicOperations.ZeroMemory(jobKey);
             }
         }
-        return games.Count > 0 && await SeriesAsync(box, games);
-        }
-        finally { foreach (var g in games) CryptographicOperations.ZeroMemory(g.Key); }
     }
 
     /// <summary>The work itself, in memory: the result's head and its bytes (a JPEG, or for "generate" the JPEGs one

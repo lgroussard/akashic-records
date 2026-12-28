@@ -214,10 +214,10 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
 
     // ------------------------------------------------------------------ pictures, saving
 
-    /** The lot whose picture is to be made next (the one shown, then the one after it), or 0. */
+    /** The lot whose picture is to be made next (the one shown, then every one after it), or 0. */
     fun nextPicture(stagesMade: Collection<Int>): Int {
         if (isOver) return 0
-        for (l in lot..minOf(LOTS, lot + 1)) if (l != lentLot && stage(l) !in stagesMade) return l
+        for (l in lot..LOTS) if (l != lentLot && stage(l) !in stagesMade) return l
         return 0
     }
 
