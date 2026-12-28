@@ -41,6 +41,18 @@ public static class AuctionTexts
 
     public static readonly string[] VexedWords = { "Vous m'avez volé la dernière. Celle-ci est à MOI.", "Cette fois, c'est la guerre.", "On ne souffle pas un lot au Colonel deux fois !" };
 
+    /// <summary>The special sale: what opens it, and what becomes of a lot the player did not get.</summary>
+    public static string Invite(int waiting) => (Math.Min(waiting, AuctionSale.MostFinds) is var n && n == 1 ? "Quelqu'un a retrouvé une image que tu n'as pas gagnée en conquête, et la met en vente."
+        : $"Quelqu'un a retrouvé {n} images que tu n'as pas gagnées en conquête, et les met en vente. La plus belle passe en dernier.") + " Si tu n'y vas pas, les collectionneurs se les partagent.";
+    public const string Taken = "Pour la récupérer, il faudra payer une rançon ou aller la voler.";
+    public const string Dropped = "Les images qu'il te manque ne sont pas perdues : quelqu'un les retrouvera, et elles passeront dans une vente spéciale, aux enchères.";
+    public static readonly string[] At = { "chez la Baronne", "chez le Colonel", "chez Grippesou" };
+
+    private static readonly string[] Days = { "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi" };
+    /// <summary>« demain à 18 h 40 », or « mardi vers 3 h »: the hour of something less than a week away. `day`: 0 on Sunday.</summary>
+    public static string When(int daysAway, int day, int hour, int minute, bool about) =>
+        (daysAway <= 0 ? "aujourd'hui" : daysAway == 1 ? "demain" : Days[day]) + (about ? $" vers {hour} h" : $" à {hour} h {minute:00}");
+
     /// <summary>What a collector says when raising, giving up, and taking a lot.</summary>
     public static readonly string[] Raises = { "Puisqu'il faut tout faire soi-même…", "Présent !", "Bon… un petit effort." };
     public static readonly string[] Jumps = { "Puisqu'il faut tout faire soi-même…", "CHARGEZ !", "Bon… un petit effort." };

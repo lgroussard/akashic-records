@@ -29,6 +29,11 @@ public sealed partial class LadderView
     private List<LadderShot> _auShots = new();
     private List<LadderStage> _auStages = new();
     private string _auKey = "";
+    private int _auWaiting; // the pictures found again for a special sale, 0 without one or while one is under way
+    private long _auOpens, _auCloses;
+    private bool _auHeldShown; // « Chez les collectionneurs » is open over the sale
+    private List<AuctionSale.HeldPicture> _auHeld = new();
+    private bool AuSpecialOpen => _auWaiting > 0 && _auOpens <= DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     // What the collectors answered, shown one after the other: how many lines are shown, and where the bidding stood before.
     private readonly DispatcherTimer _auTimer = new();
     private int _auSeen, _auBeforePrice, _auBeforeHolder = AuctionSale.Nobody, _auBeforeCoins;
@@ -57,9 +62,21 @@ public sealed partial class LadderView
         _auStages = game is null ? new() : _repo.Stages(game.Id, 0);
         // The lost picture among the lots is another game's: its file, at this lot's place.
         if (_au is { LentLot: > 0 }) _auShots.Add(new LadderShot { GameId = game!.Id, Stage = _au.Stage(_au.LentLot), ImagePath = _au.Lent });
+        // A special sale's lots are the conquests' pictures, each at its lot's place.
+        if (_au is { IsSpecial: true })
+            _auShots.AddRange(_au.Finds.Select((f, i) => new LadderShot { GameId = game!.Id, Stage = _au.Stage(i + 1), ImagePath = f.Path }).Where(s => !gone.Contains(s.ImagePath)));
+        (_auWaiting, _auHeld) = (0, _repo.Held());
+        if (_au is { IsSpecial: true, IsOver: false }) return;
+        var home = BaseLedger.Find(_repo)?.Base;
+        if (home is { SaleCloses: > 0 } && home.SaleCloses <= DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+        {
+            SettleBase(); // it closed while this page was there
+            (home, _auHeld) = (BaseLedger.Find(_repo)?.Base, _repo.Held());
+        }
+        if (home is { SaleOpens: > 0 }) (_auWaiting, _auOpens, _auCloses) = (_repo.Finds().Count, home.SaleOpens, home.SaleCloses);
     }
 
-    private string AuKey() => _au is null || _auGame is null ? "setup" : $"{_auGame.Id}|{_au.Moves}|{_auSetup}|{_auShop}|{!_au.IsOver && AuShot(_au.Lot) is not null}|{_auStages.Count}";
+    private string AuKey() => _au is null || _auGame is null ? "setup" : $"{_auGame.Id}|{_au.Moves}|{_auSetup}|{_auShop}|{!_au.IsOver && AuShot(_au.Lot) is not null}|{_auStages.Count}|{_auWaiting}|{AuSpecialOpen}|{_auHeld.Count}|{_auHeldShown}";
 
     private void RefreshAuction()
     {
@@ -129,14 +146,32 @@ public sealed partial class LadderView
         ShowTab();
     }
 
+    private void AuQuit()
+    {
+        if (_au is not { IsOver: false } || _auGame is null) return;
+        if (_au.Phase == AuctionSale.Bidding) _au.Leave(); // the lot under way is left to the others
+        _au.Stop();
+        _repo.SaveAuction(_auGame.Id, _au);
+    }
+
+    // The subject of the last sale stays with a special one, for the next ordinary sale.
+    internal void StartSpecial()
+    {
+        if (_au is { IsOver: false } && !Confirm("Quitter cette vente ?", "Les lots qui restent partent sans toi. Tu gardes les images déjà gagnées.", "Vente spéciale")) return;
+        if (AuSpecialOpen)
+        {
+            AuQuit();
+            BaseLedger.StartSpecial(_repo, _auGame?.Subject ?? "");
+        }
+        _auSetup = _auShop = _auHeldShown = false;
+        _au = null;
+        ShowTab();
+        SyncService.Instance.RunSoon();
+    }
+
     internal void StartAuction(string subject)
     {
-        if (_au is { IsOver: false } && _auGame is not null)
-        {
-            if (_au.Phase == AuctionSale.Bidding) _au.Leave(); // the lot under way is left to the others
-            _au.Stop();
-            _repo.SaveAuction(_auGame.Id, _au);
-        }
+        AuQuit();
         var id = _repo.StartOfKind(subject, AuctionSale.New((ulong)Random.Shared.NextInt64(), BaseLedger.Missing(_repo).Select(m => (m.Path, m.Rank)).ToList()).ToJson());
         _auSetup = _auShop = false;
         _au = null;
@@ -161,20 +196,67 @@ public sealed partial class LadderView
         coins.VerticalAlignment = VerticalAlignment.Center;
         coins.Margin = new Thickness(0, 0, 8, 0);
         _gameActions.Children.Add(coins);
+        if (_repo.Current(Raid.Kind) is { } raid && Raid.FromJson(raid.State) is { Closed: false } inside) return BuildRaid(raid, inside);
+        if (_auHeldShown)
+        {
+            _gameActions.Children.Add(Action("Retour à la vente", "SecondaryButtonStyle", () => { _auHeldShown = false; ShowTab(); }));
+            return BuildHeld();
+        }
         if (_auShop)
         {
             _gameActions.Children.Add(Action("Retour à la vente", "SecondaryButtonStyle", () => { _auShop = false; _auSelling = null; ShowTab(); }));
             return _auSelling is { } shot && _repo.Collection().FirstOrDefault(p => p.Shot.ImagePath == shot.ImagePath) is { } mine ? BuildAuSelling(mine) : BuildAuShop();
         }
         _gameActions.Children.Add(Action("Revendre mes images", "SecondaryButtonStyle", () => { _auShop = true; _auSelling = null; ShowTab(); }));
-        if (_au is null || _auGame is null || _auSetup) return BuildSetup();
+        if (_auHeld.Count > 0) _gameActions.Children.Add(Action($"Chez les collectionneurs ({_auHeld.Count})", "SecondaryButtonStyle", () => { _auHeldShown = true; ShowTab(); }));
+        if (AuSpecialOpen && _au is { IsOver: false } && !_auSetup) _gameActions.Children.Add(Action("Vente spéciale ouverte", "PrimaryButtonStyle", StartSpecial));
+        if (_au is null || _auGame is null || _auSetup) return AuInvite(BuildSetup());
         if (!_au.IsOver) _gameActions.Children.Add(Action("Nouvelle vente", "SecondaryButtonStyle", AskNewAuction));
         return _au.Phase switch
         {
             AuctionSale.Sold => BuildAuSold(),
-            AuctionSale.Over => BuildAuOver(),
+            AuctionSale.Over => AuInvite(BuildAuOver()),
             _ => BuildAuBidding(),
         };
+    }
+
+    /// <summary>« demain à 18 h 40 »: an hour of the clock (Unix time), said from now.</summary>
+    private static string When(long time, bool about)
+    {
+        var at = DateTimeOffset.FromUnixTimeSeconds(time).LocalDateTime;
+        return AuctionTexts.When((at.Date - DateTime.Now.Date).Days, (int)at.DayOfWeek, at.Hour, at.Minute, about);
+    }
+
+    // Above a page without a sale under way: the special sale, when there is one.
+    private UIElement AuInvite(UIElement page)
+    {
+        if (_auWaiting == 0) return page;
+        var all = new DockPanel { LastChildFill = true };
+        if (!AuSpecialOpen)
+        {
+            var next = Text($"Prochaine vente spéciale {When(_auOpens, false)}.", 14, "TextMutedBrush");
+            next.Margin = new Thickness(0, 0, 0, 12);
+            DockPanel.SetDock(next, Dock.Top);
+            all.Children.Add(next);
+            all.Children.Add(page);
+            return all;
+        }
+        var line = new DockPanel { LastChildFill = true };
+        var go = Action("Aller à la vente spéciale", "PrimaryButtonStyle", StartSpecial);
+        go.VerticalAlignment = VerticalAlignment.Center;
+        go.Margin = new Thickness(16, 0, 0, 0);
+        DockPanel.SetDock(go, Dock.Right);
+        line.Children.Add(go);
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        words.Children.Add(Text($"Vente spéciale, ouverte jusqu'à {When(_auCloses, false).Replace("aujourd'hui à ", "")}", 17, weight: FontWeights.SemiBold));
+        words.Children.Add(Text(AuctionTexts.Invite(_auWaiting), 14));
+        line.Children.Add(words);
+        var card = Card(line, new Thickness(16, 12, 16, 12));
+        card.Margin = new Thickness(0, 0, 0, 14);
+        DockPanel.SetDock(card, Dock.Top);
+        all.Children.Add(card);
+        all.Children.Add(page);
+        return all;
     }
 
     // ------------------------------------------------------------------ the lot, veiled, and the room
@@ -191,7 +273,7 @@ public sealed partial class LadderView
         label.VerticalAlignment = VerticalAlignment.Center;
         label.Margin = new Thickness(0, 0, 8, 0);
         row.Children.Add(label);
-        foreach (var rank in new[] { 0, 0, 1, 2, 3, 4 })
+        foreach (var rank in Enumerable.Range(1, sale.Count).Select(sale.RankIndex).Order())
         {
             var sold = gone.Remove(rank);
             var chip = Chip(LadderPrompts.Ranks[rank].Letter, sold ? Brushes.Transparent : AuRankColours[rank].Bg, sold ? PaleInk : AuRankColours[rank].Ink, sold ? "Déjà vendu" : null);
@@ -275,8 +357,8 @@ public sealed partial class LadderView
         ShowAuWork();
 
         var top = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
-        top.Children.Add(Text($"Lot {sale.Lot} sur {AuctionSale.Lots}", 13, "TextMutedBrush"));
-        top.Children.Add(Text(_auStages.Count == 0 ? "Le titre s'écrit…" : $"« {AuTitle(sale.Lot)} »", 22, weight: FontWeights.SemiBold));
+        top.Children.Add(Text($"{(sale.IsSpecial ? "Vente spéciale · " : "")}Lot {sale.Lot} sur {sale.Count}", 13, "TextMutedBrush"));
+        top.Children.Add(Text(_auStages.Count == 0 && !sale.IsSpecial ? "Le titre s'écrit…" : $"« {AuTitle(sale.Lot)} »", 22, weight: FontWeights.SemiBold));
         top.Children.Add(Text(sale.Origin(sale.Lot), 14, "TextMutedBrush"));
         top.Children.Add(AuRanks(sale, _auPlaying && sale.Phase == AuctionSale.Sold ? sale.Results.Count - 1 : sale.Results.Count));
 
@@ -403,13 +485,14 @@ public sealed partial class LadderView
             left.Margin = new Thickness(0, 6, 0, 0);
             words.Children.Add(left);
         }
+        if (sale.IsSpecial && buyer is >= 0 and < AuctionSale.Rivals) words.Children.Add(Text(AuctionTexts.Taken, 14, "TextMutedBrush"));
         var ranks = (FrameworkElement)AuRanks(sale, sale.Results.Count);
         ranks.Margin = new Thickness(0, 16, 0, 16);
         words.Children.Add(ranks);
-        var go = Action(lot < AuctionSale.Lots ? "Lot suivant" : "Voir le bilan", "PrimaryButtonStyle", () => Play((s, _) => s.GoOn()));
+        var go = Action(lot < sale.Count ? "Lot suivant" : "Voir le bilan", "PrimaryButtonStyle", () => Play((s, _) => s.GoOn()));
         go.Margin = new Thickness(0, 0, 0, 8);
         words.Children.Add(go);
-        if (lot < AuctionSale.Lots)
+        if (lot < sale.Count)
         {
             var stop = Action("Rentrer chez moi", "SecondaryButtonStyle", AskGoHome);
             stop.Margin = new Thickness(0);
@@ -423,7 +506,7 @@ public sealed partial class LadderView
         var sale = _au!;
         var words = new StackPanel();
         var won = Enumerable.Range(1, sale.Results.Count).Where(sale.HasWon).ToList();
-        words.Children.Add(Text(sale.Results.Count < AuctionSale.Lots ? "Tu as quitté la vente" : "La vente est finie", 22, weight: FontWeights.SemiBold));
+        words.Children.Add(Text(sale.Results.Count < sale.Count ? "Tu as quitté la vente" : "La vente est finie", 22, weight: FontWeights.SemiBold));
         var sum = Text(won.Count == 0 ? "Tu repars les mains vides, mais la bourse pleine." : $"{won.Count} {(won.Count == 1 ? "image gagnée" : "images gagnées")} pour {sale.Spent} pièces.", 14, "TextMutedBrush");
         sum.Margin = new Thickness(0, 6, 0, 12);
         words.Children.Add(sum);
@@ -442,8 +525,8 @@ public sealed partial class LadderView
             row.Children.Add(line);
             words.Children.Add(row);
         }
-        var again = Action("Nouvelle vente", "PrimaryButtonStyle", () => StartAuction(_auGame!.Subject));
-        again.ToolTip = "Le même sujet, avec une autre variante et de nouvelles images.";
+        var again = Action("Nouvelle vente", "PrimaryButtonStyle", () => { if (_auGame!.Subject.Length > 0) StartAuction(_auGame.Subject); else { _auSetup = true; ShowTab(); } });
+        if (_auGame!.Subject.Length > 0) again.ToolTip = "Le même sujet, avec une autre variante et de nouvelles images.";
         again.Margin = new Thickness(0, 16, 0, 8);
         words.Children.Add(again);
         var change = Action("Changer de sujet", "SecondaryButtonStyle", () => { _auSetup = true; ShowTab(); });
@@ -547,7 +630,7 @@ public sealed partial class LadderView
 
     private static GalleryRun? AuctionGallery(LadderGame game, AuctionSale sale, List<LadderShot> shots, List<LadderStage> stages)
     {
-        if (shots.Count == 0 && sale.IsOver) return null;
+        if (sale.IsSpecial || (shots.Count == 0 && sale.IsOver)) return null; // a special sale's pictures are at their place in their conquests
         var won = Enumerable.Range(1, AuctionSale.Lots).Count(sale.HasWon);
         return new GalleryRun(game, 0, $"Enchères{(sale.IsOver ? "" : " (en cours)")} · {LadderCriteria.Split(game.Subject).Subject} · {won}/{AuctionSale.Lots} lots",
             Enumerable.Range(1, AuctionSale.Lots).Select(l => (sale.Stage(l), shots.FirstOrDefault(s => s.Stage == sale.Stage(l)), sale.HasWon(l))).ToList(), shots, stages, Auction: sale);

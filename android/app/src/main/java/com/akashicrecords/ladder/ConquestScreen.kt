@@ -192,6 +192,7 @@ internal fun ConquestSection() {
                 )
                 if (r.complete) WinTable(r.wins.last())
                 Ranks(r, Modifier.padding(vertical = 10.dp))
+                if (!r.complete) Text(AuctionTexts.DROPPED, style = small(s, s.inkMuted), modifier = Modifier.padding(bottom = 10.dp))
                 Text("Pièces en tout : ${d.coins}", style = s.bodyText(s.ink), modifier = Modifier.padding(bottom = 12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(s.base.grid)) {
                     PillButton("Nouvelle partie", onClick = { start(d.game.Subject) })

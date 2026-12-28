@@ -212,7 +212,7 @@ internal fun BaseSection(onSeen: () -> Unit) {
         }
         if (page == 0) {
             item { MuseumSummary(home, d.collection) }
-            if (home.announced && home.risk > 0) item { Text("Attaque après ta prochaine partie : ${home.risk} % de risque. Tes défenses sont dans « Maison ».", style = small(s, s.ink, 14.sp).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(bottom = 10.dp)) }
+            if (home.announced && home.risk > 0) item { Text("Prochaine attaque ${whenText(home.nextAttack, true)} : ${home.risk} % de risque. Tes défenses sont dans « Maison ».", style = small(s, s.ink, 14.sp).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(bottom = 10.dp)) }
             item { MuseumOrder(home, d.collection, !busy, ::change) }
             if (home.events.isNotEmpty()) item { News(home, unread) }
             item {
@@ -344,13 +344,12 @@ private fun Attack(d: BaseData, enabled: Boolean, change: ((HomeBase, Int) -> Bo
     val quiet = d.collection.count { it.shot.ImagePath !in home.safe } < HomeBase.LEAST_EXPOSED
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(s.card).padding(14.dp)) {
         Text(
-            if (quiet) "Rien à voler pour l'instant" else if (home.announced) "Attaque après ta prochaine partie !" else "Prochaine attaque dans ${home.toGo} parties finies",
+            if (quiet) "Rien à voler pour l'instant" else "Prochaine attaque " + if (home.announced) whenText(home.nextAttack, true) else "bientôt",
             style = s.displayText(18.sp),
         )
         Text(
             if (quiet) "Les voleurs ne se déplacent que s'il y a au moins trois images hors du coffre."
-            else if (home.announced) "Force ${home.force} contre tes défenses : ${home.risk} % de risque qu'elle passe. Si elle passe, tu perds une ou deux images."
-            else "Tu sauras sa force une partie avant. Elle grandit avec le musée : +${home.fame} aujourd'hui.",
+            else "Elle viendra à son heure, que tu sois là ou pas. Force ${home.force} contre tes défenses : ${home.risk} % de risque qu'elle passe. Si elle passe, tu perds une ou deux images.",
             style = small(s, s.inkSoft), modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

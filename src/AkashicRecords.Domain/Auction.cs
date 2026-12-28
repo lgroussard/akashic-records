@@ -52,6 +52,51 @@ public sealed class AuctionSale
     public int LentLot { get; private set; }
     public string Lent { get; private set; } = "";
 
+    /// <summary>A special sale's lots, in order: pictures of finished conquests that were never won, each with its rank and its
+    /// name there. Empty for an ordinary sale. Nothing is made by the AI for such a sale.</summary>
+    public readonly record struct Find(string Path, string Rank, string Title);
+    public List<Find> Finds { get; } = new();
+    public bool IsSpecial => Finds.Count > 0;
+    /// <summary>How many lots this sale has.</summary>
+    public int Count => IsSpecial ? Finds.Count : Lots;
+    public const int MostFinds = 3;
+    /// <summary>When this special sale opened (Unix time, seconds; HomeBase.SaleOpens).</summary>
+    public long Began { get; private set; }
+
+    /// <summary>A special sale: three lots at most among the pictures waiting, the best one last.</summary>
+    public static AuctionSale Special(ulong seed, IReadOnlyList<Find> waiting, long now = 0)
+    {
+        var sale = new AuctionSale { Seed = seed & 0x1FFFFFFFFFFFFF, Began = now };
+        var all = waiting.OrderBy(f => f.Path, StringComparer.Ordinal).ToList();
+        for (var i = 0; i < MostFinds && all.Count > 0; i++)
+        {
+            var at = sale.Draw(50 + i, all.Count);
+            sale.Finds.Add(all[at]);
+            all.RemoveAt(at);
+        }
+        var best = 0;
+        for (var i = 1; i < sale.Finds.Count; i++) if (IndexOf(sale.Finds[i].Rank) > IndexOf(sale.Finds[best].Rank)) best = i;
+        if (sale.Finds.Count > 0) (sale.Finds[best], sale.Finds[^1]) = (sale.Finds[^1], sale.Finds[best]);
+        return sale;
+    }
+
+    /// <summary>A picture a collector took home from a special sale.</summary>
+    public readonly record struct HeldPicture(string Path, string Rank, string Title, int Who);
+
+    /// <summary>What the collectors hold, from every game's state: bought in a special sale, and not taken back since.</summary>
+    public static List<HeldPicture> HeldIn(IReadOnlyCollection<string> states)
+    {
+        var back = states.SelectMany(s => GameState.Found(s).Concat(GameState.Gone(s))).ToHashSet(StringComparer.Ordinal);
+        var held = new SortedDictionary<string, HeldPicture>(StringComparer.Ordinal);
+        foreach (var sale in states.Select(FromJson).OfType<AuctionSale>().Where(s => s.IsSpecial).OrderBy(s => s.Began).ThenBy(s => s.Seed))
+            for (var i = 0; i < sale.Results.Count; i++)
+                if (sale.Results[i].Buyer is >= 0 and < Rivals && !back.Contains(sale.Finds[i].Path))
+                    held[sale.Finds[i].Path] = new HeldPicture(sale.Finds[i].Path, sale.Finds[i].Rank, sale.Title(i + 1), sale.Results[i].Buyer);
+        return held.Values.ToList();
+    }
+
+    private static int IndexOf(string rank) => Math.Clamp("DCBAS".IndexOf(rank, StringComparison.Ordinal), 0, 4);
+
     /// <summary>A new sale. One time in two, a lost picture is among the lots, in the place of the one of its rank.</summary>
     public static AuctionSale New(ulong seed, IReadOnlyList<(string Path, string Rank)>? lost = null)
     {
@@ -78,6 +123,7 @@ public sealed class AuctionSale
     /// <summary>The floors (LadderShot.Stage) of the six lots: two D, then one of each rank; the S never in the first half.</summary>
     public int[] Stages()
     {
+        if (IsSpecial) return Enumerable.Range(LadderMath.Stages + 1, Count).ToArray(); // places of its own: these pictures are other games'
         var others = new List<int> { 1, 2, 5, 8, 12 };
         for (var i = 4; i > 0; i--)
         {
@@ -90,7 +136,7 @@ public sealed class AuctionSale
 
     public int Stage(int lot) => Stages()[lot - 1];
     public static int RankOfStage(int stage) => LadderPrompts.RankOf(stage);
-    public int RankIndex(int lot) => RankOfStage(Stage(lot));
+    public int RankIndex(int lot) => IsSpecial ? IndexOf(Finds[lot - 1].Rank) : RankOfStage(Stage(lot));
     public string Rank(int lot) => LadderPrompts.Ranks[RankIndex(lot)].Letter;
 
     /// <summary>The auctioneer's titles (theme × 6 + number): a theme for each collector's weakness and one for nobody's; each
@@ -109,7 +155,7 @@ public sealed class AuctionSale
 
     public int Theme(int lot) => Titles()[lot - 1] / 6;
     /// <summary>The title of a lot: the one written after its picture (LadderPrompts.LotTitle), else the auctioneer's own.</summary>
-    public string Title(int lot, string written = "") => written.Length > 0 ? written : AuctionTexts.Titles[Titles()[lot - 1]];
+    public string Title(int lot, string written = "") => written.Length > 0 ? written : IsSpecial && Finds[lot - 1].Title.Length > 0 ? Finds[lot - 1].Title : AuctionTexts.Titles[Titles()[lot - 1]];
     public string Origin(int lot) => AuctionTexts.Origins[Theme(lot)];
 
     /// <summary>What a collector thinks of the lot shown (before anything is bid).</summary>
@@ -125,7 +171,7 @@ public sealed class AuctionSale
         var bluff = guess <= 1 && Draw(at + 3, 100) < (who == Miser ? 45 : 25);
         if (bluff) limit = limit * 2;
         // They keep something for later, until the last lot; but a weakness, or a hurt pride, forgets everything.
-        var share = Lot >= Lots ? 100 : Lot > Lots / 2 ? 75 : 50;
+        var share = Lot >= Count ? 100 : Lot > Count / 2 ? 75 : 50;
         limit = Math.Min(limit, Purses[who] * share / 100);
         if (Theme(Lot) == who || (who == Colonel && Vexed)) limit = Math.Max(limit, Purses[who] * (55 + Draw(at + 5, 41)) / 100);
         var keen = limit >= 90;
@@ -240,17 +286,25 @@ public sealed class AuctionSale
     {
         if (Phase != Sold) return;
         Begin();
-        if (Lot >= Lots) { Phase = Over; return; }
+        if (Lot >= Count) { Phase = Over; return; }
         Lot++;
         Price = 0;
         Holder = Nobody;
         Phase = Show;
     }
 
-    /// <summary>The player goes home; never in the middle of a lot.</summary>
+    /// <summary>The player goes home; never in the middle of a lot. In a special sale the collectors settle what is left between them,
+    /// as they do when the player never came.</summary>
     public void Stop()
     {
         if (Phase is not (Show or Sold)) return;
+        while (IsSpecial && Phase != Over)
+        {
+            if (Phase == Show) Open();
+            else if (Phase == Bidding) Leave();
+            else GoOn();
+        }
+        if (Phase == Over) return;
         Begin();
         Phase = Over;
     }
@@ -260,7 +314,7 @@ public sealed class AuctionSale
     /// <summary>The lot whose picture is to be made next (the one shown, then every one after it), or 0.</summary>
     public int NextPicture(IReadOnlyCollection<int> stagesMade)
     {
-        if (IsOver) return 0;
+        if (IsOver || IsSpecial) return 0;
         for (var l = Lot; l <= Lots; l++) if (l != LentLot && !stagesMade.Contains(Stage(l))) return l;
         return 0;
     }
@@ -277,10 +331,13 @@ public sealed class AuctionSale
     {
         static string N(long v) => v.ToString(CultureInfo.InvariantCulture);
         static string L(IEnumerable<int> v) => "[" + string.Join(",", v.Select(x => N(x))) + "]";
+        static string S(string v) => System.Text.Json.JsonSerializer.Serialize(v);
+        IEnumerable<int> Won() => Enumerable.Range(1, Results.Count).Where(HasWon);
         return Mark + ",\"v\":1,\"seed\":" + N((long)Seed) + ",\"twist\":" + N(Twist) + ",\"lot\":" + N(Lot) + ",\"phase\":\"" + Phase + "\",\"moves\":" + N(Moves)
                + ",\"purses\":" + L(Purses) + ",\"limits\":" + L(Limits) + ",\"in\":" + L(In.Select(x => x ? 1 : 0)) + ",\"price\":" + N(Price)
                + ",\"holder\":" + N(Holder) + ",\"vexed\":" + N(Vexed ? 1 : 0) + ",\"results\":[" + string.Join(",", Results.Select(r => L(new[] { r.Buyer, r.Price })))
-               + "]" + (LentLot == 0 ? "" : ",\"lentLot\":" + N(LentLot) + ",\"lent\":" + System.Text.Json.JsonSerializer.Serialize(Lent)) + ",\"coins\":" + N(-Spent) + ",\"won\":" + L(Enumerable.Range(1, Results.Count).Where(HasWon).Select(Stage)) + "}"; // what every game says (GameState)
+               + "]" + (LentLot == 0 ? "" : ",\"lentLot\":" + N(LentLot) + ",\"lent\":" + System.Text.Json.JsonSerializer.Serialize(Lent)) + (IsSpecial ? ",\"began\":" + N(Began) + ",\"finds\":[" + string.Join(",", Finds.Select(f => "[" + S(f.Path) + "," + S(f.Rank) + "," + S(f.Title) + "]")) + "],\"found\":[" + string.Join(",", Won().Select(l => S(Finds[l - 1].Path))) + "]" : "")
+               + ",\"coins\":" + N(-Spent) + ",\"won\":" + (IsSpecial ? "[]" : L(Won().Select(Stage))) + "}"; // what every game says (GameState)
     }
 
     public static AuctionSale? FromJson(string? json)
@@ -300,6 +357,10 @@ public sealed class AuctionSale
                 Price = r.GetProperty("price").GetInt32(), Holder = Math.Clamp(r.GetProperty("holder").GetInt32(), Nobody, Me), Vexed = r.GetProperty("vexed").GetInt32() != 0,
             };
             if (r.TryGetProperty("lentLot", out var lent)) (sale.LentLot, sale.Lent) = (Math.Clamp(lent.GetInt32(), 0, Lots), r.GetProperty("lent").GetString() ?? "");
+            if (r.TryGetProperty("began", out var began)) sale.Began = began.GetInt64();
+            if (r.TryGetProperty("finds", out var finds))
+                foreach (var f in finds.EnumerateArray()) sale.Finds.Add(new Find(f[0].GetString() ?? "", f[1].GetString() ?? "", f[2].GetString() ?? ""));
+            sale.Lot = Math.Min(sale.Lot, sale.Count);
             foreach (var x in r.GetProperty("results").EnumerateArray()) sale.Results.Add(new Result(Math.Clamp(x[0].GetInt32(), Nobody, Me), x[1].GetInt32()));
             return sale;
         }

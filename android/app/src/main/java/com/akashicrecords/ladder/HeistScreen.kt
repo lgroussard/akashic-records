@@ -80,24 +80,30 @@ internal fun HouseDoor(run: ChessRun, onEnter: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HouseScreen(run: ChessRun, version: Int, onMove: (Int) -> Unit, onLeave: () -> Unit, onClose: () -> Unit) {
-    val s = LocalSectionStyle.current
     val house = run.house ?: return
+    HousePage(house, run.baits, version, "Chez l'ordi, niveau ${house.level}", "tes images restent en otage chez l'ordi", "Retour aux échecs", onMove, onLeave, onClose)
+}
+
+/** A break-in, at the computer's or at a collector's; [baits]: the player's own pictures, shown in their frames. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun HousePage(house: Heist, baits: List<String>, version: Int, title: String, caught: String, back: String, onMove: (Int) -> Unit, onLeave: () -> Unit, onClose: () -> Unit) {
+    val s = LocalSectionStyle.current
     @Suppress("UNUSED_EXPRESSION") version
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (house.caught) "Attrapé !" else if (house.out) "Te voilà dehors" else "Chez l'ordi, niveau ${house.level}",
+                if (house.caught) "Attrapé !" else if (house.out) "Te voilà dehors" else title,
                 style = s.displayText(20.sp()), maxLines = 1, modifier = Modifier.weight(1f),
             )
             if (!house.over) Text("Gardes debout : ${house.guardsUp(house.alarm)}", style = small(s, s.ink).copy(fontWeight = FontWeight.SemiBold))
         }
-        HouseView(house, run.baits, version, Modifier.fillMaxWidth().weight(1f).padding(vertical = 6.dp), onMove)
+        HouseView(house, baits, version, Modifier.fillMaxWidth().weight(1f).padding(vertical = 6.dp), onMove)
         Column(Modifier.fillMaxWidth().weight(0.42f, fill = false).verticalScroll(rememberScrollState())) {
             Text(
-                if (house.caught) "Un garde t'a vu. Tu lâches tout et tu files : tes images restent en otage chez l'ordi."
+                if (house.caught) "Un garde t'a vu. Tu lâches tout et tu files : $caught."
                 else if (house.out) (if (house.taken.isEmpty()) "Tu ressors les mains vides, mais entier." else "Tout ce que tu portais est à toi, et de retour dans ta collection.")
                 else "Touche une case voisine pour avancer, ou toi pour attendre. Ne finis jamais ton tour sur une case éclairée. La porte est toujours sûre. " +
                     "Chaque image prise réveille un garde ; celle du coffre, deux.",
@@ -111,7 +117,7 @@ internal fun HouseScreen(run: ChessRun, version: Int, onMove: (Int) -> Unit, onL
                     }
                 }
             }
-            if (house.over) PillButton("Retour aux échecs", onClick = onClose)
+            if (house.over) PillButton(back, onClick = onClose)
             else PillButton(
                 if (!house.atDoor) "Reviens à la porte pour sortir" else if (house.taken.isEmpty()) "Ressortir les mains vides" else "Sortir avec le butin",
                 primary = house.taken.isNotEmpty(), enabled = house.atDoor, onClick = onLeave,

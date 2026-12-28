@@ -109,7 +109,7 @@ abstract class LadderDao {
     protected abstract suspend fun clearCurrent(now: String, kind: String, start: String = com.akashicrecords.ladder.GameState.START)
 
     @Insert
-    protected abstract suspend fun insertGame(game: LadderGame): Long
+    abstract suspend fun insertGame(game: LadderGame): Long
 
     /** A new game becomes the current one of its kind (the others stay, for their pictures). */
     @Transaction

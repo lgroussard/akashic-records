@@ -197,6 +197,47 @@ public partial class App
                 }
             }
             await Capture("fin");
+            // A conquest lost at its second board: three of the pictures not won come back in a special sale.
+            var lost = ConquestRun.New(23);
+            lost.WinBoard(80, 20);
+            lost.GoOn();
+            lost.Stop();
+            var conquest = repo.StartConquest("Une sorcière, de plus en plus puissante", lost);
+            repo.AddRunStages(conquest, 0, Enumerable.Range(1, LadderMath.Stages).Select(i => ("Gardienne du phare " + i, "x", "")).ToList());
+            foreach (var game in new[] { conquest, repo.StartConquest("Une fée", lost) }) for (var b = 1; b <= ConquestRun.Boards; b++) repo.AddShot(game, 0, ConquestRun.Stage(b), LadderRepository.StorePicture(picture));
+            view.ShowAuctionForCheck();
+            await Capture("invitation");
+            view.StartSpecial();
+            await Capture("speciale");
+            while (!Now().IsOver)
+            {
+                var now = Now();
+                if (now.Phase == AuctionSale.Show) view.PlayAuctionForCheck((s, _) => s.Open());
+                else if (now.Phase == AuctionSale.Bidding)
+                {
+                    if (now.Lot == 1 && now.CanRaise(repo.Coins(), false)) view.PlayAuctionForCheck((s, c) => s.RaiseBid(c, false));
+                    else view.PlayAuctionForCheck((s, _) => s.Leave());
+                }
+                else
+                {
+                    await Once(now.Results[^1].Buyer == AuctionSale.Me ? "speciale-gagne" : "speciale-perdu");
+                    view.PlayAuctionForCheck((s, _) => s.GoOn());
+                }
+            }
+            await Capture("speciale-fin"); // the next one's hour above it
+            repo.AddOfKind(GameState.Start + "gift\",\"coins\":300,\"won\":[]}");
+            view.ShowHeldForCheck();
+            await Capture("collectionneurs");
+            repo.StartRaid(repo.Held()[0].Who);
+            view.ShowAuctionForCheck();
+            await Capture("cambriolage");
+            var robbed = Raid.FromJson(repo.Current(Raid.Kind)!.State)!;
+            robbed.House.Leave();
+            repo.SaveRaid(repo.Current(Raid.Kind)!.Id, robbed);
+            view.ShowAuctionForCheck();
+            await Capture("cambriolage-fin");
+            robbed.Close();
+            repo.SaveRaid(repo.Current(Raid.Kind)!.Id, robbed);
             view.ShowAuctionForCheck(shop: true);
             await Capture("boutique");
             var mine = repo.Collection()[0];

@@ -328,6 +328,12 @@ public sealed partial class LadderView
         words.Children.Add(sum);
         if (run.Complete) words.Children.Add(CqWinTable(run.Wins[^1]));
         words.Children.Add(CqRanks(run));
+        if (!run.Complete)
+        {
+            var dropped = Text(AuctionTexts.Dropped, 13, "TextMutedBrush");
+            dropped.Margin = new Thickness(0, 12, 0, 0);
+            words.Children.Add(dropped);
+        }
         var again = Action("Nouvelle partie", "PrimaryButtonStyle", () => StartConquest(_cqGame!.Subject));
         again.ToolTip = "Le même sujet, avec une autre variante et de nouvelles images.";
         again.Margin = new Thickness(0, 18, 0, 8);

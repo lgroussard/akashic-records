@@ -59,13 +59,14 @@ object LadderStore {
     suspend fun collection(context: Context): List<CollectedPicture> {
         val games = games(context)
         val gone = games.flatMap { GameState.gone(it.State) }.toHashSet()
+        val found = games.flatMap { GameState.found(it.State) }.toHashSet() // a conquest's, bought later in a special sale
         return games.flatMap { game ->
             val other = GameState.kind(game.State).isNotEmpty()
             val won = GameState.won(game.State)
             val run = if (other) null else RogueRun.fromJson(game.State)
             shots(context, game.Id).filter { shot ->
                 shot.Stage in 1..LadderMath.STAGES && shot.ImagePath !in gone &&
-                    (if (other) shot.Stage in won else run != null && shot.Stage <= run.reached.getOrElse(shot.Round) { 0 })
+                    (if (other) shot.Stage in won || shot.ImagePath in found else run != null && shot.Stage <= run.reached.getOrElse(shot.Round) { 0 })
             }.map { CollectedPicture(game, it, LadderPrompts.RANKS[LadderPrompts.rankOf(it.Stage)].letter) }
         }
     }
@@ -77,6 +78,68 @@ object LadderStore {
         if (there != null && ConquestRun.isAhead(there, mine)) return false
         saveOfKind(context, gameId, json)
         return true
+    }
+
+    /** The pictures of finished conquests never won, that someone found: the lots of the special sales, without those already
+     *  sold there or in the sale under way (as the PC's Finds). */
+    suspend fun finds(context: Context): List<AuctionSale.Find> {
+        val games = games(context)
+        val taken = games.flatMap { GameState.found(it.State) + GameState.gone(it.State) }.toHashSet()
+        val states = games.map { it.State }
+        AuctionSale.heldIn(states).mapTo(taken) { it.path }
+        for (sale in states.mapNotNull { AuctionSale.fromJson(it) }) if (sale.isSpecial && !sale.isOver) sale.finds.drop(sale.results.size).mapTo(taken) { it.path }
+        return games.flatMap { game ->
+            val run = ConquestRun.fromJson(game.State)?.takeIf { it.isOver && !it.complete } ?: return@flatMap emptyList()
+            val shots = shots(context, game.Id, 0)
+            val stages = stages(context, game.Id, 0)
+            (1..ConquestRun.BOARDS).filter { !run.hasWon(it) }.mapNotNull { b ->
+                shots.firstOrNull { it.Stage == ConquestRun.stage(b) }?.takeIf { it.ImagePath.isNotEmpty() && it.ImagePath !in taken }
+                    ?.let { shot -> AuctionSale.Find(shot.ImagePath, ConquestRun.rank(b), stages.firstOrNull { it.Position == shot.Stage }?.Name ?: "") }
+            }
+        }
+    }
+
+    /** What the collectors hold ([AuctionSale.heldIn]), without the pictures deleted since. */
+    suspend fun held(context: Context): List<AuctionSale.HeldPicture> {
+        val games = games(context)
+        val held = AuctionSale.heldIn(games.map { it.State })
+        if (held.isEmpty()) return held
+        val there = games.filter { GameState.kind(it.State) == ConquestRun.KIND }.flatMap { shots(context, it.Id, 0) }.map { it.ImagePath }.toHashSet()
+        return held.filter { it.path in there }
+    }
+
+    /** Buys a picture back from its collector; false when it is no longer there or the coins are missing. */
+    suspend fun payRansom(context: Context, imagePath: String): Boolean {
+        val one = held(context).firstOrNull { it.path == imagePath } ?: return false
+        val price = AuctionRansom.price(one.rank)
+        if (coins(context) < price) return false
+        addOfKind(context, AuctionRansom.toJson(imagePath, price))
+        return true
+    }
+
+    /** Into a collector's house, the tools paid; false when there is nothing to take, no coins, or a break-in under way. */
+    suspend fun startRaid(context: Context, who: Int): Boolean {
+        val loot = Raid.loot(held(context), who)
+        if (loot.isEmpty() || coins(context) < Raid.price(Raid.level(loot)) || Raid.fromJson(currentOf(context, Raid.KIND)?.State)?.closed == false) return false
+        startOfKind(context, "", Raid.new(java.security.SecureRandom().nextLong(), loot).toJson())
+        return true
+    }
+
+    /** Writes a break-in's state ([Raid.toJson], taken by the caller), unless the stored one is further. */
+    suspend fun saveRaid(context: Context, gameId: Int, json: String): Boolean {
+        val mine = Raid.fromJson(json) ?: return false
+        val there = Raid.fromJson(game(context, gameId)?.State)
+        if (there != null && Raid.isAhead(there, mine)) return false
+        saveOfKind(context, gameId, json)
+        return true
+    }
+
+    /** A game nobody plays (a sale missed, a ransom): kept for what it says, never the current one of its kind. */
+    suspend fun addOfKind(context: Context, state: String) {
+        guard()
+        val now = nowIso()
+        dao(context).insertGame(LadderGame(Subject = "", ToolTheme = "", Currency = "", State = state, IsCurrent = false, CreatedAt = now, UpdatedAt = now))
+        SlotSync.requestSoon(context)
     }
 
     /** Writes a sale's state ([AuctionSale.toJson], taken by the caller), unless the stored one is as far or further: a choice

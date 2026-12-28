@@ -30,6 +30,7 @@ internal static class HeistChecks
         // The base: the same games counted by both devices.
         var b = Base();
         lines.Add("crates " + Crates());
+        lines.Add("raid " + Robbed());
         lines.Add("people " + string.Join(" ", b.People.Select((p, i) => p.Key + b.WhereIs(i) + ":" + string.Join(",", p.Looks.Select(l => l.Room))))
             + "|" + string.Join(" ", b.Forms(b.People[0], b.WhereIs(0), b.ShownIn(Portraits())).Select(f => f?.Shot.ImagePath)));
         foreach (var words in Titles) lines.Add($"words {words}|{string.Join(",", MuseumPeople.Words(words))}|{MuseumPeople.KeyOf(words)}|{MuseumPeople.Theme(words)}");
@@ -71,7 +72,9 @@ internal static class HeistChecks
         for (var games = 4; games < 60; games++)
         {
             var here = pictures.Where(p => b.Stolen.All(m => m.Path != p.Shot.ImagePath) && !b.Given.Contains(p.Shot.ImagePath)).ToList();
-            b.Settle(new HomeBase.Tally(games, [1 + games / 9, 0, 0, games / 14, 0], [], games * 20, games / 12), [], here, [], 5000);
+            b.Settle(new HomeBase.Tally(games, [1 + games / 9, 0, 0, games / 14, 0], [], games * 20, games / 12), [], here, [], 5000, 1_760_000_000L + games * 21600L);
+            if (games % 9 == 0) b.GoToSale(1_760_000_000L + games * 21600L);
+            for (var n = 0; n < 5 && b.MissedSale(1_760_000_000L + games * 21600L, games % 13) is not null; n++) { }
             if (games % 7 == 0) b.BuyRoom(5000);
             if (games % 10 == 0) b.Enlarge(games / 10 % 4, 5000);
             foreach (var p in here.Skip(games % 5).Take(6)) b.Put(p.Shot.ImagePath, games % (b.Rooms.Count + 1), here);
@@ -90,7 +93,7 @@ internal static class HeistChecks
         b.Voice("zoe", 1, b.People[0].Looks[0].Lines.ToArray(), ["un", "deux", "trois", "quatre", "cinq"]);
         b.SetLine(0, 2, 4, "« Reste là »");
         b.FillAll(pictures);
-        for (var games = 60; games < 66; games++) b.Settle(new HomeBase.Tally(games, [8, 0, 0, 5, 0], [], 1200, 5), [], pictures, [], 5000);
+        for (var games = 60; games < 66; games++) b.Settle(new HomeBase.Tally(games, [8, 0, 0, 5, 0], [], 1200, 5), [], pictures, [], 5000, 1_760_000_000L + games * 21600L);
         return b;
     }
 
@@ -151,13 +154,20 @@ internal static class HeistChecks
 
         // The base.
         var b = HomeBase.New(5, new HomeBase.Tally(0, new int[5], []));
-        check(!b.Announced && b.Settle(new HomeBase.Tally(5, new int[5], []), [], pictures, []) && b.Attacks == 0, "base: no attack before it is opened");
+        check(!b.Announced && b.Settle(new HomeBase.Tally(5, new int[5], []), [], pictures, [], 0, 1000) && b is { Attacks: 0, NextAttack: 0 }, "base: no attack before it is opened");
         b.Open();
-        b.Settle(new HomeBase.Tally(7, new int[5], []), [], pictures, []);
-        check(b is { Announced: true, Attacks: 0 } && !b.BuyGuards(10) && b.BuyGuards(100) && b.Purse == -40, "base: the attack announced one game ahead, guards paid");
+        const long H = 3600;
+        b.Settle(new HomeBase.Tally(7, new int[5], []), [], pictures, [], 0, 1000);
+        check(b is { Announced: true, Attacks: 0 } && b.NextAttack is >= 1000 + 10 * H and < 1000 + 40 * H && !b.BuyGuards(10) && b.BuyGuards(100) && b.Purse == -40, "base: the attack planned at its hour, guards paid");
+        check(!b.Settle(new HomeBase.Tally(7, new int[5], []), [], pictures, [], 0, b.NextAttack - 1) && b.Attacks == 0, "base: nothing before the hour");
+        var hour = b.NextAttack;
+        check(b.Settle(new HomeBase.Tally(7, new int[5], []), [], pictures, [], 0, hour) && b.Attacks == 1 && !b.Guards && b.NextAttack >= hour + 10 * H, "base: attacked at its hour, without a game played");
+        var away = HomeBase.FromJson(b.ToJson())!;
+        away.Settle(new HomeBase.Tally(7, new int[5], []), [], pictures, [], 0, hour + 1000 * H);
+        check(away.Attacks == 4 && away.NextAttack > hour + 1000 * H, "base: three attacks at most in one absence");
         for (var i = 0; i < 4; i++) b.Put(pictures[i].Shot.ImagePath, HomeBase.InSafe, pictures);
         check(b.Safe.Count == 3, "base: three places in the safe");
-        for (var g = 8; g < 200; g++) b.Settle(new HomeBase.Tally(g, new int[5], []), [], pictures.Where(p => b.Stolen.All(m => m.Path != p.Shot.ImagePath)).ToList(), []);
+        for (var g = 8; g < 200; g++) b.Settle(new HomeBase.Tally(g, new int[5], []), [], pictures.Where(p => b.Stolen.All(m => m.Path != p.Shot.ImagePath)).ToList(), [], 0, hour + g * 12 * H);
         check(b.Stolen.Count is 15 or 16 && b.Stolen.All(m => !b.Safe.Contains(m.Path)) && GameState.Gone(b.ToJson()).Count == b.Stolen.Count, "base: thieves never open the safe, and leave when nothing is worth it");
         var freed = new List<string>();
         var (best, all) = (b.Stolen.Count(m => m.Rank == "S"), b.Stolen.Count);
@@ -166,7 +176,50 @@ internal static class HeistChecks
         check(HomeBase.FromJson(b.ToJson())!.ToJson() == b.ToJson(), "base: read back");
         var sale = Enumerable.Range(1, 20).Select(i => AuctionSale.New((ulong)i, [("p", "A")])).First(s => s.LentLot > 0);
         check(sale.Rank(sale.LentLot) == "A" && AuctionSale.FromJson(sale.ToJson())!.ToJson() == sale.ToJson() && GameState.Kind(sale.ToJson()) == AuctionSale.Kind, "auction: a lost picture among the lots, at its rank");
+        // The special sales: the first at once, their hours vary, missed or gone to.
+        var plan = HomeBase.New(8, new HomeBase.Tally(0, new int[5], []));
+        check(plan.MissedSale(1000, 0) is null && plan.SaleOpens == 0 && plan.MissedSale(1000, 2) is null && plan.SaleIsOpen(1000) && plan.SaleCloses is >= 1000 + 6 * H and < 1000 + 14 * H, "special sale: the first opens at once");
+        var (gaps, opens) = (new HashSet<long>(), new HashSet<long>());
+        for (var i = 0; i < 50; i++)
+        {
+            var (from, to) = (plan.SaleOpens, plan.SaleCloses);
+            var got = i % 2 == 0 ? plan.MissedSale(to, 5) : plan.GoToSale(from + 60);
+            if (got is not { } g1 || g1.Opened != from || plan.SaleOpens - to is < 20 * 3600 or >= 60 * 3600 || plan.GoToSale(to) is not null) opens.Add(-1);
+            gaps.Add(plan.SaleOpens - to);
+            opens.Add(to - from);
+        }
+        check(!opens.Contains(-1) && gaps.Count > 40 && opens.Count > 30 && plan.SaleTurn == 50 && HomeBase.FromJson(plan.ToJson())!.ToJson() == plan.ToJson(), "special sale: varying hours, missed or gone to, read back");
+        // A collector's house.
+        var raid = Raid.New(77, Raid.Loot(Held, 1));
+        check(raid is { Who: 1, House.Level: 5 } && raid.Paths.Count == 4 && GameState.Coins(raid.ToJson()) == -150 && GameState.Found(raid.ToJson()).Count == 0 && Raid.FromJson(raid.ToJson())!.ToJson() == raid.ToJson(), "raid: a house as hard as its best picture, the tools paid");
+        check(Enumerable.Range(1, 40).All(s => Rob(Raid.New((ulong)s * 7919, Raid.Loot(Held, 1)).House)), "raid: any picture can be reached and carried out");
+        var done = Raid.FromJson(Robbed())!;
+        check(done.House is { Out: true, Taken.Count: > 0 } && GameState.Found(Robbed()).SequenceEqual(done.House.Taken.Select(i => done.Paths[i])) && Raid.IsAhead(done, raid) == (done.House.Seed == raid.House.Seed), "raid: what is carried out is found");
         Compare(check);
+    }
+
+    /// <summary>What the collectors hold in the checks: two S in one house among them.</summary>
+    private static readonly List<AuctionSale.HeldPicture> Held = Enumerable.Range(0, 12).Select(i => new AuctionSale.HeldPicture("h" + i.ToString("00"), "DCBASS"[i % 6].ToString(), "", i % 3 == 0 ? 2 : 1)).ToList();
+
+    // The shortest way to one picture and out, as a finished break-in's state.
+    private static string Robbed()
+    {
+        var start = Raid.New(77, Raid.Loot(Held, 1));
+        var todo = new Queue<string>([""]);
+        var seen = new HashSet<(int, int, int)>();
+        while (todo.Count > 0)
+        {
+            var steps = todo.Dequeue();
+            for (var m = 0; m < 5; m++)
+            {
+                var raid = Raid.FromJson(start.ToJson())!;
+                foreach (var c in steps) raid.House.Move(c - '0');
+                if (!raid.House.Move(m) || raid.House.Caught) continue;
+                if (raid.House.Taken.Count > 0 && raid.House.Leave()) return raid.ToJson();
+                if (seen.Add((raid.House.At, raid.House.Turn % Heist.Period, raid.House.Taken.Sum(i => 1 << i)))) todo.Enqueue(steps + m);
+            }
+        }
+        return "";
     }
 
     // Every state there is (square, turn, picture taken): is there a way in to that picture, then out, for each of them?

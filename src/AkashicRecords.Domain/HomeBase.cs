@@ -11,13 +11,14 @@ public sealed partial class HomeBase
 {
     public const string Kind = "base";
     public const string Mark = GameState.Start + Kind + "\"";
-    public const int Every = 3, WallPlaces = 5, SafeStart = 3, WallsForce = 10, GuardsForce = 25, LeastExposed = 3;
+    public const int WallPlaces = 5, SafeStart = 3, WallsForce = 10, GuardsForce = 25, LeastExposed = 3;
     private const int EventsKept = 12;
     /// <summary>What a picture on the wall brings: its kind is drawn from its file name, its size from its rank.</summary>
     public const int Luck = 0, Slow = 1, Strength = 2, Income = 3, Bonuses = 4;
     /// <summary>What happened: an attack that failed, a picture stolen, one back; visitors (Path: "games/coins/wages"), the staff gone
-    /// unpaid, an order too late, a relic (Path: its number), coins of an expedition (Path), a copy stolen instead, someone out of their frames (Path: the name).</summary>
-    public const int Held = 0, Lost = 1, Back = 2, Visited = 3, Left = 4, Expired = 5, Relic = 6, Climbed = 7, Copied = 8, Embodied = 9;
+    /// unpaid, an order too late, a relic (Path: its number), coins of an expedition (Path), a copy stolen instead, someone out of their frames (Path: the name),
+    /// a special sale that went by without the player (Path: how many lots).</summary>
+    public const int Held = 0, Lost = 1, Back = 2, Visited = 3, Left = 4, Expired = 5, Relic = 6, Climbed = 7, Copied = 8, Embodied = 9, SaleMissed = 10;
 
     public sealed record Event(int What, string Rank, string Path);
     /// <summary>A lost picture: stolen from the base, or held by the chess.</summary>
@@ -34,8 +35,13 @@ public sealed partial class HomeBase
     public int SafePlaces { get; private set; } = SafeStart;
     public int Walls { get; private set; }
     public bool Guards { get; private set; }
-    /// <summary>Finished games to go before the attack; 1: it is announced.</summary>
-    public int ToGo { get; private set; } = Every;
+    /// <summary>When the next attack comes, and when the next special sale opens and closes (Unix time, seconds; 0: not known yet).
+    /// They come at their hour, the player there or not: Settle catches up.</summary>
+    public long NextAttack { get; private set; }
+    public long SaleOpens { get; private set; }
+    public long SaleCloses { get; private set; }
+    /// <summary>The special sales there were.</summary>
+    public int SaleTurn { get; private set; }
     public int Attacks { get; private set; }
     /// <summary>The events not read yet.</summary>
     public int Unread { get; private set; }
@@ -154,8 +160,8 @@ public sealed partial class HomeBase
 
     // ------------------------------------------------------------------ attacks
 
-    public bool Announced => Opened && ToGo == 1;
-    /// <summary>The next attack's force: 30 to 50, and more with the size of the museum, never with time. Known once announced.</summary>
+    public bool Announced => Opened && NextAttack > 0;
+    /// <summary>The next attack's force: 30 to 50, and more with the size of the museum, never with time.</summary>
     public int Force
     {
         get
@@ -191,7 +197,6 @@ public sealed partial class HomeBase
         var luck = Seed * 5 + (ulong)Attacks * 7027 + 1;
         Attacks++;
         Guards = false;
-        ToGo = Every;
         if ((int)(ChessBoard.Mix(ref luck) % 100) >= risk) { Tell(Held, "", ""); return; }
         for (var n = ChessBoard.Mix(ref luck) % 3 == 0 ? 2 : 1; n > 0 && exposed.Count > 0; n--)
         {
@@ -212,6 +217,68 @@ public sealed partial class HomeBase
             Tell(Lost, taken.Rank, taken.Shot.ImagePath);
         }
     }
+
+    // ------------------------------------------------------------------ what comes at its hour
+
+    /// <summary>The most attacks that come during one absence, however long.</summary>
+    public const int MostAway = 3;
+
+    // From `least` to `most` hours, drawn from the moment it is counted from: both devices find the same.
+    private long Hours(int what, long from, int least, int most)
+    {
+        var luck = Seed * 11 + (ulong)from + (ulong)what * 7919;
+        return (least * 60 + (long)(ChessBoard.Mix(ref luck) % (ulong)((most - least) * 60))) * 60;
+    }
+
+    private void Clock(long now, IReadOnlyList<CollectedPicture> collection)
+    {
+        if (!Opened || now <= 0) return;
+        if (NextAttack == 0) { NextAttack = now + Hours(1, now, 10, 40); Step++; }
+        for (var n = 0; NextAttack <= now; n++)
+        {
+            Step++;
+            var exposed = collection.Where(c => !Safe.Contains(c.Shot.ImagePath) && Stolen.All(m => m.Path != c.Shot.ImagePath)).OrderBy(c => c.Shot.ImagePath, StringComparer.Ordinal).ToList();
+            var gone = n == MostAway || exposed.Count < LeastExposed; // fewer: nothing worth the trip
+            NextAttack = gone ? now + Hours(1, now, 10, 40) : NextAttack + Hours(1, NextAttack, 10, 40);
+            if (gone) return;
+            Attack(exposed);
+        }
+    }
+
+    private void PlanSale(long opens)
+    {
+        (SaleOpens, SaleCloses) = (opens, opens + Hours(3, opens, 6, 14));
+        Step++;
+    }
+
+    private ulong NextSale()
+    {
+        var luck = Seed * 17 + (ulong)SaleOpens;
+        var seed = ChessBoard.Mix(ref luck) & 0x1FFFFFFFFFFFFF;
+        SaleTurn++;
+        PlanSale(SaleCloses + Hours(2, SaleCloses, 20, 60));
+        return seed;
+    }
+
+    public bool SaleIsOpen(long now) => SaleOpens > 0 && SaleOpens <= now && now < SaleCloses;
+
+    /// <summary>Plans the special sales while pictures wait: the first at once, the others 20 to 60 hours apart, each open for 6 to 14
+    /// hours. The opening hour and the seed of one that closed without the player, or null; to be asked again until then.</summary>
+    public (long Opened, ulong Seed)? MissedSale(long now, int waiting)
+    {
+        if (waiting == 0)
+        {
+            if (SaleOpens != 0) { SaleOpens = SaleCloses = 0; Step++; }
+            return null;
+        }
+        if (SaleOpens == 0) PlanSale(SaleTurn == 0 ? now : now + Hours(2, now, 20, 60));
+        if (now < SaleCloses) return null;
+        Tell(SaleMissed, "", Math.Min(waiting, AuctionSale.MostFinds).ToString(CultureInfo.InvariantCulture));
+        return (SaleOpens, NextSale());
+    }
+
+    /// <summary>The player goes to the sale: its opening hour and its seed, or null when it is not open.</summary>
+    public (long Opened, ulong Seed)? GoToSale(long now) => SaleIsOpen(now) ? (SaleOpens, NextSale()) : null;
 
     // ------------------------------------------------------------------ what the other games bring
 
@@ -239,7 +306,7 @@ public sealed partial class HomeBase
                         break;
                     case AuctionSale.Kind:
                         if (AuctionSale.FromJson(state) is not { } sale) break;
-                        if (sale.IsOver) finished++;
+                        if (sale is { IsOver: true, IsSpecial: false }) finished++; // a special one goes on without the player too
                         if (sale.LentLot > 0 && sale.HasWon(sale.LentLot)) sales.Add(((long)sale.Seed, sale.Lent));
                         break;
                     case "":
@@ -263,8 +330,9 @@ public sealed partial class HomeBase
 
     /// <summary>Counts what was played since the last time: each board or boss beaten brings back a lost picture of its rank or below
     /// (the best one; stolen ones first), each lost lot bought comes back, the floors bring their coins, and each finished game its
-    /// visitors, wages and attacks. True when something changed; `freed`: the chess hostages to give back; `coins`: the purse now.</summary>
-    public bool Settle(Tally now, IReadOnlyList<Missing> hostages, IReadOnlyList<CollectedPicture> collection, List<string> freed, int coins = 0)
+    /// visitors and wages; the attacks come at their hour (`time`, Unix time in seconds). True when something changed; `freed`: the chess
+    /// hostages to give back; `coins`: the purse now.</summary>
+    public bool Settle(Tally now, IReadOnlyList<Missing> hostages, IReadOnlyList<CollectedPicture> collection, List<string> freed, int coins = 0, long time = 0)
     {
         var (before, purse) = (Step, Purse);
         var held = hostages.ToList();
@@ -310,11 +378,10 @@ public sealed partial class HomeBase
                 var here = collection.Where(c => Stolen.All(m => m.Path != c.Shot.ImagePath)).ToList();
                 var day = Day(coins + Purse - purse, here);
                 (days, visits, wages) = (days + 1, visits + day.Visits, wages + day.Wages);
-                var exposed = here.Where(c => !Safe.Contains(c.Shot.ImagePath)).OrderBy(c => c.Shot.ImagePath, StringComparer.Ordinal).ToList();
-                if (exposed.Count >= LeastExposed && --ToGo <= 0) Attack(exposed); // fewer: nothing worth the trip
             }
             if (visits + wages > 0) Quietly(Visited, FormattableString.Invariant($"{days}/{visits}/{wages}"));
         }
+        Clock(time, collection);
         return Step != before;
     }
 
@@ -325,6 +392,8 @@ public sealed partial class HomeBase
         SafePlaces = Math.Max(SafePlaces, other.SafePlaces);
         Walls = Math.Max(Walls, other.Walls);
         Opened |= other.Opened;
+        NextAttack = Math.Max(NextAttack, other.NextAttack);
+        SaleTurn = Math.Max(SaleTurn, other.SaleTurn);
         for (var i = Rooms.Count; i < other.Rooms.Count; i++) { Rooms.Add(new List<string>()); Levels.Add(other.Levels[i]); Themes.Add(other.Themes[i]); }
         House = Math.Max(House, other.House);
         Shelves = Math.Max(Shelves, other.Shelves);
@@ -352,7 +421,7 @@ public sealed partial class HomeBase
         static string S(string v) => "\"" + v.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
         static string L(IEnumerable<string> v) => "[" + string.Join(",", v) + "]";
         return Mark + ",\"v\":1,\"seed\":" + N((long)Seed) + ",\"step\":" + N(Step) + ",\"opened\":" + N(Opened ? 1 : 0) + ",\"places\":" + N(SafePlaces)
-               + ",\"walls\":" + N(Walls) + ",\"guards\":" + N(Guards ? 1 : 0) + ",\"togo\":" + N(ToGo) + ",\"attacks\":" + N(Attacks) + ",\"unread\":" + N(Unread)
+               + ",\"walls\":" + N(Walls) + ",\"guards\":" + N(Guards ? 1 : 0) + ",\"togo\":3,\"attack\":" + N(NextAttack) + ",\"opens\":" + N(SaleOpens) + ",\"closes\":" + N(SaleCloses) + ",\"turn\":" + N(SaleTurn) /* togo: an app from when attacks were counted in games still reads it */ + ",\"attacks\":" + N(Attacks) + ",\"unread\":" + N(Unread)
                + ",\"finished\":" + N(Finished) + ",\"victories\":" + L(Victories.Select(v => N(v))) + ",\"sales\":" + L(Sales.Select(N))
                + ",\"safe\":" + L(Safe.Select(S)) + ",\"wall\":" + L(Wall.Select(S)) + ",\"traps\":" + L(Traps.Select(S))
                + ",\"ranks\":" + L(Stolen.Select(m => S(m.Rank))) + ",\"events\":" + L(Events.Select(e => L([N(e.What), S(e.Rank), S(e.Path)])))
@@ -376,9 +445,11 @@ public sealed partial class HomeBase
             var b = new HomeBase
             {
                 Seed = (ulong)r.GetProperty("seed").GetInt64(), Step = I("step"), Opened = I("opened") != 0, SafePlaces = Math.Max(I("places"), SafeStart),
-                Walls = Math.Max(I("walls"), 0), Guards = I("guards") != 0, ToGo = Math.Clamp(I("togo"), 1, Every), Attacks = I("attacks"), Unread = I("unread"),
+                Walls = Math.Max(I("walls"), 0), Guards = I("guards") != 0, Attacks = I("attacks"), Unread = I("unread"),
                 Finished = I("finished"), Victories = r.GetProperty("victories").EnumerateArray().Select(e => e.GetInt32()).ToArray(), Purse = I("coins"),
             };
+            if (r.TryGetProperty("attack", out var attack))
+                (b.NextAttack, b.SaleOpens, b.SaleCloses, b.SaleTurn) = (attack.GetInt64(), r.GetProperty("opens").GetInt64(), r.GetProperty("closes").GetInt64(), I("turn"));
             b.Sales.AddRange(r.GetProperty("sales").EnumerateArray().Select(e => e.GetInt64()));
             b.Safe.AddRange(L("safe"));
             b.Wall.AddRange(L("wall"));
