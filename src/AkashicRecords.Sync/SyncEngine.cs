@@ -1411,6 +1411,7 @@ public sealed class SyncEngine
     {
         var pending = new List<Pending>();
         using var tx = db.BeginTransaction();
+        MapEntry.PromoteAliases(db, tx, t.Def.EntityType);
         var maps = MapEntry.All(db, tx, t.Def.EntityType);
         var byLocal = maps.Where(m => m.LocalId is not null && !m.Deleted).ToDictionary(m => m.LocalId!.Value);
         var seen = new HashSet<long>();
@@ -1479,6 +1480,14 @@ public sealed class SyncEngine
         }
         pending = ready;
         pending.AddRange(deletes.Select(m => new Pending(t, m.SyncId, null, m.Rev, null, null)));
+        // The row's other entities on the hub go with it: a device can know the row under one of those only. Not counted
+        // by the brake, which counts rows.
+        if (deletes.Count > 0)
+        {
+            var gone = deletes.Select(m => m.LocalId!.Value).ToHashSet();
+            pending.AddRange(MapEntry.LiveAliases(db, tx, t.Def.EntityType).Where(m => gone.Contains(m.LocalId!.Value))
+                .Select(m => new Pending(t, m.SyncId, null, m.Rev, null, null)));
+        }
         // Deleted here after the backup a restored hub was put back from: deleted there again (StaleAfterReset). Not
         // counted by the brake: these deletions already went through it once.
         pending.AddRange(maps.Where(m => m.Deleted && m.SyncedHash == ResendDelete).Select(m => new Pending(t, m.SyncId, null, m.Rev, null, null)));
@@ -1568,6 +1577,27 @@ public sealed class SyncEngine
             while (r.Read()) list.Add(Read(r));
             return list;
         }
+
+        /// <summary>The live aliases: second hub entities of rows linked here under another one.</summary>
+        public static List<MapEntry> LiveAliases(SqliteConnection db, SqliteTransaction tx, string type)
+        {
+            using var cmd = Cmd(db, tx, $"SELECT {Columns} FROM sync_map WHERE entity_type = $t AND alias = 1 AND deleted = 0 AND local_id IS NOT NULL", ("$t", type));
+            using var r = cmd.ExecuteReader();
+            var list = new List<MapEntry>();
+            while (r.Read()) list.Add(Read(r));
+            return list;
+        }
+
+        /// <summary>An alias whose row has no live entity of its own any more becomes that entity (one per row). The row
+        /// came back through it (deleted here, edited elsewhere): it is sent under it, not as a third one. Or the row is
+        /// gone (deleted by a version that left its aliases alive on the hub): the scan then sends the delete.</summary>
+        public static void PromoteAliases(SqliteConnection db, SqliteTransaction tx, string type) =>
+            Exec(db, tx, """
+                UPDATE sync_map SET alias = 0 WHERE entity_type = $t AND sync_id IN (
+                    SELECT MIN(sync_id) FROM sync_map WHERE entity_type = $t AND alias = 1 AND deleted = 0 AND local_id IS NOT NULL
+                        AND local_id NOT IN (SELECT local_id FROM sync_map WHERE entity_type = $t AND alias = 0 AND deleted = 0 AND local_id IS NOT NULL)
+                    GROUP BY local_id)
+                """, ("$t", type));
 
         /// <summary>`values`: the row as synchronised (canonical JSON), or null for "never sent" /
         /// deleted. The hash the scan compares with is derived from it.</summary>

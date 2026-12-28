@@ -988,6 +988,7 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
     private fun scan(t: TableInfo): List<Pending> = transaction {
         val type = t.def.entityType
         val pending = mutableListOf<Pending>()
+        promoteAliases(type)
         val maps = allMaps(type)
         val byLocal = maps.filter { it.localId != null && !it.deleted }.associateBy { it.localId!! }
         val seen = HashSet<Long>()
@@ -1041,6 +1042,12 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
             }
         }
         deletes.forEach { ready += Pending(t, it.syncId, null, it.rev, null, null) }
+        // The row's other entities on the hub go with it: a device can know the row under one of those only. Not counted
+        // by the brake, which counts rows.
+        if (deletes.isNotEmpty()) {
+            val gone = deletes.mapTo(HashSet()) { it.localId!! }
+            liveAliases(type).filter { it.localId!! in gone }.forEach { ready += Pending(t, it.syncId, null, it.rev, null, null) }
+        }
         // Deleted here after the backup a restored hub was put back from: deleted there again (staleAfterReset). Not
         // counted by the brake: these deletions already went through it once.
         maps.filter { it.deleted && it.syncedHash == RESEND_DELETE }.forEach { ready += Pending(t, it.syncId, null, it.rev, null, null) }
@@ -1147,6 +1154,23 @@ class SyncEngine(private val db: SupportSQLiteDatabase, private val hub: RowTran
     private fun allMaps(type: String): List<MapEntry> =
         db.query("SELECT $MAP_COLUMNS FROM sync_map WHERE entity_type = ? AND alias = 0", arrayOf<Any?>(type))
             .use { c -> buildList { while (c.moveToNext()) add(readMap(c)) } }
+
+    /** The live aliases: second hub entities of rows linked here under another one. */
+    private fun liveAliases(type: String): List<MapEntry> =
+        db.query("SELECT $MAP_COLUMNS FROM sync_map WHERE entity_type = ? AND alias = 1 AND deleted = 0 AND local_id IS NOT NULL", arrayOf<Any?>(type))
+            .use { c -> buildList { while (c.moveToNext()) add(readMap(c)) } }
+
+    /** An alias whose row has no live entity of its own any more becomes that entity (one per row). The row came back
+     * through it (deleted here, edited elsewhere): it is sent under it, not as a third one. Or the row is gone (deleted
+     * by a version that left its aliases alive on the hub): the scan then sends the delete. Same as the desktop engine. */
+    private fun promoteAliases(type: String) =
+        db.execSQL(
+            "UPDATE sync_map SET alias = 0 WHERE entity_type = ? AND sync_id IN (" +
+                "SELECT MIN(sync_id) FROM sync_map WHERE entity_type = ? AND alias = 1 AND deleted = 0 AND local_id IS NOT NULL " +
+                "AND local_id NOT IN (SELECT local_id FROM sync_map WHERE entity_type = ? AND alias = 0 AND deleted = 0 AND local_id IS NOT NULL) " +
+                "GROUP BY local_id)",
+            arrayOf<Any?>(type, type, type),
+        )
 
     /** [values]: the row as synchronised (canonical JSON), or null for "never sent" / deleted. The hash the
      * scan compares with is derived from it. */
