@@ -22,7 +22,7 @@ void Check(bool ok, string what)
 bool Contains(byte[] haystack, byte[] needle) => haystack.AsSpan().IndexOf(needle) >= 0;
 
 // GAMES_ONLY=1: the chess, the break-in and the base alone, while they are tuned.
-if (Environment.GetEnvironmentVariable("GAMES_ONLY") == "1") { ChessChecks.Run(Check); HeistChecks.Run(Check); return failures; }
+if (Environment.GetEnvironmentVariable("GAMES_ONLY") == "1") { ChessChecks.Run(Check); HeistChecks.Run(Check); await SeriesChecks.RunAsync(Check); return failures; }
 
 // ---- Music suggestions: the chain's rules (MusicPicker). Same cases in android .../music/MusicPickerTest.kt. ----
 {
@@ -489,8 +489,8 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
 // ---- « La conquête » (ConquestRun + ConquestBoard, pure; the phone's Conquest.kt is compared move for move with conquete-pc.txt) ----
 {
     var run = ConquestRun.New(1);
-    Check(string.Concat(Enumerable.Range(1, 5).Select(ConquestRun.Rank)) == "DCBAS" && run.NextPicture([]) == 1 && run.NextPicture([1]) == 2 && run.NextPicture([1, 5]) == 0,
-        "conquest: one board per rank, pictures made one board ahead");
+    Check(string.Concat(Enumerable.Range(1, 5).Select(ConquestRun.Rank)) == "DCBAS" && run.NextPicture([]) == 1 && run.NextPicture([1]) == 2 && run.NextPicture([1, ConquestRun.Stage(2)]) == 3 && run.NextPicture([.. Enumerable.Range(1, 5).Select(ConquestRun.Stage)]) == 0,
+        "conquest: one board per rank, every picture made ahead");
     run.GoOn();
     Check(run.Board == 1, "conquest: no next board before a win");
     run.LoseLife();
@@ -522,6 +522,7 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
 // ---- « Les échecs à otages » (ChessChecks.cs) ----
 ChessChecks.Run(Check);
 HeistChecks.Run(Check);
+await SeriesChecks.RunAsync(Check);
 // ---- « La vente aux enchères » (AuctionSale, pure; the phone's Auction.kt is compared sale for sale with encheres-pc.txt) ----
 {
     var all = Enumerable.Range(1, 400).Select(i => AuctionSale.New((ulong)i * 7919)).ToList();

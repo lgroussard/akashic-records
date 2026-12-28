@@ -180,20 +180,7 @@ public sealed partial class LadderWorker
     // else, the usual stages.
     private async Task WriteStagesAsync(LadderRepository repo, LadderGame game, int twist, int round)
     {
-        var subject = game.Subject;
-        if (LadderCriteria.People(subject).Count == 0) subject = LadderPrompts.WithNamed(subject, await ComfyUi.Instance.AskAsync(LadderPrompts.NamesQuestion(subject), LadderPrompts.NamesLength));
-        var story = await TimedAsync("histoire", () => AskAsync(LadderPrompts.StoryQuestion(game.Subject), a => LadderPrompts.ParseStory(a, round), LadderPrompts.RunAnswerLength))
-                    ?? throw new InvalidOperationException("l'histoire reçue était illisible, nouvel essai dans une minute.");
-        var question = story.Steps.Count >= 2 ? LadderPrompts.StoryStagesQuestion(subject, story) : LadderPrompts.RunStagesQuestion(subject, twist);
-        var parsed = await TimedAsync("étapes", () => AskAsync(question, a => LadderPrompts.ParseRunStages(a, twist, round, subject), LadderPrompts.RunAnswerLength))
-                     ?? throw new InvalidOperationException("les étages reçus étaient illisibles, nouvel essai dans une minute.");
-        // A sale: its lots' titles hint at their pictures (the auctioneer's own titles stay when the answer cannot be read).
-        if (AuctionSale.FromJson(game.State) is { } sale)
-        {
-            var lots = sale.Stages();
-            if (await TimedAsync("titres", () => AskAsync(LadderPrompts.LotTitlesQuestion(subject, lots.Select(s => parsed[s - 1].Picture).ToList()), a => LadderPrompts.ParseLotTitles(a, lots.Length), LadderPrompts.LotTitlesLength)) is { } titles)
-                parsed = LadderPrompts.WithLotTitles(parsed, lots, titles);
-        }
+        var parsed = await TimedAsync("étapes", () => GameSeries.WriteStagesAsync(ComfyUi.Instance.AskAsync, game.Subject, twist, round, AuctionSale.FromJson(game.State)?.Stages()));
         repo.AddRunStages(game.Id, round, parsed);
     }
 
@@ -260,14 +247,6 @@ public sealed partial class LadderWorker
     }
 
     // The language model, read with `parse`; asked a second time (worded a little differently) when unreadable.
-    private static async Task<T?> AskAsync<T>(string question, Func<string, T?> parse, int length = LadderPrompts.AnswerLength) where T : class
-    {
-        var first = await ComfyUi.Instance.AskAsync(question, length);
-        if (parse(first) is { } ok) return ok;
-        var again = await ComfyUi.Instance.AskAsync(question + "\nReply with one valid JSON object only, nothing before or after it.", length);
-        return parse(again);
-    }
-
     private static async Task<(List<(string Name, string Icon)> Tools, string Currency)?> AskAsync(string question,
         Func<string, (List<(string Name, string Icon)> Tools, string Currency)?> parse)
     {
@@ -369,7 +348,7 @@ public sealed partial class LadderWorker
         return Done();
     }
 
-    private static byte[] Small(byte[] png, int side)
+    internal static byte[] Small(byte[] png, int side)
     {
         using var bitmap = SKBitmap.Decode(png) ?? throw new InvalidOperationException("Icône illisible.");
         using var scaled = bitmap.Resize(new SKImageInfo(side, side), new SKSamplingOptions(SKCubicResampler.Mitchell));

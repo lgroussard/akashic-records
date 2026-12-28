@@ -105,8 +105,8 @@ static class ChessChecks
 
         // The series.
         var run = ChessRun.New(4);
-        check(run is { Coins: 0, Phase: ChessRun.Menu } && run.NextPicture([]) == 1 && run.NextPicture([1]) == 2 && run.NextPicture([1, 5]) == 0 && run.NextPicture([], current: false) == 0,
-            "chess: pictures made one level ahead");
+        check(run is { Coins: 0, Phase: ChessRun.Menu } && run.NextPicture([]) == 1 && run.NextPicture([1]) == 2 && run.NextPicture([1, 5]) == 3 && run.NextPicture([.. Enumerable.Range(1, 5).Select(ChessRun.Stage)]) == 0 && run.NextPicture([], current: false) == 0,
+            "chess: every picture made ahead");
         run.Start(4);
         check(run is { PlayerIsWhite: true, PlayerToMove: true } && run.NextPicture([1, 5]) == 4 && !run.PlayerMove(ChessBoard.Move(12, 36)) && run.ComputerMove(ChessBoard.Move(12, 28), []) is null && run.Moves.Count == 0,
             "chess: the level played comes first; only legal moves, each in turn");
