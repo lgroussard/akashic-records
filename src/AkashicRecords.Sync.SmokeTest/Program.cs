@@ -513,6 +513,42 @@ await Scenario("14. Un appareil qui avait saute une table renvoie les memes lign
     Check(pc.Dump() == phone.Dump() && (await pc.Sync()).NothingToDo && (await phone.Sync()).NothingToDo, "contenus identiques, plus rien a echanger");
 });
 
+// 14b. The other way round: the device that keeps the second entity as an alias deletes the row. Both entities must go,
+// or the row stays on the device that knows it under the second one (and comes back on a new device).
+await Scenario("14b. Une ligne connue du hub sous deux identifiants : la supprimer les supprime tous les deux", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    pc.Add("Houmous"); pc.Add("Taboule"); pc.Add("Falafels");
+    await pc.Sync();
+    phone.Add("Houmous"); phone.Add("Taboule"); phone.Add("Falafels");
+    await phone.Sync();
+    phone.ForgetLinks();
+    phone.SkipTo(lab.HubRows());
+    await phone.Sync(); await pc.Sync();
+    Check(pc.Long("SELECT COUNT(*) FROM sync_map WHERE alias = 1 AND deleted = 0") == 3, "le PC connait chaque recette sous deux identifiants");
+
+    pc.DeleteByTitle("Taboule");
+    var r = await pc.Sync();
+    await phone.Sync();
+    Check(r.PushedDeletes == 2 && phone.Get("Taboule") is null, $"supprimee sur le PC, elle part aussi du telephone [{r}]");
+
+    // What an older version left behind: the row and its own entity gone, the alias still alive.
+    pc.Sql("DELETE FROM Recipe WHERE Title = 'Falafels'");
+    pc.Sql("UPDATE sync_map SET deleted = 1, local_id = NULL WHERE alias = 0 AND deleted = 0 AND local_id NOT IN (SELECT Id FROM Recipe)");
+    await pc.Sync(); await phone.Sync();
+    Check(phone.Get("Falafels") is null, "une suppression restee a moitie faite par une ancienne version se termine");
+
+    // Deleted on the PC, edited on the phone meanwhile: the edit still wins, under one identity.
+    phone.Edit("Houmous", "plus de cumin"); await phone.Sync();
+    pc.DeleteByTitle("Houmous"); await pc.Sync(); await phone.Sync(); await pc.Sync(); await phone.Sync();
+    Check(pc.Field("Houmous", "Notes") == phone.Field("Houmous", "Notes") && pc.Dump() == phone.Dump(), "supprimee ici, modifiee la-bas : les deux appareils disent la meme chose");
+    Check((await pc.Sync()).NothingToDo && (await phone.Sync()).NothingToDo, "plus rien a echanger");
+    var fresh = await lab.Device("neuf");
+    await fresh.Sync();
+    Check(fresh.Dump() == pc.Dump(), "un appareil neuf recoit la meme liste, rien de supprime ne revient");
+});
+
 await Scenario("15. Un type ajoute au catalogue apres coup : ses lignes deja sur le hub arrivent", async lab =>
 {
     // Three devices on a version of the app that does not synchronise the journal yet (as the PC with QuickNote on 30 Nov).
