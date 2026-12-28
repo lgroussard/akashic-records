@@ -41,14 +41,20 @@ internal static class HeistChecks
         var pictures = Pictures(20);
         var b = HomeBase.New(77, new HomeBase.Tally(3, [1, 0, 0, 0, 0], []));
         b.Open();
-        foreach (var i in new[] { 0, 4, 7, 9 }) b.Put(pictures[i].Shot.ImagePath, true, false, pictures);
-        b.Put(pictures[14].Shot.ImagePath, false, true, pictures);
+        foreach (var i in new[] { 0, 4, 7, 9 }) b.Put(pictures[i].Shot.ImagePath, HomeBase.Hall, pictures);
+        b.Put(pictures[14].Shot.ImagePath, HomeBase.InSafe, pictures);
         b.BuyTrap(pictures[1].Shot.ImagePath, "C", 5000);
         b.BuyWalls(5000);
-        for (var games = 4; games < 40; games++)
+        for (var who = 0; who < 4; who++) b.Hire(who, 5000);
+        for (var games = 4; games < 60; games++)
         {
-            var here = pictures.Where(p => b.Stolen.All(m => m.Path != p.Shot.ImagePath)).ToList();
-            b.Settle(new HomeBase.Tally(games, [1 + games / 9, 0, 0, games / 14, 0], []), [], here, []);
+            var here = pictures.Where(p => b.Stolen.All(m => m.Path != p.Shot.ImagePath) && !b.Given.Contains(p.Shot.ImagePath)).ToList();
+            b.Settle(new HomeBase.Tally(games, [1 + games / 9, 0, 0, games / 14, 0], [], games * 20, games / 12), [], here, [], 5000);
+            if (games % 7 == 0) b.BuyRoom(5000);
+            if (games % 10 == 0) b.Enlarge(games / 10 % 4, 5000);
+            foreach (var p in here.Skip(games % 5).Take(6)) b.Put(p.Shot.ImagePath, games % (b.Rooms.Count + 1), here);
+            if (!b.TakeReward(here) && b.Asked is { Kind: HomeBase.Buys } && here.FirstOrDefault(p => b.CanGive(p.Rank)) is { } sold) b.Give(sold.Shot.ImagePath, here);
+            if (games % 11 == 0) b.Refuse();
         }
         return b;
     }
@@ -114,7 +120,7 @@ internal static class HeistChecks
         b.Open();
         b.Settle(new HomeBase.Tally(7, new int[5], []), [], pictures, []);
         check(b is { Announced: true, Attacks: 0 } && !b.BuyGuards(10) && b.BuyGuards(100) && b.Purse == -40, "base: the attack announced one game ahead, guards paid");
-        for (var i = 0; i < 4; i++) b.Put(pictures[i].Shot.ImagePath, false, true, pictures);
+        for (var i = 0; i < 4; i++) b.Put(pictures[i].Shot.ImagePath, HomeBase.InSafe, pictures);
         check(b.Safe.Count == 3, "base: three places in the safe");
         for (var g = 8; g < 200; g++) b.Settle(new HomeBase.Tally(g, new int[5], []), [], pictures.Where(p => b.Stolen.All(m => m.Path != p.Shot.ImagePath)).ToList(), []);
         check(b.Stolen.Count is 15 or 16 && b.Stolen.All(m => !b.Safe.Contains(m.Path)) && GameState.Gone(b.ToJson()).Count == b.Stolen.Count, "base: thieves never open the safe, and leave when nothing is worth it");

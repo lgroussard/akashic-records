@@ -22,7 +22,8 @@ void Check(bool ok, string what)
 bool Contains(byte[] haystack, byte[] needle) => haystack.AsSpan().IndexOf(needle) >= 0;
 
 // GAMES_ONLY=1: the chess, the break-in and the base alone, while they are tuned.
-if (Environment.GetEnvironmentVariable("GAMES_ONLY") == "1") { ChessChecks.Run(Check); HeistChecks.Run(Check); return failures; }
+if (Environment.GetEnvironmentVariable("GAMES_ONLY") == "1") { ChessChecks.Run(Check); HeistChecks.Run(Check); MuseumChecks.Run(Check); return failures; }
+if (Environment.GetEnvironmentVariable("MUSEUM_SIM") == "1") { MuseumChecks.Simulate(); return 0; }
 
 // ---- Music suggestions: the chain's rules (MusicPicker). Same cases in android .../music/MusicPickerTest.kt. ----
 {
@@ -522,6 +523,7 @@ foreach (var size in new[] { 0, 1, SlotFile.DefaultChunkSize - 1, SlotFile.Defau
 // ---- « Les échecs à otages » (ChessChecks.cs) ----
 ChessChecks.Run(Check);
 HeistChecks.Run(Check);
+MuseumChecks.Run(Check);
 // ---- « La vente aux enchères » (AuctionSale, pure; the phone's Auction.kt is compared sale for sale with encheres-pc.txt) ----
 {
     var all = Enumerable.Range(1, 400).Select(i => AuctionSale.New((ulong)i * 7919)).ToList();
