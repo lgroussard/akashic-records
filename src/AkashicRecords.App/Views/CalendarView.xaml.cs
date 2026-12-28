@@ -117,11 +117,30 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         else _pendingSearchResult = result;
     }
 
+    // « Carnet »: the address book, in its own window over the app.
+    private ContactsWindow? _contacts;
+
+    private void ContactsButton_OnClick(object sender, RoutedEventArgs e) => OpenContacts();
+
+    private void OpenContacts(int? id = null)
+    {
+        if (_contacts is { } open)
+        {
+            if (id is int wanted) open.Open(wanted);
+            open.Activate();
+            return;
+        }
+        _contacts = new ContactsWindow(_styler, id) { Owner = Window.GetWindow(this) };
+        _contacts.Closed += (_, _) => _contacts = null;
+        _contacts.Show();
+    }
+
     // An event or a birthday found by the global search: its day (the next one for what repeats every year)
     // is shown, and its form opened, as a click on it in the calendar would.
     private void ApplySearchResult(SearchResult result)
     {
-        if (result.Kind == SearchResultKind.CalendarEvent && _eventRepo.GetById(result.PrimaryId) is { } calendarEvent)
+        if (result.Kind == SearchResultKind.Contact) OpenContacts(result.PrimaryId);
+        else if (result.Kind == SearchResultKind.CalendarEvent && _eventRepo.GetById(result.PrimaryId) is { } calendarEvent)
         {
             var date = calendarEvent.RecurringYearly
                 ? _calendarService.NextOccurrenceOnMonthDay(calendarEvent.Date.Month, calendarEvent.Date.Day) ?? calendarEvent.Date
@@ -718,7 +737,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         // with something to preview is shown instead, through an unsaved link, rather than falling back to the bare
         // edit form. Poems first (the richest card), then whatever comes. Nothing is written.
         var hits = "aeiou".SelectMany(vowel => _searchService.Search(vowel.ToString(), 60))
-            .Where(hit => hit.Kind is not (SearchResultKind.CalendarEvent or SearchResultKind.Birthday))
+            .Where(hit => hit.Kind is not (SearchResultKind.CalendarEvent or SearchResultKind.Birthday or SearchResultKind.Contact))
             .OrderBy(hit => hit.Kind == SearchResultKind.Poem ? 0 : 1);
         foreach (var hit in hits)
         {
@@ -1501,7 +1520,7 @@ public partial class CalendarView : UserControl, ISearchNavigable, Themes.IStyle
         IReadOnlyList<SearchResult> results = LinkSearchInput.Text.Trim().Length == 0
             ? Array.Empty<SearchResult>()
             : _searchService.Search(LinkSearchInput.Text, 24)
-                .Where(hit => hit.Kind is not (SearchResultKind.CalendarEvent or SearchResultKind.Birthday)).Take(12).ToList();
+                .Where(hit => hit.Kind is not (SearchResultKind.CalendarEvent or SearchResultKind.Birthday or SearchResultKind.Contact)).Take(12).ToList();
         LinkResultsList.ItemsSource = results.Select(hit =>
         {
             var preview = _searchService.GetPreview(hit.Kind, hit.PrimaryId, hit.SecondaryId);

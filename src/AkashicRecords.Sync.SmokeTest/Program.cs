@@ -1733,6 +1733,27 @@ await Scenario("28c. Blind test : les parties des deux appareils se rejoignent",
     Check(quiet.All(x => x.NothingToDo) && pc.Long("SELECT COUNT(*) FROM sync_failed") + phone.Long("SELECT COUNT(*) FROM sync_failed") == 0, "plus rien a echanger, aucune ligne refusee");
 });
 
+// 28c. « Carnet » (Room v30): two friends with the same first name stay two cards; an edit on each side of one card is kept.
+await Scenario("28c. Carnet d'adresses : fiches et modifications passent d'un appareil a l'autre", async lab =>
+{
+    var pc = await lab.Device("pc");
+    var phone = await lab.Device("phone");
+    foreach (var d in new[] { pc, phone })
+    {
+        d.Sql("CREATE TABLE Contact (Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, Name TEXT NOT NULL, Address TEXT NOT NULL, Phone TEXT NOT NULL, Email TEXT NOT NULL, Notes TEXT NOT NULL, CreatedAt TEXT NOT NULL, DeletedAt TEXT);");
+        d.UseCatalogue(AkashicCatalog.Tables.Where(t => t.EntityType == "Contact").ToList());
+    }
+    pc.Sql("INSERT INTO Contact (Name, Address, Phone, Email, Notes, CreatedAt) VALUES ('Alex', '1 rue A', '', '', '', '2026-12-28T10:00:00')");
+    phone.Sql("INSERT INTO Contact (Name, Address, Phone, Email, Notes, CreatedAt) VALUES ('Alex', '2 rue B', '', '', '', '2026-12-28T11:00:00')");
+    await pc.Sync(); await phone.Sync(); await pc.Sync();
+    Check(pc.Long("SELECT COUNT(*) FROM Contact") == 2 && phone.Long("SELECT COUNT(*) FROM Contact") == 2, "deux personnes du meme prenom restent deux");
+    pc.Sql("UPDATE Contact SET Phone = '0612' WHERE Address = '1 rue A'");
+    phone.Sql("UPDATE Contact SET Notes = 'code 12' WHERE Address = '1 rue A'");
+    await pc.Sync(); await phone.Sync(); await pc.Sync();
+    const string card = "SELECT Phone || '/' || Notes FROM Contact WHERE Address = '1 rue A'";
+    Check(pc.Text(card) == "0612/code 12" && phone.Text(card) == "0612/code 12", "le numero ajoute sur l'un et le code ajoute sur l'autre sont gardes");
+});
+
 // 28b. « Séance de croquis » (Room v28): a session and the pictures it showed, whose row numbers differ on each device.
 await Scenario("28b. Seances de croquis : la seance, ses images et sa feuille passent d'un appareil a l'autre", async lab =>
 {

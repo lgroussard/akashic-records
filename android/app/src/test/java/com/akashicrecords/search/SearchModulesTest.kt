@@ -24,6 +24,7 @@ class SearchModulesTest {
         assertFalse(shown(setOf("Musique"), "MusicAlbum"))
         assertFalse(shown(setOf("Musique"), "MusicTrack"))
         assertFalse(shown(setOf("Calendrier"), "Birthday"))
+        assertFalse(shown(setOf("Calendrier"), "Contact"))
         assertFalse(shown(setOf("Organisation.Transitions"), "Transition"))
         assertTrue(shown(setOf("Organisation.Transitions"), "PersonalProject"))
         assertFalse(shown(setOf("Archives.Photos"), "Photo"))

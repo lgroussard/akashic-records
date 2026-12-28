@@ -180,6 +180,8 @@
                         </StackPanel>
                     </Border>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,0">
+                        <Button Content="Carnet" Style="{DynamicResource Cal.HeaderSecondary}" Click="ContactsButton_OnClick" Margin="0,0,8,0"
+                                ToolTip="Le carnet d'adresses"/>
                         <Button Content="+ Anniversaire" Style="{DynamicResource Cal.HeaderSecondary}" Click="NewBirthdayButton_OnClick" Margin="0,0,8,0"/>
                         <Button Content="+ Événement" Style="{DynamicResource Cal.HeaderPrimary}" Click="NewEventButton_OnClick" Margin="0,0,8,0"/>
                         <Button Content="⚙" Style="{DynamicResource Rd.IconButton}" Click="SettingsButton_OnClick" ToolTip="Réglages des notifications"/>
@@ -319,6 +321,8 @@
                                           Style="{StaticResource SubTabStyle}" Click="FilterChip_OnClick"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="Carnet" Style="{StaticResource SecondaryButtonStyle}"
+                                    Click="ContactsButton_OnClick" Margin="0,0,6,0" ToolTip="Le carnet d'adresses"/>
                             <Button x:Name="NewBirthdayButton" Content="+ Anniversaire" Style="{StaticResource SecondaryButtonStyle}"
                                     Click="NewBirthdayButton_OnClick" Margin="0,0,6,0"/>
                             <Button x:Name="NewEventButton" Content="+ Événement" Style="{StaticResource PrimaryButtonStyle}"

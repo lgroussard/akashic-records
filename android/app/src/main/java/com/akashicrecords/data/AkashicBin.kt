@@ -67,6 +67,8 @@ object AkashicBin {
         Kind("Inspiration", "Inspiration", "CASE WHEN trim(Title) <> '' THEN Title ELSE substr(Body, 1, 80) END", "substr(Body, 1, 120)"),
         // Since v28 (created with the column): a sketch session of Références (its pictures stay in their boards).
         Kind("SketchSession", "Séance de croquis", "'Séance du ' || substr(CreatedAt, 9, 2) || '/' || substr(CreatedAt, 6, 2) || '/' || substr(CreatedAt, 1, 4)", "Boards"),
+        // Since v30 (created with the column): a card of the address book (Calendrier › « Carnet »).
+        Kind("Contact", "Adresse", "Name", "replace(Address, char(10), ', ')"),
     )
 
     /** The tables carrying `DeletedAt` (the desktop's SchemaInitializer adds the same). */

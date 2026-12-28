@@ -33,7 +33,7 @@ object PhoneSearch {
         "JournalEntry" -> "Journaux.Personal"
         "Recipe" -> "Journaux.Recipes"
         "QuickNote" -> "Journaux.Notes"
-        "CalendarEvent", "Birthday" -> "Calendrier"
+        "CalendarEvent", "Birthday", "Contact" -> "Calendrier"
         "Photo" -> "Archives.Photos"
         "PersonalProject" -> "Organisation.Projets"
         "Transition" -> "Organisation.Transitions"
@@ -139,6 +139,10 @@ object PhoneSearch {
             add(SearchCore.rank(q, c.s(1), c.s(2))) {
                 SearchHit("Birthday", "Calendrier", "Anniversaire de ${c.s(1)}", SearchCore.snippet(q, c.s(1), c.s(2)), c.getInt(0))
             }
+        }
+        each("SELECT Id, Name, Address, Phone, Email, Notes FROM Contact WHERE ${alive("Contact")}") { c ->
+            val f = (2..5).map { c.s(it) }.toTypedArray()
+            add(SearchCore.rank(q, c.s(1), *f)) { SearchHit("Contact", "Calendrier", c.s(1), SearchCore.snippet(q, c.s(1), *f), c.getInt(0)) }
         }
 
         // Archives.

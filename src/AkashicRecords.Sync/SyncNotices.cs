@@ -422,12 +422,12 @@ public static class SyncNotices
     public static bool IsFeminine(string entityType) => entityType is "Recipe" or "Photo" or "Artwork" or "Observation" or "QuickNote"
         or "ProjectTask" or "TransitionStep" or "Mood" or "Playlist" or "ArtworkEvaluation" or "RefImage" or "RefBoard" or "Reference"
         or "BudgetTransaction" or "BudgetCategory" or "BudgetPlanLine" or "BudgetRule" or "Transition" or "JournalPhoto" or "TrackMood"
-        or "WishItem" or "Inspiration" or "LearnCard" or "MusicListen" or "SketchSession" or "SketchShot" or "BlindTestGame";
+        or "WishItem" or "Inspiration" or "LearnCard" or "MusicListen" or "SketchSession" or "SketchShot" or "BlindTestGame" or "Contact";
 
     /// <summary>A field's name for the reader (« texte », « étapes »…), the column itself when not known.</summary>
     public static string FieldName(string field) => field switch
     {
-        "Text" => "texte", "Title" => "titre", "Notes" => "notes", "Ingredients" => "ingrédients",
+        "Text" => "texte", "Title" => "titre", "Notes" => "notes", "Address" => "adresse", "Phone" => "téléphone", "Ingredients" => "ingrédients",
         "Instructions" => "étapes", "Tags" => "étiquettes", "Category" => "catégorie", "Servings" => "portions", "VersionName" => "nom de la version",
         "Name" => "nom", "Description" => "description", "Content" => "contenu", "Summary" => "résumé",
         "Comment" => "commentaire", "Rating" => "note", "Status" => "état", "Date" => "date", "Amount" => "montant",

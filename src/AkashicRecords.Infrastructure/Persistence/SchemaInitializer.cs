@@ -589,6 +589,24 @@ public sealed class SchemaInitializer
             lists.ExecuteNonQuery();
         }
 
+        // Room v30 (phone): the address book (Calendrier › « Carnet »); to the Akashic bin when deleted, synced (AkashicCatalog).
+        using (var contacts = connection.CreateCommand())
+        {
+            contacts.CommandText = """
+                CREATE TABLE IF NOT EXISTS Contact (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    Name TEXT NOT NULL,
+                    Address TEXT NOT NULL,
+                    Phone TEXT NOT NULL,
+                    Email TEXT NOT NULL,
+                    Notes TEXT NOT NULL,
+                    CreatedAt TEXT NOT NULL,
+                    DeletedAt TEXT
+                );
+                """;
+            contacts.ExecuteNonQuery();
+        }
+
         // Room v29 (phone): « Blind test » (Musique): its finished games, synced (AkashicCatalog).
         using (var blind = connection.CreateCommand())
         {

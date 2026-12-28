@@ -510,6 +510,7 @@ fun AkashicApp(db: AkashicDatabase, config: ConfigStore, launch: Launch?, onLaun
             "QuickNote" -> Launch("Journaux", "Notes", null, id)
             "CalendarEvent" -> Launch("Calendrier", null, day, null)
             "Birthday" -> Launch("Calendrier", null, null, null)
+            "Contact" -> { com.akashicrecords.calendar.ContactsLink.wanted = id; Launch("Calendrier", null, null, null) }
             "WatchlistItem" -> {
                 config.saveCollectionsCategory(com.akashicrecords.collections.WATCHLIST_TAB.toString())
                 Launch("Collections", null, null, null)

@@ -114,8 +114,11 @@ fun CalendarSection(
     onOpenLink: (CalendarEventLink) -> Unit = {},
     onOpenTickets: () -> Unit = {},
 ) {
-    if (com.akashicrecords.style.isNewLook()) CalendarSectionNew(db, openDate, onOpenLink, onOpenTickets)
-    else CalendarSectionClassic(db, openDate, onOpenLink, onOpenTickets)
+    var contacts by rememberSaveable { mutableStateOf(false) } // « Carnet », open again after a rotation
+    LaunchedEffect(ContactsLink.wanted) { if (ContactsLink.wanted != null) contacts = true }
+    if (com.akashicrecords.style.isNewLook()) CalendarSectionNew(db, openDate, onOpenLink, onOpenTickets, onOpenContacts = { contacts = true })
+    else CalendarSectionClassic(db, openDate, onOpenLink, onOpenTickets, onOpenContacts = { contacts = true })
+    if (contacts) ContactsScreen(db) { contacts = false }
 }
 
 // Desktop CalendarView, phone layout: compact month grid with colored dots, the selected day's
@@ -127,6 +130,7 @@ private fun CalendarSectionClassic(
     openDate: LocalDate? = null,
     onOpenLink: (CalendarEventLink) -> Unit = {},
     onOpenTickets: () -> Unit = {},
+    onOpenContacts: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -231,8 +235,10 @@ private fun CalendarSectionClassic(
                         modifier = Modifier.weight(1f),
                     )
                     // All the tickets, coming up and past.
-                    TextButton(onClick = { remindersPanel = true }) { Text("Rappels", fontSize = 13.sp) }
-                    TextButton(onClick = onOpenTickets) { Text("🎫 Billets", fontSize = 13.sp) }
+                    val tight = PaddingValues(horizontal = 8.dp)
+                    TextButton(onClick = onOpenContacts, contentPadding = tight) { Text("Carnet", fontSize = 13.sp) }
+                    TextButton(onClick = { remindersPanel = true }, contentPadding = tight) { Text("Rappels", fontSize = 13.sp) }
+                    TextButton(onClick = onOpenTickets, contentPadding = tight) { Text("🎫 Billets", fontSize = 13.sp) }
                     // « + » in the layout (no floating button over the list): adds on the selected day.
                     Box {
                         IconButton(onClick = { addMenu = true }) {
