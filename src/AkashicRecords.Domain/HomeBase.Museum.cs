@@ -7,7 +7,7 @@ namespace AkashicRecords.Domain;
 /// </summary>
 public sealed partial class HomeBase
 {
-    public const int RoomPlaces = 5, RoomsMax = 4, StarsMax = 5, OrderGames = 8, HuntGames = 5, RelicsMax = 5, Rent = 10, LevelsMax = 5, FreshGames = 5, TiredMax = 15, RelicForce = 10, GuardForce = 15, SummitCoins = 500;
+    public const int RoomPlaces = 5, OrderGames = 8, HuntGames = 5, RelicsMax = 5, Rent = 10, LevelRent = 1, LevelBase = 300, FreshGames = 5, TiredMax = 15, RelicForce = 10, GuardForce = 15, SummitCoins = 500;
     /// <summary>Where a picture is put: 0 the hall, 1… the rooms.</summary>
     public const int Reserve = -1, InSafe = -2, Hall = 0;
     /// <summary>The staff: the guard (attacks), the guide (visitors), the hunter (stolen pictures), the forger (copies).</summary>
@@ -18,13 +18,13 @@ public sealed partial class HomeBase
     public const int Buys = 0, Sees = 1, WantsRank = 2, WantsSeries = 3;
 
     public static readonly int[] Wages = { 10, 12, 8, 15 };
-    private static readonly int[] RoomPrices = { 150, 300, 500, 800 }, LevelPrices = { 400, 1000, 2000, 4000, 8000 }, StarsAt = { 20, 60, 120, 200, 300 }, Tenths = { 10, 15, 20, 25 };
+    private static readonly int[] RoomPrices = { 150, 300, 500, 800 }, Tenths = { 10, 15, 20, 25 };
 
     /// <summary>[Count] pictures of [Rank] (Sees: or better); [Coins] for each one (Buys) or for the whole.</summary>
     public sealed record Order(int Kind, string Rank, int Count, int Coins);
 
     public List<List<string>> Rooms { get; } = new();
-    /// <summary>How far each room was enlarged (0 to 5): a fifth more visitors each time, and as much rent again.</summary>
+    /// <summary>How far each room was enlarged : a tenth more visitors each time, and a little rent.</summary>
     public List<int> Levels { get; } = new();
     /// <summary>For how many finished games a picture was on display, less two for each one spent off it: visitors tire of it.</summary>
     public SortedDictionary<string, int> Seen { get; } = new(StringComparer.Ordinal);
@@ -47,13 +47,22 @@ public sealed partial class HomeBase
 
     public int HallPlaces => WallPlaces + (Relics > 0 ? 1 : 0);
     public int SafeTotal => SafePlaces + (Relics > 1 ? 2 : 0);
-    public int Stars => Math.Min(StarsMax, StarsAt.Count(s => Reputation >= s) + (Relics > 4 ? 1 : 0));
-    /// <summary>The reputation of the next star, or 0.</summary>
-    public int NextStar => StarsAt.FirstOrDefault(s => Reputation < s);
-    public int RoomPrice => Rooms.Count < RoomsMax ? RoomPrices[Rooms.Count] : 0;
+    public int Stars => StarsFor(Reputation) + (Relics > 4 ? 1 : 0);
+    // 20, 60, 120, 200, 300, 420…: never the last one.
+    private static int StarsFor(int reputation)
+    {
+        var stars = 0;
+        while (StarAt(stars + 1) <= reputation) stars++;
+        return stars;
+    }
+    private static int StarAt(int star) => 10 * star * (star + 1);
+    /// <summary>The reputation of the next star.</summary>
+    public int NextStar => StarAt(StarsFor(Reputation) + 1);
+    /// <summary>The next room, or 0 while the house must grow first.</summary>
+    public int RoomPrice => Rooms.Count >= RoomsAllowed ? 0 : Rooms.Count < RoomPrices.Length ? RoomPrices[Rooms.Count] : 60 * Rooms.Count * Rooms.Count + 200;
     /// <summary>What each finished game costs: the staff and the rooms' rent.</summary>
-    public int WagesTotal => Staff.Sum(s => Wages[s]) + Rent * (Rooms.Count + Levels.Sum());
-    public int LevelPrice(int room) => room >= 1 && room <= Rooms.Count && Levels[room - 1] < LevelsMax ? LevelPrices[Levels[room - 1]] : 0;
+    public int WagesTotal => Staff.Sum(s => Wages[s]) + Rent * Rooms.Count + LevelRent * Levels.Sum();
+    public int LevelPrice(int room) => room >= 1 && room <= Rooms.Count ? LevelBase + 100 * Levels[room - 1] * (Levels[room - 1] + 3) : 0;
 
     /// <summary>What is left of the visitors' interest in a picture (100 to 40 %).</summary>
     public int Freshness(string path) => Math.Clamp(100 - 8 * (Seen.GetValueOrDefault(path) - FreshGames), 40, 100);
@@ -84,11 +93,10 @@ public sealed partial class HomeBase
     }
 
     /// <summary>How much visitors like a room (0 the hall, whose pictures give their bonuses instead of a set).</summary>
-    public int RoomAppeal(int room, IReadOnlyList<CollectedPicture> collection)
-    {
-        var there = Pictures(room, collection);
-        return there.Sum(p => Value(p.Rank) * Freshness(p.Shot.ImagePath)) * (room == Hall ? 10 : Tenths[Gathers(there)]) * (room == Hall ? 5 : 5 + Levels[room - 1]) / 5000;
-    }
+    public int RoomAppeal(int room, IReadOnlyList<CollectedPicture> collection) => AppealOf(room, Pictures(room, collection));
+
+    private int AppealOf(int room, List<CollectedPicture> there) =>
+        there.Sum(p => Value(p.Rank) * Freshness(p.Shot.ImagePath)) * (room == Hall ? 10 : Tenths[Gathers(there)]) * (room == Hall ? 10 : 10 + Levels[room - 1]) / 10000;
 
     public List<CollectedPicture> Pictures(int room, IReadOnlyList<CollectedPicture> collection)
     {
@@ -96,7 +104,15 @@ public sealed partial class HomeBase
         return collection.Where(p => there.Contains(p.Shot.ImagePath)).ToList();
     }
 
-    public int Appeal(IReadOnlyList<CollectedPicture> collection) => Enumerable.Range(0, Rooms.Count + 1).Sum(r => RoomAppeal(r, collection));
+    public int Appeal(IReadOnlyList<CollectedPicture> collection)
+    {
+        var there = Enumerable.Range(0, Rooms.Count + 1).Select(_ => new List<CollectedPicture>()).ToList();
+        var rooms = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var path in Wall) rooms[path] = Hall;
+        for (var r = 0; r < Rooms.Count; r++) foreach (var path in Rooms[r]) rooms[path] = r + 1;
+        foreach (var p in collection) if (rooms.TryGetValue(p.Shot.ImagePath, out var room)) there[room].Add(p);
+        return there.Select((pictures, room) => AppealOf(room, pictures)).Sum();
+    }
 
     /// <summary>The coins visitors leave for one finished game.</summary>
     public int Visits(IReadOnlyList<CollectedPicture> collection) =>
@@ -107,9 +123,18 @@ public sealed partial class HomeBase
     /// <summary>Hangs the best set for a room among its own pictures and the reserve: a series, one rank, one game or simply the best.</summary>
     public bool Fill(int room, IReadOnlyList<CollectedPicture> collection)
     {
-        if (room < Hall || room > Rooms.Count) return false;
+        if (room < Hall || room > Rooms.Count || !Hang(room, collection, Crates(collection))) return false;
+        Step++;
+        return true;
+    }
+
+    private bool Hang(int room, IReadOnlyList<CollectedPicture> collection, HashSet<string> crates)
+    {
         int Worth(CollectedPicture p) => Value(p.Rank) * Freshness(p.Shot.ImagePath);
-        var free = collection.Where(p => PlaceOf(p.Shot.ImagePath) is var at && (at == Reserve || at == room))
+        var taken = Placed();
+        taken.ExceptWith(room == Hall ? Wall : Rooms[room - 1]);
+        taken.UnionWith(crates);
+        var free = collection.Where(p => !taken.Contains(p.Shot.ImagePath))
             .OrderByDescending(Worth).ThenBy(p => p.Shot.ImagePath, StringComparer.Ordinal).ToList();
         var places = room == Hall ? HallPlaces : RoomPlaces;
         var sets = new List<List<CollectedPicture>> { free.Take(places).ToList() };
@@ -128,7 +153,6 @@ public sealed partial class HomeBase
         var there = room == Hall ? Wall : Rooms[room - 1];
         there.Clear();
         there.AddRange(best.Select(p => p.Shot.ImagePath));
-        Step++;
         return true;
     }
 
@@ -137,6 +161,7 @@ public sealed partial class HomeBase
         if (!Pay(RoomPrice, coins)) return false;
         Rooms.Add(new List<string>());
         Levels.Add(0);
+        Themes.Add("");
         return true;
     }
 
@@ -175,13 +200,14 @@ public sealed partial class HomeBase
             var kind = (int)(ChessBoard.Mix(ref luck) % 4);
             if (Stars == 0) kind %= 2; // whole rooms once the museum is known
             var draw = (int)(ChessBoard.Mix(ref luck) % 60);
+            int Fee(int coins) => coins * (10 + Stars) / 10; // the better known, the better paid
             var rank = kind switch { Buys => draw % 4, Sees => draw % 5, _ => 0 };
             return kind switch
             {
-                Buys => new Order(kind, "DCBAS"[rank].ToString(), rank < 2 ? 3 : 2, AuctionSale.Resale[rank] * 5 / 2),
-                Sees => new Order(kind, "DCBAS"[rank].ToString(), 3, 40 * (rank + 1)),
-                WantsRank => new Order(kind, "", RoomPlaces, 200),
-                _ => new Order(kind, "", RoomPlaces, 350),
+                Buys => new Order(kind, "DCBAS"[rank].ToString(), rank < 2 ? 3 : 2, Fee(AuctionSale.Resale[rank] * 5 / 2)),
+                Sees => new Order(kind, "DCBAS"[rank].ToString(), 3, Fee(40 * (rank + 1))),
+                WantsRank => new Order(kind, "", RoomPlaces, Fee(200)),
+                _ => new Order(kind, "", RoomPlaces, Fee(350)),
             };
         }
     }
@@ -255,9 +281,11 @@ public sealed partial class HomeBase
         }
         var wages = Math.Min(WagesTotal, Math.Max(0, have) + visits); // a rent that cannot be paid is let go
         Purse += visits - wages;
+        var shown = Placed();
+        shown.ExceptWith(Safe);
         foreach (var p in collection.Select(c => c.Shot.ImagePath))
         {
-            var seen = Math.Clamp(Seen.GetValueOrDefault(p) + (IsShown(p) ? 1 : -2), 0, TiredMax);
+            var seen = Math.Clamp(Seen.GetValueOrDefault(p) + (shown.Contains(p) ? 1 : -2), 0, TiredMax);
             if (seen > 0) Seen[p] = seen;
             else Seen.Remove(p);
         }

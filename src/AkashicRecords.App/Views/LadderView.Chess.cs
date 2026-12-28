@@ -88,7 +88,7 @@ public sealed partial class LadderView
         if (_ch is { Phase: ChessRun.Rob, House: not null }) return BuildHouse();
         if (_ch.Phase == ChessRun.Menu)
         {
-            _gameActions.Children.Add(Action("Piéger une image", "SecondaryButtonStyle", () => { _chess = false; _base = true; ShowTab(); }));
+            _gameActions.Children.Add(Action("Piéger une image", "SecondaryButtonStyle", () => { _chess = false; OpenBase(_bsByGame); }));
             _gameActions.Children.Add(Action("Nouvelle série", "SecondaryButtonStyle", () => { _chSetup = true; ShowTab(); }));
             return BuildChMenu();
         }

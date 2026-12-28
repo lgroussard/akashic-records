@@ -29,8 +29,30 @@ internal static class HeistChecks
             }
         // The base: the same games counted by both devices.
         var b = Base();
+        lines.Add("crates " + Crates());
+        lines.Add("people " + string.Join(" ", b.People.Select((p, i) => p.Key + b.WhereIs(i) + ":" + string.Join(",", p.Looks.Select(l => l.Room))))
+            + "|" + string.Join(" ", b.Forms(b.People[0], b.WhereIs(0), b.ShownIn(Portraits())).Select(f => f?.Shot.ImagePath)));
+        foreach (var words in Titles) lines.Add($"words {words}|{string.Join(",", MuseumPeople.Words(words))}|{MuseumPeople.KeyOf(words)}|{MuseumPeople.Theme(words)}");
         lines.Add(b.ToJson());
         return lines;
+    }
+
+    private static readonly string[] Titles = { "La Forêt des Œufs, à l'aube", "Tracer d'Overwatch", "Les mers et les châteaux", "Yennefer de Vengerberg", "A2 from NieR", "Zoé", "sur le de la", "un, deux; trois quatre cinq six" };
+
+    /// <summary>One someone in three series, whose titles go with three rooms.</summary>
+    private static List<Portrait> Portraits() =>
+        Pictures(20).Select((p, i) => new Portrait(p, new Dictionary<string, string> { ["zoe"] = "Zoé" }, new[] { "Une plage", "Les forêts", "Au château", "Mers calmes" }[i / 5])).ToList();
+
+    // More pictures than the reserve holds: those from before have their place, the newest wait.
+    private static string Crates()
+    {
+        var b = HomeBase.New(5, new HomeBase.Tally(0, new int[5], []));
+        b.Open();
+        b.Settle(new HomeBase.Tally(0, new int[5], []), [], Pictures(50), []);
+        b.BuyRoom(5000);
+        var all = Pictures(75);
+        b.Fill(1, all);
+        return b.Capacity + "|" + string.Join(",", b.Crates(all).Order(StringComparer.Ordinal)) + "|" + string.Join(",", b.Rooms[0]) + "|" + b.Put(b.Crates(all).First(), 1, all);
     }
 
     public static List<CollectedPicture> Pictures(int n) =>
@@ -57,6 +79,18 @@ internal static class HeistChecks
             if (games % 11 == 0) b.Refuse();
             if (games % 8 == 0) b.Fill(games / 8 % (b.Rooms.Count + 1), here);
         }
+        // The house, three themes, someone out of their frames, their lines, then a few games more.
+        while (b.Rooms.Count < 4) b.BuyRoom(5000);
+        b.BuyHouse(5000);
+        b.SetTheme(1, "plage, mer", 0);
+        b.SetTheme(2, "forêt", 0);
+        b.SetTheme(3, "Châteaux", 0);
+        var shown = b.ShownIn(Portraits());
+        b.Embody("zoe", "Zoé", "  Rit \"tout\"\nle temps. ", shown, 9000);
+        b.Voice("zoe", 1, b.People[0].Looks[0].Lines.ToArray(), ["un", "deux", "trois", "quatre", "cinq"]);
+        b.SetLine(0, 2, 4, "« Reste là »");
+        b.FillAll(pictures);
+        for (var games = 60; games < 66; games++) b.Settle(new HomeBase.Tally(games, [8, 0, 0, 5, 0], [], 1200, 5), [], pictures, [], 5000);
         return b;
     }
 

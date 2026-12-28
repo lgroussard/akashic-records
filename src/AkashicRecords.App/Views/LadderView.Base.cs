@@ -19,12 +19,14 @@ public sealed partial class LadderView
     private List<string> _bsList = new(); // the pictures of its row, for ← →
     private bool _bsByGame;     // the pictures by game rather than by rank
     private ScrollViewer? _bsScroll;
+    private int _bsPage;        // 0 the museum, 1 the house, 2 the characters, 3 the pictures
+    private int _bsMore = 1;    // hundreds of pictures drawn
     private double _bsOffset;   // where the base was left, found again after a picture or a change
 
-    private void OpenBase(bool byGame)
+    private void OpenBase(bool byGame, int page = 3)
     {
         _conquest = _chess = _auction = false;
-        (_base, _bsByGame, _bsPicked, _bsScroll, _bsOffset) = (true, byGame, null, null, 0);
+        (_base, _bsByGame, _bsPicked, _bsScroll, _bsOffset, _bsPage, _bsMore, _meet) = (true, byGame, null, null, 0, page, 1, null);
         ShowTab();
     }
 
@@ -88,6 +90,11 @@ public sealed partial class LadderView
                 return BuildBsPicture(home, from, from.AllShots.First(s => s.ImagePath == path), mine, collection);
         }
         _bsPicked = null;
+        if (_meet is not null)
+        {
+            if (BuildMeeting(home, home.ShownIn(BaseLedger.Portraits(_repo, collection))) is { } meeting) return meeting;
+            _meet = null;
+        }
 
         var panel = new StackPanel { MaxWidth = 980 };
         void Head(string title, string note)
@@ -99,101 +106,155 @@ public sealed partial class LadderView
             panel.Children.Add(head);
             panel.Children.Add(line);
         }
-        panel.Children.Add(MuSummary(home, collection));
-        if (MuOrder(home, collection) is { } order) panel.Children.Add(order);
-        var attack = BsAttack(home, collection);
-        attack.Margin = new Thickness(0, 12, 0, 0);
-        panel.Children.Add(attack);
-        if (home.Events.Count > 0) panel.Children.Add(BsNews(home, unread));
-
-        var wall = collection.Where(p => home.Wall.Contains(p.Shot.ImagePath)).ToList();
-        Head($"Le hall · {wall.Count}/{home.HallPlaces}", $"Chaque image du hall donne un bonus, plus grand avec son rang. Attrait {home.RoomAppeal(HomeBase.Hall, collection)}. Une image exposée longtemps lasse les visiteurs : elle se repose en réserve ou au coffre. Les voleurs visent d'abord ce qui est exposé.");
-        panel.Children.Add(BsTiles(wall, home.HallPlaces, home, p => BsBonus(p.Shot.ImagePath, p.Rank) + (MuInterest(home, p.Shot.ImagePath) is { } tired ? " · " + tired : "")));
-        panel.Children.Add(MuFill(HomeBase.Hall, collection));
-        MuRooms(home, collection, Head, panel);
-        Head("L'équipe", "Un salaire à chaque partie finie. S'il n'y a plus de quoi payer, tout le monde part.");
-        panel.Children.Add(MuTeam(home));
-        Head($"Trésors des étages · {home.Relics}/{HomeBase.RelicsMax}", "Les 15 étages sont les expéditions du musée : chaque boss vaincu rapporte de 15 à 85 pièces, et chaque montée jusqu'au 15e étage un trésor introuvable ailleurs.");
-        panel.Children.Add(MuTreasures(home));
-
-        var safe = collection.Where(p => home.Safe.Contains(p.Shot.ImagePath)).ToList();
-        Head($"Le coffre · {safe.Count}/{home.SafeTotal}", "Ici, rien ne peut être volé, même aux échecs, sauf une image piégée. Mais rien ne donne de bonus.");
-        panel.Children.Add(BsTiles(safe, home.SafeTotal, home, null));
-        if (home.SafePrice > 0) panel.Children.Add(BsBuy($"Une place de plus : {home.SafePrice}", home.SafePrice, (b, c) => b.BuySafe(c)));
-
-        var lost = home.Stolen.Count + hostages.Count;
-        if (lost > 0)
+        BsPages(panel);
+        var portraits = _bsPage is 0 or 2 ? BaseLedger.Portraits(_repo, collection) : [];
+        var shown = home.ShownIn(portraits);
+        switch (_bsPage)
         {
-            Head($"Images perdues · {lost}", "Gagne un tableau de conquête ou bats un boss d'étage : une image perdue de ce rang au plus revient. Certaines passent aussi aux enchères." +
-                (hostages.Count > 0 ? " Celles en otage se rachètent ou se reprennent aussi dans l'onglet Échecs." : ""));
-            var wrap = new WrapPanel();
-            foreach (var m in home.Stolen.OrderByDescending(m => HomeBase.RankIndex(m.Rank))) wrap.Children.Add(LockedTile($"Rang {m.Rank}", "emportée par des voleurs"));
-            foreach (var (level, shot) in hostages)
+            case 0: MuPage(home, collection, shown, unread, Head, panel); break;
+            case 1: Defend(); break;
+            case 2: PpPage(home, shown, portraits, Head, panel); break;
+            default: Pictures(); break;
+        }
+        return Scrolled(panel);
+
+        void Defend()
+        {
+            MuHouse(home, Head, panel);
+            var attack = BsAttack(home, collection);
+            attack.Margin = new Thickness(0, 12, 0, 0);
+            panel.Children.Add(attack);
+
+            var safe = collection.Where(p => home.Safe.Contains(p.Shot.ImagePath)).ToList();
+            Head($"Le coffre · {safe.Count}/{home.SafeTotal}", "Ici, rien ne peut être volé, même aux échecs, sauf une image piégée. Mais rien ne donne de bonus.");
+            panel.Children.Add(BsTiles(safe, home.SafeTotal, home, null));
+            if (home.SafePrice > 0) panel.Children.Add(BsBuy($"Une place de plus : {home.SafePrice}", home.SafePrice, (b, c) => b.BuySafe(c)));
+            else panel.Children.Add(BsNote("Pour d'autres places au coffre, agrandis la maison."));
+
+            var lost = home.Stolen.Count + hostages.Count;
+            if (lost > 0)
             {
-                var rank = LadderPrompts.Ranks[LadderPrompts.RankOf(shot.Stage)].Letter;
-                wrap.Children.Add(LockedTile($"Rang {rank}", $"en otage aux échecs, niveau {level}", $"Rançon : {ChessRun.RansomPrice(rank)} pièces"));
+                Head($"Images perdues · {lost}", "Gagne un tableau de conquête ou bats un boss d'étage : une image perdue de ce rang au plus revient. Certaines passent aussi aux enchères." +
+                    (hostages.Count > 0 ? " Celles en otage se rachètent ou se reprennent aussi dans l'onglet Échecs." : ""));
+                var wrap = new WrapPanel();
+                foreach (var m in home.Stolen.OrderByDescending(m => HomeBase.RankIndex(m.Rank))) wrap.Children.Add(LockedTile($"Rang {m.Rank}", "emportée par des voleurs"));
+                foreach (var (level, shot) in hostages)
+                {
+                    var rank = LadderPrompts.Ranks[LadderPrompts.RankOf(shot.Stage)].Letter;
+                    wrap.Children.Add(LockedTile($"Rang {rank}", $"en otage aux échecs, niveau {level}", $"Rançon : {ChessRun.RansomPrice(rank)} pièces"));
+                }
+                panel.Children.Add(wrap);
             }
-            panel.Children.Add(wrap);
+
         }
 
-        var sorts = new WrapPanel { Margin = new Thickness(0, 22, 0, 0) };
-        var by = Text("Ranger les images", 13.5);
-        by.VerticalAlignment = VerticalAlignment.Center;
-        by.Margin = new Thickness(0, 0, 10, 0);
-        sorts.Children.Add(by);
-        foreach (var (label, byGame) in new[] { ("Par rang", false), ("Par partie", true) })
+        void Pictures()
         {
-            var sort = new ToggleButton { Content = label, IsChecked = _bsByGame == byGame, Margin = new Thickness(0, 0, 6, 0) };
-            sort.SetResourceReference(StyleProperty, "NavButtonStyle");
-            sort.Click += (_, _) => { _bsByGame = byGame; ShowTab(); };
-            sorts.Children.Add(sort);
-        }
-        panel.Children.Add(sorts);
-
-        void Run(GalleryRun run)
-        {
-            var head = new DockPanel { Margin = new Thickness(0, 12, 0, 4), LastChildFill = true };
-            if (run.AllShots.Count > 0)
+            var sorts = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+            var by = Text("Ranger les images", 13.5);
+            by.VerticalAlignment = VerticalAlignment.Center;
+            by.Margin = new Thickness(0, 0, 10, 0);
+            sorts.Children.Add(by);
+            foreach (var (label, byGame) in new[] { ("Par rang", false), ("Par partie", true) })
             {
-                var delete = Action(run.Conquest || run.Auction is not null || run.Old ? "Supprimer cette partie…" : "Supprimer cette run…", "SecondaryButtonStyle", () => AskDeleteRun(run));
-                delete.Padding = new Thickness(10, 3, 10, 3);
-                delete.MinHeight = 28;
-                DockPanel.SetDock(delete, Dock.Right);
-                head.Children.Add(delete);
+                var sort = new ToggleButton { Content = label, IsChecked = _bsByGame == byGame, Margin = new Thickness(0, 0, 6, 0) };
+                sort.SetResourceReference(StyleProperty, "NavButtonStyle");
+                sort.Click += (_, _) => { _bsByGame = byGame; ShowTab(); };
+                sorts.Children.Add(sort);
             }
-            var heading = Text(run.Title, 15, weight: FontWeights.SemiBold);
-            heading.VerticalAlignment = VerticalAlignment.Center;
-            head.Children.Add(heading);
-            panel.Children.Add(head);
-            var wrap = new WrapPanel();
-            var row = run.Tiles.Where(t => Seen(t.Shot, t.Open)).Select(t => t.Shot!.ImagePath).ToList();
-            foreach (var (stage, shot, open) in run.Tiles)
-                if (Seen(shot, open)) wrap.Children.Add(BsTile(shot!, run, collection.FirstOrDefault(p => p.Shot.ImagePath == shot!.ImagePath)?.Rank, home, row, run.Label(stage), true));
-                else if (!run.Old) wrap.Children.Add(LockedTile(run.Label(stage), BsWhy(run, stage, shot, open, gone)));
-            panel.Children.Add(wrap);
+            panel.Children.Add(sorts);
+
+            void Run(GalleryRun run)
+            {
+                var head = new DockPanel { Margin = new Thickness(0, 12, 0, 4), LastChildFill = true };
+                if (run.AllShots.Count > 0)
+                {
+                    var delete = Action(run.Conquest || run.Auction is not null || run.Old ? "Supprimer cette partie…" : "Supprimer cette run…", "SecondaryButtonStyle", () => AskDeleteRun(run));
+                    delete.Padding = new Thickness(10, 3, 10, 3);
+                    delete.MinHeight = 28;
+                    DockPanel.SetDock(delete, Dock.Right);
+                    head.Children.Add(delete);
+                }
+                if (!run.Old && run.AllShots.Count > 0)
+                {
+                    var who = string.Join(", ", MuseumPeople.WhoIn(run.Game.Subject).Values);
+                    var name = Action(who.Length > 0 ? $"Personnage : {who}" : "Indiquer le personnage…", "SecondaryButtonStyle", () => PpName(run.Game));
+                    name.Padding = new Thickness(10, 3, 10, 3);
+                    name.MinHeight = 28;
+                    DockPanel.SetDock(name, Dock.Right);
+                    head.Children.Add(name);
+                }
+                var heading = Text(run.Title, 15, weight: FontWeights.SemiBold);
+                heading.VerticalAlignment = VerticalAlignment.Center;
+                head.Children.Add(heading);
+                panel.Children.Add(head);
+                var wrap = new WrapPanel();
+                var row = run.Tiles.Where(t => Seen(t.Shot, t.Open)).Select(t => t.Shot!.ImagePath).ToList();
+                foreach (var (stage, shot, open) in run.Tiles)
+                    if (Seen(shot, open)) wrap.Children.Add(BsTile(shot!, run, collection.FirstOrDefault(p => p.Shot.ImagePath == shot!.ImagePath)?.Rank, home, row, run.Label(stage), true));
+                    else if (!run.Old) wrap.Children.Add(LockedTile(run.Label(stage), BsWhy(run, stage, shot, open, gone)));
+                panel.Children.Add(wrap);
+            }
+
+            if (_bsByGame)
+            {
+                var games = runs.Where(r => !r.Old).ToList();
+                Head($"Tes parties · {games.Count}", games.Count == 0 ? "Les images gagnées dans tous les jeux arrivent ici." : "Chaque partie avec ce qu'il y manque encore. Clique une image pour la voir en grand.");
+                foreach (var run in games) Run(run);
+            }
+            else
+            {
+                var rest = collection.Where(p => home.PlaceOf(p.Shot.ImagePath) == HomeBase.Reserve).ToList();
+                var crates = home.Crates(collection);
+                if (crates.Count > 0) rest = rest.Where(p => !crates.Contains(p.Shot.ImagePath)).ToList();
+                Head($"La réserve · {rest.Count}/{home.Capacity}", rest.Count == 0 ? "Les images gagnées dans tous les jeux arrivent ici." : "Clique une image pour la voir en grand, l'exposer, la mettre au coffre, la piéger, la vendre ou la supprimer.");
+                BsMany(panel, rest, home);
+                if (crates.Count > 0)
+                {
+                    Head($"En caisses · {crates.Count}", "La réserve est pleine : les images les plus récentes attendent ici. Tu peux les vendre ou les mettre au coffre, pas les exposer. Chaque salle ouverte ou agrandie fait de la place.");
+                    BsMany(panel, collection.Where(p => crates.Contains(p.Shot.ImagePath)).ToList(), home);
+                }
+            }
+            if (runs.Where(r => r.Old).ToList() is { Count: > 0 } old)
+            {
+                Head("L'ancien jeu", "Ces images ne font pas partie de ta collection : elles sont là pour être regardées ou supprimées.");
+                foreach (var run in old) Run(run);
+            }
         }
 
-        if (_bsByGame)
+        UIElement Scrolled(Panel content)
         {
-            var games = runs.Where(r => !r.Old).ToList();
-            Head($"Tes parties · {games.Count}", games.Count == 0 ? "Les images gagnées dans tous les jeux arrivent ici." : "Chaque partie avec ce qu'il y manque encore. Clique une image pour la voir en grand.");
-            foreach (var run in games) Run(run);
+            var scroll = _bsScroll = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            var offset = _bsOffset;
+            if (offset > 0) scroll.Dispatcher.InvokeAsync(() => scroll.ScrollToVerticalOffset(offset), System.Windows.Threading.DispatcherPriority.Loaded);
+            return scroll;
         }
-        else
+    }
+
+    /// <summary>The base's pages.</summary>
+    private void BsPages(Panel panel)
+    {
+        var tabs = new WrapPanel { Margin = new Thickness(0, 4, 0, 12) };
+        foreach (var (label, i) in new[] { ("Musée", 0), ("Maison", 1), ("Personnages", 2), ("Images", 3) })
         {
-            var rest = collection.Where(p => home.PlaceOf(p.Shot.ImagePath) == HomeBase.Reserve).ToList();
-            Head($"La réserve · {rest.Count}", rest.Count == 0 ? "Les images gagnées dans tous les jeux arrivent ici." : "Clique une image pour la voir en grand, l'exposer, la mettre au coffre, la piéger, la vendre ou la supprimer.");
-            panel.Children.Add(BsTiles(rest, rest.Count, home, null));
+            var tab = new ToggleButton { Content = label, IsChecked = _bsPage == i, Margin = new Thickness(0, 0, 6, 0) };
+            tab.SetResourceReference(StyleProperty, "NavButtonStyle");
+            tab.Click += (_, _) => { (_bsPage, _bsOffset, _bsScroll, _bsMore) = (i, 0, null, 1); ShowTab(); };
+            tabs.Children.Add(tab);
         }
-        if (runs.Where(r => r.Old).ToList() is { Count: > 0 } old)
-        {
-            Head("L'ancien jeu", "Ces images ne font pas partie de ta collection : elles sont là pour être regardées ou supprimées.");
-            foreach (var run in old) Run(run);
-        }
-        var scroll = _bsScroll = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var offset = _bsOffset;
-        if (offset > 0) scroll.Dispatcher.InvokeAsync(() => scroll.ScrollToVerticalOffset(offset), System.Windows.Threading.DispatcherPriority.Loaded);
-        return scroll;
+        panel.Children.Add(tabs);
+    }
+
+    // A great many pictures: a hundred at a time.
+    private void BsMany(Panel panel, List<CollectedPicture> pictures, HomeBase home)
+    {
+        var some = pictures.Take(_bsMore * 100).ToList();
+        panel.Children.Add(BsTiles(some, some.Count, home, null));
+        if (some.Count == pictures.Count) return;
+        var more = Action($"Voir les {Math.Min(100, pictures.Count - some.Count)} suivantes", "SecondaryButtonStyle", () => { _bsMore++; ShowTab(); });
+        more.HorizontalAlignment = HorizontalAlignment.Left;
+        more.Margin = new Thickness(0);
+        panel.Children.Add(more);
     }
 
     /// <summary>Why a place of a game is dark.</summary>
@@ -221,13 +282,14 @@ public sealed partial class LadderView
         words.Children.Add(Text(quiet ? "Rien à voler pour l'instant" : home.Announced ? "Attaque après ta prochaine partie !" : $"Prochaine attaque dans {home.ToGo} parties finies", 18, weight: FontWeights.SemiBold));
         var more = Text(quiet ? "Les voleurs ne se déplacent que s'il y a au moins trois images hors du coffre."
             : home.Announced ? $"Force {home.Force} contre tes défenses : {home.Risk} % de risque qu'elle passe. Si elle passe, tu perds une ou deux images."
-            : "Tu sauras sa force une partie avant.", 13.5);
+            : $"Tu sauras sa force une partie avant. Elle grandit avec le musée : +{home.Fame} aujourd'hui.", 13.5);
         more.Margin = new Thickness(0, 4, 0, 10);
         words.Children.Add(more);
         var buttons = new WrapPanel();
         if (home.WallsPrice > 0) buttons.Children.Add(BsBuy($"Renforcer les murs, niveau {home.Walls + 1} : {home.WallsPrice}", home.WallsPrice, (b, c) => b.BuyWalls(c)));
-        if (home.Announced && !quiet && !home.Guards) buttons.Children.Add(BsBuy($"Payer des gardes pour cette fois : {HomeBase.GuardsPrice}", HomeBase.GuardsPrice, (b, c) => b.BuyGuards(c)));
+        if (home.Announced && !quiet && !home.Guards) buttons.Children.Add(BsBuy($"Payer des gardes pour cette fois : {home.GuardsPrice}", home.GuardsPrice, (b, c) => b.BuyGuards(c)));
         words.Children.Add(buttons);
+        if (home.WallsPrice == 0) words.Children.Add(BsNote("Pour des murs plus hauts, agrandis la maison."));
         if (home.Walls == 0 && !home.Guards && !home.Staff.Contains(HomeBase.Guard) && home.Relics < 4) return Card(words, new Thickness(16));
         var state = Text($"Murs niveau {home.Walls} : −{home.Walls * HomeBase.WallsForce} % de risque" + (home.Staff.Contains(HomeBase.Guard) ? $" · gardien : −{HomeBase.GuardForce} %" : "") + (home.Relics > 3 ? $" · lion de pierre : −{HomeBase.RelicForce} %" : "") + (home.Guards ? $" · gardes en place : −{HomeBase.GuardsForce} %" : ""), 13, "TextMutedBrush");
         state.Margin = new Thickness(0, 8, 0, 0);
@@ -382,11 +444,15 @@ public sealed partial class LadderView
         if (MuInterest(home, path) is { } tired) words.Children.Add(BsNote($"Les visiteurs s'en lassent ({tired}) : hors des salles, elle se repose à chaque partie finie."));
         if (home.CanGive(mine.Rank) && home.Asked is { } order)
             Button($"Vendre au collectionneur : {order.Coins} pièces…", true, true, "", () => MuGive(path, mine.Rank, order.Coins, collection));
+        words.Children.Add(BsNote(PpGoesWith(home, mine)));
         void Put(int to) => BsChange((b, _) => b.Put(path, to, collection));
         var show = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-        for (var i = HomeBase.Hall; i <= home.Rooms.Count; i++)
+        var crated = place == HomeBase.Reserve && home.Crates(collection).Contains(path);
+        if (crated) words.Children.Add(BsNote("Elle attend dans une caisse : la réserve est pleine. Vends des images ou agrandis le musée pour pouvoir l'exposer."));
+        // With many rooms, those with a free place, the hall and the one chosen at the museum.
+        var rooms = Enumerable.Range(HomeBase.Hall, home.Rooms.Count + 1).Where(r => !crated && (home.Rooms.Count <= 6 || r == HomeBase.Hall || r == _muRoom || home.Pictures(r, collection).Count < HomeBase.RoomPlaces)).ToList();
+        foreach (var to in rooms.Take(12))
         {
-            var to = i;
             if (to == place) continue;
             var full = home.Pictures(to, collection).Count >= (to == HomeBase.Hall ? home.HallPlaces : HomeBase.RoomPlaces);
             var b = Action(to == HomeBase.Hall ? "Exposer dans le hall" : $"Exposer en salle {to}", to == HomeBase.Hall ? "PrimaryButtonStyle" : "SecondaryButtonStyle", () => Put(to));
@@ -413,6 +479,17 @@ public sealed partial class LadderView
         return Page();
     }
 
+    // Who it shows and the room its title goes with.
+    private string PpGoesWith(HomeBase home, CollectedPicture mine)
+    {
+        var portrait = BaseLedger.Portraits(_repo, [mine])[0];
+        var who = string.Join(" et ", portrait.Who.Values);
+        var room = home.RoomOf(portrait.Title);
+        return who.Length == 0 ? "Personne n'est indiqué sur cette image : tu peux le faire dans « Images », par partie."
+            : room == 0 ? $"Personnage : {who}. Son titre ne va avec le thème d'aucune salle."
+            : $"Personnage : {who}. Son titre va avec la salle {room}, « {home.Themes[room - 1]} ».";
+    }
+
     private static TextBlock BsNote(string text)
     {
         var t = Text(text, 13, "TextMutedBrush");
@@ -424,11 +501,11 @@ public sealed partial class LadderView
 
     internal void ScrollBaseForCheck(double to) { _bsScroll?.UpdateLayout(); _bsScroll?.ScrollToVerticalOffset(to); }
 
-    internal void ShowBaseForCheck(string? picked = null, bool byGame = false)
+    internal void ShowBaseForCheck(string? picked = null, bool byGame = false, int page = 0)
     {
         (_base, _chess, _conquest, _auction, _bsPicked, _bsByGame) = (true, false, false, false, picked, byGame);
         _bsList = _repo.Collection().OrderByDescending(p => HomeBase.RankIndex(p.Rank)).Select(p => p.Shot.ImagePath).ToList();
-        (_bsScroll, _bsOffset) = (null, 0);
+        (_bsScroll, _bsOffset, _bsPage, _meet) = (null, 0, page, null);
         ShowTab();
     }
 }

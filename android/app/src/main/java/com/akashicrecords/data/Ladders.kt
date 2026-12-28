@@ -121,6 +121,9 @@ abstract class LadderDao {
     @Query("UPDATE LadderGame SET State = :state, UpdatedAt = :now WHERE Id = :id")
     abstract suspend fun saveState(id: Int, state: String, now: String)
 
+    @Query("UPDATE LadderGame SET Subject = :subject, UpdatedAt = :now WHERE Id = :id")
+    abstract suspend fun setSubject(id: Int, subject: String, now: String)
+
     @Query("UPDATE LadderGame SET Currency = :currency, UpdatedAt = :now WHERE Id = :id")
     abstract suspend fun setCurrency(id: Int, currency: String, now: String)
 

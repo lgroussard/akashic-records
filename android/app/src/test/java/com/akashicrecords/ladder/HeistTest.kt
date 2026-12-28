@@ -18,7 +18,7 @@ class HeistTest {
 
     @Test
     fun the_same_houses_and_the_same_rounds_as_on_the_pc() {
-        val houses = pc.filter { !it.startsWith("{") }
+        val houses = pc.filter { it[0].isDigit() }
         assertEquals(30, houses.size)
         for (line in houses) {
             val p = line.split('|')
@@ -54,8 +54,45 @@ class HeistTest {
             if (games % 11 == 0) b.refuse()
             if (games % 8 == 0) b.fill(games / 8 % (b.rooms.size + 1), here)
         }
+        while (b.rooms.size < 4) b.buyRoom(5000)
+        b.buyHouse(5000)
+        b.setTheme(1, "plage, mer", 0)
+        b.setTheme(2, "forêt", 0)
+        b.setTheme(3, "Châteaux", 0)
+        val portraits = all.mapIndexed { i, p -> Portrait(p, mapOf("zoe" to "Zoé"), listOf("Une plage", "Les forêts", "Au château", "Mers calmes")[i / 5]) }
+        b.embody("zoe", "Zoé", "  Rit \"tout\"\nle temps. ", b.shownIn(portraits), 9000)
+        b.voice("zoe", 1, b.people[0].looks[0].lines.toList(), listOf("un", "deux", "trois", "quatre", "cinq"))
+        b.setLine(0, 2, 4, "« Reste là »")
+        b.fillAll(all)
+        for (games in 60 until 66) b.settle(HomeBase.Tally(games, intArrayOf(8, 0, 0, 5, 0), emptyList(), 1200, 5), emptyList(), all, ArrayList(), 5000)
+        assertEquals(pc.first { it.startsWith("people ") }, "people " + b.people.mapIndexed { i, p -> p.key + b.whereIs(i) + ":" + p.looks.joinToString(",") { it.room.toString() } }.joinToString(" ") +
+            "|" + b.forms(b.people[0], b.whereIs(0), b.shownIn(portraits)).joinToString(" ") { it?.shot?.ImagePath.orEmpty() })
         assertEquals(pc.last(), b.toJson())
         assertEquals(b.toJson(), HomeBase.fromJson(b.toJson())!!.toJson())
+    }
+
+    @Test
+    fun the_same_crates_and_the_same_words_as_on_the_pc() {
+        val none = HomeBase.Tally(0, IntArray(5), emptyList())
+        val b = HomeBase.new(5, none)
+        b.open()
+        b.settle(none, emptyList(), pictures(50), ArrayList())
+        b.buyRoom(5000)
+        val all = pictures(75)
+        b.fill(1, all)
+        val crates = b.crates(all).sorted()
+        val put = b.put(crates[0], 1, all)
+        assertEquals(pc.first { it.startsWith("crates ") }, "crates ${b.capacity}|${crates.joinToString(",")}|${b.rooms[0].joinToString(",")}|" + if (put) "True" else "False")
+        val words = pc.filter { it.startsWith("words ") }
+        assertEquals(8, words.size)
+        for (line in words) {
+            val p = line.removePrefix("words ").split('|')
+            assertEquals(line, "words ${p[0]}|${MuseumPeople.words(p[0]).joinToString(",")}|${MuseumPeople.keyOf(p[0])}|${MuseumPeople.theme(p[0])}")
+        }
+        val told = MuseumPeople.withCharacter("Une sorcière\n• triste → gaie", "Tracer d'Overwatch")
+        assertEquals(mapOf("tracer" to "Tracer d'Overwatch"), MuseumPeople.whoIn(told))
+        assertEquals(listOf("a", "b", "c", "d", "e"), MuseumPeople.parseLines("Voici : {\"lines\":[\"« a »\",\"b\",\"c\",\"d\",\"e\"]}"))
+        assertEquals(null, MuseumPeople.parseLines("{\"lines\":[\"a\"]}"))
     }
 
     @Test

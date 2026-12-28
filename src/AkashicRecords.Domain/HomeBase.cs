@@ -11,19 +11,19 @@ public sealed partial class HomeBase
 {
     public const string Kind = "base";
     public const string Mark = GameState.Start + Kind + "\"";
-    public const int Every = 3, WallPlaces = 5, SafeStart = 3, SafeMax = 8, WallsMax = 5, WallsForce = 10, GuardsForce = 25, GuardsPrice = 40, LeastExposed = 3;
+    public const int Every = 3, WallPlaces = 5, SafeStart = 3, WallsForce = 10, GuardsForce = 25, LeastExposed = 3;
     private const int EventsKept = 12;
     /// <summary>What a picture on the wall brings: its kind is drawn from its file name, its size from its rank.</summary>
     public const int Luck = 0, Slow = 1, Strength = 2, Income = 3, Bonuses = 4;
     /// <summary>What happened: an attack that failed, a picture stolen, one back; visitors (Path: "games/coins/wages"), the staff gone
-    /// unpaid, an order too late, a relic (Path: its number), coins of an expedition (Path), a copy stolen instead.</summary>
-    public const int Held = 0, Lost = 1, Back = 2, Visited = 3, Left = 4, Expired = 5, Relic = 6, Climbed = 7, Copied = 8;
+    /// unpaid, an order too late, a relic (Path: its number), coins of an expedition (Path), a copy stolen instead, someone out of their frames (Path: the name).</summary>
+    public const int Held = 0, Lost = 1, Back = 2, Visited = 3, Left = 4, Expired = 5, Relic = 6, Climbed = 7, Copied = 8, Embodied = 9;
 
     public sealed record Event(int What, string Rank, string Path);
     /// <summary>A lost picture: stolen from the base, or held by the chess.</summary>
     public sealed record Missing(string Path, string Rank, bool Stolen);
 
-    private static readonly int[] SafePrices = { 100, 150, 200, 250, 300 }, WallsPrices = { 60, 120, 200, 300, 420 }, Units = { 1, 2, 4, 3 };
+    private static readonly int[] Units = { 1, 2, 4, 3 };
 
     public ulong Seed { get; private set; }
     public int Step { get; private set; }
@@ -92,6 +92,7 @@ public sealed partial class HomeBase
         Wall.RemoveAll(Gone);
         Safe.RemoveAll(Gone);
         foreach (var room in Rooms) room.RemoveAll(Gone);
+        if (place >= Hall && PlaceOf(path) == Reserve && Crates(collection).Contains(path)) return false; // in a crate
         var to = place switch { Hall => Wall, InSafe => Safe, Reserve => null, _ => place <= Rooms.Count ? Rooms[place - 1] : null };
         var places = place switch { Hall => HallPlaces, InSafe => SafeTotal, _ => RoomPlaces };
         if (Gone(path) || place > Rooms.Count || (to is not null && !to.Contains(path) && to.Count >= places)) return false;
@@ -102,9 +103,10 @@ public sealed partial class HomeBase
         return true;
     }
 
-    /// <summary>What the next one costs, or 0 when there is none.</summary>
-    public int SafePrice => SafePlaces < SafeMax ? SafePrices[SafePlaces - SafeStart] : 0;
-    public int WallsPrice => Walls < WallsMax ? WallsPrices[Walls] : 0;
+    /// <summary>What the next one costs, or 0 while the house must grow first.</summary>
+    public int SafePrice => SafePlaces < SafeAllowed ? 100 + 50 * (SafePlaces - SafeStart) : 0;
+    public int WallsPrice => Walls < WallsAllowed ? 10 * (Walls + 2) * (Walls + 3) : 0;
+    public int GuardsPrice => 40 + 10 * Rooms.Count;
 
     private bool Pay(int price, int coins)
     {
@@ -153,15 +155,18 @@ public sealed partial class HomeBase
     // ------------------------------------------------------------------ attacks
 
     public bool Announced => Opened && ToGo == 1;
-    /// <summary>The next attack's force, 30 to 115: known once announced.</summary>
+    /// <summary>The next attack's force: 30 to 50, and more with the size of the museum, never with time. Known once announced.</summary>
     public int Force
     {
         get
         {
             var luck = Seed + (ulong)Attacks * 6007;
-            return 30 + Math.Min(Attacks * 3, 50) + Stars * 3 + (int)(ChessBoard.Mix(ref luck) % 21);
+            return 30 + Fame + (int)(ChessBoard.Mix(ref luck) % 21);
         }
     }
+
+    /// <summary>What the size of the museum adds to the force of the attacks.</summary>
+    public int Fame => 5 * Rooms.Count + Levels.Sum() / 3;
 
     /// <summary>The chance (out of 100) that it gets through.</summary>
     public int Risk => Math.Clamp(Force - Walls * WallsForce - (Guards ? GuardsForce : 0) - (Staff.Contains(Guard) ? GuardForce : 0) - (Relics > 3 ? RelicForce : 0), 5, 90);
@@ -288,6 +293,12 @@ public sealed partial class HomeBase
             Step++;
         }
         Expeditions(now);
+        if (Shelves < 0)
+        {
+            var placed = Placed();
+            Shelves = Math.Max(0, collection.Count(p => !placed.Contains(p.Shot.ImagePath)) - Capacity);
+            Step++;
+        }
         if (now.Finished > Finished)
         {
             var games = now.Finished - Finished;
@@ -314,7 +325,10 @@ public sealed partial class HomeBase
         SafePlaces = Math.Max(SafePlaces, other.SafePlaces);
         Walls = Math.Max(Walls, other.Walls);
         Opened |= other.Opened;
-        for (var i = Rooms.Count; i < other.Rooms.Count; i++) { Rooms.Add(new List<string>()); Levels.Add(other.Levels[i]); }
+        for (var i = Rooms.Count; i < other.Rooms.Count; i++) { Rooms.Add(new List<string>()); Levels.Add(other.Levels[i]); Themes.Add(other.Themes[i]); }
+        House = Math.Max(House, other.House);
+        Shelves = Math.Max(Shelves, other.Shelves);
+        if (People.Count == 0 && Themes.SequenceEqual(other.Themes)) { People.AddRange(other.People); other.People.Clear(); }
         Reputation = Math.Max(Reputation, other.Reputation);
         Relics = Math.Max(Relics, other.Relics);
         foreach (var g in other.Given) if (!Given.Contains(g)) Given.Add(g);
@@ -328,7 +342,7 @@ public sealed partial class HomeBase
         Step++;
     }
 
-    public bool IsEmpty => Purse == 0 && Traps.Count == 0 && Stolen.Count == 0 && Given.Count == 0;
+    public bool IsEmpty => Purse == 0 && Traps.Count == 0 && Stolen.Count == 0 && Given.Count == 0 && People.Count == 0;
 
     // ------------------------------------------------------------------ saving
 
@@ -345,6 +359,8 @@ public sealed partial class HomeBase
                + ",\"rooms\":" + L(Rooms.Select(r => L(r.Select(S)))) + ",\"levels\":" + L(Levels.Select(v => N(v))) + ",\"seen\":" + L(Seen.Select(s => L([S(s.Key), N(s.Value)]))) + ",\"staff\":" + L(Staff.Select(v => N(v))) + ",\"hunt\":" + N(Hunt) + ",\"rep\":" + N(Reputation)
                + ",\"orders\":" + N(Orders) + ",\"left\":" + N(OrderLeft) + ",\"delivered\":" + N(Delivered) + ",\"given\":" + L(Given.Select(S))
                + ",\"climb\":" + N(Climb) + ",\"summits\":" + N(Summits) + ",\"relics\":" + N(Relics)
+               + ",\"themes\":" + L(Themes.Select(S)) + ",\"house\":" + N(House) + ",\"shelves\":" + N(Shelves)
+               + ",\"people\":" + L(People.Select(p => L([S(p.Key), S(p.Name), S(p.About), L(p.Looks.Select(l => L([N(l.Room), N(l.Voiced ? 1 : 0), L(l.Lines.Select(S))])))])))
                + ",\"coins\":" + N(Purse) + ",\"won\":[],\"gone\":" + L(Stolen.Select(m => S(m.Path)).Concat(Given.Select(S))) + "}"; // what every game says (GameState)
     }
 
@@ -359,8 +375,8 @@ public sealed partial class HomeBase
             List<string> L(string name) => r.GetProperty(name).EnumerateArray().Select(e => e.GetString() ?? "").ToList();
             var b = new HomeBase
             {
-                Seed = (ulong)r.GetProperty("seed").GetInt64(), Step = I("step"), Opened = I("opened") != 0, SafePlaces = Math.Clamp(I("places"), SafeStart, SafeMax),
-                Walls = Math.Clamp(I("walls"), 0, WallsMax), Guards = I("guards") != 0, ToGo = Math.Clamp(I("togo"), 1, Every), Attacks = I("attacks"), Unread = I("unread"),
+                Seed = (ulong)r.GetProperty("seed").GetInt64(), Step = I("step"), Opened = I("opened") != 0, SafePlaces = Math.Max(I("places"), SafeStart),
+                Walls = Math.Max(I("walls"), 0), Guards = I("guards") != 0, ToGo = Math.Clamp(I("togo"), 1, Every), Attacks = I("attacks"), Unread = I("unread"),
                 Finished = I("finished"), Victories = r.GetProperty("victories").EnumerateArray().Select(e => e.GetInt32()).ToArray(), Purse = I("coins"),
             };
             b.Sales.AddRange(r.GetProperty("sales").EnumerateArray().Select(e => e.GetInt64()));
@@ -371,8 +387,8 @@ public sealed partial class HomeBase
             foreach (var e in r.GetProperty("events").EnumerateArray()) b.Events.Add(new Event(e[0].GetInt32(), e[1].GetString() ?? "", e[2].GetString() ?? ""));
             if (r.TryGetProperty("rooms", out var rooms)) // a base from before the museum has none of it
             {
-                foreach (var room in rooms.EnumerateArray().Take(RoomsMax)) b.Rooms.Add(room.EnumerateArray().Select(e => e.GetString() ?? "").ToList());
-                b.Levels.AddRange(r.GetProperty("levels").EnumerateArray().Select(e => Math.Clamp(e.GetInt32(), 0, LevelsMax)).Take(b.Rooms.Count));
+                foreach (var room in rooms.EnumerateArray()) b.Rooms.Add(room.EnumerateArray().Select(e => e.GetString() ?? "").ToList());
+                b.Levels.AddRange(r.GetProperty("levels").EnumerateArray().Select(e => Math.Max(e.GetInt32(), 0)).Take(b.Rooms.Count));
                 if (b.Levels.Count != b.Rooms.Count) return null;
                 foreach (var s in r.GetProperty("seen").EnumerateArray()) b.Seen[s[0].GetString() ?? ""] = s[1].GetInt32();
                 b.Staff.AddRange(r.GetProperty("staff").EnumerateArray().Select(e => e.GetInt32()).Where(s => s >= 0 && s < Wages.Length));
@@ -380,6 +396,19 @@ public sealed partial class HomeBase
                 b.Given.AddRange(L("given"));
                 (b.Climb, b.Summits, b.Relics) = (I("climb"), I("summits"), Math.Clamp(I("relics"), 0, RelicsMax));
             }
+            if (r.TryGetProperty("house", out _)) // nor one from before the house of its people
+            {
+                (b.House, b.Shelves) = (Math.Max(1, I("house")), I("shelves"));
+                b.Themes.AddRange(L("themes").Take(b.Rooms.Count));
+                foreach (var p in r.GetProperty("people").EnumerateArray())
+                {
+                    var who = new Resident { Key = p[0].GetString() ?? "", Name = p[1].GetString() ?? "", About = p[2].GetString() ?? "" };
+                    who.Looks.AddRange(p[3].EnumerateArray().Select(l => new Look { Room = l[0].GetInt32(), Voiced = l[1].GetInt32() != 0, Lines = l[2].EnumerateArray().Select(e => e.GetString() ?? "").ToArray() })
+                        .Where(l => l.Room >= 1 && l.Room <= b.Rooms.Count && l.Lines.Length == 5));
+                    if (who.Looks.Count > 0) b.People.Add(who);
+                }
+            }
+            while (b.Themes.Count < b.Rooms.Count) b.Themes.Add("");
             return b.Victories.Length == 5 ? b : null;
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or FormatException or IndexOutOfRangeException) { return null; }

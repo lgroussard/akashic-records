@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using AkashicRecords.App.Sync;
 using AkashicRecords.Domain;
 using AkashicRecords.Infrastructure.Persistence;
@@ -38,6 +39,7 @@ public sealed partial class LadderView
             case HomeBase.Expired: return "Une commande est partie sans réponse.";
             case HomeBase.Relic: return $"Trésor des 15 étages : {MuRelics[Math.Clamp(int.TryParse(e.Path, out var n) ? n : 0, 0, MuRelics.Length - 1)]}.";
             case HomeBase.Climbed: return $"L'expédition aux étages a rapporté {e.Path} pièces.";
+            case HomeBase.Embodied: return $"{e.Path} a quitté son cadre et vit maintenant chez toi.";
             case HomeBase.Copied: return $"Des voleurs ont emporté une copie : ton image de rang {e.Rank} est toujours là.";
             default: return $"Une image de rang {e.Rank} est revenue chez toi.";
         }
@@ -53,12 +55,11 @@ public sealed partial class LadderView
     private Border MuSummary(HomeBase home, List<CollectedPicture> collection)
     {
         var words = new StackPanel();
-        var stars = new string('★', home.Stars) + new string('☆', HomeBase.StarsMax - home.Stars);
+        var stars = home.Stars <= 5 ? new string('★', home.Stars) + new string('☆', 5 - home.Stars) : $"★ {home.Stars}";
         words.Children.Add(Text($"Ton musée  {stars}", 18, weight: FontWeights.SemiBold));
         var (visits, wages) = (home.Visits(collection), home.WagesTotal);
         words.Children.Add(MuLine($"À chaque partie finie : +{visits} pièces de visiteurs, −{wages} de frais, soit {visits - wages:+0;−0;0}."));
-        var next = home.NextStar > 0 ? $"Réputation {home.Reputation}, prochaine étoile à {home.NextStar}. " : $"Réputation {home.Reputation}. ";
-        words.Children.Add(BsNote(next + "Chaque étoile amène 5 % de visiteurs en plus, mais aussi des voleurs plus forts."));
+        words.Children.Add(BsNote($"Réputation {home.Reputation}, prochaine étoile à {home.NextStar}. Chaque étoile amène 5 % de visiteurs en plus et des commandes mieux payées."));
         return Card(words, new Thickness(16));
     }
 
@@ -102,28 +103,92 @@ public sealed partial class LadderView
         return fill;
     }
 
-    private void MuRooms(HomeBase home, List<CollectedPicture> collection, Action<string, string> head, Panel panel)
+    private int _muRoom; // the room visited, 0 the hall
+
+    /// <summary>The museum: what comes in, the order, the rooms one at a time, the staff, the relics.</summary>
+    private void MuPage(HomeBase home, List<CollectedPicture> collection, HomeBase.Shown shown, int unread, Action<string, string> head, Panel panel)
     {
-        for (var i = 1; i <= home.Rooms.Count; i++)
+        panel.Children.Add(MuSummary(home, collection));
+        if (home.Announced && home.Risk > 0)
+        {
+            var alarm = BsNote($"Attaque après ta prochaine partie : {home.Risk} % de risque. Tes défenses sont dans « Maison ».");
+            alarm.FontWeight = FontWeights.SemiBold;
+            panel.Children.Add(alarm);
+        }
+        if (MuOrder(home, collection) is { } order) panel.Children.Add(order);
+        if (home.Events.Count > 0) panel.Children.Add(BsNews(home, unread));
+
+        _muRoom = Math.Clamp(_muRoom, 0, home.Rooms.Count);
+        head($"Les salles · {home.Rooms.Count}", "Choisis une salle pour y entrer. Une image exposée longtemps lasse les visiteurs : elle se repose en réserve ou au coffre. Les voleurs visent d'abord ce qui est exposé.");
+        var doors = new WrapPanel();
+        for (var i = 0; i <= home.Rooms.Count; i++)
         {
             var room = i;
-            var there = home.Pictures(room, collection);
-            var set = there.Count == 0 ? "Salle vide." : HomeBase.Gathers(there) switch
-            {
-                HomeBase.Series => "Série complète : attrait × 2,5.", HomeBase.SameRank => "Cinq images du même rang : attrait × 2.",
-                HomeBase.SameGame => "Images d'une même partie : attrait × 1,5.", _ => "Rien ne va ensemble : attrait simple.",
-            };
-            var level = home.Levels[room - 1];
-            head($"Salle {room} · {there.Count}/{HomeBase.RoomPlaces}", $"{set} Attrait {home.RoomAppeal(room, collection)}{(level > 0 ? $", agrandie {level} fois" : "")}, loyer {HomeBase.Rent * (1 + level)}.");
-            panel.Children.Add(BsTiles(there, HomeBase.RoomPlaces, home, p => MuInterest(home, p.Shot.ImagePath)));
-            var buttons = new WrapPanel();
-            buttons.Children.Add(MuFill(room, collection));
-            if (home.LevelPrice(room) is > 0 and var price) buttons.Children.Add(BsBuy($"Agrandir (+20 % d'attrait) : {price}", price, (b, c) => b.Enlarge(room, c)));
-            panel.Children.Add(buttons);
+            var door = new ToggleButton { Content = room == 0 ? "Hall" : PpTheme(home, room), IsChecked = room == _muRoom, Margin = new Thickness(0, 0, 6, 6) };
+            door.SetResourceReference(StyleProperty, "NavButtonStyle");
+            door.Click += (_, _) => { _muRoom = room; ShowTab(); };
+            doors.Children.Add(door);
         }
-        if (home.RoomPrice == 0) return;
-        head("Une salle de plus", $"Cinq places. Trois images d'une même partie, cinq du même rang ou une série complète de D à S y attirent bien plus de monde. Loyer : {HomeBase.Rent} par partie finie.");
-        panel.Children.Add(BsBuy($"Ouvrir la salle {home.Rooms.Count + 1} : {home.RoomPrice}", home.RoomPrice, (b, c) => b.BuyRoom(c)));
+        panel.Children.Add(doors);
+        MuRoom(home, collection, shown, head, panel);
+        if (home.Rooms.Count > 1)
+        {
+            var all = Action("Remplir toutes les salles au mieux", "SecondaryButtonStyle", () => BsChange((b, _) => b.FillAll(collection)));
+            all.Margin = new Thickness(0, 14, 0, 0);
+            all.HorizontalAlignment = HorizontalAlignment.Left;
+            all.ToolTip = "Redistribue la réserve et ce qui est en salle. Le hall et le coffre ne bougent pas.";
+            panel.Children.Add(all);
+        }
+        if (home.RoomPrice > 0)
+        {
+            head("Une salle de plus", $"Cinq places, et dix de plus en réserve. Trois images d'une même partie, cinq du même rang ou une série complète de D à S y attirent bien plus de monde. Loyer : {HomeBase.Rent} par partie finie.");
+            panel.Children.Add(BsBuy($"Ouvrir la salle {home.Rooms.Count + 1} : {home.RoomPrice}", home.RoomPrice, (b, c) => b.BuyRoom(c)));
+        }
+        else head("Une salle de plus", "La maison doit d'abord grandir : chaque niveau permet trois salles de plus.");
+        head("L'équipe", "Un salaire à chaque partie finie. S'il n'y a plus de quoi payer, tout le monde part.");
+        panel.Children.Add(MuTeam(home));
+        head($"Trésors des étages · {home.Relics}/{HomeBase.RelicsMax}", "Les 15 étages sont les expéditions du musée : chaque boss vaincu rapporte de 15 à 85 pièces, et chaque montée jusqu'au 15e étage un trésor introuvable ailleurs.");
+        panel.Children.Add(MuTreasures(home));
+    }
+
+    private void MuRoom(HomeBase home, List<CollectedPicture> collection, HomeBase.Shown shown, Action<string, string> head, Panel panel)
+    {
+        var room = _muRoom;
+        var there = home.Pictures(room, collection);
+        if (room == HomeBase.Hall)
+        {
+            head($"Le hall · {there.Count}/{home.HallPlaces}", $"Chaque image du hall donne un bonus, plus grand avec son rang. Attrait {home.RoomAppeal(room, collection)}.");
+            panel.Children.Add(BsTiles(there, home.HallPlaces, home, p => BsBonus(p.Shot.ImagePath, p.Rank) + (MuInterest(home, p.Shot.ImagePath) is { } tired ? " · " + tired : "")));
+            panel.Children.Add(MuFill(room, collection));
+            return;
+        }
+        var set = there.Count == 0 ? "Salle vide." : HomeBase.Gathers(there) switch
+        {
+            HomeBase.Series => "Série complète : attrait × 2,5.", HomeBase.SameRank => "Cinq images du même rang : attrait × 2.",
+            HomeBase.SameGame => "Images d'une même partie : attrait × 1,5.", _ => "Rien ne va ensemble : attrait simple.",
+        };
+        var level = home.Levels[room - 1];
+        head($"{PpTheme(home, room)} · {there.Count}/{HomeBase.RoomPlaces}", $"{set} Attrait {home.RoomAppeal(room, collection)}{(level > 0 ? $", agrandie {level} fois" : "")}, loyer {HomeBase.Rent + HomeBase.LevelRent * level}.");
+        foreach (var who in home.In(room)) panel.Children.Add(PpHere(home, who, room, shown));
+        panel.Children.Add(BsTiles(there, HomeBase.RoomPlaces, home, p => MuInterest(home, p.Shot.ImagePath)));
+        var buttons = new WrapPanel();
+        buttons.Children.Add(MuFill(room, collection));
+        buttons.Children.Add(BsBuy($"Agrandir (+10 % d'attrait) : {home.LevelPrice(room)}", home.LevelPrice(room), (b, c) => b.Enlarge(room, c)));
+        var theme = Action(home.Themes[room - 1].Length == 0 ? "Choisir un thème…" : "Changer le thème…", "SecondaryButtonStyle", () => PpThemeOf(home, room));
+        theme.Margin = new Thickness(0);
+        theme.IsEnabled = home.People.All(p => p.Looks.All(l => l.Room != room));
+        if (!theme.IsEnabled) { theme.ToolTip = "Quelqu'un vit dans cette salle : son thème ne change plus."; ToolTipService.SetShowOnDisabled(theme, true); }
+        buttons.Children.Add(theme);
+        panel.Children.Add(buttons);
+    }
+
+    /// <summary>The house: what its level opens.</summary>
+    private void MuHouse(HomeBase home, Action<string, string> head, Panel panel)
+    {
+        head($"La maison · niveau {home.House}", $"Chaque niveau ouvre une chambre, trois salles de plus au musée, trois places de plus à acheter au coffre et quatre niveaux de murs. Aujourd'hui : {home.Bedrooms} {(home.Bedrooms > 1 ? "chambres" : "chambre")}, "
+            + $"{home.RoomsAllowed} salles, {home.SafeAllowed} places au coffre et {home.WallsAllowed} niveaux de murs au plus.");
+        if (home.HousePrice > 0) panel.Children.Add(BsBuy($"Agrandir la maison : {home.HousePrice}", home.HousePrice, (b, c) => b.BuyHouse(c)));
+        else panel.Children.Add(BsNote("La maison ne dépasse pas le musée : ouvre d'abord une salle de plus."));
     }
 
     private UIElement MuTeam(HomeBase home)

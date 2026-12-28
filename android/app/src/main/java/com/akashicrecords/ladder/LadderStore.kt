@@ -121,6 +121,13 @@ object LadderStore {
         dao(context).saveState(gameId, state.toJson(), nowIso())
     }
 
+    /** The game's text changed after the fact: the player said who its pictures show. */
+    suspend fun setSubject(context: Context, gameId: Int, subject: String) {
+        guard()
+        dao(context).setSubject(gameId, subject, nowIso())
+        SlotSync.requestSoon(context)
+    }
+
     suspend fun setCurrency(context: Context, gameId: Int, currency: String) {
         guard()
         dao(context).setCurrency(gameId, currency.trim(), nowIso())
