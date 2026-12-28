@@ -7,7 +7,7 @@ import org.json.JSONObject
 /**
  * The base (docs/base/RULES.md): a museum to run and defend. Pictures in the hall (wall) give bonuses; those on display are what thieves go for;
  * those in the safe cannot be taken; the rest is the reserve. One game of its own kind, LadderGame.State as JSON. Attacks count
- * finished games, never time. The desktop's src/AkashicRecords.Domain/HomeBase.cs and HomeBase.Museum.cs line for line: change both.
+ * finished games, never time. The desktop's src/AkashicRecords.Domain/HomeBase.cs, HomeBase.Museum.cs and HomeBase.People.cs line for line: change both.
  */
 class HomeBase private constructor(val seed: Long) {
     data class Event(val what: Int, val rank: String, val path: String)
@@ -50,7 +50,7 @@ class HomeBase private constructor(val seed: Long) {
 
     val rooms = ArrayList<ArrayList<String>>()
 
-    /** How far each room was enlarged (0 to 5): a fifth more visitors each time, and as much rent again. */
+    /** How far each room was enlarged: a tenth more visitors each time, and a little rent. */
     val levels = ArrayList<Int>()
 
     /** For how many finished games a picture was on display, less two for each one spent off it: visitors tire of it. */
@@ -79,15 +79,17 @@ class HomeBase private constructor(val seed: Long) {
 
     val hallPlaces get() = WALL_PLACES + (if (relics > 0) 1 else 0)
     val safeTotal get() = safePlaces + (if (relics > 1) 2 else 0)
-    val stars get() = minOf(STARS_MAX, STARS_AT.count { reputation >= it } + (if (relics > 4) 1 else 0))
+    val stars get() = starsFor(reputation) + (if (relics > 4) 1 else 0)
 
-    /** The reputation of the next star, or 0. */
-    val nextStar get() = STARS_AT.firstOrNull { reputation < it } ?: 0
-    val roomPrice get() = if (rooms.size < ROOMS_MAX) ROOM_PRICES[rooms.size] else 0
+    /** The reputation of the next star. */
+    val nextStar get() = starAt(starsFor(reputation) + 1)
+
+    /** The next room, or 0 while the house must grow first. */
+    val roomPrice get() = if (rooms.size >= roomsAllowed) 0 else if (rooms.size < ROOM_PRICES.size) ROOM_PRICES[rooms.size] else 60 * rooms.size * rooms.size + 200
 
     /** What each finished game costs: the staff and the rooms' rent. */
-    val wagesTotal get() = staff.sumOf { WAGES[it] } + RENT * (rooms.size + levels.sum())
-    fun levelPrice(room: Int) = if (room in 1..rooms.size && levels[room - 1] < LEVELS_MAX) LEVEL_PRICES[levels[room - 1]] else 0
+    val wagesTotal get() = staff.sumOf { WAGES[it] } + RENT * rooms.size + LEVEL_RENT * levels.sum()
+    fun levelPrice(room: Int) = if (room in 1..rooms.size) LEVEL_BASE + 100 * levels[room - 1] * (levels[room - 1] + 3) else 0
 
     /** What is left of the visitors' interest in a picture (100 to 40 %). */
     fun freshness(path: String) = (100 - 8 * ((seen[path] ?: 0) - FRESH_GAMES)).coerceIn(40, 100)
@@ -102,17 +104,24 @@ class HomeBase private constructor(val seed: Long) {
     fun isShown(path: String) = placeOf(path) >= HALL
 
     /** How much visitors like a room (0 the hall, whose pictures give their bonuses instead of a set). */
-    fun roomAppeal(room: Int, collection: List<CollectedPicture>): Int {
-        val there = pictures(room, collection)
-        return there.sumOf { value(it.rank) * freshness(it.shot.ImagePath) } * (if (room == HALL) 10 else TENTHS[gathers(there)]) * (if (room == HALL) 5 else 5 + levels[room - 1]) / 5000
-    }
+    fun roomAppeal(room: Int, collection: List<CollectedPicture>): Int = appealOf(room, pictures(room, collection))
+
+    private fun appealOf(room: Int, there: List<CollectedPicture>): Int =
+        there.sumOf { value(it.rank) * freshness(it.shot.ImagePath) } * (if (room == HALL) 10 else TENTHS[gathers(there)]) * (if (room == HALL) 10 else 10 + levels[room - 1]) / 10000
 
     fun pictures(room: Int, collection: List<CollectedPicture>): List<CollectedPicture> {
         val there = if (room == HALL) wall else rooms[room - 1]
         return collection.filter { it.shot.ImagePath in there }
     }
 
-    fun appeal(collection: List<CollectedPicture>) = (0..rooms.size).sumOf { roomAppeal(it, collection) }
+    fun appeal(collection: List<CollectedPicture>): Int {
+        val there = List(rooms.size + 1) { ArrayList<CollectedPicture>() }
+        val at = HashMap<String, Int>()
+        for (path in wall) at[path] = HALL
+        rooms.forEachIndexed { r, room -> for (path in room) at[path] = r + 1 }
+        for (p in collection) at[p.shot.ImagePath]?.let { there[it].add(p) }
+        return there.withIndex().sumOf { (room, pictures) -> appealOf(room, pictures) }
+    }
 
     /** The coins visitors leave for one finished game. */
     fun visits(collection: List<CollectedPicture>) =
@@ -120,9 +129,17 @@ class HomeBase private constructor(val seed: Long) {
 
     /** Hangs the best set for a room among its own pictures and the reserve: a series, one rank, one game or simply the best. */
     fun fill(room: Int, collection: List<CollectedPicture>): Boolean {
-        if (room !in HALL..rooms.size) return false
+        if (room !in HALL..rooms.size || !hang(room, collection, crates(collection))) return false
+        step++
+        return true
+    }
+
+    private fun hang(room: Int, collection: List<CollectedPicture>, crates: Set<String>): Boolean {
         fun worth(p: CollectedPicture) = value(p.rank) * freshness(p.shot.ImagePath)
-        val free = collection.filter { p -> placeOf(p.shot.ImagePath).let { it == RESERVE || it == room } }
+        val taken = placed()
+        taken.removeAll((if (room == HALL) wall else rooms[room - 1]).toSet())
+        taken.addAll(crates)
+        val free = collection.filter { it.shot.ImagePath !in taken }
             .sortedWith(compareByDescending<CollectedPicture> { worth(it) }.thenBy { it.shot.ImagePath })
         val places = if (room == HALL) hallPlaces else ROOM_PLACES
         val sets = arrayListOf(free.take(places))
@@ -138,7 +155,6 @@ class HomeBase private constructor(val seed: Long) {
         val there = if (room == HALL) wall else rooms[room - 1]
         there.clear()
         there.addAll(best.map { it.shot.ImagePath })
-        step++
         return true
     }
 
@@ -146,6 +162,7 @@ class HomeBase private constructor(val seed: Long) {
         if (!pay(roomPrice, coins)) return false
         rooms.add(ArrayList())
         levels.add(0)
+        themes.add("")
         return true
     }
 
@@ -178,11 +195,12 @@ class HomeBase private constructor(val seed: Long) {
             if (stars == 0) kind %= 2 // whole rooms once the museum is known
             val draw = luck.below(60)
             val rank = when (kind) { BUYS -> draw % 4; SEES -> draw % 5; else -> 0 }
+            fun fee(coins: Int) = coins * (10 + stars) / 10 // the better known, the better paid
             return when (kind) {
-                BUYS -> Order(kind, "DCBAS"[rank].toString(), if (rank < 2) 3 else 2, AuctionSale.RESALE[rank] * 5 / 2)
-                SEES -> Order(kind, "DCBAS"[rank].toString(), 3, 40 * (rank + 1))
-                WANTS_RANK -> Order(kind, "", ROOM_PLACES, 200)
-                else -> Order(kind, "", ROOM_PLACES, 350)
+                BUYS -> Order(kind, "DCBAS"[rank].toString(), if (rank < 2) 3 else 2, fee(AuctionSale.RESALE[rank] * 5 / 2))
+                SEES -> Order(kind, "DCBAS"[rank].toString(), 3, fee(40 * (rank + 1)))
+                WANTS_RANK -> Order(kind, "", ROOM_PLACES, fee(200))
+                else -> Order(kind, "", ROOM_PLACES, fee(350))
             }
         }
 
@@ -251,8 +269,9 @@ class HomeBase private constructor(val seed: Long) {
         }
         val wages = minOf(wagesTotal, maxOf(0, have) + visits) // a rent that cannot be paid is let go
         purse += visits - wages
+        val shown = placed().apply { removeAll(safe.toSet()) }
         for (p in collection.map { it.shot.ImagePath }) {
-            val times = ((seen[p] ?: 0) + (if (isShown(p)) 1 else -2)).coerceIn(0, TIRED_MAX)
+            val times = ((seen[p] ?: 0) + (if (p in shown) 1 else -2)).coerceIn(0, TIRED_MAX)
             if (times > 0) seen[p] = times else seen.remove(p)
         }
         reputation += minOf(5, appeal(collection) / 15)
@@ -297,6 +316,185 @@ class HomeBase private constructor(val seed: Long) {
     fun bonus(kind: Int, collection: List<CollectedPicture>) =
         collection.filter { it.shot.ImagePath in wall && bonusKind(it.shot.ImagePath) == kind }.sumOf { bonusSize(it.shot.ImagePath, it.rank) }
 
+    // ------------------------------------------------------------------ the house and the characters (the PC's HomeBase.People.cs)
+
+    /** How someone is in one room: what they say there (D to S), and whether the AI gave it their voice. */
+    class Look(val room: Int, var lines: ArrayList<String>, var voiced: Boolean = false)
+
+    /** A character out of their frames: they have a bedroom in the house and walk about the rooms they have a look for.
+     *  [about]: what the player says of them, for the AI that writes their lines. */
+    class Resident(val key: String, val name: String, var about: String) {
+        val looks = ArrayList<Look>()
+    }
+
+    /** The theme of each room, "" for none. */
+    val themes = ArrayList<String>()
+
+    /** The house's level: a bedroom each, more places to buy in the safe, higher walls, three more rooms for the museum. */
+    var house = 1; private set
+
+    /** Places the reserve got the first time it was counted, for what was already there. −1: not counted yet. */
+    var shelves = -1; private set
+    val people = ArrayList<Resident>()
+
+    val roomsAllowed get() = 1 + 3 * house
+    val safeAllowed get() = 5 + 3 * house
+    val wallsAllowed get() = 3 + 4 * house
+    val bedrooms get() = house
+
+    /** The house never goes past the museum: as many levels as it has rooms. */
+    val housePrice get() = if (house < rooms.size) 300 * house * (house + 1) else 0
+
+    /** What the reserve holds: more with each room and each enlarging. */
+    val capacity get() = 40 + 10 * rooms.size + 2 * levels.sum() + maxOf(0, shelves)
+
+    fun buyHouse(coins: Int): Boolean {
+        if (!pay(housePrice, coins)) return false
+        house++
+        return true
+    }
+
+    /** The pictures waiting in crates, the newest ones when the reserve is full: they can be sold or put in the safe, not shown. */
+    fun crates(collection: List<CollectedPicture>): Set<String> {
+        if (shelves < 0) return emptySet()
+        val placed = placed()
+        return collection.filter { it.shot.ImagePath !in placed }.sortedWith(compareBy({ it.shot.CreatedAt }, { it.shot.ImagePath })).drop(capacity).map { it.shot.ImagePath }.toHashSet()
+    }
+
+    private fun placed(): HashSet<String> = HashSet(wall).apply { addAll(safe); for (room in rooms) addAll(room) }
+
+    /** Hangs the best sets again in every room, the largest first; the hall is left as it is. */
+    fun fillAll(collection: List<CollectedPicture>): Boolean {
+        if (rooms.isEmpty()) return false
+        val crates = crates(collection)
+        for (room in rooms) room.clear()
+        for (room in (1..rooms.size).sortedByDescending { levels[it - 1] }) hang(room, collection, crates)
+        step++
+        return true
+    }
+
+    /** What a room's theme costs: the first is free. */
+    fun themeCost(room: Int) = if (themes[room - 1].isEmpty()) 0 else THEME_PRICE
+
+    /** Why a room cannot take this theme: "" when it can, else "empty", "taken" (another room has one of its words) or "lived"
+     *  (someone has a look there). */
+    fun themeRefusal(room: Int, text: String): String {
+        val theme = MuseumPeople.theme(text)
+        if (theme.isEmpty()) return "empty"
+        if (people.any { p -> p.looks.any { it.room == room } }) return "lived"
+        return if (themes.withIndex().any { (i, t) -> i != room - 1 && MuseumPeople.shares(t, theme) }) "taken" else ""
+    }
+
+    fun setTheme(room: Int, text: String, coins: Int): Boolean {
+        if (room !in 1..rooms.size || themeRefusal(room, text).isNotEmpty()) return false
+        val theme = MuseumPeople.theme(text)
+        val price = themeCost(room)
+        if (theme == themes[room - 1] || (price > 0 && !pay(price, coins))) return false
+        themes[room - 1] = theme
+        step++
+        return true
+    }
+
+    /** The room a title belongs to: the first whose theme shares a word with it, 0 for none. */
+    fun roomOf(title: String) = themes.indexOfFirst { MuseumPeople.shares(title, it) } + 1
+
+    /** Who is shown in which room, by rank ([shownIn]). */
+    class Shown {
+        private val pictures = HashMap<Pair<String, Int>, List<ArrayList<CollectedPicture>>>()
+        fun of(key: String, room: Int): List<ArrayList<CollectedPicture>> = pictures.getOrPut(key to room) { List(5) { ArrayList() } }
+    }
+
+    /** The rooms' themes against every title, once: who is shown where, by rank (D to S). */
+    fun shownIn(portraits: List<Portrait>): Shown {
+        val words = themes.map { MuseumPeople.words(it) }
+        val shown = Shown()
+        for (p in portraits.sortedBy { it.picture.shot.ImagePath }) {
+            val title = MuseumPeople.words(p.title)
+            val room = words.indexOfFirst { t -> t.any { it in title } } + 1
+            if (room == 0) continue
+            for (key in p.who.keys) shown.of(key, room)[rankIndex(p.picture.rank)].add(p.picture)
+        }
+        return shown
+    }
+
+    /** The rooms where a picture of each rank shows them. */
+    fun fullRooms(key: String, shown: Shown) = (1..rooms.size).filter { r -> themes[r - 1].isNotEmpty() && shown.of(key, r).all { it.isNotEmpty() } }
+
+    val embodyPrice get() = 500 * people.size * people.size + 1500 * people.size + 3000
+
+    private fun newLook(key: String, room: Int): Look {
+        var luck = seed * 17 + room * 7919L
+        for (c in key) luck = luck * 31 + c.code
+        return Look(room, ArrayList(MuseumPeople.firstLines(themes[room - 1], luck)))
+    }
+
+    /** Someone steps out of their frames: a free bedroom, a picture of each rank in three themed rooms, and a great deal of coins. */
+    fun embody(key: String, name: String, about: String, shown: Shown, coins: Int): Boolean {
+        if (key.isEmpty() || people.size >= bedrooms || people.any { it.key == key }) return false
+        val full = fullRooms(key, shown)
+        if (full.size < LOOKS_NEEDED || !pay(embodyPrice, coins)) return false
+        people.add(Resident(key, name, MuseumPeople.about(about)).apply { looks.addAll(full.take(LOOKS_NEEDED).map { newLook(key, it) }) })
+        quietly(EMBODIED, name)
+        return true
+    }
+
+    /** One more room for them to walk in. */
+    fun addLook(index: Int, room: Int, shown: Shown, coins: Int): Boolean {
+        val who = people.getOrNull(index) ?: return false
+        if (who.looks.any { it.room == room } || room !in fullRooms(who.key, shown) || !pay(lookPrice(who), coins)) return false
+        who.looks.add(newLook(who.key, room))
+        return true
+    }
+
+    /** The room someone is in: another one, perhaps, after each finished game. */
+    fun whereIs(index: Int): Int = people[index].looks.let { it[ChessBoard.Luck(seed * 19 + finished * 5003L + index * 101L).below(it.size)].room }
+
+    fun inRoom(room: Int): List<Resident> = people.filterIndexed { i, _ -> whereIs(i) == room }
+
+    /** Their shape for each rank in a room, drawn again after each finished game among their pictures; null where the last one was
+     *  sold or stolen. */
+    fun forms(who: Resident, room: Int, shown: Shown): List<CollectedPicture?> {
+        val luck = ChessBoard.Luck(seed * 23 + finished * 6101L + room)
+        return shown.of(who.key, room).map { l -> luck.below(maxOf(1, l.size)).let { l.getOrNull(it) } }
+    }
+
+    private fun lookIn(index: Int, room: Int): Look? = people.getOrNull(index)?.looks?.firstOrNull { it.room == room }
+
+    /** A line rewritten by the player; false when it is empty or unchanged. */
+    fun setLine(index: Int, room: Int, rank: Int, text: String): Boolean {
+        val line = MuseumPeople.line(text)
+        val look = lookIn(index, room) ?: return false
+        if (rank !in 0..4 || line.isEmpty() || look.lines[rank] == line) return false
+        look.lines[rank] = line
+        step++
+        return true
+    }
+
+    /** The AI's lines for a room, once: nothing when they were given meanwhile. A line the player changed is kept ([asked]: the lines sent). */
+    fun voice(key: String, room: Int, asked: List<String>, lines: List<String>): Boolean {
+        val look = lookIn(people.indexOfFirst { it.key == key }, room) ?: return false
+        if (look.voiced || lines.size != 5 || asked.size != 5) return false
+        for (i in 0 until 5) if (look.lines[i] == asked[i]) look.lines[i] = lines[i]
+        look.voiced = true
+        step++
+        return true
+    }
+
+    /** What the player says of someone; their lines are then written again from the start (the player's own words too). */
+    fun rewrite(index: Int, about: String): Boolean {
+        val who = people.getOrNull(index) ?: return false
+        who.about = MuseumPeople.about(about)
+        for (look in who.looks) {
+            look.lines = newLook(who.key, look.room).lines
+            look.voiced = false
+        }
+        step++
+        return true
+    }
+
+    /** The next look the AI has not given a voice to. */
+    fun toVoice(): Pair<Resident, Look>? = people.firstNotNullOfOrNull { p -> p.looks.firstOrNull { !it.voiced }?.let { p to it } }
+
     // ------------------------------------------------------------------ what the player does
 
     fun open() {
@@ -313,6 +511,7 @@ class HomeBase private constructor(val seed: Long) {
         wall.removeAll { gone(it) }
         safe.removeAll { gone(it) }
         for (room in rooms) room.removeAll { gone(it) }
+        if (place >= HALL && placeOf(path) == RESERVE && path in crates(collection)) return false // in a crate
         if (gone(path) || place > rooms.size) return false
         val to = when (place) { HALL -> wall; IN_SAFE -> safe; RESERVE -> null; else -> rooms[place - 1] }
         val places = when (place) { HALL -> hallPlaces; IN_SAFE -> safeTotal; else -> ROOM_PLACES }
@@ -324,9 +523,10 @@ class HomeBase private constructor(val seed: Long) {
         return true
     }
 
-    /** What the next one costs, or 0 when there is none. */
-    val safePrice get() = if (safePlaces < SAFE_MAX) SAFE_PRICES[safePlaces - SAFE_START] else 0
-    val wallsPrice get() = if (walls < WALLS_MAX) WALLS_PRICES[walls] else 0
+    /** What the next one costs, or 0 while the house must grow first. */
+    val safePrice get() = if (safePlaces < safeAllowed) 100 + 50 * (safePlaces - SAFE_START) else 0
+    val wallsPrice get() = if (walls < wallsAllowed) 10 * (walls + 2) * (walls + 3) else 0
+    val guardsPrice get() = 40 + 10 * rooms.size
 
     private fun pay(price: Int, coins: Int): Boolean {
         if (price <= 0 || price > coins) return false
@@ -348,7 +548,7 @@ class HomeBase private constructor(val seed: Long) {
     }
 
     fun buyGuards(coins: Int): Boolean {
-        if (guards || !announced || !pay(GUARDS_PRICE, coins)) return false
+        if (guards || !announced || !pay(guardsPrice, coins)) return false
         guards = true
         return true
     }
@@ -370,8 +570,11 @@ class HomeBase private constructor(val seed: Long) {
 
     val announced get() = opened && toGo == 1
 
-    /** The next attack's force, 30 to 115: known once announced. */
-    val force get() = 30 + minOf(attacks * 3, 50) + stars * 3 + ChessBoard.Luck(seed + attacks * 6007L).below(21)
+    /** The next attack's force: 30 to 50, and more with the size of the museum, never with time. Known once announced. */
+    val force get() = 30 + fame + ChessBoard.Luck(seed + attacks * 6007L).below(21)
+
+    /** What the size of the museum adds to the force of the attacks. */
+    val fame get() = 5 * rooms.size + levels.sum() / 3
 
     /** The chance (out of 100) that it gets through. */
     val risk get() = (force - walls * WALLS_FORCE - (if (guards) GUARDS_FORCE else 0) - (if (GUARD in staff) GUARD_FORCE else 0) - (if (relics > 3) RELIC_FORCE else 0)).coerceIn(5, 90)
@@ -480,6 +683,11 @@ class HomeBase private constructor(val seed: Long) {
             step++
         }
         expeditions(now)
+        if (shelves < 0) {
+            val placed = placed()
+            shelves = maxOf(0, collection.count { it.shot.ImagePath !in placed } - capacity)
+            step++
+        }
         if (now.finished > finished) {
             val games = now.finished - finished
             finished = now.finished
@@ -507,7 +715,10 @@ class HomeBase private constructor(val seed: Long) {
         safePlaces = maxOf(safePlaces, other.safePlaces)
         walls = maxOf(walls, other.walls)
         opened = opened || other.opened
-        for (i in rooms.size until other.rooms.size) { rooms.add(ArrayList()); levels.add(other.levels[i]) }
+        for (i in rooms.size until other.rooms.size) { rooms.add(ArrayList()); levels.add(other.levels[i]); themes.add(other.themes[i]) }
+        house = maxOf(house, other.house)
+        shelves = maxOf(shelves, other.shelves)
+        if (people.isEmpty() && themes == other.themes) { people.addAll(other.people); other.people.clear() }
         reputation = maxOf(reputation, other.reputation)
         relics = maxOf(relics, other.relics)
         for (g in other.given) if (g !in given) given.add(g)
@@ -521,7 +732,7 @@ class HomeBase private constructor(val seed: Long) {
         step++
     }
 
-    val isEmpty get() = purse == 0 && traps.isEmpty() && stolen.isEmpty() && given.isEmpty()
+    val isEmpty get() = purse == 0 && traps.isEmpty() && stolen.isEmpty() && given.isEmpty() && people.isEmpty()
 
     // ------------------------------------------------------------------ saving
 
@@ -535,6 +746,8 @@ class HomeBase private constructor(val seed: Long) {
             ",\"rooms\":${l(rooms.map { r -> l(r.map { s(it) }) })},\"levels\":${l(levels)},\"seen\":${l(seen.map { l(listOf(s(it.key), it.value)) })},\"staff\":${l(staff)}" +
             ",\"hunt\":$hunt,\"rep\":$reputation,\"orders\":$orders,\"left\":$orderLeft,\"delivered\":$delivered,\"given\":${l(given.map { s(it) })}" +
             ",\"climb\":$climb,\"summits\":$summits,\"relics\":$relics" +
+            ",\"themes\":${l(themes.map { s(it) })},\"house\":$house,\"shelves\":$shelves" +
+            ",\"people\":${l(people.map { p -> l(listOf(s(p.key), s(p.name), s(p.about), l(p.looks.map { k -> l(listOf(k.room, if (k.voiced) 1 else 0, l(k.lines.map { s(it) }))) }))) })}" +
             ",\"coins\":$purse,\"won\":[],\"gone\":${l(stolen.map { s(it.path) } + given.map { s(it) })}}" // what every game says (GameState)
     }
 
@@ -544,11 +757,8 @@ class HomeBase private constructor(val seed: Long) {
         const val EVERY = 3
         const val WALL_PLACES = 5
         const val SAFE_START = 3
-        const val SAFE_MAX = 8
-        const val WALLS_MAX = 5
         const val WALLS_FORCE = 10
         const val GUARDS_FORCE = 25
-        const val GUARDS_PRICE = 40
         const val LEAST_EXPOSED = 3
         private const val EVENTS_KEPT = 12
 
@@ -559,7 +769,7 @@ class HomeBase private constructor(val seed: Long) {
         const val INCOME = 3
 
         /** What happened: an attack that failed, a picture stolen, one back; visitors (path: "games/coins/wages"), the staff gone
-         *  unpaid, an order too late, a relic (path: its number), coins of an expedition (path), a copy stolen instead. */
+         *  unpaid, an order too late, a relic (path: its number), coins of an expedition (path), a copy stolen instead, someone out of their frames (path: the name). */
         const val HELD = 0
         const val LOST = 1
         const val BACK = 2
@@ -569,15 +779,17 @@ class HomeBase private constructor(val seed: Long) {
         const val RELIC = 6
         const val CLIMBED = 7
         const val COPIED = 8
+        const val EMBODIED = 9
 
         const val ROOM_PLACES = 5
-        const val ROOMS_MAX = 4
-        const val STARS_MAX = 5
         const val ORDER_GAMES = 8
         const val HUNT_GAMES = 5
         const val RELICS_MAX = 5
         const val RENT = 10
-        const val LEVELS_MAX = 5
+        const val LEVEL_RENT = 1
+        const val LEVEL_BASE = 300
+        const val LOOKS_NEEDED = 3
+        const val THEME_PRICE = 250
         const val FRESH_GAMES = 5
         const val TIRED_MAX = 15
         const val RELIC_FORCE = 10
@@ -608,8 +820,20 @@ class HomeBase private constructor(val seed: Long) {
         const val WANTS_SERIES = 3
         val WAGES = intArrayOf(10, 12, 8, 15)
         private val ROOM_PRICES = intArrayOf(150, 300, 500, 800)
-        private val LEVEL_PRICES = intArrayOf(400, 1000, 2000, 4000, 8000)
-        private val STARS_AT = intArrayOf(20, 60, 120, 200, 300)
+
+        // 20, 60, 120, 200, 300, 420…: never the last one.
+        private fun starAt(star: Int) = 10 * star * (star + 1)
+        private fun starsFor(reputation: Int): Int {
+            var stars = 0
+            while (starAt(stars + 1) <= reputation) stars++
+            return stars
+        }
+
+        fun lookPrice(who: Resident) = 500 * maxOf(2, who.looks.size - 1)
+
+        /** How many hearts fill a shape: a little more for each rank. */
+        fun hearts(rank: Int) = 6 + 2 * rank
+
         private val TENTHS = intArrayOf(10, 15, 20, 25)
         fun hirePrice(who: Int) = WAGES[who] * 3
 
@@ -628,8 +852,6 @@ class HomeBase private constructor(val seed: Long) {
             return if (one) SAME_GAME else MIXED
         }
 
-        private val SAFE_PRICES = intArrayOf(100, 150, 200, 250, 300)
-        private val WALLS_PRICES = intArrayOf(60, 120, 200, 300, 420)
         private val UNITS = intArrayOf(1, 2, 4, 3)
 
         fun new(seed: Long, now: Tally) = HomeBase(seed and 0x1FFFFFFFFFFFFFL).apply {
@@ -659,8 +881,8 @@ class HomeBase private constructor(val seed: Long) {
             return try {
                 val r = JSONObject(json)
                 HomeBase(r.getLong("seed")).apply {
-                    step = r.getInt("step"); opened = r.getInt("opened") != 0; safePlaces = r.getInt("places").coerceIn(SAFE_START, SAFE_MAX)
-                    walls = r.getInt("walls").coerceIn(0, WALLS_MAX); guards = r.getInt("guards") != 0; toGo = r.getInt("togo").coerceIn(1, EVERY)
+                    step = r.getInt("step"); opened = r.getInt("opened") != 0; safePlaces = r.getInt("places").coerceAtLeast(SAFE_START)
+                    walls = r.getInt("walls").coerceAtLeast(0); guards = r.getInt("guards") != 0; toGo = r.getInt("togo").coerceIn(1, EVERY)
                     attacks = r.getInt("attacks"); unread = r.getInt("unread"); finished = r.getInt("finished"); purse = r.getInt("coins")
                     for (i in 0 until 5) victories[i] = r.getJSONArray("victories").getInt(i)
                     r.getJSONArray("sales").let { a -> for (i in 0 until a.length()) sales.add(a.getLong(i)) }
@@ -670,14 +892,32 @@ class HomeBase private constructor(val seed: Long) {
                     texts(r.getJSONArray("gone")).zip(texts(r.getJSONArray("ranks"))).forEach { (path, rank) -> stolen.add(Missing(path, rank, true)) }
                     r.getJSONArray("events").let { a -> for (i in 0 until a.length()) a.getJSONArray(i).let { e -> events.add(Event(e.getInt(0), e.getString(1), e.getString(2))) } }
                     if (r.has("rooms")) { // a base from before the museum has none of it
-                        r.getJSONArray("rooms").let { a -> for (i in 0 until minOf(ROOMS_MAX, a.length())) rooms.add(ArrayList(texts(a.getJSONArray(i)))) }
-                        r.getJSONArray("levels").let { a -> for (i in rooms.indices) levels.add(a.getInt(i).coerceIn(0, LEVELS_MAX)) }
+                        r.getJSONArray("rooms").let { a -> for (i in 0 until a.length()) rooms.add(ArrayList(texts(a.getJSONArray(i)))) }
+                        r.getJSONArray("levels").let { a -> for (i in rooms.indices) levels.add(a.getInt(i).coerceAtLeast(0)) }
                         r.getJSONArray("seen").let { a -> for (i in 0 until a.length()) a.getJSONArray(i).let { seen[it.getString(0)] = it.getInt(1) } }
                         r.getJSONArray("staff").let { a -> for (i in 0 until a.length()) if (a.getInt(i) in WAGES.indices) staff.add(a.getInt(i)) }
                         hunt = r.getInt("hunt"); reputation = r.getInt("rep"); orders = r.getInt("orders"); orderLeft = r.getInt("left"); delivered = r.getInt("delivered")
                         given.addAll(texts(r.getJSONArray("given")))
                         climb = r.getInt("climb"); summits = r.getInt("summits"); relics = r.getInt("relics").coerceIn(0, RELICS_MAX)
                     }
+                    if (r.has("house")) { // nor one from before the house of its people
+                        house = r.getInt("house").coerceAtLeast(1)
+                        shelves = r.getInt("shelves")
+                        themes.addAll(texts(r.getJSONArray("themes")).take(rooms.size))
+                        r.getJSONArray("people").let { a ->
+                            for (i in 0 until a.length()) {
+                                val p = a.getJSONArray(i)
+                                val who = Resident(p.getString(0), p.getString(1), p.getString(2))
+                                val looks = p.getJSONArray(3)
+                                for (k in 0 until looks.length()) looks.getJSONArray(k).let { l ->
+                                    val lines = texts(l.getJSONArray(2))
+                                    if (l.getInt(0) in 1..rooms.size && lines.size == 5) who.looks.add(Look(l.getInt(0), ArrayList(lines), l.getInt(1) != 0))
+                                }
+                                if (who.looks.isNotEmpty()) people.add(who)
+                            }
+                        }
+                    }
+                    while (themes.size < rooms.size) themes.add("")
                 }
             } catch (e: JSONException) {
                 null

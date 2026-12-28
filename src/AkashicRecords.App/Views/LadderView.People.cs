@@ -138,7 +138,7 @@ public sealed partial class LadderView
         return card;
     }
 
-    private void PpAbout(int index, HomeBase.Companion who)
+    private void PpAbout(int index, HomeBase.Resident who)
     {
         var body = new StackPanel { MaxWidth = 520 };
         body.Children.Add(Text("Toutes ses répliques seront réécrites, celles que tu as changées aussi.", 13.5));
@@ -201,7 +201,7 @@ public sealed partial class LadderView
     }
 
     /// <summary>Someone is in the room.</summary>
-    private Border PpHere(HomeBase home, HomeBase.Companion who, int room, HomeBase.Shown shown)
+    private Border PpHere(HomeBase home, HomeBase.Resident who, int room, HomeBase.Shown shown)
     {
         var line = new DockPanel { LastChildFill = true };
         var talk = Action("Aller lui parler", "PrimaryButtonStyle", () => { _meet = (who.Key, room); ShowTab(); });

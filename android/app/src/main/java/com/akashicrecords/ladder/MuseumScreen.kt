@@ -57,6 +57,7 @@ internal fun newsText(e: HomeBase.Event): String = when (e.what) {
     HomeBase.EXPIRED -> "Une commande est partie sans réponse."
     HomeBase.RELIC -> "Trésor des 15 étages : ${RELICS[(e.path.toIntOrNull() ?: 0).coerceIn(RELICS.indices)]}."
     HomeBase.CLIMBED -> "L'expédition aux étages a rapporté ${e.path} pièces."
+    HomeBase.EMBODIED -> "${e.path} a quitté son cadre et vit maintenant chez toi."
     HomeBase.COPIED -> "Des voleurs ont emporté une copie : ton image de rang ${e.rank} est toujours là."
     else -> "Une image de rang ${e.rank} est revenue chez toi."
 }
@@ -72,10 +73,10 @@ internal fun MuseumSummary(home: HomeBase, collection: List<CollectedPicture>) =
     val s = LocalSectionStyle.current
     val visits = home.visits(collection)
     val left = visits - home.wagesTotal
-    Text("Ton musée  " + "★".repeat(home.stars) + "☆".repeat(HomeBase.STARS_MAX - home.stars), style = s.displayText(18.sp))
+    Text("Ton musée  " + (if (home.stars <= 5) "★".repeat(home.stars) + "☆".repeat(5 - home.stars) else "★ ${home.stars}"), style = s.displayText(18.sp))
     Text("À chaque partie finie : +$visits pièces de visiteurs, −${home.wagesTotal} de frais, soit ${if (left > 0) "+$left" else if (left < 0) "−${-left}" else "0"}.", style = small(s, s.ink, 14.sp), modifier = Modifier.padding(top = 4.dp))
     Text(
-        "Réputation ${home.reputation}" + (if (home.nextStar > 0) ", prochaine étoile à ${home.nextStar}" else "") + ". Chaque étoile amène 5 % de visiteurs en plus, mais aussi des voleurs plus forts.",
+        "Réputation ${home.reputation}, prochaine étoile à ${home.nextStar}. Chaque étoile amène 5 % de visiteurs en plus et des commandes mieux payées.",
         style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp),
     )
 }
@@ -117,16 +118,17 @@ internal fun roomText(home: HomeBase, room: Int, collection: List<CollectedPictu
         else -> "Rien ne va ensemble : attrait simple."
     }
     val level = home.levels[room - 1]
-    return "$set Attrait ${home.roomAppeal(room, collection)}${if (level > 0) ", agrandie $level fois" else ""}, loyer ${HomeBase.RENT * (1 + level)}."
+    return "$set Attrait ${home.roomAppeal(room, collection)}${if (level > 0) ", agrandie $level fois" else ""}, loyer ${HomeBase.RENT + HomeBase.LEVEL_RENT * level}."
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RoomButtons(home: HomeBase, room: Int, collection: List<CollectedPicture>, coins: Int, enabled: Boolean, change: BaseChange) =
+internal fun RoomButtons(home: HomeBase, room: Int, collection: List<CollectedPicture>, coins: Int, enabled: Boolean, change: BaseChange, onTheme: () -> Unit) =
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PillButton("Remplir au mieux", primary = false, enabled = enabled, onClick = { change { b, _ -> b.fill(room, collection) } })
         val price = home.levelPrice(room)
-        if (price > 0) PillButton("Agrandir (+20 % d'attrait) : $price", primary = false, enabled = enabled && coins >= price, onClick = { change { b, c -> b.enlarge(room, c) } })
+        if (price > 0) PillButton("Agrandir (+10 % d'attrait) : $price", primary = false, enabled = enabled && coins >= price, onClick = { change { b, c -> b.enlarge(room, c) } })
+        if (room > 0 && home.people.none { p -> p.looks.any { it.room == room } }) PillButton(if (home.themes[room - 1].isEmpty()) "Choisir un thème" else "Changer le thème", primary = false, enabled = enabled, onClick = onTheme)
     }
 
 @Composable

@@ -64,8 +64,11 @@ import kotlinx.coroutines.withContext
 
 private class BaseData(
     val home: HomeBase, val collection: List<CollectedPicture>, val names: Map<String, String>, val coins: Int,
-    val runs: List<GalleryRun>, val hostages: List<Pair<Int, LadderShot>>,
+    val runs: List<GalleryRun>, val hostages: List<Pair<Int, LadderShot>>, val portraits: List<Portrait>, val whoIs: Map<Int, String>,
 ) {
+    val shown = home.shownIn(portraits)
+    val crates = home.crates(collection)
+    val portrait = portraits.associateBy { it.picture.shot.ImagePath }
     val mine = collection.associateBy { it.shot.ImagePath }
     private val tiles = runs.flatMap { r -> r.visible.map { it.shot!!.ImagePath to it } }.toMap()
     private val runOf = runs.flatMap { r -> r.all.map { it.ImagePath to r } }.toMap()
@@ -89,7 +92,8 @@ private suspend fun loadBase(context: Context, unread: (Int) -> Unit): BaseData?
     val collection = LadderStore.collection(context).sortedByDescending { HomeBase.rankIndex(it.rank) }
     val stages = collection.map { it.game.Id }.distinct().associateWith { LadderStore.stages(context, it) }
     val names = collection.associate { p -> p.shot.ImagePath to (stages[p.game.Id]?.firstOrNull { it.Round == p.shot.Round && it.Position == p.shot.Stage }?.Name ?: "") }
-    BaseData(home, collection, names, LadderStore.coins(context), loadGallery(context), ChessLedger.hostages(context))
+    BaseData(home, collection, names, LadderStore.coins(context), loadGallery(context), ChessLedger.hostages(context),
+        BaseLedger.portraits(context, collection), LadderStore.games(context).associate { it.Id to MuseumPeople.whoIn(it.Subject).values.joinToString(", ") })
 }
 
 private fun bonusText(path: String, rank: String): String {
@@ -113,6 +117,11 @@ internal fun BaseSection(onSeen: () -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var picked by remember { mutableStateOf<Pair<List<String>, String>?>(null) } // a row, and the picture opened
     var byGame by remember { mutableStateOf(false) }
+    var page by remember { mutableIntStateOf(0) } // 0 the museum, 1 the house, 2 the characters, 3 the pictures
+    var room by remember { mutableIntStateOf(0) } // the room visited, 0 the hall
+    var meeting by remember { mutableStateOf<Pair<String, Int>?>(null) } // someone met in a room
+    var theming by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf<GalleryRun?>(null) } // the game whose character is being told
     var deleteRun by remember { mutableStateOf<GalleryRun?>(null) }
     var busy by remember { mutableStateOf(false) } // a change is being written
     val list = rememberLazyListState()
@@ -123,11 +132,22 @@ internal fun BaseSection(onSeen: () -> Unit) {
         if (d != null) { data = d; onSeen() } else failed = true
         if (fresh > 0) unread = fresh
     }
+    // Lines asked from the PC: fetched as they come, the page read again each time a room has its own.
+    val unvoiced = data?.home?.people?.sumOf { p -> p.looks.count { !it.voiced } } ?: 0
+    LaunchedEffect(unvoiced) {
+        while (unvoiced > 0) {
+            LadderJobs.kick(context, queue = true)
+            kotlinx.coroutines.delay(8_000)
+            val now = withContext(Dispatchers.IO) { BaseLedger.find(context)?.people?.sumOf { p -> p.looks.count { !it.voiced } } }
+            if (now != unvoiced) { version++; break }
+        }
+    }
     fun change(change: (HomeBase, Int) -> Boolean) {
         if (busy) return
         busy = true
         rogueSaveScope.launch {
             runCatching { BaseLedger.change(context, change) }
+            if (runCatching { BaseLedger.toVoice(context) }.getOrNull() != null) LadderJobs.kick(context, queue = true) // new lines to write
             withContext(Dispatchers.Main) { busy = false; version++ }
         }
     }
@@ -136,6 +156,14 @@ internal fun BaseSection(onSeen: () -> Unit) {
         busy = true
         rogueSaveScope.launch {
             runCatching { LadderStore.deleteShots(context, shots) }
+            withContext(Dispatchers.Main) { busy = false; version++ }
+        }
+    }
+    fun name(run: GalleryRun, name: String) {
+        if (busy) return
+        busy = true
+        rogueSaveScope.launch {
+            runCatching { BaseLedger.name(context, run.key.substringBefore('/').toInt(), name) }
             withContext(Dispatchers.Main) { busy = false; version++ }
         }
     }
@@ -161,58 +189,132 @@ internal fun BaseSection(onSeen: () -> Unit) {
         }
     }
     val home = d.home
+    meeting?.let { (key, place) ->
+        val who = home.people.firstOrNull { it.key == key }
+        val look = who?.looks?.firstOrNull { it.room == place }
+        val forms = if (who == null) emptyList() else home.forms(who, place, d.shown)
+        if (look != null && forms.any { it != null }) {
+            BackHandler { meeting = null }
+            androidx.compose.runtime.key(key, place) { Meeting(who.name, roomName(home, place), look, forms, onLarge = { row, path -> meeting = null; picked = row to path }) { meeting = null } }
+            return
+        }
+    }
+    room = room.coerceIn(0, home.rooms.size)
     val wall = d.collection.filter { it.shot.ImagePath in home.wall }
     val safe = d.collection.filter { it.shot.ImagePath in home.safe }
-    val rest = d.collection.filter { home.placeOf(it.shot.ImagePath) == HomeBase.RESERVE }
+    val rest = d.collection.filter { home.placeOf(it.shot.ImagePath) == HomeBase.RESERVE && it.shot.ImagePath !in d.crates }
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(horizontal = s.base.grid * 2, vertical = s.base.grid)) {
         item { Text("Pièces : ${d.coins}", style = s.bodyText(s.ink).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(bottom = 8.dp)) }
-        item { MuseumSummary(home, d.collection) }
-        item { MuseumOrder(home, d.collection, !busy, ::change) }
-        item { Attack(d, !busy, ::change) }
-        if (home.events.isNotEmpty()) item { News(home, unread) }
-        item { Head("Le hall · ${wall.size}/${home.hallPlaces}", "Chaque image du hall donne un bonus, plus grand avec son rang. Attrait ${home.roomAppeal(HomeBase.HALL, d.collection)}. Une image exposée longtemps lasse les visiteurs : elle se repose en réserve ou au coffre. Les voleurs visent d'abord ce qui est exposé.") }
-        tiles(wall, home.hallPlaces, home, { p -> listOfNotNull(bonusText(p.shot.ImagePath, p.rank), interestText(home, p.shot.ImagePath)).joinToString(" · ") }) { row, path -> picked = row to path }
-        item { RoomButtons(home, HomeBase.HALL, d.collection, d.coins, !busy, ::change) }
-        for (room in 1..home.rooms.size) {
-            val there = home.pictures(room, d.collection)
-            item { Head("Salle $room · ${there.size}/${HomeBase.ROOM_PLACES}", roomText(home, room, d.collection)) }
-            tiles(there, HomeBase.ROOM_PLACES, home, { interestText(home, it.shot.ImagePath) }) { row, path -> picked = row to path }
-            item { RoomButtons(home, room, d.collection, d.coins, !busy, ::change) }
-        }
-        if (home.roomPrice > 0) item {
-            Head("Une salle de plus", "Cinq places. Trois images d'une même partie, cinq du même rang ou une série complète de D à S y attirent bien plus de monde. Loyer : ${HomeBase.RENT} par partie finie.")
-            PillButton("Ouvrir la salle ${home.rooms.size + 1} : ${home.roomPrice}", primary = false, enabled = !busy && d.coins >= home.roomPrice, onClick = { change { b, c -> b.buyRoom(c) } })
-        }
         item {
-            Head("L'équipe", "Un salaire à chaque partie finie. S'il n'y a plus de quoi payer, tout le monde part.")
-            MuseumStaff(home, d.coins, !busy, ::change)
-        }
-        item {
-            Head("Trésors des étages · ${home.relics}/${HomeBase.RELICS_MAX}", "Les 15 étages sont les expéditions du musée : chaque boss vaincu rapporte de 15 à 85 pièces, et chaque montée jusqu'au 15e étage un trésor introuvable ailleurs.")
-            MuseumRelics(home)
-        }
-        item { Head("Le coffre · ${safe.size}/${home.safeTotal}", "Ici, rien ne peut être volé, même aux échecs, sauf une image piégée. Mais rien ne donne de bonus.") }
-        tiles(safe, home.safeTotal, home, null) { row, path -> picked = row to path }
-        if (home.safePrice > 0) item { PillButton("Une place de plus : ${home.safePrice}", primary = false, enabled = !busy && d.coins >= home.safePrice, onClick = { change { b, c -> b.buySafe(c) } }) }
-        lost(home, d.hostages)
-        item {
-            FlowRow(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                Text("Ranger les images", style = small(s, s.ink, 14.sp))
-                PillChip("Par rang", selected = !byGame, onClick = { byGame = false })
-                PillChip("Par partie", selected = byGame, onClick = { byGame = true })
+            FlowRow(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Musée", "Maison", "Personnages", "Images").forEachIndexed { i, label -> PillChip(label, selected = page == i, onClick = { page = i }) }
             }
         }
-        if (byGame) {
-            val games = d.runs.filter { !it.old }
-            item { Head("Tes parties · ${games.size}", if (games.isEmpty()) "Les images gagnées dans tous les jeux arrivent ici." else "Chaque partie avec ce qu'il y manque encore. Touche une image pour la voir en grand.") }
-            for (run in games) game(run, d, { deleteRun = it }) { row, path -> picked = row to path }
-        } else {
-            item { Head("La réserve · ${rest.size}", if (rest.isEmpty()) "Les images gagnées dans tous les jeux arrivent ici." else "Touche une image pour la voir en grand, l'exposer, la mettre au coffre, la piéger, la vendre ou la supprimer.") }
-            tiles(rest, rest.size, home, null) { row, path -> picked = row to path }
+        if (page == 0) {
+            item { MuseumSummary(home, d.collection) }
+            if (home.announced && home.risk > 0) item { Text("Attaque après ta prochaine partie : ${home.risk} % de risque. Tes défenses sont dans « Maison ».", style = small(s, s.ink, 14.sp).copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(bottom = 10.dp)) }
+            item { MuseumOrder(home, d.collection, !busy, ::change) }
+            if (home.events.isNotEmpty()) item { News(home, unread) }
+            item {
+                Head("Les salles · ${home.rooms.size}", "Choisis une salle pour y entrer. Une image exposée longtemps lasse les visiteurs : elle se repose en réserve ou au coffre. Les voleurs visent d'abord ce qui est exposé.")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (r in 0..home.rooms.size) PillChip(if (r == 0) "Hall" else roomName(home, r), selected = room == r, onClick = { room = r })
+                }
+            }
+            if (room == HomeBase.HALL) {
+                item { Head("Le hall · ${wall.size}/${home.hallPlaces}", "Chaque image du hall donne un bonus, plus grand avec son rang. Attrait ${home.roomAppeal(HomeBase.HALL, d.collection)}.") }
+                tiles(wall, home.hallPlaces, home, { p -> listOfNotNull(bonusText(p.shot.ImagePath, p.rank), interestText(home, p.shot.ImagePath)).joinToString(" · ") }) { row, path -> picked = row to path }
+            } else {
+                val there = home.pictures(room, d.collection)
+                item { Head("${roomName(home, room)} · ${there.size}/${HomeBase.ROOM_PLACES}", roomText(home, room, d.collection)) }
+                for (who in home.inRoom(room)) item { Here(who.name, home.forms(who, room, d.shown).any { it != null }) { meeting = who.key to room } }
+                tiles(there, HomeBase.ROOM_PLACES, home, { interestText(home, it.shot.ImagePath) }) { row, path -> picked = row to path }
+            }
+            item { RoomButtons(home, room, d.collection, d.coins, !busy, ::change) { theming = true } }
+            if (home.rooms.size > 1) item { PillButton("Remplir toutes les salles au mieux", modifier = Modifier.padding(top = 10.dp), primary = false, enabled = !busy, onClick = { change { b, _ -> b.fillAll(d.collection) } }) }
+            item {
+                if (home.roomPrice > 0) {
+                    Head("Une salle de plus", "Cinq places, et dix de plus en réserve. Trois images d'une même partie, cinq du même rang ou une série complète de D à S y attirent bien plus de monde. Loyer : ${HomeBase.RENT} par partie finie.")
+                    PillButton("Ouvrir la salle ${home.rooms.size + 1} : ${home.roomPrice}", primary = false, enabled = !busy && d.coins >= home.roomPrice, onClick = { change { b, c -> b.buyRoom(c) } })
+                } else Head("Une salle de plus", "La maison doit d'abord grandir : chaque niveau permet trois salles de plus.")
+            }
+            item {
+                Head("L'équipe", "Un salaire à chaque partie finie. S'il n'y a plus de quoi payer, tout le monde part.")
+                MuseumStaff(home, d.coins, !busy, ::change)
+            }
+            item {
+                Head("Trésors des étages · ${home.relics}/${HomeBase.RELICS_MAX}", "Les 15 étages sont les expéditions du musée : chaque boss vaincu rapporte de 15 à 85 pièces, et chaque montée jusqu'au 15e étage un trésor introuvable ailleurs.")
+                MuseumRelics(home)
+            }
         }
-        val old = d.runs.filter { it.old }
-        if (old.isNotEmpty()) item { Head("L'ancien jeu", "Ces images ne font pas partie de ta collection : elles sont là pour être regardées ou supprimées.") }
-        for (run in old) game(run, d, { deleteRun = it }) { row, path -> picked = row to path }
+        if (page == 1) {
+            item {
+                Head("La maison · niveau ${home.house}", "Chaque niveau ouvre une chambre, trois salles de plus au musée, trois places de plus à acheter au coffre et quatre niveaux de murs. Aujourd'hui : ${home.bedrooms} ${if (home.bedrooms > 1) "chambres" else "chambre"}, " +
+                    "${home.roomsAllowed} salles, ${home.safeAllowed} places au coffre et ${home.wallsAllowed} niveaux de murs au plus.")
+                if (home.housePrice > 0) PillButton("Agrandir la maison : ${home.housePrice}", primary = false, enabled = !busy && d.coins >= home.housePrice, onClick = { change { b, c -> b.buyHouse(c) } })
+                else Text("La maison ne dépasse pas le musée : ouvre d'abord une salle de plus.", style = small(s, s.inkMuted))
+                Spacer(Modifier.padding(top = 12.dp))
+            }
+            item { Attack(d, !busy, ::change) }
+            item { Head("Le coffre · ${safe.size}/${home.safeTotal}", "Ici, rien ne peut être volé, même aux échecs, sauf une image piégée. Mais rien ne donne de bonus.") }
+            tiles(safe, home.safeTotal, home, null) { row, path -> picked = row to path }
+            if (home.safePrice > 0) item { PillButton("Une place de plus : ${home.safePrice}", primary = false, enabled = !busy && d.coins >= home.safePrice, onClick = { change { b, c -> b.buySafe(c) } }) }
+            else item { Text("Pour d'autres places au coffre, agrandis la maison.", style = small(s, s.inkMuted)) }
+            lost(home, d.hostages)
+        }
+        if (page == 2) {
+            item {
+                Head("Ils vivent ici · ${home.people.size}/${home.bedrooms}", if (home.people.isEmpty()) "Personne n'est encore sorti de son cadre. Chaque personnage incarné prend une chambre dans la maison."
+                    else "Ils changent de salle après chaque partie finie. Fais un tour au musée pour les croiser.")
+            }
+            items(home.people.size) { Someone(home, it, d.shown, d.coins, !busy, ::change) }
+            val themed = home.themes.count { it.isNotEmpty() }
+            item {
+                Head("Incarner quelqu'un", "Il faut une image de chaque rang, de D à S, dans ${HomeBase.LOOKS_NEEDED} salles à thème, une chambre libre et ${home.embodyPrice} pièces. Une image compte pour une salle quand son titre partage un mot avec le thème.")
+                if (themed < HomeBase.LOOKS_NEEDED) Text("Salles à thème : $themed/${HomeBase.LOOKS_NEEDED}. Le thème d'une salle se choisit au musée.", style = small(s, s.inkMuted), modifier = Modifier.padding(bottom = 8.dp))
+            }
+            val waiting = d.portraits.flatMap { it.who.entries }.groupBy({ it.key }, { it.value }).filter { (key, _) -> home.people.none { it.key == key } }
+                .map { (key, names) -> Triple(key, names[0], names.size) }
+                .sortedWith(compareByDescending<Triple<String, String, Int>> { (key) -> (1..home.rooms.size).sumOf { r -> d.shown.of(key, r).count { it.isNotEmpty() } } }.thenByDescending { it.third })
+            items(waiting.take(20)) { (key, name, count) -> androidx.compose.runtime.key(key) { Candidate(home, key, name, count, d.shown, d.coins, !busy, ::change) } }
+            item {
+                if (waiting.isEmpty()) Text("Aucun autre personnage dans ta collection.", style = small(s, s.inkMuted))
+                if (d.portraits.any { it.who.isEmpty() }) Text("Des images ne disent pas qui elles montrent. Dans « Images », rangées par partie, tu peux indiquer leur personnage.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+        if (page == 3) {
+            item {
+                FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text("Ranger les images", style = small(s, s.ink, 14.sp))
+                    PillChip("Par rang", selected = !byGame, onClick = { byGame = false })
+                    PillChip("Par partie", selected = byGame, onClick = { byGame = true })
+                }
+            }
+            if (byGame) {
+                val games = d.runs.filter { !it.old }
+                item { Head("Tes parties · ${games.size}", if (games.isEmpty()) "Les images gagnées dans tous les jeux arrivent ici." else "Chaque partie avec ce qu'il y manque encore. Touche une image pour la voir en grand.") }
+                for (run in games) game(run, d, { deleteRun = it }, { naming = it }) { row, path -> picked = row to path }
+            } else {
+                item { Head("La réserve · ${rest.size}/${home.capacity}", if (rest.isEmpty()) "Les images gagnées dans tous les jeux arrivent ici." else "Touche une image pour la voir en grand, l'exposer, la mettre au coffre, la piéger, la vendre ou la supprimer.") }
+                tiles(rest, rest.size, home, null) { row, path -> picked = row to path }
+                val crates = d.collection.filter { it.shot.ImagePath in d.crates }
+                if (crates.isNotEmpty()) {
+                    item { Head("En caisses · ${crates.size}", "La réserve est pleine : les images les plus récentes attendent ici. Tu peux les vendre ou les mettre au coffre, pas les exposer. Chaque salle ouverte ou agrandie fait de la place.") }
+                    tiles(crates, crates.size, home, null) { row, path -> picked = row to path }
+                }
+            }
+            val old = d.runs.filter { it.old }
+            if (old.isNotEmpty()) item { Head("L'ancien jeu", "Ces images ne font pas partie de ta collection : elles sont là pour être regardées ou supprimées.") }
+            for (run in old) game(run, d, { deleteRun = it }, null) { row, path -> picked = row to path }
+        }
+    }
+    if (theming && room > 0) ThemeDialog(home, room, d.coins, ::change) { theming = false }
+    naming?.let { run ->
+        val now = d.whoIs[run.key.substringBefore('/').toIntOrNull()].orEmpty()
+        WordsDialog("Qui voit-on dans cette partie ?", "", listOf("Le personnage de toutes ses images"), listOf(now.substringBefore(", ")), "Garder", 80, onDismiss = { naming = null }) { said ->
+            naming = null
+            if (said[0].trim() != now) name(run, said[0])
+        }
     }
     deleteRun?.let { run ->
         val trapped = run.all.count { it.ImagePath in home.traps }
@@ -248,14 +350,15 @@ private fun Attack(d: BaseData, enabled: Boolean, change: ((HomeBase, Int) -> Bo
         Text(
             if (quiet) "Les voleurs ne se déplacent que s'il y a au moins trois images hors du coffre."
             else if (home.announced) "Force ${home.force} contre tes défenses : ${home.risk} % de risque qu'elle passe. Si elle passe, tu perds une ou deux images."
-            else "Tu sauras sa force une partie avant.",
+            else "Tu sauras sa force une partie avant. Elle grandit avec le musée : +${home.fame} aujourd'hui.",
             style = small(s, s.inkSoft), modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (home.wallsPrice > 0) PillButton("Renforcer les murs, niveau ${home.walls + 1} : ${home.wallsPrice}", primary = false, enabled = enabled && d.coins >= home.wallsPrice, onClick = { change { b, c -> b.buyWalls(c) } })
             if (home.announced && !quiet && !home.guards)
-                PillButton("Payer des gardes pour cette fois : ${HomeBase.GUARDS_PRICE}", primary = false, enabled = enabled && d.coins >= HomeBase.GUARDS_PRICE, onClick = { change { b, c -> b.buyGuards(c) } })
+                PillButton("Payer des gardes pour cette fois : ${home.guardsPrice}", primary = false, enabled = enabled && d.coins >= home.guardsPrice, onClick = { change { b, c -> b.buyGuards(c) } })
         }
+        if (home.wallsPrice == 0) Text("Pour des murs plus hauts, agrandis la maison.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 6.dp))
         if (home.walls > 0 || home.guards || HomeBase.GUARD in home.staff || home.relics > 3) Text(
             "Murs niveau ${home.walls} : −${home.walls * HomeBase.WALLS_FORCE} % de risque" + (if (HomeBase.GUARD in home.staff) " · gardien : −${HomeBase.GUARD_FORCE} %" else "") +
                 (if (home.relics > 3) " · lion de pierre : −${HomeBase.RELIC_FORCE} %" else "") + (if (home.guards) " · gardes en place : −${HomeBase.GUARDS_FORCE} %" else ""),
@@ -316,12 +419,16 @@ private fun Dark(label: String, why: String, under: String, modifier: Modifier) 
 }
 
 /** A game: its title, its pictures, and dark places for those it lacks (the old game has none). */
-private fun LazyListScope.game(run: GalleryRun, d: BaseData, onDelete: (GalleryRun) -> Unit, onPick: (List<String>, String) -> Unit) {
+private fun LazyListScope.game(run: GalleryRun, d: BaseData, onDelete: (GalleryRun) -> Unit, onName: ((GalleryRun) -> Unit)?, onPick: (List<String>, String) -> Unit) {
     item {
         val s = LocalSectionStyle.current
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(run.title, style = s.bodyText().copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (run.deletable && run.all.isNotEmpty()) TextAction("Supprimer", onClick = { onDelete(run) }, color = s.inkMuted, size = 13.sp)
+        }
+        if (onName != null && run.all.isNotEmpty()) {
+            val who = d.whoIs[run.key.substringBefore('/').toIntOrNull()].orEmpty()
+            TextAction(if (who.isEmpty()) "Indiquer le personnage" else "Personnage : $who", onClick = { onName(run) }, size = 13.sp)
         }
     }
     val row = run.visible.map { it.shot!!.ImagePath }
@@ -436,13 +543,27 @@ private fun PictureWords(d: BaseData, path: String, enabled: Boolean, change: ((
         Text("Dans le hall, elle donne : ${bonusText(path, mine.rank)}.", style = small(s, s.ink, 14.sp))
         interestText(home, path)?.let { Text("Les visiteurs s'en lassent ($it) : hors des salles, elle se repose à chaque partie finie.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp)) }
     }
+    d.portrait[path]?.let { p ->
+        val who = p.who.values.joinToString(" et ")
+        val room = home.roomOf(p.title)
+        Text(
+            if (who.isEmpty()) "Personne n'est indiqué sur cette image : tu peux le faire dans « Images », par partie."
+            else if (room == 0) "Personnage : $who. Son titre ne va avec le thème d'aucune salle."
+            else "Personnage : $who. Son titre va avec la salle $room, « ${home.themes[room - 1]} ».",
+            style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+    if (path in d.crates) Text("Elle attend dans une caisse : la réserve est pleine. Vends des images ou agrandis le musée pour pouvoir l'exposer.", style = small(s, s.ink, 14.sp), modifier = Modifier.padding(top = 4.dp))
     FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (mine != null) {
             home.asked?.takeIf { home.canGive(mine.rank) }?.let { PillButton("Vendre au collectionneur : ${it.coins} pièces", enabled = enabled, onClick = { giving = true }) }
-            for (to in HomeBase.HALL..home.rooms.size) {
-                if (to == place) continue
+            // With many rooms, the hall and those with a free place.
+            var offered = 0
+            if (path !in d.crates) for (to in HomeBase.HALL..home.rooms.size) {
                 val hall = to == HomeBase.HALL
                 val full = home.pictures(to, d.collection).size >= (if (hall) home.hallPlaces else HomeBase.ROOM_PLACES)
+                if (to == place || offered >= 12 || (home.rooms.size > 6 && full && !hall)) continue
+                offered++
                 PillButton(
                     if (hall) { if (full) "Hall plein" else "Exposer dans le hall" } else if (full) "Salle $to pleine" else "Exposer en salle $to",
                     primary = hall, enabled = enabled && !full, onClick = { put(to) },

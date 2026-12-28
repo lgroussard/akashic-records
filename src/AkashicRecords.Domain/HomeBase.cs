@@ -402,7 +402,7 @@ public sealed partial class HomeBase
                 b.Themes.AddRange(L("themes").Take(b.Rooms.Count));
                 foreach (var p in r.GetProperty("people").EnumerateArray())
                 {
-                    var who = new Companion { Key = p[0].GetString() ?? "", Name = p[1].GetString() ?? "", About = p[2].GetString() ?? "" };
+                    var who = new Resident { Key = p[0].GetString() ?? "", Name = p[1].GetString() ?? "", About = p[2].GetString() ?? "" };
                     who.Looks.AddRange(p[3].EnumerateArray().Select(l => new Look { Room = l[0].GetInt32(), Voiced = l[1].GetInt32() != 0, Lines = l[2].EnumerateArray().Select(e => e.GetString() ?? "").ToArray() })
                         .Where(l => l.Room >= 1 && l.Room <= b.Rooms.Count && l.Lines.Length == 5));
                     if (who.Looks.Count > 0) b.People.Add(who);

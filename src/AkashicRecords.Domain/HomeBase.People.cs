@@ -17,7 +17,7 @@ public sealed partial class HomeBase
     }
 
     /// <summary>A character out of their frames: they have a bedroom in the house and walk about the rooms they have a look for.</summary>
-    public sealed class Companion
+    public sealed class Resident
     {
         public string Key { get; init; } = "";
         public string Name { get; init; } = "";
@@ -32,7 +32,7 @@ public sealed partial class HomeBase
     public int House { get; private set; } = 1;
     /// <summary>Places the reserve got the first time it was counted, for what was already there. −1: not counted yet.</summary>
     public int Shelves { get; private set; } = -1;
-    public List<Companion> People { get; } = new();
+    public List<Resident> People { get; } = new();
 
     // ------------------------------------------------------------------ what holds what
 
@@ -143,7 +143,7 @@ public sealed partial class HomeBase
         Enumerable.Range(1, Rooms.Count).Where(r => Themes[r - 1].Length > 0 && shown.Of(key, r).All(l => l.Count > 0)).ToList();
 
     public int EmbodyPrice => 500 * People.Count * People.Count + 1500 * People.Count + 3000;
-    public static int LookPrice(Companion who) => 500 * Math.Max(2, who.Looks.Count - 1);
+    public static int LookPrice(Resident who) => 500 * Math.Max(2, who.Looks.Count - 1);
 
     private Look NewLook(string key, int room)
     {
@@ -158,7 +158,7 @@ public sealed partial class HomeBase
         if (key.Length == 0 || People.Count >= Bedrooms || People.Any(p => p.Key == key)) return false;
         var rooms = FullRooms(key, shown);
         if (rooms.Count < LooksNeeded || !Pay(EmbodyPrice, coins)) return false;
-        var who = new Companion { Key = key, Name = name, About = Cut(about) };
+        var who = new Resident { Key = key, Name = name, About = Cut(about) };
         who.Looks.AddRange(rooms.Take(LooksNeeded).Select(r => NewLook(key, r)));
         People.Add(who);
         Quietly(Embodied, name);
@@ -182,10 +182,10 @@ public sealed partial class HomeBase
         return looks[(int)(ChessBoard.Mix(ref luck) % (ulong)looks.Count)].Room;
     }
 
-    public List<Companion> In(int room) => People.Where((_, i) => WhereIs(i) == room).ToList();
+    public List<Resident> In(int room) => People.Where((_, i) => WhereIs(i) == room).ToList();
 
     /// <summary>Their shape for each rank in a room, drawn again after each finished game among their pictures; null where the last one was sold or stolen.</summary>
-    public CollectedPicture?[] Forms(Companion who, int room, Shown shown)
+    public CollectedPicture?[] Forms(Resident who, int room, Shown shown)
     {
         var luck = Seed * 23 + (ulong)Finished * 6101 + (ulong)room;
         return shown.Of(who.Key, room).Select(l =>
@@ -242,6 +242,6 @@ public sealed partial class HomeBase
     }
 
     /// <summary>The next look the AI has not given a voice to.</summary>
-    public (Companion Who, Look Look)? ToVoice() =>
-        People.SelectMany(p => p.Looks.Select(l => ((Companion, Look)?)(p, l))).FirstOrDefault(x => !x!.Value.Item2.Voiced);
+    public (Resident Who, Look Look)? ToVoice() =>
+        People.SelectMany(p => p.Looks.Select(l => ((Resident, Look)?)(p, l))).FirstOrDefault(x => !x!.Value.Item2.Voiced);
 }

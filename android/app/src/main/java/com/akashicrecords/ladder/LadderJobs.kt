@@ -54,7 +54,7 @@ import java.security.SecureRandom
  * syncs once, a job whose piece has arrived meanwhile is withdrawn, and a result that comes too late is dropped.
  * ```
  * record  name  = keyed("ladder\n" + id), label "ladder/" + id, bytes = UTF-8 of seal(UTF-8 JSON, aad = "ladder\n" + name)
- *         JSON  = {"id","game","game_at","what": "story"|"stages"|"titles"|"tools"|"enemy"|"picture"|"zones"|"icon"|"game","round","stage",
+ *         JSON  = {"id","game","game_at","what": "story"|"stages"|"titles"|"tools"|"enemy"|"picture"|"zones"|"icon"|"lines"|"game","round","stage",
  *                  "tier","tool_id","tool","name","shot_id","from","hint","step","first","max_length","prompt",
  *                  "try","added_at","box_name","box_key","pieces": the ids a whole game can leave in the box}
  * ```
@@ -84,6 +84,7 @@ object LadderJobs {
     /** « La vente aux enchères » is on screen: its pictures are asked first. */
     @Volatile var auctionFirst = false
 
+    // The base's own row comes with them while a character waits for their lines ("lines", sent alone).
     // The games being played, the one on screen first; the older chess series come last, for a picture won before it was made.
     private suspend fun games(context: Context): List<LadderGame> {
         val climb = LadderStore.current(context)
@@ -91,7 +92,7 @@ object LadderJobs {
         val chess = LadderStore.currentOf(context, ChessRun.KIND)
         val auction = LadderStore.currentOf(context, AuctionSale.KIND)
         val first = if (conquestFirst) conquest else if (chessFirst) chess else if (auctionFirst) auction else climb
-        return (listOf(first, climb, conquest, chess, auction).filterNotNull() + ChessLedger.toMake(context)).distinctBy { it.Id }
+        return (listOf(first, climb, conquest, chess, auction).filterNotNull() + ChessLedger.toMake(context) + listOfNotNull(BaseLedger.toVoice(context))).distinctBy { it.Id }
     }
 
     private fun say(text: String, error: String? = null) {
@@ -233,7 +234,7 @@ object LadderJobs {
                 var refused = false
                 for ((i, g) in games(context).withIndex()) {
                     val next = if (free(g)) work(context, g) ?: continue else continue
-                    if (next.getString("what") == "zones") {
+                    if (next.getString("what") == "zones" || next.getString("what") == "lines") {
                         if (waiting == null) waiting = send(context, client, box, next).also { if (it == null) refused = true }
                     } else sendSeries(context, client, box, offer, g, i)?.let { making[g.Id] = it } ?: run { refused = true }
                 }
@@ -398,6 +399,8 @@ object LadderJobs {
      *  to a run that is over. */
     private suspend fun done(context: Context, game: LadderGame, record: JSONObject): Boolean {
         val what = record.optString("what")
+        // The same lines still wait for a voice: they were not rewritten since, nor voiced elsewhere.
+        if (what == "lines") return BaseLedger.find(context)?.people?.firstOrNull { it.key == record.optString("who") }?.looks?.none { it.room == record.optInt("room") && !it.voiced } ?: true
         if (what != "tools" && what != "icon") {
             val state = LadderStore.game(context, game.Id)?.State
             val conquest = ConquestRun.fromJson(state)
@@ -429,10 +432,19 @@ object LadderJobs {
         "enemy" -> "Ennemi « ${record.optString("name")} »"
         "zones" -> "Recherche des points faibles"
         "icon" -> "Icône « ${record.optString("tool")} »"
+        "lines" -> "Répliques de ${record.optString("name")}"
         else -> "Préparation"
     }
 
     private fun newId(): String = ByteArray(16).also { random.nextBytes(it) }.let { ProfileSlotKey.hex(it, it.size) }
+
+    /** Someone just out of their frames: their five lines in a room, to be said with their voice. */
+    private fun lines(game: LadderGame, home: HomeBase): JSONObject? {
+        val (who, look) = home.toVoice() ?: return null
+        return JSONObject().put("id", newId()).put("game", game.Id).put("game_at", game.CreatedAt).put("what", "lines").put("round", 0).put("try", 0).put("added_at", nowIso())
+            .put("who", who.key).put("name", who.name).put("room", look.room).put("asked", JSONArray(look.lines)).put("max_length", MuseumPeople.ANSWER_LENGTH)
+            .put("prompt", MuseumPeople.linesQuestion(who.name, who.about, home.themes[look.room - 1], look.lines))
+    }
 
     /** The next piece of work for [game], as a record (no box name yet), or null when nothing is needed now. */
     private suspend fun work(context: Context, game: LadderGame): JSONObject? {
@@ -440,6 +452,7 @@ object LadderJobs {
         val chess = ChessRun.fromJson(game.State)
         val run = RogueRun.fromJson(game.State)
         val auction = AuctionSale.fromJson(game.State)
+        HomeBase.fromJson(game.State)?.let { return lines(game, it) }
         if (run == null && conquest == null && chess == null && auction == null) return null // an older game: nothing more to make
         val round = run?.runIndex ?: 0
         fun record(what: String) = JSONObject()
@@ -555,7 +568,7 @@ object LadderJobs {
         }
         var data = ByteArray(0)
         val request: JSONObject = when (what) {
-            "story", "stages", "titles", "tools" -> {
+            "story", "stages", "titles", "tools", "lines" -> {
                 if (!offer.ask) { say("", update); return null }
                 JSONObject().put("kind", "ask").put("prompt", record.getString("prompt")).put("max_length", record.optInt("max_length", LadderPrompts.ANSWER_LENGTH))
             }
@@ -636,6 +649,13 @@ object LadderJobs {
                 if (titles == null && first) return retry()
                 // Unreadable twice: the auctioneer's own titles stay.
                 LadderStore.addRunStages(context, game.Id, round, if (titles == null) parsed else LadderPrompts.withLotTitles(parsed, (1..AuctionSale.LOTS).map { sale.stage(it) }, titles))
+            }
+            "lines" -> {
+                val said = MuseumPeople.parseLines(head.optString("text"))
+                if (said == null && first) return retry()
+                // Unreadable twice: the first ones stay.
+                val asked = record.optJSONArray("asked")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+                BaseLedger.change(context) { b, _ -> b.voice(record.optString("who"), record.optInt("room"), asked, said ?: asked) }
             }
             "tools" -> {
                 val parsed = LadderPrompts.parseTools(head.optString("text"))
