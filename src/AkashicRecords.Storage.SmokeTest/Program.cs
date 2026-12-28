@@ -971,7 +971,15 @@ Check(Throws<InvalidOperationException>(() => new LadderRepository(new SqliteCon
     Check(drawn.Take(6).Select(s => s.Id).Order().SequenceEqual(Enumerable.Range(1, 6)) && drawn.Select(s => s.Id).Order().SequenceEqual(Enumerable.Range(1, 40)), "blind test : les préférés d'abord, chacun une fois");
     Check(Enumerable.Range(0, 20).Select(i => BlindTest.Draw(many, new Random(i))[0].Id).Distinct().Count() > 5, "blind test : au hasard");
     Check(BlindTest.Pool([new(1, "x", "y"), new(2, "X", "ÿ"), new(3, " ", "y"), new(4, "long", "y", 20), new(5, "court", "y", 19)]).Select(s => s.Id).SequenceEqual([1, 4]), "blind test : ni doublon, ni sans titre, ni trop court");
-    Check(BlindTest.StartAt(200, false) == 0 && BlindTest.StartAt(200, true) == 100 && BlindTest.StartAt(20, true) == 5 && BlindTest.StartAt(10, true) == 0, "blind test : le début de l'extrait");
+    Check(BlindTest.StartAt(200, false, 0) == 50 && BlindTest.StartAt(200, false, 1) == 100 && BlindTest.StartAt(20, false, 1) == 5 && BlindTest.StartAt(10, false, 1) == 0
+          && BlindTest.StartAt(200, true, 0) == 0 && BlindTest.StartAt(200, true, 1) == 185 && BlindTest.StartAt(10, true, 1) == 0, "blind test : l'extrait part dans le morceau, n'importe où en difficile");
+    bool Same((string Title, string Artist, string OtherTitle, string OtherArtist) p) => new BlindSong(1, p.Title, p.Artist).SameTitle(new(2, p.OtherTitle, p.OtherArtist)) && new BlindSong(2, p.OtherTitle, p.OtherArtist).SameTitle(new(1, p.Title, p.Artist));
+    (string, string, string, string)[] same = [("Numb", "Linkin Park", "Numb", "Nightcore"), ("Heroes (2017 Remaster)", "David Bowie", "[Nightcore] Heroes", "Nightcore"), ("Life On Mars_", "David Bowie", "Life on Mars?", "AURORA"), ("Artiste X - Numb - Album Y", "", "Numb", "Artiste X"), ("Fleuve - Remastered 2011", "A", "Fleuve (Live at Brixton)", "A"), ("Fleuve official video", "A", "Fleuve feat. Z", "B")];
+    (string, string, string, string)[] others = [("Fleuve - Humbug", "A", "Orage - Humbug", "A"), ("Zed - Orage lyrics", "", "Zed - Fleuve lyrics", ""), ("Song 2", "A", "Song 3", "A"), ("???", "A", "!!!", "A"), ("Film OST 4 - 3.14", "A", "Film OST 4 - Clutch", "A")];
+    Check(same.All(Same), "blind test : même titre, autre artiste ou autre version : bonne réponse");
+    Check(!others.Any(Same), "blind test : deux titres différents restent différents");
+    Check(BlindTest.Pool([new(1, "Fleuve", "A"), new(2, "Fleuve (Live)", "A"), new(3, "Fleuve", "B")]).Select(s => s.Id).SequenceEqual([1, 3]), "blind test : une seule version de chaque morceau");
+    Check(string.Join(",", new[] { "dont stop", "don't", "queue stop", "stop queue" }.Select(t => BlindTest.Suggest([new(1, "Don't Stop!", "La Queue")], t, 5).Count)) == "1,1,1,1", "blind test : ponctuation à part, titre et artiste ensemble");
 
     var game = new BlindTestGame(Enumerable.Range(1, 12).Select(i => new BlindSong(i, $"t{i}", $"a{i}")).ToList(), true);
     game.Next();

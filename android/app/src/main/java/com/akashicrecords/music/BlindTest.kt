@@ -7,9 +7,53 @@ import kotlin.random.Random
 
 /** A song that may be asked or answered. [id]: its row in the library. */
 data class BlindSong(val id: Int, val title: String, val artist: String, val seconds: Double? = null) {
-    /** Two files of the same song are the same answer. */
-    val key = MusicPicker.trackKey(artist, title)
     val artistKey = MusicPicker.artistKey(artist)
+    val name = BlindTitle.of(title, artist)
+
+    /** Two files of the same song (live, remaster, clip…) are asked and offered once. */
+    val key = artistKey + "|" + name.main
+
+    /** A right answer: the same title, whoever sings it and whatever the version. */
+    fun sameTitle(other: BlindSong) = name.matches(other.name)
+}
+
+/** A title as it is compared: no capitals, accents, punctuation, brackets, guests nor « Remastered 2011 ». [main]: without
+ * its artist nor its version. [parts]: what stands between the dashes, « Artist - Title - Album » is also « Title ». */
+data class BlindTitle(val main: String, val parts: List<String>) {
+    fun matches(other: BlindTitle) = main.isNotEmpty() && (main == other.main || main in other.parts || other.main in parts)
+
+    companion object {
+        // Said about a file, not part of the name.
+        private val EXTRA = setOf("official", "officiel", "officielle", "video", "audio", "lyrics", "lyric", "paroles", "hd", "hq", "amv", "720p", "1080p")
+        private val VERSION = EXTRA + setOf(
+            "remaster", "remastered", "live", "version", "edit", "mix", "remix", "clip", "acoustic", "acoustique", "mono", "stereo",
+            "explicit", "bonus", "track", "instrumental", "visualizer", "visualiser", "karaoke", "demo", "ost", "original", "studio",
+            "single", "album", "extended", "radio", "music", "only", "nightcore",
+        )
+        private val BRACKETS = Regex("[(\\[{（【][^)\\]}）】]*([)\\]}）】]|$)")
+        private val DASHES = Regex("\\s+[-–—|｜]+\\s+")
+        private val GUESTS = Regex("\\s(feat|ft|featuring)[.\\s].*$")
+
+        fun of(title: String, artist: String): BlindTitle {
+            val by = MusicPicker.artistKey(artist)
+            var raw = MusicPicker.fold(title).replace(BRACKETS, " ").split(DASHES).filter { words(it).isNotEmpty() }
+            if (raw.size > 1) raw = raw.filter { by.isEmpty() || MusicPicker.artistKey(it) != by }.ifEmpty { raw }
+            val parts = raw.map(::clean)
+            if (parts.isEmpty()) return BlindTitle(words(MusicPicker.fold(title)), emptyList())
+            val main = parts.filterIndexed { i, p -> i == 0 || p.split(' ').none { it in VERSION } || !p.split(' ').all { w -> w in VERSION || w.all(Char::isDigit) } }
+            return BlindTitle(main.joinToString(" "), parts)
+        }
+
+        private fun clean(part: String): String {
+            val words = words(part.replace(GUESTS, "")).split(' ').toMutableList()
+            while (words.size > 1 && words.last() in EXTRA) words.removeAt(words.lastIndex)
+            return words.joinToString(" ")
+        }
+
+        /** The words of a folded text, punctuation apart (a text without any word: as it is). */
+        internal fun words(folded: String): String =
+            folded.map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("").split(' ').filter { it.isNotEmpty() }.joinToString(" ").ifEmpty { folded.trim() }
+    }
 }
 
 object BlindTest {
@@ -36,25 +80,32 @@ object BlindTest {
     fun draw(pool: List<BlindSong>, random: Random = Random.Default, first: (BlindSong) -> Boolean = { true }): List<BlindSong> =
         pool.partition(first).let { (a, b) -> a.shuffled(random) + b.shuffled(random) }
 
-    /** Where the excerpt starts, in seconds: at the beginning, or « Mode difficile » in the middle. */
-    fun startAt(seconds: Double, hard: Boolean): Double = if (hard) minOf(seconds / 2, seconds - STEPS.last()).coerceAtLeast(0.0) else 0.0
+    /** Where the excerpt starts, in seconds: once the song is under way (between a quarter and half of it), or « Mode
+     * difficile » anywhere. [spot]: the chance, from 0 to 1. */
+    fun startAt(seconds: Double, hard: Boolean, spot: Double): Double {
+        val last = (seconds - STEPS.last()).coerceAtLeast(0.0)
+        return if (hard) last * spot else minOf(last, seconds * (0.25 + 0.25 * spot))
+    }
 
-    /** The titles offered for what is typed (accents and capitals do not count): titles beginning with it, then titles
-     * with a word beginning with it, then titles holding it, then artists. Each song once. */
+    /** The titles offered for what is typed (accents, capitals and punctuation do not count): titles beginning with it, then
+     * titles with a word beginning with it, then titles holding it, then artists, then title and artist together. Each song once. */
     fun suggest(songs: List<BlindSong>, typed: String, max: Int, skip: (BlindSong) -> Boolean = { false }): List<BlindSong> {
-        val q = MusicPicker.fold(typed)
+        val q = BlindTitle.words(MusicPicker.fold(typed))
         if (q.isEmpty()) return emptyList()
+        val joined = q.replace(" ", "") // « dont stop » finds « Don't Stop »
+        val words = q.split(' ')
         fun rank(s: BlindSong): Int {
-            val title = MusicPicker.fold(s.title)
-            if (title.startsWith(q)) return 0
-            var at = title.indexOf(q)
-            while (at >= 0) {
-                if (!title[at - 1].isLetterOrDigit()) return 1
-                at = title.indexOf(q, at + 1)
-            }
-            return if (title.contains(q)) 2 else if (MusicPicker.fold(s.artist).contains(q)) 3 else 4
+            val title = BlindTitle.words(MusicPicker.fold(s.title))
+            val closed = title.replace(" ", "")
+            if (closed.startsWith(joined)) return 0
+            if (title.contains(" $q")) return 1
+            if (closed.contains(joined)) return 2
+            val artist = BlindTitle.words(MusicPicker.fold(s.artist))
+            if (artist.contains(q)) return 3
+            val both = " $title $artist"
+            return if (words.all { both.contains(" $it") }) 4 else 5
         }
-        return songs.map { it to rank(it) }.filter { it.second < 4 && !skip(it.first) }
+        return songs.map { it to rank(it) }.filter { it.second < 5 && !skip(it.first) }
             .sortedWith(compareBy({ it.second }, { MusicPicker.fold(it.first.title) })).map { it.first }
             .distinctBy { it.key }.take(max)
     }
@@ -88,6 +139,9 @@ class BlindRound(val song: BlindSong, private val artistCounts: Boolean) {
     private val given = mutableListOf<BlindGuess>()
     private var half = 0
 
+    /** Where in the song its excerpts are taken ([BlindTest.startAt]): the same for the five. */
+    val spot = Random.nextDouble()
+
     val guesses: List<BlindGuess> get() = given
 
     /** The excerpt being heard (index in [BlindTest.STEPS]). */
@@ -110,7 +164,7 @@ class BlindRound(val song: BlindSong, private val artistCounts: Boolean) {
 
     fun answer(guess: BlindSong?) {
         if (done) return
-        if (guess?.key == song.key) {
+        if (guess?.sameTitle(song) == true) {
             foundAt = step
             done = true
             return

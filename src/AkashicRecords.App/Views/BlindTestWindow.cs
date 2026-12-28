@@ -122,7 +122,8 @@ public sealed class BlindTestWindow : Window
     private void OnOpened()
     {
         _opened = true;
-        if (_until is not null && _media.NaturalDuration.HasTimeSpan) _start = BlindTest.StartAt(_media.NaturalDuration.TimeSpan.TotalSeconds, _playedHard);
+        if (_until is not null && _game?.Current is { } round && _media.NaturalDuration.HasTimeSpan)
+            _start = BlindTest.StartAt(_media.NaturalDuration.TimeSpan.TotalSeconds, _playedHard, round.Spot);
         if (_playWhenOpened) PlayFromStart();
     }
 
@@ -211,7 +212,7 @@ public sealed class BlindTestWindow : Window
         hard.Click += (_, _) => { _hard = hard.IsChecked == true; ShowPool(); };
         var hardText = new StackPanel();
         hardText.Children.Add(Text("Mode difficile", 15, FontWeights.SemiBold));
-        hardText.Children.Add(Muted("L'extrait est pris au milieu du morceau."));
+        hardText.Children.Add(Muted("L'extrait est pris n'importe où, même dans l'intro ou à la fin."));
         body.Children.Add(Sides(hardText, hard, new Thickness(0, 20, 0, 0)));
 
         body.Children.Add(Label("Points"));
@@ -312,7 +313,7 @@ public sealed class BlindTestWindow : Window
         body.Children.Add(offered);
         var chosen = 0;
         List<BlindSong> found = [];
-        var tried = round.Guesses.Where(g => g.Song is not null).Select(g => g.Song!.Key).ToHashSet();
+        var tried = round.Guesses.Where(g => g.Song is not null).Select(g => g.Song!).ToList();
         void ShowOffered()
         {
             offered.Children.Clear();
@@ -334,7 +335,7 @@ public sealed class BlindTestWindow : Window
         }
         input.TextChanged += (_, _) =>
         {
-            found = BlindTest.Suggest(_songs, input.Text, 5, s => tried.Contains(s.Key));
+            found = BlindTest.Suggest(_songs, input.Text, 5, s => tried.Any(t => t.SameTitle(s)));
             chosen = 0;
             ShowOffered();
         };
@@ -508,7 +509,7 @@ public sealed class BlindTestWindow : Window
         }
         var round = _game.Current!;
         round.Pass();
-        if (_songs.FirstOrDefault(s => s.ArtistKey == round.Song.ArtistKey && s.Key != round.Song.Key) is { } same) round.Answer(same);
+        if (_songs.FirstOrDefault(s => s.ArtistKey == round.Song.ArtistKey && !s.SameTitle(round.Song)) is { } same) round.Answer(same);
         if (page == "Answer") { round.Answer(round.Song); ShowAnswer(); return; }
         ShowRound();
         if (_root.Child is Grid grid && grid.Children.OfType<ScrollViewer>().First().Content is StackPanel body)
