@@ -6,7 +6,7 @@ using AkashicRecords.Infrastructure.Persistence;
 
 namespace AkashicRecords.App.Views;
 
-// « Chez les collectionneurs » (docs/encheres/RULES.md): the pictures of the special sales they took home. Each is bought back for a
+// « Chez les collectionneurs » (docs/encheres/RULES.md): the pictures they took home from the sales. Each is bought back for a
 // ransom, or stolen from its house: the break-in is the chess's (Heist), its state Raid.
 public sealed partial class LadderView
 {
@@ -64,12 +64,14 @@ public sealed partial class LadderView
         return (at.Date - DateTime.Now.Date).Days switch { <= 0 => "Aujourd'hui, " + day, 1 => "Demain, " + day, _ => char.ToUpper(day[0]) + day[1..] };
     }
 
+    private const int HeldFirst = 6; // the best ones of each, until all are asked for
+
     private UIElement BuildHeld()
     {
         var panel = new StackPanel();
         panel.Children.Add(Text("Chez les collectionneurs", 20, weight: FontWeights.SemiBold));
         var intro = Text(_auHeld.Count == 0 ? "Plus aucune de tes images n'est chez eux." :
-            "Ces images leur sont revenues dans des ventes spéciales. Paie la rançon pour en récupérer une à coup sûr, ou achète des outils et va te servir : si un garde te voit, tu repars sans rien.", 13, "TextMutedBrush");
+            "Ces images leur sont revenues aux enchères. Paie la rançon pour en récupérer une à coup sûr, ou achète des outils et va te servir : si un garde te voit, tu repars sans rien.", 13, "TextMutedBrush");
         intro.Margin = new Thickness(0, 6, 0, 16);
         panel.Children.Add(intro);
         var coins = _repo.Coins();
@@ -94,7 +96,7 @@ public sealed partial class LadderView
             words.Children.Add(Text($"Maison de niveau {level}" + (theirs.Count > Raid.Most ? $", les {Raid.Most} plus belles y sont exposées" : ""), 13, "TextMutedBrush"));
             head.Children.Add(words);
             box.Children.Add(head);
-            foreach (var one in theirs)
+            foreach (var one in _auHeldAll ? theirs : theirs.Take(HeldFirst))
             {
                 var rank = HomeBase.RankIndex(one.Rank);
                 var row = new DockPanel { Margin = new Thickness(0, 12, 0, 0), LastChildFill = true };
@@ -118,6 +120,13 @@ public sealed partial class LadderView
                 title.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(title);
                 box.Children.Add(row);
+            }
+            if (!_auHeldAll && theirs.Count > HeldFirst)
+            {
+                var more = Action(theirs.Count == HeldFirst + 1 ? "Voir la dernière" : $"Voir les {theirs.Count - HeldFirst} autres", "SecondaryButtonStyle", () => { _auHeldAll = true; ShowTab(); });
+                more.HorizontalAlignment = HorizontalAlignment.Left;
+                more.Margin = new Thickness(0, 12, 0, 0);
+                box.Children.Add(more);
             }
             var card = Card(box, new Thickness(16));
             card.MaxWidth = 900;

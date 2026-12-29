@@ -197,6 +197,8 @@ public partial class App
                 }
             }
             await Capture("fin");
+            view.ShowHeldForCheck();
+            await Capture("perdues");
             // A conquest lost at its second board: three of the pictures not won come back in a special sale.
             var lost = ConquestRun.New(23);
             lost.WinBoard(80, 20);

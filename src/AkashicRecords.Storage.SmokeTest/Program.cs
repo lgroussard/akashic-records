@@ -590,6 +590,26 @@ await SeriesChecks.RunAsync(Check);
     var after1 = AuctionSale.HeldIn([had1.ToJson(), AuctionRansom.ToJson(had1.Finds[0].Path, 30)]);
     Check(missed.All(s => s.IsOver && s.Results.Count == 3 && s.Spent == 0 && s.Began >= 1000) && went == missed.Count && after1.Count == 2 && after1.All(h => h.Path != had1.Finds[0].Path) && GameState.Coins(AuctionRansom.ToJson("x", 30)) == -30,
         "special sale: missed, the collectors share the lots; a ransom takes one back");
+    // An ordinary sale: a lot lost is with its buyer, one unsold or left behind with nobody, the lent one with neither.
+    var plain = Enumerable.Range(1, 300).Select(i => AuctionSale.New((ulong)i * 104729, [("prêtée", "C")])).ToList();
+    var wrong = 0;
+    foreach (var (s, n) in plain.Select((s, n) => (s, n)))
+    {
+        for (var k = 0; k < 400 && !s.IsOver; k++)
+        {
+            if (s.Phase == AuctionSale.Show) { if (n % 3 == 0 && s.Lot == 4) s.Stop(); else s.Open(); }
+            else if (s.Phase == AuctionSale.Sold) s.GoOn();
+            else if (s.Lot == 2 && s.CanRaise(900, true)) s.RaiseBid(900, true);
+            else s.Leave();
+        }
+        var left = s.Left(l => l == 1 ? "" : "lot" + l, l => l == 3 ? "Écrit" : "");
+        var want = Enumerable.Range(2, 5).Where(l => l != s.LentLot && !s.HasWon(l)).ToList();
+        if (!s.IsOver || !left.Select(x => x.Path).SequenceEqual(want.Select(l => "lot" + l))
+            || !left.Zip(want).All(x => x.First.Rank == s.Rank(x.Second) && x.First.Who == (x.Second <= s.Results.Count ? s.Results[x.Second - 1].Buyer : AuctionSale.Nobody) && x.First.Title == s.Title(x.Second, x.Second == 3 ? "Écrit" : ""))) wrong++;
+        var kept = left.Where(x => x.Who >= 0).ToList();
+        if (AuctionSale.HeldIn([s.ToJson()], left).Count != kept.Count || (kept.Count > 0 && AuctionSale.HeldIn([s.ToJson(), AuctionRansom.ToJson(kept[0].Path, 30)], left).Any(h => h.Path == kept[0].Path))) wrong++;
+    }
+    Check(wrong == 0 && plain.Any(s => s.LentLot > 0) && plain.Any(s => s.HasWon(2)) && plain.Any(s => s.Results.Count == 3) && specials[0].Left(_ => "x", _ => "").Count == 0, $"auction: the lots lost are with their buyer or wait ({wrong})");
     Check(ConquestRun.FromJson(sale.ToJson()) is null && AuctionSale.FromJson(ConquestRun.New(1).ToJson()) is null && RogueRun.FromJson(sale.ToJson()) is null, "auction: never taken for another game");
 }
 
@@ -1773,6 +1793,24 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
     var target = ladder.Held()[0];
     Check(ladder.StartRaid(target.Who) && !ladder.StartRaid(target.Who) && Raid.FromJson(ladder.Current(Raid.Kind)!.State) is { Closed: false } raid && raid.Paths.Contains(target.Path) && raid.House.Leave() && ladder.SaveRaid(ladder.Current(Raid.Kind)!.Id, raid)
           && ladder.Held().Any(h => h.Path == target.Path), "slot ladder: into a collector's house, out with nothing");
+    // An ordinary sale left after its first lots: those bought are with the collectors, the others wait; a ransom brings one to the collection.
+    var usual = AuctionSale.New(77);
+    var usualGame = ladder.StartOfKind("une vente", usual.ToJson());
+    foreach (var stage in usual.Stages()) ladder.AddShot(usualGame, 0, stage, LadderRepository.StorePicture([1, 2, 3]));
+    string LotPath(int lot) => ladder.Shots(usualGame).First(s => s.Stage == usual.Stage(lot)).ImagePath;
+    for (var lot = 1; lot <= 4; lot++) { usual.Open(); usual.Leave(); if (lot < 4) usual.GoOn(); }
+    usual.Stop();
+    ladder.SaveAuction(usualGame, usual);
+    var buyers = Enumerable.Range(1, 4).Where(l => usual.Results[l - 1].Buyer >= 0).ToList();
+    var waits = Enumerable.Range(1, 6).Except(buyers).ToList();
+    var (heldNow, findsNow) = (ladder.Held(), ladder.Finds());
+    Check(usual.IsOver && buyers.Count > 0 && buyers.All(l => heldNow.Any(h => h.Path == LotPath(l) && h.Rank == usual.Rank(l) && h.Who == usual.Results[l - 1].Buyer)) && waits.All(l => findsNow.Any(f => f.Path == LotPath(l) && f.Rank == usual.Rank(l)) && heldNow.All(h => h.Path != LotPath(l)))
+          && findsNow.All(f => buyers.All(l => f.Path != LotPath(l))), $"slot ladder: the lots of an ordinary sale lost or left behind ({buyers.Count}, {waits.Count})");
+    var lots = ladder.Collection().Count;
+    Check(ladder.PayRansom(LotPath(buyers[0])) && ladder.Collection().Count == lots + 1 && ladder.Collection().Any(p => p.Shot.ImagePath == LotPath(buyers[0]) && p.Rank == usual.Rank(buyers[0])) && ladder.Held().All(h => h.Path != LotPath(buyers[0])),
+        "slot ladder: a lot lost in an ordinary sale, ransomed, is in the collection");
+    foreach (var shot in ladder.Shots(usualGame).Where(s => s.ImagePath != LotPath(buyers[0])).ToList()) ladder.DeleteShots([shot]);
+    Check(ladder.Held().Count == heldNow.Count - buyers.Count && ladder.Finds().Count == findsNow.Count - waits.Count, "slot ladder: pictures deleted are no longer held nor wait");
     var dbAll = File.ReadAllBytes(AppPaths.DatabasePath);
     Check(!Contains(dbAll, markerBytes), "slot ladder: the subject is not in clear in the database file");
 }

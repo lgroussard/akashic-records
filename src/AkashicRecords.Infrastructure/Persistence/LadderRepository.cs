@@ -119,7 +119,7 @@ public sealed class LadderRepository
     public int Coins() => Games().Sum(g => GameState.Coins(g.State));
 
     /// <summary>The common collection: every picture won and still there, whatever the game (the 15 floors' reached ones too),
-    /// without those a game took out (sold, stolen), and those of a conquest bought later in a special sale.</summary>
+    /// without those a game took out (sold, stolen), and those of a conquest or a sale got later (special sale, ransom, break-in).</summary>
     public List<CollectedPicture> Collection()
     {
         var games = Games();
@@ -141,16 +141,32 @@ public sealed class LadderRepository
         return list;
     }
 
-    /// <summary>The pictures of finished conquests never won, that someone found: the lots of the special sales
-    /// (AuctionSale.Special), without those already sold there or in the sale under way.</summary>
+    // What the ordinary sales left to others (AuctionSale.Left).
+    private List<AuctionSale.HeldPicture> LeftInSales(IEnumerable<LadderGame> games)
+    {
+        var list = new List<AuctionSale.HeldPicture>();
+        foreach (var game in games)
+        {
+            if (AuctionSale.FromJson(game.State) is not { IsSpecial: false } sale) continue;
+            var shots = Shots(game.Id, 0);
+            if (shots.Count == 0) continue;
+            var stages = Stages(game.Id, 0);
+            list.AddRange(sale.Left(l => shots.FirstOrDefault(s => s.Stage == sale.Stage(l))?.ImagePath ?? "", l => LadderPrompts.LotTitle(stages.FirstOrDefault(s => s.Position == sale.Stage(l))?.Enemies ?? "")));
+        }
+        return list;
+    }
+
+    /// <summary>The pictures of finished conquests never won, and the lots of ordinary sales nobody bought, that someone found: the
+    /// lots of the special sales (AuctionSale.Special), without those already sold there or in the sale under way.</summary>
     public List<AuctionSale.Find> Finds()
     {
         var games = Games();
         var taken = games.SelectMany(g => GameState.Found(g.State).Concat(GameState.Gone(g.State))).ToHashSet(StringComparer.Ordinal);
         var states = games.Select(g => g.State).ToList();
-        taken.UnionWith(AuctionSale.HeldIn(states).Select(h => h.Path));
+        var left = LeftInSales(games);
+        taken.UnionWith(AuctionSale.HeldIn(states, left).Select(h => h.Path));
         taken.UnionWith(states.Select(AuctionSale.FromJson).Where(s => s is { IsSpecial: true, IsOver: false }).SelectMany(s => s!.Finds.Skip(s.Results.Count)).Select(f => f.Path));
-        var list = new List<AuctionSale.Find>();
+        var list = left.Where(l => l.Who == AuctionSale.Nobody && !taken.Contains(l.Path)).Select(l => new AuctionSale.Find(l.Path, l.Rank, l.Title)).ToList();
         foreach (var game in games)
         {
             if (ConquestRun.FromJson(game.State) is not { IsOver: true, Complete: false } run) continue;
@@ -167,9 +183,9 @@ public sealed class LadderRepository
     public List<AuctionSale.HeldPicture> Held()
     {
         var games = Games();
-        var held = AuctionSale.HeldIn(games.Select(g => g.State).ToList());
+        var held = AuctionSale.HeldIn(games.Select(g => g.State).ToList(), LeftInSales(games));
         if (held.Count == 0) return held;
-        var there = games.Where(g => ConquestRun.Is(g.State)).SelectMany(g => Shots(g.Id, 0)).Select(s => s.ImagePath).ToHashSet(StringComparer.Ordinal);
+        var there = games.Where(g => ConquestRun.Is(g.State) || GameState.Kind(g.State) == AuctionSale.Kind).SelectMany(g => Shots(g.Id, 0)).Select(s => s.ImagePath).ToHashSet(StringComparer.Ordinal);
         return held.Where(h => there.Contains(h.Path)).ToList();
     }
 

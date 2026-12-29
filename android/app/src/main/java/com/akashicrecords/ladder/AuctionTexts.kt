@@ -37,15 +37,18 @@ object AuctionTexts {
 
     /** The special sale: what opens it, and what becomes of a lot the player did not get. */
     fun invite(waiting: Int) = minOf(waiting, AuctionSale.MOST_FINDS).let { n ->
-        if (n == 1) "Quelqu'un a retrouvé une image que tu n'as pas gagnée en conquête, et la met en vente."
-        else "Quelqu'un a retrouvé $n images que tu n'as pas gagnées en conquête, et les met en vente. La plus belle passe en dernier."
+        if (n == 1) "Quelqu'un a retrouvé une image que tu n'as pas gagnée, et la met en vente."
+        else "Quelqu'un a retrouvé $n images que tu n'as pas gagnées, et les met en vente. La plus belle passe en dernier."
     } + " Si tu n'y vas pas, les collectionneurs se les partagent."
-    const val PLAN = "Les horaires ne bougent plus : tu peux venir n'importe quand pendant l'ouverture, et prendre ton temps une fois dans la vente. Les images manquées dans tes prochaines conquêtes ajouteront des ventes à la suite."
-    const val NO_PLAN = "Aucune vente spéciale prévue. Il y en aura une dès qu'une conquête se terminera avec des images non gagnées."
+    const val PLAN = "Les horaires ne bougent plus : tu peux venir n'importe quand pendant l'ouverture, et prendre ton temps une fois dans la vente. Les images manquées en conquête et les lots invendus ajouteront des ventes à la suite."
+    const val NO_PLAN = "Aucune vente spéciale prévue. Il y en aura une dès qu'une conquête se terminera avec des images non gagnées, ou qu'un lot restera invendu."
 
     /** « De 18 h 40 à 2 h 05 le lendemain ». */
     fun slot(hour: Int, minute: Int, toHour: Int, toMinute: Int, nextDay: Boolean) =
         "De $hour h ${minute.toString().padStart(2, '0')} à $toHour h ${toMinute.toString().padStart(2, '0')}" + if (nextDay) " le lendemain" else ""
+    /** What becomes of the lots left behind. */
+    fun leaving(special: Boolean) = (if (special) "Les collectionneurs se partagent les lots qui restent." else "Les lots qui restent passeront dans une vente spéciale, si leur image est déjà prête.") + " Tu gardes les images déjà gagnées."
+    const val UNSOLD = "Elle retourne dans les réserves, vexée. Elle passera dans une vente spéciale."
     const val TAKEN = "Pour la récupérer, il faudra payer une rançon ou aller la voler."
     const val DROPPED = "Les images qu'il te manque ne sont pas perdues : quelqu'un les retrouvera, et elles passeront dans une vente spéciale, aux enchères."
     val AT = listOf("chez la Baronne", "chez le Colonel", "chez Grippesou")

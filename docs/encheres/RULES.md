@@ -11,7 +11,9 @@ the collectors, their words and drawings were written for this app, nothing is t
   never the rank (the AI is not told it). Without an answer, or in a sale begun before, a fixed title is used.
 - They also know **where the lot was found** (château, caserne, cuisine, grenier): a collector's weakness, or nobody's. Every
   place comes at least once.
-- **The rank is told when the hammer falls.** A lot won is unveiled and joins the collection. A lot lost stays under its cloth.
+- **The rank is told when the hammer falls.** A lot won is unveiled and joins the collection. A lot lost stays under its cloth:
+  whoever bought it keeps it, as in a special sale (`AuctionSale.Left`, « Chez les collectionneurs » below). A lot nobody bought, or left
+  behind by going home with its picture made, waits for a special sale. This counts for the sales played before the rule too.
 - One sale in two, a **lost picture** of the player (stolen from the base or held by the chess, `docs/base/RULES.md`) takes the
   place of the lot of its rank, under the title « Une de tes images perdues ». Bought, it goes back to the collection; it is not
   made by the AI, and lost it can still be found elsewhere.
@@ -22,7 +24,7 @@ the collectors, their words and drawings were written for this app, nothing is t
 
 ## The special sales
 
-- A conquest ended without all its pictures leaves those of the boards not won. Someone finds them, and sells them: a **special sale**,
+- A conquest ended without all its pictures leaves those of the boards not won; an ordinary sale, the lots nobody bought. Someone finds them, and sells them: a **special sale**,
   never tied to a conquest just lost.
 - **Real hours, that vary.** The first opens as soon as a picture waits; the others 20 to 60 hours after the last one closed. Each stays
   open 6 to 14 hours. The hours are kept in the base's state (`HomeBase.SaleOpens`, `SaleCloses`) and drawn from its seed: same on both
@@ -32,10 +34,11 @@ the collectors, their words and drawings were written for this app, nothing is t
   planning is empty, and starts again with the next one found.
 - **Three lots at most**, drawn by the seed among all that wait, whatever their ranks; **the best one comes last**. Their title is the
   picture's name in its conquest. The collectors, the purses and the bidding are those of any sale. Nothing is made by the AI.
-- A lot bought joins the collection, at its place in its conquest (« Par partie »).
+- A lot bought joins the collection, at its place in its conquest or its sale (« Par partie »).
 - **Missed**: the collectors bid without the player (`AuctionSale.Stop`), counted at the next `BaseLedger.Settle`. Going home early
   settles the lots left the same way. A lot nobody bought waits for another special sale.
-- **What a collector bought stays with them** (`AuctionSale.HeldIn`), « Chez les collectionneurs ». Two ways to get it back:
+- **What a collector bought stays with them**, in a special sale or an ordinary one (`AuctionSale.HeldIn`), « Chez les collectionneurs »: rank
+  and title, never the picture; the six best of each first. Two ways to get it back:
   - **the ransom**, one and a half times the chess's: 30 (D), 75 (C), 150 (B), 270 (A), 480 (S);
   - **a break-in** (`Raid`, the house and rules of `docs/echecs/RULES.md`): as hard as the best picture there, up to four of them inside;
     30 coins of tools per level, paid at each try. Caught, or out empty-handed: the pictures stay there, and it can be tried again.
