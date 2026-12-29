@@ -216,7 +216,8 @@ object LadderStore {
         val seen = HashSet<Pair<Int, Int>>()
         val all = if (round == null) dao(context).stages(gameId).sortedWith(compareBy({ it.Round }, { it.Position }, { it.Id }))
         else dao(context).stagesOf(gameId, round)
-        return all.filter { seen.add(it.Round to it.Position) }
+        val subject = dao(context).game(gameId)?.Subject.orEmpty()
+        return all.filter { seen.add(it.Round to it.Position) }.map { it.copy(Name = LadderPrompts.stageName(it.Name, subject)) }
     }
 
     // ------------------------------------------------------------------ saved games (settings kept under a name)

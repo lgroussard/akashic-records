@@ -17,6 +17,7 @@ class PlaceTest {
         val mine = listOf(
             text, LadderPrompts.runStagesQuestion(text, 0), LadderPrompts.runStagesQuestion(text, 12), LadderPrompts.runStagesQuestion(simple, 5),
             LadderPrompts.storyStagesQuestion(text, LadderPrompts.RunStory("a quiet bar", listOf("one", "two.", "three"))), LadderCriteria.line(text), english[3].picture, LadderPrompts.MOODS.joinToString("|"),
+            pc[8], pc[8].split("|").joinToString("|") { LadderPrompts.stageName(it, simple) },
         )
         assertEquals(pc.size, mine.size)
         for (i in mine.indices) assertEquals(pc[i], mine[i])

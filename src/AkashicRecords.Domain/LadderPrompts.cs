@@ -186,6 +186,33 @@ public static class LadderPrompts
         + "each one names other things than the others. Each stage repeats its own as \"spot\", and its \"picture\" happens there, seen with that spot's own things.\nThen give \"moments\": 15 different things the subject does or becomes, a few English words each, one per floor in order, each going further than the one before, never the same verb nor the same object twice. Each stage repeats its own as \"moment\", and its \"picture\" shows it.\n";
     private const string SpotSaid = " AND the spot of that place where it happens, with real background details of that place.\n";
 
+    // Told about « 15 floors », the AI called the pictures « Troisième étage ».
+    private const string NameRule = "A \"name\" is the title of its picture alone: what is seen in it (the action, an object, the mood), never where it comes in the series. No number, no rank, and never the words étage, niveau, palier, étape, floor nor stage.\n";
+
+    private const string FloorWords = @"(?:(?:premi(?:er|[èe]re)|seconde?|derni(?:er|[èe]re)|\p{L}+i[èe]me|\d+\s?(?:er|[èe]re|nde?|i?[èe]me|e|è)?|[ivx]+e?)\s+(?:[ée]tage|niveau|palier|[ée]tape|floor|stage)|(?:[ée]tage|niveau|palier|[ée]tape|floor|stage)\s*(?:n°\s*)?(?:\d+|[ivx]+|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze))(?!\p{L})";
+
+    /// <summary>A picture's title without the floor's number the AI put in it: « Troisième étage : la taverne » → « La taverne ». With nothing
+    /// else in it, who or what the game is about (`text`: its subject). Also said when reading the titles written before.</summary>
+    public static string StageName(string name, string text)
+    {
+        const System.Text.RegularExpressions.RegexOptions any = System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant;
+        var all = name.Trim();
+        var rest = System.Text.RegularExpressions.Regex.Replace(all, "^(?:au |le |la |l['’])?" + FloorWords, "", any);
+        if (rest == all) rest = System.Text.RegularExpressions.Regex.Replace(all, @"[\s,:(–—·-]+(?:au |le |la |l['’])?" + FloorWords + @"[\s).]*$", "", any);
+        if (rest == all) return all;
+        rest = rest.Trim(' ', ',', ':', '.', '(', ')', '–', '—', '-', '·');
+        foreach (var (from, to) in OfWords)
+            if (rest.StartsWith(from, StringComparison.OrdinalIgnoreCase)) { rest = to + rest[from.Length..]; break; }
+        if (rest.Length == 0)
+        {
+            var people = LadderCriteria.People(text);
+            rest = people.Count == 1 && LadderCriteria.CharacterOf(people[0]) is { Length: > 0 } who ? who : LadderCriteria.Split(text).Subject.Split(',')[0].Trim();
+        }
+        return rest.Length == 0 ? all : char.ToUpperInvariant(rest[0]) + Short(rest, 60)[1..];
+    }
+
+    private static readonly (string From, string To)[] OfWords = [("de la ", "la "), ("de l’", "l’"), ("de l'", "l'"), ("du ", "le "), ("des ", "les "), ("de ", ""), ("d’", ""), ("d'", "")];
+
     private const string PlacesPlan =
         "Before the stages, give \"places\": 15 different places of a few English words, one per floor in order, from the most modest to the most grandiose, no two alike; "
         + "each floor's picture happens in its own place.\n";
@@ -212,7 +239,7 @@ public static class LadderPrompts
             + "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n"
             + "Never reuse the " + (place.Length > 0 ? "spot" : "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n"
             + "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n"
-            + StagesFormat(criteria, true, LadderCriteria.People(text).Count, place.Length > 0);
+            + NameRule + StagesFormat(criteria, true, LadderCriteria.People(text).Count, place.Length > 0);
     }
 
     /// <summary>A story the player told for a run: where it happens and who, then its moments in order (English).</summary>
@@ -298,7 +325,7 @@ public static class LadderPrompts
             + "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n"
             + "Never reuse the " + (place.Length > 0 ? "spot" : "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n"
             + "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n"
-            + StagesFormat(criteria, false, LadderCriteria.People(text).Count, place.Length > 0);
+            + NameRule + StagesFormat(criteria, false, LadderCriteria.People(text).Count, place.Length > 0);
     }
 
     /// <summary>The enemies' bestiary: (French name, English look). Enemies never come from the player's subject; they
@@ -393,7 +420,7 @@ public static class LadderPrompts
             if (known.Length > 0) picture = picture.Replace(They(1), known, StringComparison.OrdinalIgnoreCase);
             if (place.Length > 0) picture = picture.TrimEnd('.') + PlaceSaid + place.TrimEnd('.');
             if (same.Length > 0) picture = same + SceneMark + picture;
-            stages.Add((Short(name, 60), picture, RunEnemies(twist, run, stages.Count + 1)));
+            stages.Add((Short(StageName(name, text), 60), picture, RunEnemies(twist, run, stages.Count + 1)));
             if (stages.Count == LadderMath.Stages) break;
         }
         if (stages.Count < LadderMath.Stages) return null;

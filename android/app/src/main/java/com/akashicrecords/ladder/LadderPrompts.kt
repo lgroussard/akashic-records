@@ -219,6 +219,30 @@ object LadderPrompts {
             "each one names other things than the others. Each stage repeats its own as \"spot\", and its \"picture\" happens there, seen with that spot's own things.\nThen give \"moments\": 15 different things the subject does or becomes, a few English words each, one per floor in order, each going further than the one before, never the same verb nor the same object twice. Each stage repeats its own as \"moment\", and its \"picture\" shows it.\n"
     private const val SPOT_SAID = " AND the spot of that place where it happens, with real background details of that place.\n"
 
+    // Told about « 15 floors », the AI called the pictures « Troisième étage ».
+    private const val NAME_RULE = "A \"name\" is the title of its picture alone: what is seen in it (the action, an object, the mood), never where it comes in the series. No number, no rank, and never the words étage, niveau, palier, étape, floor nor stage.\n"
+
+    private const val FLOOR_WORDS = """(?:(?:premi(?:er|[èe]re)|seconde?|derni(?:er|[èe]re)|\p{L}+i[èe]me|\d+\s?(?:er|[èe]re|nde?|i?[èe]me|e|è)?|[ivx]+e?)\s+(?:[ée]tage|niveau|palier|[ée]tape|floor|stage)|(?:[ée]tage|niveau|palier|[ée]tape|floor|stage)\s*(?:n°\s*)?(?:\d+|[ivx]+|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze))(?!\p{L})"""
+    private val FLOOR_FIRST = Regex("^(?:au |le |la |l['’])?$FLOOR_WORDS", RegexOption.IGNORE_CASE)
+    private val FLOOR_LAST = Regex("""[\s,:(–—·-]+(?:au |le |la |l['’])?$FLOOR_WORDS[\s).]*$""", RegexOption.IGNORE_CASE)
+    private val OF_WORDS = listOf("de la " to "la ", "de l’" to "l’", "de l'" to "l'", "du " to "le ", "des " to "les ", "de " to "", "d’" to "", "d'" to "")
+
+    /** A picture's title without the floor's number the AI put in it (as on the PC, StageName): « Troisième étage : la taverne » → « La taverne ».
+     *  With nothing else in it, who or what the game is about ([text]: its subject). Also said when reading the titles written before. */
+    fun stageName(name: String, text: String): String {
+        val all = name.trim()
+        var rest = FLOOR_FIRST.replace(all, "")
+        if (rest == all) rest = FLOOR_LAST.replace(all, "")
+        if (rest == all) return all
+        rest = rest.trim(' ', ',', ':', '.', '(', ')', '–', '—', '-', '·')
+        OF_WORDS.firstOrNull { rest.startsWith(it.first, ignoreCase = true) }?.let { rest = it.second + rest.substring(it.first.length) }
+        if (rest.isEmpty()) {
+            val people = LadderCriteria.people(text)
+            rest = (if (people.size == 1) LadderCriteria.characterOf(people[0]) else "").ifEmpty { LadderCriteria.split(text).first.substringBefore(',').trim() }
+        }
+        return if (rest.isEmpty()) all else rest.substring(0, 1).uppercase(java.util.Locale.ROOT) + short(rest, 60).substring(1)
+    }
+
     private const val PLACES_PLAN =
         "Before the stages, give \"places\": 15 different places of a few English words, one per floor in order, from the most modest to the most grandiose, no two alike; " +
             "each floor's picture happens in its own place.\n"
@@ -245,7 +269,7 @@ object LadderPrompts {
             "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n" +
             "Never reuse the " + (if (placed) "spot" else "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
             "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n" +
-            stagesFormat(criteria, true, LadderCriteria.people(text).size, placed)
+            NAME_RULE + stagesFormat(criteria, true, LadderCriteria.people(text).size, placed)
     }
 
     /** A story the player told for a run: where it happens and who, then its moments in order (English). */
@@ -319,7 +343,7 @@ object LadderPrompts {
             "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n" +
             "Never reuse the " + (if (placed) "spot" else "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
             "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n" +
-            stagesFormat(criteria, false, LadderCriteria.people(text).size, placed)
+            NAME_RULE + stagesFormat(criteria, false, LadderCriteria.people(text).size, placed)
     }
 
     /** The enemies' bestiary: (French name, English look). Enemies never come from the player's subject (as on the PC). */
@@ -405,7 +429,7 @@ object LadderPrompts {
             if (known.isNotEmpty()) picture = picture.replace(they(1), known, ignoreCase = true)
             if (place.isNotEmpty()) picture = picture.trimEnd('.') + PLACE_SAID + place.trimEnd('.')
             if (same.isNotEmpty()) picture = same + SCENE_MARK + picture
-            stages.add(RunStage(short(name, 60), picture, runEnemies(twist, run, stages.size + 1)))
+            stages.add(RunStage(short(stageName(name, subject), 60), picture, runEnemies(twist, run, stages.size + 1)))
             if (stages.size == LadderMath.STAGES) break
         }
         if (stages.size < LadderMath.STAGES) return null
