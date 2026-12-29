@@ -36,6 +36,20 @@ internal static class PlaceChecks
               && LadderPrompts.ParseRunStages("{" + stages.Replace("\"N3\"", "\"Troisième étage : la cour\""), 0, 0, simple)![2].Name == "La cour" && asked.Append(told).All(q => q.Contains("never the words étage")),
             "titles: never the floor's number, in new pictures and in the ones read back");
 
+        var named = LadderCriteria.Join("en colère", [], LadderCriteria.PersonOf([], "", "Tracer d'Overwatch"));
+        var asks = new List<string>();
+        Task<string> Answer(string q, int length)
+        {
+            asks.Add(q);
+            return Task.FromResult(q.Contains("images d'une même série") ? "{\"1\":\"Le thé refroidit.\",\"2\":\"Étage 4\"}" : q.Contains("STORY") ? "{\"stories\":[]}" : "{" + stages.Replace("\"N3\"", "\"Troisième étage\"").Replace("\"N4\"", "\"4e étage\""));
+        }
+        var written = AkashicRecords.Infrastructure.Persistence.GameSeries.WriteStagesAsync(Answer, named, 0, 0, null).GetAwaiter().GetResult();
+        check(LadderPrompts.NeedsTitle("3e étage", named) && LadderPrompts.NeedsTitle("Tracer d'Overwatch", named) && !LadderPrompts.NeedsTitle("3e étage : la cour", named) && !LadderPrompts.NeedsTitle("La cour", named)
+              && written[2].Name == "Le thé refroidit" && written[3].Name == "Tracer d'Overwatch" && written[0].Name == "N1" && asks.Count(q => q.Contains("images d'une même série")) == 1
+              && asks[^1].Contains("1. Thing 3.") && asks[^1].Contains("2. Thing 4.") && LadderPrompts.ParseTitles("{\"2\":\"3e étage\"}", 2, named) is null
+              && LadderPrompts.ParseTitles("{\"1\":\"Un\",\"3\":\"Trois\",\"4\":\"un\"}", 4, named)!.SequenceEqual(["Un", "", "Trois", ""]),
+            "titles: a picture left with a floor's number gets one written from its sentence");
+
         var lines = new[] { text, asked[0], asked[12], LadderPrompts.RunStagesQuestion(simple, 5), told, LadderCriteria.Line(text), english[3].Picture, string.Join("|", LadderPrompts.Moods), string.Join("|", Titles), string.Join("|", titles) }.Select(l => System.Text.Json.JsonSerializer.Serialize(l, Plain)).ToList();
         var root = AppContext.BaseDirectory;
         while (root is not null && !Directory.Exists(Path.Combine(root, "android", "app"))) root = Path.GetDirectoryName(root);

@@ -1706,6 +1706,14 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
     var twin = LadderRepository.StorePicture(shotBytes);
     Check(!ladder.AddShot(second, 0, 1, twin) && !File.Exists(MediaStorage.ResolveFullPath(twin)) && ladder.Shots(second, 0).Count == 1,
         "slot ladder: a stage that already has its picture keeps it, the extra file is removed");
+    ladder.SetStageName(second, 0, 1, "Troisième étage");
+    ladder.SetStageName(second, 0, 2, "Étage 2"); // no picture yet: waits
+    var bare = ladder.Untitled(new HashSet<(int, int)>());
+    Check(ladder.Stages(second)[0].Name == "Autre" && bare is { Round: 0, Stages: [{ Position: 1 }] } && bare.Value.Game.Id == second && ladder.Untitled(new HashSet<(int, int)> { (second, 0) }) is null,
+        "slot ladder: a picture called by its floor is found, to be given a title");
+    ladder.SetStageName(second, 0, 1, "É1");
+    ladder.SetStageName(second, 0, 2, "É2");
+    Check(ladder.Stages(second)[0].Name == "É1" && ladder.Untitled(new HashSet<(int, int)>()) is null, "slot ladder: its title written, nothing is left to ask");
     ladder.SetIcon(tools[0].Id, LadderRepository.StorePicture(shotBytes));
     ladder.SetCurrency(second, "Grains");
     var state = LadderState.New(t0);
