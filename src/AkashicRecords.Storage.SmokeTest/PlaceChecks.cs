@@ -30,13 +30,21 @@ internal static class PlaceChecks
               && !LadderPrompts.ParseRunStages("{\"place\":\"a beach\"," + stages, 0, 0, "x")![0].Picture.Contains("beach") && !LadderPrompts.LotTitlesQuestion(simple, [english[0].Picture]).Contains("lighthouse"),
             "place: said in every picture, in the player's own words when the AI forgot it, never in a lot's title");
 
-        var lines = new[] { text, asked[0], asked[12], LadderPrompts.RunStagesQuestion(simple, 5), told, LadderCriteria.Line(text), english[3].Picture, string.Join("|", LadderPrompts.Moods) }.Select(l => System.Text.Json.JsonSerializer.Serialize(l, Plain)).ToList();
+        var titles = Titles.Select(n => LadderPrompts.StageName(n, simple)).ToList();
+        check(titles.SequenceEqual(["X", "X", "X", "Le trône", "La tour", "La Danse", "La taverne", "X", "Premier pas", "Le vieux palier", "Danse sur l'étagère", "X"])
+              && LadderPrompts.StageName("4e étage", LadderCriteria.Join("en colère", [], LadderCriteria.PersonOf([], "", "Tracer d'Overwatch"))) == "Tracer d'Overwatch"
+              && LadderPrompts.ParseRunStages("{" + stages.Replace("\"N3\"", "\"Troisième étage : la cour\""), 0, 0, simple)![2].Name == "La cour" && asked.Append(told).All(q => q.Contains("never the words étage")),
+            "titles: never the floor's number, in new pictures and in the ones read back");
+
+        var lines = new[] { text, asked[0], asked[12], LadderPrompts.RunStagesQuestion(simple, 5), told, LadderCriteria.Line(text), english[3].Picture, string.Join("|", LadderPrompts.Moods), string.Join("|", Titles), string.Join("|", titles) }.Select(l => System.Text.Json.JsonSerializer.Serialize(l, Plain)).ToList();
         var root = AppContext.BaseDirectory;
         while (root is not null && !Directory.Exists(Path.Combine(root, "android", "app"))) root = Path.GetDirectoryName(root);
         var file = root is null ? "" : Path.Combine(root, "android", "app", "src", "test", "resources", "ladder", "lieu-pc.txt");
         if (file.Length > 0 && Environment.GetEnvironmentVariable("ECRIRE_LIEU_PC") == "1") File.WriteAllText(file, string.Join("\n", lines) + "\n");
         check(File.Exists(file) && File.ReadAllLines(file).SequenceEqual(lines), "place: the phone's test file holds these questions");
     }
+
+    private static readonly string[] Titles = ["Troisième étage", "3e étage", "Étage 7", "15ème étage : le trône", "Premier étage de la tour", "Le dixième étage – la Danse", "La taverne, 2e étage", "Niveau trois", "Premier pas", "Le vieux palier", "Danse sur l'étagère", "XIIe étage"];
 
     private static readonly System.Text.Json.JsonSerializerOptions Plain = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 }

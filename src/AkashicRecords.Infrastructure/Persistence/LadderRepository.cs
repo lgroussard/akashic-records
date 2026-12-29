@@ -324,7 +324,7 @@ public sealed class LadderRepository
         if (!AppPaths.InSlot) return list;
         using var c = _factory.CreateOpenConnection();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT Id, GameId, Position, Name, Picture, Round, Enemies FROM LadderStage WHERE GameId = $g"
+        cmd.CommandText = "SELECT Id, GameId, Position, Name, Picture, Round, Enemies, (SELECT Subject FROM LadderGame WHERE Id = $g) FROM LadderStage WHERE GameId = $g"
                           + (round is null ? "" : " AND Round = $r") + " ORDER BY Round, Position, Id;";
         cmd.Parameters.AddWithValue("$g", gameId);
         if (round is { } rr) cmd.Parameters.AddWithValue("$r", rr);
@@ -332,7 +332,7 @@ public sealed class LadderRepository
         var seen = new HashSet<(int, int)>();
         while (r.Read())
         {
-            var s = new LadderStage { Id = r.GetInt32(0), GameId = r.GetInt32(1), Position = r.GetInt32(2), Name = r.GetString(3), Picture = r.GetString(4), Round = r.GetInt32(5), Enemies = r.GetString(6) };
+            var s = new LadderStage { Id = r.GetInt32(0), GameId = r.GetInt32(1), Position = r.GetInt32(2), Name = LadderPrompts.StageName(r.GetString(3), r.IsDBNull(7) ? "" : r.GetString(7)), Picture = r.GetString(4), Round = r.GetInt32(5), Enemies = r.GetString(6) };
             if (seen.Add((s.Round, s.Position))) list.Add(s); // two devices wrote the same stage: the first one counts
         }
         return list;

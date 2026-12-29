@@ -180,4 +180,4 @@ enemy traits were barely felt except Fuyant and Nuée.
   player's own clicks outside a pink zone (10 % of a hit); Enragé +4 %/s; Bouclier is a 30 % shield back every 6 s;
   Vampirique heals 8 % per hit landed. Fuyant and Nuée unchanged.
 - **Floor names**: the AI is told a name says what the picture shows, never where the floor sits in the plan (no
-  "first", "halfway", "almost"… in names).
+  "first", "halfway", "almost"… in names) nor its number: "Troisième étage : la taverne" is read as "La taverne", old rows included (StageName).
