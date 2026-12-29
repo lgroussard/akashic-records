@@ -172,9 +172,15 @@ public sealed partial class LadderView
         try { _repo.DeleteShots(shots); }
         catch (Exception ex) { Confirm("Suppression impossible", ex.Message, "OK"); return; }
         AkashicRecords.App.Sync.SyncService.Instance.RunSoon(); // sent before the other device touches these rows again
-        foreach (var key in _pictures.Keys.Where(k => shots.Any(s => k.StartsWith(s.ImagePath + "|", StringComparison.OrdinalIgnoreCase))).ToList())
+        Forget(shots.Select(s => s.ImagePath).ToList());
+        if (_base) ShowTab();
+    }
+
+    // Pictures no longer there: out of memory too.
+    private void Forget(IReadOnlyCollection<string> paths)
+    {
+        foreach (var key in _pictures.Keys.Where(k => paths.Any(p => k.StartsWith(p + "|", StringComparison.OrdinalIgnoreCase))).ToList())
             _pictures.Remove(key);
         ReloadRows();
-        if (_base) ShowTab();
     }
 }

@@ -69,8 +69,8 @@ an ugly picture is missing when the S comes.
 - Every choice is saved before it is shown. Between two choices the player never holds the bid: `coins` is exactly minus
   what was paid. The seed decides every chance, so leaving and coming back changes nothing.
 - **The shop** buys any picture of the common collection: 10, 25, 50, 90, 160 from D to S, after a confirmation; the base sells the same way. Each sale is
-  a small game of kind `resale` (`coins`, `gone`), never changed afterwards. The file is not deleted; the picture leaves the
-  collection and its place in the base (« Par partie ») stays dark.
+  a small game of kind `resale` (`coins`, `gone`), never changed afterwards. The picture and its file are deleted for good
+  (2026-12-29; those sold before keep their file, their place dark). Refused while the run under way needs the picture, as deleting.
 - Known limit: the same picture sold on two devices before they sync is paid twice.
 
 ## Balance

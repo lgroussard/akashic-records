@@ -163,12 +163,13 @@ object LadderStore {
         return true
     }
 
-    /** Sells a picture of the collection to the shop (as the PC's SellPicture): its coins come in, the picture leaves the
-     *  collection, its file stays. Returns the coins, 0 when it is no longer in the collection. */
+    /** Sells a picture of the collection to the shop (as the PC's SellPicture): its coins come in, the picture is deleted
+     *  for good, file included. Returns the coins, 0 when it is no longer in the collection. */
     suspend fun sellPicture(context: Context, imagePath: String): Int {
         val mine = collection(context).firstOrNull { it.shot.ImagePath == imagePath } ?: return 0
         val coins = AuctionResale.price(mine.rank)
-        startOfKind(context, "", AuctionResale.toJson(imagePath, coins))
+        startOfKind(context, "", AuctionResale.toJson(imagePath, coins)) // first: a deletion that fails must not lose the coins
+        deleteShots(context, listOf(mine.shot))
         return coins
     }
 

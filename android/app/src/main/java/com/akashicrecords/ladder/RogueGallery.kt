@@ -20,6 +20,12 @@ internal class GalleryRun(val key: String, val title: String, val tiles: List<Ga
     val visible: List<GalleryTile> get() = tiles.filter { it.shot != null }
 }
 
+/** A picture sold is deleted: the run under way may still need this one (of the collection, the other games never do). */
+internal fun neededByRun(picture: CollectedPicture): Boolean {
+    val run = (if (picture.game.IsCurrent) RogueRun.fromJson(picture.game.State) else null) ?: return false
+    return !run.over && picture.shot.Round == run.runIndex && picture.shot.Stage >= maxOf(1, run.floor - 1)
+}
+
 internal suspend fun loadGallery(context: android.content.Context): List<GalleryRun> = withContext(Dispatchers.IO) {
     val out = ArrayList<GalleryRun>()
     ChessLedger.notePictures(context)

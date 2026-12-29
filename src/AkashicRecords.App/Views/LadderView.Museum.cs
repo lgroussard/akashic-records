@@ -230,8 +230,13 @@ public sealed partial class LadderView
 
     private void MuGive(string path, string rank, int coins, List<CollectedPicture> collection)
     {
-        if (!Confirm("Vendre au collectionneur ?", $"Elle sort de ta collection, contre {coins} pièces. Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.", "Vendre")) return;
-        if (BaseLedger.Change(_repo, (b, _) => b.CanGive(rank) && b.Give(path, collection))) BsLeave(path);
+        if (!MaySell(path)) return;
+        if (!Confirm("Vendre au collectionneur ?", $"Tu reçois {coins} pièces, et l'image est effacée pour de bon. Ce ne pourra pas être annulé.", "Vendre")) return;
+        if (BaseLedger.Change(_repo, (b, _) => b.CanGive(rank) && b.Give(path, collection)))
+        {
+            BsLeave(path);
+            if (collection.FirstOrDefault(p => p.Shot.ImagePath == path) is { } sold) { Delete([sold.Shot]); return; }
+        }
         SyncService.Instance.RunSoon();
         ShowTab();
     }

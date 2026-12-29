@@ -1731,7 +1731,7 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
     Check(ladder.Coins() == 170 && ladder.Collection().Count == 1, "slot ladder: given back, the picture is in the collection again");
     var before = File.Exists(MediaStorage.ResolveFullPath(mine[0].Shot.ImagePath));
     Check(ladder.SellPicture(mine[0].Shot.ImagePath) == 10 && ladder.Coins() == 180 && ladder.Collection().Count == 0 && ladder.SellPicture(mine[0].Shot.ImagePath) == 0 && ladder.Coins() == 180
-          && before && File.Exists(MediaStorage.ResolveFullPath(mine[0].Shot.ImagePath)) && ladder.Shots(third).Count == 2, "slot ladder: a picture sold once only, out of the collection, its file still there");
+          && before && !File.Exists(MediaStorage.ResolveFullPath(mine[0].Shot.ImagePath)) && ladder.Shots(third) is [{ Stage: 5 }], "slot ladder: a picture sold once only, deleted for good with its file, the others stay");
     var auction = AuctionSale.New(3);
     var fourth = ladder.StartOfKind("une vente", auction.ToJson());
     var stale = AuctionSale.FromJson(auction.ToJson())!;

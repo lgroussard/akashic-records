@@ -175,6 +175,14 @@ internal fun BaseSection(onSeen: () -> Unit) {
             withContext(Dispatchers.Main) { busy = false; version++ }
         }
     }
+    fun give(mine: CollectedPicture, collection: List<CollectedPicture>) {
+        if (busy) return
+        busy = true
+        rogueSaveScope.launch {
+            runCatching { if (BaseLedger.change(context) { b, _ -> b.canGive(mine.rank) && b.give(mine.shot.ImagePath, collection) }) LadderStore.deleteShots(context, listOf(mine.shot)) }
+            withContext(Dispatchers.Main) { busy = false; version++ }
+        }
+    }
     val d = data
     if (d == null) {
         if (failed) Text("La base n'a pas pu s'ouvrir. Change d'onglet et reviens.", style = s.bodyText(s.ink), modifier = Modifier.padding(s.base.grid * 2))
@@ -184,7 +192,7 @@ internal fun BaseSection(onSeen: () -> Unit) {
         val shown = row.filter { d.shot(it) != null } // one deleted or taken since is gone
         if (shown.isNotEmpty()) {
             BackHandler { picked = null }
-            BasePictures(d, shown, shown.indexOf(first).coerceAtLeast(0), !busy, ::change, ::sell, onDelete = { delete(listOf(it)) }) { picked = null }
+            BasePictures(d, shown, shown.indexOf(first).coerceAtLeast(0), !busy, ::change, ::sell, onGive = { give(it, d.collection) }, onDelete = { delete(listOf(it)) }) { picked = null }
             return
         }
     }
@@ -477,7 +485,7 @@ private fun LazyListScope.tiles(pictures: List<CollectedPicture>, places: Int, h
 
 /** A picture large (zoom and pan), the row's others one swipe away when not zoomed; a tap leaves the picture alone on the screen. */
 @Composable
-private fun BasePictures(d: BaseData, row: List<String>, start: Int, enabled: Boolean, change: ((HomeBase, Int) -> Boolean) -> Unit, onSell: (String) -> Unit, onDelete: (LadderShot) -> Unit, onBack: () -> Unit) {
+private fun BasePictures(d: BaseData, row: List<String>, start: Int, enabled: Boolean, change: ((HomeBase, Int) -> Boolean) -> Unit, onSell: (String) -> Unit, onGive: (CollectedPicture) -> Unit, onDelete: (LadderShot) -> Unit, onBack: () -> Unit) {
     val s = LocalSectionStyle.current
     val pager = rememberPagerState(initialPage = start) { row.size }
     var zoomed by remember { mutableStateOf(false) }
@@ -495,13 +503,14 @@ private fun BasePictures(d: BaseData, row: List<String>, start: Int, enabled: Bo
                 (if (row.size > 1) "${pager.currentPage + 1} / ${row.size} · glisse pour la suivante, touche" else "Touche") + " l'image pour la voir seule",
                 style = small(s, s.inkMuted, 12.sp), modifier = Modifier.padding(bottom = 6.dp),
             )
-            PictureWords(d, path, enabled, change, onSell = { selling = path }, onDelete = { confirm = path }, onBack)
+            PictureWords(d, path, enabled, change, onSell = { selling = path }, onGive = onGive, onDelete = { confirm = path }, onBack)
         }
     }
     selling?.let { sold ->
-        val rank = d.mine[sold]?.rank
-        if (rank == null) selling = null // taken since
-        else SellDialog(rank, trapped = sold in d.home.traps, onDismiss = { selling = null }) { selling = null; onSell(sold) }
+        val mine = d.mine[sold]
+        if (mine == null) selling = null // taken since
+        else if (neededByRun(mine)) KeptDialog { selling = null }
+        else SellDialog(mine.rank, trapped = sold in d.home.traps, onDismiss = { selling = null }) { selling = null; onSell(sold) }
     }
     confirm?.let { gone ->
         val kept = d.kept(gone)
@@ -524,7 +533,7 @@ private fun BasePictures(d: BaseData, row: List<String>, start: Int, enabled: Bo
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PictureWords(d: BaseData, path: String, enabled: Boolean, change: ((HomeBase, Int) -> Boolean) -> Unit, onSell: () -> Unit, onDelete: () -> Unit, onBack: () -> Unit) {
+private fun PictureWords(d: BaseData, path: String, enabled: Boolean, change: ((HomeBase, Int) -> Boolean) -> Unit, onSell: () -> Unit, onGive: (CollectedPicture) -> Unit, onDelete: () -> Unit, onBack: () -> Unit) {
     val s = LocalSectionStyle.current
     val home = d.home
     val mine = d.mine[path]
@@ -578,9 +587,10 @@ private fun PictureWords(d: BaseData, path: String, enabled: Boolean, change: ((
         PillButton("Supprimer", primary = false, enabled = enabled, onClick = onDelete)
         PillButton("Retour à la base", primary = false, onClick = onBack)
     }
-    if (giving && mine != null) GiveDialog(home.asked?.coins ?: 0, onDismiss = { giving = false }) {
+    if (giving && mine != null && neededByRun(mine)) KeptDialog { giving = false }
+    else if (giving && mine != null) GiveDialog(home.asked?.coins ?: 0, onDismiss = { giving = false }) {
         giving = false
-        change { b, _ -> b.canGive(mine.rank) && b.give(path, d.collection) }
+        onGive(mine)
     }
     if (mine != null) Text(
         if (path in home.traps) "Elle est piégée : si l'ordi te prend une pièce de ce rang aux échecs, c'est elle qu'il emporte, et sa porte s'ouvre à toi."
