@@ -203,12 +203,45 @@ public static class LadderPrompts
         rest = rest.Trim(' ', ',', ':', '.', '(', ')', '–', '—', '-', '·');
         foreach (var (from, to) in OfWords)
             if (rest.StartsWith(from, StringComparison.OrdinalIgnoreCase)) { rest = to + rest[from.Length..]; break; }
-        if (rest.Length == 0)
+        if (rest.Length == 0) return Untitled(text) is { Length: > 0 } who ? who : all;
+        return char.ToUpperInvariant(rest[0]) + Short(rest, 60)[1..];
+    }
+
+    // What stands for a title until the AI writes one: who the game shows, else the start of its sentence.
+    private static string Untitled(string text)
+    {
+        var people = LadderCriteria.People(text);
+        var who = people.Count == 1 && LadderCriteria.CharacterOf(people[0]) is { Length: > 0 } name ? name : LadderCriteria.Split(text).Subject.Split(',')[0].Trim();
+        return who.Length == 0 ? "" : char.ToUpperInvariant(who[0]) + Short(who, 60)[1..];
+    }
+
+    /// <summary>A picture whose title says nothing of it (<see cref="StageName"/> had only a floor's number): one is asked with <see cref="TitlesQuestion"/>.</summary>
+    public static bool NeedsTitle(string name, string text) => Untitled(text) is { Length: > 0 } who && string.Equals(StageName(name, text), who, StringComparison.OrdinalIgnoreCase);
+
+    public const int TitlesLength = 900;
+
+    /// <summary>A title for each picture (`pictures`: the stages' sentences), written from what it shows, on its own: asked together with the
+    /// sentences, the AI sometimes only gave the floor's number. Read by <see cref="ParseTitles"/>.</summary>
+    public static string TitlesQuestion(string text, IReadOnlyList<string> pictures) =>
+        "Voici " + pictures.Count + " images d'une même série, décrites en anglais. Leur sujet est toujours le même (décrit par le joueur) : « " + Clean(string.Join(", ", LadderCriteria.People(text).Prepend(LadderCriteria.Split(text).Subject))) + " ».\n"
+        + "Pour chacune, écris un titre français de 2 à 6 mots, comme celui d'un tableau : ce qui s'y passe, le geste, l'objet ou la lumière qu'on ne voit que dans cette image. "
+        + "Tout le monde sait déjà qui est représenté : jamais son nom ni sa description. Jamais de numéro, de rang ni d'étage dans un titre.\n"
+        + "Exemples : « Le thé refroidit » ; « Une lettre sous la lampe » ; « Course sur les toits »\n"
+        + "Les images :\n"
+        + string.Join("\n", pictures.Select((p, i) => (i + 1) + ". " + SceneOf(p)))
+        + "\nLes titres sont tous différents, ne commencent pas tous pareil et sont entièrement en français : aucun mot anglais (candle = bougie). Réponds seulement avec le JSON, le titre de chaque image sous son numéro, sans en oublier : {" + string.Join(",", pictures.Select((_, i) => "\"" + (i + 1) + "\":\"…\"")) + "}";
+
+    /// <summary>The titles of an answer to <see cref="TitlesQuestion"/>; "" for one forgotten, said twice or that still says nothing of its picture. Null when there is none at all.</summary>
+    public static List<string>? ParseTitles(string answer, int count, string text)
+    {
+        if (Json(answer) is not { } root) return null;
+        var said = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var titles = Enumerable.Range(1, count).Select(i =>
         {
-            var people = LadderCriteria.People(text);
-            rest = people.Count == 1 && LadderCriteria.CharacterOf(people[0]) is { Length: > 0 } who ? who : LadderCriteria.Split(text).Subject.Split(',')[0].Trim();
-        }
-        return rest.Length == 0 ? all : char.ToUpperInvariant(rest[0]) + Short(rest, 60)[1..];
+            var title = Clean(Text(root, i.ToString(System.Globalization.CultureInfo.InvariantCulture))).Trim('«', '»', ' ', '\u00A0', '.', '…');
+            return title.Length == 0 || NeedsTitle(title, text) || !said.Add(title) ? "" : Short(StageName(title, text), 60);
+        }).ToList();
+        return titles.Any(t => t.Length > 0) ? titles : null;
     }
 
     private static readonly (string From, string To)[] OfWords = [("de la ", "la "), ("de l’", "l’"), ("de l'", "l'"), ("du ", "le "), ("des ", "les "), ("de ", ""), ("d’", ""), ("d'", "")];

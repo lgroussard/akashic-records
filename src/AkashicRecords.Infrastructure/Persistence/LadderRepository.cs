@@ -338,6 +338,32 @@ public sealed class LadderRepository
         return list;
     }
 
+    /// <summary>A picture's title, written after its sentence (LadderPrompts.TitlesQuestion).</summary>
+    public void SetStageName(int gameId, int round, int position, string name)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "UPDATE LadderStage SET Name = $n WHERE GameId = $g AND Round = $r AND Position = $p;";
+        cmd.Parameters.AddWithValue("$n", name.Trim());
+        cmd.Parameters.AddWithValue("$g", gameId);
+        cmd.Parameters.AddWithValue("$r", round);
+        cmd.Parameters.AddWithValue("$p", position);
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>The first run, latest game first, with pictures made whose titles say nothing of them (LadderPrompts.NeedsTitle), but for those in `tried`.</summary>
+    public (LadderGame Game, int Round, List<LadderStage> Stages)? Untitled(IReadOnlySet<(int, int)> tried)
+    {
+        foreach (var game in Games().OrderByDescending(g => g.CreatedAt))
+        {
+            var made = Shots(game.Id).Select(s => (s.Round, s.Stage)).ToHashSet();
+            foreach (var run in Stages(game.Id).Where(s => LadderPrompts.NeedsTitle(s.Name, game.Subject) && made.Contains((s.Round, s.Position))).GroupBy(s => s.Round))
+                if (!tried.Contains((game.Id, run.Key))) return (game, run.Key, run.ToList());
+        }
+        return null;
+    }
+
     /// <summary>Writes the game's stages (positions 1..n) unless it already has them.</summary>
     public void AddStages(int gameId, IReadOnlyList<(string Name, string Picture)> stages)
     {
