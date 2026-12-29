@@ -28,7 +28,7 @@ public static class LadderCriteria
         foreach (var raw in text.Split('\n'))
         {
             var line = raw.Trim();
-            if (line.StartsWith(PersonMark, StringComparison.Ordinal)) continue; // see People
+            if (line.StartsWith(PersonMark, StringComparison.Ordinal) || line.StartsWith(PlaceMark, StringComparison.Ordinal)) continue; // see People, PlaceOf
             var at = line.IndexOf(Arrow, StringComparison.Ordinal);
             if (line.StartsWith(Bullet, StringComparison.Ordinal) && at > Bullet.Length)
                 criteria.Add((line[Bullet.Length..at].Trim(), line[(at + Arrow.Length)..].Trim()));
@@ -41,7 +41,22 @@ public static class LadderCriteria
     public static string Line(string text)
     {
         var (subject, criteria) = Split(text);
-        return subject + string.Concat(People(text).Select(p => " · " + p)) + string.Concat(criteria.Select(c => " · " + c.From + Arrow + c.To));
+        return subject + (PlaceOf(text) is { Length: > 0 } place ? " · lieu : " + place : "") + string.Concat(People(text).Select(p => " · " + p)) + string.Concat(criteria.Select(c => " · " + c.From + Arrow + c.To));
+    }
+
+    // ---- « Le lieu » : where every picture happens, kept as one more line; without it the AI finds a place for each picture.
+
+    private const string PlaceMark = Bullet + "Le lieu : ";
+
+    /// <summary>The place written in a subject's text, "" without one.</summary>
+    public static string PlaceOf(string text) =>
+        text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith(PlaceMark, StringComparison.Ordinal)).Select(l => l[PlaceMark.Length..].Trim()).FirstOrDefault(p => p.Length > 0) ?? "";
+
+    /// <summary>The same text with this place ("" = none), whatever it had before.</summary>
+    public static string WithPlace(string text, string place)
+    {
+        var rest = string.Join("\n", text.Split('\n').Where(l => !l.Trim().StartsWith(PlaceMark, StringComparison.Ordinal)));
+        return OneLine(place) is { Length: > 0 } where ? rest + "\n" + PlaceMark + where : rest;
     }
 
     // ---- « La personne » : what the player wants the subject to look like, the same at every floor. Nothing is ever

@@ -243,7 +243,9 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
     var criteria by remember { mutableStateOf(stored.second.ifEmpty { listOf("" to "") }) } // « Ce qui évolue » : (from, to), one per row
     // « Les personnes » : none at first, added one by one, as text (LadderCriteria.personOf)
     var people by remember { mutableStateOf(LadderCriteria.people(existing?.Subject ?: "")) }
-    fun full() = LadderCriteria.join(subject, criteria, people)
+    var place by remember { mutableStateOf(LadderCriteria.placeOf(existing?.Subject ?: "")) }
+    fun full() = LadderCriteria.withPlace(LadderCriteria.join(subject, criteria, people), place)
+    val everywhere = if (auction) "sur toutes les images" else if (chess) "à tous les niveaux" else if (conquest) "sur tous les tableaux" else "à tous les étages"
     val half = criteria.any { it.first.isBlank() != it.second.isBlank() }
     val halfText = "Une ligne de « Ce qui évolue » n'a que la moitié : écris le départ et l'arrivée, ou enlève-la."
     var theme by remember { mutableStateOf(existing?.ToolTheme ?: "") }
@@ -288,6 +290,7 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
                 fun fill() {
                     val (sentence, rows) = LadderCriteria.split(p.Subject)
                     people = LadderCriteria.people(p.Subject)
+                    place = LadderCriteria.placeOf(p.Subject)
                     subject = sentence; criteria = rows.ifEmpty { listOf("" to "") }; theme = p.ToolTheme; hint = p.Hint; presetName = p.Name; error = ""
                 }
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -315,7 +318,13 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
             placeholder = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours", minLines = 2,
             modifier = Modifier.padding(bottom = 14.dp),
         )
-        Text("Qui est dans l'image, pareil " + (if (auction) "sur toutes les images" else if (chess) "à tous les niveaux" else if (conquest) "sur tous les tableaux" else "à tous les étages") + " (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 2.dp))
+        Text("Où ça se passe, pareil " + everywhere + " (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 2.dp))
+        Text(
+            "Un lieu précis ou un type de lieu, avec deux ou trois détails : l'image n'en sort jamais, et la variante tirée au sort n'en change que l'ambiance. Vide : l'IA invente un lieu par image.",
+            style = muted, modifier = Modifier.padding(bottom = 6.dp),
+        )
+        TokenTextField(place, { place = it }, placeholder = "un vieux phare, murs de pierre ronds, escalier en colimaçon", modifier = Modifier.padding(bottom = 14.dp))
+        Text("Qui est dans l'image, pareil " + everywhere + " (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 2.dp))
         Text(
             "Décris ici qui est dans l'image : ta phrase garde la scène. Sans rien ici, ta phrase ou un style décide seul.",
             style = muted, modifier = Modifier.padding(bottom = 4.dp),

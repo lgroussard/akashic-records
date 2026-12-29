@@ -120,6 +120,12 @@ Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: thos
 
 - **Look** (2026-12-26): realistic photographs by default; another style only when the player's sentence names one.
 
+- **« Le lieu »** (2026-12-29, optional): a place or a kind of place where every picture happens, for all four games. Without it the AI is
+  asked for 15 different places and a twist (desert, under the sea…), so a place only written in the sentence was soon left. With it
+  (`LadderCriteria.PlaceOf`, one more line of the Subject): the AI words the place once, gives each floor its own spot and its own moment, and the
+  code adds the place to every picture. The twist is not told to the AI (« winter » froze a beach): the code adds only its light
+  (`LadderPrompts.Moods`). PC and phone ask the same: `ladder/lieu-pc.txt`, written by the smoke test with `ECRIRE_LIEU_PC=1`.
+  Known limit: with a subject that is a thing (a sandcastle), the AI may put a person in the pictures and forget the thing.
 - **« La personne »** (2026-12-26, optional): what the subject looks like at every floor: ready-made traits, each off at first
   (`LadderCriteria.PersonKinds`), and free words. Kept in the Subject; put by the code first in every picture, in the player's
   words. The AI that writes the floors never sees it: it gave one person's clothes to the other. People are added one by one, up to

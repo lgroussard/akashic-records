@@ -590,6 +590,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         var subject = Field(multiline: true);
         subject.ToolTip = "Par exemple : un gâteau, du simple biscuit à la pièce montée de concours";
         panel.Children.Add(subject);
+        panel.Children.Add(BuildPlace());
         panel.Children.Add(BuildPerson());
         panel.Children.Add(BuildCriteria());
         var themeLabel = Text("Thème des alliés", 13, weight: FontWeights.SemiBold);
@@ -621,10 +622,10 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         {
             if (Incomplete()) { error.Text = asked + "."; return; }
             if (HalfCriterion) { error.Text = HalfCriterionText; return; }
-            if (_auction) StartAuction(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()));
-            else if (_chess) StartChess(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()));
-            else if (conquest) StartConquest(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()));
-            else StartRun(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()), theme.Text, hint.Text);
+            if (_auction) StartAuction(FullSubject(subject));
+            else if (_chess) StartChess(FullSubject(subject));
+            else if (conquest) StartConquest(FullSubject(subject));
+            else StartRun(FullSubject(subject), theme.Text, hint.Text);
         });
         start.Margin = new Thickness(0);
         buttons.Children.Add(start);
@@ -632,7 +633,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         {
             if (Incomplete()) { error.Text = asked + " avant d'enregistrer."; return; }
             if (HalfCriterion) { error.Text = HalfCriterionText; return; }
-            var full = LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts());
+            var full = FullSubject(subject);
             var name = ThemedDialog.AskText(this, _styler.Applied, "Enregistrer la partie", "Nom (le même nom remplace l'ancienne)",
                 _presetName.Length > 0 ? _presetName : PresetName(subject.Text));
             if (string.IsNullOrWhiteSpace(name)) return;
@@ -661,6 +662,27 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         return new ScrollViewer { Content = card, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
+    // ---- « Le lieu » : where every picture happens (LadderCriteria.PlaceOf)
+
+    private TextBox? _place;
+
+    private string FullSubject(TextBox subject) => LadderCriteria.WithPlace(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()), _place!.Text);
+
+    private static string Everywhere(bool auction, bool conquest, bool chess) => auction ? "sur toutes les images" : conquest ? "sur tous les tableaux" : chess ? "à tous les niveaux" : "à tous les étages";
+
+    private UIElement BuildPlace()
+    {
+        var box = new StackPanel();
+        box.Children.Add(Text("Où ça se passe, pareil " + Everywhere(_auction, _conquest, _chess) + " (facultatif)", 13, weight: FontWeights.SemiBold));
+        var note = Text("Un lieu précis ou un type de lieu, avec deux ou trois détails : l'image n'en sort jamais, et la variante tirée au sort n'en change que l'ambiance. Vide : l'IA invente un lieu par image.", 12.5, "TextMutedBrush");
+        note.Margin = new Thickness(0, 2, 0, 4);
+        box.Children.Add(note);
+        _place = Field(multiline: false);
+        TextHint.SetText(_place, "un vieux phare, murs de pierre ronds, escalier en colimaçon");
+        box.Children.Add(_place);
+        return box;
+    }
+
     // ---- « Les personnes » : none at first, added one by one, each with ready-made traits (off at first) and the player's own words
 
     private readonly List<PersonBlock> _people = [];
@@ -673,7 +695,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     {
         _people.Clear();
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
-        box.Children.Add(Text("Qui est dans l'image, pareil " + (_auction ? "sur toutes les images" : _conquest ? "sur tous les tableaux" : _chess ? "à tous les niveaux" : "à tous les étages") + " (facultatif)", 13, weight: FontWeights.SemiBold));
+        box.Children.Add(Text("Qui est dans l'image, pareil " + Everywhere(_auction, _conquest, _chess) + " (facultatif)", 13, weight: FontWeights.SemiBold));
         var note = Text("Décris ici qui est dans l'image : ta phrase garde la scène. Sans rien ici, ta phrase ou un style décide seul.", 12.5, "TextMutedBrush");
         note.Margin = new Thickness(0, 2, 0, 8);
         box.Children.Add(note);
@@ -857,6 +879,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
     {
         var (sentence, criteria) = LadderCriteria.Split(text);
         subject.Text = sentence;
+        _place!.Text = LadderCriteria.PlaceOf(text);
         FillPeople(text);
         _criteria.Clear();
         _criteriaRows!.Children.Clear();
@@ -921,7 +944,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
                 if (!Confirm("Supprimer « " + p.Name + " » ?", "Seuls ces réglages s'en vont : les images des parties jouées restent dans ta base.", "Supprimer")) return;
                 _repo.DeletePreset(p.Id);
                 if (_presetName == p.Name) _presetName = "";
-                _setupKeep = (LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()), theme.Text, hint.Text);
+                _setupKeep = (FullSubject(subject), theme.Text, hint.Text);
                 ShowTab();
             });
             remove.ToolTip = "Supprimer ces réglages";
