@@ -555,7 +555,7 @@ public sealed partial class LadderView
         panel.Children.Add(Text("Revendre mes images", 20, weight: FontWeights.SemiBold));
         var pictures = _repo.Collection().OrderByDescending(p => "DCBAS".IndexOf(p.Rank, StringComparison.Ordinal)).ToList();
         var intro = Text(pictures.Count == 0 ? "Ta collection est vide : les images gagnées dans tous les jeux arrivent ici."
-            : "Toute ta collection, tous jeux confondus. Clique sur une image pour la voir en grand et la vendre. Une image vendue sort de ta collection.", 13, "TextMutedBrush");
+            : "Toute ta collection, tous jeux confondus. Clique sur une image pour la voir en grand et la vendre. Une image vendue est effacée pour de bon.", 13, "TextMutedBrush");
         intro.Margin = new Thickness(0, 6, 0, 16);
         panel.Children.Add(intro);
         var wrap = new WrapPanel();
@@ -588,12 +588,22 @@ public sealed partial class LadderView
     /// <summary>Sells a picture to the shop once the player agreed, from the shop or from the base. False when nothing was sold.</summary>
     private bool AskSell(string path, string rank)
     {
+        if (!MaySell(path)) return false;
         var trapped = BaseLedger.Find(_repo)?.Base.Traps.Contains(path) == true;
-        if (!Confirm("Vendre cette image ?", $"Elle sort de ta collection, contre {AuctionResale.Price(rank)} pièces.{(trapped ? " Son piège est perdu avec elle." : "")} Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.", "Vendre")) return false;
+        if (!Confirm("Vendre cette image ?", $"Tu reçois {AuctionResale.Price(rank)} pièces, et l'image est effacée pour de bon.{(trapped ? " Son piège est perdu avec elle." : "")} Ce ne pourra pas être annulé.", "Vendre")) return false;
         try { _repo.SellPicture(path); }
         catch (Exception ex) { Confirm("Vente impossible", ex.Message, "OK"); return false; }
+        Forget([path]);
         SyncService.Instance.RunSoon();
         return true;
+    }
+
+    // A picture sold is deleted: the run under way may still need it.
+    private bool MaySell(string path)
+    {
+        if (_repo.Collection().FirstOrDefault(p => p.Shot.ImagePath == path) is not { } mine || Kept(mine.Game, mine.Shot) is null) return true;
+        Confirm("Cette image doit rester", "La run en cours en a encore besoin : tu pourras la vendre quand la run sera montée plus haut ou finie.", "OK");
+        return false;
     }
 
     private UIElement BuildAuSelling(CollectedPicture mine)

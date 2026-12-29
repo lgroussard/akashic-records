@@ -64,7 +64,8 @@ The base replaced the « Galerie » tab. Under the safe:
 - **By rank**: the reserve. **By game**: each game or run with all its places, the missing ones dark with why.
 - **The old game's** pictures come last: not in the collection, only to look at or to delete.
 - A picture opens large (zoom, pan), the others of its row one key or one swipe away, its buttons beside: hall, rooms, safe, trap,
-  sell, delete. Selling is the shop's sale at the same price (`docs/encheres/RULES.md`): its trap goes with it. Deleting is for good, asked first, refused while the game under way needs it; its trap goes with it.
+  sell, delete. Selling is the shop's sale at the same price (`docs/encheres/RULES.md`): its trap goes with it, and the
+  picture is deleted for good, sold to the shop or to a collector (« Orders »). Deleting is for good, asked first, refused while the game under way needs it; its trap goes with it.
 
 ## Attacks
 - At a real hour, the player there or not: 10 to 40 hours after the last one, drawn from the base's seed. The hour (roughly), the force (30 to 50, +5 per room,

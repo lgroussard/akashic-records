@@ -165,7 +165,7 @@ internal fun GiveDialog(coins: Int, onDismiss: () -> Unit, onGive: () -> Unit) {
         onDismissRequest = onDismiss,
         containerColor = s.card,
         title = { Text("Vendre au collectionneur ?", style = s.displayText(20.sp)) },
-        text = { Text("Elle sort de ta collection, contre $coins pièces. Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.", style = s.bodyText(s.inkSoft)) },
+        text = { Text("Tu reçois $coins pièces, et l'image est effacée pour de bon. Ce ne pourra pas être annulé.", style = s.bodyText(s.inkSoft)) },
         confirmButton = { TextAction("Vendre", onClick = onGive) },
         dismissButton = { TextAction("Annuler", onClick = onDismiss, color = s.inkMuted) },
     )

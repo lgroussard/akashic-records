@@ -235,13 +235,14 @@ public sealed class LadderRepository
         return true;
     }
 
-    /// <summary>Sells a picture of the collection to the shop: its coins come in, the picture leaves the collection, its file
-    /// stays. Returns the coins, 0 when it is no longer in the collection.</summary>
+    /// <summary>Sells a picture of the collection to the shop: its coins come in, the picture is deleted for good, file
+    /// included. Returns the coins, 0 when it is no longer in the collection.</summary>
     public int SellPicture(string imagePath)
     {
         if (Collection().FirstOrDefault(p => p.Shot.ImagePath == imagePath) is not { } mine) return 0;
         var coins = AuctionResale.Price(mine.Rank);
-        StartOfKind("", AuctionResale.ToJson(imagePath, coins));
+        StartOfKind("", AuctionResale.ToJson(imagePath, coins)); // first: a deletion that fails must not lose the coins
+        DeleteShots([mine.Shot]);
         return coins;
     }
 

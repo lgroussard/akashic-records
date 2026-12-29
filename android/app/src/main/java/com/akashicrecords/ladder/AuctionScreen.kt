@@ -535,7 +535,7 @@ private fun AuctionShop(onSold: () -> Unit) {
             Text("Revendre mes images", style = s.displayText(20.sp))
             Text(
                 if (list.isEmpty()) "Ta collection est vide : les images gagnées dans tous les jeux arrivent ici."
-                else "Toute ta collection, tous jeux confondus. Touche une image pour la voir en grand et la vendre. Une image vendue sort de ta collection.",
+                else "Toute ta collection, tous jeux confondus. Touche une image pour la voir en grand et la vendre. Une image vendue est effacée pour de bon.",
                 style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
             )
         }
@@ -562,7 +562,8 @@ private fun AuctionShop(onSold: () -> Unit) {
             PillButton("Vendre pour $coins pièces", enabled = !selling, onClick = { confirm = true })
             PillButton("Garder", primary = false, onClick = { looking = null })
         }
-        if (confirm) SellDialog(mine.rank, trapped = mine.shot.ImagePath in traps, onDismiss = { confirm = false }) {
+        if (confirm && neededByRun(mine)) KeptDialog { confirm = false }
+        else if (confirm) SellDialog(mine.rank, trapped = mine.shot.ImagePath in traps, onDismiss = { confirm = false }) {
             confirm = false
             if (!selling) {
                 selling = true
@@ -575,6 +576,19 @@ private fun AuctionShop(onSold: () -> Unit) {
     }
 }
 
+/** Instead of a sale, when the run under way still needs the picture ([neededByRun]). */
+@Composable
+internal fun KeptDialog(onDismiss: () -> Unit) {
+    val s = LocalSectionStyle.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = s.card,
+        title = { Text("Cette image doit rester", style = s.displayText(20.sp)) },
+        text = { Text("La run en cours en a encore besoin : tu pourras la vendre quand la run sera montée plus haut ou finie.", style = s.bodyText(s.inkSoft)) },
+        confirmButton = { TextAction("OK", onClick = onDismiss) },
+    )
+}
+
 /** Asked before a picture is sold, from the shop or from the base. */
 @Composable
 internal fun SellDialog(rank: String, trapped: Boolean, onDismiss: () -> Unit, onSell: () -> Unit) {
@@ -585,8 +599,8 @@ internal fun SellDialog(rank: String, trapped: Boolean, onDismiss: () -> Unit, o
         title = { Text("Vendre cette image ?", style = s.displayText(20.sp)) },
         text = {
             Text(
-                "Elle sort de ta collection, contre ${AuctionResale.price(rank)} pièces." + (if (trapped) " Son piège est perdu avec elle." else "") +
-                    " Son fichier n'est pas effacé, mais tu ne pourras pas annuler la vente.",
+                "Tu reçois ${AuctionResale.price(rank)} pièces, et l'image est effacée pour de bon." + (if (trapped) " Son piège est perdu avec elle." else "") +
+                    " Ce ne pourra pas être annulé.",
                 style = s.bodyText(s.inkSoft),
             )
         },
