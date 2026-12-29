@@ -59,7 +59,7 @@ object LadderStore {
     suspend fun collection(context: Context): List<CollectedPicture> {
         val games = games(context)
         val gone = games.flatMap { GameState.gone(it.State) }.toHashSet()
-        val found = games.flatMap { GameState.found(it.State) }.toHashSet() // a conquest's, bought later in a special sale
+        val found = games.flatMap { GameState.found(it.State) }.toHashSet() // a conquest's or a sale's, got later
         return games.flatMap { game ->
             val other = GameState.kind(game.State).isNotEmpty()
             val won = GameState.won(game.State)
@@ -80,15 +80,26 @@ object LadderStore {
         return true
     }
 
-    /** The pictures of finished conquests never won, that someone found: the lots of the special sales, without those already
+    // What the ordinary sales left to others (AuctionSale.left).
+    private suspend fun leftInSales(context: Context, games: List<LadderGame>): List<AuctionSale.HeldPicture> = games.flatMap { game ->
+        val sale = AuctionSale.fromJson(game.State)?.takeIf { !it.isSpecial } ?: return@flatMap emptyList()
+        val shots = shots(context, game.Id, 0)
+        if (shots.isEmpty()) return@flatMap emptyList()
+        val stages = stages(context, game.Id, 0)
+        sale.left({ l -> shots.firstOrNull { it.Stage == sale.stage(l) }?.ImagePath ?: "" }, { l -> LadderPrompts.lotTitle(stages.firstOrNull { it.Position == sale.stage(l) }?.Enemies ?: "") })
+    }
+
+    /** The pictures of finished conquests never won, and the lots of ordinary sales nobody bought, that someone found: the lots of the special sales, without those already
      *  sold there or in the sale under way (as the PC's Finds). */
     suspend fun finds(context: Context): List<AuctionSale.Find> {
         val games = games(context)
         val taken = games.flatMap { GameState.found(it.State) + GameState.gone(it.State) }.toHashSet()
         val states = games.map { it.State }
-        AuctionSale.heldIn(states).mapTo(taken) { it.path }
+        val left = leftInSales(context, games)
+        AuctionSale.heldIn(states, left).mapTo(taken) { it.path }
         for (sale in states.mapNotNull { AuctionSale.fromJson(it) }) if (sale.isSpecial && !sale.isOver) sale.finds.drop(sale.results.size).mapTo(taken) { it.path }
-        return games.flatMap { game ->
+        val unsold = left.filter { it.who == AuctionSale.NOBODY && it.path !in taken }.map { AuctionSale.Find(it.path, it.rank, it.title) }
+        return unsold + games.flatMap { game ->
             val run = ConquestRun.fromJson(game.State)?.takeIf { it.isOver && !it.complete } ?: return@flatMap emptyList()
             val shots = shots(context, game.Id, 0)
             val stages = stages(context, game.Id, 0)
@@ -102,9 +113,9 @@ object LadderStore {
     /** What the collectors hold ([AuctionSale.heldIn]), without the pictures deleted since. */
     suspend fun held(context: Context): List<AuctionSale.HeldPicture> {
         val games = games(context)
-        val held = AuctionSale.heldIn(games.map { it.State })
+        val held = AuctionSale.heldIn(games.map { it.State }, leftInSales(context, games))
         if (held.isEmpty()) return held
-        val there = games.filter { GameState.kind(it.State) == ConquestRun.KIND }.flatMap { shots(context, it.Id, 0) }.map { it.ImagePath }.toHashSet()
+        val there = games.filter { GameState.kind(it.State).let { k -> k == ConquestRun.KIND || k == AuctionSale.KIND } }.flatMap { shots(context, it.Id, 0) }.map { it.ImagePath }.toHashSet()
         return held.filter { it.path in there }
     }
 

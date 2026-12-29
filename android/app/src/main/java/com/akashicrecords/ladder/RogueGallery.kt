@@ -26,7 +26,7 @@ internal suspend fun loadGallery(context: android.content.Context): List<Gallery
     val held = ChessLedger.hostages(context).map { it.second.ImagePath }.toHashSet()
     val stolen = (BaseLedger.find(context)?.stolen ?: emptyList()).map { it.path }.toHashSet()
     val gone = LadderStore.games(context).flatMap { GameState.gone(it.State) }.toHashSet() // out of the collection, the file stays
-    val found = LadderStore.games(context).flatMap { GameState.found(it.State) }.toHashSet() // a conquest's, bought later
+    val found = LadderStore.games(context).flatMap { GameState.found(it.State) }.toHashSet() // a conquest's or a sale's, got later
     val collectors = LadderStore.held(context).associate { it.path to AuctionTexts.AT[it.who] }
     // The lots still to come of the special sale under way: not deleted meanwhile.
     val offered = AuctionSale.fromJson(LadderStore.currentOf(context, AuctionSale.KIND)?.State)?.takeIf { !it.isOver }?.let { x -> x.finds.drop(x.results.size).map { it.path } }.orEmpty().toHashSet()
@@ -59,7 +59,7 @@ internal suspend fun loadGallery(context: android.content.Context): List<Gallery
         val sale = AuctionSale.fromJson(game.State)
         if (sale != null) {
             // A special sale's pictures are at their place in their conquests.
-            if (!sale.isSpecial && (shots.isNotEmpty() || !sale.isOver)) out.add(auctionRun(game, sale, shots, stages))
+            if (!sale.isSpecial && (shots.isNotEmpty() || !sale.isOver)) out.add(auctionRun(game, sale, shots, stages, found, collectors))
             continue
         }
         val run = RogueRun.fromJson(game.State)
@@ -100,12 +100,15 @@ internal suspend fun loadGallery(context: android.content.Context): List<Gallery
 
 // A sale's six lots: those won open, the others dark; a lot not played yet does not tell its rank. The sale under way cannot
 // be deleted, nor its pictures.
-private fun auctionRun(game: com.akashicrecords.data.LadderGame, sale: AuctionSale, shots: List<LadderShot>, stages: List<com.akashicrecords.data.LadderStage>): GalleryRun {
+private fun auctionRun(game: com.akashicrecords.data.LadderGame, sale: AuctionSale, shots: List<LadderShot>, stages: List<com.akashicrecords.data.LadderStage>, found: Set<String>, collectors: Map<String, String>): GalleryRun {
     val tiles = (1..AuctionSale.LOTS).map { l ->
         val stage = sale.stage(l)
-        val shot = if (sale.hasWon(l)) shots.firstOrNull { it.Stage == stage } else null
+        val made = shots.firstOrNull { it.Stage == stage }
+        val shot = made?.takeIf { sale.hasWon(l) || it.ImagePath in found }
+        val holder = collectors[made?.ImagePath].orEmpty()
         val why = when {
             shot != null -> ""
+            holder.isNotEmpty() -> holder
             l > sale.results.size -> if (sale.isOver) "pas vendu" else "encore voilé"
             else -> when (sale.results[l - 1].buyer) {
                 AuctionSale.BARONESS -> "chez la Baronne"

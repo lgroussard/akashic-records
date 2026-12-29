@@ -96,6 +96,15 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
 
     fun theme(lot: Int) = titles[lot - 1] / 6
     /** The title of a lot: the one written after its picture (LadderPrompts.lotTitle), else the auctioneer's own. */
+    /** The pictures of an ordinary sale the player did not get: with the collector who bought each, or with nobody (unsold, or
+     *  left behind by going home): those wait for a special sale. Without the lost picture lent to the sale, which can be found
+     *  elsewhere. [path] and [written] say a lot's picture ("" without one) and its written title. */
+    fun left(path: (Int) -> String, written: (Int) -> String): List<HeldPicture> {
+        if (isSpecial) return emptyList()
+        return (1..(if (isOver) LOTS else results.size)).filter { it != lentLot && !hasWon(it) && path(it).isNotEmpty() }
+            .map { HeldPicture(path(it), rank(it), title(it, written(it)), if (it <= results.size) results[it - 1].buyer else NOBODY) }
+    }
+
     fun title(lot: Int, written: String = ""): String = written.ifEmpty { if (isSpecial) finds[lot - 1].title else "" }.ifEmpty { AuctionTexts.TITLES[titles[lot - 1]] }
     fun origin(lot: Int): String = AuctionTexts.ORIGINS[theme(lot)]
 
@@ -317,10 +326,12 @@ class AuctionSale private constructor(val seed: Long, val twist: Int) {
             return sale
         }
 
-        /** What the collectors hold, from every game's state: bought in a special sale, and not taken back since. */
-        fun heldIn(states: List<String>): List<HeldPicture> {
+        /** What the collectors hold, from every game's state: bought in a special sale or in an ordinary one ([left], from
+         *  [AuctionSale.left]), and not taken back since. */
+        fun heldIn(states: List<String>, left: List<HeldPicture> = emptyList()): List<HeldPicture> {
             val back = states.flatMap { GameState.found(it) + GameState.gone(it) }.toHashSet()
             val held = java.util.TreeMap<String, HeldPicture>()
+            for (one in left) if (one.who in 0 until RIVALS && one.path !in back) held[one.path] = one
             for (sale in states.mapNotNull { fromJson(it) }.filter { it.isSpecial }.sortedWith(compareBy({ it.began }, { it.seed })))
                 sale.results.forEachIndexed { i, r ->
                     val find = sale.finds[i]

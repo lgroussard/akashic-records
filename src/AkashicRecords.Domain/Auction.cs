@@ -52,8 +52,8 @@ public sealed class AuctionSale
     public int LentLot { get; private set; }
     public string Lent { get; private set; } = "";
 
-    /// <summary>A special sale's lots, in order: pictures of finished conquests that were never won, each with its rank and its
-    /// name there. Empty for an ordinary sale. Nothing is made by the AI for such a sale.</summary>
+    /// <summary>A special sale's lots, in order: pictures of finished conquests that were never won, or lots nobody bought, each
+    /// with its rank and its name there. Empty for an ordinary sale. Nothing is made by the AI for such a sale.</summary>
     public readonly record struct Find(string Path, string Rank, string Title);
     public List<Find> Finds { get; } = new();
     public bool IsSpecial => Finds.Count > 0;
@@ -80,14 +80,29 @@ public sealed class AuctionSale
         return sale;
     }
 
-    /// <summary>A picture a collector took home from a special sale.</summary>
+    /// <summary>A picture a collector took home from a sale.</summary>
     public readonly record struct HeldPicture(string Path, string Rank, string Title, int Who);
 
-    /// <summary>What the collectors hold, from every game's state: bought in a special sale, and not taken back since.</summary>
-    public static List<HeldPicture> HeldIn(IReadOnlyCollection<string> states)
+    /// <summary>The pictures of an ordinary sale the player did not get: with the collector who bought each, or with nobody (unsold,
+    /// or left behind by going home): those wait for a special sale. Without the lost picture lent to the sale, which can be found
+    /// elsewhere. `path` and `written` say a lot's picture ("" without one) and its written title.</summary>
+    public List<HeldPicture> Left(Func<int, string> path, Func<int, string> written)
+    {
+        var left = new List<HeldPicture>();
+        if (IsSpecial) return left;
+        for (var lot = 1; lot <= (IsOver ? Lots : Results.Count); lot++)
+            if (lot != LentLot && !HasWon(lot) && path(lot) is { Length: > 0 } picture)
+                left.Add(new HeldPicture(picture, Rank(lot), Title(lot, written(lot)), lot <= Results.Count ? Results[lot - 1].Buyer : Nobody));
+        return left;
+    }
+
+    /// <summary>What the collectors hold, from every game's state: bought in a special sale or in an ordinary one (`left`, from
+    /// <see cref="Left"/>), and not taken back since.</summary>
+    public static List<HeldPicture> HeldIn(IReadOnlyCollection<string> states, IEnumerable<HeldPicture>? left = null)
     {
         var back = states.SelectMany(s => GameState.Found(s).Concat(GameState.Gone(s))).ToHashSet(StringComparer.Ordinal);
         var held = new SortedDictionary<string, HeldPicture>(StringComparer.Ordinal);
+        foreach (var one in left ?? []) if (one.Who is >= 0 and < Rivals && !back.Contains(one.Path)) held[one.Path] = one;
         foreach (var sale in states.Select(FromJson).OfType<AuctionSale>().Where(s => s.IsSpecial).OrderBy(s => s.Began).ThenBy(s => s.Seed))
             for (var i = 0; i < sale.Results.Count; i++)
                 if (sale.Results[i].Buyer is >= 0 and < Rivals && !back.Contains(sale.Finds[i].Path))

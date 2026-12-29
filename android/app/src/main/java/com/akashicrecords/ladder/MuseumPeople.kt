@@ -58,7 +58,7 @@ object MuseumPeople {
         val people = LadderCriteria.people(subject).ifEmpty { listOf("") }.toMutableList()
         val (traits, own) = LadderCriteria.personParts(people[0])
         people[0] = LadderCriteria.personOf(traits, own, name)
-        return LadderCriteria.join(sentence, criteria, people)
+        return LadderCriteria.withPlace(LadderCriteria.join(sentence, criteria, people), LadderCriteria.placeOf(subject))
     }
 
     // ------------------------------------------------------------------ what they say

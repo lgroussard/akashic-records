@@ -81,6 +81,33 @@ class AuctionTest {
     }
 
     @Test
+    fun the_lots_lost_in_an_ordinary_sale_are_with_their_buyer_or_wait() {
+        var lent = 0
+        var early = 0
+        var unsold = 0
+        for (n in 1..300) {
+            val s = AuctionSale.new(n * 104729L, listOf("prêtée" to "C"))
+            var guard = 0
+            while (!s.isOver && guard++ < 400) when (s.phase) {
+                AuctionSale.SHOW -> if (n % 3 == 0 && s.lot == 4) s.stop() else s.open()
+                AuctionSale.SOLD -> s.goOn()
+                else -> s.leave()
+            }
+            val left = s.left({ if (it == 1) "" else "lot$it" }, { if (it == 3) "Écrit" else "" })
+            val want = (2..6).filter { it != s.lentLot && !s.hasWon(it) }
+            assertEquals(want.map { AuctionSale.HeldPicture("lot$it", s.rank(it), s.title(it, if (it == 3) "Écrit" else ""), if (it <= s.results.size) s.results[it - 1].buyer else AuctionSale.NOBODY) }, left)
+            val kept = left.filter { it.who >= 0 }
+            assertEquals(kept.map { it.path }.sorted(), AuctionSale.heldIn(listOf(s.toJson()), left).map { it.path })
+            if (kept.isNotEmpty()) assertTrue(AuctionSale.heldIn(listOf(AuctionRansom.toJson(kept[0].path, 30)), left).none { it.path == kept[0].path })
+            if (s.lentLot > 0) lent++
+            if (s.results.size == 3) early++
+            unsold += left.count { it.who == AuctionSale.NOBODY }
+        }
+        assertTrue(lent > 0 && early == 100 && unsold > 0)
+        assertTrue(AuctionSale.special(3, waiting(4), 1000).left({ "x" }, { "" }).isEmpty())
+    }
+
+    @Test
     fun a_sale_and_a_resale_say_what_every_game_says() {
         val sale = AuctionSale.new(5)
         val older = sale.copy()

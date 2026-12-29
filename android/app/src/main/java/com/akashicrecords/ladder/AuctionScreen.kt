@@ -294,7 +294,7 @@ internal fun AuctionSection() {
             onDismissRequest = { asking = null },
             containerColor = s.card,
             title = { Text(if (what == "home") "Rentrer chez toi ?" else "Quitter cette vente ?", style = s.displayText(20.sp)) },
-            text = { Text("Les lots qui restent partent sans toi. Tu gardes les images déjà gagnées.", style = s.bodyText(s.inkSoft)) },
+            text = { Text(AuctionTexts.leaving(sale?.isSpecial == true), style = s.bodyText(s.inkSoft)) },
             confirmButton = {
                 TextAction(if (what == "home") "Rentrer" else if (what == "special") "Vente spéciale" else "Nouvelle vente", onClick = {
                     asking = null
@@ -465,13 +465,13 @@ private fun AuctionSold(data: AuctionData, sale: AuctionSale, enabled: Boolean, 
         Text(if (mine) "Adjugé, c'est à toi !" else if (nobody) "Invendu" else "Adjugé ${AuctionTexts.TO[buyer]}", style = s.displayText(22.sp))
         Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             RankChip(rank, "Rang ${sale.rank(sale.lot)}")
-            Text(if (nobody) "Elle retourne dans les réserves, vexée." else "${if (mine) "Tu paies" else "Payé"} $price pièces.", style = s.bodyText(s.ink), modifier = Modifier.weight(1f))
+            Text(if (nobody) (if (sale.lot == sale.lentLot) "Elle retourne dans les réserves, vexée." else AuctionTexts.UNSOLD) else "${if (mine) "Tu paies" else "Payé"} $price pièces.", style = s.bodyText(s.ink), modifier = Modifier.weight(1f))
         }
         if (!nobody) Text(if (mine) AuctionTexts.verdict(rank, price) else "« ${AuctionTexts.takes(buyer, rank)} »", style = s.bodyText(s.ink))
         val real = data.name(sale, sale.lot)
         if (mine) Text((if (real.isNotEmpty()) "Sous le voile : $real. " else "") + "Elle est dans ta base.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp))
         else if (!nobody) Text("Il reste ${sale.purses[buyer]} pièces dans sa bourse.", style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp))
-        if (sale.isSpecial && !mine && !nobody) Text(AuctionTexts.TAKEN, style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp))
+        if (sale.lot != sale.lentLot && !mine && !nobody) Text(AuctionTexts.TAKEN, style = small(s, s.inkMuted), modifier = Modifier.padding(top = 4.dp))
         RanksLeft(sale, sale.results.size, Modifier.padding(vertical = 12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(s.base.grid)) {
             PillButton(if (sale.lot < sale.count) "Lot suivant" else "Voir le bilan", enabled = enabled, onClick = onNext)

@@ -79,7 +79,7 @@ public static class MuseumPeople
         if (people.Count == 0) people.Add("");
         var (traits, own) = LadderCriteria.PersonParts(people[0]);
         people[0] = LadderCriteria.PersonOf(traits, own, name);
-        return LadderCriteria.Join(sentence, criteria, [.. people]);
+        return LadderCriteria.WithPlace(LadderCriteria.Join(sentence, criteria, [.. people]), LadderCriteria.PlaceOf(subject));
     }
 
     // ------------------------------------------------------------------ what they say

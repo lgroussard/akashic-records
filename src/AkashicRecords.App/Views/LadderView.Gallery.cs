@@ -34,7 +34,7 @@ public sealed partial class LadderView
     {
         var list = new List<GalleryRun>();
         var games = _repo.Games();
-        var found = games.SelectMany(g => GameState.Found(g.State)).ToHashSet(StringComparer.Ordinal); // a conquest's, bought later
+        var found = games.SelectMany(g => GameState.Found(g.State)).ToHashSet(StringComparer.Ordinal); // a conquest's or a sale's, got later
         _offered = AuctionSale.FromJson(_repo.Current(AuctionSale.Kind)?.State) is { IsOver: false } now ? now.Finds.Skip(now.Results.Count).Select(f => f.Path).ToHashSet(StringComparer.Ordinal) : new();
         foreach (var game in games)
         {
@@ -61,7 +61,7 @@ public sealed partial class LadderView
             }
             if (AuctionSale.FromJson(game.State) is { } sale)
             {
-                if (AuctionGallery(game, sale, shots, stages) is { } lots) list.Add(lots);
+                if (AuctionGallery(game, sale, shots, stages, found) is { } lots) list.Add(lots);
                 continue;
             }
             var run = RogueRun.FromJson(game.State);

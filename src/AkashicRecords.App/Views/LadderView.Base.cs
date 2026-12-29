@@ -266,7 +266,7 @@ public sealed partial class LadderView
         : shot is not null && _stolen.Contains(shot.ImagePath) ? "volée, à retrouver"
         : shot is not null && gone.Contains(shot.ImagePath) ? "sortie de ta collection"
         : open && shot is null ? run.Auction is { LentLot: > 0 } lent && lent.Stage(lent.LentLot) == stage ? "rendue à ta collection" : "image supprimée"
-        : run.Auction is { } sale ? AuctionWhy(sale, stage) : shot is not null && _auHeld.FindIndex(h => h.Path == shot.ImagePath) is >= 0 and var at ? AuctionTexts.At[_auHeld[at].Who] : run.Conquest ? "pas gagné" : "pas encore atteint";
+        : shot is not null && _auHeld.FindIndex(h => h.Path == shot.ImagePath) is >= 0 and var at ? AuctionTexts.At[_auHeld[at].Who] : run.Auction is { } sale ? AuctionWhy(sale, stage) : run.Conquest ? "pas gagné" : "pas encore atteint";
 
     private UIElement BsBuy(string label, int price, Func<HomeBase, int, bool> buy)
     {

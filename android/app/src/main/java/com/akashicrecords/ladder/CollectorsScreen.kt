@@ -77,18 +77,21 @@ private fun planDay(at: LocalDate): String {
     }
 }
 
-/** « Chez les collectionneurs » (the PC's LadderView.Collectors.cs): the pictures of the special sales they took home, each bought
+private const val HELD_FIRST = 6 // the best ones of each, until all are asked for
+
+/** « Chez les collectionneurs » (the PC's LadderView.Collectors.cs): the pictures they took home from the sales, each bought
  *  back for a ransom, or stolen from its house. */
 @Composable
 internal fun CollectorsPage(held: List<AuctionSale.HeldPicture>, coins: Int, enabled: Boolean, onRansom: (String) -> Unit, onRaid: (Int) -> Unit) {
     val s = LocalSectionStyle.current
+    var all by remember { mutableStateOf(false) }
     var asked by remember { mutableStateOf<AuctionSale.HeldPicture?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = s.base.grid * 2, vertical = s.base.grid)) {
         item {
             Text("Chez les collectionneurs", style = s.displayText(20.sp))
             Text(
                 if (held.isEmpty()) "Plus aucune de tes images n'est chez eux."
-                else "Ces images leur sont revenues dans des ventes spéciales. Paie la rançon pour en récupérer une à coup sûr, ou achète des outils et va te servir : si un garde te voit, tu repars sans rien.",
+                else "Ces images leur sont revenues aux enchères. Paie la rançon pour en récupérer une à coup sûr, ou achète des outils et va te servir : si un garde te voit, tu repars sans rien.",
                 style = small(s, s.inkSoft, 14.sp), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
             )
         }
@@ -103,7 +106,7 @@ internal fun CollectorsPage(held: List<AuctionSale.HeldPicture>, coins: Int, ena
                         Text("Maison de niveau $level" + if (theirs.size > Raid.MOST) ", les ${Raid.MOST} plus belles y sont exposées" else "", style = small(s, s.inkMuted))
                     }
                 }
-                for (one in theirs) {
+                for (one in if (all) theirs else theirs.take(HELD_FIRST)) {
                     val price = AuctionRansom.price(one.rank)
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         RankChip(HomeBase.rankIndex(one.rank))
@@ -111,6 +114,7 @@ internal fun CollectorsPage(held: List<AuctionSale.HeldPicture>, coins: Int, ena
                         PillButton("Rançon : $price", primary = false, enabled = enabled && coins >= price, onClick = { asked = one })
                     }
                 }
+                if (!all && theirs.size > HELD_FIRST) TextAction(if (theirs.size == HELD_FIRST + 1) "Voir la dernière" else "Voir les ${theirs.size - HELD_FIRST} autres", onClick = { all = true })
                 val tools = Raid.price(level)
                 PillButton("Aller les voler : $tools pièces d'outils", enabled = enabled && coins >= tools, onClick = { onRaid(who) }, modifier = Modifier.padding(top = 12.dp))
             }

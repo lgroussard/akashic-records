@@ -36,6 +36,7 @@ public partial class App
             new SchemaInitializer(new SqliteConnectionFactory()).EnsureCreated();
             var text = LadderCriteria.Join("De plus en plus puissante, sous les lanternes", [("une veste simple", "une armure dorée"), ("vêtements secs", "vêtements trempés par la pluie")],
                 LadderCriteria.PersonOf(["", "35 ans"], "gants noirs", "Tracer d'Overwatch"));
+            text = LadderCriteria.WithPlace(text, "un vieux phare, murs de pierre ronds, escalier en colimaçon");
             new LadderRepository(new SqliteConnectionFactory()).SavePreset("Tracer", text, "Magie : de la bougie au dragon", "");
             var view = new Views.LadderView(new ConfigService().Load());
             var desk = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x4A, 0x5C)) };
@@ -197,6 +198,8 @@ public partial class App
                 }
             }
             await Capture("fin");
+            view.ShowHeldForCheck();
+            await Capture("perdues");
             // A conquest lost at its second board: three of the pictures not won come back in a special sale.
             var lost = ConquestRun.New(23);
             lost.WinBoard(80, 20);
