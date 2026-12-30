@@ -110,21 +110,21 @@ public sealed partial class LadderWorker
         return DateTime.UtcNow >= _pauseUntil && await TitlesAsync();
     }
 
-    // The runs whose titles were asked since the app started: an answer that cannot be used is not asked for again and again.
-    private readonly HashSet<(int, int)> _titled = new();
-
-    // Last of all: the pictures called « Troisième étage » get a title of their own, one run at a time.
+    // Last of all: the pictures called « Troisième étage », or titled the old way, get a title of their own, one run at a time.
     private async Task<bool> TitlesAsync()
     {
         var repo = new LadderRepository(new SqliteConnectionFactory());
-        if (repo.Untitled(_titled) is not { } bare || !CanWork()) return false;
+        if (repo.Untitled() is not { } bare || !CanWork()) return false;
         try
         {
             Say("Titres des images en préparation…");
             var titles = await GameSeries.WriteTitlesAsync(ComfyUi.Instance.AskAsync, bare.Game.Subject, bare.Stages.Select(s => s.Picture).ToList());
-            if (titles is null) _titled.Add((bare.Game.Id, bare.Round)); // else what was forgotten is asked again, fewer each time
-            for (var i = 0; titles is not null && i < titles.Count; i++)
-                if (titles[i].Length > 0) repo.SetStageName(bare.Game.Id, bare.Round, bare.Stages[i].Position, titles[i]);
+            for (var i = 0; i < bare.Stages.Count; i++)
+            {
+                var written = titles is not null && titles[i].Length > 0;
+                if (written) repo.SetStageName(bare.Game.Id, bare.Round, bare.Stages[i].Position, titles![i]);
+                repo.Titled(bare.Game.Id, bare.Round, bare.Stages[i].Position, written);
+            }
             SyncService.Instance.RunSoon();
             return Done();
         }

@@ -1708,12 +1708,21 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
         "slot ladder: a stage that already has its picture keeps it, the extra file is removed");
     ladder.SetStageName(second, 0, 1, "Troisième étage");
     ladder.SetStageName(second, 0, 2, "Étage 2"); // no picture yet: waits
-    var bare = ladder.Untitled(new HashSet<(int, int)>());
-    Check(ladder.Stages(second)[0].Name == "Autre" && bare is { Round: 0, Stages: [{ Position: 1 }] } && bare.Value.Game.Id == second && ladder.Untitled(new HashSet<(int, int)> { (second, 0) }) is null,
+    var bare = ladder.Untitled(DateTime.MinValue);
+    Check(ladder.Stages(second)[0].Name == "Autre" && bare is { Round: 0, Stages: [{ Position: 1 }] } && bare.Value.Game.Id == second,
         "slot ladder: a picture called by its floor is found, to be given a title");
     ladder.SetStageName(second, 0, 1, "É1 sur un quai");
     ladder.SetStageName(second, 0, 2, "É2 sur un quai");
-    Check(ladder.Stages(second)[0].Name == "É1 sur un quai" && ladder.Untitled(new HashSet<(int, int)>()) is null, "slot ladder: its title written, nothing is left to ask");
+    Check(ladder.Stages(second)[0].Name == "É1 sur un quai" && ladder.Untitled(DateTime.MinValue) is null, "slot ladder: its title written, nothing is left to ask");
+    var oldTitle = ladder.Untitled(DateTime.MaxValue);
+    ladder.Titled(second, 0, 1, false);
+    ladder.Titled(second, 0, 1, false);
+    var titleAgain = ladder.Untitled(DateTime.MaxValue);
+    ladder.Titled(second, 0, 1, false);
+    Check(oldTitle is { Stages: [{ Position: 1 }] } && titleAgain is not null && ladder.Untitled(DateTime.MaxValue) is null, "slot ladder: the title of an older game is asked again, three times at most when none comes");
+    ladder.SetStageName(second, 0, 1, "Concentration");
+    Check(ladder.Untitled(DateTime.MaxValue) is null, "slot ladder: a picture whose title was asked for is never asked again, whatever it says");
+    ladder.SetStageName(second, 0, 1, "É1 sur un quai");
     ladder.SetIcon(tools[0].Id, LadderRepository.StorePicture(shotBytes));
     ladder.SetCurrency(second, "Grains");
     var state = LadderState.New(t0);

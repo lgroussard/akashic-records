@@ -66,13 +66,13 @@ internal static class PlaceChecks
         Task<string> Answer(string q, int length)
         {
             asks.Add(q);
-            return Task.FromResult(q.Contains("images d'une même série") ? "{\"1\":\"Du thé renversé sur le quai.\",\"2\":\"Concentration\"}" : q.Contains("STORY") ? "{\"stories\":[]}" : "{" + stages.Replace("\"N3\"", "\"Première course\"").Replace("\"N4\"", "\"4e étage\"").Replace("\"N", "\"Sur le quai "));
+            return Task.FromResult(q.Contains("images d'une même série") ? "{\"1\":{\"role\":\"serveuse\",\"lieu\":\"le quai\",\"titre\":\"La serveuse sur le quai.\"},\"2\":{\"titre\":\"Concentration\"}}" : q.Contains("STORY") ? "{\"stories\":[]}" : "{" + stages.Replace("\"N3\"", "\"Première course\"").Replace("\"N4\"", "\"4e étage\"").Replace("\"N", "\"Sur le quai "));
         }
         var written = AkashicRecords.Infrastructure.Persistence.GameSeries.WriteStagesAsync(Answer, named, 0, 0, null).GetAwaiter().GetResult();
         check(LadderPrompts.NeedsTitle("3e étage", named) && LadderPrompts.NeedsTitle("Tracer d'Overwatch", named) && !LadderPrompts.NeedsTitle("3e étage : un thé dans la cour", named)
               && Vague.All(n => LadderPrompts.NeedsTitle(n, named)) && Placed.All(n => !LadderPrompts.NeedsTitle(n, named)) && LadderPrompts.TitlesQuestion(text, ["A"]).Contains("Toutes se passent ici : « un 'vieux' phare, murs - ronds »")
-              && written[2].Name == "Du thé renversé sur le quai" && written[3].Name == "Tracer d'Overwatch" && written[0].Name == "Sur le quai 1" && asks.Count(q => q.Contains("images d'une même série")) == 1
-              && asks[^1].Contains("1. Thing 3.") && asks[^1].Contains("2. Thing 4.") && LadderPrompts.ParseTitles("{\"2\":\"3e étage\"}", 2, named) is null
+              && written[0].Name == "La serveuse sur le quai" && written[1].Name == "Sur le quai 2" && written[3].Name == "Tracer d'Overwatch" && asks.Count(q => q.Contains("images d'une même série")) == 1
+              && asks[^1].Contains("1. Thing 1.") && asks[^1].Contains("15. Thing 15.") && LadderPrompts.ParseTitles("{\"2\":\"3e étage\"}", 2, named) is null
               && LadderPrompts.ParseTitles("{\"1\":\"Sur un toit\",\"2\":\"Première course\",\"3\":\"Sous un pont\",\"4\":\"sur un toit\"}", 4, named)!.SequenceEqual(["Sur un toit", "", "Sous un pont", ""])
               && LadderPrompts.ParseTitles("{\"1\":\"Une très longue halte devant la cathédrale, lanternes en constellation\"}", 1, named)![0] == "Une très longue halte devant la cathédrale"
               && LadderPrompts.ParseTitles("{\"1\":\"À genoux devant la cathédrale cosmique avec des lanternes en suspension\"}", 1, named)![0] == "À genoux devant la cathédrale cosmique avec des lanternes",

@@ -455,6 +455,15 @@ public sealed class SchemaInitializer
                     Name TEXT NOT NULL,
                     Picture TEXT NOT NULL
                 );
+                -- This computer's own note (not synchronised): the titles written again under the present rule (LadderPrompts.TitleRule).
+                CREATE TABLE IF NOT EXISTS LadderTitled (
+                    GameId INTEGER NOT NULL REFERENCES LadderGame(Id) ON DELETE CASCADE,
+                    Round INTEGER NOT NULL,
+                    Position INTEGER NOT NULL,
+                    Rule INTEGER NOT NULL,
+                    Tries INTEGER NOT NULL,
+                    PRIMARY KEY (GameId, Round, Position)
+                );
                 CREATE TABLE IF NOT EXISTS LadderTool (
                     Id INTEGER PRIMARY KEY AUTOINCREMENT,
                     GameId INTEGER NOT NULL REFERENCES LadderGame(Id) ON DELETE CASCADE,
