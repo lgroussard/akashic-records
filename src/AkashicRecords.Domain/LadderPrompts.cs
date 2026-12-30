@@ -169,7 +169,9 @@ public static class LadderPrompts
 
     // The people the player describes (LadderCriteria.People) are put by the code in every picture, in the player's own words;
     // the AI that writes the floors is only told that they exist: shown their looks, it gave one's clothes to the other.
-    private static string PeoplePlan(int people, bool placed) => people == 0
+    private static string PeoplePlan(int people, bool placed, bool? someone) => people == 0 && someone == false
+        ? "The player's subject is not a person: every \"picture\" shows it whole, as the main thing. Nobody is added beside it, not even far away; only people of the player's own sentence can be there.\n"
+        : people == 0
         ? "A floor's \"picture\" never describes a person's face, hair, skin, age nor body, unless the player's sentence does. " + (placed ? "When the player's sentence has a person in it, every \"picture\" calls them \"an adult ...\", never small nor young; without one, nobody is in the pictures.\n" : "It calls every person an adult (for example an adult witch).\n")
         : "The look of each person is written elsewhere and added to every picture afterwards. So each \"picture\" starts with \"" + They(people) + "\" and says only the place and what happens there: never who they are, never their clothes, hats, hair, face nor body, never that they look alike, never seen from behind.\n";
 
@@ -181,13 +183,20 @@ public static class LadderPrompts
         "Everything happens in ONE place, or kind of place, chosen by the player (in French): \"" + Clean(place) + "\". Every picture is there and nowhere else, whatever the stage and whatever the story: no other building, no other landscape, no travel. What grows is the action, the light and how much of this place is seen; it never becomes a better place.\n"
         + "Give \"place\" first: one English phrase of at most 25 words for an image generator, that names this place exactly and three to five things always seen there (walls, floor, furniture, view), faithful to the player's words, without its light, its weather nor its season. It is added to every picture afterwards: a floor's \"picture\" never repeats it.\n";
 
-    // What the player wants the same in every picture (LadderCriteria.FixedOf): worded once with its colours and shapes, then said by the code.
-    private static string FixedRule(string kept, List<(string From, string To)> criteria) => kept.Length == 0 ? "" :
-        "The player wants these things to look exactly the same in every picture (in French): \"" + Clean(kept) + "\".\n"
-        + "Give them once, in \"fixed\": one English phrase of at most 35 words for an image generator that names each of these things and its exact visible features (precise colour, shape, material, marks), "
-        + "faithful to the player's words, choosing one precise feature yourself where the player gives none; about these things only, never about the rest of the subject, the place nor the light."
-        + (criteria.Count == 0 ? "" : " What evolves (" + string.Join(" ; ", criteria.Select(c => "\"" + Clean(c.From) + "\" to \"" + Clean(c.To) + "\"")) + ") still evolves: \"fixed\" never says anything about it.")
-        + " It is added to every picture afterwards: a floor's \"picture\" never gives these things another colour, shape nor material, even when the subject grows.\n";
+    public const int FixedLength = 200;
+
+    /// <summary>What never changes (LadderCriteria.FixedOf), worded once with its colours and shapes. A question of its own: told of it, the AI that writes the
+    /// floors spoke of nothing else (a trunk without its tree).</summary>
+    public static string FixedQuestion(string text) =>
+        "The player of a game describes, in French, the pictures they want: \"" + Clean(LadderCriteria.Split(text).Subject) + "\". These things must look exactly the same in every picture: \"" + Clean(LadderCriteria.FixedOf(text)) + "\".\n"
+        + "Give \"fixed\": one English phrase of at most 25 words for an image generator that names each of these things and its exact visible features (precise colour, shape, material), "
+        + "faithful to the player's words, choosing one precise feature yourself where the player gives none. Only what is seen of these things: nothing about the rest of the subject, the place, the light nor the size."
+        + (LadderCriteria.Split(text).Criteria is { Count: > 0 } criteria ? " What evolves (" + string.Join(" ; ", criteria.Select(c => "\"" + Clean(c.From) + "\" to \"" + Clean(c.To) + "\"")) + ") still evolves: say nothing about it." : "")
+        + "\nExample: « les volets » of « une maison » → {\"fixed\":\"pale blue wooden shutters with peeling paint and black iron hinges\"}\nAnswer with JSON only.";
+
+    /// <summary>The game's Subject with what never changes as the answer to <see cref="FixedQuestion"/> words it, in the player's own words when it cannot be read.</summary>
+    public static string WithFixedSaid(string text, string answer) =>
+        Json(answer) is { } root && Short(Clean(Text(root, "fixed")), 250) is { Length: > 0 } said ? LadderCriteria.WithFixed(text, said) : text;
 
     /// <summary>What a body does, one per floor: left to the AI, people stood in nine pictures out of fifteen.</summary>
     public static readonly string[] Postures =
@@ -213,9 +222,11 @@ public static class LadderPrompts
     /// <summary>The posture of floor `stage`: never twice in a run, in another order for each twist.</summary>
     public static string PostureOf(int twist, int stage) => Postures[(int)(((long)twist * 3 + (long)stage * (2 * (twist % 8) + 1)) % Postures.Length)];
 
-    private static string PosturePlan(int people, int twist, bool story) =>
-        (people == 0 ? "When the subject is a person, their body follows this plan (a subject that is a thing, a plant, an animal or a place ignores it, and nobody is added for it)" : "The body follows this plan")
-        + ", floor by floor; the \"picture\" says that posture in its own words, near its start, and fits the action to it" + (people > 1 ? ": one of the people has it, each of the others another one" : "") + ". "
+    // The floor-by-floor plan is only for a sentence that has someone in it (`someone`: said by the answer to SomeoneQuestion, null = not known): given for a
+    // tree, it made the AI put a person beside it.
+    private static string PosturePlan(int people, int twist, bool story, bool? someone) => people == 0 && someone == false ? "" : people == 0 && someone is null
+        ? "When the player's sentence has a person in it, that person never poses, never looks at the camera and never simply stands: another posture at every floor (sitting, crouching, leaning, kneeling, walking past, reaching up, climbing, turning around, bent over something). When it has none, nobody is added: the pictures show the subject alone.\n"
+        : "The body follows this plan, floor by floor; the \"picture\" says that posture in its own words, near its start, and fits the action to it" + (people > 1 ? ": one of the people has it, each of the others another one" : "") + ". "
         + "Nobody poses, nobody looks at the camera, and nobody simply stands. Only " + (story ? "the story or " : "") + "the player's own words can ask for another posture.\n"
         + string.Concat(Enumerable.Range(1, LadderMath.Stages).Select(s => "Floor " + s + ": " + PostureOf(twist, s) + ".\n"));
 
@@ -288,12 +299,12 @@ public static class LadderPrompts
         "Before the stages, give \"places\": 15 different places of a few English words, one per floor in order, from the most modest to the most grandiose, no two alike; "
         + "each floor's picture happens in its own place.\n";
 
-    private static string StagesFormat(List<(string From, string To)> criteria, bool places, int people, bool placed, bool kept) =>
-        "Answer with JSON only, no other text: {" + (placed ? "\"place\":\"...\"," : "") + (kept ? "\"fixed\":\"...\"," : "") + "\"scene\":\"...\"," + (criteria.Count == 0 ? "" : "\"evolution\":[" + string.Join(",", criteria.Select(c => "{\"about\":\"" + Clean(c.From) + " → " + Clean(c.To) + "\"," + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"")) + "}")) + "]," + (criteria.Count < 2 ? "" : "\"together\":{" + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"")) + "},")) + (places ? "\"places\":[\"...\",\"...\"]," + (placed ? "\"moments\":[\"...\",\"...\"]," : "") : "")
+    private static string StagesFormat(List<(string From, string To)> criteria, bool places, int people, bool placed) =>
+        "Answer with JSON only, no other text: {" + (placed ? "\"place\":\"...\"," : "") + "\"scene\":\"...\"," + (criteria.Count == 0 ? "" : "\"evolution\":[" + string.Join(",", criteria.Select(c => "{\"about\":\"" + Clean(c.From) + " → " + Clean(c.To) + "\"," + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"")) + "}")) + "]," + (criteria.Count < 2 ? "" : "\"together\":{" + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"")) + "},")) + (places ? "\"places\":[\"...\",\"...\"]," + (placed ? "\"moments\":[\"...\",\"...\"]," : "") : "")
         + "\"stages\":[{\"name\":\"nom en français\"," + (placed && places ? "\"spot\":\"...\",\"moment\":\"...\"," : "") + "\"picture\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"}]}";
 
-    /// <summary>`text` = the game's Subject, with its criteria (<see cref="LadderCriteria"/>).</summary>
-    public static string RunStagesQuestion(string text, int twist)
+    /// <summary>`text` = the game's Subject, with its criteria (<see cref="LadderCriteria"/>); `someone`: <see cref="HasSomeone"/>.</summary>
+    public static string RunStagesQuestion(string text, int twist, bool? someone = null)
     {
         var (subject, criteria) = LadderCriteria.Split(text);
         var t = Twists[Math.Clamp(twist, 0, Twists.Length - 1)];
@@ -306,12 +317,11 @@ public static class LadderPrompts
             + "of at most 40 words " + (LadderCriteria.People(text).Count == 0 ? "describing the subject at this stage (shape, size, materials, details)" : "saying what they do at this stage (pose, action, power)") + (place.Length > 0 ? SpotSaid : " AND the place around it: a setting that fits this stage and "
             + "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n")
             + RichnessPlan(place.Length > 0) + (place.Length > 0 ? SpotsPlan : PlacesPlan) + CriteriaPlan(criteria)
-            + PeoplePlan(LadderCriteria.People(text).Count, place.Length > 0) + PosturePlan(LadderCriteria.People(text).Count, twist, false)
-            + FixedRule(LadderCriteria.FixedOf(text), criteria)
+            + PeoplePlan(LadderCriteria.People(text).Count, place.Length > 0, someone) + PosturePlan(LadderCriteria.People(text).Count, twist, false, someone)
             + "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n"
             + "Never reuse the " + (place.Length > 0 ? "spot" : "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n"
             + "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"" + PlainLook + "\". Never a background, a light nor a mood.\n"
-            + NameRule + StagesFormat(criteria, true, LadderCriteria.People(text).Count, place.Length > 0, LadderCriteria.FixedOf(text).Length > 0);
+            + NameRule + StagesFormat(criteria, true, LadderCriteria.People(text).Count, place.Length > 0);
     }
 
     /// <summary>A story the player told for a run: where it happens and who, then its moments in order (English).</summary>
@@ -372,7 +382,7 @@ public static class LadderPrompts
     /// <summary>The stages of a story run: the code's floor-by-floor plan (<see cref="StoryBeat"/>) is given to the AI,
     /// so the steps are paced over the whole run. The story keeps its own places (the twist only shuffles the postures). Same answer as
     /// <see cref="RunStagesQuestion"/> (read by <see cref="ParseRunStages"/>).</summary>
-    public static string StoryStagesQuestion(string text, RunStory story, int twist)
+    public static string StoryStagesQuestion(string text, RunStory story, int twist, bool? someone = null)
     {
         var (subject, criteria) = LadderCriteria.Split(text);
         var place = LadderCriteria.PlaceOf(text);
@@ -393,12 +403,11 @@ public static class LadderPrompts
             + "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
             + "of at most 40 words " + (LadderCriteria.People(text).Count == 0 ? "describing the subject at this moment (look, clothes, expression, pose, action)" : "saying what they do at this moment (pose, action)") + (place.Length > 0 ? SpotSaid : " AND the place around it, with real background details.\n")
             + RichnessPlan(place.Length > 0) + CriteriaPlan(criteria)
-            + PeoplePlan(LadderCriteria.People(text).Count, place.Length > 0) + PosturePlan(LadderCriteria.People(text).Count, twist, true)
-            + FixedRule(LadderCriteria.FixedOf(text), criteria)
+            + PeoplePlan(LadderCriteria.People(text).Count, place.Length > 0, someone) + PosturePlan(LadderCriteria.People(text).Count, twist, true, someone)
             + "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n"
             + "Never reuse the " + (place.Length > 0 ? "spot" : "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n"
             + "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"" + PlainLook + "\". Never a background, a light nor a mood.\n"
-            + NameRule + StagesFormat(criteria, false, LadderCriteria.People(text).Count, place.Length > 0, LadderCriteria.FixedOf(text).Length > 0);
+            + NameRule + StagesFormat(criteria, false, LadderCriteria.People(text).Count, place.Length > 0);
     }
 
     /// <summary>The enemies' bestiary: (French name, English look). Enemies never come from the player's subject; they
@@ -468,8 +477,8 @@ public static class LadderPrompts
         var known = people.Count == 1 ? English(LadderCriteria.CharacterOf(people[0])) : "";
         // The place as the AI said it once in English, or in the player's own words.
         var place = LadderCriteria.PlaceOf(text) is { Length: > 0 } chosen ? Short(Clean(Text(root, "place")), 300) is { Length: > 0 } told ? told : Clean(chosen) : "";
-        // What never changes, as the AI worded it once, or in the player's own words.
-        var kept = LadderCriteria.FixedOf(text) is { Length: > 0 } wanted ? Short(Clean(Text(root, "fixed")), 300) is { Length: > 0 } worded ? worded : Clean(wanted) : "";
+        // What never changes, as WithFixedSaid left it in the subject.
+        var kept = Clean(LadderCriteria.FixedOf(text));
         // The mood is the code's too: told to the AI, « winter » froze the place itself.
         if (place.Length > 0) place = place.TrimEnd('.') + ", " + Moods[Math.Clamp(twist, 0, Moods.Length - 1)];
         var criteria = LadderCriteria.Split(text).Criteria.Count;
@@ -572,6 +581,19 @@ public static class LadderPrompts
         var (subject, criteria) = LadderCriteria.Split(text);
         return Who(root, subject) is { Count: > 0 } who ? LadderCriteria.WithSame(LadderCriteria.Join(subject, criteria, [.. who]), text) : text;
     }
+
+    public const int SomeoneLength = 60;
+
+    /// <summary>Asked when nobody is described nor named: is there anybody in the player's sentence? See <see cref="HasSomeone"/>.</summary>
+    public static string SomeoneQuestion(string text) =>
+        "Y a-t-il des personnes dans ce que décrit cette phrase : « " + Clean(LadderCriteria.Split(text).Subject) + " » ? Une personne, un métier, un groupe de gens ou un personnage au corps humain comptent. Une chose, une plante, un animal, un monstre ou un lieu ne comptent pas.\n"
+        + "Exemples : « une sorcière dans la forêt » → {\"someone\":true} ; « un château de sable » → {\"someone\":false} ; « des musiciens de rue » → {\"someone\":true} ; « un chat sur un toit » → {\"someone\":false} ; "
+        + "« deux rivales » → {\"someone\":true} ; « une fusée » → {\"someone\":false}\n"
+        + "Réponds seulement avec le JSON.";
+
+    /// <summary>Whether the player's sentence has a person in it, from the answer to <see cref="SomeoneQuestion"/>; null when it does not say.</summary>
+    public static bool? HasSomeone(string answer) =>
+        Json(answer) is { } root && root.TryGetProperty("someone", out var one) && one.ValueKind is JsonValueKind.True or JsonValueKind.False ? one.GetBoolean() : null;
 
     // A name that is not in the sentence is left out.
     private static List<string> Who(JsonElement root, string subject)

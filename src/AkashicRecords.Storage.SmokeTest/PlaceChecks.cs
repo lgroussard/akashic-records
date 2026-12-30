@@ -38,12 +38,16 @@ internal static class PlaceChecks
               && LadderCriteria.FixedOf(LadderPrompts.WithNamed(LadderCriteria.WithFixed("Tracer au repos", "ses gants"), "{\"names\":[\"Tracer from Overwatch\"]}")) == "ses gants",
             "never changes: kept in the subject and read back, never taken for the sentence nor for a style");
         var evolves = "\"evolution\":[{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6\"}],";
-        var grown = LadderPrompts.ParseRunStages("{\"fixed\":\"a dark brown trunk.\",\"place\":\"a meadow\"," + evolves + stages, 0, 0, tree)!;
-        check(LadderPrompts.RunStagesQuestion(tree, 0) is var askedTree && askedTree.Contains("\"fixed\":\"...\"") && askedTree.Contains("still evolves") && !LadderPrompts.RunStagesQuestion(text, 0).Contains("\"fixed\"") && LadderPrompts.StoryStagesQuestion(tree, story, 0).Contains("\"fixed\":\"...\"")
+        var grown = LadderPrompts.ParseRunStages("{\"place\":\"a meadow\"," + evolves + stages, 0, 0, LadderPrompts.WithFixedSaid(tree, "{\"fixed\":\"a dark brown trunk.\"}"))!;
+        check(LadderPrompts.RunStagesQuestion(tree, 0) is var askedTree && !askedTree.Contains("tronc") && LadderPrompts.FixedQuestion(tree) is var askedFixed && askedFixed.Contains("le 'tronc', son écorce - brune") && askedFixed.Contains("still evolves") && !askedTree.Contains("Floor 1: ") && LadderPrompts.RunStagesQuestion(text, 0).Contains("Floor 1: " + LadderPrompts.PostureOf(0, 1)) && LadderPrompts.WithFixedSaid(tree, "rien") == tree
               && grown[0].Picture == "Thing 1. s1. Exact details: a dark brown trunk. Place: a meadow, " + LadderPrompts.Moods[0] && grown.All(s => s.Picture.Contains("Exact details: a dark brown trunk")) && grown[14].Picture.Contains("s6")
-              && LadderPrompts.ParseRunStages("{" + evolves + stages, 0, 0, tree)![4].Picture.Contains("Exact details: le 'tronc', son écorce - brune") && !LadderPrompts.ParseRunStages("{\"fixed\":\"a trunk\"," + stages, 0, 0, "x")![0].Picture.Contains("trunk")
+              && LadderPrompts.ParseRunStages("{" + evolves + stages, 0, 0, tree)![4].Picture.Contains("Exact details: le 'tronc', son écorce - brune")
               && !LadderPrompts.TitlesQuestion(tree, [grown[0].Picture]).Contains("trunk") && LadderPrompts.TitlesQuestion(tree, [grown[0].Picture]).Contains("1. Thing 1. s1\n"),
             "never changes: worded once and said in every picture, in the player's own words when the AI forgot it, never in a title");
+
+        check(LadderPrompts.HasSomeone("{\"names\":[],\"someone\":true}") == true && LadderPrompts.HasSomeone("{\"names\":[],\"someone\":false}") == false && LadderPrompts.HasSomeone("{\"names\":[]}") is null && LadderPrompts.HasSomeone("rien") is null
+              && LadderPrompts.RunStagesQuestion("une sorcière", 3, true).Contains("Floor 2: " + LadderPrompts.PostureOf(3, 2)) && LadderPrompts.RunStagesQuestion(tree, 0, false) is var lone && lone.Contains("Nobody is added beside it") && !lone.Contains("witch") && !lone.Contains("Floor 1: "),
+            "postures: a plan when someone is in the sentence, nobody in the pictures of a thing");
 
         var plain = "One grown adult, x. Scene: Thing. Look: " + LadderPrompts.PlainLook;
         var shots = Enumerable.Range(1, 15).Select(s => LadderPrompts.RunPicturePrompt(plain, 3, s)).ToList();
@@ -72,7 +76,7 @@ internal static class PlaceChecks
             "titles: a picture left with a floor's number gets one written from its sentence");
 
         var lines = new[] { text, asked[0], asked[12], LadderPrompts.RunStagesQuestion(simple, 5), told, LadderCriteria.Line(text), english[3].Picture, string.Join("|", LadderPrompts.Moods), string.Join("|", Titles), string.Join("|", titles),
-            tree, LadderPrompts.RunStagesQuestion(tree, 3), LadderPrompts.StoryStagesQuestion(tree, story, 9), LadderCriteria.Line(tree), grown[7].Picture, string.Join("|", shots), string.Join("|", Enumerable.Range(0, 16).SelectMany(t => Enumerable.Range(1, 15).Select(s => LadderPrompts.PostureOf(t, s)))) }.Select(l => System.Text.Json.JsonSerializer.Serialize(l, Plain)).ToList();
+            tree, LadderPrompts.FixedQuestion(tree), LadderPrompts.SomeoneQuestion("un \"arbre\""), LadderPrompts.RunStagesQuestion(tree, 3), LadderPrompts.StoryStagesQuestion(tree, story, 9), LadderCriteria.Line(tree), grown[7].Picture, string.Join("|", shots), LadderPrompts.RunStagesQuestion("une sorcière", 3, true), LadderPrompts.RunStagesQuestion(tree, 3, false), LadderPrompts.StoryStagesQuestion("une sorcière", story, 9, true), string.Join("|", Enumerable.Range(0, 16).SelectMany(t => Enumerable.Range(1, 15).Select(s => LadderPrompts.PostureOf(t, s)))) }.Select(l => System.Text.Json.JsonSerializer.Serialize(l, Plain)).ToList();
         var root = AppContext.BaseDirectory;
         while (root is not null && !Directory.Exists(Path.Combine(root, "android", "app"))) root = Path.GetDirectoryName(root);
         var file = root is null ? "" : Path.Combine(root, "android", "app", "src", "test", "resources", "ladder", "lieu-pc.txt");

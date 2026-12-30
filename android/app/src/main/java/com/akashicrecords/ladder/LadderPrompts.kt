@@ -203,7 +203,9 @@ object LadderPrompts {
 
     /** The people the player describes are put by the code in every picture; the AI that writes the floors is only told that
      *  they exist (as on the PC, PeoplePlan). */
-    private fun peoplePlan(people: Int, placed: Boolean): String = if (people == 0)
+    private fun peoplePlan(people: Int, placed: Boolean, someone: Boolean?): String = if (people == 0 && someone == false)
+        "The player's subject is not a person: every \"picture\" shows it whole, as the main thing. Nobody is added beside it, not even far away; only people of the player's own sentence can be there.\n"
+    else if (people == 0)
         "A floor's \"picture\" never describes a person's face, hair, skin, age nor body, unless the player's sentence does. " + (if (placed) "When the player's sentence has a person in it, every \"picture\" calls them \"an adult ...\", never small nor young; without one, nobody is in the pictures.\n" else "It calls every person an adult (for example an adult witch).\n")
     else "The look of each person is written elsewhere and added to every picture afterwards. So each \"picture\" starts with \"" + they(people) + "\" and says only the place and what happens there: never who they are, never their clothes, hats, hair, face nor body, never that they look alike, never seen from behind.\n"
 
@@ -214,13 +216,23 @@ object LadderPrompts {
         "Everything happens in ONE place, or kind of place, chosen by the player (in French): \"" + clean(place) + "\". Every picture is there and nowhere else, whatever the stage and whatever the story: no other building, no other landscape, no travel. What grows is the action, the light and how much of this place is seen; it never becomes a better place.\n" +
             "Give \"place\" first: one English phrase of at most 25 words for an image generator, that names this place exactly and three to five things always seen there (walls, floor, furniture, view), faithful to the player's words, without its light, its weather nor its season. It is added to every picture afterwards: a floor's \"picture\" never repeats it.\n"
 
-    /** What the player wants the same in every picture (LadderCriteria.fixedOf): worded once, then said by the code (as on the PC, FixedRule). */
-    private fun fixedRule(kept: String, criteria: List<Pair<String, String>>): String = if (kept.isEmpty()) "" else
-        "The player wants these things to look exactly the same in every picture (in French): \"" + clean(kept) + "\".\n" +
-            "Give them once, in \"fixed\": one English phrase of at most 35 words for an image generator that names each of these things and its exact visible features (precise colour, shape, material, marks), " +
-            "faithful to the player's words, choosing one precise feature yourself where the player gives none; about these things only, never about the rest of the subject, the place nor the light." +
-            (if (criteria.isEmpty()) "" else " What evolves (" + criteria.joinToString(" ; ") { "\"" + clean(it.first) + "\" to \"" + clean(it.second) + "\"" } + ") still evolves: \"fixed\" never says anything about it.") +
-            " It is added to every picture afterwards: a floor's \"picture\" never gives these things another colour, shape nor material, even when the subject grows.\n"
+    const val FIXED_LENGTH = 200
+
+    /** What never changes (LadderCriteria.fixedOf), worded once with its colours and shapes, in a question of its own (as on the PC, FixedQuestion). */
+    fun fixedQuestion(text: String): String {
+        val (subject, criteria) = LadderCriteria.split(text)
+        return "The player of a game describes, in French, the pictures they want: \"" + clean(subject) + "\". These things must look exactly the same in every picture: \"" + clean(LadderCriteria.fixedOf(text)) + "\".\n" +
+            "Give \"fixed\": one English phrase of at most 25 words for an image generator that names each of these things and its exact visible features (precise colour, shape, material), " +
+            "faithful to the player's words, choosing one precise feature yourself where the player gives none. Only what is seen of these things: nothing about the rest of the subject, the place, the light nor the size." +
+            (if (criteria.isEmpty()) "" else " What evolves (" + criteria.joinToString(" ; ") { "\"" + clean(it.first) + "\" to \"" + clean(it.second) + "\"" } + ") still evolves: say nothing about it.") +
+            "\nExample: « les volets » of « une maison » → {\"fixed\":\"pale blue wooden shutters with peeling paint and black iron hinges\"}\nAnswer with JSON only."
+    }
+
+    /** The game's Subject with what never changes as the [answer] words it, in the player's own words when it cannot be read (as on the PC, WithFixedSaid). */
+    fun withFixedSaid(text: String, answer: String): String {
+        val said = json(answer)?.let { short(clean(text(it, "fixed")), 250) } ?: ""
+        return if (said.isEmpty()) text else LadderCriteria.withFixed(text, said)
+    }
 
     /** What a body does, one per floor (as on the PC, Postures). */
     val POSTURES: Array<String> = arrayOf(
@@ -245,9 +257,11 @@ object LadderPrompts {
     /** The posture of floor [stage]: never twice in a run, in another order for each twist (as on the PC, PostureOf). */
     fun postureOf(twist: Int, stage: Int): String = POSTURES[((twist.toLong() * 3 + stage.toLong() * (2 * (twist % 8) + 1)) % POSTURES.size).toInt()]
 
-    private fun posturePlan(people: Int, twist: Int, story: Boolean): String =
-        (if (people == 0) "When the subject is a person, their body follows this plan (a subject that is a thing, a plant, an animal or a place ignores it, and nobody is added for it)" else "The body follows this plan") +
-            ", floor by floor; the \"picture\" says that posture in its own words, near its start, and fits the action to it" + (if (people > 1) ": one of the people has it, each of the others another one" else "") + ". " +
+    /** The floor-by-floor plan is only for a sentence that has [someone] in it (null = not known; as on the PC, PosturePlan). */
+    private fun posturePlan(people: Int, twist: Int, story: Boolean, someone: Boolean?): String = if (people == 0 && someone == false) "" else if (people == 0 && someone == null)
+        "When the player's sentence has a person in it, that person never poses, never looks at the camera and never simply stands: another posture at every floor (sitting, crouching, leaning, kneeling, walking past, reaching up, climbing, turning around, bent over something). When it has none, nobody is added: the pictures show the subject alone.\n"
+    else
+        "The body follows this plan, floor by floor; the \"picture\" says that posture in its own words, near its start, and fits the action to it" + (if (people > 1) ": one of the people has it, each of the others another one" else "") + ". " +
             "Nobody poses, nobody looks at the camera, and nobody simply stands. Only " + (if (story) "the story or " else "") + "the player's own words can ask for another posture.\n" +
             (1..LadderMath.STAGES).joinToString("") { "Floor " + it + ": " + postureOf(twist, it) + ".\n" }
 
@@ -284,12 +298,12 @@ object LadderPrompts {
         "Before the stages, give \"places\": 15 different places of a few English words, one per floor in order, from the most modest to the most grandiose, no two alike; " +
             "each floor's picture happens in its own place.\n"
 
-    private fun stagesFormat(criteria: List<Pair<String, String>>, places: Boolean, people: Int, placed: Boolean, kept: Boolean): String =
-        "Answer with JSON only, no other text: {" + (if (placed) "\"place\":\"...\"," else "") + (if (kept) "\"fixed\":\"...\"," else "") + "\"scene\":\"...\"," + (if (criteria.isEmpty()) "" else "\"evolution\":[" + criteria.joinToString(",") { c -> "{\"about\":\"" + clean(c.first) + " → " + clean(c.second) + "\"," + CRITERIA_STATES.joinToString(",") { "\"$it\":\"" + (if (people == 0) "" else they(people) + " ") + "...\"" } + "}" } + "]," + (if (criteria.size < 2) "" else "\"together\":{" + CRITERIA_STATES.joinToString(",") { "\"$it\":\"" + (if (people == 0) "" else they(people) + " ") + "...\"" } + "},")) + (if (places) "\"places\":[\"...\",\"...\"]," + (if (placed) "\"moments\":[\"...\",\"...\"]," else "") else "") +
+    private fun stagesFormat(criteria: List<Pair<String, String>>, places: Boolean, people: Int, placed: Boolean): String =
+        "Answer with JSON only, no other text: {" + (if (placed) "\"place\":\"...\"," else "") + "\"scene\":\"...\"," + (if (criteria.isEmpty()) "" else "\"evolution\":[" + criteria.joinToString(",") { c -> "{\"about\":\"" + clean(c.first) + " → " + clean(c.second) + "\"," + CRITERIA_STATES.joinToString(",") { "\"$it\":\"" + (if (people == 0) "" else they(people) + " ") + "...\"" } + "}" } + "]," + (if (criteria.size < 2) "" else "\"together\":{" + CRITERIA_STATES.joinToString(",") { "\"$it\":\"" + (if (people == 0) "" else they(people) + " ") + "...\"" } + "},")) + (if (places) "\"places\":[\"...\",\"...\"]," + (if (placed) "\"moments\":[\"...\",\"...\"]," else "") else "") +
             "\"stages\":[{\"name\":\"nom en français\"," + (if (placed && places) "\"spot\":\"...\",\"moment\":\"...\"," else "") + "\"picture\":\"" + (if (people == 0) "" else they(people) + " ") + "...\"}]}"
 
     /** [text] = the game's Subject, with its criteria ([LadderCriteria]). */
-    fun runStagesQuestion(text: String, twist: Int): String {
+    fun runStagesQuestion(text: String, twist: Int, someone: Boolean? = null): String {
         val (subject, criteria) = LadderCriteria.split(text)
         val t = TWISTS[twist.coerceIn(0, TWISTS.size - 1)]
         val place = LadderCriteria.placeOf(text)
@@ -302,12 +316,11 @@ object LadderPrompts {
             "of at most 40 words " + (if (LadderCriteria.people(text).isEmpty()) "describing the subject at this stage (shape, size, materials, details)" else "saying what they do at this stage (pose, action, power)") + (if (placed) SPOT_SAID else " AND the place around it: a setting that fits this stage and " +
             "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n") +
             richnessPlan(placed) + (if (placed) SPOTS_PLAN else PLACES_PLAN) + criteriaPlan(criteria) +
-            peoplePlan(LadderCriteria.people(text).size, placed) + posturePlan(LadderCriteria.people(text).size, twist, false) +
-            fixedRule(LadderCriteria.fixedOf(text), criteria) +
+            peoplePlan(LadderCriteria.people(text).size, placed, someone) + posturePlan(LadderCriteria.people(text).size, twist, false, someone) +
             "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n" +
             "Never reuse the " + (if (placed) "spot" else "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
             "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"" + PLAIN_LOOK + "\". Never a background, a light nor a mood.\n" +
-            NAME_RULE + stagesFormat(criteria, true, LadderCriteria.people(text).size, placed, LadderCriteria.fixedOf(text).isNotEmpty())
+            NAME_RULE + stagesFormat(criteria, true, LadderCriteria.people(text).size, placed)
     }
 
     /** A story the player told for a run: where it happens and who, then its moments in order (English). */
@@ -356,7 +369,7 @@ object LadderPrompts {
     }
 
     /** The stages of a story run, from the code's floor plan (as on the PC, StoryStagesQuestion); read by [parseRunStages]. */
-    fun storyStagesQuestion(text: String, story: RunStory, twist: Int): String {
+    fun storyStagesQuestion(text: String, story: RunStory, twist: Int, someone: Boolean? = null): String {
         val (subject, criteria) = LadderCriteria.split(text)
         val place = LadderCriteria.placeOf(text)
         val placed = place.isNotEmpty()
@@ -377,12 +390,11 @@ object LadderPrompts {
             "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words " + (if (LadderCriteria.people(text).isEmpty()) "describing the subject at this moment (look, clothes, expression, pose, action)" else "saying what they do at this moment (pose, action)") + (if (placed) SPOT_SAID else " AND the place around it, with real background details.\n") +
             richnessPlan(placed) + criteriaPlan(criteria) +
-            peoplePlan(LadderCriteria.people(text).size, placed) + posturePlan(LadderCriteria.people(text).size, twist, true) +
-            fixedRule(LadderCriteria.fixedOf(text), criteria) +
+            peoplePlan(LadderCriteria.people(text).size, placed, someone) + posturePlan(LadderCriteria.people(text).size, twist, true, someone) +
             "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n" +
             "Never reuse the " + (if (placed) "spot" else "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
             "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"" + PLAIN_LOOK + "\". Never a background, a light nor a mood.\n" +
-            NAME_RULE + stagesFormat(criteria, false, LadderCriteria.people(text).size, placed, LadderCriteria.fixedOf(text).isNotEmpty())
+            NAME_RULE + stagesFormat(criteria, false, LadderCriteria.people(text).size, placed)
     }
 
     /** The enemies' bestiary: (French name, English look). Enemies never come from the player's subject (as on the PC). */
@@ -450,9 +462,8 @@ object LadderPrompts {
         val chosen = LadderCriteria.placeOf(subject)
         // The mood is the code's too: told to the AI, « winter » froze the place itself.
         val place = if (chosen.isEmpty()) "" else short(clean(text(root, "place")), 300).ifEmpty { clean(chosen) }.trimEnd('.') + ", " + MOODS[twist.coerceIn(0, MOODS.size - 1)]
-        // What never changes, as the AI worded it once, or in the player's own words.
-        val wanted = LadderCriteria.fixedOf(subject)
-        val kept = if (wanted.isEmpty()) "" else short(clean(text(root, "fixed")), 300).ifEmpty { clean(wanted) }
+        // What never changes, as withFixedSaid left it in the subject.
+        val kept = clean(LadderCriteria.fixedOf(subject))
         val criteria = LadderCriteria.split(subject).second.size
         var evolution = evolution(root).take(criteria)
         if (evolution.size < criteria) return null
@@ -543,6 +554,30 @@ object LadderPrompts {
         val who = who(root, subject)
         return if (who.isEmpty()) text else LadderCriteria.withSame(LadderCriteria.join(subject, criteria, who), text)
     }
+
+    const val SOMEONE_LENGTH = 60
+
+    /** Asked when nobody is described nor named: is there anybody in the player's sentence (as on the PC, SomeoneQuestion)? */
+    fun someoneQuestion(text: String): String =
+        "Y a-t-il des personnes dans ce que décrit cette phrase : « " + clean(LadderCriteria.split(text).first) + " » ? Une personne, un métier, un groupe de gens ou un personnage au corps humain comptent. Une chose, une plante, un animal, un monstre ou un lieu ne comptent pas.\n" +
+            "Exemples : « une sorcière dans la forêt » → {\"someone\":true} ; « un château de sable » → {\"someone\":false} ; « des musiciens de rue » → {\"someone\":true} ; « un chat sur un toit » → {\"someone\":false} ; " +
+            "« deux rivales » → {\"someone\":true} ; « une fusée » → {\"someone\":false}\n" +
+            "Réponds seulement avec le JSON."
+
+    /** The small question to ask before the stages (as the PC's WriteStagesAsync): who is named, else whether there is anybody, then what never
+     *  changes; (its name, the question, the answer's length), null when all are in [asked]. */
+    fun firstQuestion(text: String, asked: List<String>): Triple<String, String, Int>? {
+        val nobody = LadderCriteria.people(text).isEmpty()
+        return when {
+            nobody && "names" !in asked -> Triple("names", namesQuestion(text), NAMES_LENGTH)
+            nobody && "someone" !in asked -> Triple("someone", someoneQuestion(text), SOMEONE_LENGTH)
+            LadderCriteria.fixedOf(text).isNotEmpty() && "fixed" !in asked -> Triple("fixed", fixedQuestion(text), FIXED_LENGTH)
+            else -> null
+        }
+    }
+
+    /** Whether the player's sentence has a person in it, from the [answer] to [someoneQuestion]; null when it does not say (as on the PC, HasSomeone). */
+    fun hasSomeone(answer: String): Boolean? = json(answer)?.opt("someone") as? Boolean
 
     /** A name that is not in the sentence is left out. */
     private fun who(root: JSONObject, subject: String): List<String> {

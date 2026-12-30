@@ -124,8 +124,11 @@ Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: thos
 - **Cameras and postures** (2026-12-30): the camera is said first in the prompt (at the end it was forgotten) and never comes twice in a run: `Framings`
   for D to B, `WideFramings` for A and S; faces stay visible for someone described and for several people. When the sentences are written,
   the code gives each floor its own posture (`Postures`, another order for each twist), since the AI alone made people stand on most floors.
+  Only when someone is described, named or in the sentence (`HasSomeone`, from the answer to `SomeoneQuestion`); for a thing, the AI is told that nobody
+  is in the pictures: given the plan for a tree, it put a person beside it.
 - **« Ce qui ne change pas »** (2026-12-30, optional): what looks the same in every picture while the rest evolves (the trunk of a tree that grows
-  leafier). One more line of the Subject (`LadderCriteria.FixedOf`). The AI words its colour, shape and material once (`fixed`), the code adds
+  leafier). One more line of the Subject (`LadderCriteria.FixedOf`). The AI words its colour, shape and material once, in a small question of its
+  own (`FixedQuestion`: told of it, the AI that writes the floors drew a trunk without its tree), and the code adds
   them to every picture; the player's own words when the AI forgot. It never says anything about what evolves, and never goes into a title.
 
 - **« Le lieu »** (2026-12-29, optional): a place or a kind of place where every picture happens, for all four games. Without it the AI is
