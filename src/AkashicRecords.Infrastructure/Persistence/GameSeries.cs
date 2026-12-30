@@ -296,9 +296,12 @@ public sealed class GameSeries
     private const string Again = "\nReply with one valid JSON object only, nothing before or after it.";
 
     /// <summary>Titles for pictures that have none of their own ("" for one still without), null when the AI's answer cannot be read twice.</summary>
-    public static async Task<List<string>?> WriteTitlesAsync(Func<string, int, Task<string>> ask, string text, IReadOnlyList<string> pictures)
+    public static async Task<List<string>?> WriteTitlesAsync(Func<string, int, Task<string>> ask, string text, IReadOnlyList<string> pictures, bool? someone = null)
     {
-        var question = LadderPrompts.TitlesQuestion(text, pictures);
+        // A thing has no trade: another question.
+        if (LadderCriteria.People(text).Count > 0) someone = true;
+        someone ??= LadderPrompts.HasSomeone(await ask(LadderPrompts.SomeoneQuestion(text), LadderPrompts.SomeoneLength));
+        var question = LadderPrompts.TitlesQuestion(text, pictures, someone ?? true);
         return LadderPrompts.ParseTitles(await ask(question, LadderPrompts.TitlesLength), pictures.Count, text)
                ?? LadderPrompts.ParseTitles(await ask(question + Again, LadderPrompts.TitlesLength), pictures.Count, text);
     }
@@ -320,10 +323,10 @@ public sealed class GameSeries
         var question = story.Steps.Count >= 2 ? LadderPrompts.StoryStagesQuestion(subject, story, twist, someone) : LadderPrompts.RunStagesQuestion(subject, twist, someone);
         var parsed = await Read(question, a => LadderPrompts.ParseRunStages(a, twist, round, subject), LadderPrompts.RunAnswerLength)
                      ?? throw new InvalidOperationException("les étages reçus étaient illisibles, nouvel essai dans une minute.");
-        var bare = Enumerable.Range(0, parsed.Count).Where(i => LadderPrompts.NeedsTitle(parsed[i].Name, subject)).ToList();
-        if (bare.Count > 0 && await WriteTitlesAsync(ask, subject, bare.Select(i => parsed[i].Picture).ToList()) is { } names)
-            for (var i = 0; i < bare.Count; i++)
-                if (names[i].Length > 0) parsed[bare[i]] = parsed[bare[i]] with { Name = names[i] };
+        // The names given along with the sentences are poor (« La femme en rotation »): the titles are asked on their own.
+        if (await WriteTitlesAsync(ask, subject, parsed.Select(s => s.Picture).ToList(), someone) is { } names)
+            for (var i = 0; i < parsed.Count; i++)
+                if (names[i].Length > 0) parsed[i] = parsed[i] with { Name = names[i] };
         if (lots is not null && await Read(LadderPrompts.LotTitlesQuestion(subject, lots.Select(s => parsed[s - 1].Picture).ToList()), a => LadderPrompts.ParseLotTitles(a, lots.Length), LadderPrompts.LotTitlesLength) is { } titles)
             parsed = LadderPrompts.WithLotTitles(parsed, lots, titles);
         return parsed;

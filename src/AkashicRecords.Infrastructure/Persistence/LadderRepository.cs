@@ -352,16 +352,49 @@ public sealed class LadderRepository
         cmd.ExecuteNonQuery();
     }
 
-    /// <summary>The first run, latest game first, with pictures made whose titles say nothing of them (LadderPrompts.NeedsTitle), but for those in `tried`.</summary>
-    public (LadderGame Game, int Round, List<LadderStage> Stages)? Untitled(IReadOnlySet<(int, int)> tried)
+    /// <summary>How many times a picture's title is asked for before the one it has stays.</summary>
+    public const int TitleTries = 3;
+
+    /// <summary>The first run, latest game first, with pictures made whose titles are to be written: they say nothing of them (LadderPrompts.NeedsTitle), or
+    /// come from before the present way of asking (LadderPrompts.TitleRule). Each one once: see <see cref="Titled"/>.</summary>
+    public (LadderGame Game, int Round, List<LadderStage> Stages)? Untitled(DateTime? since = null)
     {
+        var done = new HashSet<(int, int, int)>();
+        using (var c = _factory.CreateOpenConnection())
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT GameId, Round, Position FROM LadderTitled WHERE Rule = $r AND Tries >= $t;";
+            cmd.Parameters.AddWithValue("$r", LadderPrompts.TitleRule);
+            cmd.Parameters.AddWithValue("$t", TitleTries);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read()) done.Add((reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2)));
+        }
         foreach (var game in Games().OrderByDescending(g => g.CreatedAt))
         {
             var made = Shots(game.Id).Select(s => (s.Round, s.Stage)).ToHashSet();
-            foreach (var run in Stages(game.Id).Where(s => LadderPrompts.NeedsTitle(s.Name, game.Subject) && made.Contains((s.Round, s.Position))).GroupBy(s => s.Round))
-                if (!tried.Contains((game.Id, run.Key))) return (game, run.Key, run.ToList());
+            var old = game.CreatedAt < (since ?? LadderPrompts.TitleRuleSince);
+            if (Stages(game.Id).Where(s => (old || LadderPrompts.NeedsTitle(s.Name, game.Subject)) && made.Contains((s.Round, s.Position)) && !done.Contains((game.Id, s.Round, s.Position)))
+                    .GroupBy(s => s.Round).FirstOrDefault() is { } run) return (game, run.Key, run.ToList());
         }
         return null;
+    }
+
+    /// <summary>A picture's title was asked for: written, it is never asked again; not (`written` false), a few times at most, restarts included.</summary>
+    public void Titled(int gameId, int round, int position, bool written)
+    {
+        Guard();
+        using var c = _factory.CreateOpenConnection();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO LadderTitled(GameId, Round, Position, Rule, Tries) VALUES ($g, $r, $p, $rule, $n)
+            ON CONFLICT(GameId, Round, Position) DO UPDATE SET Tries = CASE WHEN Rule = excluded.Rule THEN Tries + excluded.Tries ELSE excluded.Tries END, Rule = excluded.Rule;
+            """;
+        cmd.Parameters.AddWithValue("$g", gameId);
+        cmd.Parameters.AddWithValue("$r", round);
+        cmd.Parameters.AddWithValue("$p", position);
+        cmd.Parameters.AddWithValue("$rule", LadderPrompts.TitleRule);
+        cmd.Parameters.AddWithValue("$n", written ? TitleTries : 1);
+        cmd.ExecuteNonQuery();
     }
 
     /// <summary>Writes the game's stages (positions 1..n) unless it already has them.</summary>
