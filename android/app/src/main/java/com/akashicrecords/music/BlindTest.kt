@@ -75,10 +75,9 @@ object BlindTest {
     fun pool(songs: List<BlindSong>): List<BlindSong> =
         songs.filter { it.title.isNotBlank() && !(it.seconds != null && it.seconds > 0 && it.seconds < 20) }.distinctBy { it.key }
 
-    /** The whole pool in a random order, those [first] says yes to ahead: the game takes the first ten, the others
-     * stand in for a song that cannot be played. */
-    fun draw(pool: List<BlindSong>, random: Random = Random.Default, first: (BlindSong) -> Boolean = { true }): List<BlindSong> =
-        pool.partition(first).let { (a, b) -> a.shuffled(random) + b.shuffled(random) }
+    /** The whole pool in a random order, on this device or not alike: the game takes the first ten, the others stand in for
+     * a song that cannot be played. */
+    fun draw(pool: List<BlindSong>, random: Random = Random.Default): List<BlindSong> = pool.shuffled(random)
 
     /** Where the excerpt starts, in seconds: once the song is under way (between a quarter and half of it), or « Mode
      * difficile » anywhere. [spot]: the chance, from 0 to 1. */

@@ -369,8 +369,8 @@ private fun ColumnScope.SetupPage(
                 else -> BlindTest.poolText(pool.size) + when {
                     here == pool.size -> ""
                     here == 0 -> "\nAucun n'est sur ce téléphone : ils viennent du serveur."
-                    here == 1 -> "\n1 est sur ce téléphone : il passe d'abord."
-                    else -> "\n$here sont sur ce téléphone : ils passent d'abord."
+                    here == 1 -> "\n1 est sur ce téléphone, les autres viennent du serveur."
+                    else -> "\n$here sont sur ce téléphone, les autres viennent du serveur."
                 }
             },
         )
@@ -382,7 +382,7 @@ private fun ColumnScope.SetupPage(
             Running.source = source
             Running.name = when (from) { FROM_LIBRARY -> "toute la bibliothèque"; FROM_ARTIST -> artist; else -> mood }
             Running.hard = hard
-            onStart(BlindTestGame(BlindTest.draw(pool) { s -> byId[s.id]?.let(library::isLocal) == true }, artistCounts = from != FROM_ARTIST))
+            onStart(BlindTestGame(BlindTest.draw(pool), artistCounts = from != FROM_ARTIST))
         }
     }
 }
