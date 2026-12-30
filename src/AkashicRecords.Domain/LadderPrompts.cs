@@ -236,7 +236,7 @@ public static class LadderPrompts
     private const string SpotSaid = " AND the spot of that place where it happens, with real background details of that place.\n";
 
     // Told about « 15 floors », the AI called the pictures « Troisième étage ».
-    private const string NameRule = "A \"name\" is the title of its picture alone: what is seen in it (the action, an object, the mood), never where it comes in the series. No number, no rank, and never the words étage, niveau, palier, étape, floor nor stage.\n";
+    private const string NameRule = "A \"name\" is the title of its picture alone, in 4 to 8 French words: it always says WHAT is seen (an action, an object) AND WHERE (the place or the spot of this picture, by its name), like « Une lettre lue sous le porche de la grange » or « Course sur les toits du port ». Never a mood, a feeling nor an idea (« Concentration », « Première course »), never where it comes in the series. No number, no rank, and never the words étage, niveau, palier, étape, floor nor stage.\n";
 
     private const string FloorWords = @"(?:(?:premi(?:er|[èe]re)|seconde?|derni(?:er|[èe]re)|\p{L}+i[èe]me|\d+\s?(?:er|[èe]re|nde?|i?[èe]me|e|è)?|[ivx]+e?)\s+(?:[ée]tage|niveau|palier|[ée]tape|floor|stage)|(?:[ée]tage|niveau|palier|[ée]tape|floor|stage)\s*(?:n°\s*)?(?:\d+|[ivx]+|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze))(?!\p{L})";
 
@@ -264,8 +264,17 @@ public static class LadderPrompts
         return who.Length == 0 ? "" : char.ToUpperInvariant(who[0]) + Short(who, 60)[1..];
     }
 
-    /// <summary>A picture whose title says nothing of it (<see cref="StageName"/> had only a floor's number): one is asked with <see cref="TitlesQuestion"/>.</summary>
-    public static bool NeedsTitle(string name, string text) => Untitled(text) is { Length: > 0 } who && string.Equals(StageName(name, text), who, StringComparison.OrdinalIgnoreCase);
+    // Told by a title's words: « sur les toits », « au bord du lac »; not « au repos » nor « sous pression ».
+    private static readonly System.Text.RegularExpressions.Regex PlaceWords = new(
+        @"(?<!\p{L})(?:dans|sur|sous|devant|derrière|près|entre|contre|chez|parmi|vers|depuis|jusqu|autour|au[- ]dessus|au[- ]dessous|le long|face|à la|aux?|à l(?=['’]))(?!\p{L})(?!['’](?:aise|écoute|affût|attaque|aube)(?!\p{L})|\s+(?:repos|travail|calme|combat|réveil|tension|pression|la défensive|le qui-vive|l['’](?:effort|élan|attente|action)))",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>Whether a title says where its picture happens.</summary>
+    public static bool SaysPlace(string name) => PlaceWords.IsMatch(name);
+
+    /// <summary>A picture whose title does not say what is seen: only a floor's number (<see cref="StageName"/>), who it shows, or a word without any
+    /// place (« Concentration »). One is asked with <see cref="TitlesQuestion"/>.</summary>
+    public static bool NeedsTitle(string name, string text) => !SaysPlace(StageName(name, text)) || Untitled(text) is { Length: > 0 } who && string.Equals(StageName(name, text), who, StringComparison.OrdinalIgnoreCase);
 
     public const int TitlesLength = 900;
 
@@ -273,12 +282,15 @@ public static class LadderPrompts
     /// sentences, the AI sometimes only gave the floor's number. Read by <see cref="ParseTitles"/>.</summary>
     public static string TitlesQuestion(string text, IReadOnlyList<string> pictures) =>
         "Voici " + pictures.Count + " images d'une même série, décrites en anglais. Leur sujet est toujours le même (décrit par le joueur) : « " + Clean(string.Join(", ", LadderCriteria.People(text).Prepend(LadderCriteria.Split(text).Subject))) + " ».\n"
-        + "Pour chacune, écris un titre français de 2 à 6 mots, comme celui d'un tableau : ce qui s'y passe, le geste, l'objet ou la lumière qu'on ne voit que dans cette image. "
+        + "Pour chacune, écris un titre français de 4 à 8 mots qui dit à la fois CE QU'ON VOIT (le geste ou l'objet de cette image) et OÙ (le lieu ou l'endroit précis, nommé). On doit pouvoir imaginer l'image en lisant le titre. "
+        + "C'est un vrai titre, en français correct avec ses articles : il commence par un objet ou un geste (« Une lettre », « Course », « À genoux », « Assise »), jamais par un verbe conjugué ni par « Position », et tient en une seule idée, sans énumération. Ne parle pas de la tenue ni du corps. "
+        + (LadderCriteria.PlaceOf(text) is { Length: > 0 } place ? "Toutes se passent ici : « " + Clean(place) + " » ; le titre dit donc quel coin de ce lieu. " : "")
+        + "Jamais une ambiance, une émotion ni une idée (interdits : « Concentration », « Première course », « Le calme avant la tempête »). "
         + "Tout le monde sait déjà qui est représenté : jamais son nom ni sa description. Jamais de numéro, de rang ni d'étage dans un titre.\n"
-        + "Exemples : « Le thé refroidit » ; « Une lettre sous la lampe » ; « Course sur les toits »\n"
+        + "Exemples : « Du thé renversé sur le comptoir du bar » ; « Une lettre lue sous le porche de la grange » ; « Course sur les toits du port »\n"
         + "Les images :\n"
         + string.Join("\n", pictures.Select((p, i) => (i + 1) + ". " + SceneOf(p)))
-        + "\nLes titres sont tous différents, ne commencent pas tous pareil et sont entièrement en français : aucun mot anglais (candle = bougie). Réponds seulement avec le JSON, le titre de chaque image sous son numéro, sans en oublier : {" + string.Join(",", pictures.Select((_, i) => "\"" + (i + 1) + "\":\"…\"")) + "}";
+        + "\nLes titres sont tous différents, ne commencent pas tous pareil et sont entièrement en français : aucun mot anglais (candle = bougie, kneeling = à genoux, standing = debout, barefoot = pieds nus). Réponds seulement avec le JSON, le titre de chaque image sous son numéro, sans en oublier : {" + string.Join(",", pictures.Select((_, i) => "\"" + (i + 1) + "\":\"…\"")) + "}";
 
     /// <summary>The titles of an answer to <see cref="TitlesQuestion"/>; "" for one forgotten, said twice or that still says nothing of its picture. Null when there is none at all.</summary>
     public static List<string>? ParseTitles(string answer, int count, string text)
@@ -288,9 +300,18 @@ public static class LadderPrompts
         var titles = Enumerable.Range(1, count).Select(i =>
         {
             var title = Clean(Text(root, i.ToString(System.Globalization.CultureInfo.InvariantCulture))).Trim('«', '»', ' ', '\u00A0', '.', '…');
-            return title.Length == 0 || NeedsTitle(title, text) || !said.Add(title) ? "" : Short(StageName(title, text), 60);
+            return title.Length == 0 || NeedsTitle(title, text) || !said.Add(title) ? "" : Whole(StageName(title, text), 60);
         }).ToList();
         return titles.Any(t => t.Length > 0) ? titles : null;
+    }
+
+    // What follows the place after a comma is left out (« Halte sur le pont, lanternes en vol »); a title too long stops at a word, never inside one.
+    private static string Whole(string title, int max)
+    {
+        if (title.IndexOf(',') is var comma and > 0 && SaysPlace(title[..comma])) title = title[..comma];
+        if (title.Length <= max) return title;
+        var at = title.LastIndexOf(' ', max);
+        return at <= 0 ? Short(title, max) : System.Text.RegularExpressions.Regex.Replace(title[..at], @"(?:[\s,]+(?:en|et|avec|de|du|des|la|le|les|un|une|à|au|aux|sur|sous|dans))+$", "");
     }
 
     private static readonly (string From, string To)[] OfWords = [("de la ", "la "), ("de l’", "l’"), ("de l'", "l'"), ("du ", "le "), ("des ", "les "), ("de ", ""), ("d’", ""), ("d'", "")];
@@ -313,7 +334,7 @@ public static class LadderPrompts
             + PlaceRule(place) + (place.Length > 0 ? "" : "This run's twist: everything happens " + t.Words + ". Every stage follows this twist.\n")
             + "Write the 15 stages of this same subject, from the humblest, smallest and simplest (stage 1) to the most grand and legendary (stage 15). "
             + "Each stage must clearly outdo the one before it. It is always the same subject transforming itself, never another main subject; when the player describes several people, the subject is all of them: they are all seen in every picture, doing something together. Show it in a different pose, action or moment at every stage.\n"
-            + "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
+            + "For each stage give \"name\": a French title (4 to 8 words); \"picture\": one concrete English sentence for an image generator "
             + "of at most 40 words " + (LadderCriteria.People(text).Count == 0 ? "describing the subject at this stage (shape, size, materials, details)" : "saying what they do at this stage (pose, action, power)") + (place.Length > 0 ? SpotSaid : " AND the place around it: a setting that fits this stage and "
             + "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n")
             + RichnessPlan(place.Length > 0) + (place.Length > 0 ? SpotsPlan : PlacesPlan) + CriteriaPlan(criteria)
@@ -398,9 +419,9 @@ public static class LadderPrompts
             + "It is always the same subject (same person or thing, same look) in every picture, never another main subject; when the player describes several people, they are all seen in every picture, doing something together.\n"
             + "Two floors in a row must never look alike: at every floor change the pose and the action, the camera angle or distance, and the spot in the place "
             + (place.Length > 0 ? "(never another place)" : "(or the place itself when the story allows it)") + ", even where the story only moves a little. Every floor gets its own name, never the name of another floor with a word changed.\n"
-            + "A floor's name says what is seen in its picture (the action, the spot, an object, the mood), never where the floor sits in the plan: "
+            + "A floor's name says what is seen in its picture (the action or an object, and the spot), never where the floor sits in the plan: "
             + "no words like first, halfway, almost, just after, start, step, nor their French versions (premier, à moitié, presque, début, étape).\n"
-            + "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
+            + "For each floor give \"name\": a French title (4 to 8 words); \"picture\": one concrete English sentence for an image generator "
             + "of at most 40 words " + (LadderCriteria.People(text).Count == 0 ? "describing the subject at this moment (look, clothes, expression, pose, action)" : "saying what they do at this moment (pose, action)") + (place.Length > 0 ? SpotSaid : " AND the place around it, with real background details.\n")
             + RichnessPlan(place.Length > 0) + CriteriaPlan(criteria)
             + PeoplePlan(LadderCriteria.People(text).Count, place.Length > 0, someone) + PosturePlan(LadderCriteria.People(text).Count, twist, true, someone)

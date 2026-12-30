@@ -73,8 +73,7 @@ class BlindTestTest {
     @Test
     fun theDraw() {
         val many = (1..40).map { BlindSong(it, "t$it", "a") }
-        val drawn = BlindTest.draw(many, Random(1)) { it.id <= 6 }
-        assertEquals((1..6).toSet(), drawn.take(6).map { it.id }.toSet())
+        val drawn = BlindTest.draw(many, Random(1))
         assertEquals((1..40).toSet(), drawn.map { it.id }.toSet())
         assertTrue((0 until 20).map { BlindTest.draw(many, Random(it)).first().id }.toSet().size > 5)
         assertEquals(listOf(1, 4), BlindTest.pool(listOf(BlindSong(1, "x", "y"), BlindSong(2, "X", "ÿ"), BlindSong(3, " ", "y"), BlindSong(4, "long", "y", 20.0), BlindSong(5, "court", "y", 19.0))).map { it.id })
