@@ -244,7 +244,8 @@ public sealed class GameSeries
             var prompt = work.What == Do.Enemy
                 ? LadderPrompts.EnemyPrompt(LadderPrompts.Enemies(_stages[(work.Stage - 100) / 2 - 1].Enemies)[work.Index].Look)
                 : Named(LadderPrompts.RunPicturePrompt(_stages[work.Stage - 1].Picture,
-                    run is not null ? _round : ConquestRun.FromJson(_state)?.Twist ?? ChessRun.FromJson(_state)?.Twist ?? AuctionSale.FromJson(_state)?.Twist ?? 0, work.Stage), LadderCriteria.Named(_subject));
+                    run is not null ? _round : ConquestRun.FromJson(_state)?.Twist ?? ChessRun.FromJson(_state)?.Twist ?? AuctionSale.FromJson(_state)?.Twist ?? 0, work.Stage,
+                    StyleMatch.Called(LadderCriteria.Named(_subject), _styles.Select(s => s.Style)).Count > 0), LadderCriteria.Named(_subject));
             jpeg = await PictureAsync(engine, prompt, side, side);
             if (run is not null) about["zones"] = await engine.ZonesAsync(jpeg, run.Hint);
         }
@@ -309,10 +310,14 @@ public sealed class GameSeries
         async Task<T?> Read<T>(string question, Func<string, T?> parse, int length) where T : class =>
             parse(await ask(question, length)) ?? parse(await ask(question + Again, length));
         var subject = text;
+        // Small questions first, each on its own: who is named, else whether there is anybody, then what never changes.
+        bool? someone = null;
         if (LadderCriteria.People(subject).Count == 0) subject = LadderPrompts.WithNamed(subject, await ask(LadderPrompts.NamesQuestion(subject), LadderPrompts.NamesLength));
+        if (LadderCriteria.People(subject).Count == 0) someone = LadderPrompts.HasSomeone(await ask(LadderPrompts.SomeoneQuestion(subject), LadderPrompts.SomeoneLength));
+        if (LadderCriteria.FixedOf(subject).Length > 0) subject = LadderPrompts.WithFixedSaid(subject, await ask(LadderPrompts.FixedQuestion(subject), LadderPrompts.FixedLength));
         var story = await Read(LadderPrompts.StoryQuestion(text), a => LadderPrompts.ParseStory(a, round), LadderPrompts.RunAnswerLength)
                     ?? throw new InvalidOperationException("l'histoire reçue était illisible, nouvel essai dans une minute.");
-        var question = story.Steps.Count >= 2 ? LadderPrompts.StoryStagesQuestion(subject, story) : LadderPrompts.RunStagesQuestion(subject, twist);
+        var question = story.Steps.Count >= 2 ? LadderPrompts.StoryStagesQuestion(subject, story, twist, someone) : LadderPrompts.RunStagesQuestion(subject, twist, someone);
         var parsed = await Read(question, a => LadderPrompts.ParseRunStages(a, twist, round, subject), LadderPrompts.RunAnswerLength)
                      ?? throw new InvalidOperationException("les étages reçus étaient illisibles, nouvel essai dans une minute.");
         var bare = Enumerable.Range(0, parsed.Count).Where(i => LadderPrompts.NeedsTitle(parsed[i].Name, subject)).ToList();

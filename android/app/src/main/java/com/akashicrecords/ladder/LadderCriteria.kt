@@ -20,7 +20,7 @@ object LadderCriteria {
         val criteria = mutableListOf<Pair<String, String>>()
         for (raw in text.split('\n')) {
             val line = raw.trim()
-            if (line.startsWith(PERSON_MARK) || line.startsWith(PLACE_MARK)) continue // see people, placeOf
+            if (line.startsWith(PERSON_MARK) || line.startsWith(PLACE_MARK) || line.startsWith(FIXED_MARK)) continue // see people, placeOf, fixedOf
             val at = line.indexOf(ARROW)
             if (line.startsWith(BULLET) && at > BULLET.length) criteria.add(line.substring(BULLET.length, at).trim() to line.substring(at + ARROW.length).trim())
             else subject.add(line)
@@ -31,7 +31,7 @@ object LadderCriteria {
     /** The same on one line, for a list: « sujet · de → à ». */
     fun line(text: String): String {
         val (subject, criteria) = split(text)
-        return subject + placeOf(text).let { if (it.isEmpty()) "" else " · lieu : $it" } + people(text).joinToString("") { " · $it" } + criteria.joinToString("") { " · " + it.first + ARROW + it.second }
+        return subject + placeOf(text).let { if (it.isEmpty()) "" else " · lieu : $it" } + fixedOf(text).let { if (it.isEmpty()) "" else " · ne change pas : $it" } + people(text).joinToString("") { " · $it" } + criteria.joinToString("") { " · " + it.first + ARROW + it.second }
     }
 
     // « Le lieu » (as on the PC): where every picture happens, kept as one more line; without it the AI finds a place for each picture.
@@ -39,14 +39,31 @@ object LadderCriteria {
     private const val PLACE_MARK = BULLET + "Le lieu : "
 
     /** The place written in a subject's text, "" without one. */
-    fun placeOf(text: String): String =
-        text.split('\n').map { it.trim() }.filter { it.startsWith(PLACE_MARK) }.map { it.substring(PLACE_MARK.length).trim() }.firstOrNull { it.isNotEmpty() } ?: ""
+    fun placeOf(text: String): String = marked(text, PLACE_MARK)
 
     /** The same text with this place ("" = none), whatever it had before. */
-    fun withPlace(text: String, place: String): String {
-        val rest = text.split('\n').filter { !it.trim().startsWith(PLACE_MARK) }.joinToString("\n")
-        val where = oneLine(place)
-        return if (where.isEmpty()) rest else rest + "\n" + PLACE_MARK + where
+    fun withPlace(text: String, place: String): String = withMarked(text, PLACE_MARK, place)
+
+    // « Ce qui ne change pas » (as on the PC): what keeps the same look in every picture (the trunk of a tree that grows leafier), one more line too.
+
+    private const val FIXED_MARK = BULLET + "Ce qui ne change pas : "
+
+    /** What never changes, as written in a subject's text, "" without any. */
+    fun fixedOf(text: String): String = marked(text, FIXED_MARK)
+
+    /** The same text with this never changing ("" = nothing), whatever it had before. */
+    fun withFixed(text: String, kept: String): String = withMarked(text, FIXED_MARK, kept)
+
+    /** The same text with the place and what never changes of another one: said again when its lines are written anew. */
+    fun withSame(text: String, from: String): String = withFixed(withPlace(text, placeOf(from)), fixedOf(from))
+
+    private fun marked(text: String, mark: String): String =
+        text.split('\n').map { it.trim() }.filter { it.startsWith(mark) }.map { it.substring(mark.length).trim() }.firstOrNull { it.isNotEmpty() } ?: ""
+
+    private fun withMarked(text: String, mark: String, said: String): String {
+        val rest = text.split('\n').filter { !it.trim().startsWith(mark) }.joinToString("\n")
+        val one = oneLine(said)
+        return if (one.isEmpty()) rest else rest + "\n" + mark + one
     }
 
     // « La personne » (as on the PC): what the player wants the subject to look like, the same at every floor. Nothing is

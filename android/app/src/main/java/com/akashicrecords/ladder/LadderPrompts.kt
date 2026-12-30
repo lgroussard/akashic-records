@@ -203,7 +203,9 @@ object LadderPrompts {
 
     /** The people the player describes are put by the code in every picture; the AI that writes the floors is only told that
      *  they exist (as on the PC, PeoplePlan). */
-    private fun peoplePlan(people: Int, placed: Boolean): String = if (people == 0)
+    private fun peoplePlan(people: Int, placed: Boolean, someone: Boolean?): String = if (people == 0 && someone == false)
+        "The player's subject is not a person: every \"picture\" shows it whole, as the main thing. Nobody is added beside it, not even far away; only people of the player's own sentence can be there.\n"
+    else if (people == 0)
         "A floor's \"picture\" never describes a person's face, hair, skin, age nor body, unless the player's sentence does. " + (if (placed) "When the player's sentence has a person in it, every \"picture\" calls them \"an adult ...\", never small nor young; without one, nobody is in the pictures.\n" else "It calls every person an adult (for example an adult witch).\n")
     else "The look of each person is written elsewhere and added to every picture afterwards. So each \"picture\" starts with \"" + they(people) + "\" and says only the place and what happens there: never who they are, never their clothes, hats, hair, face nor body, never that they look alike, never seen from behind.\n"
 
@@ -213,6 +215,55 @@ object LadderPrompts {
     private fun placeRule(place: String): String = if (place.isEmpty()) "" else
         "Everything happens in ONE place, or kind of place, chosen by the player (in French): \"" + clean(place) + "\". Every picture is there and nowhere else, whatever the stage and whatever the story: no other building, no other landscape, no travel. What grows is the action, the light and how much of this place is seen; it never becomes a better place.\n" +
             "Give \"place\" first: one English phrase of at most 25 words for an image generator, that names this place exactly and three to five things always seen there (walls, floor, furniture, view), faithful to the player's words, without its light, its weather nor its season. It is added to every picture afterwards: a floor's \"picture\" never repeats it.\n"
+
+    const val FIXED_LENGTH = 200
+
+    /** What never changes (LadderCriteria.fixedOf), worded once with its colours and shapes, in a question of its own (as on the PC, FixedQuestion). */
+    fun fixedQuestion(text: String): String {
+        val (subject, criteria) = LadderCriteria.split(text)
+        return "The player of a game describes, in French, the pictures they want: \"" + clean(subject) + "\". These things must look exactly the same in every picture: \"" + clean(LadderCriteria.fixedOf(text)) + "\".\n" +
+            "Give \"fixed\": one English phrase of at most 25 words for an image generator that names each of these things and its exact visible features (precise colour, shape, material), " +
+            "faithful to the player's words, choosing one precise feature yourself where the player gives none. Only what is seen of these things: nothing about the rest of the subject, the place, the light nor the size." +
+            (if (criteria.isEmpty()) "" else " What evolves (" + criteria.joinToString(" ; ") { "\"" + clean(it.first) + "\" to \"" + clean(it.second) + "\"" } + ") still evolves: say nothing about it.") +
+            "\nExample: « les volets » of « une maison » → {\"fixed\":\"pale blue wooden shutters with peeling paint and black iron hinges\"}\nAnswer with JSON only."
+    }
+
+    /** The game's Subject with what never changes as the [answer] words it, in the player's own words when it cannot be read (as on the PC, WithFixedSaid). */
+    fun withFixedSaid(text: String, answer: String): String {
+        val said = json(answer)?.let { short(clean(text(it, "fixed")), 250) } ?: ""
+        return if (said.isEmpty()) text else LadderCriteria.withFixed(text, said)
+    }
+
+    /** What a body does, one per floor (as on the PC, Postures). */
+    val POSTURES: Array<String> = arrayOf(
+        "sitting, leaning forward, elbows on the knees, eyes on what the hands are doing",
+        "crouching, one hand on the ground, looking to the side",
+        "leaning one shoulder against something, arms loose, looking away",
+        "in mid-step, walking past, eyes ahead",
+        "down on one knee, both hands busy",
+        "turned three quarters away, the face looking back over the shoulder",
+        "bent over something, both arms stretched toward it",
+        "sitting sideways, one leg folded, turned toward something out of the frame",
+        "reaching up with one arm, on tiptoe",
+        "sitting on the ground, back against something, legs stretched out",
+        "caught while turning around, all the weight on one foot",
+        "hurrying, leaning into the movement, one foot off the ground",
+        "climbing, one foot much higher than the other, one hand gripping something",
+        "landing from a jump, knees bent, arms out for balance",
+        "pulling something heavy, the whole body leaning back",
+        "perched on the edge of something high, feet hanging, looking far away",
+    )
+
+    /** The posture of floor [stage]: never twice in a run, in another order for each twist (as on the PC, PostureOf). */
+    fun postureOf(twist: Int, stage: Int): String = POSTURES[((twist.toLong() * 3 + stage.toLong() * (2 * (twist % 8) + 1)) % POSTURES.size).toInt()]
+
+    /** The floor-by-floor plan is only for a sentence that has [someone] in it (null = not known; as on the PC, PosturePlan). */
+    private fun posturePlan(people: Int, twist: Int, story: Boolean, someone: Boolean?): String = if (people == 0 && someone == false) "" else if (people == 0 && someone == null)
+        "When the player's sentence has a person in it, that person never poses, never looks at the camera and never simply stands: another posture at every floor (sitting, crouching, leaning, kneeling, walking past, reaching up, climbing, turning around, bent over something). When it has none, nobody is added: the pictures show the subject alone.\n"
+    else
+        "The body follows this plan, floor by floor; the \"picture\" says that posture in its own words, near its start, and fits the action to it" + (if (people > 1) ": one of the people has it, each of the others another one" else "") + ". " +
+            "Nobody poses, nobody looks at the camera, and nobody simply stands. Only " + (if (story) "the story or " else "") + "the player's own words can ask for another posture.\n" +
+            (1..LadderMath.STAGES).joinToString("") { "Floor " + it + ": " + postureOf(twist, it) + ".\n" }
 
     private const val SPOTS_PLAN =
         "Then give \"places\": 15 different spots inside that same place, a few English words each, one per floor in order, from its plainest corner to its most impressive view. Even a small place has 15: in a doorway, at a window, on a step, under a table, against a wall, behind a piece of furniture, up high, on the floor, at the far end, seen through an opening, seen from above; " +
@@ -252,7 +303,7 @@ object LadderPrompts {
             "\"stages\":[{\"name\":\"nom en français\"," + (if (placed && places) "\"spot\":\"...\",\"moment\":\"...\"," else "") + "\"picture\":\"" + (if (people == 0) "" else they(people) + " ") + "...\"}]}"
 
     /** [text] = the game's Subject, with its criteria ([LadderCriteria]). */
-    fun runStagesQuestion(text: String, twist: Int): String {
+    fun runStagesQuestion(text: String, twist: Int, someone: Boolean? = null): String {
         val (subject, criteria) = LadderCriteria.split(text)
         val t = TWISTS[twist.coerceIn(0, TWISTS.size - 1)]
         val place = LadderCriteria.placeOf(text)
@@ -265,10 +316,10 @@ object LadderPrompts {
             "of at most 40 words " + (if (LadderCriteria.people(text).isEmpty()) "describing the subject at this stage (shape, size, materials, details)" else "saying what they do at this stage (pose, action, power)") + (if (placed) SPOT_SAID else " AND the place around it: a setting that fits this stage and " +
             "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n") +
             richnessPlan(placed) + (if (placed) SPOTS_PLAN else PLACES_PLAN) + criteriaPlan(criteria) +
-            peoplePlan(LadderCriteria.people(text).size, placed) +
+            peoplePlan(LadderCriteria.people(text).size, placed, someone) + posturePlan(LadderCriteria.people(text).size, twist, false, someone) +
             "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n" +
             "Never reuse the " + (if (placed) "spot" else "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
-            "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n" +
+            "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"" + PLAIN_LOOK + "\". Never a background, a light nor a mood.\n" +
             NAME_RULE + stagesFormat(criteria, true, LadderCriteria.people(text).size, placed)
     }
 
@@ -318,7 +369,7 @@ object LadderPrompts {
     }
 
     /** The stages of a story run, from the code's floor plan (as on the PC, StoryStagesQuestion); read by [parseRunStages]. */
-    fun storyStagesQuestion(text: String, story: RunStory): String {
+    fun storyStagesQuestion(text: String, story: RunStory, twist: Int, someone: Boolean? = null): String {
         val (subject, criteria) = LadderCriteria.split(text)
         val place = LadderCriteria.placeOf(text)
         val placed = place.isNotEmpty()
@@ -339,10 +390,10 @@ object LadderPrompts {
             "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words " + (if (LadderCriteria.people(text).isEmpty()) "describing the subject at this moment (look, clothes, expression, pose, action)" else "saying what they do at this moment (pose, action)") + (if (placed) SPOT_SAID else " AND the place around it, with real background details.\n") +
             richnessPlan(placed) + criteriaPlan(criteria) +
-            peoplePlan(LadderCriteria.people(text).size, placed) +
+            peoplePlan(LadderCriteria.people(text).size, placed, someone) + posturePlan(LadderCriteria.people(text).size, twist, true, someone) +
             "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n" +
             "Never reuse the " + (if (placed) "spot" else "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n" +
-            "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n" +
+            "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"" + PLAIN_LOOK + "\". Never a background, a light nor a mood.\n" +
             NAME_RULE + stagesFormat(criteria, false, LadderCriteria.people(text).size, placed)
     }
 
@@ -411,6 +462,8 @@ object LadderPrompts {
         val chosen = LadderCriteria.placeOf(subject)
         // The mood is the code's too: told to the AI, « winter » froze the place itself.
         val place = if (chosen.isEmpty()) "" else short(clean(text(root, "place")), 300).ifEmpty { clean(chosen) }.trimEnd('.') + ", " + MOODS[twist.coerceIn(0, MOODS.size - 1)]
+        // What never changes, as withFixedSaid left it in the subject.
+        val kept = clean(LadderCriteria.fixedOf(subject))
         val criteria = LadderCriteria.split(subject).second.size
         var evolution = evolution(root).take(criteria)
         if (evolution.size < criteria) return null
@@ -427,6 +480,7 @@ object LadderPrompts {
             for (states in evolution) picture = picture.trimEnd('.') + ". " + states[criteriaState(stages.size + 1)]
             // Left as « this person », a known character was drawn as anybody: said by name instead.
             if (known.isNotEmpty()) picture = picture.replace(they(1), known, ignoreCase = true)
+            if (kept.isNotEmpty()) picture = picture.trimEnd('.') + FIXED_SAID + kept.trimEnd('.')
             if (place.isNotEmpty()) picture = picture.trimEnd('.') + PLACE_SAID + place.trimEnd('.')
             if (same.isNotEmpty()) picture = same + SCENE_MARK + picture
             stages.add(RunStage(short(stageName(name, subject), 60), picture, runEnemies(twist, run, stages.size + 1)))
@@ -440,6 +494,7 @@ object LadderPrompts {
     private const val SEVERAL = "Exactly " // how the pictures of several people start
     private const val ONE = "One grown adult, " // and of one
     private const val PLACE_SAID = ". Place: " // before the place the player chose
+    private const val FIXED_SAID = ". Exact details: " // before what never changes
     private const val SCENE_MARK = ". Scene: " // between the people and what happens
     private const val LOOK_MARK = ". Look: " // before the look shared by every picture
 
@@ -475,7 +530,9 @@ object LadderPrompts {
         val look = scene.lastIndexOf(LOOK_MARK)
         val seen = if (look > 0) scene.substring(0, look) else scene
         val place = seen.lastIndexOf(PLACE_SAID)
-        return clean(if (place > 0) seen.substring(0, place) else seen)
+        val bare = if (place > 0) seen.substring(0, place) else seen
+        val kept = bare.lastIndexOf(FIXED_SAID)
+        return clean(if (kept > 0) bare.substring(0, kept) else bare)
     }
 
     const val NAMES_LENGTH = 200
@@ -495,8 +552,32 @@ object LadderPrompts {
         val root = json(answer) ?: return text
         val (subject, criteria) = LadderCriteria.split(text)
         val who = who(root, subject)
-        return if (who.isEmpty()) text else LadderCriteria.withPlace(LadderCriteria.join(subject, criteria, who), LadderCriteria.placeOf(text))
+        return if (who.isEmpty()) text else LadderCriteria.withSame(LadderCriteria.join(subject, criteria, who), text)
     }
+
+    const val SOMEONE_LENGTH = 60
+
+    /** Asked when nobody is described nor named: is there anybody in the player's sentence (as on the PC, SomeoneQuestion)? */
+    fun someoneQuestion(text: String): String =
+        "Y a-t-il des personnes dans ce que décrit cette phrase : « " + clean(LadderCriteria.split(text).first) + " » ? Une personne, un métier, un groupe de gens ou un personnage au corps humain comptent. Une chose, une plante, un animal, un monstre ou un lieu ne comptent pas.\n" +
+            "Exemples : « une sorcière dans la forêt » → {\"someone\":true} ; « un château de sable » → {\"someone\":false} ; « des musiciens de rue » → {\"someone\":true} ; « un chat sur un toit » → {\"someone\":false} ; " +
+            "« deux rivales » → {\"someone\":true} ; « une fusée » → {\"someone\":false}\n" +
+            "Réponds seulement avec le JSON."
+
+    /** The small question to ask before the stages (as the PC's WriteStagesAsync): who is named, else whether there is anybody, then what never
+     *  changes; (its name, the question, the answer's length), null when all are in [asked]. */
+    fun firstQuestion(text: String, asked: List<String>): Triple<String, String, Int>? {
+        val nobody = LadderCriteria.people(text).isEmpty()
+        return when {
+            nobody && "names" !in asked -> Triple("names", namesQuestion(text), NAMES_LENGTH)
+            nobody && "someone" !in asked -> Triple("someone", someoneQuestion(text), SOMEONE_LENGTH)
+            LadderCriteria.fixedOf(text).isNotEmpty() && "fixed" !in asked -> Triple("fixed", fixedQuestion(text), FIXED_LENGTH)
+            else -> null
+        }
+    }
+
+    /** Whether the player's sentence has a person in it, from the [answer] to [someoneQuestion]; null when it does not say (as on the PC, HasSomeone). */
+    fun hasSomeone(answer: String): Boolean? = json(answer)?.opt("someone") as? Boolean
 
     /** A name that is not in the sentence is left out. */
     private fun who(root: JSONObject, subject: String): List<String> {
@@ -556,35 +637,87 @@ object LadderPrompts {
         "An enemy for a game: " + look.trimEnd('.') + ". One single figure, centered, full body, facing the viewer, " +
             "on a simple softly blurred background, detailed digital illustration, no text, no letters."
 
-    /** Camera framings for the stage pictures, one per stage (as on the PC, Framings). */
+    /** Where the camera is for the pictures of the ranks D, C and B, told first to the image generator (as on the PC, Framings). */
     val FRAMINGS: Array<String> = arrayOf(
-        "wide establishing shot showing the whole place", "dynamic low-angle shot looking up at it", "close-up portrait framing",
-        "three-quarter view, seen from the side", "seen from above, high angle", "action shot in mid-movement",
-        "centered heroic front view", "over-the-shoulder view from behind", "medium shot, slightly tilted dramatic angle",
+        "seen exactly from the side, in profile, at eye level, a few steps away",
+        "seen from above, the camera held high and pointing down",
+        "very close, filling the frame and cut off by its edges",
+        "seen from knee height, the camera tilted up a little",
+        "seen from three quarters behind",
+        "seen past something blurred close to the lens, off to one side of the frame",
+        "far on the right of the frame, a lot of empty room on the left",
+        "the camera resting on the ground, looking up",
+        "medium distance, the frame clearly tilted, taken while walking past",
+        "three-quarter view from the left, seen from a few steps higher",
+        "low on the left of the frame, seen at an angle from the right, partly cut off by the edge",
     )
 
-    /** A stage picture's prompt: generated fresh each time with this stage's framing (as on the PC, RunPicturePrompt). */
-    fun runPicturePrompt(picture: String, run: Int, stage: Int): String =
-        picture.trimEnd('.') + ". " + (if (picture.startsWith(SEVERAL)) forSeveral(framingOf(run, stage))
-        else if (picture.contains(SCENE_MARK) && framingOf(run, stage) == FRAMINGS[7]) "medium view from the side, the face visible" else framingOf(run, stage)) + ", " + RANKS[rankOf(stage)].words + ", no text, no letters."
+    /** And for the ranks A and S: the whole scene is always in the frame (as on the PC, WideFramings). */
+    val WIDE_FRAMINGS: Array<String> = arrayOf(
+        "wide view from far across the place, everything around visible",
+        "wide view from high up, looking down over the whole place",
+        "wide view from the ground, large things close to the lens in front",
+        "wide view from the side, the subject on the left and the place opening far behind on the right",
+        "wide view from a corner, the lines of the place running away diagonally",
+        "wide tilted view caught in the middle of a movement",
+        "wide view through things close to the lens, the subject on the right in the middle distance",
+    )
 
-    /** The framings that would hide one of several people, or a face (as on the PC, ForSeveral). */
-    private fun forSeveral(framing: String): String = when (framing) {
-        FRAMINGS[2] -> "close group framing, every face visible"
-        FRAMINGS[7] -> "medium group framing from the side, turned toward each other"
-        else -> framing
+    // The framings that would hide a face, said for someone, then for several people.
+    private const val CLOSE = 2
+    private const val BEHIND = 4
+    private const val CUT = 10
+
+    /** The camera of a stage, never twice in a run (as on the PC, FramingOf). */
+    fun framingOf(run: Int, stage: Int): String =
+        if (rankOf(stage) < 3) FRAMINGS[nearFraming(run, stage)] else WIDE_FRAMINGS[((run.toLong() * 3 + stage.toLong() * 2) % WIDE_FRAMINGS.size).toInt()]
+
+    private fun nearFraming(run: Int, stage: Int): Int = ((run.toLong() * 5 + stage.toLong() * 4) % FRAMINGS.size).toInt()
+
+    /** The same with every face in it: somebody described by the player, or several people (as on the PC, FramingFor). */
+    private fun framingFor(picture: String, run: Int, stage: Int): String {
+        val several = picture.startsWith(SEVERAL)
+        if (!several && SCENE_MARK !in picture) return framingOf(run, stage)
+        val near = if (rankOf(stage) < 3) nearFraming(run, stage) else -1
+        if (several) return when (near) {
+            CLOSE -> "close on the group, everyone in the frame"
+            BEHIND -> "the group seen from the side, turned toward each other"
+            CUT -> "the group low in the frame, seen at an angle from the right"
+            else -> framingOf(run, stage)
+        } + ", every face visible"
+        return when (near) {
+            CLOSE -> "very close, the face and the shoulders filling the frame, off-centre"
+            BEHIND -> "seen from three quarters behind, the face turned back and visible"
+            else -> framingOf(run, stage) + ", the face visible"
+        }
     }
 
-    private val WIDE_FRAMINGS = intArrayOf(0, 1, 4, 5, 6)
+    /** The look the AI gives when the player names no style. */
+    const val PLAIN_LOOK = "realistic photograph, true-to-life skin and materials"
 
-    /** The framing of a stage, never the one of the stage before (as on the PC, FramingOf). */
-    fun framingOf(run: Int, stage: Int): String {
-        fun usual(s: Int) = ((run.toLong() * 5 + s.toLong() * 4) % FRAMINGS.size).toInt()
-        val rank = rankOf(stage)
-        if (rank < 3) return if (rank == 0 && usual(stage) == 0) "plain full view, centered" else FRAMINGS[usual(stage)]
-        val first = 10 // the first floor of rank A
-        val shift = if (WIDE_FRAMINGS[((run.toLong() + first) % WIDE_FRAMINGS.size).toInt()] == usual(first - 1)) 1 else 0
-        return FRAMINGS[WIDE_FRAMINGS[((run.toLong() + stage + shift) % WIDE_FRAMINGS.size).toInt()]]
+    // What the image generator is told instead (as on the PC): with « realistic photograph » and the ranks' words, every picture looked made in a studio.
+    private const val SNAPSHOT_FIRST = "Ordinary unposed phone photo, "
+    private const val SNAPSHOT_LOOK = "an everyday snapshot taken in a hurry with a phone, only the light that is really there, off-centre and a little crooked, uneven exposure, slight grain and softness, " +
+        "real skin with pores and small flaws, creased, worn and used materials, dull natural colours, unretouched"
+
+    /** What each rank (D to S) becomes in an everyday photo: richer, never more polished (as on the PC, SnapshotWords). */
+    val SNAPSHOT_WORDS: Array<String> = arrayOf(
+        "very plain, almost nothing around",
+        "a few ordinary things around",
+        "a lived-in background, the mood of that hour of the day",
+        "a busy real scene, things lying in front and behind, something caught as it happens",
+        "a huge real place full of things to notice near and far, impressive and yet simply seen by someone who was there",
+    )
+
+    /** A stage picture's prompt: generated fresh each time, this stage's camera first (as on the PC, RunPicturePrompt). [styled]: the
+     *  player calls one of their own styles, which then decides the look. */
+    fun runPicturePrompt(picture: String, run: Int, stage: Int, styled: Boolean = false): String {
+        val framing = framingFor(picture, run, stage)
+        var said = picture.trimEnd('.')
+        val everyday = !styled && said.endsWith(LOOK_MARK + PLAIN_LOOK, ignoreCase = true)
+        if (everyday) said = said.dropLast(PLAIN_LOOK.length) + SNAPSHOT_LOOK
+        return (if (everyday) SNAPSHOT_FIRST + framing else framing.substring(0, 1).uppercase(java.util.Locale.ROOT) + framing.substring(1)) + ". " + said + ". " +
+            (if (everyday) SNAPSHOT_WORDS[rankOf(stage)] else RANKS[rankOf(stage)].words) + ", no text, no letters."
     }
 
     fun runEditPrompt(nextPicture: String): String =

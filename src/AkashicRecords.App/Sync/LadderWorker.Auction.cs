@@ -30,7 +30,7 @@ public sealed partial class LadderWorker
             Say($"Image du lot {lot} en préparation…");
             var stage = sale.Stage(lot);
             var watch = Stopwatch.StartNew();
-            var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(stages.First(s => s.Position == stage).Picture, sale.Twist, stage), LadderCriteria.Named(game.Subject)),
+            var made = await ComfyUi.Instance.GenerateAsync(PicturePrompt(game, stages.First(s => s.Position == stage).Picture, sale.Twist, stage),
                 LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
             LastTook["image"] = watch.Elapsed;
             try

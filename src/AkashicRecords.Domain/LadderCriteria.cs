@@ -28,7 +28,7 @@ public static class LadderCriteria
         foreach (var raw in text.Split('\n'))
         {
             var line = raw.Trim();
-            if (line.StartsWith(PersonMark, StringComparison.Ordinal) || line.StartsWith(PlaceMark, StringComparison.Ordinal)) continue; // see People, PlaceOf
+            if (line.StartsWith(PersonMark, StringComparison.Ordinal) || line.StartsWith(PlaceMark, StringComparison.Ordinal) || line.StartsWith(FixedMark, StringComparison.Ordinal)) continue; // see People, PlaceOf, FixedOf
             var at = line.IndexOf(Arrow, StringComparison.Ordinal);
             if (line.StartsWith(Bullet, StringComparison.Ordinal) && at > Bullet.Length)
                 criteria.Add((line[Bullet.Length..at].Trim(), line[(at + Arrow.Length)..].Trim()));
@@ -41,7 +41,7 @@ public static class LadderCriteria
     public static string Line(string text)
     {
         var (subject, criteria) = Split(text);
-        return subject + (PlaceOf(text) is { Length: > 0 } place ? " · lieu : " + place : "") + string.Concat(People(text).Select(p => " · " + p)) + string.Concat(criteria.Select(c => " · " + c.From + Arrow + c.To));
+        return subject + (PlaceOf(text) is { Length: > 0 } place ? " · lieu : " + place : "") + (FixedOf(text) is { Length: > 0 } kept ? " · ne change pas : " + kept : "") + string.Concat(People(text).Select(p => " · " + p)) + string.Concat(criteria.Select(c => " · " + c.From + Arrow + c.To));
     }
 
     // ---- « Le lieu » : where every picture happens, kept as one more line; without it the AI finds a place for each picture.
@@ -49,14 +49,31 @@ public static class LadderCriteria
     private const string PlaceMark = Bullet + "Le lieu : ";
 
     /// <summary>The place written in a subject's text, "" without one.</summary>
-    public static string PlaceOf(string text) =>
-        text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith(PlaceMark, StringComparison.Ordinal)).Select(l => l[PlaceMark.Length..].Trim()).FirstOrDefault(p => p.Length > 0) ?? "";
+    public static string PlaceOf(string text) => Marked(text, PlaceMark);
 
     /// <summary>The same text with this place ("" = none), whatever it had before.</summary>
-    public static string WithPlace(string text, string place)
+    public static string WithPlace(string text, string place) => WithMarked(text, PlaceMark, place);
+
+    // ---- « Ce qui ne change pas » : what keeps the same look in every picture (the trunk of a tree that grows leafier), one more line too.
+
+    private const string FixedMark = Bullet + "Ce qui ne change pas : ";
+
+    /// <summary>What never changes, as written in a subject's text, "" without any.</summary>
+    public static string FixedOf(string text) => Marked(text, FixedMark);
+
+    /// <summary>The same text with this never changing ("" = nothing), whatever it had before.</summary>
+    public static string WithFixed(string text, string kept) => WithMarked(text, FixedMark, kept);
+
+    /// <summary>The same text with the place and what never changes of another one: said again when its lines are written anew.</summary>
+    public static string WithSame(string text, string from) => WithFixed(WithPlace(text, PlaceOf(from)), FixedOf(from));
+
+    private static string Marked(string text, string mark) =>
+        text.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith(mark, StringComparison.Ordinal)).Select(l => l[mark.Length..].Trim()).FirstOrDefault(p => p.Length > 0) ?? "";
+
+    private static string WithMarked(string text, string mark, string said)
     {
-        var rest = string.Join("\n", text.Split('\n').Where(l => !l.Trim().StartsWith(PlaceMark, StringComparison.Ordinal)));
-        return OneLine(place) is { Length: > 0 } where ? rest + "\n" + PlaceMark + where : rest;
+        var rest = string.Join("\n", text.Split('\n').Where(l => !l.Trim().StartsWith(mark, StringComparison.Ordinal)));
+        return OneLine(said) is { Length: > 0 } one ? rest + "\n" + mark + one : rest;
     }
 
     // ---- « La personne » : what the player wants the subject to look like, the same at every floor. Nothing is ever

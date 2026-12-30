@@ -111,20 +111,31 @@ Auto-clicks never spend Frappe puissante, stored crits or a next-hit bonus: thos
 
 - **Ranks** (2026-12-26): the pictures get richer by themselves, three floors a rank: D (almost bare), C (a simple place),
   B (a mood, one strong light), A (a full scene), S (a grand spectacle). `LadderPrompts.Ranks`, used both when the
-  stages are written and when a picture is made; ranks A and S never use a close-up framing.
+  stages are written and when a picture is made; ranks A and S always see wide.
 - **« Ce qui évolue »** (2026-12-26): up to 4 criteria « de A à B » (« pas de sourire → souriante »), at A on floor 1 and at
   B on floor 15, slowly in between. Kept as lines of the Subject (`LadderCriteria`), so no column of their own.
   The AI writes the 6 states of each criterion once, apart from the floors (`evolution`); the code picks the floor's one
   (`CriteriaState`) and adds it to the picture's sentence: left to the AI, the end came too early, then was forgotten.
 - **Places**: the AI first lists 15 different places, one per floor, so they do not repeat (not in a story run).
 
-- **Look** (2026-12-26): realistic photographs by default; another style only when the player's sentence names one.
+- **Look** (2026-12-30): an everyday phone photo by default (real light, off-centre, a little grain, real skin and wear). The AI still answers
+  « realistic photograph… » (`LadderPrompts.PlainLook`); the code says the phone photo instead when a picture is made (`RunPicturePrompt`), with plainer
+  words for each rank (`SnapshotWords`), so games already written get it too. A style the player names, or one of their own styles, keeps `Ranks`' words.
+- **Cameras and postures** (2026-12-30): the camera is said first in the prompt (at the end it was forgotten) and never comes twice in a run: `Framings`
+  for D to B, `WideFramings` for A and S; faces stay visible for someone described and for several people. When the sentences are written,
+  the code gives each floor its own posture (`Postures`, another order for each twist), since the AI alone made people stand on most floors.
+  Only when someone is described, named or in the sentence (`HasSomeone`, from the answer to `SomeoneQuestion`); for a thing, the AI is told that nobody
+  is in the pictures: given the plan for a tree, it put a person beside it.
+- **« Ce qui ne change pas »** (2026-12-30, optional): what looks the same in every picture while the rest evolves (the trunk of a tree that grows
+  leafier). One more line of the Subject (`LadderCriteria.FixedOf`). The AI words its colour, shape and material once, in a small question of its
+  own (`FixedQuestion`: told of it, the AI that writes the floors drew a trunk without its tree), and the code adds
+  them to every picture; the player's own words when the AI forgot. It never says anything about what evolves, and never goes into a title.
 
 - **« Le lieu »** (2026-12-29, optional): a place or a kind of place where every picture happens, for all four games. Without it the AI is
   asked for 15 different places and a twist (desert, under the sea…), so a place only written in the sentence was soon left. With it
   (`LadderCriteria.PlaceOf`, one more line of the Subject): the AI words the place once, gives each floor its own spot and its own moment, and the
   code adds the place to every picture. The twist is not told to the AI (« winter » froze a beach): the code adds only its light
-  (`LadderPrompts.Moods`). PC and phone ask the same: `ladder/lieu-pc.txt`, written by the smoke test with `ECRIRE_LIEU_PC=1`.
+  (`LadderPrompts.Moods`). PC and phone ask the same: `ladder/lieu-pc.txt` and lines J to O of `rogue-pc.txt`, written by the smoke test with `ECRIRE_LIEU_PC=1`.
   Known limit: with a subject that is a thing (a sandcastle), the AI may put a person in the pictures and forget the thing.
 - **« La personne »** (2026-12-26, optional): what the subject looks like at every floor: ready-made traits, each off at first
   (`LadderCriteria.PersonKinds`), and free words. Kept in the Subject; put by the code first in every picture, in the player's

@@ -196,7 +196,7 @@ public sealed partial class LadderWorker
             }
             Say($"Image {one} en préparation…");
             var watch = Stopwatch.StartNew();
-            var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(stages.First(s => s.Position == stage).Picture, twist, stage), LadderCriteria.Named(game.Subject)),
+            var made = await ComfyUi.Instance.GenerateAsync(PicturePrompt(game, stages.First(s => s.Position == stage).Picture, twist, stage),
                 LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
             LastTook["image"] = watch.Elapsed;
             try
@@ -312,6 +312,14 @@ public sealed partial class LadderWorker
         return missing.Count == 0 ? prompt : prompt.TrimEnd().TrimEnd('.') + ". " + string.Join(", ", missing) + ".";
     }
 
+    // A stage picture's prompt, with the profile's styles its subject calls: they then decide the look.
+    private static string PicturePrompt(LadderGame game, string picture, int run, int stage)
+    {
+        var source = LadderCriteria.Named(game.Subject);
+        var styled = StyleMatch.Called(source, new StyleRepository(new SqliteConnectionFactory()).GetAll()).Count > 0;
+        return Named(LadderPrompts.RunPicturePrompt(picture, run, stage, styled), source);
+    }
+
     // A stage picture: generated from its own sentence, every stage (an edit of the one before kept the same pose).
     // Its weak points are found at once, from the picture in memory.
     private async Task<bool> PictureAsync(LadderRepository repo, LadderGame game, RogueRun run, int stage, List<LadderStage> stages, List<LadderShot> shots)
@@ -322,7 +330,7 @@ public sealed partial class LadderWorker
         var watch = Stopwatch.StartNew();
         // Each stage is generated fresh with its own framing: an edit of the stage before kept the same pose and could
         // come back almost unchanged (the same reward twice).
-        var made = await ComfyUi.Instance.GenerateAsync(Named(LadderPrompts.RunPicturePrompt(target.Picture, run.RunIndex, stage), LadderCriteria.Named(game.Subject)),
+        var made = await ComfyUi.Instance.GenerateAsync(PicturePrompt(game, target.Picture, run.RunIndex, stage),
             LadderPrompts.PictureSide, LadderPrompts.PictureSide, 1, null);
         png = made[0];
         LastTook["image"] = watch.Elapsed;
