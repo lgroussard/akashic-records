@@ -271,7 +271,7 @@ object LadderPrompts {
     private const val SPOT_SAID = " AND the spot of that place where it happens, with real background details of that place.\n"
 
     // Told about « 15 floors », the AI called the pictures « Troisième étage ».
-    private const val NAME_RULE = "A \"name\" is the title of its picture alone: what is seen in it (the action, an object, the mood), never where it comes in the series. No number, no rank, and never the words étage, niveau, palier, étape, floor nor stage.\n"
+    private const val NAME_RULE = "A \"name\" is the title of its picture alone, in 4 to 8 French words: it always says WHAT is seen (an action, an object) AND WHERE (the place or the spot of this picture, by its name), like « Une lettre lue sous le porche de la grange » or « Course sur les toits du port ». Never a mood, a feeling nor an idea (« Concentration », « Première course »), never where it comes in the series. No number, no rank, and never the words étage, niveau, palier, étape, floor nor stage.\n"
 
     private const val FLOOR_WORDS = """(?:(?:premi(?:er|[èe]re)|seconde?|derni(?:er|[èe]re)|\p{L}+i[èe]me|\d+\s?(?:er|[èe]re|nde?|i?[èe]me|e|è)?|[ivx]+e?)\s+(?:[ée]tage|niveau|palier|[ée]tape|floor|stage)|(?:[ée]tage|niveau|palier|[ée]tape|floor|stage)\s*(?:n°\s*)?(?:\d+|[ivx]+|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze))(?!\p{L})"""
     private val FLOOR_FIRST = Regex("^(?:au |le |la |l['’])?$FLOOR_WORDS", RegexOption.IGNORE_CASE)
@@ -312,7 +312,7 @@ object LadderPrompts {
             placeRule(place) + (if (placed) "" else "This run's twist: everything happens " + t.second + ". Every stage follows this twist.\n") +
             "Write the 15 stages of this same subject, from the humblest, smallest and simplest (stage 1) to the most grand and legendary (stage 15). " +
             "Each stage must clearly outdo the one before it. It is always the same subject transforming itself, never another main subject; when the player describes several people, the subject is all of them: they are all seen in every picture, doing something together. Show it in a different pose, action or moment at every stage.\n" +
-            "For each stage give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
+            "For each stage give \"name\": a French title (4 to 8 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words " + (if (LadderCriteria.people(text).isEmpty()) "describing the subject at this stage (shape, size, materials, details)" else "saying what they do at this stage (pose, action, power)") + (if (placed) SPOT_SAID else " AND the place around it: a setting that fits this stage and " +
             "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n") +
             richnessPlan(placed) + (if (placed) SPOTS_PLAN else PLACES_PLAN) + criteriaPlan(criteria) +
@@ -385,9 +385,9 @@ object LadderPrompts {
             "It is always the same subject (same person or thing, same look) in every picture, never another main subject; when the player describes several people, they are all seen in every picture, doing something together.\n" +
             "Two floors in a row must never look alike: at every floor change the pose and the action, the camera angle or distance, and the spot in the place " +
             (if (placed) "(never another place)" else "(or the place itself when the story allows it)") + ", even where the story only moves a little. Every floor gets its own name, never the name of another floor with a word changed.\n" +
-            "A floor's name says what is seen in its picture (the action, the spot, an object, the mood), never where the floor sits in the plan: " +
+            "A floor's name says what is seen in its picture (the action or an object, and the spot), never where the floor sits in the plan: " +
             "no words like first, halfway, almost, just after, start, step, nor their French versions (premier, à moitié, presque, début, étape).\n" +
-            "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator " +
+            "For each floor give \"name\": a French title (4 to 8 words); \"picture\": one concrete English sentence for an image generator " +
             "of at most 40 words " + (if (LadderCriteria.people(text).isEmpty()) "describing the subject at this moment (look, clothes, expression, pose, action)" else "saying what they do at this moment (pose, action)") + (if (placed) SPOT_SAID else " AND the place around it, with real background details.\n") +
             richnessPlan(placed) + criteriaPlan(criteria) +
             peoplePlan(LadderCriteria.people(text).size, placed, someone) + posturePlan(LadderCriteria.people(text).size, twist, true, someone) +

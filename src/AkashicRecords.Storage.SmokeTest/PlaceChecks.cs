@@ -66,14 +66,16 @@ internal static class PlaceChecks
         Task<string> Answer(string q, int length)
         {
             asks.Add(q);
-            return Task.FromResult(q.Contains("images d'une même série") ? "{\"1\":\"Le thé refroidit.\",\"2\":\"Étage 4\"}" : q.Contains("STORY") ? "{\"stories\":[]}" : "{" + stages.Replace("\"N3\"", "\"Troisième étage\"").Replace("\"N4\"", "\"4e étage\""));
+            return Task.FromResult(q.Contains("images d'une même série") ? "{\"1\":\"Du thé renversé sur le quai.\",\"2\":\"Concentration\"}" : q.Contains("STORY") ? "{\"stories\":[]}" : "{" + stages.Replace("\"N3\"", "\"Première course\"").Replace("\"N4\"", "\"4e étage\"").Replace("\"N", "\"Sur le quai "));
         }
         var written = AkashicRecords.Infrastructure.Persistence.GameSeries.WriteStagesAsync(Answer, named, 0, 0, null).GetAwaiter().GetResult();
-        check(LadderPrompts.NeedsTitle("3e étage", named) && LadderPrompts.NeedsTitle("Tracer d'Overwatch", named) && !LadderPrompts.NeedsTitle("3e étage : la cour", named) && !LadderPrompts.NeedsTitle("La cour", named)
-              && written[2].Name == "Le thé refroidit" && written[3].Name == "Tracer d'Overwatch" && written[0].Name == "N1" && asks.Count(q => q.Contains("images d'une même série")) == 1
+        check(LadderPrompts.NeedsTitle("3e étage", named) && LadderPrompts.NeedsTitle("Tracer d'Overwatch", named) && !LadderPrompts.NeedsTitle("3e étage : un thé dans la cour", named)
+              && Vague.All(n => LadderPrompts.NeedsTitle(n, named)) && Placed.All(n => !LadderPrompts.NeedsTitle(n, named)) && LadderPrompts.TitlesQuestion(text, ["A"]).Contains("Toutes se passent ici : « un 'vieux' phare, murs - ronds »")
+              && written[2].Name == "Du thé renversé sur le quai" && written[3].Name == "Tracer d'Overwatch" && written[0].Name == "Sur le quai 1" && asks.Count(q => q.Contains("images d'une même série")) == 1
               && asks[^1].Contains("1. Thing 3.") && asks[^1].Contains("2. Thing 4.") && LadderPrompts.ParseTitles("{\"2\":\"3e étage\"}", 2, named) is null
-              && LadderPrompts.ParseTitles("{\"1\":\"Un\",\"3\":\"Trois\",\"4\":\"un\"}", 4, named)!.SequenceEqual(["Un", "", "Trois", ""]),
-            "titles: a picture left with a floor's number gets one written from its sentence");
+              && LadderPrompts.ParseTitles("{\"1\":\"Sur un toit\",\"2\":\"Première course\",\"3\":\"Sous un pont\",\"4\":\"sur un toit\"}", 4, named)!.SequenceEqual(["Sur un toit", "", "Sous un pont", ""])
+              && LadderPrompts.ParseTitles("{\"1\":\"Une très longue halte devant la cathédrale, lanternes en constellation\"}", 1, named)![0] == "Une très longue halte devant la cathédrale",
+            "titles: a picture whose title says no place (a floor's number, a mood) gets one written from its sentence");
 
         var lines = new[] { text, asked[0], asked[12], LadderPrompts.RunStagesQuestion(simple, 5), told, LadderCriteria.Line(text), english[3].Picture, string.Join("|", LadderPrompts.Moods), string.Join("|", Titles), string.Join("|", titles),
             tree, LadderPrompts.FixedQuestion(tree), LadderPrompts.SomeoneQuestion("un \"arbre\""), LadderPrompts.RunStagesQuestion(tree, 3), LadderPrompts.StoryStagesQuestion(tree, story, 9), LadderCriteria.Line(tree), grown[7].Picture, string.Join("|", shots), LadderPrompts.RunStagesQuestion("une sorcière", 3, true), LadderPrompts.RunStagesQuestion(tree, 3, false), LadderPrompts.StoryStagesQuestion("une sorcière", story, 9, true), string.Join("|", Enumerable.Range(0, 16).SelectMany(t => Enumerable.Range(1, 15).Select(s => LadderPrompts.PostureOf(t, s)))) }.Select(l => System.Text.Json.JsonSerializer.Serialize(l, Plain)).ToList();
@@ -110,6 +112,9 @@ internal static class PlaceChecks
         if (Environment.GetEnvironmentVariable("ECRIRE_LIEU_PC") == "1") File.WriteAllText(file, held = written);
         check(held == written, "questions: the phone's test file holds the PC's questions and prompts");
     }
+
+    private static readonly string[] Vague = ["Concentration", "Première course", "La cour", "Au repos", "Sous pression", "Le thé refroidit", "Surprise"];
+    private static readonly string[] Placed = ["Course sur les toits du port", "Une lettre lue sous le porche", "Halte au bord du lac", "Du thé à l'auberge", "Assise près d’une fenêtre", "Au-dessus des nuages"];
 
     private static readonly string[] Titles = ["Troisième étage", "3e étage", "Étage 7", "15ème étage : le trône", "Premier étage de la tour", "Le dixième étage – la Danse", "La taverne, 2e étage", "Niveau trois", "Premier pas", "Le vieux palier", "Danse sur l'étagère", "XIIe étage"];
 
