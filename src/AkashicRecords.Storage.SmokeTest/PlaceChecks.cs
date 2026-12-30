@@ -74,7 +74,8 @@ internal static class PlaceChecks
               && written[2].Name == "Du thé renversé sur le quai" && written[3].Name == "Tracer d'Overwatch" && written[0].Name == "Sur le quai 1" && asks.Count(q => q.Contains("images d'une même série")) == 1
               && asks[^1].Contains("1. Thing 3.") && asks[^1].Contains("2. Thing 4.") && LadderPrompts.ParseTitles("{\"2\":\"3e étage\"}", 2, named) is null
               && LadderPrompts.ParseTitles("{\"1\":\"Sur un toit\",\"2\":\"Première course\",\"3\":\"Sous un pont\",\"4\":\"sur un toit\"}", 4, named)!.SequenceEqual(["Sur un toit", "", "Sous un pont", ""])
-              && LadderPrompts.ParseTitles("{\"1\":\"Une très longue halte devant la cathédrale, lanternes en constellation\"}", 1, named)![0] == "Une très longue halte devant la cathédrale",
+              && LadderPrompts.ParseTitles("{\"1\":\"Une très longue halte devant la cathédrale, lanternes en constellation\"}", 1, named)![0] == "Une très longue halte devant la cathédrale"
+              && LadderPrompts.ParseTitles("{\"1\":\"À genoux devant la cathédrale cosmique avec des lanternes en suspension\"}", 1, named)![0] == "À genoux devant la cathédrale cosmique avec des lanternes",
             "titles: a picture whose title says no place (a floor's number, a mood) gets one written from its sentence");
 
         var lines = new[] { text, asked[0], asked[12], LadderPrompts.RunStagesQuestion(simple, 5), told, LadderCriteria.Line(text), english[3].Picture, string.Join("|", LadderPrompts.Moods), string.Join("|", Titles), string.Join("|", titles),

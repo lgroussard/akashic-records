@@ -266,7 +266,7 @@ public static class LadderPrompts
 
     // Told by a title's words: « sur les toits », « au bord du lac »; not « au repos » nor « sous pression ».
     private static readonly System.Text.RegularExpressions.Regex PlaceWords = new(
-        @"(?<!\p{L})(?:dans|sur|sous|devant|derrière|près|entre|contre|chez|parmi|vers|depuis|jusqu|autour|au[- ]dessus|au[- ]dessous|le long|face|à la|aux?|à l(?=['’]))(?!\p{L})(?!['’](?:aise|écoute|affût|attaque|aube)|\s+(?:repos|travail|calme|combat|réveil|tension|pression|la défensive|le qui-vive|l['’](?:effort|élan|attente|action)))",
+        @"(?<!\p{L})(?:dans|sur|sous|devant|derrière|près|entre|contre|chez|parmi|vers|depuis|jusqu|autour|au[- ]dessus|au[- ]dessous|le long|face|à la|aux?|à l(?=['’]))(?!\p{L})(?!['’](?:aise|écoute|affût|attaque|aube)(?!\p{L})|\s+(?:repos|travail|calme|combat|réveil|tension|pression|la défensive|le qui-vive|l['’](?:effort|élan|attente|action)))",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Whether a title says where its picture happens.</summary>
@@ -290,7 +290,7 @@ public static class LadderPrompts
         + "Exemples : « Du thé renversé sur le comptoir du bar » ; « Une lettre lue sous le porche de la grange » ; « Course sur les toits du port »\n"
         + "Les images :\n"
         + string.Join("\n", pictures.Select((p, i) => (i + 1) + ". " + SceneOf(p)))
-        + "\nLes titres sont tous différents, ne commencent pas tous pareil et sont entièrement en français : aucun mot anglais (candle = bougie, kneeling = à genoux, barefoot = pieds nus). Réponds seulement avec le JSON, le titre de chaque image sous son numéro, sans en oublier : {" + string.Join(",", pictures.Select((_, i) => "\"" + (i + 1) + "\":\"…\"")) + "}";
+        + "\nLes titres sont tous différents, ne commencent pas tous pareil et sont entièrement en français : aucun mot anglais (candle = bougie, kneeling = à genoux, standing = debout, barefoot = pieds nus). Réponds seulement avec le JSON, le titre de chaque image sous son numéro, sans en oublier : {" + string.Join(",", pictures.Select((_, i) => "\"" + (i + 1) + "\":\"…\"")) + "}";
 
     /// <summary>The titles of an answer to <see cref="TitlesQuestion"/>; "" for one forgotten, said twice or that still says nothing of its picture. Null when there is none at all.</summary>
     public static List<string>? ParseTitles(string answer, int count, string text)
@@ -311,7 +311,7 @@ public static class LadderPrompts
         if (title.IndexOf(',') is var comma and > 0 && SaysPlace(title[..comma])) title = title[..comma];
         if (title.Length <= max) return title;
         var at = title.LastIndexOf(' ', max);
-        return at > 0 ? title[..at].TrimEnd(' ', ',') : Short(title, max);
+        return at <= 0 ? Short(title, max) : System.Text.RegularExpressions.Regex.Replace(title[..at], @"(?:[\s,]+(?:en|et|avec|de|du|des|la|le|les|un|une|à|au|aux|sur|sous|dans))+$", "");
     }
 
     private static readonly (string From, string To)[] OfWords = [("de la ", "la "), ("de l’", "l’"), ("de l'", "l'"), ("du ", "le "), ("des ", "les "), ("de ", ""), ("d’", ""), ("d'", "")];

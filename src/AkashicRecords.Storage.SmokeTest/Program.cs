@@ -1695,7 +1695,7 @@ Check(!File.Exists(Path.Combine(baseDir, "config", "config.json")), "slot: no de
     ladder.AddStages(second, Enumerable.Range(1, 15).Select(i => ("x", "y")).ToList());
     ladder.AddTier(second, 0, Enumerable.Range(0, 5).Select(i => ($"T{i}", $"i{i}")).ToList());
     var tools = ladder.Tools(second);
-    Check(ladder.Stages(second).Count == 15 && ladder.Stages(second)[0].Name == "É1 sur un quai" && LadderRepository.ToolCount(tools) == 5, "slot ladder: stages and a tier written once");
+    Check(ladder.Stages(second).Count == 15 && ladder.Stages(second)[0].Name == "É1" && LadderRepository.ToolCount(tools) == 5, "slot ladder: stages and a tier written once");
     var shotBytes = RandomNumberGenerator.GetBytes(40_000).Concat(markerBytes).ToArray();
     var shotPath = LadderRepository.StorePicture(shotBytes);
     var shotFull = MediaStorage.ResolveFullPath(shotPath);
