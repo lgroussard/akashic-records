@@ -593,6 +593,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         panel.Children.Add(BuildPlace());
         panel.Children.Add(BuildPerson());
         panel.Children.Add(BuildCriteria());
+        panel.Children.Add(BuildFixed());
         var themeLabel = Text("Thème des alliés", 13, weight: FontWeights.SemiBold);
         panel.Children.Add(themeLabel);
         var theme = Field(multiline: true);
@@ -666,7 +667,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
 
     private TextBox? _place;
 
-    private string FullSubject(TextBox subject) => LadderCriteria.WithPlace(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()), _place!.Text);
+    private string FullSubject(TextBox subject) => LadderCriteria.WithFixed(LadderCriteria.WithPlace(LadderCriteria.Join(subject.Text, Criteria(), PeopleTexts()), _place!.Text), _fixed!.Text);
 
     private static string Everywhere(bool auction, bool conquest, bool chess) => auction ? "sur toutes les images" : conquest ? "sur tous les tableaux" : chess ? "à tous les niveaux" : "à tous les étages";
 
@@ -680,6 +681,23 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         _place = Field(multiline: false);
         TextHint.SetText(_place, "un vieux phare, murs de pierre ronds, escalier en colimaçon");
         box.Children.Add(_place);
+        return box;
+    }
+
+    // ---- « Ce qui ne change pas » : what keeps the same look in every picture (LadderCriteria.FixedOf)
+
+    private TextBox? _fixed;
+
+    private UIElement BuildFixed()
+    {
+        var box = new StackPanel();
+        box.Children.Add(Text("Ce qui ne change pas, pareil " + Everywhere(_auction, _conquest, _chess) + " (facultatif)", 13, weight: FontWeights.SemiBold));
+        var note = Text("Ce qui garde la même couleur, la même forme et la même matière pendant que le reste évolue. Sans détail de ta part, l'IA en choisit un et s'y tient.", 12.5, "TextMutedBrush");
+        note.Margin = new Thickness(0, 2, 0, 4);
+        box.Children.Add(note);
+        _fixed = Field(multiline: false);
+        TextHint.SetText(_fixed, "le tronc de l'arbre, son écorce brune");
+        box.Children.Add(_fixed);
         return box;
     }
 
@@ -880,6 +898,7 @@ public sealed partial class LadderView : UserControl, Themes.IStyledSection
         var (sentence, criteria) = LadderCriteria.Split(text);
         subject.Text = sentence;
         _place!.Text = LadderCriteria.PlaceOf(text);
+        _fixed!.Text = LadderCriteria.FixedOf(text);
         FillPeople(text);
         _criteria.Clear();
         _criteriaRows!.Children.Clear();

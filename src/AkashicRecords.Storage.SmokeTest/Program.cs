@@ -887,9 +887,9 @@ await SeriesChecks.RunAsync(Check);
     var trio = LadderCriteria.Join("trois rivales", [], "a", "b", "c", "de trop");
     var stagesOnly = "\"stages\":[" + string.Join(",", Enumerable.Range(1, 15).Select(i => $"{{\"name\":\"N{i}\",\"picture\":\"Thing {i}.\"}}")) + "]}";
     var both = LadderPrompts.ParseRunStages("{" + stagesOnly, 0, 0, duo);
-    Check(LadderCriteria.People(duo).SequenceEqual(["une femme, 35 ans", "un homme, chauve"]) && LadderPrompts.RunStagesQuestion(duo, 0).Contains("starts with \"They\"") && !LadderPrompts.StoryStagesQuestion(duo, story0!).Contains("chauve")
+    Check(LadderCriteria.People(duo).SequenceEqual(["une femme, 35 ans", "un homme, chauve"]) && LadderPrompts.RunStagesQuestion(duo, 0).Contains("starts with \"They\"") && !LadderPrompts.StoryStagesQuestion(duo, story0!, 0).Contains("chauve")
           && both![0].Picture.Contains("On the left, une femme, 35 ans. On the right, un homme, chauve. Scene: Thing 1.")
-          && Enumerable.Range(1, 15).All(s => LadderPrompts.RunPicturePrompt(both[s - 1].Picture, 3, s) is var p && !p.Contains("from behind") && !p.Contains("close-up"))
+          && Enumerable.Range(1, 15).All(s => LadderPrompts.RunPicturePrompt(both[s - 1].Picture, 3, s) is var p && !p.Contains("behind.") && !p.Contains("very close") && p.Contains("every face visible. Exactly two"))
           && LadderPrompts.ParseRunStages("{" + stagesOnly, 0, 0, trio)![0].Picture.Contains("three grown adults of about the same height, all clearly seen, their looks never mixed. On the left, a. In the middle, b. On the right, c. Scene: Thing 1."),
         "ladder: several people each keep their side in every picture, and no framing hides one of them");
     var asked = LadderPrompts.RunStagesQuestion(full, 0);
@@ -919,16 +919,16 @@ await SeriesChecks.RunAsync(Check);
     Check(LadderCriteria.CharacterOf(LadderCriteria.People(playedIn)[0]) == "Tracer d'Overwatch" && LadderCriteria.PersonParts(played) is { Own: "gants noirs", Traits: ["une femme", ..] } && LadderCriteria.CharacterOf("une femme, x") == ""
           && tracer == "Tracer from Overwatch (Tracer d'Overwatch), an adult, instantly recognizable, with the true gender, face and hair of this character, une femme, gants noirs. Scene: Tracer from Overwatch waits, Tracer from Overwatch’s hat."
           && LadderPrompts.ParseRunStages(stagesOfPerson, 0, 0, LadderCriteria.Join("x", [], "une femme"))![0].Picture.Contains("This person waits")
-          && Enumerable.Range(1, 15).All(s => !LadderPrompts.RunPicturePrompt(tracer, 3, s).Contains("from behind")),
+          && Enumerable.Range(1, 15).All(s => LadderPrompts.RunPicturePrompt(tracer, 3, s) is var p && p.IndexOf("face", StringComparison.Ordinal) < p.IndexOf("Tracer", StringComparison.Ordinal)),
         "ladder: a known character is said by name in the whole picture, « this person » never left; a described one is not");
     var lora = new ImageStyle { Name = "Mon Style" };
     Check(StyleMatch.Called(LadderCriteria.Named(LadderCriteria.Join("x", [], LadderCriteria.PersonOf([], "", "mon style"))), [lora]).Count == 1
           && StyleMatch.Called(LadderPrompts.RunPicturePrompt(LadderPrompts.ParseRunStages(stagesOfPerson, 0, 0, LadderCriteria.Join("x", [], LadderCriteria.PersonOf([], "", "mon style")))![0].Picture, 0, 1), [lora]).Count == 1,
         "ladder: a style named as the character is used");
     Check(Enumerable.Range(1, 15).Select(LadderPrompts.RankOf).SequenceEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4])
-          && Enumerable.Range(0, 50).All(r => Enumerable.Range(2, 14).All(s => LadderPrompts.FramingOf(r, s) != LadderPrompts.FramingOf(r, s - 1))
-                                              && Enumerable.Range(10, 6).All(s => !LadderPrompts.FramingOf(r, s).Contains("close-up"))),
-        "ladder: five ranks of three floors, two floors in a row never framed alike, no close-up on the richest");
+          && Enumerable.Range(0, 50).All(r => Enumerable.Range(1, 15).Select(s => LadderPrompts.FramingOf(r, s)).Distinct().Count() == 15 && Enumerable.Range(1, 15).Select(s => LadderPrompts.PostureOf(r, s)).Distinct().Count() == 15
+                                              && Enumerable.Range(1, 15).All(s => LadderPrompts.FramingOf(r, s).StartsWith("wide", StringComparison.Ordinal) == s >= 10)),
+        "ladder: five ranks of three floors, never twice the same camera nor posture in a run, always wide on the richest");
     var toolsAnswer = "Here: {\"currency\":\"Miettes\",\"tools\":[{\"name\":\"Cuillère\",\"icon\":\"a spoon\"},{\"name\":\"cuillère\",\"icon\":\"x\"}," +
                       string.Join(",", Enumerable.Range(2, 5).Select(i => $"{{\"name\":\"Outil {i}\",\"icon\":\"tool {i}\"}}")) + ",]}";
     var parsedTools = LadderPrompts.ParseTools(toolsAnswer);

@@ -482,17 +482,22 @@ object LadderJobs {
                 .filter { com.akashicrecords.data.matchingStyles(prompt, listOf(it)).isEmpty() }.map { it.Name.trim() }
             return if (missing.isEmpty()) prompt else prompt.trimEnd().trimEnd('.') + ". " + missing.joinToString(", ") + "."
         }
+        // A style the subject calls decides the look of the stage pictures.
+        fun picturePrompt(picture: String, of: Int, stage: Int): String {
+            val source = LadderCriteria.named(game.Subject)
+            return named(LadderPrompts.runPicturePrompt(picture, of, stage, com.akashicrecords.data.matchingStyles(source, styles).isNotEmpty()), source)
+        }
         if (board != null) {
             val stage = ConquestRun.stage(board)
             val target = stages.firstOrNull { it.Position == stage } ?: return null
             return record("picture").put(if (chess != null) "level" else "board", board).put("stage", stage)
-                .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, twistOf(game), stage), LadderCriteria.named(game.Subject)))
+                .put("prompt", picturePrompt(target.Picture, twistOf(game), stage))
         }
         if (auction != null && lot != null) {
             val stage = auction.stage(lot)
             val target = stages.firstOrNull { it.Position == stage } ?: return null
             return record("picture").put("lot", lot).put("stage", stage)
-                .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, auction.twist, stage), LadderCriteria.named(game.Subject)))
+                .put("prompt", picturePrompt(target.Picture, auction.twist, stage))
         }
         if (run == null) return null
 
@@ -517,7 +522,7 @@ object LadderJobs {
                 val target = stages.firstOrNull { it.Position == w.floor } ?: return null
                 // Each stage is generated fresh with its own framing (an edit of the one before kept the same pose).
                 record("picture").put("stage", w.floor)
-                    .put("prompt", named(LadderPrompts.runPicturePrompt(target.Picture, round, w.floor), LadderCriteria.named(game.Subject)))
+                    .put("prompt", picturePrompt(target.Picture, round, w.floor))
             }
             RoguePlan.ZONES -> {
                 val shot = shots.firstOrNull { it.Stage == w.stage } ?: return null
@@ -626,7 +631,7 @@ object LadderJobs {
                 }
                 val twist = twistOf(game)
                 val subject = record.optString("subject").ifEmpty { game.Subject }
-                val question = if (story.steps.size >= 2) LadderPrompts.storyStagesQuestion(subject, story) else LadderPrompts.runStagesQuestion(subject, twist)
+                val question = if (story.steps.size >= 2) LadderPrompts.storyStagesQuestion(subject, story, twist) else LadderPrompts.runStagesQuestion(subject, twist)
                 return copy().put("what", "stages").put("try", 0).put("prompt", question).put("max_length", LadderPrompts.RUN_ANSWER_LENGTH)
             }
             "stages" -> {

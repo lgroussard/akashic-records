@@ -181,6 +181,44 @@ public static class LadderPrompts
         "Everything happens in ONE place, or kind of place, chosen by the player (in French): \"" + Clean(place) + "\". Every picture is there and nowhere else, whatever the stage and whatever the story: no other building, no other landscape, no travel. What grows is the action, the light and how much of this place is seen; it never becomes a better place.\n"
         + "Give \"place\" first: one English phrase of at most 25 words for an image generator, that names this place exactly and three to five things always seen there (walls, floor, furniture, view), faithful to the player's words, without its light, its weather nor its season. It is added to every picture afterwards: a floor's \"picture\" never repeats it.\n";
 
+    // What the player wants the same in every picture (LadderCriteria.FixedOf): worded once with its colours and shapes, then said by the code.
+    private static string FixedRule(string kept, List<(string From, string To)> criteria) => kept.Length == 0 ? "" :
+        "The player wants these things to look exactly the same in every picture (in French): \"" + Clean(kept) + "\".\n"
+        + "Give them once, in \"fixed\": one English phrase of at most 35 words for an image generator that names each of these things and its exact visible features (precise colour, shape, material, marks), "
+        + "faithful to the player's words, choosing one precise feature yourself where the player gives none; about these things only, never about the rest of the subject, the place nor the light."
+        + (criteria.Count == 0 ? "" : " What evolves (" + string.Join(" ; ", criteria.Select(c => "\"" + Clean(c.From) + "\" to \"" + Clean(c.To) + "\"")) + ") still evolves: \"fixed\" never says anything about it.")
+        + " It is added to every picture afterwards: a floor's \"picture\" never gives these things another colour, shape nor material, even when the subject grows.\n";
+
+    /// <summary>What a body does, one per floor: left to the AI, people stood in nine pictures out of fifteen.</summary>
+    public static readonly string[] Postures =
+    [
+        "sitting, leaning forward, elbows on the knees, eyes on what the hands are doing",
+        "crouching, one hand on the ground, looking to the side",
+        "leaning one shoulder against something, arms loose, looking away",
+        "in mid-step, walking past, eyes ahead",
+        "down on one knee, both hands busy",
+        "turned three quarters away, the face looking back over the shoulder",
+        "bent over something, both arms stretched toward it",
+        "sitting sideways, one leg folded, turned toward something out of the frame",
+        "reaching up with one arm, on tiptoe",
+        "sitting on the ground, back against something, legs stretched out",
+        "caught while turning around, all the weight on one foot",
+        "hurrying, leaning into the movement, one foot off the ground",
+        "climbing, one foot much higher than the other, one hand gripping something",
+        "landing from a jump, knees bent, arms out for balance",
+        "pulling something heavy, the whole body leaning back",
+        "perched on the edge of something high, feet hanging, looking far away",
+    ];
+
+    /// <summary>The posture of floor `stage`: never twice in a run, in another order for each twist.</summary>
+    public static string PostureOf(int twist, int stage) => Postures[(int)(((long)twist * 3 + (long)stage * (2 * (twist % 8) + 1)) % Postures.Length)];
+
+    private static string PosturePlan(int people, int twist, bool story) =>
+        (people == 0 ? "When the subject is a person, their body follows this plan (a subject that is a thing, a plant, an animal or a place ignores it, and nobody is added for it)" : "The body follows this plan")
+        + ", floor by floor; the \"picture\" says that posture in its own words, near its start, and fits the action to it" + (people > 1 ? ": one of the people has it, each of the others another one" : "") + ". "
+        + "Nobody poses, nobody looks at the camera, and nobody simply stands. Only " + (story ? "the story or " : "") + "the player's own words can ask for another posture.\n"
+        + string.Concat(Enumerable.Range(1, LadderMath.Stages).Select(s => "Floor " + s + ": " + PostureOf(twist, s) + ".\n"));
+
     private const string SpotsPlan =
         "Then give \"places\": 15 different spots inside that same place, a few English words each, one per floor in order, from its plainest corner to its most impressive view. Even a small place has 15: in a doorway, at a window, on a step, under a table, against a wall, behind a piece of furniture, up high, on the floor, at the far end, seen through an opening, seen from above; "
         + "each one names other things than the others. Each stage repeats its own as \"spot\", and its \"picture\" happens there, seen with that spot's own things.\nThen give \"moments\": 15 different things the subject does or becomes, a few English words each, one per floor in order, each going further than the one before, never the same verb nor the same object twice. Each stage repeats its own as \"moment\", and its \"picture\" shows it.\n";
@@ -250,8 +288,8 @@ public static class LadderPrompts
         "Before the stages, give \"places\": 15 different places of a few English words, one per floor in order, from the most modest to the most grandiose, no two alike; "
         + "each floor's picture happens in its own place.\n";
 
-    private static string StagesFormat(List<(string From, string To)> criteria, bool places, int people, bool placed) =>
-        "Answer with JSON only, no other text: {" + (placed ? "\"place\":\"...\"," : "") + "\"scene\":\"...\"," + (criteria.Count == 0 ? "" : "\"evolution\":[" + string.Join(",", criteria.Select(c => "{\"about\":\"" + Clean(c.From) + " → " + Clean(c.To) + "\"," + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"")) + "}")) + "]," + (criteria.Count < 2 ? "" : "\"together\":{" + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"")) + "},")) + (places ? "\"places\":[\"...\",\"...\"]," + (placed ? "\"moments\":[\"...\",\"...\"]," : "") : "")
+    private static string StagesFormat(List<(string From, string To)> criteria, bool places, int people, bool placed, bool kept) =>
+        "Answer with JSON only, no other text: {" + (placed ? "\"place\":\"...\"," : "") + (kept ? "\"fixed\":\"...\"," : "") + "\"scene\":\"...\"," + (criteria.Count == 0 ? "" : "\"evolution\":[" + string.Join(",", criteria.Select(c => "{\"about\":\"" + Clean(c.From) + " → " + Clean(c.To) + "\"," + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"")) + "}")) + "]," + (criteria.Count < 2 ? "" : "\"together\":{" + string.Join(",", CriteriaStates.Select(k => "\"" + k + "\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"")) + "},")) + (places ? "\"places\":[\"...\",\"...\"]," + (placed ? "\"moments\":[\"...\",\"...\"]," : "") : "")
         + "\"stages\":[{\"name\":\"nom en français\"," + (placed && places ? "\"spot\":\"...\",\"moment\":\"...\"," : "") + "\"picture\":\"" + (people == 0 ? "" : They(people) + " ") + "...\"}]}";
 
     /// <summary>`text` = the game's Subject, with its criteria (<see cref="LadderCriteria"/>).</summary>
@@ -268,11 +306,12 @@ public static class LadderPrompts
             + "of at most 40 words " + (LadderCriteria.People(text).Count == 0 ? "describing the subject at this stage (shape, size, materials, details)" : "saying what they do at this stage (pose, action, power)") + (place.Length > 0 ? SpotSaid : " AND the place around it: a setting that fits this stage and "
             + "grows with it (from a modest place at stage 1 to a grandiose one at stage 15), with real background details.\n")
             + RichnessPlan(place.Length > 0) + (place.Length > 0 ? SpotsPlan : PlacesPlan) + CriteriaPlan(criteria)
-            + PeoplePlan(LadderCriteria.People(text).Count, place.Length > 0)
+            + PeoplePlan(LadderCriteria.People(text).Count, place.Length > 0) + PosturePlan(LadderCriteria.People(text).Count, twist, false)
+            + FixedRule(LadderCriteria.FixedOf(text), criteria)
             + "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n"
             + "Never reuse the " + (place.Length > 0 ? "spot" : "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n"
-            + "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n"
-            + NameRule + StagesFormat(criteria, true, LadderCriteria.People(text).Count, place.Length > 0);
+            + "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"" + PlainLook + "\". Never a background, a light nor a mood.\n"
+            + NameRule + StagesFormat(criteria, true, LadderCriteria.People(text).Count, place.Length > 0, LadderCriteria.FixedOf(text).Length > 0);
     }
 
     /// <summary>A story the player told for a run: where it happens and who, then its moments in order (English).</summary>
@@ -331,9 +370,9 @@ public static class LadderPrompts
     }
 
     /// <summary>The stages of a story run: the code's floor-by-floor plan (<see cref="StoryBeat"/>) is given to the AI,
-    /// so the steps are paced over the whole run. The story keeps its own places (no twist). Same answer as
+    /// so the steps are paced over the whole run. The story keeps its own places (the twist only shuffles the postures). Same answer as
     /// <see cref="RunStagesQuestion"/> (read by <see cref="ParseRunStages"/>).</summary>
-    public static string StoryStagesQuestion(string text, RunStory story)
+    public static string StoryStagesQuestion(string text, RunStory story, int twist)
     {
         var (subject, criteria) = LadderCriteria.Split(text);
         var place = LadderCriteria.PlaceOf(text);
@@ -354,11 +393,12 @@ public static class LadderPrompts
             + "For each floor give \"name\": a short French name (2 to 5 words); \"picture\": one concrete English sentence for an image generator "
             + "of at most 40 words " + (LadderCriteria.People(text).Count == 0 ? "describing the subject at this moment (look, clothes, expression, pose, action)" : "saying what they do at this moment (pose, action)") + (place.Length > 0 ? SpotSaid : " AND the place around it, with real background details.\n")
             + RichnessPlan(place.Length > 0) + CriteriaPlan(criteria)
-            + PeoplePlan(LadderCriteria.People(text).Count, place.Length > 0)
+            + PeoplePlan(LadderCriteria.People(text).Count, place.Length > 0) + PosturePlan(LadderCriteria.People(text).Count, twist, true)
+            + FixedRule(LadderCriteria.FixedOf(text), criteria)
             + "Every person is an adult, of the same age in every picture: growing means power, skill or wealth, never growing up; never call them young, small, short or a child, never compare their sizes.\n"
             + "Never reuse the " + (place.Length > 0 ? "spot" : "place") + ", the action nor the main object of an earlier floor. Every \"name\" is in French, and no two floors have the same name.\n"
-            + "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"realistic photograph, true-to-life skin and materials\". Never a background, a light nor a mood.\n"
-            + NameRule + StagesFormat(criteria, false, LadderCriteria.People(text).Count, place.Length > 0);
+            + "Also give \"scene\": the look shared by every picture, in a few English words. When the player's description names an art style or a medium, it is that one. Otherwise it is exactly \"" + PlainLook + "\". Never a background, a light nor a mood.\n"
+            + NameRule + StagesFormat(criteria, false, LadderCriteria.People(text).Count, place.Length > 0, LadderCriteria.FixedOf(text).Length > 0);
     }
 
     /// <summary>The enemies' bestiary: (French name, English look). Enemies never come from the player's subject; they
@@ -428,6 +468,8 @@ public static class LadderPrompts
         var known = people.Count == 1 ? English(LadderCriteria.CharacterOf(people[0])) : "";
         // The place as the AI said it once in English, or in the player's own words.
         var place = LadderCriteria.PlaceOf(text) is { Length: > 0 } chosen ? Short(Clean(Text(root, "place")), 300) is { Length: > 0 } told ? told : Clean(chosen) : "";
+        // What never changes, as the AI worded it once, or in the player's own words.
+        var kept = LadderCriteria.FixedOf(text) is { Length: > 0 } wanted ? Short(Clean(Text(root, "fixed")), 300) is { Length: > 0 } worded ? worded : Clean(wanted) : "";
         // The mood is the code's too: told to the AI, « winter » froze the place itself.
         if (place.Length > 0) place = place.TrimEnd('.') + ", " + Moods[Math.Clamp(twist, 0, Moods.Length - 1)];
         var criteria = LadderCriteria.Split(text).Criteria.Count;
@@ -451,6 +493,7 @@ public static class LadderPrompts
             foreach (var states in evolution) picture = picture.TrimEnd('.') + ". " + states[CriteriaState(stages.Count + 1)];
             // Left as « this person », a known character was drawn as anybody: said by name instead.
             if (known.Length > 0) picture = picture.Replace(They(1), known, StringComparison.OrdinalIgnoreCase);
+            if (kept.Length > 0) picture = picture.TrimEnd('.') + FixedSaid + kept.TrimEnd('.');
             if (place.Length > 0) picture = picture.TrimEnd('.') + PlaceSaid + place.TrimEnd('.');
             if (same.Length > 0) picture = same + SceneMark + picture;
             stages.Add((Short(StageName(name, text), 60), picture, RunEnemies(twist, run, stages.Count + 1)));
@@ -464,6 +507,7 @@ public static class LadderPrompts
     private const string Several = "Exactly "; // how the pictures of several people start
     private const string One = "One grown adult, "; // and of one
     private const string PlaceSaid = ". Place: "; // before the place the player chose
+    private const string FixedSaid = ". Exact details: "; // before what never changes
     private const string SceneMark = ". Scene: "; // between the people and what happens
     private const string LookMark = ". Look: "; // before the look shared by every picture
 
@@ -503,7 +547,9 @@ public static class LadderPrompts
         var look = picture.LastIndexOf(LookMark, StringComparison.Ordinal);
         if (look > 0) picture = picture[..look];
         var place = picture.LastIndexOf(PlaceSaid, StringComparison.Ordinal);
-        return Clean(place > 0 ? picture[..place] : picture);
+        if (place > 0) picture = picture[..place];
+        var kept = picture.LastIndexOf(FixedSaid, StringComparison.Ordinal);
+        return Clean(kept > 0 ? picture[..kept] : picture);
     }
 
     public const int NamesLength = 200;
@@ -524,7 +570,7 @@ public static class LadderPrompts
     {
         if (LadderCriteria.People(text).Count > 0 || Json(answer) is not { } root) return text;
         var (subject, criteria) = LadderCriteria.Split(text);
-        return Who(root, subject) is { Count: > 0 } who ? LadderCriteria.WithPlace(LadderCriteria.Join(subject, criteria, [.. who]), LadderCriteria.PlaceOf(text)) : text;
+        return Who(root, subject) is { Count: > 0 } who ? LadderCriteria.WithSame(LadderCriteria.Join(subject, criteria, [.. who]), text) : text;
     }
 
     // A name that is not in the sentence is left out.
@@ -596,38 +642,94 @@ public static class LadderPrompts
         "An enemy for a game: " + look.TrimEnd('.') + ". One single figure, centered, full body, facing the viewer, "
         + "on a simple softly blurred background, detailed digital illustration, no text, no letters.";
 
-    /// <summary>Camera framings for the stage pictures: each stage gets another one (two stages in a row never share it),
-    /// so the reward pictures change pose and angle, not only details.</summary>
+    /// <summary>Where the camera is for the pictures of the ranks D, C and B, told first to the image generator: said at the end of a long
+    /// sentence it was forgotten, and everybody stood facing the camera.</summary>
     public static readonly string[] Framings =
     [
-        "wide establishing shot showing the whole place", "dynamic low-angle shot looking up at it", "close-up portrait framing",
-        "three-quarter view, seen from the side", "seen from above, high angle", "action shot in mid-movement",
-        "centered heroic front view", "over-the-shoulder view from behind", "medium shot, slightly tilted dramatic angle",
+        "seen exactly from the side, in profile, at eye level, a few steps away",
+        "seen from above, the camera held high and pointing down",
+        "very close, filling the frame and cut off by its edges",
+        "seen from knee height, the camera tilted up a little",
+        "seen from three quarters behind",
+        "seen past something blurred close to the lens, off to one side of the frame",
+        "far on the right of the frame, a lot of empty room on the left",
+        "the camera resting on the ground, looking up",
+        "medium distance, the frame clearly tilted, taken while walking past",
+        "three-quarter view from the left, seen from a few steps higher",
+        "low on the left of the frame, seen at an angle from the right, partly cut off by the edge",
     ];
 
-    /// <summary>The prompt of a stage picture: generated fresh each time (no edit of the stage before, which kept the same
-    /// pose and could come back unchanged), with the run's framing for this stage.</summary>
-    public static string RunPicturePrompt(string picture, int run, int stage) =>
-        picture.TrimEnd('.') + ". " + (picture.StartsWith(Several, StringComparison.Ordinal) ? ForSeveral(FramingOf(run, stage))
-            : picture.Contains(SceneMark, StringComparison.Ordinal) && FramingOf(run, stage) == Framings[7] ? "medium view from the side, the face visible" : FramingOf(run, stage)) + ", " + Ranks[RankOf(stage)].Words + ", no text, no letters.";
+    /// <summary>And for the ranks A and S: the whole scene is always in the frame.</summary>
+    public static readonly string[] WideFramings =
+    [
+        "wide view from far across the place, everything around visible",
+        "wide view from high up, looking down over the whole place",
+        "wide view from the ground, large things close to the lens in front",
+        "wide view from the side, the subject on the left and the place opening far behind on the right",
+        "wide view from a corner, the lines of the place running away diagonally",
+        "wide tilted view caught in the middle of a movement",
+        "wide view through things close to the lens, the subject on the right in the middle distance",
+    ];
 
-    // The framings that would hide one of several people, or a face.
-    private static string ForSeveral(string framing) =>
-        framing == Framings[2] ? "close group framing, every face visible" : framing == Framings[7] ? "medium group framing from the side, turned toward each other" : framing;
+    // The framings that would hide a face, said for someone, then for several people.
+    private const int Close = 2, Behind = 4, Cut = 10;
 
-    // Framings that hold a whole scene, for the ranks A and S (indexes in Framings).
-    private static readonly int[] WideFramings = [0, 1, 4, 5, 6];
+    /// <summary>The camera of a stage, never twice in a run: the ranks A and S always see wide, the others never the whole place.</summary>
+    public static string FramingOf(int run, int stage) => RankOf(stage) < 3
+        ? Framings[NearFraming(run, stage)]
+        : WideFramings[(int)(((long)run * 3 + (long)stage * 2) % WideFramings.Length)];
 
-    /// <summary>The framing of a stage: never the one of the stage before. The lowest rank never shows « the whole place »
-    /// (it is almost bare), the two highest never close in on a detail.</summary>
-    public static string FramingOf(int run, int stage)
+    private static int NearFraming(int run, int stage) => (int)(((long)run * 5 + (long)stage * 4) % Framings.Length);
+
+    // The same with every face in it: somebody described by the player, or several people.
+    private static string FramingFor(string picture, int run, int stage)
     {
-        int Usual(int s) => (int)(((long)run * 5 + (long)s * 4) % Framings.Length);
-        var rank = RankOf(stage);
-        if (rank < 3) return rank == 0 && Usual(stage) == 0 ? "plain full view, centered" : Framings[Usual(stage)];
-        const int first = 10; // the first floor of rank A
-        var shift = WideFramings[(int)(((long)run + first) % WideFramings.Length)] == Usual(first - 1) ? 1 : 0;
-        return Framings[WideFramings[(int)(((long)run + stage + shift) % WideFramings.Length)]];
+        var (several, someone) = (picture.StartsWith(Several, StringComparison.Ordinal), picture.Contains(SceneMark, StringComparison.Ordinal));
+        if (!several && !someone) return FramingOf(run, stage);
+        var near = RankOf(stage) < 3 ? NearFraming(run, stage) : -1;
+        if (several)
+            return near switch
+            {
+                Close => "close on the group, everyone in the frame",
+                Behind => "the group seen from the side, turned toward each other",
+                Cut => "the group low in the frame, seen at an angle from the right",
+                _ => FramingOf(run, stage),
+            } + ", every face visible";
+        return near switch
+        {
+            Close => "very close, the face and the shoulders filling the frame, off-centre",
+            Behind => "seen from three quarters behind, the face turned back and visible",
+            _ => FramingOf(run, stage) + ", the face visible",
+        };
+    }
+
+    /// <summary>The look the AI gives when the player names no style.</summary>
+    public const string PlainLook = "realistic photograph, true-to-life skin and materials";
+
+    // What the image generator is told instead: with « realistic photograph » and the ranks' words, every picture looked made in a studio.
+    private const string SnapshotFirst = "Ordinary unposed phone photo, ";
+    private const string SnapshotLook = "an everyday snapshot taken in a hurry with a phone, only the light that is really there, off-centre and a little crooked, uneven exposure, slight grain and softness, "
+        + "real skin with pores and small flaws, creased, worn and used materials, dull natural colours, unretouched";
+
+    /// <summary>What each rank (D to S) becomes in an everyday photo: richer, never more polished.</summary>
+    public static readonly string[] SnapshotWords =
+    [
+        "very plain, almost nothing around",
+        "a few ordinary things around",
+        "a lived-in background, the mood of that hour of the day",
+        "a busy real scene, things lying in front and behind, something caught as it happens",
+        "a huge real place full of things to notice near and far, impressive and yet simply seen by someone who was there",
+    ];
+
+    /// <summary>The prompt of a stage picture: generated fresh each time (no edit of the stage before, which kept the same pose and could come
+    /// back unchanged), the run's camera for this stage first. `styled`: the player calls one of their own styles, which then decides the look.</summary>
+    public static string RunPicturePrompt(string picture, int run, int stage, bool styled = false)
+    {
+        var (framing, said) = (FramingFor(picture, run, stage), picture.TrimEnd('.'));
+        var everyday = !styled && said.EndsWith(LookMark + PlainLook, StringComparison.OrdinalIgnoreCase);
+        if (everyday) said = said[..^PlainLook.Length] + SnapshotLook;
+        return (everyday ? SnapshotFirst + framing : char.ToUpperInvariant(framing[0]) + framing[1..]) + ". " + said + ". "
+            + (everyday ? SnapshotWords[RankOf(stage)] : Ranks[RankOf(stage)].Words) + ", no text, no letters.";
     }
 
     public static string RunEditPrompt(LadderStage next) =>

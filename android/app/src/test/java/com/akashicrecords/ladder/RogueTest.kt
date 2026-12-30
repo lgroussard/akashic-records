@@ -149,10 +149,10 @@ class RogueTest {
         val names = LadderPrompts.enemies(parsed[0].enemies).map { it.first }
         assertTrue(names[0] != names[1] && names.all { n -> LadderPrompts.BESTIARY.any { it.first == n } })
         assertEquals(pc["J"], LadderPrompts.jsonString(LadderPrompts.runStagesQuestion("un \"gâteau\"\nqui grandit", 5)))
-        assertEquals(pc["K"], LadderPrompts.jsonString(LadderPrompts.storyStagesQuestion("une \"histoire\"", LadderPrompts.RunStory("a quiet bar", listOf("one", "two.", "three", "four")))))
+        assertEquals(pc["K"], LadderPrompts.jsonString(LadderPrompts.storyStagesQuestion("une \"histoire\"", LadderPrompts.RunStory("a quiet bar", listOf("one", "two.", "three", "four")), 5)))
         val full = LadderCriteria.join("une \"sorcière\"", listOf("pas de sourire" to "souriante", "" to "x", "robe → usée" to "robe\ndorée"))
         val story = LadderPrompts.RunStory("a quiet bar", listOf("one", "two.", "three", "four"))
-        assertEquals(pc["L"], listOf(full, LadderPrompts.storyQuestion(full), LadderPrompts.runStagesQuestion(full, 5), LadderPrompts.storyStagesQuestion(full, story))
+        assertEquals(pc["L"], listOf(full, LadderPrompts.storyQuestion(full), LadderPrompts.runStagesQuestion(full, 5), LadderPrompts.storyStagesQuestion(full, story, 5))
             .joinToString("") { LadderPrompts.jsonString(it) })
         assertEquals(pc["M"], LadderPrompts.jsonString((0 until 12).flatMap { r -> (1..15).map { s -> LadderPrompts.runPicturePrompt("x.", r, s) } }.joinToString("|")))
         assertEquals("une \"sorcière\"" to listOf("pas de sourire" to "souriante", "robe - usée" to "robe dorée"), LadderCriteria.split(full))
@@ -160,7 +160,7 @@ class RogueTest {
         assertEquals("35 ans, longue tresse, cicatrice, sourcils \"épais\"", LadderCriteria.people(who)[0])
         assertEquals(listOf("", "35 ans", "", "", "longue tresse", "", "", "", "", "") to "cicatrice, sourcils \"épais\"", LadderCriteria.personParts(LadderCriteria.people(who)[0]))
         val duo = LadderPrompts.parseRunStages("{\"stages\":[" + (1..15).joinToString(",") { "{\"name\":\"N$it\",\"picture\":\"Thing $it.\"}" } + "]}", 0, 0, LadderCriteria.join("x", emptyList(), listOf("a", "b")))!!
-        assertEquals(pc["N"], listOf(who, LadderCriteria.PERSON_KINDS.joinToString("|") { it.first + ":" + it.second.joinToString(",") }, LadderPrompts.runStagesQuestion(who, 5), LadderPrompts.storyStagesQuestion(who, story),
+        assertEquals(pc["N"], listOf(who, LadderCriteria.PERSON_KINDS.joinToString("|") { it.first + ":" + it.second.joinToString(",") }, LadderPrompts.runStagesQuestion(who, 5), LadderPrompts.storyStagesQuestion(who, story, 5),
             (1..15).joinToString("|") { LadderPrompts.runPicturePrompt(duo[it - 1].picture, 3, it) })
             .joinToString("") { LadderPrompts.jsonString(it) })
         assertEquals(listOf("une femme", "118 ans, 25 ans"), LadderCriteria.people(LadderCriteria.join("x", emptyList(), listOf("17 ans, une femme", "9 ans", "118 ans, 25 ans"))))

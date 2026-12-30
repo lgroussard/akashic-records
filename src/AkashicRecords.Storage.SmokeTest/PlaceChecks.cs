@@ -17,7 +17,7 @@ internal static class PlaceChecks
 
         var story = new LadderPrompts.RunStory("a quiet bar", ["one", "two.", "three"]);
         var asked = Enumerable.Range(0, LadderPrompts.Twists.Length).Select(t => LadderPrompts.RunStagesQuestion(text, t)).ToList();
-        var told = LadderPrompts.StoryStagesQuestion(text, story);
+        var told = LadderPrompts.StoryStagesQuestion(text, story, 5);
         check(LadderPrompts.Moods.Length == LadderPrompts.Twists.Length && asked.Append(told).All(q => q.Contains("ONE place") && q.Contains("{\"place\":\"...\",") && !q.Contains("grandiose one at") && !q.Contains("immense place") && !q.Contains("no two alike; each floor's picture happens in its own place"))
               && asked.All(q => !q.Contains("twist")) && !LadderPrompts.RunStagesQuestion(bare, 0).Contains("ONE place") && LadderPrompts.RunStagesQuestion(bare, 12).Contains("in a desert"),
             "place: the question keeps to it, the twist is not told to the AI; without one nothing changes");
@@ -29,6 +29,27 @@ internal static class PlaceChecks
         check(english[0].Picture == "Thing 1. Place: an old lighthouse, " + LadderPrompts.Moods[0] + ". Look: a photo" && english.All(s => s.Picture.Contains(". Place: an old lighthouse")) && own[14].Picture == "Thing 15. Place: un phare, " + LadderPrompts.Moods[0]
               && !LadderPrompts.ParseRunStages("{\"place\":\"a beach\"," + stages, 0, 0, "x")![0].Picture.Contains("beach") && !LadderPrompts.LotTitlesQuestion(simple, [english[0].Picture]).Contains("lighthouse"),
             "place: said in every picture, in the player's own words when the AI forgot it, never in a lot's title");
+
+        const string trunk = "le \"tronc\",\nson écorce → brune";
+        var tree = LadderCriteria.WithFixed(LadderCriteria.WithPlace(LadderCriteria.Join("un arbre", [("peu de feuilles", "très feuillu")]), "un pré"), trunk);
+        check(LadderCriteria.FixedOf(tree) == "le \"tronc\", son écorce - brune" && LadderCriteria.PlaceOf(tree) == "un pré" && LadderCriteria.WithFixed(tree, trunk) == tree && LadderCriteria.FixedOf(LadderCriteria.WithFixed(tree, "")) == ""
+              && LadderCriteria.Split(tree) is { Subject: "un arbre", Criteria.Count: 1 } && LadderCriteria.Line(tree) == "un arbre · lieu : un pré · ne change pas : le \"tronc\", son écorce - brune · peu de feuilles → très feuillu" && !LadderCriteria.Named(tree).Contains("tronc")
+              && LadderCriteria.WithSame("x", tree) == LadderCriteria.WithFixed(LadderCriteria.WithPlace("x", "un pré"), trunk) && LadderCriteria.FixedOf(MuseumPeople.WithCharacter(tree, "Tracer d'Overwatch")) == LadderCriteria.FixedOf(tree)
+              && LadderCriteria.FixedOf(LadderPrompts.WithNamed(LadderCriteria.WithFixed("Tracer au repos", "ses gants"), "{\"names\":[\"Tracer from Overwatch\"]}")) == "ses gants",
+            "never changes: kept in the subject and read back, never taken for the sentence nor for a style");
+        var evolves = "\"evolution\":[{\"start\":\"s1\",\"faint\":\"s2\",\"halfway\":\"s3\",\"closer\":\"s4\",\"almost\":\"s5\",\"end\":\"s6\"}],";
+        var grown = LadderPrompts.ParseRunStages("{\"fixed\":\"a dark brown trunk.\",\"place\":\"a meadow\"," + evolves + stages, 0, 0, tree)!;
+        check(LadderPrompts.RunStagesQuestion(tree, 0) is var askedTree && askedTree.Contains("\"fixed\":\"...\"") && askedTree.Contains("still evolves") && !LadderPrompts.RunStagesQuestion(text, 0).Contains("\"fixed\"") && LadderPrompts.StoryStagesQuestion(tree, story, 0).Contains("\"fixed\":\"...\"")
+              && grown[0].Picture == "Thing 1. s1. Exact details: a dark brown trunk. Place: a meadow, " + LadderPrompts.Moods[0] && grown.All(s => s.Picture.Contains("Exact details: a dark brown trunk")) && grown[14].Picture.Contains("s6")
+              && LadderPrompts.ParseRunStages("{" + evolves + stages, 0, 0, tree)![4].Picture.Contains("Exact details: le 'tronc', son écorce - brune") && !LadderPrompts.ParseRunStages("{\"fixed\":\"a trunk\"," + stages, 0, 0, "x")![0].Picture.Contains("trunk")
+              && !LadderPrompts.TitlesQuestion(tree, [grown[0].Picture]).Contains("trunk") && LadderPrompts.TitlesQuestion(tree, [grown[0].Picture]).Contains("1. Thing 1. s1\n"),
+            "never changes: worded once and said in every picture, in the player's own words when the AI forgot it, never in a title");
+
+        var plain = "One grown adult, x. Scene: Thing. Look: " + LadderPrompts.PlainLook;
+        var shots = Enumerable.Range(1, 15).Select(s => LadderPrompts.RunPicturePrompt(plain, 3, s)).ToList();
+        check(shots.All(p => p.StartsWith("Ordinary unposed phone photo, ", StringComparison.Ordinal) && p.Contains("face") && !p.Contains("epic") && !p.Contains(LadderPrompts.PlainLook)) && LadderPrompts.RunPicturePrompt(plain + ".", 3, 2) == shots[1]
+              && LadderPrompts.RunPicturePrompt(plain, 3, 15, true).Contains("epic") && LadderPrompts.RunPicturePrompt("Thing. Look: oil painting", 3, 15) is var painted && painted.Contains("epic") && painted.Contains("oil painting") && !painted.Contains("phone"),
+            "look: an everyday phone photo unless the player names a style");
 
         var titles = Titles.Select(n => LadderPrompts.StageName(n, simple)).ToList();
         check(titles.SequenceEqual(["X", "X", "X", "Le trône", "La tour", "La Danse", "La taverne", "X", "Premier pas", "Le vieux palier", "Danse sur l'étagère", "X"])
@@ -50,12 +71,40 @@ internal static class PlaceChecks
               && LadderPrompts.ParseTitles("{\"1\":\"Un\",\"3\":\"Trois\",\"4\":\"un\"}", 4, named)!.SequenceEqual(["Un", "", "Trois", ""]),
             "titles: a picture left with a floor's number gets one written from its sentence");
 
-        var lines = new[] { text, asked[0], asked[12], LadderPrompts.RunStagesQuestion(simple, 5), told, LadderCriteria.Line(text), english[3].Picture, string.Join("|", LadderPrompts.Moods), string.Join("|", Titles), string.Join("|", titles) }.Select(l => System.Text.Json.JsonSerializer.Serialize(l, Plain)).ToList();
+        var lines = new[] { text, asked[0], asked[12], LadderPrompts.RunStagesQuestion(simple, 5), told, LadderCriteria.Line(text), english[3].Picture, string.Join("|", LadderPrompts.Moods), string.Join("|", Titles), string.Join("|", titles),
+            tree, LadderPrompts.RunStagesQuestion(tree, 3), LadderPrompts.StoryStagesQuestion(tree, story, 9), LadderCriteria.Line(tree), grown[7].Picture, string.Join("|", shots), string.Join("|", Enumerable.Range(0, 16).SelectMany(t => Enumerable.Range(1, 15).Select(s => LadderPrompts.PostureOf(t, s)))) }.Select(l => System.Text.Json.JsonSerializer.Serialize(l, Plain)).ToList();
         var root = AppContext.BaseDirectory;
         while (root is not null && !Directory.Exists(Path.Combine(root, "android", "app"))) root = Path.GetDirectoryName(root);
         var file = root is null ? "" : Path.Combine(root, "android", "app", "src", "test", "resources", "ladder", "lieu-pc.txt");
         if (file.Length > 0 && Environment.GetEnvironmentVariable("ECRIRE_LIEU_PC") == "1") File.WriteAllText(file, string.Join("\n", lines) + "\n");
         check(File.Exists(file) && File.ReadAllLines(file).SequenceEqual(lines), "place: the phone's test file holds these questions");
+        Rogue(check, file.Length == 0 ? "" : Path.Combine(Path.GetDirectoryName(file)!, "rogue-pc.txt"), stages);
+    }
+
+    // The questions and prompts of the phone's other test file (RogueTest.kt): its lines J to O.
+    private static void Rogue(Action<bool, string> check, string file, string stages)
+    {
+        static string Json(string s) => System.Text.Json.JsonSerializer.Serialize(s);
+        static string Shots(List<(string Name, string Picture, string Enemies)> of) => string.Join("|", Enumerable.Range(1, 15).Select(s => LadderPrompts.RunPicturePrompt(of[s - 1].Picture, 3, s)));
+        var story = new LadderPrompts.RunStory("a quiet bar", ["one", "two.", "three", "four"]);
+        var full = LadderCriteria.Join("une \"sorcière\"", [("pas de sourire", "souriante"), ("", "x"), ("robe → usée", "robe\ndorée")]);
+        var who = LadderCriteria.Join("une sorcière", [("a", "b")], LadderCriteria.PersonOf(["", "35 ans", "", "", "longue tresse"], "cicatrice,\nsourcils \"épais\""), "un homme");
+        var solo = LadderPrompts.ParseRunStages("{\"scene\":\"a photo.\"," + stages, 0, 0, LadderPrompts.WithNamed("tracer au repos", "{\"names\":[\"Tracer from Overwatch\",\"Nobody\"]}"))!;
+        var lines = new Dictionary<string, string>
+        {
+            ["J"] = Json(LadderPrompts.RunStagesQuestion("un \"gâteau\"\nqui grandit", 5)),
+            ["K"] = Json(LadderPrompts.StoryStagesQuestion("une \"histoire\"", story, 5)),
+            ["L"] = Json(full) + Json(LadderPrompts.StoryQuestion(full)) + Json(LadderPrompts.RunStagesQuestion(full, 5)) + Json(LadderPrompts.StoryStagesQuestion(full, story, 5)),
+            ["M"] = Json(string.Join("|", Enumerable.Range(0, 12).SelectMany(r => Enumerable.Range(1, 15).Select(s => LadderPrompts.RunPicturePrompt("x.", r, s))))),
+            ["N"] = Json(who) + Json(string.Join("|", LadderCriteria.PersonKinds.Select(k => k.Name + ":" + string.Join(",", k.Choices)))) + Json(LadderPrompts.RunStagesQuestion(who, 5)) + Json(LadderPrompts.StoryStagesQuestion(who, story, 5))
+                + Json(Shots(LadderPrompts.ParseRunStages("{" + stages, 0, 0, LadderCriteria.Join("x", [], "a", "b"))!)),
+            ["O"] = Json(LadderPrompts.NamesQuestion("tracer \"au\" repos") + LadderCriteria.PersonOf(["une femme"], "gants noirs", "Tracer, d'Overwatch") + Shots(solo)),
+        };
+        if (!File.Exists(file)) { check(false, "questions: the phone's test file is there"); return; }
+        var held = File.ReadAllText(file);
+        var written = string.Join("\n", held.Split('\n').Select(l => l.IndexOf('=') is var at and > 0 && lines.TryGetValue(l[..at], out var now) ? l[..(at + 1)] + now + (l.EndsWith('\r') ? "\r" : "") : l));
+        if (Environment.GetEnvironmentVariable("ECRIRE_LIEU_PC") == "1") File.WriteAllText(file, held = written);
+        check(held == written, "questions: the phone's test file holds the PC's questions and prompts");
     }
 
     private static readonly string[] Titles = ["Troisième étage", "3e étage", "Étage 7", "15ème étage : le trône", "Premier étage de la tour", "Le dixième étage – la Danse", "La taverne, 2e étage", "Niveau trois", "Premier pas", "Le vieux palier", "Danse sur l'étagère", "XIIe étage"];

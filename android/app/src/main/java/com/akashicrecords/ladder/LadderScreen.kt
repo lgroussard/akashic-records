@@ -244,7 +244,8 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
     // « Les personnes » : none at first, added one by one, as text (LadderCriteria.personOf)
     var people by remember { mutableStateOf(LadderCriteria.people(existing?.Subject ?: "")) }
     var place by remember { mutableStateOf(LadderCriteria.placeOf(existing?.Subject ?: "")) }
-    fun full() = LadderCriteria.withPlace(LadderCriteria.join(subject, criteria, people), place)
+    var kept by remember { mutableStateOf(LadderCriteria.fixedOf(existing?.Subject ?: "")) } // « Ce qui ne change pas »
+    fun full() = LadderCriteria.withFixed(LadderCriteria.withPlace(LadderCriteria.join(subject, criteria, people), place), kept)
     val everywhere = if (auction) "sur toutes les images" else if (chess) "à tous les niveaux" else if (conquest) "sur tous les tableaux" else "à tous les étages"
     val half = criteria.any { it.first.isBlank() != it.second.isBlank() }
     val halfText = "Une ligne de « Ce qui évolue » n'a que la moitié : écris le départ et l'arrivée, ou enlève-la."
@@ -291,6 +292,7 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
                     val (sentence, rows) = LadderCriteria.split(p.Subject)
                     people = LadderCriteria.people(p.Subject)
                     place = LadderCriteria.placeOf(p.Subject)
+                    kept = LadderCriteria.fixedOf(p.Subject)
                     subject = sentence; criteria = rows.ifEmpty { listOf("" to "") }; theme = p.ToolTheme; hint = p.Hint; presetName = p.Name; error = ""
                 }
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -350,6 +352,12 @@ internal fun RogueSetup(existing: LadderGame?, older: Boolean, canCancel: Boolea
         }
         if (criteria.size < LadderCriteria.MAX) TextAction("+ Ajouter", onClick = { criteria = criteria + ("" to "") })
         Spacer(Modifier.padding(bottom = 14.dp))
+        Text("Ce qui ne change pas, pareil " + everywhere + " (facultatif)", style = small(s, s.inkSoft), modifier = Modifier.padding(bottom = 2.dp))
+        Text(
+            "Ce qui garde la même couleur, la même forme et la même matière pendant que le reste évolue. Sans détail de ta part, l'IA en choisit un et s'y tient.",
+            style = muted, modifier = Modifier.padding(bottom = 6.dp),
+        )
+        TokenTextField(kept, { kept = it }, placeholder = "le tronc de l'arbre, son écorce brune", modifier = Modifier.padding(bottom = 14.dp))
         if (!conquest) TokenTextField(
             theme, { theme = it; error = "" }, label = "Thème des alliés",
             placeholder = "Par exemple : cuisine, de la petite cuillère au grand chef", minLines = 2,

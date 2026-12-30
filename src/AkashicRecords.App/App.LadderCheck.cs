@@ -23,7 +23,7 @@ public partial class App
     private const string CheckTheme = "Jardinage : du petit arrosoir au grand jardinier";
 
     /// <summary>`--screenshot LadderSetup <png>`: the setup screen filled with a neutral sample, in a throw-away profile
-    /// slot of this exe's folder; no run is started and no AI is called.</summary>
+    /// slot of this exe's folder (« -bas »: its last fields); no run is started and no AI is called.</summary>
     private async void CaptureLadderSetup(string outputPath)
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -37,6 +37,7 @@ public partial class App
             var text = LadderCriteria.Join("De plus en plus puissante, sous les lanternes", [("une veste simple", "une armure dorée"), ("vêtements secs", "vêtements trempés par la pluie")],
                 LadderCriteria.PersonOf(["", "35 ans"], "gants noirs", "Tracer d'Overwatch"));
             text = LadderCriteria.WithPlace(text, "un vieux phare, murs de pierre ronds, escalier en colimaçon");
+            text = LadderCriteria.WithFixed(text, "les gants noirs, la mèche blanche");
             new LadderRepository(new SqliteConnectionFactory()).SavePreset("Tracer", text, "Magie : de la bougie au dragon", "");
             var view = new Views.LadderView(new ConfigService().Load());
             var desk = new Grid { Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x4A, 0x5C)) };
@@ -52,6 +53,15 @@ public partial class App
             view.FillForCheck(text, "Magie : de la bougie au dragon");
             await Task.Delay(400);
             CaptureElement(desk, outputPath);
+            // The fields further down than the window goes.
+            if (view.SetupFields is { } fields)
+            {
+                DependencyObject? up = fields.Theme;
+                while (up is not null and not ScrollViewer { ComputedVerticalScrollBarVisibility: Visibility.Visible }) up = VisualTreeHelper.GetParent(up);
+                (up as ScrollViewer)?.ScrollToEnd();
+                await Task.Delay(300);
+                CaptureElement(desk, Path.ChangeExtension(outputPath, null) + "-bas.png");
+            }
             exit = 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); }
